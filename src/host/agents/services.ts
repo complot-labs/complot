@@ -26,6 +26,8 @@ export interface AgentsService {
    * own, the greeting shows where it is said.
    */
   spokeFirst?(threadId: string, turnId: string | null): boolean;
+  /** When a watch stopped looking on its own, while it still is stopped; `null` otherwise. */
+  watchStopped?(id: string): number | null;
   /** An agent was created, changed (`agent`) or deleted (`agent: null`). Returns the remover. */
   subscribe(
     listener: (event: { readonly id: string; readonly agent: Agent | null }) => void,

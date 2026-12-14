@@ -59,11 +59,13 @@ import { useConversation } from '../conversation';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
 import { computerPage, nameOf, nameTail, titleOf } from '../panel/pages';
+import { watchOfTab } from '../panel/watch-tab';
 import { listedSiteOf, pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
 import { openAt } from '../team';
+import { useWatches } from '../watches';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
 import { type ExchangeEntry, StageExchange } from './StageExchange';
 import {
@@ -153,6 +155,8 @@ function StageTabs({
   const s = useStrings(agentsStrings);
   const c = useStrings(computerStrings);
   const row = useRef<HTMLDivElement>(null);
+  // A watch's own page is named after its watch, and leads with the watch's eye.
+  const watches = useWatches(agent.id).list;
   // The room the row has for tabs, and the width the page shown takes in it: what does not fit
   // goes in a menu at the row's end, whole, rather than a tab cut there.
   const [fit, setFit] = useState<{ room: number; shown: number; more: number } | null>(null);
@@ -214,8 +218,9 @@ function StageTabs({
           // The name its card gives it: a page has one name wherever it is shown. Without a
           // title of its own it is called by its site (and its path's last part beside another
           // page on that site), in the quieter ink, cut in the middle so what differs stays.
-          const named = titleOf(tab);
-          const name = nameOf(tab, tabs);
+          const watch = watchOfTab(tab, watches);
+          const named = watch === null ? titleOf(tab) : watch.name;
+          const name = watch === null ? nameOf(tab, tabs) : watch.name;
           const title = name ?? s.emptyPage;
           const driven = tab.id === acting && !tab.held;
           const mark = tab.request !== null ? 'warn' : driven ? 'busy' : null;
@@ -245,11 +250,16 @@ function StageTabs({
                 className="ag-cs-tab"
                 data-tab={tab.id}
                 data-driven={driven ? '' : undefined}
+                data-watch={watch === null ? undefined : watch.id}
                 title={named === null ? undefined : title}
                 onClick={() => pick(tab)}
               >
                 <span className="ag-cs-tab-icon">
-                  {tab.loading ? (
+                  {tab.openedBy === 'watch' ? (
+                    <span role="img" aria-label={s.watchedPage}>
+                      <Icon name="eye" size={14} />
+                    </span>
+                  ) : tab.loading ? (
                     <Spinner size={14} label={s.pageLoading} />
                   ) : tab.favicon !== null ? (
                     <img src={tab.favicon} alt="" width={14} height={14} draggable={false} />
@@ -274,14 +284,17 @@ function StageTabs({
                   />
                 )}
               </button>
-              <IconButton
-                label={s.closePage}
-                icon="x"
-                size={24}
-                className="ag-cs-tab-close"
-                data-action="close-page"
-                onClick={() => void close()}
-              />
+              {/* A watch's own page is the watch's: it goes when the watch ends. */}
+              {tab.openedBy !== 'watch' && (
+                <IconButton
+                  label={s.closePage}
+                  icon="x"
+                  size={24}
+                  className="ag-cs-tab-close"
+                  data-action="close-page"
+                  onClick={() => void close()}
+                />
+              )}
             </div>
           );
         })}
@@ -311,7 +324,7 @@ function StageTabs({
                   })}
               onSelect={() => pick(tab)}
             >
-              {nameOf(tab, tabs) ?? s.emptyPage}
+              {watchOfTab(tab, watches)?.name ?? nameOf(tab, tabs) ?? s.emptyPage}
             </MenuItem>
           ))}
         </Menu>
@@ -598,7 +611,7 @@ function StagePill({
         <Button size={28} variant="primary" data-action="show-ask" onClick={answer}>
           {waits === 'review' ? s.verbReview : s.verbAnswer}
         </Button>
-      ) : (
+      ) : page.openedBy === 'watch' ? null : (
         <>
           {asked && (
             <Button

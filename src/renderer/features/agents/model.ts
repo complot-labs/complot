@@ -499,8 +499,8 @@ export function detailSections(
       // How the chief of staff gets new agents: only the agent that leads has a team.
       (section !== 'team' || agent.primary === true) &&
       (section !== 'computer' || agent.tools.browser) &&
-      // A watch wakes the agent with what an app found: only while it may use apps.
-      (section !== 'watches' || agent.tools.apps),
+      // A watch reads an app, an address or a page: only while it may use apps or its browser.
+      (section !== 'watches' || agent.tools.apps || agent.tools.browser),
   );
 }
 

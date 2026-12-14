@@ -18,10 +18,10 @@ export const HELD_MS = 2000;
 export class Withheld {
   readonly #held = new Map<string, { readonly request: NotifyRequest; readonly at: number }>();
 
-  /** Keeps an ask (`needsYou`) that was held back because its target was in sight. */
+  /** Keeps an ask, or a watch that stopped (`needsYou`), held back because its target was in sight. */
   hold(request: NotifyRequest, now: number): void {
     if (request.kind !== 'needsYou' || request.target === null) return;
-    this.#held.set(targetKey(request.target), { request, at: now });
+    this.#held.set(keyOf(request), { request, at: now });
   }
 
   /**
@@ -31,7 +31,7 @@ export class Withheld {
   release(
     presence: Presence,
     now: number,
-    waits: (target: NotifyTarget) => boolean,
+    waits: (request: NotifyRequest) => boolean,
   ): NotifyRequest[] {
     const due: NotifyRequest[] = [];
     for (const [key, held] of this.#held) {
@@ -42,8 +42,32 @@ export class Withheld {
       }
       if (heldBack(target, presence, now)) continue;
       this.#held.delete(key);
-      if (waits(target)) due.push(held.request);
+      if (waits(held.request)) due.push(held.request);
     }
     return due;
   }
+}
+
+/** One held per thing: a watch's stop and an ask of the same agent are kept apart. */
+function keyOf(request: NotifyRequest): string {
+  return request.about !== undefined ? `watch:${request.about.id}` : targetKey(request.target);
+}
+
+/** What a held notification is about, looked up where it lives. */
+export interface StillThere {
+  /** The agent or the thread still waits for the person (an ask not answered). */
+  waits(target: NotifyTarget): boolean;
+  /** When the watch stopped, while it still is; `null` once it looks again or ended. */
+  watchStopped(id: string): number | null;
+}
+
+/**
+ * Whether a held notification still needs the person, said now. A watch's stop does while the
+ * watch is still stopped by that same stop: nobody turned it on in the moment it was in sight.
+ */
+export function stillDue(request: NotifyRequest, there: StillThere): boolean {
+  if (request.about?.kind === 'watch') {
+    return there.watchStopped(request.about.id) === request.about.stoppedAt;
+  }
+  return request.target !== null && there.waits(request.target);
 }

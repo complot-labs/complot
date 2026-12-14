@@ -15,6 +15,7 @@ import { MainWindow, prepareTestScale } from './main-window';
 import { serveMedia } from './media';
 import { startMainNotify } from './notify';
 import { APP_ID, configurePaths, resolveDataDir } from './paths';
+import { startPower } from './power';
 import { createQuitFlow } from './quit';
 import {
   APP_ORIGIN,
@@ -209,6 +210,13 @@ async function start(): Promise<void> {
     settings,
     log: log.child('notify'),
     record: !app.isPackaged && process.env.COMPLOT_TEST_NOTIFY === 'record',
+  });
+
+  // The system's sleep and wake, so watches neither look while it sleeps nor late after it.
+  startPower({
+    client: supervisor.client,
+    log: log.child('power'),
+    test: !app.isPackaged && process.env.COMPLOT_TEST_POWER === '1',
   });
 
   // Only when the build has an update feed: otherwise nothing runs and no update control exists.

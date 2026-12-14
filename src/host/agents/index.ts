@@ -19,6 +19,12 @@ import {
 import { catalogApp } from '../../shared/app-catalog';
 import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
 import { RpcError } from '../../shared/rpc/errors';
+import {
+  parseWatchTarget,
+  parseWatchTest,
+  WATCH_KINDS,
+  type WatchKind,
+} from '../../shared/watch-kinds';
 import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
@@ -38,6 +44,8 @@ import {
 } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
 import { exportAgent, importAgent } from './transfer';
+import { parseWatchLife } from './watch-life';
+import { watchesToolset } from './watch-tools';
 
 type Obj = Record<string, unknown>;
 
@@ -266,6 +274,16 @@ function chiefWaits(): { readonly chiefWaits?: Waits } {
 }
 
 /**
+ * How much faster than their pace watches are checked. Test hook (never passed to a packaged
+ * build): `COMPLOT_TEST_WATCH_PACE`, a factor from 1 to 20, so a scripted run holds the
+ * checks of half an hour in ten minutes.
+ */
+function watchPace(): { readonly watchPace?: number } {
+  const pace = Number(process.env.COMPLOT_TEST_WATCH_PACE ?? '');
+  return Number.isFinite(pace) && pace > 1 && pace <= 20 ? { watchPace: pace } : {};
+}
+
+/**
  * A listed service's address. Test hook: `COMPLOT_TEST_APP_ADDRESSES`, a JSON
  * object of service id → address, points a listed service at a stand-in.
  */
@@ -377,6 +395,22 @@ function quietOf(value: unknown): { from: string; to: string } | null | undefine
   return { from: str(p.from, 'quiet.from', 5), to: str(p.to, 'quiet.to', 5) };
 }
 
+function watchKindOf(value: unknown): WatchKind {
+  if (typeof value !== 'string' || !(WATCH_KINDS as readonly string[]).includes(value)) {
+    throw new RpcError('invalid_params', `kind must be one of ${WATCH_KINDS.join(', ')}`);
+  }
+  return value as WatchKind;
+}
+
+/** A watch's part that failed its check is a refusal the person reads. */
+function checkedWatch<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    throw new AgentsError('agents.invalid', error instanceof Error ? error.message : String(error));
+  }
+}
+
 function intOrUndefined(
   value: unknown,
   what: string,
@@ -470,6 +504,7 @@ export default defineDomain('agents', {
       trash: os === null ? null : (path) => os.trash(path),
       openUrl: signInOpener(os),
       ...chiefWaits(),
+      ...watchPace(),
       site: listedSite,
       ...(storeOrigin() === undefined ? {} : { storeOrigin: storeOrigin() }),
     });
@@ -487,6 +522,7 @@ export default defineDomain('agents', {
             core.drafts.prepare(agentId, threadId, input, signal),
         }),
       ),
+      tools.register(watchesToolset(core.watchTools())),
     ];
     const offContributor = sessions.addContributor((thread) => core.contribute(thread));
     // Every agent's workspace is a files root: the interface lists, reads, reveals
@@ -506,6 +542,10 @@ export default defineDomain('agents', {
       },
       spokeFirst: (threadId) => core.greeter.spokeFirst(threadId),
       subscribe: (listener) => core.subscribe(listener),
+      watchStopped: (id) => {
+        const watch = core.watches.get(id);
+        return watch === null || watch.ended !== null ? null : (watch.stopped?.at ?? null);
+      },
     });
     askWaitTestHook(core);
     await core.start();
@@ -829,16 +869,26 @@ export default defineDomain('agents', {
         const p = obj(params);
         return guard(() => {
           const quiet = quietOf(p.quiet);
-          const every = intOrUndefined(p.everyMinutes, 'everyMinutes', 1, 60);
+          const every = intOrUndefined(p.everyMinutes, 'everyMinutes', 1, 1440);
+          const seconds = intOrUndefined(p.everySeconds, 'everySeconds', 10, 86400);
           const perHour = intOrUndefined(p.perHour, 'perHour', 1, 60);
+          const kind = p.kind === undefined || p.kind === null ? 'app' : watchKindOf(p.kind);
+          const target = checkedWatch(() => parseWatchTarget(p.target));
           return core.createWatch({
             agentId: id(p.agentId, 'agentId'),
-            appId: id(p.appId, 'appId'),
+            kind,
+            appId: p.appId === undefined || p.appId === null ? null : id(p.appId, 'appId'),
             instruction: str(p.instruction, 'instruction', 2000),
+            ...(p.name === undefined || p.name === null ? {} : { name: str(p.name, 'name', 80) }),
+            ...(target === null ? {} : { target }),
+            ...(p.test === undefined ? {} : { test: checkedWatch(() => parseWatchTest(p.test)) }),
             ...(quiet === undefined ? {} : { quiet }),
             ...(every === undefined ? {} : { everyMinutes: every }),
+            ...(seconds === undefined ? {} : { everySeconds: seconds }),
             ...(perHour === undefined ? {} : { perHour }),
             ...(p.actsFreely === undefined ? {} : { actsFreely: bool(p.actsFreely, 'actsFreely') }),
+            ...(p.reason === undefined ? {} : { reason: strOrNull(p.reason, 'reason', 600) }),
+            ...(p.life === undefined ? {} : { life: checkedWatch(() => parseWatchLife(p.life)) }),
           });
         });
       },
@@ -847,18 +897,39 @@ export default defineDomain('agents', {
         const patch = obj(p.patch, 'patch');
         return guard(() => {
           const quiet = quietOf(patch.quiet);
-          const every = intOrUndefined(patch.everyMinutes, 'everyMinutes', 1, 60);
+          const every = intOrUndefined(patch.everyMinutes, 'everyMinutes', 1, 1440);
+          const seconds = intOrUndefined(patch.everySeconds, 'everySeconds', 10, 86400);
           const perHour = intOrUndefined(patch.perHour, 'perHour', 1, 60);
           return core.updateWatch(id(p.id), {
+            ...(patch.name === undefined ? {} : { name: str(patch.name, 'name', 80) }),
             ...(patch.instruction === undefined
               ? {}
               : { instruction: str(patch.instruction, 'instruction', 2000) }),
+            ...(patch.test === undefined
+              ? {}
+              : { test: checkedWatch(() => parseWatchTest(patch.test)) }),
             ...(quiet === undefined ? {} : { quiet }),
             ...(every === undefined ? {} : { everyMinutes: every }),
+            ...(seconds === undefined ? {} : { everySeconds: seconds }),
             ...(perHour === undefined ? {} : { perHour }),
             ...(patch.actsFreely === undefined
               ? {}
               : { actsFreely: bool(patch.actsFreely, 'actsFreely') }),
+            ...(patch.reason === undefined
+              ? {}
+              : { reason: strOrNull(patch.reason, 'reason', 600) }),
+            ...(patch.life === undefined
+              ? {}
+              : { life: checkedWatch(() => parseWatchLife(patch.life)) }),
+            ...(patch.url === undefined
+              ? {}
+              : {
+                  url: checkedWatch(
+                    () =>
+                      (parseWatchTarget({ kind: 'address', url: patch.url }) as { url: string })
+                        .url,
+                  ),
+                }),
           });
         });
       },
@@ -866,6 +937,25 @@ export default defineDomain('agents', {
       setWatchActive: (params) => {
         const p = obj(params);
         return guard(() => core.setWatchActive(id(p.id), bool(p.active, 'active')));
+      },
+      openWatchPage: (params) => guard(() => core.watchDuties.openPage(id(obj(params).id))),
+      power: (params, peer) => {
+        if (peer.kind !== 'main' && peer.kind !== 'test') {
+          throw new RpcError('invalid_params', 'Only the app says the system sleeps or wakes');
+        }
+        const state = obj(params).state;
+        if (state !== 'suspend' && state !== 'resume') {
+          throw new RpcError('invalid_params', 'state must be suspend or resume');
+        }
+        if (state === 'suspend') core.watchRunner.suspend();
+        else core.watchRunner.resume();
+      },
+      readAddress: (params) => {
+        const p = obj(params);
+        const url = checkedWatch(
+          () => (parseWatchTarget({ kind: 'address', url: p.url }) as { url: string }).url,
+        );
+        return guard(() => core.watchDuties.readAddress(id(p.agentId, 'agentId'), url));
       },
       watchLooks: (params) => {
         const p = obj(params);

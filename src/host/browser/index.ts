@@ -18,6 +18,7 @@ import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
 import { grantTestHook, liveTurnHook } from './test-hooks';
 import { BrowserTools } from './toolset';
+import { WatchPages } from './watch-pages';
 
 /** Zoom steps a person moves through with in / out. */
 const ZOOM_STEPS = [0.3, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -33,12 +34,20 @@ export default defineDomain('browser', {
   setup(ctx) {
     const sites = new SiteRules(ctx.db);
     const tabListeners = new Set<(event: BrowserTabEvent) => void>();
+    // A watch's own page is one of the computer's pages on screen, never one of the agent's
+    // pages here: the app's own listeners and the agent's tools do not see it.
+    const watchTabs = new Set<string>();
     const core = new BrowserCore({
       engine: connectEngine(),
       sites,
       log: ctx.log,
       emit: (event, payload) => {
         ctx.emit(event, payload);
+        if (event === 'tabChanged' && (payload as BrowserTab).openedBy === 'watch') {
+          watchTabs.add((payload as BrowserTab).id);
+          return;
+        }
+        if (event === 'tabClosed' && watchTabs.delete((payload as { tabId: string }).tabId)) return;
         if (tabListeners.size === 0) return;
         const change: BrowserTabEvent | null =
           event === 'tabChanged'
@@ -53,6 +62,7 @@ export default defineDomain('browser', {
         if (change !== null) for (const listener of [...tabListeners]) listener(change);
       },
     });
+    const watchPages = new WatchPages(core);
     ctx.provide('browser', {
       get available() {
         return core.available;
@@ -60,7 +70,8 @@ export default defineDomain('browser', {
       tabs: (profile) =>
         core
           .listSync()
-          .filter((tab) => tab.profile === profile)
+          // A watch's own page is not one of the agent's pages.
+          .filter((tab) => tab.profile === profile && tab.openedBy !== 'watch')
           .map((tab) => core.get(tab.id))
           .filter((tab): tab is BrowserTab => tab !== null),
       subscribe: (listener) => {
@@ -109,6 +120,8 @@ export default defineDomain('browser', {
       // Called after the toolset below exists: only once an agent is stopped.
       forgetAllowed: (profile) => browserTools.forget(profile),
       allowSpend: (profile, threadId, origin) => browserTools.allowSpend(profile, threadId, origin),
+      partOf: (call, what, tabId) => browserTools.partOf(call, what, tabId),
+      watchPages,
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const signedIn = new Set<SignedInTest>();

@@ -242,6 +242,8 @@ export const ENGINE_PHRASES: readonly string[] = [
   'could not reply (',
   'since its last look',
   'What the person asked this watch to do',
+  'no turn was spent while nothing changed',
+  'To end it, call stop_watch',
   'call assign again with follow_up',
   'Complot restarted while you were on this task',
   'It exists now and can take work',
@@ -256,7 +258,7 @@ const ENGINE_SHAPES: readonly { readonly what: string; readonly shape: RegExp }[
   {
     what: 'a tool name',
     shape:
-      /\b(?:list_agents|send_message|create_agent|team_status|team_digest|propose_agent|propose_team|suggest_routine|list_routines|create_routine|update_routine|pause_routine|delete_routine|ask_person|read_agent|answer_question)\b/,
+      /\b(?:list_agents|send_message|create_agent|team_status|team_digest|propose_agent|propose_team|suggest_routine|list_routines|create_routine|update_routine|pause_routine|delete_routine|ask_person|read_agent|answer_question|watch_page|watch_address|watch_app|list_watches|stop_watch)\b/,
   },
   { what: 'a reply framing', shape: /^Reply from [^\n]+:$/m },
   { what: 'a delegation', shape: /\b[Dd]elegation [0-9a-f]{8}/ },

@@ -65,6 +65,7 @@ import { askVerdict } from './reading/words';
 import { useRoom } from './room-context';
 import { focusDetails, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
+import { shapeGlyph, type WatchShape } from './watches';
 
 type Row<K extends TimelineRow['kind']> = Extract<TimelineRow, { kind: K }>;
 
@@ -271,7 +272,19 @@ function RoutineMarker({ row, place }: { readonly row: Row<'user'>; readonly pla
   );
 }
 
-/** A turn a watch started: one line with the app and how much was new; its instruction behind it. */
+/**
+ * The glyph of what a watch follows, as its row in the Watches section shows it. A wake written
+ * before shapes were kept says only `on`: an app then was always mail.
+ */
+function wakeGlyph(origin: { readonly on?: string; readonly shape?: WatchShape }) {
+  if (origin.shape !== undefined) return shapeGlyph(origin.shape);
+  return shapeGlyph(origin.on === 'page' ? 'page' : origin.on === 'address' ? 'address' : 'mail');
+}
+
+/**
+ * A turn a watch started: one line with what it follows and what was new (how many new items,
+ * or that its value changed); behind it, what changed (before → after), then its instruction.
+ */
 function WatchMarker({ row }: { readonly row: Row<'user'> }) {
   const r = useStrings(readingStrings);
   const enter = useArrival(row.item);
@@ -281,11 +294,18 @@ function WatchMarker({ row }: { readonly row: Row<'user'> }) {
   return (
     <TriggerLine
       enter={enter}
-      glyph="inbox"
+      glyph={wakeGlyph(origin)}
       name={origin.app}
-      what={fold === null ? r.newCount(origin.count) : null}
+      what={
+        fold !== null
+          ? null
+          : origin.change === undefined || origin.change === null
+            ? r.newCount(origin.count)
+            : r.changed
+      }
       at={row.item.at}
       fold={fold}
+      change={origin.change ?? null}
       said={origin.said}
       open={{ label: r.openWatch, run: () => focusDetails('watches', origin.watchId) }}
       openKey={`trigger:${row.item.id}`}
@@ -731,6 +751,7 @@ function LifeNotice({
       kind={life.kind}
       name={life.name}
       reason={life.reason}
+      glyph={life.kind === 'watch' ? shapeGlyph(life.shape ?? null) : 'alarm-clock'}
       at={item.at}
       place={place}
       onStart={start}

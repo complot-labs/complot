@@ -491,7 +491,7 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
       ),
       tool(
         'create_routine',
-        'Schedule recurring work for yourself. The person may be asked to approve it.',
+        'Schedule recurring work for yourself. The person may be asked to approve it. To be told when something changes ("tell me when…"), start a watch instead: it costs no turn until it changes.',
         {
           type: 'object',
           properties: fields,

@@ -98,6 +98,15 @@ function answer(
 }
 
 describe('a watch on a connected mail account', () => {
+  it('switches its app on for its agent, so the wake can act on what arrived', async () => {
+    const { core, agent, app, events } = await setup();
+    const on = core.apps
+      .get(app.id)
+      ?.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agent.id);
+    expect(on).toBe(true);
+    expect(events.some((e) => e.event === 'appsChanged')).toBe(true);
+  });
+
   it('spends no turn while nothing is new, and wakes with only what arrived', async () => {
     const { server, look, log, wakes, sessions } = await setup();
     // The first look learns what is there.

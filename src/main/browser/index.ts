@@ -108,7 +108,8 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
       const profile = parseProfile(q.profile);
       if (profile === null) throw new Error('Invalid profile');
       const url = typeof q.url === 'string' ? q.url : null;
-      const openedBy = q.openedBy === 'agent' ? 'agent' : 'person';
+      const openedBy =
+        q.openedBy === 'agent' ? 'agent' : q.openedBy === 'watch' ? 'watch' : 'person';
       const openerId = typeof q.openerId === 'string' ? q.openerId : null;
       return engine.open(profile, url, openedBy, openerId);
     },

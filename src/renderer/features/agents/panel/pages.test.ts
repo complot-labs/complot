@@ -295,3 +295,26 @@ describe('the agent’s computer, one card however many pages are open', () => {
     expect(loading).toMatchObject({ loading: true, page: { state: 'loading' } });
   });
 });
+
+describe('a watch’s own page on the agent’s computer', () => {
+  const watched = tab('w', 9, { openedBy: 'watch', title: 'Live score' });
+
+  it('is said as watched, not among its pages, and not shown while the agent has one', () => {
+    const card = computerCard([tab('a', 1, { title: 'Board' }), watched], null, null);
+    expect(card).toMatchObject({ page: { id: 'a', watched: false }, more: 0, watching: 1 });
+    expect(computerCard([tab('a', 1), tab('b', 2), watched], null, null)).toMatchObject({
+      more: 1,
+      watching: 1,
+    });
+    // Newer than the agent's own page, it still does not lead.
+    expect(computerPage([tab('a', 1), watched, tab('b', 3)], null, null)?.id).toBe('b');
+  });
+
+  it('is shown, said as watched, when it is the only page open', () => {
+    expect(computerCard([watched], null, null)).toMatchObject({
+      page: { id: 'w', watched: true },
+      more: 0,
+      watching: 0,
+    });
+  });
+});

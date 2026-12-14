@@ -1225,6 +1225,16 @@
       max-width: none;
     }
   }
+  /* What a watch saw change, before → after: the first thing behind its line. */
+  .ab-behind-change {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
   .ab-said {
     display: flex;
     flex-direction: column;
@@ -1791,6 +1801,15 @@
     line-height: var(--type-meta-line);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  /* A watch's pages, with its eye, after the agent's own count. */
+  .ag-card-watching {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    .ag-card-more + & {
+      margin-inline-start: var(--space-4);
+    }
   }
   .ag-card-dot {
     flex: none;
@@ -2635,12 +2654,9 @@
     & + & {
       border-top: var(--hair) solid var(--line);
     }
-    &:not([data-active]) .ag-routine-name {
-      color: var(--text-2);
-    }
   }
   /*
-   * Tile, title and controls share the first line; the grey line under the title runs on
+   * Glyph, title and controls share the first line; the grey line under the title runs on
    * beneath the controls to the card's edge, so it wraps as little as it can.
    */
   .ag-watch-head {
@@ -2650,10 +2666,12 @@
     column-gap: var(--space-6);
     row-gap: 1px;
     min-width: 0;
-    & > .ag-tile {
+    /* The kind's glyph stands on its own, on the name's line: no tile of its own. */
+    & > .ag-watch-glyph {
       grid-area: 1 / 1;
-      margin-block-start: 1px;
+      align-self: center;
       margin-inline-end: var(--space-4);
+      color: var(--text-2);
     }
     & > .ag-routine-text {
       display: contents;
@@ -2665,7 +2683,9 @@
       grid-area: 1 / 3;
     }
     & .ag-routine-when-words,
-    & .ag-watch-acts {
+    & .ag-watch-acts,
+    & .ag-watch-stopped,
+    & .ag-watch-actions {
       grid-column: 2 / -1;
     }
     /* How it looks is read, not glanced at: the second ink, as a row's line. A part that starts
@@ -2719,11 +2739,36 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
   }
+  /* A watch the app turned off after failing: why, in the warning ink, and the one thing that
+     fixes it beside it. */
+  .ag-watch-stopped {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-8);
+    color: var(--warn);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-wrap: pretty;
+    & > .ui-btn {
+      margin-block: calc(-1 * var(--space-2));
+    }
+  }
+  .ag-watch-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+    margin-block-start: var(--space-4);
+    /* The first quiet button's words start on the name's edge. */
+    & > .ui-btn:first-child {
+      margin-inline-start: calc(-1 * var(--btn-px));
+    }
+  }
   /* The log lines up under the text, past the tile. */
   .ag-watch-log,
   .ag-watch-log-none {
     margin: 0;
-    padding: 0 0 0 calc(20px + var(--space-4) + var(--space-6));
+    padding: 0 0 0 calc(14px + var(--space-4) + var(--space-6));
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
@@ -2742,6 +2787,10 @@
     }
     &[data-outcome="failed"] .ag-watch-log-what {
       color: var(--bad);
+    }
+    /* Signed out is the row's warning, in its ink, not a failure in red. */
+    &[data-reason="signedOut"] .ag-watch-log-what {
+      color: var(--warn);
     }
     &[data-outcome="ceiling"] .ag-watch-log-what {
       color: var(--warn);
@@ -2785,6 +2834,44 @@
   }
   .ag-routine-pop {
     width: min(360px, calc(100vw - var(--space-32)));
+  }
+  /*
+   * The watch form: a dialog of the kit's, so it keeps to the window clear of the title bar; its
+   * fields scroll and its foot, with Save, stays in sight, as the new-agent dialog's does.
+   */
+  .ag-watch-dialog > .ui-dialog-body {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+    padding: var(--space-16) 0 0;
+    overflow: hidden;
+    & > .ag-form {
+      flex: 1 1 auto;
+      gap: var(--space-12);
+      min-height: 0;
+    }
+    & .ag-form-actions {
+      flex: none;
+      padding-inline: var(--space-20);
+    }
+  }
+  /* An address and the button that reads it share a line. */
+  .ag-watch-read {
+    display: flex;
+    gap: var(--space-8);
+    & > :first-child {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
+  .ag-watch-follows {
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
+  .ag-nowrap {
+    white-space: nowrap;
   }
   .ag-routine-form {
     display: flex;

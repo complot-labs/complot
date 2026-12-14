@@ -146,8 +146,21 @@ export function saidAfterCall(
       return 'I forgot that.';
     case 'ask':
       return 'I asked you.';
+    // The bell line is the news: nothing after it says it again.
     case 'notify':
-      return 'I let you know.';
+      return '';
+    // A watch started says what it waits for; its end has a line of its own; a list is no news.
+    case 'watch_page':
+    case 'watch_address':
+    case 'watch_app': {
+      const name = named('name');
+      return name === null
+        ? 'I will tell you when it changes.'
+        : `I will tell you when ${name} changes.`;
+    }
+    case 'stop_watch':
+    case 'list_watches':
+      return '';
     default:
       return 'Done.';
   }
