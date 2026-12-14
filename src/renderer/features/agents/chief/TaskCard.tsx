@@ -101,6 +101,15 @@ function nowLine(
 }
 
 /** Text cut at a few lines, with a way to read all of it on the card. */
+/** A task as it was written, line by line: each line plain, no line run into the next. */
+function taskLines(task: string): string {
+  return task
+    .split(/\r?\n/)
+    .map(plainLine)
+    .filter((line) => line !== '')
+    .join('\n');
+}
+
 function Clamp({ className, children }: { readonly className: string; readonly children: string }) {
   const r = useStrings(readingStrings);
   const box = useRef<HTMLSpanElement>(null);
@@ -248,11 +257,11 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
         {rounds.map(({ round, answer, folded }, index) => (
           <span key={round.id} className="ch-task-round" data-round={round.id}>
             {index === 0 ? (
-              <Clamp className="ch-task-line">{plainLine(round.task)}</Clamp>
+              <Clamp className="ch-task-line">{taskLines(round.task)}</Clamp>
             ) : (
               <span className="ch-task-more">
                 <span className="ch-task-more-kind">{s.taskFollowUp}</span>
-                <Clamp className="ch-task-more-text">{plainLine(round.task)}</Clamp>
+                <Clamp className="ch-task-more-text">{taskLines(round.task)}</Clamp>
               </span>
             )}
             {answer !== null &&

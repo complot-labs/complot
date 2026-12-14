@@ -18,6 +18,10 @@ describe('what the demo agent says after a call that asked the person', () => {
     expect(saidAfterCall('assign', { agent: 'Scout', task: 'Find it.' }, true)).toBe('');
   });
 
+  it('says nothing after creating an agent: its card says it', () => {
+    expect(saidAfterCall('create_agent', { name: 'Scout' }, true)).toBe('');
+  });
+
   it('says nothing after only looking at the team: there is nothing new to say', () => {
     expect(saidAfterCall('team_status', {}, true)).toBe('');
     expect(saidAfterCall('delegations', {}, true)).toBe('');

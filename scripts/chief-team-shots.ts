@@ -305,9 +305,17 @@ for (const [theme, language] of runs) {
    * show it whole (between the head and the dock); `top` puts `at` at the top of the view.
    */
   const frame = async (at?: () => Locator, top = false): Promise<void> => {
-    await latest(page);
+    if (!top || at === undefined || (await at().count()) === 0) await latest(page);
     if (at === undefined) return;
     if (top) {
+      // A long conversation draws only the rows near the view: up from the end until it is drawn.
+      for (let tries = 0; tries < 60 && (await at().count()) === 0; tries++) {
+        await page.evaluate(() => {
+          const view = document.querySelector('.ag-room .th-scroll');
+          if (view !== null) view.scrollTop -= view.clientHeight * 0.8;
+        });
+        await page.waitForTimeout(150);
+      }
       await at().evaluate((element) => element.scrollIntoView({ block: 'start' }));
       await page.waitForTimeout(300);
       return;
@@ -423,9 +431,11 @@ for (const [theme, language] of runs) {
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 });
     await page.locator('.ch-tile-hit').click();
     await page.waitForSelector('.ag-head-name .ch-mark');
-    await sendAndWait(page, w.address);
+    // Not waited for: the card is pictured while Scout's own turn still runs.
+    await send(page, w.address);
     const second = await newest(page, seen);
     await stateOf(page, second, /^sent$/);
+    await idle(page);
     await pic(
       '03-handed-out',
       'Scout is busy with something the person asked it directly, so the chief’s task waits its turn: its card says Handed out',

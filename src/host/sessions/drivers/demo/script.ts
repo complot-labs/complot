@@ -105,6 +105,9 @@ export function saidAfterCall(
     // The task's card names the agent and the task: handing it on adds no sentence.
     case 'assign':
       return '';
+    // The new agent's card names it, its role and its way in: making it adds no sentence.
+    case 'create_agent':
+      return '';
     // Only looking at the team or its tasks: nothing new to say.
     case 'team_status':
     case 'delegations':

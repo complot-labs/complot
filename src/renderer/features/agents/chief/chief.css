@@ -831,6 +831,11 @@
     gap: var(--space-2);
     min-width: 0;
   }
+  /* A task keeps its own lines: a second line is not run into the first. */
+  .ch-task-line,
+  .ch-task-more-text {
+    white-space: pre-line;
+  }
   .ch-task-line {
     display: -webkit-box;
     overflow: hidden;
