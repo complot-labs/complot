@@ -95,13 +95,19 @@ const lastSaid = async (): Promise<string> =>
 async function createAgent(name: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.waitFor();
+  // The words first, then the model: Escape on an open list would close the form.
+  await form.getByLabel('Name', { exact: true }).fill(name);
+  await form.getByLabel('Role', { exact: true }).fill('Keeps the task list');
+  await form
+    .getByLabel('Instructions')
+    .fill('Answer in one short sentence. Use your apps when asked about tasks.');
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
+  await control.click();
   const list = page.getByRole('listbox');
-  if (!(await list.isVisible())) await control.click();
   const option = list.getByRole('option');
   await option.first().waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(500);
   const models = await option.evaluateAll((items) =>
     items.map((item) => ({
       id: item.getAttribute('data-option') ?? '',
@@ -117,12 +123,7 @@ async function createAgent(name: string): Promise<void> {
     throw new Error(`No model offered matches "${wanted}". Nothing was sent.`);
   modelLabel = pick.label;
   await list.locator(`[data-option="${pick.id}"]`).click();
-  if (await list.isVisible()) await page.keyboard.press('Escape');
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill('Keeps the task list');
-  await form
-    .getByLabel('Instructions')
-    .fill('Answer in one short sentence. Use your apps when asked about tasks.');
+  await list.waitFor({ state: 'hidden' });
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   turns += 1;
