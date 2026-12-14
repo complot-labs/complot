@@ -102,12 +102,16 @@ export function StageExchange({
   const [round, setRound] = useState(0);
   const [pointer, setPointer] = useState(false);
   const [focused, setFocused] = useState(false);
+  // The one before had already stepped back to its quiet line: no words of it are left to fade.
+  const [gone, setGone] = useState<number | null>(null);
   // A new send: its exchange starts whole, whatever the one before had become.
   if (seen !== entry.key) {
     setSeen(entry.key);
+    if (phase === 'quiet' && leaving !== null) setGone(leaving.key);
     setPhase('full');
     setByHover(false);
   }
+  const fadingOut = leaving !== null && leaving.key !== gone ? leaving : null;
   const inside = pointer || focused;
   const ended = answer.ended !== null;
   // A while after the answer ended it steps back; never while the pointer or the keyboard is in
@@ -129,15 +133,15 @@ export function StageExchange({
     const timer = window.setTimeout(() => setPhase('quiet'), fadeMs(root));
     return () => window.clearTimeout(timer);
   }, [phase, root]);
-  // The exchange it replaced goes once its words have faded.
+  // The exchange it replaced goes once its words have faded (at once, stepped back already).
   const left = useRef(onLeft);
   left.current = onLeft;
   const leavingKey = leaving?.key ?? null;
   useEffect(() => {
     if (leavingKey === null) return;
-    const timer = window.setTimeout(() => left.current(), fadeMs(root));
+    const timer = window.setTimeout(() => left.current(), leavingKey === gone ? 0 : fadeMs(root));
     return () => window.clearTimeout(timer);
-  }, [leavingKey, root]);
+  }, [leavingKey, gone, root]);
 
   const bringBack = (hover: boolean): void => {
     setPhase('full');
@@ -167,7 +171,7 @@ export function StageExchange({
   }, [root, onFoot]);
 
   // Stepped back while the person holds the page: nothing of it covers the page they work on.
-  if (phase === 'quiet' && holding && leaving === null) return null;
+  if (phase === 'quiet' && holding && fadingOut === null) return null;
   const quiet = phase === 'quiet';
   return (
     <section
@@ -185,9 +189,9 @@ export function StageExchange({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
       }}
     >
-      {leaving !== null && (
+      {fadingOut !== null && (
         <div
-          key={`left-${leaving.key}`}
+          key={`left-${fadingOut.key}`}
           className="ag-cs-x"
           data-leaving=""
           aria-hidden="true"
@@ -195,8 +199,8 @@ export function StageExchange({
         >
           <Lines
             agent={agent}
-            sent={leaving}
-            answer={answerOf(items, leaving)}
+            sent={fadingOut}
+            answer={answerOf(items, fadingOut)}
             waiting={null}
             threadId={threadId}
             onReadAll={onReadAll}

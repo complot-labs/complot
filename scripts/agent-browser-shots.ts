@@ -637,12 +637,15 @@ try {
             'stage-exchange-quiet',
             'Stepped back 8 s after the answer ended: one quiet line, the face and the answer’s first words, as wide as its words; the page’s foot drawn again but for that line; under the pointer or on a click the whole exchange comes back',
           );
-          // A second send: the first exchange fades out where it is while the new one fades in.
-          // The fade is stretched for the picture and held halfway.
+          // A second send while the first is whole (brought back under the pointer, which stays
+          // on it): its words fade out where they are while the new ones fade in. The fade is
+          // stretched for the picture and held halfway.
+          await p.hover(exchange);
+          await p.waitForSelector(`${exchange}[data-phase="full"]`);
           await p.evaluate(() =>
             document.documentElement.style.setProperty('--dur-swap', '4000ms'),
           );
-          await p.locator(`${stage} .ag-cs-dock .composer-editor`).click();
+          await p.locator(`${stage} .ag-cs-dock .composer-editor`).focus();
           await p.keyboard.insertText(WORDS[language].long);
           await p.keyboard.press('Enter');
           await p.evaluate(() => {
