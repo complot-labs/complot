@@ -10,11 +10,19 @@ import { useState } from 'react';
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
-import { Meter } from '../../ui';
+import { Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
 import { clockText, durationText, percentText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
-import { clampPercent, mostConstrained, reported, toneOf, windowName } from './model';
+import {
+  clampPercent,
+  mostConstrained,
+  reported,
+  type Staleness,
+  staleness,
+  toneOf,
+  windowName,
+} from './model';
 import { refreshUsage, useUsage } from './store';
 import { usageStrings } from './strings';
 
@@ -56,7 +64,7 @@ function Ring({ percent, tone }: { readonly percent: number; readonly tone: stri
 export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const s = useStrings(usageStrings);
   const warnAt = useSetting('limits.warnAt');
-  const { limits, providers, receivedAt } = useUsage();
+  const { limits, providers } = useUsage();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -79,7 +87,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
         if (next && details.reason === 'trigger-press') return;
         if (next) {
           setNow(Date.now());
-          refreshUsage();
+          refreshUsage(providerId ?? null);
         }
         setOpen(next);
       }}
@@ -120,7 +128,6 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             aria-label={label}
           >
             <UsageList limits={shown} providers={providers} now={now} single={shown.length === 1} />
-            <UpdatedLine limits={shown} receivedAt={receivedAt} now={now} />
           </Base.Popup>
         </Base.Positioner>
       </Base.Portal>
@@ -128,27 +135,34 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   );
 }
 
-/** A reading this fresh is what the meters already say: no line is drawn for it. */
-const STALE_MS = 5 * 60_000;
-
-/** "Updated 12 min ago": the oldest reading on show, only once it is old enough to doubt. */
-function UpdatedLine({
-  limits,
-  receivedAt,
-  now,
+/**
+ * "As of 2 h ago": under a tool whose figure is old enough to doubt, or was not
+ * read again; why it was not is on hover. Shared by the popover and Settings.
+ */
+export function UsageAge({
+  stale,
+  className,
 }: {
-  readonly limits: readonly ProviderLimits[];
-  readonly receivedAt: number | null;
-  readonly now: number;
+  readonly stale: Staleness;
+  readonly className: string;
 }) {
   const s = useStrings(usageStrings);
   const language = useLanguage();
-  const oldest = Math.min(...limits.map((entry) => entry.updatedAt ?? receivedAt ?? now));
-  if (now - oldest < STALE_MS) return null;
+  const ago = durationText(stale.ageMs, language);
+  if (stale.error === null) {
+    return (
+      <span className={className} data-numeric="" data-usage-age="">
+        {s.asOf(ago)}
+      </span>
+    );
+  }
   return (
-    <p className="usage-updated" data-numeric="">
-      {s.updated(durationText(now - oldest, language))}
-    </p>
+    <Tooltip label={stale.error} side="top">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows why, as hover does */}
+      <span className={className} data-numeric="" data-usage-age="" data-failed="" tabIndex={0}>
+        {s.asOfFailed(ago)}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -171,6 +185,7 @@ export function UsageList({
     <div className="usage-list">
       {limits.map((entry) => {
         const name = providers?.find((provider) => provider.id === entry.providerId)?.name;
+        const stale = staleness(entry, now);
         return (
           <section key={entry.providerId} className="usage-tool">
             <h3 className="usage-tool-name">
@@ -204,6 +219,7 @@ export function UsageList({
                 </div>
               );
             })}
+            {stale !== null && <UsageAge stale={stale} className="usage-age" />}
           </section>
         );
       })}

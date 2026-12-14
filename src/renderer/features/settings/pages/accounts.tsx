@@ -14,8 +14,10 @@ import {
   Tooltip,
 } from '../../../ui';
 import { ACTION, ToolVersion, UpdateBlock, useUpdateFailed } from '../../toolUpdates/card';
-import { windowName } from '../../usage/model';
+import { awaiting, staleness, toneOf, windowName } from '../../usage/model';
+import { refreshUsage } from '../../usage/store';
 import { usageStrings } from '../../usage/strings';
+import { UsageAge } from '../../usage/UsageIndicator';
 import { useResource } from '../data/resource';
 import { limits, providers, refreshAccounts } from '../data/stores';
 import {
@@ -25,7 +27,6 @@ import {
   maskEmail,
   paceOf,
   usageLine,
-  usageTone,
 } from '../data/usage-model';
 import { samplesOf } from '../data/usage-samples';
 import { rowDomId } from '../RowView';
@@ -100,18 +101,22 @@ export function AccountsTools() {
 function WindowUsage({
   providerId,
   window,
+  stale,
 }: {
   readonly providerId: string;
   readonly window: LimitWindow;
+  /** The figure is not current: no pace is read from it. */
+  readonly stale: boolean;
 }) {
   const s = useStrings(strings);
   const usageWords = useStrings(usageStrings);
   const language = useLanguage();
+  const warnAt = useSetting('limits.warnAt');
   const now = useNow();
   const name = windowName(window, usageWords);
   const pace = paceOf(window, now);
   const line = usageLine(window, now, language);
-  const reachedAt = forecast(samplesOf(providerId, window.id), window, now);
+  const reachedAt = stale ? null : forecast(samplesOf(providerId, window.id), window, now);
   return (
     <div className="settings-usage">
       <div className="settings-usage-head">
@@ -123,7 +128,8 @@ function WindowUsage({
         {...(pace === null ? {} : { pace })}
         label={name}
         valueText={line}
-        tone={usageTone(window, now)}
+        // The ring's and the composer's tone: the same window reads the same everywhere.
+        tone={toneOf(window.usedPercent, warnAt)}
       />
       {window.usedPercent >= 100 ? (
         <span className="settings-note" data-tone="bad">
@@ -190,8 +196,12 @@ function ToolCard({
   readonly usageError: string | null;
 }) {
   const s = useStrings(strings);
+  const usageWords = useStrings(usageStrings);
+  const now = useNow();
   const account = provider.account;
   const note = toolNote(provider);
+  const stale = usage === undefined ? null : staleness(usage, now);
+  const waiting = provider.state === 'ready' ? awaiting(usage) : null;
   // One retry per card: after a failed update, its Try again is the one.
   const updateFailed = useUpdateFailed(provider.id);
   // The state is said once: by the tool's own line when it has one, else by the badge.
@@ -239,10 +249,30 @@ function ToolCard({
       {provider.state === 'ready' && usage !== undefined && usage.windows.length > 0 && (
         <section className="settings-block settings-usages" aria-label={s.usage(provider.name)}>
           {usage.windows.map((window) => (
-            <WindowUsage key={window.id} providerId={provider.id} window={window} />
+            <WindowUsage
+              key={window.id}
+              providerId={provider.id}
+              window={window}
+              stale={stale !== null}
+            />
           ))}
+          {stale !== null && <UsageAge stale={stale} className="settings-quiet" />}
         </section>
       )}
+      {waiting !== null &&
+        (waiting.failed === null ? (
+          <p className="settings-block settings-note" data-usage-reading="">
+            {usageWords.reading}
+          </p>
+        ) : (
+          <div className="settings-block">
+            <ErrorLine
+              text={s.usageFailed}
+              reason={waiting.failed}
+              onRetry={() => refreshUsage(provider.id, 0)}
+            />
+          </div>
+        ))}
       {provider.state === 'ready' &&
         usage !== undefined &&
         usage.windows.length === 0 &&
@@ -283,6 +313,9 @@ export function AccountsPage() {
   const list = tools.value ?? [];
   const present = list.filter(installed);
   const missing = list.filter((provider) => !installed(provider));
+
+  // Opening Accounts asks every tool whose figure is older than a minute.
+  useEffect(() => refreshUsage(), []);
 
   const signature = useMemo(
     () => (usage.value ?? []).map((entry) => `${entry.providerId}:${entry.windows.length}`).join(),

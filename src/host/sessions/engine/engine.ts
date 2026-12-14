@@ -42,7 +42,7 @@ import type { MediaStore } from '../media/store';
 import type { SessionStrings } from '../strings';
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
-import type { LimitsBook } from './limits';
+import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
 import type {
   CreateThreadInput,
@@ -371,7 +371,14 @@ export class SessionEngine {
   windowFocused(): void {
     if (this.#stopping) return;
     this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);
-    this.#o.limits.refreshIfOlder(FOCUS_REFRESH_MS);
+    // A usage read can start a tool (Claude Code, Grok): focus asks only what the slow timer would.
+    this.#o.limits.refreshIfOlder(LIMITS_FOCUS_MS);
+  }
+
+  /** Asks one tool, or every tool, for its usage again when the last ask is older than `maxAgeMs`. */
+  refreshLimits(providerId: string | null, maxAgeMs: number): void {
+    if (this.#stopping) return;
+    this.#o.limits.refreshIfOlder(maxAgeMs, providerId);
   }
 
   async controls(params: Params<'controls'>): Promise<readonly SessionControl[]> {
