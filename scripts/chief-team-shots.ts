@@ -176,6 +176,8 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       what: string,
       sizes: readonly Size[] = SIZES,
       part?: () => Locator,
+      /** The task card the picture is about, brought to the middle of the view at each size. */
+      at?: () => Locator,
     ): Promise<void> => {
       describe(name, what);
       const was = size;
@@ -186,7 +188,10 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           await settle(page, 700);
         }
         await away();
-        if (part === undefined) await latest(page);
+        if (part === undefined && at === undefined) await latest(page);
+        if (part === undefined && at !== undefined) {
+          await at().evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        }
         await settle(page, 350);
         const file = join(out, `${name}-${each[0]}x${each[1]}-${theme}-${language}.png`);
         if (part === undefined) await page.screenshot({ path: file });
@@ -264,6 +269,9 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       await pic(
         '02-done',
         "the task card done: the first lines of Scout's answer, no second bubble saying it",
+        SIZES,
+        undefined,
+        () => page.locator(`${card}[data-delegation="${first}"]`),
       );
 
       // ── At work, in the narrow window ─────────────────────────────────
@@ -300,7 +308,13 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       await pic('04-follow-up-working', 'a follow-up added to the same card, at work', WIDE);
       await stateOf(page, second, /^(answered|done)$/, 90_000);
       await idle(page);
-      await pic('05-follow-up-done', 'the follow-up answered: the card holds its answer');
+      await pic(
+        '05-follow-up-done',
+        'the follow-up answered: the card holds its answer',
+        SIZES,
+        undefined,
+        () => page.locator(`${card}[data-delegation="${second}"]`),
+      );
       await page.locator(`${card}[data-delegation="${second}"] .ch-task`).click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
       await idle(page);
@@ -409,7 +423,13 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       const fifth = await newest(page, seen);
       await stateOf(page, fifth, /^failed$/);
       await idle(page);
-      await pic('12-failed', 'a task card that failed: what failed and why, in the failure ink');
+      await pic(
+        '12-failed',
+        'a task card that failed: what failed and why, in the failure ink',
+        SIZES,
+        undefined,
+        () => page.locator(`${card}[data-delegation="${fifth}"]`),
+      );
 
       // ── Answered while the chief is busy: the answer waits for it ─────
       await send(
@@ -427,6 +447,8 @@ for (const language of languages as readonly ('en' | 'es')[]) {
         '13-answered-waiting-for-chief',
         'the answer is back while the chief itself waits on the person: the card says Answered until the chief reads it',
         SIZES,
+        undefined,
+        () => page.locator(`${card}[data-delegation="${sixth}"]`),
       );
       await page.locator(`${room} .th-request .th-request-actions button`).first().click();
       await stateOf(page, sixth, /^done$/, 90_000);
@@ -448,7 +470,13 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       );
       const seventh = await newest(page, seen);
       await stateOf(page, seventh, /^refused$/);
-      await pic('14-refused', 'a task refused: Scout is paused, and the card says so');
+      await pic(
+        '14-refused',
+        'a task refused: Scout is paused, and the card says so',
+        SIZES,
+        undefined,
+        () => page.locator(`${card}[data-delegation="${seventh}"]`),
+      );
       await page
         .locator('.ag-row[data-agent]', { hasText: 'Scout' })
         .first()
@@ -467,12 +495,14 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       await page.evaluate(`window.location.hash = '#/settings/agents'`);
       const ceilings = page.locator('#settings-row-agents-new-agents-per-day');
       await ceilings.waitFor({ timeout: 15_000 });
-      await ceilings.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(600);
+      // Both ceilings in sight at each size: the last of them, then the window's own picture.
       await pic(
         '16-setting-ceilings',
         'Settings › Agents › Chief of staff: new agents a day and team size, the ceilings the engine holds',
         SIZES,
-        () => page.locator('body'),
+        undefined,
+        () => page.locator('#settings-row-agents-team-size'),
       );
       await page.keyboard.press('Escape');
       await page.waitForTimeout(600);
