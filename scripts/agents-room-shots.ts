@@ -305,7 +305,7 @@ for (const [theme, language] of pairs) {
       await page.screenshot({ path: join(out, `${name}.png`) });
       appendFileSync(
         index,
-        `${name}.png  a routine run four times with nothing to tell: one block (name · 3 checks · since …) with the latest run, then the newest\n`,
+        `${name}.png  a routine run four times with nothing to tell: one block (name · 4 checks · since …), then the latest run: its one step and its answer\n`,
       );
       say(`  ${name}`);
     }
