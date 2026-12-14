@@ -41,6 +41,7 @@ import {
   type SessionSetup,
   type SessionUpdate,
 } from './protocol.ts';
+import { type SilenceTimes, silenceTimes } from './silence.ts';
 import type { ToolHooks } from './tools.ts';
 import { TurnStream } from './turn.ts';
 
@@ -57,6 +58,10 @@ export interface AcpWords extends ContentWords {
   readonly refused: string;
   readonly maxTokens: string;
   readonly maxTurnRequests: string;
+  /** One quiet line: the agent has sent nothing for `ms`. */
+  readonly silent: (ms: number) => string;
+  /** Why a turn nobody watched was ended after `ms` of silence. */
+  readonly silentEnded: (ms: number) => string;
 }
 
 /** What one agent adds to the protocol. */
@@ -143,6 +148,8 @@ export interface AcpOpenOptions {
     warn(message: string, fields?: Record<string, unknown>): void;
   };
   readonly now?: () => number;
+  /** How long a turn may go without a sign of life (`silence.ts`); its defaults otherwise. */
+  readonly silence?: SilenceTimes;
 }
 
 /** Order in which requested controls are applied: the model first, its options depend on it. */
@@ -242,6 +249,13 @@ interface Turn {
   ended: boolean;
   readonly done: Promise<void>;
   readonly settle: () => void;
+  /** Nobody watches it: a long silence ends it. */
+  readonly unattended: boolean;
+  /** When the agent last sent anything for the session (the session's clock). */
+  lastSign: number;
+  /** The quiet line was said: once a turn. */
+  saidSilent: boolean;
+  silenceTimer: ReturnType<typeof setTimeout> | null;
 }
 
 function isAbort(error: unknown): boolean {
@@ -261,6 +275,9 @@ export class AcpSession implements DriverSession {
   private turn: Turn | null = null;
   private turns = 0;
   private requests = 0;
+  /** Requests to the person not answered yet: waiting on them is not silence. */
+  private asking = 0;
+  private readonly silence: SilenceTimes;
   private closing: Promise<void> | null = null;
   private closedEmitted = false;
   private readonly now: () => number;
@@ -289,6 +306,7 @@ export class AcpSession implements DriverSession {
     this.configOptions = [...(setup.configOptions ?? [])];
     this.modes = setup.modes ?? null;
     this.now = options.now ?? Date.now;
+    this.silence = options.silence ?? silenceTimes();
   }
 
   /** Starts the agent and opens (or resumes, or forks) its session. */
@@ -622,8 +640,13 @@ export class AcpSession implements DriverSession {
       ended: false,
       done,
       settle,
+      unattended: input.unattended === true,
+      lastSign: this.now(),
+      saidSilent: false,
+      silenceTimer: null,
     };
     this.turn = turn;
+    this.watchSilence(turn);
     this.emit({ type: 'turnStarted', model: this.values.model ?? null });
     this.peer
       .request<PromptResult>(
@@ -715,11 +738,67 @@ export class AcpSession implements DriverSession {
   ): void {
     if (turn.ended) return;
     turn.ended = true;
+    if (turn.silenceTimer !== null) clearTimeout(turn.silenceTimer);
+    turn.silenceTimer = null;
     turn.abort.abort();
     turn.stream.finish(status);
     if (this.turn === turn) this.turn = null;
     this.emit({ type: 'turnEnded', status, model: this.values.model ?? null, error });
     turn.settle();
+  }
+
+  // ---------------------------------------------------------------- silence
+
+  /** The agent sent something for the session: the running turn is alive. */
+  private sign(): void {
+    const turn = this.turn;
+    if (turn !== null && !turn.ended) turn.lastSign = this.now();
+  }
+
+  /**
+   * Arms the turn's one timer for its next deadline: the quiet line, then (for
+   * a turn nobody watches) its end. A sign of life moves the deadline without
+   * touching the timer; the timer finds that out when it fires.
+   */
+  private watchSilence(turn: Turn): void {
+    if (turn.silenceTimer !== null) clearTimeout(turn.silenceTimer);
+    turn.silenceTimer = null;
+    if (turn.ended) return;
+    const { noticeMs, endMs } = this.silence;
+    const after = !turn.saidSilent ? noticeMs : turn.unattended ? endMs : null;
+    if (after === null) return;
+    const wait = Math.max(0, turn.lastSign + after - this.now());
+    turn.silenceTimer = setTimeout(() => this.checkSilence(turn), wait);
+    turn.silenceTimer.unref?.();
+  }
+
+  private checkSilence(turn: Turn): void {
+    turn.silenceTimer = null;
+    if (turn.ended || this.turn !== turn || this.closing !== null) return;
+    const now = this.now();
+    // A call in flight or a question to the person is never silence: count from now.
+    if (this.asking > 0 || turn.stream.inFlight()) {
+      turn.lastSign = now;
+      this.watchSilence(turn);
+      return;
+    }
+    const quiet = now - turn.lastSign;
+    const words = this.options.words();
+    if (!turn.saidSilent && quiet >= this.silence.noticeMs) {
+      turn.saidSilent = true;
+      this.emit({
+        type: 'notice',
+        level: 'info',
+        code: 'silent',
+        text: words.silent(quiet),
+        resetsAt: null,
+      });
+    }
+    if (turn.unattended && quiet >= this.silence.endMs) {
+      this.failTurn(turn, words.silentEnded(quiet), null);
+      return;
+    }
+    this.watchSilence(turn);
   }
 
   // --------------------------------------------------------- from the agent
@@ -728,10 +807,14 @@ export class AcpSession implements DriverSession {
     if (method === METHODS.sessionUpdate) {
       const note = params as SessionNotification | undefined;
       if (!note || note.sessionId !== this.sessionId || !isRecord(note.update)) return;
+      this.sign();
       this.sessionUpdate(note.update);
       return;
     }
-    if (method.startsWith('_')) this.options.hooks.extension?.(method, params, this.handle);
+    if (method.startsWith('_')) {
+      this.sign();
+      this.options.hooks.extension?.(method, params, this.handle);
+    }
   }
 
   private sessionUpdate(update: SessionUpdate): void {
@@ -798,6 +881,8 @@ export class AcpSession implements DriverSession {
       state?.call.title ?? '',
     );
     let answer: Awaited<ReturnType<SessionOptions['onRequest']>>;
+    this.sign();
+    this.asking += 1;
     try {
       answer = await this.options.session.onRequest(
         toolCallId ? { ...person, toolId: toolCallId } : person,
@@ -810,6 +895,9 @@ export class AcpSession implements DriverSession {
         });
       }
       return cancelled;
+    } finally {
+      this.asking -= 1;
+      this.sign();
     }
     if (turn.ended || turn.abort.signal.aborted) return cancelled;
     const chosen = (Array.isArray(request.options) ? request.options : []).find(

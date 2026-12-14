@@ -148,6 +148,27 @@ function isFire(origin: MessageOrigin | null | undefined): boolean {
   return origin?.kind === 'routine' || origin?.kind === 'watch' || origin?.kind === 'briefing';
 }
 
+/**
+ * A message whose turn nobody watches: the app's own fires, a greeting, and what
+ * another agent sends or wakes in a room. The person's own messages and their
+ * delivered answers are watched. A driver may end such a turn when its tool falls silent.
+ */
+export function isUnattended(origin: MessageOrigin | null | undefined): boolean {
+  switch (origin?.kind) {
+    case 'routine':
+    case 'watch':
+    case 'briefing':
+    case 'greeting':
+    case 'presence':
+    case 'agent':
+      return true;
+    case 'room':
+      return origin.agentId !== null;
+    default:
+      return false;
+  }
+}
+
 /** Waits for `work`, at most `ms`; the timer is cleared either way. */
 async function atMost(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1113,7 +1134,11 @@ export class SessionEngine {
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);
-    void this.#deliver(runtime, turn, input);
+    void this.#deliver(
+      runtime,
+      turn,
+      isUnattended(origin) ? { ...input, unattended: true } : input,
+    );
     return turn.id;
   }
 

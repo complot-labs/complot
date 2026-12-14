@@ -283,7 +283,11 @@ function askingAgent(outcome: 'selected' | 'cancelled'): Recorded[] {
   return lines.map(([dir, msg]) => ({ conn: 1, dir, msg }));
 }
 
-async function openScripted(script: Recorded[], answer: string | null) {
+async function openScripted(
+  script: Recorded[],
+  answer: string | null,
+  silence?: { noticeMs: number; endMs: number },
+) {
   const played = replay(script);
   const rec = recorder('C:\\work\\project');
   const options = rec.options({
@@ -301,6 +305,7 @@ async function openScripted(script: Recorded[], answer: string | null) {
     clientVersion: '0.0.0-test',
     graceMs: 0,
     log: quiet,
+    ...(silence === undefined ? {} : { silence }),
   });
   cleanup.push(() => session.close());
   return { session, rec, played };
@@ -425,4 +430,101 @@ describe('the standalone harnesses', () => {
       expect(ran.code).toBe(2);
     },
   );
+});
+
+describe('a turn with no sign of life', () => {
+  const update = (body: Record<string, unknown>) => ({
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: { sessionId: SESSION, update: body },
+  });
+  /** An agent that takes the prompt, says `then`, and nothing more until it is cancelled. */
+  function silentAgent(then: Record<string, unknown>[] = []): Recorded[] {
+    const lines: [Recorded['dir'], Record<string, unknown>][] = [
+      ['out', { jsonrpc: '2.0', id: 1, method: 'initialize' }],
+      ['in', { jsonrpc: '2.0', id: 1, result: { protocolVersion: 1, agentCapabilities: {} } }],
+      ['out', { jsonrpc: '2.0', id: 2, method: 'session/new' }],
+      ['in', { jsonrpc: '2.0', id: 2, result: { sessionId: SESSION } }],
+      ['out', { jsonrpc: '2.0', id: 3, method: 'session/prompt' }],
+      ...then.map((msg): [Recorded['dir'], Record<string, unknown>] => ['in', msg]),
+      ['out', { jsonrpc: '2.0', method: 'session/cancel' }],
+      ['in', { jsonrpc: '2.0', id: 3, result: { stopReason: 'cancelled' } }],
+    ];
+    return lines.map(([dir, msg]) => ({ conn: 1, dir, msg }));
+  }
+  // The real times are 90 s and 5 min (`silence.ts`); a test switch shortens them too.
+  const FAST = { noticeMs: 40, endMs: 150 };
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const notices = (events: readonly DriverEvent[]) => events.filter((e) => e.type === 'notice');
+
+  it('says so in one quiet line, and a watched turn goes on waiting', async () => {
+    const { session, rec } = await openScripted(silentAgent(), null, FAST);
+    await session.send({ text: 'hi', attachments: [] });
+    expect(await rec.next('notice')).toEqual({
+      type: 'notice',
+      level: 'info',
+      code: 'silent',
+      text: 'Tool has said nothing for 1 second',
+      resetsAt: null,
+    });
+    await pause(FAST.endMs * 2);
+    expect(notices(rec.events)).toHaveLength(1);
+    expect(rec.events.some((event) => event.type === 'turnEnded')).toBe(false);
+    // The person has Stop.
+    await session.interrupt();
+    expect(await rec.next('turnEnded')).toMatchObject({ status: 'interrupted' });
+  });
+
+  it('ends a turn nobody watches as failed with that reason, and cancels it on the tool', async () => {
+    const { session, rec, played } = await openScripted(silentAgent(), null, FAST);
+    await session.send({ text: 'hi', attachments: [], unattended: true });
+    expect(await rec.next('turnEnded')).toEqual({
+      type: 'turnEnded',
+      status: 'failed',
+      model: null,
+      error: 'Tool said nothing for 1 second',
+    });
+    const written = played.processes[0]?.written ?? [];
+    expect(written.filter((message) => message.method === 'session/cancel')).toHaveLength(1);
+    expect(notices(rec.events).map((notice) => notice.type === 'notice' && notice.code)).toEqual([
+      'silent',
+    ]);
+  });
+
+  it('never counts a tool call in flight as silence', async () => {
+    const running = update({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call-1',
+      title: 'npm run build',
+      kind: 'execute',
+      status: 'in_progress',
+    });
+    const { session, rec } = await openScripted(silentAgent([running]), null, FAST);
+    await session.send({ text: 'build it', attachments: [], unattended: true });
+    await rec.next('tool');
+    await pause(FAST.endMs * 2);
+    expect(notices(rec.events)).toEqual([]);
+    expect(rec.events.some((event) => event.type === 'turnEnded')).toBe(false);
+    await session.interrupt();
+    expect(await rec.next('turnEnded')).toMatchObject({ status: 'interrupted' });
+  });
+
+  it('reads its times from the test switch only when it is well formed', async () => {
+    const { silenceTimes } = await import('./silence.ts');
+    expect(silenceTimes({})).toEqual({ noticeMs: 90_000, endMs: 300_000 });
+    expect(silenceTimes({ COMPLOT_TEST_SILENCE_MS: '1500,4000' })).toEqual({
+      noticeMs: 1500,
+      endMs: 4000,
+    });
+    expect(silenceTimes({ COMPLOT_TEST_SILENCE_MS: '4000,1500' })).toEqual({
+      noticeMs: 90_000,
+      endMs: 300_000,
+    });
+    expect(acpWords('OpenCode', 'es').silent(90_000)).toBe(
+      'OpenCode no dice nada desde hace 90 segundos',
+    );
+    expect(acpWords('OpenCode', 'en').silentEnded(300_000)).toBe(
+      'OpenCode said nothing for 5 minutes',
+    );
+  });
 });

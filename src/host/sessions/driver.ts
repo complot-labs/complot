@@ -131,6 +131,12 @@ export interface DriverRequest extends PersonRequest {
 export interface TurnInput {
   readonly text: string;
   readonly attachments: readonly Attachment[];
+  /**
+   * Nobody watches this turn (a routine's run, a watch's wake, a greeting, a
+   * task from another agent): a driver may end it as failed when its tool falls
+   * silent for long, so the agent's queue moves. Absent: the person's own turn.
+   */
+  readonly unattended?: boolean;
 }
 
 export interface DriverSession {

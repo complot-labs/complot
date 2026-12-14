@@ -329,3 +329,31 @@ describe('the owner’s data from before', () => {
     ]);
   });
 });
+
+describe('turns nobody watches', () => {
+  it('reach the tool marked unattended: fires, greetings and other agents, never the person', async () => {
+    const { engine, thread, send, end, driver } = await setup();
+    const marks = () => driver.sessions.flatMap((s) => s.sent.map((i) => i.unattended === true));
+    await send('mine');
+    await settle();
+    end();
+    void engine.sendAndWait({
+      threadId: thread.id,
+      text: 'routine fire',
+      origin: { kind: 'routine', routineId: 'r1', name: 'Check' },
+    });
+    await settle();
+    end();
+    await send('a task', { kind: 'agent', agentId: 'a2', name: 'Helper' });
+    await settle();
+    end();
+    await send('hello', { kind: 'greeting' });
+    await settle();
+    end();
+    await send('my answer', { kind: 'answer', questionId: 'q1' });
+    await settle();
+    end();
+    expect(sentTexts(driver)).toEqual(['mine', 'routine fire', 'a task', 'hello', 'my answer']);
+    expect(marks()).toEqual([false, true, true, true, false]);
+  });
+});
