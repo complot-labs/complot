@@ -2828,14 +2828,31 @@
       color: var(--warn);
     }
   }
+  /* Inside the panel (its boundary) and the window: as wide as there is room for, up to
+     360 px; when it is taller than the room, its fields scroll and the actions stay in sight. */
   .ag-routine-pop {
-    width: min(360px, calc(100vw - var(--space-32)));
+    display: flex;
+    flex-direction: column;
+    width: min(360px, var(--available-width, 100vw) - var(--space-16));
+    max-height: var(--available-height, 100vh);
   }
   .ag-routine-form {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--space-12);
     min-width: 0;
+    min-height: 0;
+  }
+  .ag-routine-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-height: 0;
+    overflow-y: auto;
+    /* Room for a field's focus ring inside the scroll. */
+    margin: calc(-1 * var(--space-4));
+    padding: var(--space-4);
   }
   .ag-routine-when {
     display: flex;

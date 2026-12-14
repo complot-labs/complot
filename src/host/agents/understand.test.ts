@@ -196,6 +196,11 @@ describe('the schedule field, in Spanish', () => {
       kind: 'once',
       at: '2026-12-14T07:00',
     });
+    // A bare "a las 5" is the afternoon, as people say it: 17:00.
+    expect(ok('mañana a las 5 recordarme llamar a la tienda', 'es').schedule).toEqual({
+      kind: 'once',
+      at: '2026-12-14T17:00',
+    });
     expect(ok('el viernes a las cinco pedir la comida', 'es').schedule).toEqual({
       kind: 'once',
       at: '2026-12-18T17:00',

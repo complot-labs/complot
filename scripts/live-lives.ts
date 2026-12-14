@@ -7,6 +7,7 @@
  *   node scripts/live-lives.ts --provider opencode --steps look
  *   node scripts/live-lives.ts --provider opencode --model "<part of its name>" --steps classify
  *   node scripts/live-lives.ts --provider opencode --model "<part of its name>" --steps end,legacy
+ *   node scripts/live-lives.ts --provider opencode --model "<part of its name>" --steps date,person
  *
  * `classify` (or `--cases bets,package`) makes an agent (one turn) and asks it for four routines, one turn
  * each, allowing every approval and answering a question with a stand-in fact: a daily summary (permanent), bets that settle
@@ -365,7 +366,7 @@ try {
     await page.keyboard.press('Escape');
   }
 
-  if (steps.some((step) => ['classify', 'end', 'legacy'].includes(step))) {
+  if (steps.some((step) => ['classify', 'end', 'legacy', 'date', 'person'].includes(step))) {
     if (!(await openAgent())) await createAgent();
   }
 
@@ -435,7 +436,72 @@ try {
           said: ((await bubbles()).at(-1) ?? '').slice(0, 300),
         });
       }
+      // Pictured once the turn has settled: what the room keeps, not what it showed while working.
+      await page.waitForTimeout(4000);
       await shot('end');
+    }
+  }
+
+  if (steps.includes('date')) {
+    // A routine whose end is a few minutes away: the app ends it by its date, no turn needed.
+    const end = new Date(Date.now() + 4 * 60_000);
+    const pad = (n: number): string => String(n).padStart(2, '0');
+    const clockText = `${end.getHours() % 12 === 0 ? 12 : end.getHours() % 12}:${pad(end.getMinutes())} ${end.getHours() < 12 ? 'am' : 'pm'}`;
+    const before = new Set(routines().map((r) => r.id));
+    stepStart = turnsRecorded();
+    answerWith = 'Yes, today only, it ends then.';
+    const prompt = `Every day at 9 am, check example.com/sale for the lamp price, but only until today at ${clockText}: the sale ends then.`;
+    await send(prompt);
+    await idle();
+    const made = routines().filter((r) => !before.has(r.id));
+    say(`date: made ${JSON.stringify(made.map((r) => ({ name: r.name, life: r.life })))}`);
+    record('date-made', prompt, 'a routine with a dated end minutes away', {
+      routines: made.map((r) => ({ name: r.name, reason: r.reason, life: r.life })),
+    });
+    const target = made[0];
+    if (target !== undefined) {
+      const until = Date.now() + 6 * 60_000;
+      while (Date.now() < until) {
+        if (routines().find((r) => r.id === target.id)?.ended_by != null) break;
+        await page.waitForTimeout(5000);
+      }
+      const after = routines().find((r) => r.id === target.id);
+      say(`date: ${after?.ended_by ?? 'not ended'} ${after?.ended_reason ?? ''}`);
+      await page.waitForTimeout(3000);
+      await shot('date-ended');
+      record('date-ended', '(its date passes)', 'the app ends it by its date, said once', {
+        endedBy: after?.ended_by ?? null,
+        reason: after?.ended_reason ?? null,
+      });
+    }
+  }
+
+  if (steps.includes('person')) {
+    const bets = routines().find(
+      (r) => r.life?.includes('"until"') === true && r.ended_by === null && /bet/i.test(r.name),
+    );
+    if (bets === undefined) say('person: no bets routine to end');
+    else {
+      await openAgent(bets.agent_id);
+      stepStart = turnsRecorded();
+      const prompt = 'I cashed out all four bets early, so you can stop checking them.';
+      await send(prompt);
+      await idle();
+      const after = routines().find((r) => r.id === bets.id);
+      say(`person: ${after?.ended_by ?? 'still running'} ${after?.ended_reason ?? ''}`);
+      // The picture is taken once the turn has settled.
+      await page.waitForTimeout(4000);
+      await shot('person-ended');
+      record(
+        'person-ended',
+        prompt,
+        'the person says the need is gone; the agent ends it with a fact',
+        {
+          endedBy: after?.ended_by ?? null,
+          reason: after?.ended_reason ?? null,
+          said: ((await bubbles()).at(-1) ?? '').slice(0, 300),
+        },
+      );
     }
   }
 

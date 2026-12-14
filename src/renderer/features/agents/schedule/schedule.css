@@ -178,6 +178,18 @@
     --face: 16px;
     --lane-gap: var(--space-8);
   }
+  /* The ruler's room while its marks are laid out, the frame after the screen opens. */
+  .sc-ruler-wait {
+    height: calc(
+      var(--type-micro-line) +
+      var(--space-4) +
+      var(--lanes) *
+      var(--h-control-sm) +
+      (var(--lanes) - 1) *
+      var(--space-2)
+    );
+    margin-top: calc(-1 * var(--space-12));
+  }
   .sc-ruler-hours {
     position: relative;
     height: var(--type-micro-line);
@@ -415,12 +427,14 @@
     flex-direction: column;
     gap: var(--space-2);
   }
+  /* An open row is drawn by a line around it, not a layer: the reason's field sits on the
+     surface as every field does. */
   .sc-row {
     display: flex;
     flex-direction: column;
     border-radius: var(--r-md);
     &[data-open] {
-      background: var(--fill-1);
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
     }
   }
   .sc-row-line {
@@ -429,6 +443,12 @@
     gap: var(--space-8);
     min-height: var(--h-item);
     padding-inline-end: var(--space-8);
+    border-radius: var(--r-md);
+    /* Focus on the row rings the whole line, its switch included, clear of the text. */
+    &:has(> .sc-row-hit:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: 0;
+    }
   }
   .sc-row-hit {
     display: flex;
@@ -448,8 +468,7 @@
       transition-duration: var(--dur-0);
     }
     &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
+      outline: none;
     }
   }
   .sc-row[data-open] .sc-row-hit:hover {

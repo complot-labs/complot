@@ -259,6 +259,7 @@ function ScheduleRow({ routine, agent, row, group, soonest, open, onOpen, now, r
           {/* Only what runs wears the working face: this routine waits. */}
           <AgentFace
             agent={agent}
+            still
             status={restingOf(state.statuses[agent.id])}
             size={20}
             hint={false}
@@ -335,7 +336,7 @@ function ScheduleRow({ routine, agent, row, group, soonest, open, onOpen, now, r
             <span className="sc-gap" />
             <Button
               size={28}
-              variant="quiet"
+              variant="danger"
               icon="trash"
               data-action="delete"
               onClick={() => removeRoutine(routine, w)}
@@ -404,6 +405,7 @@ function AgentWatches({ agent }: { readonly agent: Agent }) {
               <span className="sc-row-hit" data-still="">
                 <AgentFace
                   agent={agent}
+                  still
                   status={restingOf(state.statuses[agent.id])}
                   size={20}
                   hint={false}
@@ -455,6 +457,7 @@ function BeforeRow({
         <span className="sc-row-hit" data-still="">
           <AgentFace
             agent={agent}
+            still
             status={restingOf(state.statuses[agent.id])}
             size={20}
             hint={false}
@@ -509,7 +512,7 @@ function EndedRow({
     <li className="sc-row" data-routine={routine.id} data-ended="" style={agentPaint(agent.color)}>
       <div className="sc-row-line">
         <span className="sc-row-hit" data-still="">
-          <AgentFace agent={agent} size={20} hint={false} />
+          <AgentFace agent={agent} size={20} hint={false} still />
           <span className="sc-row-text">
             <span className="sc-row-name">{routine.name}</span>
             <span className="sc-row-life">{line}</span>
@@ -707,6 +710,25 @@ export default function ScheduleScreen() {
     y: number;
   } | null>(null);
   const parts = useMemo(() => (view === null ? null : partsOf(view, now)), [view, now]);
+  // The rest is drawn from the store at once; what is heavier (the ruler's marks, Before,
+  // Ended) comes the frame after, in room kept for it, so nothing drawn moves.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setFull(true), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  const lanes = useMemo(() => {
+    const scheduled = new Set(
+      (view?.routines ?? []).filter((r) => r.ended == null).map((r) => r.agentId),
+    );
+    return state.agents.filter((agent) => scheduled.has(agent.id)).length;
+  }, [view, state.agents]);
   const agentById = useMemo(
     () => new Map(state.agents.map((agent) => [agent.id, agent])),
     [state.agents],
@@ -776,21 +798,30 @@ export default function ScheduleScreen() {
           {view !== null && parts !== null && !nothing && (
             <>
               <WeekStrip view={view} day={day} onDay={setDay} />
-              <DayRuler
-                view={view}
-                day={day}
-                now={now}
-                onNew={(agent, minute, anchor) => {
-                  const box = anchor.getBoundingClientRect();
-                  const share = minute / (24 * 60);
-                  setAdding({
-                    agent,
-                    start: { date: date(day), time: hhmm(minute) },
-                    x: box.left + share * box.width,
-                    y: box.bottom,
-                  });
-                }}
-              />
+              {!full && lanes > 0 && (
+                <div
+                  className="sc-ruler-wait"
+                  style={{ '--lanes': lanes } as CSSProperties}
+                  aria-hidden="true"
+                />
+              )}
+              {full && (
+                <DayRuler
+                  view={view}
+                  day={day}
+                  now={now}
+                  onNew={(agent, minute, anchor) => {
+                    const box = anchor.getBoundingClientRect();
+                    const share = minute / (24 * 60);
+                    setAdding({
+                      agent,
+                      start: { date: date(day), time: hhmm(minute) },
+                      x: box.left + share * box.width,
+                      y: box.bottom,
+                    });
+                  }}
+                />
+              )}
               <Part label={w.now} part="now">
                 <ul className="sc-list">
                   {view.running.map((run) => {
@@ -835,27 +866,29 @@ export default function ScheduleScreen() {
                   </div>
                 )}
               </Part>
-              <Part label={w.before} part="before">
-                {parts.before.length === 0 ? (
-                  <p className="sc-quiet">{w.nothingBefore}</p>
-                ) : (
-                  <ul className="sc-list">
-                    {parts.before.map((routine) => {
-                      const agent = agentById.get(routine.agentId);
-                      return agent === undefined ? null : (
-                        <BeforeRow
-                          key={routine.id}
-                          routine={routine}
-                          agent={agent}
-                          runs={view.runs[routine.id] ?? []}
-                          now={now}
-                        />
-                      );
-                    })}
-                  </ul>
-                )}
-              </Part>
-              {parts.ended.length > 0 && (
+              {full && (
+                <Part label={w.before} part="before">
+                  {parts.before.length === 0 ? (
+                    <p className="sc-quiet">{w.nothingBefore}</p>
+                  ) : (
+                    <ul className="sc-list">
+                      {parts.before.map((routine) => {
+                        const agent = agentById.get(routine.agentId);
+                        return agent === undefined ? null : (
+                          <BeforeRow
+                            key={routine.id}
+                            routine={routine}
+                            agent={agent}
+                            runs={view.runs[routine.id] ?? []}
+                            now={now}
+                          />
+                        );
+                      })}
+                    </ul>
+                  )}
+                </Part>
+              )}
+              {full && parts.ended.length > 0 && (
                 <Part label={w.ended} part="ended">
                   <ul className="sc-list">
                     {parts.ended.map((routine) => {

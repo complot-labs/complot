@@ -57,7 +57,8 @@ test('the schedule adds, moves, pauses, runs and opens a routine', async () => {
       await page.locator('[data-field="say"]').fill('every day at 9 am, slow summary of the news');
       const reading = page.locator('.sc-add-reading[data-reading="ok"]');
       await expect(reading).toContainText('Every day at 9:00 am');
-      await expect(reading).toContainText('next:');
+      // Each moment once: the schedule names its hour, so the next run says only its day.
+      await expect(reading).toContainText(/next (today|tomorrow)$/);
       await page.locator('[data-action="add"]').click();
       await expect(page.locator('.ui-toast')).toContainText('added for Keeper');
       await expect(page.locator('.sc-part[data-part="next"] .sc-row')).toHaveCount(1);
@@ -83,7 +84,8 @@ test('the schedule adds, moves, pauses, runs and opens a routine', async () => {
         '12:00 pm',
       );
       await page.mouse.up();
-      const toast = page.locator('.ui-toast', { hasText: 'moved to 12:00 pm' });
+      // The toast names the routine and its new schedule: it moves every day it runs.
+      const toast = page.locator('.ui-toast', { hasText: 'every day at 12:00 pm' });
       await expect(toast).toBeVisible();
       await expect(page.locator('.sc-ruler-mark').first()).toHaveAttribute(
         'aria-label',

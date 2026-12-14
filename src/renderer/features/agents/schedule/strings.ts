@@ -106,9 +106,9 @@ export const scheduleStrings = defineStrings({
     markFailed: (when: string) => `Failed ${when}`,
     markSkipped: (when: string) => `Skipped ${when}`,
     heldRunning: (time: string, since: string, name: string) =>
-      `Skipped the ${time} run: the ${since} run of ${name} was still going`,
+      `Skipped at ${time} because the ${since} run of ${name} was still going`,
     heldWaiting: (time: string, since: string, name: string) =>
-      `Skipped the ${time} run: the ${since} run of ${name} was waiting for you`,
+      `Skipped at ${time} because the ${since} run of ${name} was waiting for you`,
     runAgain: 'Run again',
     markWhy: (line: string, why: string) => `${line}: ${why}`,
     marksOf: (name: string) => `Last runs of ${name}`,
@@ -173,7 +173,7 @@ export const scheduleStrings = defineStrings({
     understoodLife: (when: string, life: string, next: string) =>
       `${when} · ${life} · la próxima, ${next}`,
     dayToday: 'hoy',
-    stripToday: 'hoy',
+    stripToday: 'Hoy',
     dayTomorrow: 'mañana',
     dayOn: (day: string) => `el ${day}`,
     missingWhen: 'Falta cuándo: «todos los días a las 9», «mañana a las 17»',
@@ -214,9 +214,9 @@ export const scheduleStrings = defineStrings({
     markFailed: (when: string) => `Falló ${when}`,
     markSkipped: (when: string) => `Se omitió ${when}`,
     heldRunning: (time: string, since: string, name: string) =>
-      `Se omitió la ejecución de ${laHora(time)} ${time}: la de ${laHora(since)} ${since} de «${name}» seguía en curso`,
+      `Se omitió la ejecución de ${laHora(time)} ${time} porque la de ${laHora(since)} ${since} de «${name}» seguía en curso`,
     heldWaiting: (time: string, since: string, name: string) =>
-      `Se omitió la ejecución de ${laHora(time)} ${time}: la de ${laHora(since)} ${since} de «${name}» esperaba respuesta`,
+      `Se omitió la ejecución de ${laHora(time)} ${time} porque la de ${laHora(since)} ${since} de «${name}» esperaba respuesta`,
     runAgain: 'Ejecutar de nuevo',
     markWhy: (line: string, why: string) => `${line}: ${why}`,
     marksOf: (name: string) => `Últimas ejecuciones de ${name}`,

@@ -160,10 +160,10 @@ describe('a run’s mark', () => {
     expect(say({ outcome: 'failed', error: 'No network' })).toMatch(/^Failed .*: No network$/);
     // A skip names the run that was still going.
     expect(say({ outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } })).toBe(
-      'Skipped the 9:00 am run: the 8:00 am run of Headlines was still going',
+      'Skipped at 9:00 am because the 8:00 am run of Headlines was still going',
     );
     expect(say({ outcome: 'skipped', heldBy: { reason: 'waiting', since: NOW - 2 * HOUR } })).toBe(
-      'Skipped the 9:00 am run: the 8:00 am run of Headlines was waiting for you',
+      'Skipped at 9:00 am because the 8:00 am run of Headlines was waiting for you',
     );
     const es = markWords(
       run('a', 'x', { outcome: 'skipped', heldBy: { reason: 'running', since: NOW - 2 * HOUR } }),
@@ -174,7 +174,7 @@ describe('a run’s mark', () => {
       scheduleStrings.es,
     )?.line;
     expect(es).toBe(
-      'Se omitió la ejecución de las 9:00: la de las 8:00 de «Titulares» seguía en curso',
+      'Se omitió la ejecución de las 9:00 porque la de las 8:00 de «Titulares» seguía en curso',
     );
     expect(say({ outcome: 'skipped' })).toMatch(/^Skipped /);
     expect(say({ news: true })).toMatch(/^Ran .* and had news$/);

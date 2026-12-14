@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -40,7 +40,7 @@ import {
 } from './model';
 import { closeSchedule } from './store';
 import { type ScheduleStrings, scheduleStrings } from './strings';
-import { localZone, markWords } from './words';
+import { fromCapital, localZone, markWords } from './words';
 
 const DAY_MINUTES = 24 * 60;
 /** Where a drag lands: a quarter of an hour. */
@@ -162,7 +162,10 @@ export function WeekStrip({ view, day, onDay }: WeekProps) {
             onClick={() => onDay(start)}
           >
             <span className="sc-day-name">
-              {index === 0 ? w.stripToday : weekdayName(date.getDay() as Weekday, language, 'long')}
+              {/* A label starts with a capital in both languages ("Martes", "Tuesday"). */}
+              {index === 0
+                ? w.stripToday
+                : fromCapital(weekdayName(date.getDay() as Weekday, language, 'long'))}
             </span>
             <span className="sc-day-date">{date.getDate()}</span>
             <span className="sc-day-mark" data-marked={marked === null ? undefined : ''} />
@@ -252,9 +255,11 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
   const hoursRow = useRef<HTMLDivElement>(null);
 
   // The ruler's width decides how close two marks may sit and how many hours are labeled.
-  useEffect(() => {
+  // Read before the first paint, so the marks are laid out once.
+  useLayoutEffect(() => {
     const element = hoursRow.current;
     if (element === null) return;
+    setWidth(Math.round(element.getBoundingClientRect().width));
     const observer = new ResizeObserver(([entry]) => {
       const next = Math.round(entry?.contentRect.width ?? 0);
       setWidth((current) => (current === next ? current : next));
@@ -391,7 +396,7 @@ export function DayRuler({ view, day, now, onNew }: RulerProps) {
       <div className="sc-ruler-lanes" onKeyDown={laneKeys}>
         {lanes.map(({ agent, marks, bands }) => (
           <div key={agent.id} className="sc-lane" data-lane={agent.id}>
-            <AgentFace agent={agent} size={16} hint={false} />
+            <AgentFace agent={agent} size={16} hint={false} still />
             {/* biome-ignore lint/a11y/noStaticElementInteractions: a click on an empty time is a shortcut to the form, which "New routine" also opens */}
             {/* biome-ignore lint/a11y/useKeyWithClickEvents: the form opens from the keyboard through "New routine" */}
             <div
