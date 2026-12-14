@@ -5,7 +5,7 @@ import type { DriverContext } from './driver';
 import { driverLoaders } from './drivers';
 import { SessionEngine } from './engine/engine';
 import { LimitsBook } from './engine/limits';
-import { type DriverLoader, ProviderRegistry } from './engine/providers';
+import { type DriverLoader, FOCUS_REFRESH_MS, ProviderRegistry } from './engine/providers';
 import type { SessionsEvent, SessionsService } from './engine/service';
 import { SessionStore } from './engine/store';
 import * as v from './engine/validate';
@@ -52,6 +52,7 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
   const strings = () => sessionStrings[language()];
   const root = join(ctx.dataDir, 'sessions');
   let engine: SessionEngine | null = null;
+  let limitsBook: LimitsBook | null = null;
 
   const providers = new ProviderRegistry({
     loaders: loadersOverride ?? allowedLoaders(driverLoaders),
@@ -67,7 +68,11 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
     }),
     log: ctx.log,
     strings,
-    onChange: (statuses) => engine?.notify({ type: 'providersChanged', providers: statuses }),
+    onChange: (statuses) => {
+      engine?.notify({ type: 'providersChanged', providers: statuses });
+      // Another account or plan signed in: its usage is not the last one's.
+      limitsBook?.providersChanged();
+    },
   });
   await providers.load();
 
@@ -77,7 +82,9 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
     strings,
     log: ctx.log,
     onChange: (snapshot) => engine?.notify({ type: 'limitsChanged', limits: snapshot }),
+    warnAt: () => ctx.settings.get('limits.warnAt'),
   });
+  limitsBook = limits;
   const writer = new Writer({
     providers,
     choice: () => ctx.settings.get('sessions.writerProvider'),
@@ -266,6 +273,15 @@ function handlers(engine: SessionEngine): Handlers {
     limits: () => engine.limits(),
     generate: (raw) => engine.generate(v.generateRequest(raw)),
     windowFocused: () => engine.windowFocused(),
+    refreshLimits: (raw) => {
+      const p = raw === undefined || raw === null ? {} : v.record(raw);
+      engine.refreshLimits(
+        p.providerId === undefined || p.providerId === null
+          ? null
+          : v.id(p.providerId, 'providerId'),
+        p.maxAgeMs === undefined ? FOCUS_REFRESH_MS : v.int(p.maxAgeMs, 'maxAgeMs', 0, 86_400_000),
+      );
+    },
     sendQueued: (raw) => {
       const p = v.record(raw);
       return engine.sendQueued({

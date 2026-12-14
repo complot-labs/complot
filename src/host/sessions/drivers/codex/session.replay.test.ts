@@ -73,7 +73,14 @@ describe('codex driver, replayed', () => {
     const limits = seen.of('limits').at(-1)?.limits;
     expect(limits?.state).toBe('ok');
     expect(limits?.windows).toEqual([
-      { id: 'primary', label: 'Monthly credits', usedPercent: 0, resetsAt: 1799041766000 },
+      {
+        id: 'primary',
+        label: 'Monthly credits',
+        usedPercent: 0,
+        resetsAt: 1799041766000,
+        // 43 200 minutes, as the tool counts the window.
+        durationMs: 2_592_000_000,
+      },
     ]);
     expect(seen.of('turnEnded')).toEqual([
       { type: 'turnEnded', status: 'completed', model: 'gpt-6-luna', error: null },

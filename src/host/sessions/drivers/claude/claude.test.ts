@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RequestAnswer } from '../../../../shared/sessions';
+import { planWindowName } from '../../../../shared/wording';
 import type { DriverContext, DriverEvent, ProviderDriver } from '../../driver';
 import {
   DISPOSE_BOUND_MS,
@@ -28,7 +29,7 @@ import {
   replayLog,
   sanitize,
 } from './fixtures';
-import { ClaudeLimits } from './limits';
+import { ClaudeLimits, readUsage } from './limits';
 import { ClaudeMapper } from './mapper';
 import { runOnce, toolEnvironment } from './process';
 import { offers, type QueryFactory, userMessage } from './session';
@@ -88,6 +89,8 @@ interface FakeTool {
   auth?: Record<string, unknown> | 'broken';
   located?: boolean;
   settings?: Record<string, unknown>;
+  /** The tool's usage report; absent, the tool has no such request. */
+  usage?: () => unknown;
 }
 
 function fakeDeps(sessions: FixtureSession[], log?: ReplayLog, tool: FakeTool = {}): ClaudeDeps {
@@ -110,7 +113,7 @@ function fakeDeps(sessions: FixtureSession[], log?: ReplayLog, tool: FakeTool = 
       return { code: 0, stdout: auth === 'broken' ? 'nope' : JSON.stringify(auth), stderr: '' };
     },
     loadSdk: async () => ({
-      query: replayFactory(sessions, log, MODELS),
+      query: replayFactory(sessions, log, MODELS, tool.usage),
       resolveSettings: async () => ({ effective: tool.settings ?? {} }),
     }),
   };
@@ -1248,5 +1251,229 @@ describe('claude helpers', () => {
     expect(clean).not.toContain('me@example.org');
     expect(clean).not.toContain('Users');
     expect(clean).toContain('mail person@example.com at <cwd>');
+  });
+});
+
+// -------------------------------------------------------------------- usage
+
+function usageFixture(): Record<string, unknown> {
+  const recorded = JSON.parse(
+    readFileSync(join(import.meta.dirname, 'fixtures', 'usage-report.json'), 'utf8'),
+  ) as { report: Record<string, unknown> };
+  return recorded.report;
+}
+
+const WEEK_RESET = Date.parse('2026-12-18T21:00:00Z');
+
+describe('claude usage, as its own /usage reports it', () => {
+  it('reads every window of the report under its own reset, a model’s window by its name', () => {
+    const reading = readUsage(usageFixture());
+    expect(reading).toEqual({
+      kind: 'windows',
+      reached: false,
+      windows: [
+        {
+          id: 'seven_day',
+          label: '',
+          usedPercent: 37.4,
+          resetsAt: WEEK_RESET,
+          durationMs: 7 * 24 * 3_600_000,
+        },
+        {
+          id: 'seven_day_fable',
+          label: 'Weekly Fable',
+          usedPercent: 5.2,
+          resetsAt: WEEK_RESET,
+          durationMs: 7 * 24 * 3_600_000,
+        },
+      ],
+    });
+    if (reading?.kind !== 'windows') throw new Error('no windows');
+    // "Weekly" and "Weekly · Fable" on screen, as words.md names them.
+    expect(reading.windows.map((window) => planWindowName(window))).toMatchObject([
+      { span: { unit: 'weekly' }, scope: null },
+      { span: { unit: 'weekly' }, scope: 'Fable' },
+    ]);
+  });
+
+  it('reads a report without the rows from its named windows', () => {
+    const report = usageFixture();
+    const limits = { ...(report.rate_limits as Record<string, unknown>) };
+    delete limits.limits;
+    limits.five_hour = {
+      utilization: 1,
+      utilization_precise: 1,
+      resets_at: '2026-12-13T20:00:00+00:00',
+    };
+    const reading = readUsage({ ...report, rate_limits: limits });
+    if (reading?.kind !== 'windows') throw new Error('no windows');
+    expect(reading.windows.map((window) => [window.id, window.label, window.usedPercent])).toEqual([
+      // A report counts in percents: 1 is 1 %, never 100 %.
+      ['five_hour', '', 1],
+      ['seven_day', '', 37.4],
+      ['seven_day_fable', 'Weekly Fable', 5.2],
+    ]);
+  });
+
+  it('says so when the account has no plan limits, and nothing when the answer is not a report', () => {
+    expect(readUsage({ rate_limits_available: false, rate_limits: null })).toEqual({
+      kind: 'none',
+    });
+    expect(readUsage('nope')).toBeNull();
+    expect(readUsage({ rate_limits_available: true })).toBeNull();
+  });
+
+  it('reads usage without a turn: the tool starts for it alone and is stopped', async () => {
+    const { deps, count } = countedDeps([]);
+    const log = replayLog();
+    const tool = fakeDeps([], log, { usage: () => usageFixture() });
+    const driver = new ClaudeDriver(context(), {
+      ...deps,
+      loadSdk: async () => {
+        const sdk = await tool.loadSdk();
+        return {
+          ...sdk,
+          query: (params) => {
+            const query = sdk.query(params);
+            count.started++;
+            count.running++;
+            return {
+              ...query,
+              close: () => {
+                count.running--;
+                query.close();
+              },
+            };
+          },
+        };
+      },
+    });
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    const startedBefore = count.started;
+    const limits = await driver.limits();
+    expect(limits?.windows.map((window) => [window.id, window.usedPercent])).toEqual([
+      ['seven_day', 37.4],
+      ['seven_day_fable', 5.2],
+    ]);
+    expect(limits?.state).toBe('ok');
+    expect(limits?.unavailable).toBeNull();
+    expect(count.started).toBe(startedBefore + 1);
+    expect(count.running).toBe(0);
+    expect(log.usageAsks).toBe(1);
+    // No prompt was sent: nothing but the start-up options was asked of the tool.
+    expect(log.options.at(-1)?.persistSession).toBe(false);
+  });
+
+  it('asks a running session before it starts the tool again', async () => {
+    const { deps, count } = countedDeps([]);
+    const log = replayLog();
+    const tool = fakeDeps([], log, { usage: () => usageFixture() });
+    const driver = new ClaudeDriver(context(), {
+      ...deps,
+      loadSdk: async () => {
+        const sdk = await tool.loadSdk();
+        return {
+          ...sdk,
+          query: (params) => {
+            count.started++;
+            return sdk.query(params);
+          },
+        };
+      },
+    });
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(rec.options());
+    const started = count.started;
+    await driver.limits();
+    expect(count.started).toBe(started);
+    expect(log.usageAsks).toBe(1);
+    await session.close();
+  });
+
+  it('a tool without the report says it could not give one', async () => {
+    const driver = new ClaudeDriver(context(), fakeDeps([]));
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    await expect(driver.limits()).rejects.toThrow(claudeStrings.en.usageUnread);
+  });
+
+  it('an account without plan limits gets the tool’s reason, not a zero', async () => {
+    const driver = new ClaudeDriver(
+      context(),
+      fakeDeps([], undefined, { usage: () => ({ rate_limits_available: false }) }),
+    );
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    const limits = await driver.limits();
+    expect(limits?.windows).toEqual([]);
+    expect(limits?.unavailable).toBe(claudeStrings.en.limitsNone);
+  });
+
+  it('an event of a turn moves the windows it names and keeps the others', () => {
+    const { mapper, limits } = mapperFor();
+    const reading = readUsage(usageFixture());
+    if (reading === null) throw new Error('no reading');
+    limits.fromReport(reading, 500);
+    // Claude Code 2.1.346 during a turn: one window, as a fraction.
+    const events = play(mapper, [
+      {
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          resetsAt: WEEK_RESET / 1000,
+          rateLimitType: 'seven_day',
+          overageStatus: 'rejected',
+          overageDisabledReason: 'out_of_credits',
+          isUsingOverage: false,
+          unifiedWindows: {
+            seven_day: { utilization: 0.38, resetsAt: WEEK_RESET / 1000, status: 'allowed' },
+          },
+        },
+      },
+    ]);
+    const sent = events.find((event) => event.type === 'limits');
+    expect(sent).toMatchObject({
+      limits: {
+        state: 'ok',
+        windows: [
+          { id: 'seven_day', usedPercent: 38, resetsAt: WEEK_RESET },
+          { id: 'seven_day_fable', label: 'Weekly Fable', usedPercent: 5.2 },
+        ],
+      },
+    });
+  });
+
+  it('a refusal reaches the limit, and a later allowed event lifts it', () => {
+    const { mapper } = mapperFor();
+    const [reached] = play(mapper, [
+      {
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'rejected',
+          resetsAt: 1_800_000_000,
+          rateLimitType: 'five_hour',
+        },
+      },
+    ]);
+    expect(reached).toMatchObject({
+      limits: { state: 'reached', windows: [{ id: 'five_hour', usedPercent: 100 }] },
+    });
+    const [lifted] = play(mapper, [
+      {
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          resetsAt: 1_800_018_000,
+          rateLimitType: 'five_hour',
+          utilization: 0.02,
+        },
+      },
+    ]);
+    expect(lifted).toMatchObject({
+      limits: { state: 'ok', windows: [{ id: 'five_hour', usedPercent: 2 }] },
+    });
   });
 });

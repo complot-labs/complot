@@ -303,6 +303,12 @@ export class SessionEngine {
     this.#o.limits.refreshIfOlder(FOCUS_REFRESH_MS);
   }
 
+  /** Asks one tool, or every tool, for its usage again when the last ask is older than `maxAgeMs`. */
+  refreshLimits(providerId: string | null, maxAgeMs: number): void {
+    if (this.#stopping) return;
+    this.#o.limits.refreshIfOlder(maxAgeMs, providerId);
+  }
+
   async controls(params: Params<'controls'>): Promise<readonly SessionControl[]> {
     this.#requireProvider(params.providerId);
     return this.#o.providers.controls(params.providerId, params.values);

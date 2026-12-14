@@ -13,6 +13,7 @@ import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { GrokDriver } from './index.ts';
+import { grokLimits, grokWindows } from './limits.ts';
 import { grokStrings } from './strings.ts';
 
 function fixture(name: string) {
@@ -96,14 +97,15 @@ describe('grok driver, replayed', () => {
     const driver = setup(SCENARIOS.tiny());
     const probe = await driver.probe();
     expect(probe).toMatchObject({ state: 'ready', version: '1.0.96' });
+    // Plan usage is asked with Grok's own billing request (see the usage tests below).
     expect(probe.capabilities).toEqual(
-      expect.arrayContaining(['approvals', 'interrupt', 'resume', 'images', 'tools']),
+      expect.arrayContaining(['approvals', 'interrupt', 'resume', 'images', 'tools', 'limits']),
     );
     expect(probe.missing).toMatchObject({
-      limits: grokStrings.en.limits,
       sandbox: grokStrings.en.sandbox,
       steer: grokStrings.en.steer,
     });
+    expect(probe.missing.limits).toBeUndefined();
     expect(JSON.stringify(probe)).not.toContain('@');
   });
 
@@ -266,4 +268,53 @@ it('names its controls in the interface language; the values keep the words of t
   } finally {
     language = 'en';
   }
+});
+
+describe('grok usage, as its own billing request reports it', () => {
+  // The answer's shape as Grok 1.0.106 sent it to `_x.ai/billing`; its values are invented.
+  it('reads the share of the period’s credits, under the period’s own reset', async () => {
+    const played = replay(fixture('billing'), { only: [1] });
+    const driver = setup(played);
+    const limits = await driver.limits();
+    expect(limits).toMatchObject({
+      providerId: 'grok',
+      state: 'ok',
+      unavailable: null,
+      windows: [
+        {
+          id: 'weekly',
+          label: 'weekly credits',
+          usedPercent: 37,
+          resetsAt: Date.parse('2026-12-15T10:00:00Z'),
+          durationMs: 7 * 24 * 3_600_000,
+        },
+      ],
+    });
+    // Asked without a session, and the agent started for it is gone.
+    expect(played.processes).toHaveLength(1);
+    expect(played.processes[0]?.written.map((message) => message.method)).toEqual([
+      'initialize',
+      '_x.ai/billing',
+    ]);
+    expect(played.processes[0]?.closed).toBe(true);
+  });
+
+  it('a Grok without the request says so, with no window and no zero', async () => {
+    const played = replay(fixture('billing'), { only: [2] });
+    const driver = setup(played);
+    const limits = await driver.limits();
+    expect(limits?.windows).toEqual([]);
+    expect(limits?.unavailable).toBe(grokStrings.en.limits);
+  });
+
+  it('an answer that holds no share of a period is nothing, not a zero', () => {
+    expect(grokWindows({ config: { prepaidBalance: { val: 0 } } })).toBeNull();
+    expect(grokWindows(null)).toBeNull();
+    const limits = grokLimits({ config: {} }, grokStrings.en.limitsNone, 5);
+    expect(limits).toMatchObject({
+      windows: [],
+      unavailable: grokStrings.en.limitsNone,
+      updatedAt: 5,
+    });
+  });
 });

@@ -515,7 +515,7 @@ class DemoSession implements DriverSession {
       case 'limit': {
         await this.#wait(signal);
         const reached = step.reached === true;
-        const limits = this.#driver.snapshot(reached ? 'reached' : 'warning');
+        const limits = this.#driver.reach(reached ? 'reached' : 'warning', step.liftMs ?? null);
         this.#emit({ type: 'limits', limits });
         this.#emit({
           type: 'notice',
@@ -698,14 +698,40 @@ export class DemoDriver implements ProviderDriver {
     return session;
   }
 
+  /**
+   * The demo account's usage, as a tool keeps it on its side: a limit reached
+   * holds until its window resets, then the window starts over.
+   */
+  #usage: { state: ProviderLimits['state']; resetsAt: number | null } = {
+    state: 'ok',
+    resetsAt: null,
+  };
+
   async limits(): Promise<ProviderLimits | null> {
     this.#life.check();
-    return this.snapshot('ok');
+    return this.snapshot(this.#current());
+  }
+
+  /** A turn used the plan up to a warning or to its limit; `liftMs` brings the reset near. */
+  reach(state: 'warning' | 'reached', liftMs: number | null): ProviderLimits {
+    const hour = 3_600_000;
+    const resetsAt =
+      liftMs === null ? Math.floor(Date.now() / hour) * hour + 5 * hour : Date.now() + liftMs;
+    this.#usage = { state, resetsAt };
+    return this.snapshot(state);
+  }
+
+  #current(): ProviderLimits['state'] {
+    const { resetsAt } = this.#usage;
+    if (resetsAt !== null && Date.now() >= resetsAt) this.#usage = { state: 'ok', resetsAt: null };
+    return this.#usage.state;
   }
 
   snapshot(state: ProviderLimits['state']): ProviderLimits {
     const hour = 3_600_000;
     const base = Math.floor(Date.now() / hour) * hour;
+    const fiveHourReset =
+      state === 'ok' ? base + 5 * hour : (this.#usage.resetsAt ?? base + 5 * hour);
     return {
       providerId: this.id,
       account: null,
@@ -715,7 +741,7 @@ export class DemoDriver implements ProviderDriver {
           id: 'five_hour',
           label: '5-hour',
           usedPercent: state === 'ok' ? 12 : state === 'reached' ? 100 : 85,
-          resetsAt: base + 5 * hour,
+          resetsAt: fiveHourReset,
           durationMs: 5 * hour,
         },
         {
