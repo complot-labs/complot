@@ -184,7 +184,6 @@ export function AgentsMain() {
           }
         />
       )}
-      {state.phase === 'ready' && agent === null && <FirstRun />}
       {/* The Schedule stands in place of the room; the room stays as it was underneath. */}
       {scheduleOpen && (
         <Suspense fallback={null}>
@@ -192,6 +191,7 @@ export function AgentsMain() {
         </Suspense>
       )}
       <div className={scheduleOpen ? 'hidden' : 'contents'}>
+        {state.phase === 'ready' && agent === null && <FirstRun />}
         {state.phase === 'ready' && agent !== null && room === null && <Room agent={agent} />}
         {state.phase === 'ready' && agent !== null && room !== null && (
           <RoomView key={room.id} room={room} />
