@@ -34,6 +34,8 @@ export interface AgyFeatures {
   readonly addDir: boolean;
   /** `--dangerously-skip-permissions`, with the help's own description of it. */
   readonly skipPermissions: string | null;
+  /** The `usage` subcommand (1.5.22 and later): the account's quota, without a turn. */
+  readonly usage: boolean;
 }
 
 export interface ModelFamily {
@@ -111,6 +113,7 @@ export function parseHelp(help: string, version: string | null): AgyFeatures {
     conversation: flagLine(help, '--conversation') !== null,
     addDir: flagLine(help, '--add-dir') !== null,
     skipPermissions: skip ? skip.replace(/^\s*--dangerously-skip-permissions\s*/, '').trim() : null,
+    usage: /^\s+usage\s{2,}\S/m.test(help),
   };
 }
 

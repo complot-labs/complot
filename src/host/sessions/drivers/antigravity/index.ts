@@ -12,7 +12,7 @@
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type { Capability, ProviderLimits, SessionControl } from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,
@@ -34,6 +34,7 @@ import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
 import { type AgyFeatures, type AgyModel, parseHelp, parseModels } from './catalog.ts';
 import { type AgyCatalog, buildControls, launchArgs, modelId, resolveValues } from './controls.ts';
+import { AgyUsage } from './limits.ts';
 import { AGY_ENV, type AgyControlSource, AgySession } from './session.ts';
 import { agyWords } from './strings.ts';
 
@@ -85,6 +86,16 @@ export class AgyDriver implements ProviderDriver {
   /** Every process and command this driver started, until it ends; refuses work after dispose. */
   readonly #life = new DriverLife('Antigravity');
   readonly #unavailable: Record<string, string> = {};
+  /** Its plan usage, through its own `usage` command (limits.ts). */
+  readonly #usage = new AgyUsage({
+    run: () => this.#run(),
+    words: () => this.#words(),
+    now: () => this.#now(),
+    cwd: () => {
+      mkdirSync(this.#context.cacheDir, { recursive: true });
+      return this.#context.cacheDir;
+    },
+  });
 
   constructor(context: DriverContext, deps: AgyDeps = {}) {
     this.#context = context;
@@ -199,6 +210,7 @@ export class AgyDriver implements ProviderDriver {
 
   async #probe(): Promise<ProviderProbe> {
     const words = this.#words();
+    this.#usage.forget();
     const base = { version: null, account: null, capabilities: [], missing: {} };
     const located = this.#locate();
     if (located.kind === 'overrideMissing') {
@@ -250,11 +262,12 @@ export class AgyDriver implements ProviderDriver {
       steer: words.steer,
       images: words.images,
       fork: words.fork,
-      limits: words.limits,
+      ...(features.usage ? {} : { limits: words.limitsOldVersion }),
       instructions: words.instructions,
       tools: words.tools,
     };
     if (features.conversation) capabilities.push('resume');
+    if (features.usage) capabilities.push('limits');
     return {
       state: 'ready',
       reason: null,
@@ -264,6 +277,13 @@ export class AgyDriver implements ProviderDriver {
       capabilities,
       missing,
     };
+  }
+
+  /** Its plan usage, read with its own command; never a turn. */
+  async limits(): Promise<ProviderLimits | null> {
+    this.#life.check();
+    const located = this.#locate();
+    return located.kind === 'found' ? this.#usage.read(located.path) : null;
   }
 
   async #ready(path: string): Promise<AgyCatalog | null> {
