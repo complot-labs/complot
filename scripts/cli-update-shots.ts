@@ -134,7 +134,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
       COMPLOT_TEST_TOOL_UPDATES: JSON.stringify({
         tools: TOOLS.map((id) => ({ providerId: id, tool: tools[id]?.path, feed: feed.url(id) })),
         delayMs: 1500,
-        limitMs: 6000,
+        limitMs: 12_000,
         questionMs: 1500,
       }),
     },
@@ -214,7 +214,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
       ['network', 'no network connection: Try again, the command by hand'],
       ['missing', 'npm missing: "Could not find npm", the command by hand, no Try again'],
       ['question', 'it stopped to ask a question nobody can answer: the command by hand'],
-      ['hang', 'stopped after its time (6 s in this run): Try again'],
+      ['hang', 'stopped after its time (12 s in this run): Try again'],
     ];
     for (const [kind, what] of failures) {
       const tool = await again('claude', kind);
@@ -262,8 +262,19 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
       `waiting-thread-${tag}`,
       `Demo waits for its running thread: "updates when a thread finishes" with Cancel; nothing ran yet (${tag})`,
     );
+    // A thread still working, or an update running, would hold the app's quit on its question:
+    // the thread is stopped and the update it held is let run to its end.
+    await page.keyboard.press('Escape');
+    await stop.click();
+    await accounts();
+    await line('demo').filter({ hasText: LATEST }).waitFor({ timeout: 30_000 });
   } finally {
-    await app.close();
+    // Never left hanging on the quit question: after half a minute this run's own app is ended.
+    const closed = await Promise.race([
+      app.close().then(() => true),
+      new Promise<boolean>((done) => setTimeout(() => done(false), 30_000)),
+    ]);
+    if (!closed) app.process().kill();
     await feed.close();
     removeDir(folder);
   }

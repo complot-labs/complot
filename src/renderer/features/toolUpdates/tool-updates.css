@@ -12,6 +12,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    container: tu-block / inline-size;
   }
   /* The one changing line: a glyph, the words, the action at the end. */
   .tu-line {
@@ -51,11 +52,20 @@
   }
   /* After a failure: the tool's own line, to run by hand, under the words. */
   .tu-hand {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
+    gap: var(--space-4) var(--space-8);
     padding-inline-start: var(--space-24);
+  }
+  /* Narrow: the label above, so the line keeps the whole width and wraps as little as it can. */
+  @container tu-block (width < 560px) {
+    .tu-hand {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .tu-hand-label {
+      grid-column: 1 / -1;
+    }
   }
   .tu-hand-label {
     flex: none;
@@ -63,7 +73,6 @@
     white-space: nowrap;
   }
   .tu-command {
-    flex: 1;
     min-width: 0;
     color: var(--text);
     font-family: var(--font-mono);
