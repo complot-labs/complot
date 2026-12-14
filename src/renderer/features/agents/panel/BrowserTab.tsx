@@ -38,8 +38,13 @@ function CardMark({ card }: { readonly card: PageCard }) {
   const v = useStrings(browserViewStrings);
   if (card.state === 'failed' && card.error !== null) {
     const failure = failureOf(card.error);
+    // Again to the address it tried: a page that failed before it got there is still blank.
     const retry = (): void => {
-      void host.call('browser.go', { tabId: card.id, action: 'reload' }).catch(fail);
+      const again =
+        card.address !== ''
+          ? host.call('browser.navigate', { tabId: card.id, url: card.address })
+          : host.call('browser.go', { tabId: card.id, action: 'reload' });
+      void again.catch(fail);
     };
     return (
       <span className="ag-card-mark" data-tone="bad">
