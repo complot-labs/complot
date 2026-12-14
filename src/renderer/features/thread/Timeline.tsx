@@ -105,6 +105,11 @@ const VIEW_GUESS = 1200;
 const YIELD_MS = 160;
 /** A row the person just pressed that grows within this time is being read: the view stays on it. */
 const PRESS_MS = 2 * MOTION.slide;
+/**
+ * After the view's width changed (a side panel opened, the window narrowed), the browser lays the
+ * rows out again for this long and may move the view itself (a clamp, its scroll anchoring).
+ */
+const REFLOW_MS = 2 * MOTION.slide;
 /** Threads whose scroll position and row heights are remembered. */
 const REMEMBERED = 24;
 
@@ -397,6 +402,9 @@ function TimelineView({
     pressedKey: null as string | null,
     pressedAt: 0,
     viewport: VIEW_GUESS,
+    /** The view's width when the timeline last measured it, and when that width changed. */
+    width: 0,
+    widthAt: 0,
     askedOlderFor: null as string | null,
     started: false,
   });
@@ -505,6 +513,10 @@ function TimelineView({
     if (view === null) return;
     const current = state.current;
     current.viewport = view.clientHeight;
+    if (view.clientWidth !== current.width) {
+      current.width = view.clientWidth;
+      current.widthAt = performance.now();
+    }
     const follow = current.pinned && !current.holding && performance.now() >= current.yieldUntil;
     if (follow) {
       const end = view.scrollHeight - view.clientHeight;
@@ -665,6 +677,9 @@ function TimelineView({
         top,
         distance,
         programmatic,
+        // A move made as the view narrowed or widened: the rows are being laid out again.
+        reflowed:
+          view.clientWidth !== current.width || performance.now() - current.widthAt < REFLOW_MS,
       });
       current.previousTop = top;
       captureAnchor();

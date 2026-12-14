@@ -491,7 +491,9 @@ function QuestionNotice({
       {/* One shape for "the agent asks you": the request card of every thread. */}
       <section className="th-request ab-question" data-question={id} aria-label={question.text}>
         <header className="th-request-head">
-          <Icon name="circle-help" size={16} />
+          <span className="th-request-mark">
+            <Icon name="circle-help" size={14} />
+          </span>
           <span>{question.text}</span>
         </header>
         {question.options.length > 0 && (

@@ -87,9 +87,6 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'outcomeMissed',
     'outcomeSkipped',
     'outcomeNothingNew',
-    // Why a fire was skipped: "Last run was skipped just now · the 9:37 pm run was still waiting".
-    'heldWaiting',
-    'heldRunning',
     // The unit after a number field: "every [2] hours".
     'routineHours',
     // The unit after a number field in Settings: "[4000] characters", "[30] min".
