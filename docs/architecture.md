@@ -13,7 +13,7 @@
 - Main brokers one `MessagePort` per peer: one for itself and one per window (`host:request-port` → `host:port`). RPC traffic then flows renderer ↔ host directly, never through main. Main ↔ renderer IPC is only for window concerns (`src/shared/bridge.ts`).
 - When the host dies, main tells each window (`host:down`) and sends a new port once it is back; the renderer's client re-subscribes and flushes queued calls without a reload. `<html data-host>` reflects the state.
 - Close (X) hides to the tray; only Quit (tray) ends the app. `<html data-window="hidden|visible">` and `onWindowVisibility()` tell features to pause.
-- Data folder: `%APPDATA%\ComplotDesktop` (packaged), `%APPDATA%\ComplotDesktop-dev` (unpackaged), or `COMPLOT_DATA_DIR`. Inside: `complot.db` (WAL), `logs/{main,host}.log` (JSON lines, rotated, redacted), `window-state.json`, `session/` (Chromium).
+- Data folder: `COMPLOT_DATA_DIR` when set, else `%APPDATA%\ComplotDesktop` (packaged). An unpackaged start with no folder of its own is refused before a window, the host or the database exist (`src/main/data-dir.ts`); `COMPLOT_DEV_DEFAULT_DATA=1` asks for the shared `%APPDATA%\ComplotDesktop-dev` on purpose. Every test and script passes its own folder under `.tmp`. Inside: `complot.db` (WAL), `logs/{main,host}.log` (JSON lines, rotated, redacted), `window-state.json`, `session/` (Chromium).
 - `src/node/` is code shared by main and host only; `src/shared/` must run anywhere (no Node or DOM APIs).
 
 ## The RPC contract
@@ -81,7 +81,7 @@ export default defineDomain('notes', {
 
 | Command | What it does |
 |---|---|
-| `pnpm dev` | Dev server with hot reload (data in `ComplotDesktop-dev`; F12 opens devtools) |
+| `pnpm dev` | Dev server with hot reload (F12 opens devtools). Needs `COMPLOT_DATA_DIR`, or `COMPLOT_DEV_DEFAULT_DATA=1` for `ComplotDesktop-dev`; refuses to start otherwise |
 | `pnpm typecheck` / `pnpm lint` / `pnpm test` | TypeScript (node, preload, web projects), Biome, Vitest |
 | `pnpm smoke` | Builds, then drives the real app with Playwright on a temp data folder; prints idle memory per process (also `test-results/memory.json`) |
 | `pnpm shot -- --out x.png [--route "/#/dev/gallery"] [--theme dark\|light] [--material none\|mica\|acrylic] [--language en\|es] [--width 1280 --height 800] [--frame] [--no-build] [--keep]` | Builds and screenshots the real app on a temp data folder. `--frame` captures the window from the screen, with native caption buttons and material. |
