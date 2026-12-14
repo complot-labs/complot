@@ -172,16 +172,3 @@ describe('a reset in the person’s own zone', () => {
     expect(clockText(reset, now, 'en', 'America/Asuncion')).toBe('Jan 11, 3:44 pm');
   });
 });
-
-describe('a reset to the minute', () => {
-  it('is written to the nearest minute, as the tool writes it', () => {
-    // Claude Code's week ended at 14:59:59.68 UTC; its own line read "12pm" in Asunción.
-    const now = Date.parse('2026-12-19T12:00:00Z');
-    expect(clockText(Date.parse('2026-12-19T14:59:59.680Z'), now, 'en', 'America/Asuncion')).toBe(
-      '12:00 pm',
-    );
-    expect(clockText(Date.parse('2026-12-19T15:00:29.000Z'), now, 'en', 'America/Asuncion')).toBe(
-      '12:00 pm',
-    );
-  });
-});

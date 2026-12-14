@@ -111,8 +111,7 @@ export function clockText(
   timeZone?: string,
 ): string {
   const locale = language === 'es' ? 'es' : 'en';
-  // To the nearest minute, as a tool writes it: a reset at 11:59:59.5 is noon.
-  const date = new Date(Math.round(at / MINUTE) * MINUTE);
+  const date = new Date(at);
   const zone = timeZone === undefined ? {} : { timeZone };
   // The calendar day in that zone, across its changes of offset (daylight saving).
   const dayOf = new Intl.DateTimeFormat('en-CA', {

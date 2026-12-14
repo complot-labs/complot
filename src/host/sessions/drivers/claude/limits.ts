@@ -59,9 +59,16 @@ function text(value: unknown): string | null {
 }
 
 /** An ISO time the report writes, to milliseconds. */
+const MINUTE = 60_000;
+
+/**
+ * A report's reset, to the nearest minute. Claude Code 2.1.346 gives a moment just
+ * before the minute its window turns at (14:59:59.52, .68, .74 in three reads of one
+ * week) and writes that week as resetting at the hour itself ("12pm" in Asunción).
+ */
 function isoMs(value: unknown): number | null {
   const at = typeof value === 'string' ? Date.parse(value) : Number.NaN;
-  return Number.isFinite(at) ? at : null;
+  return Number.isFinite(at) ? Math.round(at / MINUTE) * MINUTE : null;
 }
 
 function share(percent: number): number {

@@ -1317,6 +1317,27 @@ describe('claude usage, as its own /usage reports it', () => {
     expect(reading.windows.map((window) => window.usedPercent)).toEqual([22]);
   });
 
+  it('takes a reset to the minute, as the tool writes it', () => {
+    // Claude Code 2.1.346 gave 14:59:59.68 for a week it wrote as resetting at "12pm" (UTC-3).
+    const report = usageFixture();
+    const limits = { ...(report.rate_limits as Record<string, unknown>) };
+    limits.limits = [
+      {
+        kind: 'weekly_all',
+        group: 'weekly',
+        percent: 22,
+        percent_precise: 21.2,
+        severity: 'normal',
+        resets_at: '2026-12-19T14:59:59.679982+00:00',
+        scope: null,
+        is_active: true,
+      },
+    ];
+    const reading = readUsage({ ...report, rate_limits: limits });
+    if (reading?.kind !== 'windows') throw new Error('no windows');
+    expect(reading.windows[0]?.resetsAt).toBe(Date.parse('2026-12-19T15:00:00Z'));
+  });
+
   it('reads a report without the rows from its named windows', () => {
     const report = usageFixture();
     const limits = { ...(report.rate_limits as Record<string, unknown>) };
