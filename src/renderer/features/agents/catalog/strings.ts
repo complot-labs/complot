@@ -390,7 +390,7 @@ export const appsStrings = defineStrings({
     watchEnded: 'Terminada',
     watchEndedDate: 'Llegó su fecha de fin',
     watchEndedAgent: 'La terminó el agente',
-    watchStartAgain: 'Volver a iniciar',
+    watchStartAgain: 'Volver a empezar',
     lookFirstRead: 'Primera mirada',
     lookSame: (looks: number) => (looks === 1 ? 'Sin cambios' : `Sin cambios · ${looks} miradas`),
     lookWokeLine: (line: string) => `Lo despertó · ${line}`,
