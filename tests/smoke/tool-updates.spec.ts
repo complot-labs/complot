@@ -17,7 +17,10 @@ import {
  * tool can (cleanly, in steps, refused, locked, asking, hanging), and a feed served here, on
  * loopback, that names a newer version. Three tools stand in (the scripted demo tool and the
  * recorded Claude Code and Codex, so no real tool starts): no real tool is read or updated and
- * nothing leaves this computer. Update runs in the background: no terminal in the page.
+ * nothing leaves this computer.
+ *
+ * Each update is a row at the foot of the left column, above Settings; Update runs it right
+ * there, in the background, with a bar: no terminal anywhere, and no command outside Details.
  */
 
 test.describe.configure({ mode: 'serial' });
@@ -27,6 +30,7 @@ const LATEST = '2.4.5';
 const PLAN = join(ROOT, 'src/host/sessions/drivers/claude/fixtures/constructed-plan.json');
 const CODEX = join(ROOT, 'src/host/sessions/drivers/codex/fixtures/one-word.jsonl');
 const RUN = join(ROOT, '.tmp', `tool-updates-${process.pid}`);
+const DATA = join(RUN, 'data');
 const TOOLS = ['demo', 'claude', 'codex'];
 
 let feed: Feed;
@@ -46,11 +50,15 @@ function standIn(providerId: string, kind: StandInKind): StandInTool {
   return tool;
 }
 
-async function launch(providers: readonly string[], dataDir: string): Promise<void> {
+async function launch(
+  providers: readonly string[],
+  dataDir: string,
+  settings: Readonly<Record<string, unknown>> = {},
+): Promise<void> {
   mkdirSync(dataDir, { recursive: true });
   ({ app, page } = await launchApp({
     dataDir,
-    settings: { 'appearance.theme': 'dark' },
+    settings: { 'appearance.theme': 'dark', ...settings },
     env: {
       COMPLOT_PROVIDERS: providers.join(','),
       COMPLOT_TEST_CLAUDE_REPLAY: PLAN,
@@ -74,7 +82,7 @@ test.beforeAll(async () => {
   standIn('demo', 'steps');
   standIn('claude', 'clean');
   standIn('codex', 'clean');
-  await launch(TOOLS, join(RUN, 'data'));
+  await launch(TOOLS, DATA);
 });
 
 test.afterAll(async () => {
@@ -90,6 +98,13 @@ const card = (id: string): Locator =>
   });
 const line = (id: string): Locator => card(id).locator('.tu-block [role="status"]');
 const toasts = (): Locator => page.locator('.ui-toast');
+/** The rows' container at the foot of the left column of the section on screen. */
+const column = (): Locator => page.locator('.shell-section:not([hidden]) .tu-rows');
+const row = (name: string): Locator =>
+  column().locator('.tu-row', {
+    has: page.locator('.tu-row-name').getByText(name, { exact: true }),
+  });
+const rowLine = (name: string): Locator => row(name).locator('.tu-row-line');
 /** How a stand-in was called, in order. */
 const calls = (id: string): string[] => {
   try {
@@ -101,9 +116,21 @@ const calls = (id: string): string[] => {
     return [];
   }
 };
-/** Back to the older version, so the check finds an update again. */
+
+async function openAccounts(): Promise<void> {
+  if (!(await dialog().isVisible())) await page.keyboard.press('Control+,');
+  await dialog().locator('.settings-nav-item[data-page="accounts"]').click();
+}
+
+async function closeSettings(): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(dialog()).toHaveCount(0);
+}
+
+/** Back to the older version, so the check finds an update again (from Accounts). */
 async function again(id: string, kind: StandInKind): Promise<StandInTool> {
   const tool = standIn(id, kind);
+  await openAccounts();
   await dialog()
     .locator('[id="settings-row-accounts-last-check"]')
     .getByRole('button', { name: 'Search now' })
@@ -117,129 +144,230 @@ async function noTerminal(): Promise<void> {
   await expect(page.locator('.xterm, .tu-terminal')).toHaveCount(0);
 }
 
-test('one notice counts the updates and offers to update them all', async () => {
-  const notice = toasts().filter({ hasText: '3 tools have updates' });
-  await expect(notice).toHaveCount(1, { timeout: 30_000 });
+/**
+ * No command outside Details, and nothing monospace on a row or a card's face: every piece of
+ * text in them is in the interface's own face.
+ */
+async function calmFaces(): Promise<void> {
+  const found = await page.evaluate(() => {
+    const mono = getComputedStyle(document.documentElement)
+      .getPropertyValue('--font-mono')
+      .split(',')[0]
+      ?.trim()
+      .replace(/["']/g, '');
+    const out: string[] = [];
+    for (const root of document.querySelectorAll('.tu-rows, .tu-block')) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        const text = node.textContent?.trim() ?? '';
+        if (parent === null || text === '' || parent.closest('.tu-details-body') !== null) continue;
+        if (/\.cmd\b|\bupdate$|@latest/.test(text)) out.push(`command: ${text}`);
+        const face = getComputedStyle(parent).fontFamily.split(',')[0]?.trim().replace(/["']/g, '');
+        if (mono !== undefined && mono !== '' && face === mono) out.push(`monospace: ${text}`);
+      }
+    }
+    return out;
+  });
+  expect(found).toEqual([]);
+}
+
+test('at start each update is a row above Settings; the column in sight, no notice repeats it', async () => {
+  await expect(column().locator('.tu-row')).toHaveCount(3, { timeout: 30_000 });
   expect([...feed.requests].sort()).toEqual(['/claude', '/codex', '/demo']);
-  await expect(notice.getByRole('button', { name: 'Update all' })).toBeVisible();
+  for (const name of ['Demo', 'Claude Code', 'Codex']) {
+    await expect(rowLine(name)).toHaveText(`${INSTALLED} → ${LATEST}`);
+    await expect(row(name).getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+  }
+  // Two or more that can run: the container has its head, with Update all.
+  const head = column().locator('.tu-rows-head');
+  await expect(head).toContainText('Updates');
+  await expect(head.getByRole('button', { name: 'Update all' })).toBeVisible();
+  // The rows say it: the title bar does not say it again.
+  await page.waitForTimeout(500);
+  await expect(toasts().filter({ hasText: /have updates|has an update/ })).toHaveCount(0);
+  // The rows sit in the column's foot, right above Settings.
+  const rows = await column().boundingBox();
+  const gear = await page.locator('.shell-section:not([hidden]) .shell-gear').boundingBox();
+  expect(rows !== null && gear !== null && rows.y + rows.height <= gear.y + 1).toBe(true);
   // Only `--version` ran: nothing was updated before it was asked for.
   for (const id of TOOLS) expect(calls(id)).toEqual(['--version']);
+  await calmFaces();
 });
 
-test('Update all runs them one after another, each with its own line, no terminal', async () => {
-  await toasts().getByRole('button', { name: 'Update all' }).click();
-  // Accounts is not on screen: one notice says how they went.
-  const ended = toasts().filter({ hasText: '3 tools updated' });
-  await expect(ended).toHaveCount(1, { timeout: 60_000 });
+test('Update on a row runs right there: no amount, then the percent, then up to date, then it leaves', async () => {
+  const demo = row('Demo');
+  await demo.getByRole('button', { name: 'Update', exact: true }).click();
+  const bar = demo.getByRole('progressbar');
+  await expect(rowLine('Demo')).toHaveText('Updating…');
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await expect(demo.locator('.tu-row-amount')).toHaveCount(0);
+  // The tool reports a percent: the bar fills, the amount stands at the row's end.
+  await expect(demo.locator('.tu-row-amount')).toHaveText(/^\d+ %$/, { timeout: 20_000 });
+  await expect(bar).toHaveAttribute('aria-valuenow', /^\d+$/);
   await noTerminal();
-  // Each ran its own command once, then was read again.
-  for (const id of TOOLS) expect(calls(id)).toEqual(['--version', 'update', '--version']);
-  await ended.getByRole('button', { name: 'Show' }).click();
-  await expect(dialog()).toBeVisible();
-  // The head carries the new version; the line under it only says it went well.
-  for (const id of TOOLS) {
-    await expect(line(id)).toHaveText('Updated');
-    await expect(card(id).locator('.ui-settings-detail').first()).toHaveText(LATEST);
+  await calmFaces();
+  await expect(rowLine('Demo')).toHaveText('Up to date', { timeout: 30_000 });
+  const done = Date.now();
+  await expect(demo.locator('.tu-row-amount')).toHaveText(LATEST);
+  await expect(bar).toHaveCount(0);
+  // About four seconds, then the row leaves; the others stay.
+  await expect(demo).toHaveCount(0, { timeout: 15_000 });
+  const stayed = Date.now() - done;
+  expect(stayed).toBeGreaterThan(2500);
+  expect(stayed).toBeLessThan(10_000);
+  await expect(column().locator('.tu-row')).toHaveCount(2);
+  expect(calls('demo')).toEqual(['--version', 'update', '--version']);
+  // The rows said it: no notice sums it up.
+  await expect(toasts().filter({ hasText: /updated/ })).toHaveCount(0);
+});
+
+test('Update all runs the rows one after another; the container goes with its last row', async () => {
+  await column().locator('.tu-rows-head').getByRole('button', { name: 'Update all' }).click();
+  for (const name of ['Claude Code', 'Codex']) {
+    await expect(rowLine(name)).toHaveText('Up to date', { timeout: 30_000 });
   }
-});
-
-test('leaving Accounts puts the updated lines away', async () => {
-  await page.keyboard.press('Escape');
-  await expect(dialog()).toHaveCount(0);
-  await page.keyboard.press('Control+,');
-  await expect(dialog()).toBeVisible();
-  for (const id of TOOLS) await expect(card(id).locator('.tu-block')).toHaveCount(0);
-});
-
-test('Update shows the percent the tool reports, then the new version', async () => {
-  await again('demo', 'steps');
-  await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
-  await expect(line('demo')).toHaveText(/^Updating…/);
-  await expect(line('demo')).toHaveText(/^Updating… \d+ %$/, { timeout: 20_000 });
   await noTerminal();
-  await expect(line('demo')).toHaveText('Updated', { timeout: 30_000 });
-  await expect(card('demo').locator('.ui-settings-detail').first()).toHaveText(LATEST);
-  // A quiet line: nothing to press, it goes when Accounts is left.
-  await expect(card('demo').locator('.tu-block').getByRole('button')).toHaveCount(0);
+  await expect(column()).toHaveCount(0, { timeout: 15_000 });
+  for (const id of ['claude', 'codex']) {
+    expect(calls(id)).toEqual(['--version', 'update', '--version']);
+  }
+  // The card says the new version; the updated lines went with the rows.
+  await openAccounts();
+  for (const id of ['claude', 'codex']) {
+    await expect(card(id).locator('.ui-settings-detail').first()).toHaveText(LATEST);
+    await expect(card(id).locator('.tu-block')).toHaveCount(0);
+  }
+  await closeSettings();
 });
 
-/** Each failure: what failed, the one thing to do, Try again or not, the command or not. */
-const failures: [
-  StandInKind,
-  string,
-  string,
-  { retry: boolean; command: boolean; code: boolean },
-][] = [
-  [
-    'elevation',
-    'Needs administrator rights',
-    'Copy the command and run it in PowerShell as administrator',
-    { retry: false, command: true, code: true },
-  ],
-  [
-    'locked',
-    'In use by another program',
-    'Close Claude Code where it is open, then try again',
-    { retry: true, command: true, code: true },
-  ],
-  [
-    'network',
-    'No network connection',
+test('the close glyph puts a row away for this start; Accounts still offers it', async () => {
+  await again('codex', 'clean');
+  await closeSettings();
+  const codex = row('Codex');
+  await expect(codex).toBeVisible();
+  await page.mouse.move(700, 300);
+  // Nothing to press until the row is reached: the glyph shows on hover and on focus.
+  const close = codex.getByRole('button', { name: 'Close' });
+  await expect(close).toHaveCSS('opacity', '0');
+  await codex.hover();
+  await expect(close).toHaveCSS('opacity', '1');
+  await close.click();
+  await expect(column()).toHaveCount(0);
+  // Searched again in the same start: it stays away. Accounts offers it.
+  await again('codex', 'clean');
+  await expect(card('codex').getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+  await closeSettings();
+  await expect(column()).toHaveCount(0);
+  expect(calls('codex')).toEqual(['--version']);
+});
+
+test('a failed row says what failed; Show opens its card in Accounts', async () => {
+  await again('claude', 'network');
+  await closeSettings();
+  const claude = row('Claude Code');
+  await claude.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(rowLine('Claude Code')).toHaveText('No network connection', { timeout: 30_000 });
+  await expect(claude.locator('.tu-row-glyph')).toBeVisible();
+  // One action, Show; the close glyph puts it away.
+  await expect(claude.getByRole('button')).toHaveCount(2);
+  await expect(claude.getByRole('button', { name: 'Close' })).toHaveCount(1);
+  await calmFaces();
+  // The row said it: no notice says it again.
+  await expect(toasts().filter({ hasText: /failed/ })).toHaveCount(0);
+  await claude.getByRole('button', { name: 'Show' }).click();
+  await expect(dialog()).toBeVisible();
+  await expect(dialog().locator('[id="settings-row-accounts-claude"]')).toBeInViewport();
+  await expect(line('claude')).toHaveText('No network connection');
+  await expect(card('claude').locator('.tu-fix')).toHaveText(
     'Check the connection, then try again',
-    { retry: true, command: true, code: true },
-  ],
+  );
+  // Closed on the card, the update is offered again, in the row too.
+  await card('claude').locator('.tu-block').getByRole('button', { name: 'Close' }).click();
+  await expect(card('claude').locator('.tu-block')).toHaveCount(0);
+  await closeSettings();
+  await expect(
+    row('Claude Code').getByRole('button', { name: 'Update', exact: true }),
+  ).toBeVisible();
+});
+
+/** Each failure on the card: what failed, the one thing to do, and buttons; the rest in Details. */
+const failures: [StandInKind, string, string, { retry: boolean; copy: boolean; code: boolean }][] =
   [
-    'missing',
-    'Could not find npm',
-    'Install Node.js, which includes npm, then restart Complot',
-    { retry: false, command: false, code: false },
-  ],
-  [
-    'question',
-    'It asked a question',
-    'Run it in PowerShell to answer it',
-    { retry: false, command: true, code: false },
-  ],
-  [
-    'hang',
-    'Took more than 10 s',
-    'Try again, or run it in PowerShell',
-    { retry: true, command: true, code: false },
-  ],
-];
+    [
+      'elevation',
+      'Needs administrator rights',
+      'Copy the command and run it in PowerShell as administrator',
+      { retry: false, copy: true, code: true },
+    ],
+    [
+      'locked',
+      'In use by another program',
+      'Close Claude Code where it is open, then try again',
+      { retry: true, copy: false, code: true },
+    ],
+    [
+      'network',
+      'No network connection',
+      'Check the connection, then try again',
+      { retry: true, copy: false, code: true },
+    ],
+    [
+      'missing',
+      'Could not find npm',
+      'Install Node.js, which includes npm, then restart Complot',
+      { retry: false, copy: false, code: false },
+    ],
+    [
+      'question',
+      'It asked a question',
+      'Run it in PowerShell to answer it',
+      { retry: false, copy: true, code: false },
+    ],
+    [
+      'hang',
+      'Took more than 10 s',
+      'Try again, or run it in PowerShell',
+      { retry: true, copy: true, code: false },
+    ],
+  ];
 
 for (const [kind, words, fix, offers] of failures) {
-  test(`a failure is words and one action: ${kind}`, async () => {
+  test(`a failure on the card is words and buttons, the command only in Details: ${kind}`, async () => {
     const tool = await again('claude', kind);
     const release = kind === 'locked' ? await holdFile(tool.target) : () => undefined;
     try {
       await card('claude').getByRole('button', { name: 'Update', exact: true }).click();
       await expect(line('claude')).toHaveText(words, { timeout: 30_000 });
       const block = card('claude').locator('.tu-block');
-      // What to do, with its verb.
+      // What to do, with its verb, then buttons only.
       await expect(block.locator('.tu-fix')).toHaveText(fix);
       await expect(block.getByRole('button', { name: 'Try again' })).toHaveCount(
         offers.retry ? 1 : 0,
       );
-      // The tool's own command on one line, to copy for PowerShell; none when it would fail
-      // the same way.
-      const command = block.locator('.tu-command');
-      await expect(command).toHaveCount(offers.command ? 1 : 0);
-      await expect(block.getByRole('button', { name: 'Copy the PowerShell command' })).toHaveCount(
-        offers.command ? 1 : 0,
-      );
-      if (offers.command) {
-        await expect(command).toHaveText(/^& '.+claude\.cmd' update$/);
-        const height = await command.evaluate((element) => element.getBoundingClientRect().height);
-        const line = await command.evaluate((element) =>
-          parseFloat(getComputedStyle(element).lineHeight),
+      const copy = block.getByRole('button', { name: 'Copy command' });
+      await expect(copy).toHaveCount(offers.copy ? 1 : 0);
+      if (offers.copy) {
+        // What would be copied, caught in the page: the computer's clipboard is not touched.
+        await page.evaluate(() => {
+          const held = window as unknown as { copied: string[] };
+          held.copied = [];
+          navigator.clipboard.writeText = async (text: string) => {
+            held.copied.push(text);
+          };
+        });
+        await copy.click();
+        const copied = await page.evaluate(
+          () => (window as unknown as { copied: string[] }).copied,
         );
-        expect(height).toBeLessThanOrEqual(line + 1);
+        expect(copied).toHaveLength(1);
+        expect(copied[0]).toMatch(/^& '.+claude\.cmd' update$/);
       }
-      // No exit code on the card: it is in Details, with the whole command and the output.
-      await expect(block.getByText(/Exit code/)).toHaveCount(0);
+      // The command, what it printed and the exit code: only behind Details, closed at first.
       const details = block.locator('.tu-details');
-      await expect(details.locator('.tu-output')).toBeHidden();
+      await expect(details.locator('.tu-details-body')).toBeHidden();
+      await calmFaces();
       await details.getByRole('button', { name: 'Details' }).click();
       await expect(details.locator('.tu-full-command')).toHaveText(/^& '.+claude\.cmd' update$/);
       await expect(details.locator('.tu-output')).toBeVisible();
@@ -258,7 +386,22 @@ for (const [kind, words, fix, offers] of failures) {
   });
 }
 
-test('with the switch off nothing is read and the card says nothing about updates', async () => {
+test('the card runs an update with the same bar as the row', async () => {
+  await again('demo', 'steps');
+  await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
+  const block = card('demo').locator('.tu-block');
+  const bar = block.getByRole('progressbar');
+  await expect(line('demo')).toHaveText('Updating…');
+  await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await expect(block.locator('.tu-amount')).toHaveText(/^\d+ %$/, { timeout: 20_000 });
+  await expect(bar).toHaveAttribute('aria-valuenow', /^\d+$/);
+  await calmFaces();
+  await expect(line('demo')).toHaveText('Up to date', { timeout: 30_000 });
+  await expect(card('demo').locator('.ui-settings-detail').first()).toHaveText(LATEST);
+  await noTerminal();
+});
+
+test('with the switch off nothing is read, the card says nothing about updates, no row', async () => {
   const asked = feed.requests.length;
   await again('codex', 'clean');
   const toggle = dialog().locator('[id="settings-row-accounts-check-tools"]').getByRole('switch');
@@ -268,16 +411,30 @@ test('with the switch off nothing is read and the card says nothing about update
   await expect(dialog().locator('[id="settings-row-accounts-last-check"]')).toHaveCount(0);
   await page.waitForTimeout(1500);
   expect(feed.requests.length).toBe(asked + 3);
+  await closeSettings();
+  await expect(column()).toHaveCount(0);
 });
 
-test('an update waits for a running thread of its tool, says so, and runs once it ends', async () => {
+test('the next start shows every update again; with the column closed one notice says it, and Show opens the column', async () => {
   await app?.close();
   app = undefined;
-  standIn('demo', 'clean');
-  await launch(['demo'], join(RUN, 'data-demo'));
-  await expect(toasts().filter({ hasText: '1 tool has an update' })).toHaveCount(1, {
-    timeout: 30_000,
+  for (const id of TOOLS) standIn(id, 'clean');
+  // The same data as before: a new start of the same app, the column closed.
+  await launch(TOOLS, DATA, {
+    'toolUpdates.check': true,
+    'workspace.sidebarCollapsed': true,
   });
+  const notice = toasts().filter({ hasText: '3 tools have updates' });
+  await expect(notice).toHaveCount(1, { timeout: 30_000 });
+  await expect(column()).not.toBeVisible();
+  await notice.getByRole('button', { name: 'Show' }).click();
+  // The column comes with its rows, Codex among them: put away only until this start.
+  await expect(column().locator('.tu-row')).toHaveCount(3);
+  await expect(row('Codex')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+test('an update waits for a running thread of its tool, can be cancelled, and runs once it ends', async () => {
   // A thread of the demo tool that keeps working until it is stopped.
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Command palette' });
@@ -289,27 +446,26 @@ test('an update waits for a running thread of its tool, says so, and runs once i
   const stop = page.locator('.code-main').getByRole('button', { name: 'Stop' }).first();
   await expect(stop).toBeVisible({ timeout: 20_000 });
   try {
-    // Accounts on screen says what the notice counted, each card with its Update: the notice
-    // is put away, not left repeating them.
-    await page.keyboard.press('Control+,');
-    await dialog().locator('.settings-nav-item[data-page="accounts"]').click();
-    await expect(toasts().filter({ hasText: '1 tool has an update' })).toHaveCount(0);
+    const demo = row('Demo');
     // Asked for while the tool is working: it waits, and says for what, by the thread's title.
-    await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
-    await expect(line('demo')).toHaveText('Updates when “pictures hold” finishes');
-    await expect(card('demo').getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await demo.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(rowLine('Demo')).toHaveText('Updates when “pictures hold” finishes');
+    // Cancelled, it offers Update again; nothing ran.
+    await demo.getByRole('button', { name: 'Cancel' }).click();
+    await expect(rowLine('Demo')).toHaveText(`${INSTALLED} → ${LATEST}`);
+    await demo.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(demo.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await page.waitForTimeout(1000);
     expect(calls('demo')).toEqual(['--version']);
 
-    // The thread ends: the update runs, then says the new version.
-    await page.keyboard.press('Escape');
+    // The thread ends: the update runs there, says it is up to date, and leaves.
     await stop.click();
-    await page.keyboard.press('Control+,');
-    await expect(line('demo')).toHaveText('Updated', { timeout: 30_000 });
+    await expect(rowLine('Demo')).toHaveText('Up to date', { timeout: 30_000 });
+    await expect(demo).toHaveCount(0, { timeout: 15_000 });
     expect(calls('demo')).toEqual(['--version', 'update', '--version']);
+    await noTerminal();
   } finally {
     // A thread still working would hold the app's quit on its question.
-    await page.keyboard.press('Escape');
     if (await stop.isVisible()) await stop.click();
   }
 });
