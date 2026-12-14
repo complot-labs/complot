@@ -158,13 +158,13 @@ try {
   const settings = page.locator('.settings');
   await settings.getByRole('searchbox').fill('github');
   await settings.locator('.ag-cell[data-service="github"]').click();
-  const card = page.locator('.ui-popover.ag-entry');
+  const card = settings.locator('.ag-page[data-service="github"]');
   await card.locator('input[type="password"]').fill(KEY);
   await card.locator('[data-action="connect-key"]').click();
-  await card.locator('.ag-app-state[data-state="connected"]').waitFor({ timeout: 20_000 });
+  await card.locator('[data-held][data-state="connected"]').waitFor({ timeout: 20_000 });
   await card.getByRole('switch', { name: 'Tally' }).click();
+  await page.mouse.move(640, 3);
   await shot('apps-live-01-connected');
-  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   const prompt = 'How many open tasks do I have in GitHub? Use the GitHub app.';
@@ -172,6 +172,16 @@ try {
   const result = await ask(prompt);
   const called = server.calls.slice(before);
   const said = await lastSaid();
+  // The steps opened, so the picture itself shows the app's tool was called.
+  for (const group of await page.locator(`${room} .ab-work .th-row[data-group]`).all()) {
+    if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
+  }
+  const call = page.locator(`${room} .ab-work .th-work-item > .th-row`, { hasText: 'list_tasks' });
+  if ((await call.count()) > 0 && (await call.last().getAttribute('aria-expanded')) !== 'true') {
+    await call.last().click();
+  }
+  await page.mouse.move(640, 3);
+  await page.waitForTimeout(400);
   await shot('apps-live-02-answer');
   say(`turn: ${result} · tools the stand-in saw: ${JSON.stringify(called)} · said: ${said}`);
   record('call', prompt, "the agent calls a key app's tool through the hub", {

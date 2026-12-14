@@ -162,7 +162,7 @@ test('the catalogue lists services by group, searches, and ends with any server'
   // A wanted service that is not offered: why, and what works instead, in one line.
   await search.fill('mailchimp');
   await expect(dialog().locator('.ag-aside[data-aside="mailchimp"]')).toContainText(
-    'Brevo, Klaviyo or Kit connect instead',
+    'What works instead: Brevo, Klaviyo or Kit',
   );
   await expect(cell('brevo')).toBeVisible();
   await search.fill('zzzz');
