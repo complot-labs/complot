@@ -8,6 +8,7 @@
  * search narrows all of it, finds a service by what it does, and answers a
  * wanted service that is not offered with why, in one line.
  */
+import { useEffect } from 'react';
 import { catalogApp } from '../../../../shared/app-catalog';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
@@ -82,6 +83,9 @@ function Back({ label, onBack }: { readonly label: string; readonly onBack: () =
 
 /** The page: the apps connected, then every listed service by group, then any server. */
 export function AppsPage() {
+  // A page lasts while Settings › Apps is open: leaving it (closing Settings, another
+  // section, a sign-in on an agent's computer) returns it to its list.
+  useEffect(() => closePage, []);
   const s = useStrings(appsStrings);
   const w = useStrings(entryStrings);
   const language = useLanguage();

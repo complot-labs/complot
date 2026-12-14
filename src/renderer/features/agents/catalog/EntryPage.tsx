@@ -158,7 +158,11 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
   const w = useStrings(entryStrings);
   const [testing, setTesting] = useState(false);
   const [renewing, setRenewing] = useState(false);
-  const [again, setAgain] = useState<'id' | 'secret' | null>(null);
+  // The form again, for the refusal it answers: the next attempt (a new `at`) shows its own state.
+  const [again, setAgain] = useState<{
+    readonly focus: 'id' | 'secret';
+    readonly at: number;
+  } | null>(null);
   const kind = app.transport.kind;
   const signs = kind === 'account' || kind === 'key';
   const state = signs ? (app.signIn?.state ?? 'failed') : null;
@@ -180,10 +184,10 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
   const usable = state === null || state === 'connected' || state === 'lapsed';
 
   // The service refused what the person's own app holds: its form again, ready for it.
-  if (again !== null && entry !== null && clientId !== null) {
+  if (again !== null && again.at === app.signIn?.at && entry !== null && clientId !== null) {
     return (
       <section className="ag-page-step">
-        <OwnAppSetup entry={entry} clientId={clientId} focus={again} />
+        <OwnAppSetup entry={entry} clientId={clientId} focus={again.focus} />
       </section>
     );
   }
@@ -245,7 +249,7 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
               size={28}
               variant="primary"
               data-action="paste-again"
-              onClick={() => setAgain('id')}
+              onClick={() => setAgain({ focus: 'id', at: app.signIn?.at ?? 0 })}
             >
               {s.pasteAgain}
             </Button>
@@ -255,7 +259,7 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
               size={28}
               variant="primary"
               data-action="paste-secret-again"
-              onClick={() => setAgain('secret')}
+              onClick={() => setAgain({ focus: 'secret', at: app.signIn?.at ?? 0 })}
             >
               {s.pasteSecretAgain}
             </Button>
