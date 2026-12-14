@@ -5,6 +5,7 @@
  * ended. The page is never moved for it: it floats over the page's foot.
  */
 import type { Item, TurnSummary } from '../../../../shared/sessions';
+import { speaksAside } from '../reading/fold';
 
 /** How long a finished answer stays whole over the page before it steps back to one line. */
 export const STEP_BACK_MS = 8000;
@@ -44,6 +45,9 @@ export interface Answer {
  * The answer to `sent`: what follows its own message in the conversation, up to
  * the next message. An earlier turn still writing when it was sent is not it. The latest
  * message with its words is its own (the same words sent twice in a row: the second).
+ * Read as the conversation reads it: the turn's last words, and the words before
+ * them that tell something; an aside said between steps ("Done.") is not the
+ * answer, and while the turn runs no short word of it is yet (see `withAsides`).
  */
 export function answerOf(items: readonly Item[], sent: Sent): Answer {
   let from = -1;
@@ -55,7 +59,8 @@ export function answerOf(items: readonly Item[], sent: Sent): Answer {
       break;
     }
   }
-  const words: string[] = [];
+  const texts: string[] = [];
+  let closed = false;
   let ended: Answer['ended'] = null;
   let endedAt: number | null = null;
   let pictures = 0;
@@ -63,8 +68,13 @@ export function answerOf(items: readonly Item[], sent: Sent): Answer {
   if (from >= 0) {
     for (let at = from + 1; at < items.length; at++) {
       const item = items[at];
-      if (item === undefined || item.kind === 'user') break;
-      if (item.kind === 'text' && item.text.trim() !== '') words.push(item.text.trim());
+      if (item === undefined) break;
+      // The next message closes this exchange: what came before it was all of its answer.
+      if (item.kind === 'user') {
+        closed = true;
+        break;
+      }
+      if (item.kind === 'text' && item.text.trim() !== '') texts.push(item.text.trim());
       if (item.kind === 'turnEnd') {
         ended = item.summary.status;
         endedAt = item.at;
@@ -77,6 +87,9 @@ export function answerOf(items: readonly Item[], sent: Sent): Answer {
     }
   }
   const sentItem = from >= 0 ? items[from] : undefined;
+  const last = texts.length - 1;
+  const done = closed || ended !== null;
+  const words = texts.filter((text, at) => (done && at === last) || !speaksAside(text));
   return {
     started: from >= 0,
     sentId: sentItem?.id ?? null,
