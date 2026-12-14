@@ -39,6 +39,7 @@ import { fail, messageOf } from '../actions';
 import { useApps } from '../apps';
 import { type AppsStrings, appsStrings } from '../catalog/strings';
 import { clock, clockOf, clockRange, whenWords } from '../format';
+import { useLevel } from '../level';
 import { listedSiteOf, siteOf } from '../sites';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import {
@@ -232,6 +233,8 @@ function WatchForm({
   // In an agent's browser, sending and deleting always ask: there is no switch to say otherwise.
   const onSite = chosen !== undefined && siteOf(chosen) !== null;
   const paces = pacesFor(watch, shape);
+  // At the level that asks nothing, a wake acts without asking whatever the watch says.
+  const free = useLevel(agent) === 'free';
 
   const refuse = (message: string, field: string): void => {
     setProblem(message);
@@ -558,7 +561,15 @@ function WatchForm({
           </div>
         )}
       </div>
-      {mail &&
+      {free ? (
+        // Its permission asks nothing: the switch does not apply, and the line says why.
+        <div className="ag-field">
+          <span className="ag-watch-hint" data-warn="">
+            {s.watchFree}
+          </span>
+        </div>
+      ) : (
+        mail &&
         (onSite ? (
           <div className="ag-field">
             <span className="ag-watch-hint">{s.watchSiteAsks}</span>
@@ -580,7 +591,8 @@ function WatchForm({
               {s.watchActsLine}
             </span>
           </div>
-        ))}
+        ))
+      )}
       {problem !== null && (
         <p className="ag-routine-preview" role="status" data-problem="">
           {problem}

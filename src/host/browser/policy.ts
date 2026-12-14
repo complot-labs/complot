@@ -14,7 +14,9 @@ import { addressKind, type PolicyMode, type SiteRuleKind } from '../../shared/br
  * A site the person blocked is refused in every mode; a site they always
  * allow never asks. On a site the person signed in to in this browser, an
  * action that sends, deletes, buys or changes the account asks in every
- * mode, whatever rule the site has: it acts as the person.
+ * mode, whatever rule the site has: it acts as the person. Only an agent
+ * whose level asks nothing (`asksNothing` with `free`) acts there without
+ * asking: the person chose that level for it.
  */
 
 export type Consequence = 'purchase' | 'send' | 'delete' | 'account' | 'submit' | 'submitSensitive';
@@ -30,6 +32,8 @@ export interface GateInput {
   readonly consequence: Consequence | null;
   /** The page is on a site the person signed in to in this browser. */
   readonly signedIn?: boolean;
+  /** An agent whose level asks nothing (`shared/levels.ts`); counts only with `free`. */
+  readonly asksNothing?: boolean;
 }
 
 export type GateDecision = 'allow' | 'ask' | 'deny';
@@ -39,6 +43,7 @@ const AS_THE_PERSON: ReadonlySet<Consequence> = new Set(['purchase', 'send', 'de
 
 export function decide(input: GateInput): GateDecision {
   if (input.rule === 'deny') return 'deny';
+  if (input.mode === 'free' && input.asksNothing === true) return 'allow';
   if (
     input.kind === 'act' &&
     input.signedIn === true &&

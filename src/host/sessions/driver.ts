@@ -238,6 +238,13 @@ export interface ProviderDriver {
   /** One-shot, tool-less writing with the tool's cheapest suitable model. */
   generate?(request: GenerateRequest): Promise<GenerateResult>;
   /**
+   * The tool is about to be updated (or just was): close what the driver keeps open between
+   * sessions (a shared connection) and forget what it read from the tool (its models), so the
+   * next use asks the tool again. Sessions are the engine's to close; nothing new is refused.
+   * Optional: a driver that keeps nothing leaves it out.
+   */
+  release?(): Promise<void>;
+  /**
    * The driver is done: the app is stopping. What it owes:
    *  - Idempotent: a second call returns the same promise (or an equally
    *    finished one) and does nothing new.

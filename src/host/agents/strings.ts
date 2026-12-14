@@ -25,11 +25,9 @@ export const agentStrings = defineStrings({
     deny: 'Deny',
     /** "Always allow" followed by what it covers: the site, every page of it. */
     allowSiteAlways: (site: string) => `Always allow ${site}`,
-    // A purchase the agent asks to make: one labelled line each, the page one click away.
+    // A purchase the agent asks to make: what the title does not say, one labelled line each.
     spendItem: 'Item',
-    spendSeller: 'From',
-    spendTotal: 'Total',
-    spendPage: 'Page',
+    spendPage: 'Site',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} is paused`,
     // Why an agent cannot use something: the app's words (a tool's own reason is shown as given).
@@ -136,9 +134,7 @@ export const agentStrings = defineStrings({
     deny: 'Denegar',
     allowSiteAlways: (site: string) => `Permitir siempre ${site}`,
     spendItem: 'Artículo',
-    spendSeller: 'Vendedor',
-    spendTotal: 'Total',
-    spendPage: 'Página',
+    spendPage: 'Sitio',
     notifyTitle: (name: string) => name,
     paused: (name: string) => `${name} está en pausa`,
     abilityNoTool: 'La herramienta no está disponible',

@@ -504,7 +504,10 @@ export default defineDomain('agents', {
       },
       greet: (params) => guard(() => core.greet(id(obj(params).agentId))),
       instructions: (params) =>
-        guard(() => ({ text: core.instructionsOf(core.require(id(obj(params).agentId)), null) })),
+        guard(async () => {
+          const agent = core.require(id(obj(params).agentId));
+          return { text: core.instructionsOf(agent, null, await core.levelOf(agent)) };
+        }),
 
       memories: (params) => {
         const p = obj(params);

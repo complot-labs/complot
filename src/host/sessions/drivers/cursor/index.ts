@@ -347,6 +347,12 @@ export class CursorDriver implements ProviderDriver {
     return session;
   }
 
+  /** Before and after an update: the next use reads the tool again (see `ProviderDriver.release`). */
+  release(): Promise<void> {
+    this.#catalogAt = Number.NEGATIVE_INFINITY;
+    return Promise.resolve();
+  }
+
   /** Stops every process and command it started by PID tree; nothing starts after. */
   async dispose(): Promise<void> {
     await this.#life.dispose();

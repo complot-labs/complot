@@ -68,11 +68,16 @@ export interface Agent {
   readonly providerId: ProviderId;
   /** Value per control id (model, effort, access…), in the tool's own words. */
   readonly controls: Readonly<Record<string, string>>;
-  /** What the agent may do in its browser without asking. */
+  /**
+   * The app's own level: how much the agent may do without asking (a site, an action on a
+   * page, an app that sends or deletes, a routine, a new agent). Its tool's own mode that asks
+   * nothing sets `free` by itself, whatever is kept here (`levelOf` in `levels.ts`).
+   */
   readonly browserMode: PolicyMode;
   /**
    * Money in its browser: `ask`, every order or payment waits for the person's Allow (one
-   * final action on that page); `never`, it may not place one at all. Older agents read `ask`.
+   * final action on that page); `never`, it may not place one at all; `without`, it buys
+   * without a card, only while its level asks nothing. Older agents read `ask`.
    */
   readonly spending: SpendingRule;
   readonly tools: Readonly<Record<AgentTool, boolean>>;
@@ -97,8 +102,11 @@ export interface Agent {
   readonly primary: boolean;
 }
 
-/** Whether an agent may spend money in its browser: asked every time, or never. */
-export const SPENDING_RULES = ['ask', 'never'] as const;
+/**
+ * Whether an agent may spend money in its browser: asked every time, never, or without
+ * asking (only where its level asks nothing else either: `spendingAt` in `levels.ts`).
+ */
+export const SPENDING_RULES = ['ask', 'never', 'without'] as const;
 export type SpendingRule = (typeof SPENDING_RULES)[number];
 
 /** A new agent. `null` picks the safe default: the tool's careful controls, `guided`, every tool on. */

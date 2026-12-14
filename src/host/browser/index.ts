@@ -111,6 +111,7 @@ export default defineDomain('browser', {
       },
       // Called after the toolset below exists: only once an agent is stopped.
       forgetAllowed: (profile) => browserTools.forget(profile),
+      allowSpend: (profile, threadId, origin) => browserTools.allowSpend(profile, threadId, origin),
       partOf: (call, what, tabId) => browserTools.partOf(call, what, tabId),
       watchPages,
     });
@@ -153,6 +154,9 @@ export default defineDomain('browser', {
             ],
             state: 'pending',
             answeredWith: null,
+            ...(request.address === undefined || request.address === null
+              ? {}
+              : { address: request.address }),
           },
           signal,
         );
