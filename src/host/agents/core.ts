@@ -2273,6 +2273,23 @@ export class AgentsCore {
     return true;
   }
 
+  /**
+   * The person wrote to the agent in the field while an ask of its earlier work stood open: the
+   * work moved on without that answer, so the ask no longer waits (its card says it was not
+   * answered) and the agent no longer reads as needing the person. An answer given through the
+   * card, a task, a routine or another agent's words are not the person writing past it.
+   */
+  #writtenPast(agentId: string, threadId: string, ops: readonly ItemOp[]): void {
+    for (const op of ops) {
+      if (op.op === 'append' || op.item.kind !== 'user' || op.item.origin != null) continue;
+      const at = op.item.at;
+      for (const question of this.questions.pending(agentId)) {
+        if (question.threadId !== threadId || question.state !== 'open') continue;
+        if (question.askedAt < at) this.questions.dismiss(question.id);
+      }
+    }
+  }
+
   #delegationsStarted(threadId: string, ops: readonly ItemOp[]): void {
     const waiting = this.#starting.get(threadId);
     if (waiting === undefined) return;
@@ -4309,6 +4326,7 @@ export class AgentsCore {
           this.status.update(agentId);
         }
         if (agentId !== null) {
+          this.#writtenPast(agentId, event.threadId, event.ops);
           this.#delegationsStarted(event.threadId, event.ops);
           this.lead.itemsChanged(event.threadId, event.ops);
           this.#roomRequestNotices(event.threadId, event.ops);

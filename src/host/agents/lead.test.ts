@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentDraft, AgentPatch, AgentStatus, Delegation } from '../../shared/agents';
+import type {
+  AgentDraft,
+  AgentPatch,
+  AgentQuestion,
+  AgentStatus,
+  Delegation,
+} from '../../shared/agents';
 import type { ProfileId } from '../../shared/browser';
 import type { Item } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
@@ -411,6 +417,42 @@ describe('the chief announces its team’s work', () => {
     expect(sessions.thread({ id: thread(writer.id) })?.unread).toBe(true);
     expect(core.status.get(writer.id)?.state).toBe('doneUnread');
   }, 45_000);
+});
+
+describe('what needs the person', () => {
+  it('an ask the person wrote past is no longer waited on: needs-you clears', async () => {
+    const { core, say, clock, chief, thread, settled } = await team({ waitMs: 30 });
+    await say(
+      chief.id,
+      'call complot-person.ask {"question":"Which work first?","options":["Code","Research"]}',
+    );
+    await until(() => core.questions.pending(chief.id).length === 1);
+    await clock.advance(100);
+    await settled(thread(chief.id));
+    const asked = core.questions.pending(chief.id)[0];
+    // Its call gave up waiting and the turn ended: the ask stands as an open card.
+    await until(() => core.questions.get(asked?.id as string)?.state === 'open');
+    expect(core.status.get(chief.id)?.state).toBe('waiting');
+    // The person writes in the field instead of answering the card: the work moved on.
+    await say(chief.id, 'Make me a researcher instead.');
+    await settled(thread(chief.id));
+    expect(core.questions.get(asked?.id as string)?.state).toBe('cancelled');
+    expect(core.questions.pending(chief.id)).toHaveLength(0);
+    expect(core.status.get(chief.id)?.state).not.toBe('waiting');
+  }, 30_000);
+
+  it('an answer through the card is not taken for writing past it', async () => {
+    const { core, say, clock, chief, thread, settled } = await team({ waitMs: 30 });
+    await say(chief.id, 'call complot-person.ask {"question":"Which work first?"}');
+    await until(() => core.questions.pending(chief.id).length === 1);
+    await clock.advance(100);
+    await settled(thread(chief.id));
+    const asked = core.questions.pending(chief.id)[0] as AgentQuestion;
+    core.questions.answer(asked.id, 'Research');
+    await settled(thread(chief.id));
+    expect(core.questions.get(asked.id)?.state).toBe('answered');
+    expect(core.status.get(chief.id)?.state).not.toBe('waiting');
+  }, 30_000);
 });
 
 describe('the chief supervises', () => {
