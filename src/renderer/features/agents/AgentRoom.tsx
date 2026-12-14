@@ -212,7 +212,9 @@ function ConversationSwitcher({
  * What gives way as the header narrows, in this order: the role (a line that helps, not one
  * that tells things apart; the style sheet drops it whole when it has no room for a few
  * words), then the name of a side conversation (its menu still says which), then the words
- * of the controls. The agent's name is the last thing to be cut.
+ * of the controls, then the tool's control itself (the details panel holds the same one) when
+ * the name and its state would not be whole without its room. The agent's name is the last
+ * thing to be cut.
  */
 const NAMED_FROM = 600;
 /** Under this width the character alone says the state: the words beside the name step out. */
@@ -253,7 +255,12 @@ function RoomHeader({
   };
   const panelOpen = usePanelOpen();
   const head = useRef<HTMLElement>(null);
+  const who = useRef<HTMLDivElement>(null);
+  const model = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
+  // The tool's control steps out to the details panel when the name and its state need its room.
+  const [modelOut, setModelOut] = useState(false);
+  const modelRoom = useRef(0);
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
   const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
 
@@ -299,6 +306,40 @@ function RoomHeader({
   const state = headerState(status, s, language, holding);
   const stateShown = state !== null && width >= STATE_FROM;
 
+  // Whether the name and its state are whole in what the controls leave them: each part's own
+  // width (they clip, so their scroll width is what they need), against the line's room.
+  useLayoutEffect(() => {
+    const box = who.current;
+    if (box === null) return;
+    const fit = (): void => {
+      const line = box.querySelector<HTMLElement>('.ag-head-title');
+      const name = line?.querySelector<HTMLElement>('.ag-head-name');
+      if (line === undefined || line === null || name === null || name === undefined) return;
+      const badge = line.querySelector<HTMLElement>('.ag-head-state .ui-badge');
+      const gap = Number.parseFloat(getComputedStyle(line).columnGap) || 0;
+      const need = name.scrollWidth + (badge === null ? 0 : gap + badge.scrollWidth);
+      const room = box.clientWidth;
+      setModelOut((out) => {
+        if (!out) {
+          if (need <= room + 0.5 || model.current === null) return false;
+          const headGap =
+            head.current === null
+              ? 0
+              : Number.parseFloat(getComputedStyle(head.current).columnGap) || 0;
+          modelRoom.current = model.current.offsetWidth + headGap;
+          return true;
+        }
+        return need > room - modelRoom.current + 0.5;
+      });
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    const line = box.querySelector('.ag-head-title');
+    if (line !== null) observer.observe(line);
+    return () => observer.disconnect();
+  }, [stateShown, state?.words, agent.name]);
+
   return (
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
       {/* The badge says the state; the character's hover adds what it is doing, never "Paused" again. */}
@@ -308,7 +349,7 @@ function RoomHeader({
         size={24}
         hint={stateShown && status?.state === 'paused' ? false : 'state'}
       />
-      <div className="ag-head-who">
+      <div ref={who} className="ag-head-who">
         {/* The name and its state stay on the one line shown; the role gives way first. */}
         <span className="ag-head-title">
           <span className="ag-head-name">
@@ -346,23 +387,26 @@ function RoomHeader({
           />
         ))}
       {/* The details panel holds the same control: with it open, the head does not repeat it. */}
-      {provider !== null && reading.controls !== null && !(panelOpen && panelTab === 'details') && (
-        <span className="ag-head-model" data-control="model">
-          <ToolControls
-            scopeKey={`agent:${agent.id}`}
-            providers={providers}
-            provider={provider}
-            controls={reading.controls}
-            busy={busy}
-            started={agent.mainThreadId !== null}
-            level={levelFor(width)}
-            onControlChange={(id, value) =>
-              void updateAgent(agent.id, { controls: { [id]: value } })
-            }
-            onProviderChange={moveTool}
-          />
-        </span>
-      )}
+      {provider !== null &&
+        reading.controls !== null &&
+        !(panelOpen && panelTab === 'details') &&
+        !modelOut && (
+          <span ref={model} className="ag-head-model" data-control="model">
+            <ToolControls
+              scopeKey={`agent:${agent.id}`}
+              providers={providers}
+              provider={provider}
+              controls={reading.controls}
+              busy={busy}
+              started={agent.mainThreadId !== null}
+              level={levelFor(width)}
+              onControlChange={(id, value) =>
+                void updateAgent(agent.id, { controls: { [id]: value } })
+              }
+              onProviderChange={moveTool}
+            />
+          </span>
+        )}
       {provider !== null && <UsageIndicator providerId={provider.id} />}
       <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
       <IconButton
