@@ -117,15 +117,31 @@ async function latest(page: Page): Promise<void> {
   await page.waitForTimeout(250);
 }
 
-async function stateOf(page: Page, nth: number, state: RegExp, timeout = 60_000): Promise<void> {
+/**
+ * The card of the task handed out last: the first one not seen before. Cards are held by their
+ * task, never counted from the top: a long conversation draws only the rows near the view.
+ */
+async function newest(page: Page, seen: Set<string>): Promise<string> {
+  const found = await page.waitForFunction(
+    ({ selector, known }) =>
+      [...document.querySelectorAll(selector)]
+        .map((element) => element.getAttribute('data-delegation') ?? '')
+        .find((id) => id !== '' && !known.includes(id)) ?? null,
+    { selector: card, known: [...seen] },
+    { timeout: 60_000 },
+  );
+  const id = (await found.jsonValue()) as string;
+  seen.add(id);
+  return id;
+}
+
+async function stateOf(page: Page, id: string, state: RegExp, timeout = 60_000): Promise<void> {
   await page.waitForFunction(
-    ({ selector, nth, source }) => {
-      const element = document.querySelectorAll(selector)[nth];
-      return (
-        element !== undefined && new RegExp(source).test(element.getAttribute('data-state') ?? '')
-      );
+    ({ selector, source }) => {
+      const element = document.querySelector(selector);
+      return element !== null && new RegExp(source).test(element.getAttribute('data-state') ?? '');
     },
-    { selector: card, nth, source: state.source },
+    { selector: `${card}[data-delegation="${id}"]`, source: state.source },
     { timeout },
   );
 }
@@ -152,6 +168,7 @@ for (const language of languages as readonly ('en' | 'es')[]) {
       if (message.type() === 'error') say(`  [console] ${message.text()}`);
     });
     let size: Size = SIZES[0];
+    const seen = new Set<string>();
     const away = (): Promise<void> => page.mouse.move(size[0] - 8, size[1] - 8);
     /** A picture at each size asked; `part` is found again at each size. */
     const pic = async (
@@ -235,13 +252,14 @@ for (const language of languages as readonly ('en' | 'es')[]) {
         ].join('\n'),
       );
       await page.waitForSelector(`${room} [data-made]`, { timeout: 60_000 });
-      await stateOf(page, 0, /^working$/);
+      const first = await newest(page, seen);
+      await stateOf(page, first, /^working$/);
       await pic(
         '01-made-and-working',
         'the chief created Scout (its card: face, name, role, Open, Remove) and handed it a task in the same turn; the task card is working, the roster says "Working for Vera"',
         WIDE,
       );
-      await stateOf(page, 0, /^(answered|done)$/, 90_000);
+      await stateOf(page, first, /^(answered|done)$/, 90_000);
       await idle(page);
       await pic(
         '02-done',
@@ -259,9 +277,10 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           task: `${language === 'es' ? 'Buscar la dirección del museo' : 'Find the address of the museum'}\nslow`,
         }),
       );
-      await stateOf(page, 1, /^working$/);
+      const second = await newest(page, seen);
+      await stateOf(page, second, /^working$/);
       await pic('03-working-narrow', 'a task card working, in the narrow window', NARROW);
-      await stateOf(page, 1, /^(answered|done)$/, 90_000);
+      await stateOf(page, second, /^(answered|done)$/, 90_000);
       await idle(page);
       await resize(app, SIZES[0]);
       size = SIZES[0];
@@ -277,12 +296,12 @@ for (const language of languages as readonly ('en' | 'es')[]) {
         }),
       );
       await page.waitForSelector(`${card} .ch-task-more`, { timeout: 60_000 });
-      await stateOf(page, 1, /^working$/).catch(() => undefined);
+      await stateOf(page, second, /^working$/).catch(() => undefined);
       await pic('04-follow-up-working', 'a follow-up added to the same card, at work', WIDE);
-      await stateOf(page, 1, /^(answered|done)$/, 90_000);
+      await stateOf(page, second, /^(answered|done)$/, 90_000);
       await idle(page);
       await pic('05-follow-up-done', 'the follow-up answered: the card holds its answer');
-      await page.locator(`${card} .ch-task`).nth(1).click();
+      await page.locator(`${card}[data-delegation="${second}"] .ch-task`).click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
       await idle(page);
       await latest(page);
@@ -309,7 +328,8 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           )}`,
         }),
       );
-      await stateOf(page, 2, /^waiting$/);
+      const third = await newest(page, seen);
+      await stateOf(page, third, /^waiting$/);
       await page.waitForSelector(`${room} .ch-news`, { timeout: 30_000 });
       await idle(page);
       await pic(
@@ -323,7 +343,7 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           answer: language === 'es' ? 'Cálido' : 'Warm',
         }),
       );
-      await stateOf(page, 2, /^(answered|done)$/, 90_000);
+      await stateOf(page, third, /^(answered|done)$/, 90_000);
       await idle(page);
       await pic(
         '08-answered-for-person',
@@ -350,7 +370,8 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           task: `${language === 'es' ? 'Revisar el estado del repositorio' : 'Check the state of the repository'}\napprove`,
         }),
       );
-      await stateOf(page, 3, /^waiting$/);
+      const fourth = await newest(page, seen);
+      await stateOf(page, fourth, /^waiting$/);
       await idle(page);
       await sendAndWait(
         page,
@@ -366,7 +387,7 @@ for (const language of languages as readonly ('en' | 'es')[]) {
         '10-approval-to-person',
         'the chief tried to allow it and was refused; the news line tells the person Scout waits for them to allow it',
       );
-      await page.locator(`${card} .ch-task`).nth(3).click();
+      await page.locator(`${card}[data-delegation="${fourth}"] .ch-task`).click();
       await page.waitForSelector('.ag-head-name:has-text("Scout")');
       await latest(page);
       await pic(
@@ -385,7 +406,8 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           task: `${language === 'es' ? 'Redactar el resumen' : 'Draft the summary'}\nfail`,
         }),
       );
-      await stateOf(page, 4, /^failed$/);
+      const fifth = await newest(page, seen);
+      await stateOf(page, fifth, /^failed$/);
       await idle(page);
       await pic('12-failed', 'a task card that failed: what failed and why, in the failure ink');
 
@@ -397,16 +419,17 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           task: `${language === 'es' ? 'Buscar el precio de la entrada' : 'Find the ticket price'}\nslow`,
         }),
       );
+      const sixth = await newest(page, seen);
       await idle(page);
       await send(page, 'approve');
-      await stateOf(page, 5, /^answered$/, 60_000);
+      await stateOf(page, sixth, /^answered$/, 60_000);
       await pic(
         '13-answered-waiting-for-chief',
         'the answer is back while the chief itself waits on the person: the card says Answered until the chief reads it',
         SIZES,
       );
       await page.locator(`${room} .th-request .th-request-actions button`).first().click();
-      await stateOf(page, 5, /^done$/, 90_000);
+      await stateOf(page, sixth, /^done$/, 90_000);
       await idle(page);
 
       // ── Refused: the agent is paused (pausing stays the person's) ─────
@@ -423,7 +446,8 @@ for (const language of languages as readonly ('en' | 'es')[]) {
           task: language === 'es' ? 'Buscar tres fuentes' : 'Find three sources',
         }),
       );
-      await stateOf(page, 6, /^refused$/);
+      const seventh = await newest(page, seen);
+      await stateOf(page, seventh, /^refused$/);
       await pic('14-refused', 'a task refused: Scout is paused, and the card says so');
       await page
         .locator('.ag-row[data-agent]', { hasText: 'Scout' })
