@@ -152,10 +152,18 @@ export function saidAfterCall(
   }
 }
 
-/** The `call` lines of a prompt, as steps. */
+/** A `say` line: what the demo answers, word for word (a picture's run says what it found). */
+const SAY = /^\s*say\s+(.+?)\s*$/;
+
+/** The `call` and `say` lines of a prompt, as steps. */
 export function callSteps(prompt: string): Step[] {
   const steps: Step[] = [];
   for (const line of prompt.split(/\r?\n/)) {
+    const said = SAY.exec(line);
+    if (said !== null) {
+      steps.push({ type: 'text', text: said[1] ?? '' });
+      continue;
+    }
     const match = CALL.exec(line);
     if (match === null) continue;
     let args: Record<string, unknown> = {};

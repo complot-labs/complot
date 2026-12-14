@@ -229,10 +229,27 @@ for (const [theme, language] of pairs) {
         dataDir,
         settings,
         env: {
-          // The parcel check's run ends its own routine, as an agent would.
+          // The parcel check's run ends its own routine, as an agent would; every run says
+          // what it found, never the demo's canned text.
           COMPLOT_TEST_DEMO_CALLS: JSON.stringify({
-            [language === 'es' ? w.parcelsEnd.toLowerCase() : w.parcelsWords]:
+            [language === 'es' ? w.parcelsEnd.toLowerCase() : w.parcelsWords]: [
               `call complot-routines.end_routine {"reason":"${w.parcelsEnd}"}`,
+              language === 'es'
+                ? 'say Los dos paquetes se entregaron esta mañana.'
+                : 'say Both parcels were delivered this morning.',
+            ].join('\n'),
+            [language === 'es'
+              ? 'Mira si cambió algún pedido.'
+              : 'Look whether any order changed.']:
+              language === 'es'
+                ? 'say Ningún pedido cambió desde ayer.'
+                : 'say No order changed since yesterday.',
+            [language === 'es'
+              ? 'Mira si bajó el precio de la lámpara.'
+              : 'Look whether the lamp is cheaper.']:
+              language === 'es'
+                ? 'say La lámpara sigue al mismo precio.'
+                : 'say The lamp still costs the same.',
           }),
         },
       });

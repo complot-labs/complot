@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
-import { dozen, seedRoutines } from './lib/schedule-seed.ts';
+import { dozen, runAnswers, seedRoutines } from './lib/schedule-seed.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -126,7 +126,15 @@ async function session(
   run: (app: ElectronApplication, page: Page) => Promise<void>,
   more: Record<string, unknown> = {},
 ) {
-  const { app, page } = await launchApp({ dataDir, settings: { ...settings, ...more } });
+  const { app, page } = await launchApp({
+    dataDir,
+    settings: { ...settings, ...more },
+    // Every run says what fits it, slowly enough to be pictured while it runs.
+    env: {
+      COMPLOT_TEST_DEMO_CALLS: JSON.stringify(runAnswers(language)),
+      COMPLOT_TEST_DEMO_PACE_MS: '500',
+    },
+  });
   page.on('pageerror', (error) => say(`  [page error] ${error.message}`));
   page.on('console', (message) => {
     if (message.type() === 'error') say(`  [console] ${message.text()}`);

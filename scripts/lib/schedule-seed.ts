@@ -206,8 +206,8 @@ export function dozen(language: 'en' | 'es' = 'en'): SeedRoutine[] {
       agent: 'Courier',
       name: w('Package watch', 'Paquete'),
       instruction: w(
-        'Look at the stand-in tracking page, slow and careful, and say if it moved.',
-        'Mirar la página de seguimiento de prueba, slow y con cuidado, y decir si se movió.',
+        'Look at the stand-in tracking page and say if it moved.',
+        'Mirar la página de seguimiento de prueba y decir si se movió.',
       ),
       reason: w('Know the moment the package arrives', 'Saber en cuanto llegue el paquete'),
       schedule: { kind: 'interval', every: 2, unit: 'hours', from: null, to: null, days: null },
@@ -283,6 +283,99 @@ export function dozen(language: 'en' | 'es' = 'en'): SeedRoutine[] {
       runs: ['ran', 'ran', 'news'],
     },
   ];
+}
+
+/**
+ * What each of the dozen says when it runs in a picture, word for word (the demo tool's `say`
+ * line): a run shows an answer that fits it, never the demo's canned text. Keyed on the
+ * routine's instruction, which every run's prompt carries; given to the app as
+ * `COMPLOT_TEST_DEMO_CALLS`.
+ */
+export function runAnswers(language: 'en' | 'es' = 'en'): Record<string, string> {
+  const w = (en: string, es: string): string => (language === 'es' ? es : en);
+  const said: Record<string, string> = {
+    'Morning brief': w(
+      'Overnight the stand-in news site added two stories: the council vote moved to Thursday, and the river path reopens next week.',
+      'Durante la noche el sitio de prueba sumó dos noticias: la votación del concejo pasó al jueves y el camino del río reabre la semana que viene.',
+    ),
+    'Headlines check': w(
+      'No new headline about the vote count since the last check.',
+      'No hay un titular nuevo sobre el recuento desde la última vez.',
+    ),
+    'Weekly digest': w(
+      'This week on the stand-in sites: the vote count started, the market closed higher, and the library extended its hours.',
+      'Esta semana en los sitios de prueba: empezó el recuento, el mercado cerró en alza y la biblioteca amplió su horario.',
+    ),
+    'Match tracker': w(
+      'Tonight’s match ended 2–1 for Stand-in United.',
+      'El partido de esta noche terminó 2 a 1 para Stand-in United.',
+    ),
+    'Expense summary': w(
+      'The receipts folder adds up to 412.80 this week, 38 more than last week.',
+      'La carpeta de recibos suma 412,80 esta semana, 38 más que la anterior.',
+    ),
+    'Invoice reminder': w(
+      'Two stand-in invoices are still open: number 1042 and number 1047.',
+      'Siguen abiertas dos facturas de prueba: la 1042 y la 1047.',
+    ),
+    'Budget check': w(
+      'Spending is at 61% of the month’s plan with half the month gone: inside the plan.',
+      'El gasto va por el 61 % del plan del mes con medio mes cumplido: dentro del plan.',
+    ),
+    'Bet settlement': w(
+      'Two of the four bets have settled; the other two play on Saturday.',
+      'Se cerraron dos de las cuatro apuestas; las otras dos se juegan el sábado.',
+    ),
+    'Filing deadline': w(
+      'Today is the day to send the stand-in filing.',
+      'Hoy hay que enviar la presentación de prueba.',
+    ),
+    'Package watch': w(
+      'The tracking page has not moved since this morning: the parcel is still at the regional depot, last scanned at 6:40 am, and the delivery estimate still says Thursday. I will look again in two hours.',
+      'La página de seguimiento no cambió desde la mañana: el paquete sigue en el depósito regional, con el último escaneo a las 6:40, y la entrega estimada sigue siendo el jueves. Vuelvo a mirar en dos horas.',
+    ),
+    'Return window': w(
+      'Nine days are left to return the stand-in jacket.',
+      'Quedan nueve días para devolver la chaqueta de prueba.',
+    ),
+    'Pickup reminder': w(
+      'The parcel is waiting at the stand-in shop until 8:00 pm.',
+      'El paquete espera en la tienda de prueba hasta las 20:00.',
+    ),
+    'Market open': w(
+      'The stand-in index opened 0.4% higher.',
+      'El índice de prueba abrió un 0,4 % arriba.',
+    ),
+    'Weekend plan': w(
+      'Saturday: the open-air market on the stand-in events page, from 10:00 am.',
+      'El sábado: la feria al aire libre de la página de eventos de prueba, desde las 10:00.',
+    ),
+    'Sale alert': w('The lamp is still at its full price.', 'La lámpara sigue a precio completo.'),
+  };
+  const table: Record<string, string> = {};
+  for (const routine of dozen(language)) {
+    const answer = said[routine.name] ?? said[nameIn(routine.name, language)];
+    if (answer !== undefined) table[routine.instruction] = `say ${answer}`;
+  }
+  // The agent's first words, when it is made.
+  table[w('Introduce yourself in a sentence or two', 'Preséntate en una o dos frases')] = `say ${w(
+    'Hello. What should I keep an eye on first?',
+    'Hola. ¿Qué es lo primero que hay que vigilar?',
+  )}`;
+  // A one-time note a picture makes with the screen open.
+  table[w('note the order number', 'anotar el número del pedido')] = `say ${w(
+    'The order number is SO-4471, from the confirmation the stand-in shop sent on Friday.',
+    'El número del pedido es SO-4471, de la confirmación que mandó la tienda de prueba el viernes.',
+  )}`;
+  return table;
+}
+
+/** The English name of a routine of the dozen, from its name in `language`. */
+function nameIn(name: string, language: 'en' | 'es'): string {
+  if (language === 'en') return name;
+  const en = dozen('en');
+  const at = dozen('es').findIndex((routine) => routine.name === name);
+  return en[at]?.name ?? name;
 }
 
 /** Fifty routines across the agents, for the measurement: every kind, spread over the day. */
