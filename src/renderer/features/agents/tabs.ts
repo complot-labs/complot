@@ -109,6 +109,14 @@ export function useAgentTabsKept(agentId: string): void {
   }, [profile]);
 }
 
+/**
+ * An agent's pages as they are now, read without drawing again when they change: for what a
+ * row reads as it is drawn (a site's icon). Kept current by `useAgentTabsKept`.
+ */
+export function agentTabsNow(agentId: string): readonly BrowserTab[] {
+  return storeOf(profileOf(agentId)).get().tabs;
+}
+
 /** One page of an agent's browser, or `null`: drawn again only when that page changes. */
 export function useAgentTab(agentId: string, tabId: string | null): BrowserTab | null {
   const store = storeOf(profileOf(agentId));

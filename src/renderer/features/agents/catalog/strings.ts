@@ -4,17 +4,10 @@ import { defineStrings } from '../../../../shared/i18n';
 export const appsStrings = defineStrings({
   en: {
     search: 'Search apps',
-    addCustom: 'Add custom',
     allApps: 'All apps',
     yourApps: 'Your apps',
-    inYourApps: 'In your apps',
     seeAll: 'See all',
     noMatch: (query: string) => `No app matches “${query}”`,
-    kindMail: 'Mail and calendar',
-    kindProductivity: 'Productivity',
-    kindDesign: 'Design',
-    kindDeveloper: 'Developer',
-    kindBusiness: 'Business',
     custom: 'Custom',
 
     connect: 'Connect',
@@ -39,22 +32,9 @@ export const appsStrings = defineStrings({
     removeTitle: (name: string) => `Remove ${name}?`,
     removeBody: 'Agents stop using it and its watches end. Its sign-in is forgotten.',
 
-    // What each listed service lets an agent do.
-    lineFastmail: 'Read, sort and send mail; calendars and contacts',
-    lineLinear: 'Find, create and update issues and projects',
-    lineNotion: 'Search, write and edit pages and databases',
-    lineTodoist: 'Read, add, edit and complete tasks',
-    lineClickup: 'Tasks, docs, comments and time',
-    lineAirtable: 'Search records, create and update them',
-    lineMiro: 'Read boards and create on them',
-    lineSentry: 'Search errors and issues, and triage them',
-    lineSupabase: 'Query databases, run migrations, manage functions',
-    lineHuggingface: 'Search models, datasets, demo apps and papers',
-    lineStripe: 'Read and change payments, customers and products',
-    lineIntercom: 'Search conversations and contacts, write notes',
+    // What a connected app that is not listed reaches.
     lineAddress: (host: string) => `Tools at ${host}`,
     lineCommand: 'A program on this computer',
-    lineGmail: 'Read, write and sort mail in an agent’s own browser',
     lineSite: (host: string) => `Signed in at ${host}`,
 
     // Signed in on an agent's computer.
@@ -71,7 +51,6 @@ export const appsStrings = defineStrings({
     signOut: 'Sign out',
     signInAgain: 'Sign in again',
     openComputer: 'Open computer',
-    signInTo: (site: string) => `Sign in to ${site}`,
     siteRemoveBody: 'Its sign-in is erased from that agent’s browser, and its watches end',
 
     // Watches.
@@ -130,17 +109,10 @@ export const appsStrings = defineStrings({
   },
   es: {
     search: 'Buscar aplicaciones',
-    addCustom: 'Agregar una propia',
     allApps: 'Todas las aplicaciones',
     yourApps: 'Agregadas',
-    inYourApps: 'Ya agregada',
     seeAll: 'Ver todas',
     noMatch: (query: string) => `Ninguna aplicación coincide con «${query}»`,
-    kindMail: 'Correo y calendario',
-    kindProductivity: 'Productividad',
-    kindDesign: 'Diseño',
-    kindDeveloper: 'Desarrollo',
-    kindBusiness: 'Negocio',
     custom: 'Propia',
 
     connect: 'Conectar',
@@ -166,21 +138,8 @@ export const appsStrings = defineStrings({
     removeBody:
       'Los agentes dejan de usarla y sus vigilancias terminan. Se olvida su inicio de sesión.',
 
-    lineFastmail: 'Leer, ordenar y enviar correo; calendarios y contactos',
-    lineLinear: 'Buscar, crear y actualizar incidencias y proyectos',
-    lineNotion: 'Buscar, escribir y editar páginas y bases de datos',
-    lineTodoist: 'Leer, agregar, editar y completar tareas',
-    lineClickup: 'Tareas, documentos, comentarios y tiempo',
-    lineAirtable: 'Buscar registros, crearlos y actualizarlos',
-    lineMiro: 'Leer tableros y crear en ellos',
-    lineSentry: 'Buscar errores e incidencias, y clasificarlos',
-    lineSupabase: 'Consultar bases de datos, ejecutar migraciones, gestionar funciones',
-    lineHuggingface: 'Buscar modelos, conjuntos de datos, demos y artículos',
-    lineStripe: 'Leer y cambiar pagos, clientes y productos',
-    lineIntercom: 'Buscar conversaciones y contactos, escribir notas',
     lineAddress: (host: string) => `Herramientas en ${host}`,
     lineCommand: 'Un programa de este equipo',
-    lineGmail: 'Leer, escribir y ordenar correo en el navegador de un agente',
     lineSite: (host: string) => `Sesión iniciada en ${host}`,
 
     signIn: 'Iniciar sesión',
@@ -197,7 +156,6 @@ export const appsStrings = defineStrings({
     signOut: 'Cerrar sesión',
     signInAgain: 'Volver a iniciar sesión',
     openComputer: 'Abrir la computadora',
-    signInTo: (site: string) => `Iniciar sesión en ${site}`,
     siteRemoveBody: 'Se borra su sesión del navegador de ese agente y sus vigilancias terminan',
 
     watches: 'Vigilancias',

@@ -573,7 +573,45 @@ export type AppTransport =
       /** Sites and cookie domains whose storage Sign out clears, for that agent only. */
       readonly origins: readonly string[];
       readonly domains: readonly string[];
+    }
+  | {
+      /**
+       * A service's own tool server reached with a key the person made there
+       * and pasted. The key stays in the OS-protected store, is never shown
+       * again, and only the host sends it: sessions reach the server through
+       * the tool hub, as for an `account`.
+       */
+      readonly kind: 'key';
+      readonly url: string;
+      /** The listed service it came from (`APP_CATALOG`), `null` for an address the person typed. */
+      readonly service: string | null;
+      /** The header the key travels in, and what comes before it there (`Bearer `). */
+      readonly header: string;
+      readonly prefix: string;
     };
+
+/**
+ * Why connecting with a key did not work, for an interface to word: the
+ * service said no to the key (`refused`), nothing answered (`unreachable`),
+ * not in time (`timeout`), it answered with an error status (`status`, the
+ * number in `detail`), it answered something that is not a tool server
+ * (`protocol`), or the key could not be stored safely (`storage`).
+ */
+export type AppKeyFailure =
+  | 'refused'
+  | 'unreachable'
+  | 'timeout'
+  | 'status'
+  | 'protocol'
+  | 'storage';
+
+/** How connecting with a key ended: the app, or why it did not connect (nothing is kept then). */
+export interface AppKeyResult {
+  readonly app: ConnectedApp | null;
+  readonly failed: AppKeyFailure | null;
+  /** The server's or the system's own words, a detail only (never the key). */
+  readonly detail: string | null;
+}
 
 /**
  * Where the sign-in of an app that signs in stands: its page is open in the
@@ -1300,6 +1338,27 @@ export interface AgentsDomain {
     reconnectApp: { params: { readonly id: string }; result: ConnectedApp };
     /** Stops a sign-in that waits for the browser. */
     cancelSignIn: { params: { readonly id: string }; result: ConnectedApp };
+    /**
+     * Connects with a key the person pasted: a listed service (`service`), a
+     * server by its address (`name` + `url`, sent as a bearer key), or a new
+     * key for an app connected so before (`id`). The server is asked for its
+     * tools first; when that fails nothing is kept and the reason comes back.
+     */
+    connectAppKey: {
+      params:
+        | { readonly service: string; readonly key: string }
+        | { readonly name: string; readonly url: string; readonly key: string }
+        | { readonly id: string; readonly key: string };
+      result: AppKeyResult;
+    };
+    /**
+     * Adds a tool server at an address the person typed that has its own
+     * sign-in, and opens that sign-in, as `connectApp` does for a listed one.
+     */
+    connectAddress: {
+      params: { readonly name: string; readonly url: string };
+      result: ConnectedApp;
+    };
     /**
      * Opens an agent's computer at a listed service's sign-in page, in the
      * person's hands (`agentId` + `service`), or at an app's again (`id`).

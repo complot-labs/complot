@@ -444,7 +444,8 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
     name: { type: 'string', maxLength: 80 },
     instruction: {
       type: 'string',
-      description: 'What you will be told each time.',
+      description:
+        'What you will be told each time. The person reads it too: plain words, no tool names.',
       maxLength: 4000,
     },
     schedule: scheduleSchema,
@@ -586,7 +587,8 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
             name: { type: 'string', maxLength: 80 },
             prompt: {
               type: 'string',
-              description: 'What you will be told each time.',
+              description:
+                'What you will be told each time. The person reads it too: plain words, no tool names.',
               maxLength: 4000,
             },
             schedule: scheduleSchema,

@@ -31,6 +31,8 @@ interface Row {
   secret: string | null;
   last_test: string | null;
   sign_in: string | null;
+  /** 1: it reaches only the agents switched on (`agents_app_on`); 0: every agent but those off. */
+  chosen: number;
   created_at: number;
   updated_at: number;
 }
@@ -133,11 +135,13 @@ export function connectedServerName(app: ConnectedApp): string {
 }
 
 /**
- * Connected apps: tool servers the person adds once. Every agent has every
- * app unless the person turned it off for that agent (`agents_app_off`); a
- * Code thread has the apps granted to it. Header and environment values, and
- * the sign-in of an app a person signed in to, are encrypted by the OS store
- * and never travel back to the interface or the logs.
+ * Connected apps: tool servers the person adds once. An app reaches the agents
+ * it is switched on for (`agents_app_on`); one added before those switches
+ * reaches every agent unless the person turned it off for one
+ * (`agents_app_off`). A Code thread has the apps granted to it. Header and
+ * environment values, keys, and the sign-in of an app a person signed in to,
+ * are encrypted by the OS store and never travel back to the interface or the
+ * logs.
  */
 export class AppStore {
   readonly #db: Database;
@@ -167,8 +171,8 @@ export class AppStore {
     const id = crypto.randomUUID();
     this.#db
       .prepare(
-        `INSERT INTO agents_apps (id, name, transport, secret, last_test, created_at, updated_at)
-         VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+        `INSERT INTO agents_apps (id, name, transport, secret, last_test, chosen, created_at, updated_at)
+         VALUES (?, ?, ?, ?, NULL, 1, ?, ?)`,
       )
       .run(id, clean, JSON.stringify(transport), secret, now, now);
     return this.get(id) as ConnectedApp;
@@ -184,8 +188,12 @@ export class AppStore {
     const clean = name === null ? row.name : this.#name(name);
     let transport = row.transport;
     let secret = row.secret;
-    if (draft !== null && (JSON.parse(row.transport) as AppTransport).kind === 'site') {
+    const kind = (JSON.parse(row.transport) as AppTransport).kind;
+    if (draft !== null && kind === 'site') {
       throw new AppError('A site signed in to on an agent’s computer has no address to change');
+    }
+    if (draft !== null && kind === 'key') {
+      throw new AppError('An app connected with a key changes only by a new key');
     }
     if (draft !== null) {
       const split = splitDraft(draft);
@@ -214,11 +222,47 @@ export class AppStore {
     };
     this.#db
       .prepare(
-        `INSERT INTO agents_apps (id, name, transport, secret, last_test, sign_in, created_at, updated_at)
-         VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+        `INSERT INTO agents_apps (id, name, transport, secret, last_test, sign_in, chosen, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, NULL, ?, 1, ?, ?)`,
       )
       .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
     return this.get(id) as ConnectedApp;
+  }
+
+  /**
+   * A tool server reached with a key, waiting for its first answer. The key
+   * is sealed beside it (`sealSignIn`) before it is ever sent.
+   */
+  addKey(
+    name: string,
+    transport: Extract<AppTransport, { kind: 'key' }>,
+    now: number,
+  ): ConnectedApp {
+    const clean = this.#name(name);
+    const id = crypto.randomUUID();
+    const signIn: AppSignIn = {
+      state: 'signingIn',
+      reason: null,
+      detail: null,
+      at: now,
+      hosts: [],
+    };
+    this.#db
+      .prepare(
+        `INSERT INTO agents_apps (id, name, transport, secret, last_test, sign_in, chosen, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, NULL, ?, 1, ?, ?)`,
+      )
+      .run(id, clean, JSON.stringify(transport), JSON.stringify(signIn), now, now);
+    return this.get(id) as ConnectedApp;
+  }
+
+  /** The app a listed service was connected as with a key, if it is. */
+  ofServiceKey(service: string): ConnectedApp | null {
+    return (
+      this.list().find(
+        (app) => app.transport.kind === 'key' && app.transport.service === service,
+      ) ?? null
+    );
   }
 
   /**
@@ -288,16 +332,33 @@ export class AppStore {
   remove(id: string): void {
     this.#db.prepare('DELETE FROM agents_app_grants WHERE app_id = ?').run(id);
     this.#db.prepare('DELETE FROM agents_app_off WHERE app_id = ?').run(id);
+    this.#db.prepare('DELETE FROM agents_app_on WHERE app_id = ?').run(id);
     this.#db.prepare('DELETE FROM agents_apps WHERE id = ?').run(id);
   }
 
   grant(id: string, grant: AppGrant, granted: boolean, now: number): ConnectedApp {
-    const transport = JSON.parse(this.#require(id).transport) as AppTransport;
+    const row = this.#require(id);
+    const transport = JSON.parse(row.transport) as AppTransport;
     if (transport.kind === 'site') {
       // Its sign-in lives in one agent's browser: there is nothing to give anyone else.
       throw new AppError('A site signed in to on an agent’s computer is that agent’s only');
     }
-    // An agent has every app unless it was turned off for it.
+    // An app added since the switches reaches only the agents it was switched on for.
+    if (grant.kind === 'agent' && row.chosen === 1) {
+      if (granted) {
+        this.#db
+          .prepare(
+            'INSERT OR IGNORE INTO agents_app_on (app_id, agent_id, created_at) VALUES (?, ?, ?)',
+          )
+          .run(id, grant.agentId, now);
+      } else {
+        this.#db
+          .prepare('DELETE FROM agents_app_on WHERE app_id = ? AND agent_id = ?')
+          .run(id, grant.agentId);
+      }
+      return this.get(id) as ConnectedApp;
+    }
+    // One added before has every agent unless it was turned off for it.
     if (grant.kind === 'agent') {
       if (granted) {
         this.#db
@@ -331,6 +392,7 @@ export class AppStore {
   forget(target: string): boolean {
     if (target.startsWith('agent:')) {
       this.#db.prepare('DELETE FROM agents_app_off WHERE agent_id = ?').run(target.slice(6));
+      this.#db.prepare('DELETE FROM agents_app_on WHERE agent_id = ?').run(target.slice(6));
       // The agent's grants were its own row in every app's list.
       return this.list().length > 0;
     }
@@ -365,9 +427,11 @@ export class AppStore {
     const skipped: { name: string; reason: string }[] = [];
     const used = new Set<string>();
     for (const app of apps) {
-      // An app the person signed in to is reached by the host (`Accounts.remote`); a site
-      // signed in to on an agent's computer, by that agent in its own browser.
-      if (app.transport.kind === 'account' || app.transport.kind === 'site') continue;
+      // An app the person signed in to, or connected with a key, is reached by the host
+      // (`Accounts.remote`); a site signed in to on an agent's computer, by that agent in its
+      // own browser.
+      const kind = app.transport.kind;
+      if (kind === 'account' || kind === 'key' || kind === 'site') continue;
       try {
         const secrets = await this.#open(app.id);
         let name = connectedServerName(app);
@@ -404,7 +468,7 @@ export class AppStore {
       if (app.transport.kind === 'site') {
         throw new AppError('A site signed in to on an agent’s computer has no tools to list');
       }
-      if (app.transport.kind === 'account') {
+      if (app.transport.kind === 'account' || app.transport.kind === 'key') {
         if (account === null) throw new AppError('This app is reached only through its sign-in');
         tools = await account(app);
       } else {
@@ -429,6 +493,13 @@ export class AppStore {
       .prepare('UPDATE agents_apps SET last_test = ? WHERE id = ?')
       .run(JSON.stringify(result), id);
     return result;
+  }
+
+  /** Keeps what asking an app for its tools found, done elsewhere (a key's first answer). */
+  recordTest(id: string, result: AppTest): void {
+    this.#db
+      .prepare('UPDATE agents_apps SET last_test = ? WHERE id = ?')
+      .run(JSON.stringify(result), id);
   }
 
   // ------------------------------------------------------------ internals
@@ -470,9 +541,13 @@ export class AppStore {
   #toApp(row: Row): ConnectedApp {
     const agents = this.#db
       .prepare(
-        `SELECT id FROM agents_agents
-         WHERE id NOT IN (SELECT agent_id FROM agents_app_off WHERE app_id = ?)
-         ORDER BY created_at`,
+        row.chosen === 1
+          ? `SELECT id FROM agents_agents
+             WHERE id IN (SELECT agent_id FROM agents_app_on WHERE app_id = ?)
+             ORDER BY created_at`
+          : `SELECT id FROM agents_agents
+             WHERE id NOT IN (SELECT agent_id FROM agents_app_off WHERE app_id = ?)
+             ORDER BY created_at`,
       )
       .all(row.id) as unknown as { id: string }[];
     const targets = this.#db
@@ -496,7 +571,7 @@ export class AppStore {
           .filter((g): g is AppGrant => g !== null),
       ],
       lastTest: row.last_test === null ? null : (JSON.parse(row.last_test) as AppTest),
-      ...(transport.kind === 'account' || transport.kind === 'site'
+      ...(transport.kind === 'account' || transport.kind === 'key' || transport.kind === 'site'
         ? { signIn: row.sign_in === null ? null : (JSON.parse(row.sign_in) as AppSignIn) }
         : {}),
       createdAt: row.created_at,

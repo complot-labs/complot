@@ -9,6 +9,7 @@ import type { ToolCall, ToolCategory } from '../../../shared/sessions';
 import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
+import { MiddleTruncate } from '../../ui/Row';
 import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
@@ -188,7 +189,36 @@ export interface WorkRowProps {
   readonly activeId?: string | null;
   /** What the tool says it is doing right now; shown on the active row. */
   readonly activity?: string | null;
+  /*
+   * The variants below are for a conversation that folds its steps (an agent's). A thread in
+   * Code passes none of them and draws every row as it always did.
+   */
+  /** In place of the glyph: what the row is about (a site's own icon). */
+  readonly lead?: ReactNode;
+  /** Right before the target: what it names (a site's own icon before the site's name). */
+  readonly mark?: ReactNode;
+  /** After the target, in the second ink: "3 times", "after 2 tries". */
+  readonly note?: string | null;
+  /** In place of the row's own outcome at its end; `null` says nothing there. */
+  readonly result?: ReactNode;
+  /**
+   * Steps this row stands for besides its own: the same act done before it, tries that
+   * failed before it worked, the asks before the one that settled. Opened, they come first.
+   */
+  readonly earlier?: readonly WorkNode[];
+  /** A settled request: how it ended, in place of the verdict its choice gives ("No answer"). */
+  readonly verdict?: string;
+  /** A thought: its first line, in place of its name, in the second ink. */
+  readonly line?: string;
+  /**
+   * What the row names gives way before its last character, never right after a stop
+   * ("¿Abrir tickets…?"), and is said whole on hover when cut: a narrow column may cut it.
+   */
+  readonly titled?: boolean;
 }
+
+/** How much of a titled target's end always stays: its closing mark ("¿Abrir tickets…?"). */
+const TARGET_KEEP = 1;
 
 /** One action: glyph, the tool's own name, the target, a compact result. Opens to its detail. */
 export const WorkRow = memo(function WorkRow({
@@ -196,6 +226,14 @@ export const WorkRow = memo(function WorkRow({
   live = false,
   activeId = null,
   activity = null,
+  lead,
+  mark,
+  note = null,
+  result,
+  earlier,
+  verdict,
+  line: thought,
+  titled = false,
 }: WorkRowProps) {
   const s = useStrings(threadStrings);
   const { showReasoning, actions, cwd = null } = useThread();
@@ -204,7 +242,13 @@ export const WorkRow = memo(function WorkRow({
   const active = item.id === activeId && words?.waits !== true;
   const inside = activeId !== null && item.id !== activeId && holds(node, activeId);
   const [chosen, setChosen] = useToggle(item.id);
-  const view = describe(item, s, active, node.stopped === true, words, cwd);
+  const described = describe(item, s, active, node.stopped === true, words, cwd);
+  const view: RowView = {
+    ...described,
+    ...(verdict !== undefined && item.kind === 'request' ? { name: verdict } : {}),
+    ...(thought !== undefined && item.kind === 'reasoning' ? { name: thought } : {}),
+    ...(result === undefined ? {} : { result }),
+  };
 
   let panel: ReactNode = null;
   if (item.kind === 'tool') {
@@ -279,7 +323,8 @@ export const WorkRow = memo(function WorkRow({
       );
     }
   } else if (item.kind === 'reasoning') {
-    if (showReasoning && item.text.trim() !== '') {
+    // A thought whose first line is the row has nothing more to open when that is all of it.
+    if (showReasoning && item.text.trim() !== '' && item.text.trim() !== thought?.trim()) {
       panel = (
         <div className="th-detail">
           <div className="th-reasoning">{item.text.trim()}</div>
@@ -296,6 +341,23 @@ export const WorkRow = memo(function WorkRow({
     );
   }
 
+  // What it stands for besides itself comes first when it is opened.
+  if (earlier !== undefined && earlier.length > 0) {
+    const behind = (
+      <div className="th-nested" data-earlier="">
+        {earlier.map((before) => (
+          <WorkRow key={before.item.id} node={before} />
+        ))}
+      </div>
+    );
+    panel = (
+      <>
+        {behind}
+        {panel}
+      </>
+    );
+  }
+
   const line = (
     <>
       <span className="th-row-lead">
@@ -303,7 +365,11 @@ export const WorkRow = memo(function WorkRow({
           <WorkingIndicator />
         ) : (
           <>
-            <Icon name={view.icon} size={14} className="th-glyph" />
+            {lead === undefined ? (
+              <Icon name={view.icon} size={14} className="th-glyph" />
+            ) : (
+              <span className="th-glyph th-lead">{lead}</span>
+            )}
             {panel !== null && <Icon name="chevron-right" size={12} className="th-chevron" />}
           </>
         )}
@@ -312,7 +378,12 @@ export const WorkRow = memo(function WorkRow({
       {view.target !== null && (
         <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
           {view.apart === true && <i aria-hidden="true">·</i>}
-          {view.target}
+          {mark !== undefined && <span className="th-mark">{mark}</span>}
+          {titled && typeof view.target === 'string' ? (
+            <MiddleTruncate text={view.target} keep={TARGET_KEEP} words className="th-row-mid" />
+          ) : (
+            view.target
+          )}
         </span>
       )}
       {view.said !== undefined && view.said !== null && view.said !== '' && (
@@ -322,6 +393,7 @@ export const WorkRow = memo(function WorkRow({
           {view.said}
         </span>
       )}
+      {note !== null && note !== '' && <span className="th-row-note">{note}</span>}
       <span className="th-row-fill" />
       {active && activity !== null && activity !== '' && (
         <span className="th-row-text">{activity}</span>
@@ -336,7 +408,11 @@ export const WorkRow = memo(function WorkRow({
 
   if (panel === null) {
     return (
-      <div className="th-row" data-tone={view.bad ? 'bad' : undefined}>
+      <div
+        className="th-row"
+        data-tone={view.bad ? 'bad' : undefined}
+        data-thought={thought === undefined ? undefined : ''}
+      >
         {line}
       </div>
     );
@@ -350,6 +426,7 @@ export const WorkRow = memo(function WorkRow({
         className="th-row"
         data-tone={view.bad ? 'bad' : undefined}
         data-kind={item.kind === 'plan' ? 'plan' : undefined}
+        data-thought={thought === undefined ? undefined : ''}
       >
         {line}
       </Collapsible.Trigger>

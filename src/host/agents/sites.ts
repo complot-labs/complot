@@ -3,8 +3,9 @@
  * server lets no app in, the person signs in themselves, in that agent's own
  * browser (its `agent:<id>` storage), with the page in their hands: the app
  * never types, reads, fills or keeps a password, a code or a cookie. A listed
- * service decides it is signed in from the address its page shows; any other
- * site is signed in when the person says so as they hand the page back.
+ * service that names its signed-in address decides from the address its page
+ * shows; any other site, and a listed one that names none, is signed in when
+ * the person says so as they hand the page back.
  * Sign out erases that site's storage from that agent's browser only.
  *
  * A watch over such a site looks, once a minute, at something cheap the
@@ -161,10 +162,12 @@ export class SiteSignIns {
       const transport = app.transport as SiteTransport;
       const listed = transport.service === null ? null : this.#o.listed(transport.service);
       if (app.signIn?.state !== 'connected') {
-        // A listed service is decided by its page; any other site by the person.
+        // A listed service that names its signed-in address is decided by its page; any other
+        // site, and a listed one that names none, by the person.
         const shown = listed !== null && tab !== null && signedInAt(listed.site.signedIn, tab.url);
+        const byPerson = listed === null || listed.site.signedIn === null;
         app =
-          shown || (listed === null && signedIn)
+          shown || (byPerson && signedIn)
             ? this.#set(app.id, 'connected', null)
             : this.#set(app.id, 'failed', 'cancelled');
       }
@@ -285,7 +288,12 @@ export class SiteSignIns {
     if (service !== undefined) {
       const listed = this.#o.listed(service.id);
       const existing = this.#o.apps.sitesOf(agentId, service.id)[0];
-      if (listed !== null && signedInAt(listed.site.signedIn, tab.url)) {
+      // The person said they signed in: a listed service that names no signed-in address takes
+      // their word, one that names it is decided by its page.
+      const signed =
+        listed !== null &&
+        (listed.site.signedIn === null || signedInAt(listed.site.signedIn, tab.url));
+      if (listed !== null && signed) {
         if (existing !== undefined) return this.#set(existing.id, 'connected', null);
         const app = this.#o.apps.addSite(
           listed.name,
