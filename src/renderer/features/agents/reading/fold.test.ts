@@ -1,21 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import { NO_CREDENTIALS } from '../../../../shared/browser';
 import type { Item, ToolCall } from '../../../../shared/sessions';
 import { buildRows, type WorkNode } from '../../thread/model';
-import { ownCall } from '../tool-words';
+import { ownCall, refusedCredential } from '../tool-words';
 import { briefingReason } from './briefing-reason';
 import {
+  ASIDE_MAX,
   actOf,
   browsesUnmarked,
   entryMs,
   foldOf,
   foldQuietRuns,
+  isAside,
   isQuiet,
   NOTIFIED,
   notifyOf,
   phrasesOf,
+  REFUSED,
   routineRetryOf,
   shapeSteps,
   sitesAlong,
+  withAsides,
   withOwnLines,
 } from './fold';
 import { readingStrings } from './strings';
@@ -581,3 +586,153 @@ describe('what the reading says', () => {
     expect(briefingReason('The usage limit was reached.', en)).toBe('The usage limit was reached');
   });
 });
+
+describe('words between the steps', () => {
+  /** Picture six: eleven steps, scroll and wait in turn, each followed by "Done.", then the answer. */
+  function stepAndDone(turnId: string, end: boolean): Item[] {
+    const items: Item[] = [
+      {
+        ...base(`${turnId}-u`, turnId, T0),
+        kind: 'user',
+        text: 'Read the reviews and tell me what people complain about.',
+        attachments: [],
+      } as Item,
+    ];
+    for (let step = 0; step < 11; step++) {
+      const at = T0 + step * 3000;
+      items.push(
+        step % 2 === 0
+          ? tool(`${turnId}-s${step}`, turnId, 'scroll', { direction: 'down' }, 'done', at, 400)
+          : tool(`${turnId}-s${step}`, turnId, 'wait', {}, 'done', at, 1500),
+        {
+          ...base(`${turnId}-d${step}`, turnId, at + 2000),
+          kind: 'text',
+          text: 'Done.',
+          streaming: false,
+        },
+      );
+    }
+    items.push({
+      ...base(`${turnId}-a`, turnId, T0 + 40_000),
+      kind: 'text',
+      text: 'Most complaints are about late deliveries.',
+      streaming: false,
+    });
+    if (end) {
+      items.push({
+        ...base(`${turnId}-e`, turnId, T0 + 41_000),
+        kind: 'turnEnd',
+        summary: {
+          status: 'completed',
+          durationMs: 41_000,
+          model: 'Demo',
+          filesChanged: 0,
+          added: 0,
+          removed: 0,
+          error: null,
+        },
+      } as Item);
+    }
+    return items;
+  }
+
+  it('reads eleven step-and-Done pairs as one line of work and one answer', () => {
+    const items = withAsides(stepAndDone('six', true), false);
+    // Every "Done." became part of the work; only the last words stand.
+    expect(items.filter((item) => item.kind === 'text').map((item) => item.id)).toEqual(['six-a']);
+    expect(items.filter((item) => isAside(item))).toHaveLength(11);
+    expect(buildRows(items, { running: false }).map((row) => row.kind)).toEqual([
+      'user',
+      'work',
+      'text',
+      'footer',
+    ]);
+    // Opened: the two acts once each, with how many times; the "Done." say nothing more.
+    const rows = buildRows(items, { running: false });
+    const work = rows.find((row) => row.kind === 'work');
+    const entries = shapeSteps(work?.kind === 'work' ? work.nodes : [], keyOf);
+    expect(entries.map((entry) => [ownOf(entry), entry.times])).toEqual([
+      ['scroll', 6],
+      ['wait', 5],
+    ]);
+    expect(entryMs(entries[1] as (typeof entries)[0])).toBe(7500);
+    // Closed, the line is not "Thought it over": the words between steps are no thoughts.
+    expect(
+      work?.kind === 'work' ? work.nodes.map((n) => actOf(n, () => 'x')).filter(Boolean) : [],
+    ).toHaveLength(11);
+  });
+
+  it('lets words that tell the person something stand, and keeps a running turn’s newest', () => {
+    const items = stepAndDone('q', true).map((item) =>
+      item.id === 'q-d3' && item.kind === 'text'
+        ? { ...item, text: 'The page asks for my age. Should I say I am over 18?' }
+        : item.id === 'q-d5' && item.kind === 'text'
+          ? { ...item, text: 'x'.repeat(ASIDE_MAX + 1) }
+          : item,
+    );
+    const shown = withAsides(items, false);
+    expect(shown.filter((item) => item.kind === 'text').map((item) => item.id)).toEqual([
+      'q-d3',
+      'q-d5',
+      'q-a',
+    ]);
+    // Running: even its newest words are said on the live line until the turn ends.
+    const live = withAsides(stepAndDone('r', false), true);
+    expect(live.some((item) => item.kind === 'text')).toBe(false);
+    // The same words in a turn that did not end and is not running are its answer.
+    expect(
+      withAsides(stepAndDone('r', false), false)
+        .filter((item) => item.kind === 'text')
+        .map((item) => item.id),
+    ).toEqual(['r-a']);
+    // Nothing to change: the same list back.
+    const plainTurn = routineRun(0, 'p');
+    expect(withAsides(plainTurn, false)).toBe(plainTurn);
+  });
+
+  it('folds the same few steps repeated in turn, and leaves other orders alone', () => {
+    const t = 'c';
+    const step = (id: string, name: string): WorkNode =>
+      node(tool(id, t, name, {}, 'done', T0, 1000));
+    const cycle = shapeSteps(
+      ['a', 'b', 'c', 'a', 'b', 'c', 'a', 'b'].map((name, at) => step(`n${at}`, name)),
+      keyOf,
+    );
+    expect(cycle.map((entry) => [ownOf(entry), entry.times])).toEqual([
+      ['a', 3],
+      ['b', 3],
+      ['c', 2],
+    ]);
+    const once = shapeSteps(
+      ['a', 'b', 'c', 'b', 'a'].map((name, at) => step(`m${at}`, name)),
+      keyOf,
+    );
+    expect(once.map((entry) => entry.times)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('says a password the agent was stopped from typing as a line of its own', () => {
+    const refused: Item = {
+      ...base('pw', 'z', T0),
+      kind: 'tool',
+      tool: call(
+        'mcp__complot-browser__type',
+        { ref: 'e2', text: 'a guess' },
+        'done',
+        T0,
+        10,
+        NO_CREDENTIALS,
+      ),
+    };
+    expect(refusedCredential(refused.kind === 'tool' ? refused.tool : (null as never))).toBe(true);
+    const lines = withOwnLines([...routineRun(0, 'z').slice(0, 3), refused]);
+    const line = lines.find((item) => item.kind === 'notice');
+    expect(line?.kind === 'notice' && line.notice.subject?.kind).toBe(REFUSED);
+    expect(lines.some((item) => item.id === 'pw' && item.kind === 'tool')).toBe(false);
+  });
+});
+
+function ownOf(entry: { readonly node: WorkNode }): string {
+  return entry.node.item.kind === 'tool'
+    ? (ownCall(entry.node.item.tool.name)?.tool ?? entry.node.item.tool.name)
+    : entry.node.item.kind;
+}

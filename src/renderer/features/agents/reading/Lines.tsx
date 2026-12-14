@@ -13,6 +13,7 @@ import { Icon, type IconName } from '../../../ui/Icon';
 import { AgentAside } from '../aside';
 import { clock } from '../format';
 import type { RowPlace } from '../model';
+import { agentsStrings } from '../strings';
 import { useArrival } from './arrival';
 import type { QuietFold } from './fold';
 import { readingStrings } from './strings';
@@ -220,6 +221,26 @@ export function NotifyLine({
           {notice.text}
         </span>
         {unseen !== null && <span className="ab-told-unseen">{unseen}</span>}
+      </div>
+    </AgentAside>
+  );
+}
+
+/** A password the agent was stopped from typing: said at once, in the app's words. */
+export function RefusedLine({
+  item,
+  place,
+}: {
+  readonly item: Extract<Item, { kind: 'notice' }>;
+  readonly place: RowPlace;
+}) {
+  const s = useStrings(agentsStrings);
+  const enter = useArrival(item);
+  return (
+    <AgentAside place={place} enter={enter}>
+      <div className="ab-told" data-refused="">
+        <Icon name="lock" size={14} className="ab-told-glyph" />
+        <span className="ab-told-text">{s.didRefuseCredential}</span>
       </div>
     </AgentAside>
   );

@@ -26,6 +26,8 @@ import {
   actOf,
   browsesUnmarked,
   entryMs,
+  isAside,
+  isTrivialAside,
   phrasesOf,
   type StepEntry,
   shapeSteps,
@@ -136,6 +138,8 @@ function EntryRow({
       <img src={icon} alt="" draggable={false} />
     ) : browsesUnmarked(node) ? (
       <Icon name="app-window" size={14} />
+    ) : isAside(node.item) ? (
+      <Icon name="message-square" size={14} />
     ) : undefined;
   const count = entry.kind === 'ask' ? entry.tries + 1 : entry.times;
   const note =
@@ -269,12 +273,18 @@ function LiveSteps({ row }: { readonly row: WorkRowData }) {
     () =>
       row.nodes.filter(
         (node) =>
-          node !== active?.top && !(node.item.kind === 'reasoning' && node.item.text.trim() === ''),
+          node !== active?.top &&
+          !(node.item.kind === 'reasoning' && node.item.text.trim() === '') &&
+          !isTrivialAside(node.item),
       ),
     [row.nodes, active?.top],
   );
   const open = chosen ?? false;
   const doing = (() => {
+    // Words it says between its steps are said on the line while they are the newest.
+    if (active !== null && isAside(active.node.item) && active.node.item.kind === 'reasoning') {
+      return active.node.item.text.trim().split('\n')[0]?.trim() || null;
+    }
     // A thought under way is said by the line above the field, with the agent's face.
     if (active === null || waits || active.node.item.kind !== 'tool') return null;
     const { node } = active;
@@ -352,7 +362,7 @@ function LiveLine({
 }
 
 const says = (node: WorkNode): boolean =>
-  !(node.item.kind === 'reasoning' && node.item.text.trim() === '');
+  !(node.item.kind === 'reasoning' && node.item.text.trim() === '') && !isTrivialAside(node.item);
 
 /**
  * Whether a group has anything to draw: a step that says something, or one under way. A group
@@ -361,7 +371,8 @@ const says = (node: WorkNode): boolean =>
 export function showsWork(row: WorkRowData): boolean {
   if (!row.live) return row.nodes.some(says);
   const active = activeIn(row.nodes, row.activeId);
-  if (active !== null && active.node.item.kind === 'tool') return true;
+  if (active !== null && (active.node.item.kind === 'tool' || isAside(active.node.item)))
+    return true;
   return row.nodes.some((node) => node !== active?.top && says(node));
 }
 

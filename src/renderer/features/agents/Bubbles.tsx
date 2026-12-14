@@ -45,8 +45,8 @@ import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace } from './model';
 import { useArrival } from './reading/arrival';
-import { foldOf, NOTIFIED } from './reading/fold';
-import { EndedLine, KeepOrEndCard, NotifyLine, TriggerLine } from './reading/Lines';
+import { foldOf, NOTIFIED, REFUSED } from './reading/fold';
+import { EndedLine, KeepOrEndCard, NotifyLine, RefusedLine, TriggerLine } from './reading/Lines';
 import { AgentSteps, showsWork } from './reading/Steps';
 import { readingStrings } from './reading/strings';
 import { useRoom } from './room-context';
@@ -577,7 +577,8 @@ const asRow = (item: NoticeItem): Row<'notice'> => ({
 
 /** A line of the agent's own that reads as one: a notification it sent, the end of a routine. */
 export function isOwnLine(item: NoticeItem): boolean {
-  return item.notice.subject?.kind === NOTIFIED || (item.notice.life ?? null) !== null;
+  const kind = item.notice.subject?.kind;
+  return kind === NOTIFIED || kind === REFUSED || (item.notice.life ?? null) !== null;
 }
 
 /** The end of a routine or a watch, or the question whether it is still wanted. */
@@ -624,6 +625,8 @@ function noticeBody(item: NoticeItem, place: RowPlace, content: ReactNode): Reac
   switch (item.notice.subject?.kind) {
     case NOTIFIED:
       return <NotifyLine item={item} place={place} />;
+    case REFUSED:
+      return <RefusedLine item={item} place={place} />;
     case 'memory':
       return <MemoryNotice row={asRow(item)} place={place} />;
     case 'question':

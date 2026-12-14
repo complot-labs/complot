@@ -20,7 +20,7 @@ import { type Room, RoomContext } from '../../room-context';
 import { agentsStrings } from '../../strings';
 import { callSaid, callWords, refusedCredential } from '../../tool-words';
 import { readingCases, SHOP, TICKETS } from '../fixtures';
-import { foldQuietRuns, withOwnLines } from '../fold';
+import { foldQuietRuns, withAsides, withOwnLines } from '../fold';
 import { answerLifeWith } from '../Lines';
 
 const AGENT: Agent = {
@@ -108,7 +108,10 @@ export function ReadingDev() {
   }, []);
   const shown = cases.find((entry) => entry.id === caseId) ?? cases[0];
   const items = useMemo(
-    () => (shown === undefined ? [] : foldQuietRuns(withOwnLines(shown.items)).items),
+    () =>
+      shown === undefined
+        ? []
+        : foldQuietRuns(withAsides(withOwnLines(shown.items), shown.running === true)).items,
     [shown],
   );
   const room = useMemo<Room>(

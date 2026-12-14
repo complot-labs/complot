@@ -13,7 +13,11 @@
  * - a turn's steps fold: no empty thoughts, the same act in a row is one row
  *   with a count, a try that failed before it worked is behind the one that
  *   worked, an ask and its answer are one row however many times it was put;
- * - closed, the steps are one line of what was done, from the steps' own words.
+ * - closed, the steps are one line of what was done, from the steps' own words;
+ * - short words the agent says between its steps ("Done.") are part of its work, not an
+ *   answer: only what it says last in a turn stands as its answer; the same few steps
+ *   repeated in turn (scroll, wait, scroll, wait) read once, each with its count;
+ * - a password it was stopped from typing is a line of its own, never hidden in the steps.
  *
  * Everything here is matched on what the items carry (an origin, a tool the app
  * owns, a status), never on a sentence a model wrote.
@@ -22,7 +26,7 @@
 import type { Item, ToolCall } from '../../../../shared/sessions';
 import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
 import type { WorkNode } from '../../thread';
-import { ownCall, siteOf } from '../tool-words';
+import { ownCall, refusedCredential, siteOf } from '../tool-words';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 type NoticeItem = Extract<Item, { kind: 'notice' }>;
@@ -32,6 +36,9 @@ type UserItem = Extract<Item, { kind: 'user' }>;
 
 /** The subject of the line a notification leaves (`notice.subject.kind`). */
 export const NOTIFIED = 'notified';
+
+/** The subject of the line a password the agent was stopped from typing leaves. */
+export const REFUSED = 'refusedCredential';
 
 /** Whether the person saw it: the toolset's own answer says when it was not shown. */
 export type Shown = 'shown' | 'off' | 'none';
@@ -63,6 +70,24 @@ export function notifyOf(tool: ToolCall): { readonly text: string; readonly show
       ? 'none'
       : 'shown';
   return { text, shown };
+}
+
+/** The line a refused password leaves: a notice the conversation draws as a lock and its words. */
+function refusedLine(item: ToolItem): NoticeItem {
+  return {
+    id: item.id,
+    seq: item.seq,
+    turnId: item.turnId,
+    at: item.tool.endedAt ?? item.at,
+    kind: 'notice',
+    notice: {
+      level: 'info',
+      code: 'refused',
+      text: '',
+      resetsAt: null,
+      subject: { kind: REFUSED, id: item.id },
+    },
+  };
 }
 
 /** The line a notification leaves: a notice the conversation draws as a bell and the words. */
@@ -133,6 +158,13 @@ export function withOwnLines(items: readonly Item[]): readonly Item[] {
   for (const item of items) {
     if (item.kind === 'reasoning' && !item.streaming && item.text.trim() === '') {
       changed = true;
+      continue;
+    }
+    if (item.kind === 'tool' && refusedCredential(item.tool)) {
+      // Said where the person sees it at once, never folded among the steps.
+      changed = true;
+      if (waiting[0] !== undefined && waiting[0].turnId !== item.turnId) place();
+      waiting.push(refusedLine(item));
       continue;
     }
     if (item.kind === 'tool') {
@@ -390,6 +422,81 @@ export function foldQuietRuns(items: readonly Item[]): Folded {
 export type StepKind = 'step' | 'ask' | 'thought';
 
 /** One row of an opened turn's work, and what stands behind it. */
+// ------------------------------------------------- words between the steps
+
+/** Words said between steps stand as a message of their own past this length. */
+export const ASIDE_MAX = 160;
+
+const asides = new WeakMap<Item, Item>();
+const said = new WeakSet<object>();
+
+/** Words the agent said between its steps, drawn among them (made by `withAsides`). */
+export function isAside(item: Item): boolean {
+  return said.has(item);
+}
+
+/** Words that say nothing a step does not ("Done.", "OK", "Next"): three words at most. */
+export function isTrivialAside(item: Item): boolean {
+  return isAside(item) && plain((item as { text: string }).text).split(' ').length <= 3;
+}
+
+/**
+ * Whether words said in the middle of a turn are an aside: short and not a question. A
+ * longer message tells the person something and stands; so does a question.
+ */
+function speaksAside(text: string): boolean {
+  const words = text.trim();
+  return words.length <= ASIDE_MAX && !words.includes('?') && !words.includes('¿');
+}
+
+function asideOf(item: Extract<Item, { kind: 'text' }>): Item {
+  const cached = asides.get(item);
+  if (cached !== undefined) return cached;
+  const aside: Item = {
+    id: item.id,
+    seq: item.seq,
+    turnId: item.turnId,
+    at: item.at,
+    kind: 'reasoning',
+    text: item.text,
+    streaming: item.streaming,
+    durationMs: null,
+  };
+  said.add(aside);
+  asides.set(item, aside);
+  return aside;
+}
+
+/**
+ * Inside one turn, only what the agent says last is its answer. Short words it said between
+ * its steps become part of its work: they fold behind the turn's one line with the steps
+ * around them and, opened, read as a quiet line among them, never as a message of their own.
+ * In the turn still running (`running`), its newest words are said on the live line until
+ * the turn ends; they become its answer then if nothing came after them.
+ * Returns the same list when nothing changed.
+ */
+export function withAsides(items: readonly Item[], running: boolean): readonly Item[] {
+  const ended = new Set<string>();
+  const lastWords = new Map<string, Item>();
+  let lastTurn: string | null = null;
+  for (const item of items) {
+    if (item.turnId === null) continue;
+    lastTurn = item.turnId;
+    if (item.kind === 'turnEnd') ended.add(item.turnId);
+    if (hasWords(item)) lastWords.set(item.turnId, item);
+  }
+  const live = running && lastTurn !== null && !ended.has(lastTurn) ? lastTurn : null;
+  let changed = false;
+  const out = items.map((item) => {
+    if (item.kind !== 'text' || item.turnId === null || !hasWords(item)) return item;
+    if (item.turnId !== live && lastWords.get(item.turnId) === item) return item;
+    if (!speaksAside(item.text)) return item;
+    changed = true;
+    return asideOf(item);
+  });
+  return changed ? out : items;
+}
+
 export interface StepEntry {
   readonly kind: StepKind;
   /** The step the row stands for: the one that worked, the last time it was done, the last ask. */
@@ -423,7 +530,7 @@ const askKey = (node: WorkNode): string | null =>
  * row is one row with a count. A step with sub-steps, a plan and a running step stand alone.
  */
 export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[] {
-  const list = nodes.filter((node) => !blankThought(node));
+  const list = nodes.filter((node) => !blankThought(node) && !isTrivialAside(node.item));
   const behind = new Map<WorkNode, WorkNode[]>();
   const absorbed = new Set<WorkNode>();
   const hold = (into: WorkNode, node: WorkNode): void => {
@@ -508,10 +615,71 @@ export function shapeSteps(nodes: readonly WorkNode[], keyOf: KeyOf): StepEntry[
     }
     entries.push(entry);
   }
-  return entries;
+  return foldCycles(entries, (entry) =>
+    entry.kind === 'step' && entry.tries === 0
+      ? (() => {
+          const key = keyOfNode(entry.node);
+          return key === null ? null : `${key}|${outcomeOf(entry.node)}`;
+        })()
+      : entry.kind === 'thought' && entry.node.item.kind === 'reasoning'
+        ? `said|${plain(entry.node.item.text)}`
+        : null,
+  );
 }
 
-/** The time a row stands for: its own step's and the ones behind it, summed. */
+/**
+ * The same few rows repeated in turn (scroll, wait, scroll, wait …) read once, each with how
+ * many times it was done: the latest of each stands, the ones before it behind it. A cycle
+ * of two to four rows counts once it has come round twice.
+ */
+function foldCycles(
+  entries: readonly StepEntry[],
+  keyOfEntry: (entry: StepEntry) => string | null,
+): StepEntry[] {
+  const keys = entries.map(keyOfEntry);
+  const out: StepEntry[] = [];
+  let at = 0;
+  while (at < entries.length) {
+    let best = 0;
+    let span = 0;
+    for (let period = 2; period <= 4; period++) {
+      const unit = keys.slice(at, at + period);
+      if (unit.length < period || unit.some((key) => key === null)) continue;
+      if (new Set(unit).size !== period) continue;
+      let length = period;
+      while (at + length < keys.length && keys[at + length] === keys[at + length - period]) {
+        length += 1;
+      }
+      if (length >= period * 2 && length > span) {
+        best = period;
+        span = length;
+      }
+    }
+    if (best === 0) {
+      out.push(entries[at] as StepEntry);
+      at += 1;
+      continue;
+    }
+    for (let phase = 0; phase < best; phase++) {
+      const round: StepEntry[] = [];
+      for (let index = at + phase; index < at + span; index += best) {
+        round.push(entries[index] as StepEntry);
+      }
+      const last = round.at(-1) as StepEntry;
+      out.push({
+        ...last,
+        earlier: round.flatMap((entry, index) =>
+          index === round.length - 1 ? [...entry.earlier] : [...entry.earlier, entry.node],
+        ),
+        times: round.reduce((sum, entry) => sum + entry.times, 0),
+        tries: round.reduce((sum, entry) => sum + entry.tries, 0),
+      });
+    }
+    at += span;
+  }
+  return out;
+}
+
 /**
  * A step of the agent's browser that its tool did not mark as one (some tools report every
  * call of the app's own toolsets alike): it takes the browser's glyph all the same.
@@ -524,6 +692,7 @@ export function browsesUnmarked(node: WorkNode): boolean {
   );
 }
 
+/** The time a row stands for: its own step's and the ones behind it, summed. */
 export function entryMs(entry: StepEntry): number {
   let total = 0;
   for (const node of [...entry.earlier, entry.node]) {
@@ -592,7 +761,7 @@ const isAppTool = (name: string): boolean => {
 export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | null {
   const { item } = node;
   if (item.kind === 'reasoning')
-    return item.text.trim() === '' ? null : { kind: 'think', thing: null };
+    return item.text.trim() === '' || isAside(item) ? null : { kind: 'think', thing: null };
   if (item.kind === 'plan') return { kind: 'plan', thing: null };
   if (item.kind === 'request') return null;
   const { tool } = item;

@@ -65,6 +65,12 @@ const CASES: readonly { readonly id: string; readonly about: string; readonly op
     open: '.th-work[data-reading] > .th-row[data-group]',
   },
   {
+    id: 'chatter',
+    about:
+      'a message after every step (eleven step-and-Done pairs, scroll and wait in turn): one line of work and one answer; opened, Scrolled the page 6 times and Waited for the page 5 times, no Done bubbles',
+    open: '.th-work[data-reading] > .th-row[data-group]',
+  },
+  {
     id: 'live',
     about:
       'a run under way: the step under way in one line (Reading <site>), the steps done behind a count',

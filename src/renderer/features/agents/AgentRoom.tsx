@@ -56,7 +56,7 @@ import {
   withoutMovedQuestions,
 } from './model';
 import { titleOf } from './panel/pages';
-import { foldQuietRuns, routineRetryOf, withOwnLines } from './reading/fold';
+import { foldQuietRuns, routineRetryOf, withAsides, withOwnLines } from './reading/fold';
 import {
   answeredMessages,
   ReportedContext,
@@ -608,20 +608,25 @@ function AgentConversationView({
   // And a call that left its own line or card under itself is drawn once too, as that; a
   // request to take over that stands is its card, not also the step still asking above it.
   // Then it reads as the agent's own: what it told the person as lines of their own, quiet
-  // runs of a routine folded into one block, empty thoughts gone.
+  // runs of a routine folded into one block, empty thoughts gone, the short words it said
+  // between its steps kept among them (only its last words in a turn are its answer).
+  const turnLive = threadState === 'running' || threadState === 'waiting';
   const shownItems = useMemo(
     () =>
       foldQuietRuns(
-        withOwnLines(
-          withoutAskedStep(
-            withoutStandingRequest(
-              withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
-              standing,
+        withAsides(
+          withOwnLines(
+            withoutAskedStep(
+              withoutStandingRequest(
+                withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+                standing,
+              ),
             ),
           ),
+          turnLive,
         ),
       ).items,
-    [items, questions, threadId, standing],
+    [items, questions, threadId, standing, turnLive],
   );
   const toolWords = useCallback(
     (tool: ToolCall) => {

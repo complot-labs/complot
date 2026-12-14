@@ -279,6 +279,19 @@ export function askedFiveTimes(r: Recorder): Recorder {
   return r;
 }
 
+/**
+ * The sixth picture's shape: eleven steps, each followed by a short message of the agent,
+ * two acts in turn (scroll, wait, scroll …), every message "Done.".
+ */
+export function stepAndDone(r: Recorder): Recorder {
+  for (let step = 0; step < 11; step++) {
+    if (step % 2 === 0) r.browse('scroll', { direction: 'down' }, 400);
+    else r.browse('wait', {}, 1500 + (step > 6 ? 100 : 0));
+    r.say(w('Done.', 'Listo.'));
+  }
+  return r;
+}
+
 export interface ReadingCase {
   readonly id: string;
   readonly title: string;
@@ -379,6 +392,28 @@ function asksCase(): ReadingCase {
     ),
   ).end();
   return { id: 'asks', title: 'An ask put five times', items: r.items };
+}
+
+function chatterCase(): ReadingCase {
+  const r = new Recorder('chatter', START);
+  r.user(
+    w(
+      `Read the reviews on ${SHOP} and tell me what people complain about.`,
+      `Lee las opiniones de ${SHOP} y dime de qué se queja la gente.`,
+    ),
+  )
+    .browse('navigate', { url: `https://${SHOP}/reviews` }, 1200)
+    .say(w('Done.', 'Listo.'));
+  stepAndDone(r);
+  r.browse('read', {}, 900)
+    .say(
+      w(
+        'Most complaints are about late deliveries; a few about the rug’s colour.',
+        'Casi todas las quejas son por entregas tardías; algunas, por el color de la alfombra.',
+      ),
+    )
+    .end();
+  return { id: 'chatter', title: 'A message after every step', items: r.items };
 }
 
 function liveCase(): ReadingCase {
@@ -570,6 +605,7 @@ export function readingCases(language: 'en' | 'es' = 'en'): readonly ReadingCase
     quietCase(),
     stepsCase(),
     asksCase(),
+    chatterCase(),
     liveCase(),
     failedCase(),
     watchCase(),
