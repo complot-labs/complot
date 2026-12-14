@@ -239,8 +239,8 @@ async function standIn(theme: string, language: string, width: number, height: n
 
     const update = es ? 'Actualizar' : 'Update';
     await card.getByRole('button', { name: update, exact: true }).click();
-    // The terminal draws on a canvas: wait for its first line by time, the stand-in takes 4 s.
-    await card.locator('.tu-terminal .xterm').waitFor({ timeout: 20_000 });
+    // The update runs in the background: its one line under the row says how it goes.
+    await card.locator('.tu-block [role="status"]').waitFor({ timeout: 20_000 });
     await page.waitForTimeout(2000);
     await card.scrollIntoViewIfNeeded();
     await shot(
