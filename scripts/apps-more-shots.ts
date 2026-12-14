@@ -31,6 +31,7 @@ import { buildApp, launchApp, processMemory, ROOT, removeDir } from './lib/app.t
 import { machineSample } from './lib/measure.ts';
 import { startKeyStandIn } from './lib/standin-key.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
+import { startShopifyStandIn } from './lib/standin-shopify.ts';
 import { startMailSite } from './lib/standin-site.ts';
 
 const argv = process.argv.slice(2);
@@ -82,6 +83,10 @@ const ownApp = (name: string, port?: number) =>
 const crm = await ownApp('HubSpot stand-in');
 const files = await ownApp('Dropbox stand-in');
 const tasks = await ownApp('Asana stand-in', 38_918);
+// An invented store whose app was made in Shopify's Dev Dashboard.
+const shop = await startShopifyStandIn([
+  { domain: 'harbor-goods.myshopify.com', clientId: CLIENT, secret: SECRET },
+]);
 const site = await startMailSite([
   { from: 'ada@example.com', subject: 'Lunch on Friday', body: 'Noon at the usual place?' },
 ]);
@@ -101,6 +106,7 @@ const env = {
     hubspot: crm.url,
     dropbox: files.url,
     asana: tasks.url,
+    shopify: shop.origin,
     ...Object.fromEntries(
       keyed.map((entry) => [
         entry.id,
@@ -512,8 +518,13 @@ for (const theme of ['dark', 'light'] as const) {
           'apps-search',
           `A search for “${QUERY[language]}”: Your apps narrowed too (Stripe, PayPal, Xero…), and the catalogue by what a service does`,
         );
+        await search(page, 'shopify');
+        await shot(
+          'apps-search-shopify',
+          'A search for Shopify: its entry, through the store’s own app',
+        );
         for (const [query, what] of [
-          ['shopify', 'Shopify'],
+          ['salesforce', 'Salesforce'],
           ['mailchimp', 'Mailchimp'],
           ['instagram', 'Instagram'],
         ] as const) {
@@ -617,6 +628,30 @@ for (const theme of ['dark', 'light'] as const) {
           'HubSpot connected through the person’s own app: its tools, Test, Reconnect, the agents, quiet Remove',
         );
 
+        await openCard(page, 'shopify');
+        await shot(
+          'entry-store-before',
+          'Shopify, through the store’s own app: four steps in Shopify’s words, its scopes with Copy, the Dev Dashboard, then the store’s address, the client ID and the secret',
+        );
+        const store = card(page).locator('[data-form="store"]');
+        await store.locator('[data-field="address"]').fill('no-such-store');
+        await store.locator('[data-field="clientId"]').fill(CLIENT);
+        await store.locator('[data-field="secret"]').fill(SECRET);
+        await store.locator('[data-action="connect-store"]').click();
+        await store.locator('[data-action="store-address"]').waitFor({ timeout: 15_000 });
+        await shot(
+          'entry-store-no-store',
+          'A store that does not exist: said in words, with Change the address',
+        );
+        await store.locator('[data-action="store-address"]').click();
+        await store.locator('[data-field="address"]').fill('harbor-goods');
+        await store.locator('[data-action="connect-store"]').click();
+        await connected(page).waitFor({ timeout: 15_000 });
+        await shot(
+          'entry-store-after',
+          'Shopify connected through the store’s own app: the store’s address, its tools, Test, Paste again, the agents',
+        );
+
         await openCard(page, 'google-ads');
         await shot(
           'entry-browser-before',
@@ -673,6 +708,7 @@ const whole = values.theme === undefined && values.language === undefined;
 (whole ? writeFileSync : appendFileSync)(join(out, 'index.txt'), `${index.join('\n')}\n`);
 for (const server of [bearer, apikey, xapi, refusing]) await server.close();
 for (const server of [notion, crm, files, tasks]) await server.close();
+await shop.close();
 await site.close();
 if (!values.keep) await removeDir(work);
 say(`pictures in ${out}`);
