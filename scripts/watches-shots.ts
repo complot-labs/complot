@@ -2,8 +2,8 @@
  * Watches, pictured from the real built app with the demo tool and stand-ins on 127.0.0.1 only
  * (a scoreboard behind a stand-in sign-in, its goals feed, its scores and match clock as JSON,
  * a league table and a mailbox behind their own sign-ins). Two sets, each from its own
- * conversation with the same story in its own language: dark English and light Spanish, at
- * 1280×800 and 720×600. Throwaway data in `.tmp/`.
+ * conversation with the same story in its own language: dark English at 1280×800 and light
+ * Spanish at 720×600, two pictures per scene. Throwaway data in `.tmp/`.
  *
  * The story, per set: Scout follows a match. It watches the score page (a goal wakes it and it
  * tells the person, with the bell), the league table (switched off by the person later), the
@@ -82,14 +82,10 @@ const standIns: Record<string, StandIn> = {
 };
 
 type Language = 'en' | 'es';
-/** Each set: its theme and its language. */
+/** Each set: its theme, its language and its one size (two pictures per scene in all). */
 const SETS = [
-  { theme: 'dark', language: 'en' },
-  { theme: 'light', language: 'es' },
-] as const;
-const SIZES = [
-  [1280, 800],
-  [720, 600],
+  { theme: 'dark', language: 'en', size: [1280, 800] },
+  { theme: 'light', language: 'es', size: [720, 600] },
 ] as const;
 
 /** The person's words, the agent's instructions and the names, in each set's language. */
@@ -327,8 +323,9 @@ async function computerShots(
   page: Page,
   tag: (width: number) => string,
   w: (typeof WORDS)[Language],
+  size: readonly [number, number],
 ): Promise<void> {
-  for (const [width, height] of SIZES) {
+  for (const [width, height] of [size]) {
     await resize(app, width, height);
     await settle(page, 1200);
     await browserOpen(page);
@@ -406,7 +403,7 @@ async function setUp(set: (typeof SETS)[number]): Promise<string> {
     await until(() => live.seats() > seats, 15_000, 'the person’s seat');
     await page.waitForTimeout(1500);
     await send(page, w.watch);
-    await computerShots(app, page, tag, w);
+    await computerShots(app, page, tag, w, set.size);
 
     await send(page, w.table);
     await send(page, w.goals);
@@ -489,8 +486,12 @@ async function setUp(set: (typeof SETS)[number]): Promise<string> {
     await page.waitForTimeout(2000);
     await detailsClosed(page);
   } catch (error) {
-    await page.screenshot({ path: join(work, `setup-${language}-failed.png`) }).catch(() => {});
-    say(`  the setup failed; its last look: ${join(work, `setup-${language}-failed.png`)}`);
+    await page
+      .screenshot({ path: join(ROOT, '.tmp', `watches-setup-${language}-failed.png`) })
+      .catch(() => {});
+    say(
+      `  the setup failed; its last look: ${join(ROOT, '.tmp', `watches-setup-${language}-failed.png`)}`,
+    );
     throw error;
   } finally {
     await closeApp(app, page);
@@ -693,8 +694,12 @@ async function pictures(
     );
     if (errors.length > 0) say(`  page errors: ${errors.join(' | ')}`);
   } catch (error) {
-    await page.screenshot({ path: join(work, `pictures-${tag}-failed.png`) }).catch(() => {});
-    say(`  pictures failed; the last look: ${join(work, `pictures-${tag}-failed.png`)}`);
+    await page
+      .screenshot({ path: join(ROOT, '.tmp', `watches-pictures-${tag}-failed.png`) })
+      .catch(() => {});
+    say(
+      `  pictures failed; the last look: ${join(ROOT, '.tmp', `watches-pictures-${tag}-failed.png`)}`,
+    );
     throw error;
   } finally {
     await closeApp(app, page);
@@ -706,13 +711,13 @@ try {
   for (const set of SETS) {
     if (values.language !== undefined && values.language !== set.language) continue;
     const data = await setUp(set);
-    for (const [width, height] of SIZES) await pictures(set, data, width, height);
+    await pictures(set, data, set.size[0], set.size[1]);
   }
   const names = readdirSync(out).filter((file) => file.endsWith('.png'));
   writeFileSync(
-    join(out, 'index.txt'),
+    join(out, values.language === undefined ? 'index.txt' : `index-${values.language}.txt`),
     [
-      'Watches, two sets from the same story: dark English and light Spanish, at 1280×800 and 720×600.',
+      'Watches, two sets from the same story: dark English at 1280×800, light Spanish at 720×600.',
       'Stand-ins on 127.0.0.1 only (a scoreboard, its feed and JSON, a league table, a mailbox).',
       '',
       ...lines,

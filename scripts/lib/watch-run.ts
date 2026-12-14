@@ -115,7 +115,9 @@ export async function idle(page: Page, timeout = 90_000): Promise<void> {
 }
 
 export async function send(page: Page, text: string): Promise<void> {
-  await page.locator(`${room} .composer-editor`).click();
+  // Focused rather than clicked: a click waits for two still frames, which a window drawn
+  // behind another (no frames while covered) may never give.
+  await page.locator(`${room} .composer-editor`).focus();
   await page.keyboard.insertText(text);
   await page.keyboard.press('Enter');
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
