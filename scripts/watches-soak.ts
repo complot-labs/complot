@@ -346,7 +346,7 @@ async function addWatches(p: Page): Promise<void> {
   await section(p, 'watches');
   await p.locator('[data-action="new-watch"]').click();
   const form = p.locator('[data-form="watch"]');
-  const which = form.getByRole('button', { name: /^App$/ });
+  const which = form.getByRole('button', { name: 'App', exact: true });
   if ((await which.count()) > 0) {
     await which.click();
     await p.getByRole('menuitemradio', { name: 'Fastmail' }).click();

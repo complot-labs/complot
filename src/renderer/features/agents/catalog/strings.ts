@@ -93,6 +93,7 @@ export const appsStrings = defineStrings({
     watchCancel: 'Cancel',
     watchEdit: 'Edit',
     watchRemove: 'Remove',
+    watchMore: 'More',
     watchRemoveTitle: 'Remove this watch?',
     watchRemoveBody:
       'The app stops looking. What the agent already said stays in its conversation.',
@@ -301,6 +302,7 @@ export const appsStrings = defineStrings({
     watchCancel: 'Cancelar',
     watchEdit: 'Editar',
     watchRemove: 'Quitar',
+    watchMore: 'Más',
     watchRemoveTitle: '¿Quitar esta vigilancia?',
     watchRemoveBody:
       'La aplicación deja de mirar. Lo que el agente ya dijo sigue en su conversación.',

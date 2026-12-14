@@ -250,6 +250,7 @@ function StageTabs({
                 className="ag-cs-tab"
                 data-tab={tab.id}
                 data-driven={driven ? '' : undefined}
+                data-watch={watch === null ? undefined : watch.id}
                 title={named === null ? undefined : title}
                 onClick={() => pick(tab)}
               >

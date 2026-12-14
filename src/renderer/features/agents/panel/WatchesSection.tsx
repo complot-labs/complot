@@ -1117,12 +1117,16 @@ function WatchRow({
             canAddress={canAddress}
             open={editing}
             onOpenChange={setEditing}
-            trigger={<IconButton label={s.watchEdit} icon="pencil" size={24} />}
+            trigger={
+              <IconButton label={s.watchEdit} icon="pencil" size={24} data-action="edit-watch" />
+            }
           />
           <Menu
             side="bottom"
             align="end"
-            trigger={<IconButton label={s.watchRemove} icon="ellipsis" size={24} />}
+            trigger={
+              <IconButton label={s.watchMore} icon="ellipsis" size={24} data-action="watch-menu" />
+            }
           >
             <MenuItem icon="trash" tone="danger" onSelect={remove}>
               {s.watchRemove}
