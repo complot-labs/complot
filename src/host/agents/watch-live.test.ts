@@ -58,6 +58,8 @@ interface Page {
   opened: number;
   closed: number;
   reads: number;
+  /** Pages opened in the person's hands: profile and address. */
+  held: string[];
 }
 
 const PART: PagePart = { css: '#score', anchor: 'Live', tag: 'div', label: 'Score' };
@@ -88,8 +90,9 @@ function standInBrowser(site: Site, page: Page): BrowserService {
     close: async () => undefined,
     closeProfile: async () => undefined,
     tab: () => null,
-    openHeld: async () => {
-      throw new Error('not in this test');
+    openHeld: async (profile, url) => {
+      page.held.push(`${profile} ${url}`);
+      return {} as Awaited<ReturnType<BrowserService['openHeld']>>;
     },
     handBack: () => undefined,
     fetchIn: async (_profile, url) => {
@@ -131,7 +134,14 @@ async function setup() {
     down: false,
     reads: 0,
   };
-  const page: Page = { text: 'Lions 0 – 0 Bears', signIn: false, opened: 0, closed: 0, reads: 0 };
+  const page: Page = {
+    text: 'Lions 0 – 0 Bears',
+    signIn: false,
+    opened: 0,
+    closed: 0,
+    reads: 0,
+    held: [],
+  };
   const notes: (Notification | NotifyRequest)[] = [];
   // 10:00 local time on a Monday.
   const clock = new FakeClock(new Date(2026, 11, 7, 10, 0).getTime());
@@ -407,6 +417,17 @@ describe('a watch on a page', () => {
     );
     // Stopped, its page closes.
     await until(() => page.closed === 1);
+    // Open the page: the watch's address, on the agent's computer, in the person's hands.
+    await core.watchDuties.openPage(watch.id);
+    expect(page.held).toEqual([`agent:${agent.id} https://score.test/live`]);
+    // Signed in again and turned on: it looks again on a page of its own, from where it was.
+    page.text = 'Lions 1 – 0 Bears';
+    page.signIn = false;
+    core.setWatchActive(watch.id, true);
+    await look(10 * SECOND);
+    expect(page.opened).toBe(2);
+    expect(core.watches.get(watch.id)?.stopped).toBeNull();
+    expect(wakes()).toHaveLength(1);
   });
 
   it('keeps at most three pages an agent watches at once', async () => {

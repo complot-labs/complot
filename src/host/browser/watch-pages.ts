@@ -234,7 +234,11 @@ export class WatchPages {
   ): Promise<PartRead> {
     let tab = this.#core.engineTab(tabId);
     if (tab === null) return { status: 'failed', error: 'The page is gone', unreachable: false };
-    const load = loadFirst ?? (tab.crashed || tab.asleep ? tab.url : null);
+    // A page that crashed, slept or failed to load (the network was down when it loaded itself
+    // again) is loaded again: a live page has no one else to bring it back.
+    const load =
+      loadFirst ??
+      (tab.crashed || tab.asleep ? tab.url : tab.error !== null ? tab.error.url : null);
     if (load !== null) {
       this.#worlds.delete(tabId);
       await this.#core.call('navigate', { tabId, url: load });
