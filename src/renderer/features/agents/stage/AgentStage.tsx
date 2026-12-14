@@ -7,10 +7,12 @@
  * same real page the person gets on Take over, shown to be watched: their
  * pointer and keys do not reach it.
  *
- * Beside the page, on the left, the conversation itself can stay open: the
- * same conversation the room draws, with its field at its foot. Hidden, a
- * field floats under the page instead; sending from it opens the column. Where
- * the two do not fit side by side the head switches between them.
+ * Under the page floats the conversation's own field. What is sent from it
+ * and the agent's answer float over the page's foot, one exchange at a time
+ * (`StageExchange.tsx`): the layout never changes for a send. Beside the page, on
+ * the left, the conversation itself can be shown, only when the person asks
+ * for it with the switch in the head; it never opens by itself. Where the two
+ * do not fit side by side the switch puts one or the other in front.
  */
 import './stage.css';
 import {
@@ -60,6 +62,7 @@ import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
+import { type ExchangeEntry, StageExchange } from './StageExchange';
 import {
   closeStage,
   followedPage,
@@ -594,7 +597,7 @@ function draftKeyOf(agent: Agent, shown: ReturnType<typeof shownConversation>): 
 
 /**
  * The conversation's own field, floating under the page while the conversation is hidden:
- * what is sent goes to the same conversation, and sending brings the conversation on screen.
+ * what is sent goes to the same conversation, and floats over the page with its answer.
  */
 function StageComposer({
   agent,
@@ -665,73 +668,6 @@ function StageComposer({
   );
 }
 
-/** A message sent from the field under the page, and when. */
-interface Sent {
-  readonly text: string;
-  readonly at: number;
-}
-
-/** A list or heading mark at the start of a line of the reply: the peek shows the words. */
-const LINE_MARK = /^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/;
-
-/** The last line of a reply that says something, as plain words. */
-function lastLine(text: string): string {
-  const lines = text.split('\n');
-  for (let at = lines.length - 1; at >= 0; at--) {
-    const line = (lines[at] ?? '').replace(LINE_MARK, '').replace(/[*_`]/g, '').trim();
-    if (line !== '') return line;
-  }
-  return '';
-}
-
-/**
- * Where the page stays in front of the conversation: over the field, what was
- * just sent and the agent's latest line as it arrives, one line each. One
- * press opens the conversation. It reads the conversation only while shown.
- */
-function StagePeek({
-  agent,
-  status,
-  sent,
-  onOpen,
-}: {
-  readonly agent: Agent;
-  readonly status: AgentStatus | undefined;
-  readonly sent: Sent;
-  readonly onOpen: () => void;
-}) {
-  const c = useStrings(computerStrings);
-  const state = useAgents();
-  const thread = shownConversation(state, agent)?.thread ?? null;
-  const { items } = useConversation(thread?.id ?? null);
-  let reply = '';
-  for (let at = items.length - 1; at >= 0 && reply === ''; at--) {
-    const item = items[at];
-    if (item === undefined || item.at < sent.at) break;
-    if (item.kind === 'text') reply = lastLine(item.text);
-  }
-  return (
-    <button
-      type="button"
-      className="ag-cs-peek ui-glass"
-      data-action="peek"
-      title={c.showChat}
-      onClick={onOpen}
-    >
-      <span className="ag-cs-peek-line" data-who="person">
-        <Icon name="arrow-up" size={14} />
-        <span className="ag-cs-peek-words">{sent.text}</span>
-      </span>
-      {reply !== '' && (
-        <span className="ag-cs-peek-line" data-who="agent">
-          <AgentFace agent={agent} status={status} size={16} hint={false} />
-          <span className="ag-cs-peek-words">{reply}</span>
-        </span>
-      )}
-    </button>
-  );
-}
-
 /**
  * The conversation beside the page: the room's own, drawn in a column. Kept apart from the
  * stage's drawing: the stage draws again on every change of a page (each action of the agent),
@@ -775,8 +711,9 @@ function typing(target: EventTarget | null): boolean {
 
 export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly tabId: string }) {
   const c = useStrings(computerStrings);
-  const { statuses } = useAgents();
-  const status = statuses[agent.id];
+  const agentsState = useAgents();
+  const status = agentsState.statuses[agent.id];
+  const thread = shownConversation(agentsState, agent)?.thread ?? null;
   const { tabs, phase, lastUsed } = useAgentTabs(agent.id);
   const acting = useActingPage(agent.id, tabs);
   const page = shownPage(tabs, tabId);
@@ -815,23 +752,26 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
     if (view?.fit === 'switch') setSwitched((before) => !before);
     else void setSetting('workspace.computerChat', !chatOpen);
   };
-  // Sent from the floating field: the conversation opens beside the page, where the reply comes.
-  // Where the two do not fit, the page stays in front, and a peek over the field holds what was
-  // sent and the reply as it arrives; the column is open once there is room.
-  const [peek, setPeek] = useState<Sent | null>(null);
-  const narrow = view?.fit === 'switch';
-  const onSent = useCallback(
-    (text: string): void => {
-      void setSetting('workspace.computerChat', true);
-      if (narrow) setPeek({ text, at: Date.now() });
-    },
-    [narrow],
-  );
-  // The conversation on screen says it all: the peek goes.
+  // Sent from the floating field: the layout stays as it is. What was sent and the answer float
+  // over the page's foot; a second send takes the place of the first, which fades out.
+  const [exchange, setExchange] = useState<ExchangeEntry | null>(null);
+  const [leaving, setLeaving] = useState<ExchangeEntry | null>(null);
+  const [foot, setFoot] = useState(0);
+  const latest = useRef<ExchangeEntry | null>(null);
+  latest.current = exchange;
+  const sends = useRef(0);
+  const onSent = useCallback((text: string): void => {
+    sends.current += 1;
+    setLeaving(latest.current);
+    setExchange({ key: sends.current, text, at: Date.now() });
+  }, []);
+  // The conversation on screen says it all: the exchange goes.
   const chatShown = view?.chat === true;
   useEffect(() => {
-    if (chatShown || !narrow) setPeek(null);
-  }, [chatShown, narrow]);
+    if (!chatShown) return;
+    setExchange(null);
+    setLeaving(null);
+  }, [chatShown]);
 
   // A window too narrow for the page beside the sidebar: the sidebar gives way while the page is
   // large in front, and comes back with it. Only on crossing: the person may bring it back.
@@ -979,9 +919,23 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                   readOnly={!page.held}
                   frozen={frozen}
                   agentSize
+                  foot={view.floating && exchange !== null ? foot : 0}
                   addressShown
                   className="ag-cs-real"
                 />
+                {view.floating && exchange !== null && (
+                  <StageExchange
+                    agent={agent}
+                    threadId={thread?.id ?? null}
+                    queued={thread?.queued ?? []}
+                    entry={exchange}
+                    leaving={leaving}
+                    holding={holding}
+                    onLeft={() => setLeaving(null)}
+                    onReadAll={closeStage}
+                    onFoot={setFoot}
+                  />
+                )}
               </div>
               <div className="ag-cs-dock">
                 <StagePill
@@ -992,14 +946,6 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                   chat={view.chat}
                   onShowChat={showChat}
                 />
-                {view.floating && peek !== null && (
-                  <StagePeek
-                    agent={agent}
-                    status={status}
-                    sent={peek}
-                    onOpen={() => setSwitched(true)}
-                  />
-                )}
                 {view.floating && <StageComposer agent={agent} holding={holding} onSent={onSent} />}
               </div>
             </div>

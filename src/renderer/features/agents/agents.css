@@ -1612,51 +1612,154 @@
     flex: none;
   }
   /*
-   * Over the field, after a send where the page stays in front: what was sent, and the reply's
-   * latest line as it arrives, one line each. One press opens the conversation.
+   * Over the page's foot after a send from the field under it: what was sent and the answer,
+   * one exchange at a time. Main does not draw the page under it (the page keeps its size,
+   * nothing in it moves). Its content fades; the surface never slides, it is cut to its content.
    */
-  .ag-cs-peek {
+  .ag-cs-exchange {
     --glass-drop: var(--drop-pill);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    width: 100%;
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    bottom: var(--space-12);
+    display: grid;
+    width: calc(100% - 2 * var(--space-16));
     max-width: var(--column-w);
-    min-width: 0;
-    padding: var(--space-6) var(--space-12);
-    border: 0;
-    border-radius: var(--r-lg);
-    color: var(--text);
-    font: inherit;
-    text-align: start;
-    cursor: default;
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
+    margin-inline: auto;
+    padding: var(--space-12) var(--space-16);
+    border-radius: var(--r-xl);
+    /* Stepped back: one quiet line, as wide as its words. */
+    &[data-phase="quiet"] {
+      width: fit-content;
+      max-width: min(calc(100% - 2 * var(--space-16)), calc(var(--column-w) / 2));
+      padding: 0;
+      border-radius: var(--r-full);
     }
   }
-  .ag-cs-peek-line {
+  /* One exchange's content; the one it replaces fades out in the same place. */
+  .ag-cs-x {
     display: flex;
-    align-items: center;
+    grid-area: 1 / 1;
+    flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
+    animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
+    &[data-leaving],
+    &[data-fading] {
+      animation-name: ag-cs-x-out;
+    }
+    &[data-leaving] {
+      pointer-events: none;
+    }
+  }
+  @keyframes ag-cs-x-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes ag-cs-x-out {
+    to {
+      opacity: 0;
+    }
+  }
+  .ag-cs-x-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-8);
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    /* What the person sent, in the quieter ink: the reply under it is what is new. */
+    /* The arrow and the face take the same width: the lines start their words together. */
+    & > .ui-icon,
+    & > .ag-face {
+      flex: none;
+      margin-block: calc((var(--type-ui-line) - var(--space-16)) / 2);
+    }
+    & > .ui-icon {
+      width: var(--space-16);
+      color: var(--text-3);
+    }
+    /* What the person sent, in the quieter ink: the answer under it is what is new. */
     &[data-who="person"] {
       color: var(--text-2);
     }
-    /* The arrow and the face take the same width: the two lines start their words together. */
-    & > :not(.ag-cs-peek-words) {
-      flex: none;
-      width: var(--space-16);
+    &[data-who="queue"] {
+      align-items: center;
+      & > .ui-icon {
+        margin-block: 0;
+      }
     }
   }
-  .ag-cs-peek-words {
+  .ag-cs-x-sent,
+  .ag-cs-x-one {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .ag-cs-x-answer {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  /* A few lines of the answer; the rest is in the conversation, one press away. */
+  .ag-cs-x-words {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+  .ag-cs-x-note {
+    margin: 0;
+    color: var(--text-3);
+  }
+  .ag-cs-x-more {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    margin: 0;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > .ui-btn {
+      margin-inline-start: auto;
+    }
+  }
+  .ag-cs-x-made {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .ag-cs-x-recall {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-12);
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    cursor: default;
+    & > .ag-face {
+      flex: none;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
   }
   /* The agent's details. */
   .ag-details {

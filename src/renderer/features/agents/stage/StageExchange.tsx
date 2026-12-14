@@ -1,0 +1,313 @@
+/**
+ * The exchange that floats over the foot of the page after a send from the
+ * field under it: the message just sent and the agent's answer as it arrives,
+ * one exchange at a time. The page never moves for it: main stops drawing the
+ * page's foot where it floats (`foot` of the place message), and the page
+ * keeps its size. A while after the answer ended it steps back to one quiet
+ * line, which brings it back under the pointer or on a click. The step the
+ * agent is on is the pill's, right under it: it is not said here again.
+ */
+import { type AnimationEvent, type FocusEvent, useEffect, useLayoutEffect, useState } from 'react';
+import type { Agent } from '../../../../shared/agents';
+import type { QueuedMessage } from '../../../../shared/sessions';
+import { host } from '../../../lib/host';
+import { useStrings } from '../../../lib/i18n';
+import { useWindowVisibility } from '../../../lib/visibility';
+import { Button } from '../../../ui/Button';
+import { Icon } from '../../../ui/Icon';
+import { threadStrings } from '../../thread/strings';
+import { AgentFace } from '../AgentFace';
+import { fail } from '../actions';
+import { useConversation } from '../conversation';
+import {
+  type Answer,
+  answerOf,
+  HOVER_GRACE_MS,
+  plainAnswer,
+  type Sent,
+  STEP_BACK_MS,
+} from './exchange';
+import { computerStrings } from './strings';
+
+/** One send from the field under the page. */
+export interface ExchangeEntry extends Sent {
+  /** Grows by one with every send: a new exchange takes the place of the one before. */
+  readonly key: number;
+}
+
+/** Between the page's cut edge and the exchange: the page is not drawn right up to it. */
+const FOOT_GAP = 8;
+
+type Phase = 'full' | 'fading' | 'quiet';
+
+function queuedOf(queued: readonly QueuedMessage[], sent: Sent): QueuedMessage | null {
+  return queued.find((message) => message.text.trim() === sent.text.trim()) ?? null;
+}
+
+export function StageExchange({
+  agent,
+  threadId,
+  queued,
+  entry,
+  leaving,
+  holding,
+  onLeft,
+  onReadAll,
+  onFoot,
+}: {
+  readonly agent: Agent;
+  /** The conversation the field writes to; `null` before its first message. */
+  readonly threadId: string | null;
+  /** Messages waiting for the running turn to end. */
+  readonly queued: readonly QueuedMessage[];
+  readonly entry: ExchangeEntry;
+  /** The exchange it replaces, fading out over it. */
+  readonly leaving: ExchangeEntry | null;
+  /** The person holds the page: stepped back, nothing of it covers the page's foot. */
+  readonly holding: boolean;
+  readonly onLeft: () => void;
+  /** The whole conversation: a long answer, or what it made. */
+  readonly onReadAll: () => void;
+  /** The height at the page's foot it floats over, page edge to page edge. */
+  readonly onFoot: (height: number) => void;
+}) {
+  const c = useStrings(computerStrings);
+  const { items } = useConversation(threadId);
+  const answer = answerOf(items, entry);
+  const windowShown = useWindowVisibility() !== 'hidden';
+
+  const [seen, setSeen] = useState(entry.key);
+  const [phase, setPhase] = useState<Phase>('full');
+  const [byHover, setByHover] = useState(false);
+  const [round, setRound] = useState(0);
+  const [pointer, setPointer] = useState(false);
+  const [focused, setFocused] = useState(false);
+  // A new send: its exchange starts whole, whatever the one before had become.
+  if (seen !== entry.key) {
+    setSeen(entry.key);
+    setPhase('full');
+    setByHover(false);
+  }
+  const inside = pointer || focused;
+  const ended = answer.ended !== null;
+  // A while after the answer ended it steps back; never while the pointer or the keyboard is in
+  // it, and the time runs only while the window is shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` starts the time again
+  useEffect(() => {
+    if (!ended || phase !== 'full' || inside || !windowShown) return;
+    const timer = window.setTimeout(
+      () => setPhase('fading'),
+      byHover ? HOVER_GRACE_MS : STEP_BACK_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [ended, phase, inside, windowShown, byHover, round]);
+
+  const bringBack = (hover: boolean): void => {
+    setPhase('full');
+    setByHover(hover);
+    if (!hover) setRound((before) => before + 1);
+  };
+
+  // The height it floats over at the page's foot: main stops drawing the page there.
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const box = root?.parentElement;
+    if (root == null || box == null) return;
+    let last = -1;
+    const measure = (): void => {
+      const height = Math.max(0, Math.ceil(box.clientHeight - root.offsetTop) + FOOT_GAP);
+      if (height === last) return;
+      last = height;
+      onFoot(height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+      onFoot(0);
+    };
+  }, [root, onFoot]);
+
+  // Stepped back while the person holds the page: nothing of it covers the page they work on.
+  if (phase === 'quiet' && holding && leaving === null) return null;
+  const quiet = phase === 'quiet';
+  const ownEnd = (event: AnimationEvent<HTMLElement>): boolean =>
+    event.target === event.currentTarget;
+  return (
+    <section
+      ref={setRoot}
+      className="ag-cs-exchange ui-glass"
+      data-phase={quiet ? 'quiet' : 'full'}
+      aria-label={c.exchange}
+      onPointerEnter={() => {
+        setPointer(true);
+        if (phase === 'quiet') bringBack(true);
+      }}
+      onPointerLeave={() => setPointer(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event: FocusEvent<HTMLElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+      }}
+    >
+      {leaving !== null && (
+        <div
+          key={`left-${leaving.key}`}
+          className="ag-cs-x"
+          data-leaving=""
+          aria-hidden="true"
+          inert
+          onAnimationEnd={(event) => {
+            if (ownEnd(event)) onLeft();
+          }}
+        >
+          <Lines
+            agent={agent}
+            sent={leaving}
+            answer={answerOf(items, leaving)}
+            waiting={null}
+            threadId={threadId}
+            onReadAll={onReadAll}
+          />
+        </div>
+      )}
+      <div
+        key={`${entry.key}-${quiet ? 'quiet' : 'full'}`}
+        className="ag-cs-x"
+        data-fading={phase === 'fading' ? '' : undefined}
+        onAnimationEnd={(event) => {
+          if (ownEnd(event) && phase === 'fading') setPhase('quiet');
+        }}
+      >
+        {quiet ? (
+          <button
+            type="button"
+            className="ag-cs-x-recall"
+            data-action="show-answer"
+            title={c.showAnswer}
+            onClick={() => bringBack(false)}
+          >
+            <AgentFace agent={agent} size={16} still />
+            <span className="ag-cs-x-one">
+              {plainAnswer(answer.words).text.split('\n')[0] || entry.text}
+            </span>
+          </button>
+        ) : (
+          <Lines
+            agent={agent}
+            sent={entry}
+            answer={answer}
+            waiting={answer.started ? null : queuedOf(queued, entry)}
+            threadId={threadId}
+            onReadAll={onReadAll}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The exchange whole: what was sent, and the answer, cut to a few lines. */
+function Lines({
+  agent,
+  sent,
+  answer,
+  waiting,
+  threadId,
+  onReadAll,
+}: {
+  readonly agent: Agent;
+  readonly sent: Sent;
+  readonly answer: Answer;
+  /** Its message waits in the queue behind the running turn. */
+  readonly waiting: QueuedMessage | null;
+  readonly threadId: string | null;
+  readonly onReadAll: () => void;
+}) {
+  const c = useStrings(computerStrings);
+  const t = useStrings(threadStrings);
+  const plain = plainAnswer(answer.words);
+  const words = plain.text;
+  const [paragraph, setParagraph] = useState<HTMLParagraphElement | null>(null);
+  const [clamped, setClamped] = useState(false);
+  useLayoutEffect(() => {
+    if (paragraph === null) return;
+    const measure = (): void => setClamped(paragraph.scrollHeight > paragraph.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(paragraph);
+    return () => observer.disconnect();
+  }, [paragraph]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again as the words grow
+  useLayoutEffect(() => {
+    if (paragraph !== null) setClamped(paragraph.scrollHeight > paragraph.clientHeight + 1);
+  }, [paragraph, words]);
+  const { pictures, files } = answer.media;
+  const made = pictures + files > 0;
+  // Cut to a few lines, code left out, or something made: the whole of it is in the conversation.
+  const more = made || clamped || plain.cut;
+  const endWords =
+    words === '' && answer.ended === 'interrupted'
+      ? t.turnInterrupted
+      : words === '' && answer.ended === 'failed'
+        ? t.failed
+        : null;
+  const sendNow = (): void => {
+    if (waiting === null || threadId === null) return;
+    void host.call('sessions.sendQueued', { threadId, queuedId: waiting.id }).catch(fail);
+  };
+  return (
+    <>
+      <p className="ag-cs-x-line" data-who="person">
+        <Icon name="arrow-up" size={14} />
+        <span className="sr-only">{c.youSent}</span>
+        <span className="ag-cs-x-sent" title={sent.text}>
+          {sent.text}
+        </span>
+      </p>
+      {waiting !== null ? (
+        <p className="ag-cs-x-line" data-who="queue">
+          <Icon name="corner-down-left" size={14} />
+          <span className="ag-cs-x-note">{c.queued}</span>
+          <Button size={24} variant="quiet" data-action="send-now" onClick={sendNow}>
+            {t.sendQueuedNow}
+          </Button>
+        </p>
+      ) : (
+        (words !== '' || endWords !== null || made) && (
+          <div className="ag-cs-x-line" data-who="agent">
+            <AgentFace agent={agent} size={16} still />
+            <div className="ag-cs-x-answer">
+              {words !== '' && (
+                <p ref={setParagraph} className="ag-cs-x-words">
+                  {words}
+                </p>
+              )}
+              {endWords !== null && <p className="ag-cs-x-note">{endWords}</p>}
+              {more && (
+                <p className="ag-cs-x-more">
+                  {pictures > 0 && (
+                    <span className="ag-cs-x-made">
+                      <Icon name="image" size={14} />
+                      {c.pictures(pictures)}
+                    </span>
+                  )}
+                  {files > 0 && (
+                    <span className="ag-cs-x-made">
+                      <Icon name="file" size={14} />
+                      {c.files(files)}
+                    </span>
+                  )}
+                  <Button size={24} variant="quiet" data-action="read-in-chat" onClick={onReadAll}>
+                    {c.readInChat}
+                  </Button>
+                </p>
+              )}
+            </div>
+          </div>
+        )
+      )}
+    </>
+  );
+}

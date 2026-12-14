@@ -10,6 +10,14 @@ export const computerStrings = defineStrings({
     hideChat: 'Hide conversation',
     resizeChat: 'Resize the conversation',
     conversation: 'Conversation',
+    // The exchange that floats over the page after a send from the field under it.
+    exchange: 'Last message',
+    youSent: 'You',
+    queued: 'Queued',
+    readInChat: 'Read in chat',
+    showAnswer: 'Show the answer',
+    pictures: (count: number) => (count === 1 ? '1 picture' : `${count} pictures`),
+    files: (count: number) => (count === 1 ? '1 file' : `${count} files`),
   },
   es: {
     morePages: (count: number) => (count === 1 ? '1 página más' : `${count} páginas más`),
@@ -17,6 +25,13 @@ export const computerStrings = defineStrings({
     hideChat: 'Ocultar conversación',
     resizeChat: 'Cambiar el ancho de la conversación',
     conversation: 'Conversación',
+    exchange: 'Último mensaje',
+    youSent: 'Tú',
+    queued: 'En cola',
+    readInChat: 'Leer en el chat',
+    showAnswer: 'Mostrar la respuesta',
+    pictures: (count: number) => (count === 1 ? '1 imagen' : `${count} imágenes`),
+    files: (count: number) => (count === 1 ? '1 archivo' : `${count} archivos`),
   },
 });
 
