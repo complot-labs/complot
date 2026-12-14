@@ -11,6 +11,7 @@ import {
   ManualDriver,
   makeHarness,
   projectScope,
+  recordingLog,
   sleep,
   threadParams,
 } from './testing';
@@ -20,9 +21,19 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-async function setup(options: { driver?: ManualDriver; settings?: Record<string, unknown> } = {}) {
+async function setup(
+  options: {
+    driver?: ManualDriver;
+    settings?: Record<string, unknown>;
+    log?: ReturnType<typeof recordingLog>;
+  } = {},
+) {
   const driver = options.driver ?? new ManualDriver();
-  const harness = await makeHarness({ drivers: [driver], settings: options.settings });
+  const harness = await makeHarness({
+    drivers: [driver],
+    settings: options.settings,
+    ...(options.log === undefined ? {} : { log: options.log }),
+  });
   cleanup.push(() => harness.dispose());
   return { harness, driver, engine: harness.engine };
 }
@@ -435,6 +446,207 @@ describe('session engine: requests', () => {
     expect(items(harness, thread.id).at(-1)).toMatchObject({ summary: { status: 'interrupted' } });
     expect(driver.last.closed).toBe(true);
     expect(harness.busy.count).toBe(0);
+  });
+});
+
+describe('session engine: who answered a request', () => {
+  const asked: Partial<DriverRequest> = {
+    type: 'question',
+    title: 'Is invoice 2041 paid?',
+    choices: [],
+    questions: [
+      {
+        id: 'q',
+        prompt: 'Is invoice 2041 paid?',
+        options: [
+          { id: 'yes', label: 'Yes', hint: null },
+          { id: 'no', label: 'No, not yet', hint: null },
+        ],
+        multiple: false,
+        allowText: true,
+      },
+    ],
+  };
+  const audits = (log: ReturnType<typeof recordingLog>) =>
+    log.lines.filter((line) => line.message === 'request answered').map((line) => line.fields);
+
+  it('leaves one audit line per answer: how it arrived and who gave it, never the words', async () => {
+    const log = recordingLog();
+    const { driver, engine } = await setup({ log });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+
+    // Typed words, with a key on the card.
+    const typed = driver.last.ask(asked);
+    const first = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    engine.answer({
+      threadId: thread.id,
+      requestId: first,
+      answer: { choiceId: null, text: null, picks: {}, texts: { q: 'Paid on Friday' } },
+      via: 'key',
+    });
+    // The tool gets the answer alone: how it arrived is the app's.
+    await expect(typed).resolves.toEqual({
+      choiceId: null,
+      text: null,
+      picks: {},
+      texts: { q: 'Paid on Friday' },
+    });
+    // An option, pressed.
+    void driver.last.ask(asked);
+    const second = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    engine.answer({
+      threadId: thread.id,
+      requestId: second,
+      answer: { choiceId: null, text: null, picks: { q: ['no'] } },
+      via: 'press',
+    });
+    // A test hook's refusal of an approval.
+    void driver.last.ask();
+    const third = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    engine.answer({
+      threadId: thread.id,
+      requestId: third,
+      answer: { choiceId: 'deny', text: null, picks: {} },
+      via: 'test',
+    });
+    // The person's message sent while a question waits (Send now) is their answer, in words.
+    void driver.last.ask(asked);
+    const fourth = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    const queued = await engine.send({
+      threadId: thread.id,
+      text: 'Not yet, next week',
+      attachments: [],
+      whenBusy: 'queue',
+    });
+    await engine.sendQueued({ threadId: thread.id, queuedId: queued.queuedId ?? '' });
+
+    expect(audits(log)).toEqual([
+      {
+        thread: thread.id,
+        request: first,
+        kind: 'question',
+        choice: 'typed',
+        typed: 14,
+        via: 'key',
+        by: 'person',
+      },
+      {
+        thread: thread.id,
+        request: second,
+        kind: 'question',
+        choice: 'q:no',
+        typed: null,
+        via: 'press',
+        by: 'person',
+      },
+      {
+        thread: thread.id,
+        request: third,
+        kind: 'approval',
+        choice: 'deny',
+        typed: null,
+        via: 'test',
+        by: 'test',
+      },
+      {
+        thread: thread.id,
+        request: fourth,
+        kind: 'question',
+        choice: 'typed',
+        typed: 18,
+        via: 'sendNow',
+        by: 'person',
+      },
+    ]);
+    // Answers can be private: the log keeps their length, never their words.
+    const written = JSON.stringify(log.lines);
+    expect(written).not.toContain('Paid on Friday');
+    expect(written).not.toContain('next week');
+  });
+
+  it('tells an app that asked how its answer arrived', async () => {
+    const { engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const answered = engine.ask(
+      thread.id,
+      { ...personRequest(), choices: [{ id: 'allow', label: 'Allow', role: 'allow' }] },
+      new AbortController().signal,
+    );
+    const requestId = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    engine.answer({
+      threadId: thread.id,
+      requestId,
+      answer: { choiceId: 'allow', text: null, picks: {} },
+      via: 'press',
+    });
+    await expect(answered).resolves.toMatchObject({ choiceId: 'allow', via: 'press' });
+  });
+
+  it('shows a request the tool closed itself as left unanswered, and tells the tool next', async () => {
+    const log = recordingLog();
+    const { harness, driver, engine } = await setup({ log });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const controller = new AbortController();
+    const asked1 = driver.last.ask(asked, controller.signal);
+    const requestId = engine.thread({ id: thread.id })?.pendingRequestId ?? '';
+    const failure = expect(asked1).rejects.toMatchObject({ name: 'AbortError' });
+    // The tool settles its own question (it timed out, or answered it itself) and goes on.
+    controller.abort();
+    await failure;
+    expect(items(harness, thread.id).find((i) => i.kind === 'request')).toMatchObject({
+      request: { state: 'cancelled', leftBy: 'tool', answeredWith: null },
+    });
+    expect(audits(log)).toEqual([
+      {
+        thread: thread.id,
+        request: requestId,
+        kind: 'question',
+        choice: null,
+        typed: null,
+        via: 'tool',
+        by: 'tool',
+      },
+    ]);
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await settle();
+    await engine.send({ threadId: thread.id, text: 'Go on', attachments: [], whenBusy: 'auto' });
+    await settle();
+    expect(driver.last.sent.at(-1)?.text).toBe(
+      '(From the app: your request «Is invoice 2041 paid?» closed before the person answered. They did not answer; take no answer to it as theirs.)\n\nGo on',
+    );
+    // Shown as the person wrote it, and said once.
+    expect(
+      items(harness, thread.id)
+        .filter((i) => i.kind === 'user')
+        .at(-1),
+    ).toMatchObject({
+      text: 'Go on',
+    });
+    await engine.send({ threadId: thread.id, text: 'Again', attachments: [], whenBusy: 'queue' });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await settle();
+    expect(driver.last.sent.at(-1)?.text).toBe('Again');
+  });
+
+  it('a request the person stops with the turn is cancelled, not left by the tool', async () => {
+    const log = recordingLog();
+    const { harness, driver, engine } = await setup({ log });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const failure = expect(driver.last.ask(asked)).rejects.toMatchObject({ name: 'AbortError' });
+    await engine.interrupt({ threadId: thread.id });
+    await failure;
+    const request = items(harness, thread.id).find((i) => i.kind === 'request');
+    expect(request).toMatchObject({ request: { state: 'cancelled' } });
+    expect(request?.kind === 'request' && request.request.leftBy).toBeFalsy();
+    expect(audits(log)).toEqual([]);
   });
 });
 

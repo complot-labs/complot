@@ -575,4 +575,14 @@ export const agentsMigrations: readonly Migration[] = [
       CREATE INDEX agents_nudges_subject ON agents_nudges(kind, subject, created_at);
     `,
   },
+  {
+    // A prepared reply says where a fact it states comes from: the person's answer
+    // (`source_kind` 'answer', `source` the agent that answered for them, null for the person),
+    // or something the agent read ('read', `source` its words for it). Null: it states none.
+    name: 'drafts-say-their-source',
+    up: `
+      ALTER TABLE agents_drafts ADD COLUMN source_kind TEXT;
+      ALTER TABLE agents_drafts ADD COLUMN source TEXT;
+    `,
+  },
 ];

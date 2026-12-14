@@ -41,6 +41,16 @@ export const silent: Logger = {
   child: () => silent,
 };
 
+/** A log that keeps its lines, to read what the engine wrote. */
+export function recordingLog(): Logger & {
+  readonly lines: { message: string; fields: unknown }[];
+} {
+  const lines: { message: string; fields: unknown }[] = [];
+  const keep = (message: string, fields?: unknown) => void lines.push({ message, fields });
+  const log = { debug: keep, info: keep, warn: keep, error: keep, child: () => log, lines };
+  return log;
+}
+
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A driver the test drives by hand: it records calls and emits what it is told. */
@@ -218,6 +228,8 @@ export async function makeHarness(options: {
   dir?: string;
   settings?: Record<string, unknown>;
   stopTimeoutMs?: number;
+  /** The engine's own log (silent by default). */
+  log?: Logger;
 }): Promise<Harness> {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'complot-sessions-'));
   const db = openDatabase(join(dir, 'complot.db'));
@@ -277,7 +289,7 @@ export async function makeHarness(options: {
     writer,
     setting: (key) => settings[key] as never,
     busy,
-    log: silent,
+    log: options.log ?? silent,
     outputsDir: join(dir, 'outputs'),
     media: new MediaStore({ root: join(dir, 'media') }),
     strings,

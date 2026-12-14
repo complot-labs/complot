@@ -130,6 +130,7 @@ export async function liveTurnHook(sessions: SessionsService, log: Logger): Prom
                 threadId: thread.id,
                 requestId: item.request.id,
                 answer: { choiceId: choice?.id ?? null, text: null, picks: {} },
+                via: 'test',
               });
             } catch (error) {
               log.warn('live turn: answer failed', { error });

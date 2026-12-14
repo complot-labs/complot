@@ -5,7 +5,7 @@
  * again there: its card holds the state and the first lines of the answer.
  * In the agent's conversation, a question the chief answered says who did.
  */
-import type { AgentQuestion } from '../../../../shared/agents';
+import { type AgentQuestion, answeringAgent } from '../../../../shared/agents';
 import type { Item } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { AgentFace } from '../AgentFace';
@@ -61,7 +61,7 @@ export function NewsLine({ row }: { readonly row: { readonly item: UserItem } })
 export function useAnsweredBy(question: AgentQuestion | undefined): string | null {
   const s = useStrings(chiefStrings);
   const state = useAgents();
-  const by = question?.answeredBy ?? null;
+  const by = answeringAgent(question);
   if (by === null) return null;
   return s.answeredFor(agentOf(state, by)?.name ?? s.someone);
 }

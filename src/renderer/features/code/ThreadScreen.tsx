@@ -664,8 +664,10 @@ function Screen() {
             const item = currentItems(thread.id).find((entry) => entry.id === itemId);
             void openFile({ path, line: null, column: null }, { turnId: item?.turnId ?? null });
           },
-          onAnswer: (requestId: string, answer: RequestAnswer) => {
-            host.call('sessions.answer', { threadId: thread.id, requestId, answer }).catch(report);
+          onAnswer: (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => {
+            host
+              .call('sessions.answer', { threadId: thread.id, requestId, answer, via })
+              .catch(report);
           },
           onRetry: (turnId: string) => {
             const message = userItemOf(turnId);

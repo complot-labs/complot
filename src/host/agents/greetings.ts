@@ -11,7 +11,13 @@
  */
 
 import type { Logger } from '../../node/log';
-import type { Agent, AgentStatus, AttentionItem, ConnectedApp } from '../../shared/agents';
+import type {
+  Agent,
+  AgentStatus,
+  AttentionItem,
+  ConnectedApp,
+  Proposal,
+} from '../../shared/agents';
 import type { Language } from '../../shared/i18n';
 import type { Presence } from '../../shared/notify';
 import {
@@ -136,6 +142,8 @@ const WEIGHT: Readonly<Record<PresenceFactKind, number>> = {
   codeDone: 48,
   codeShip: 40,
   proposal: 36,
+  routineEnded: 34,
+  watchEnded: 32,
   routinePaused: 30,
 };
 
@@ -206,6 +214,15 @@ export interface FactSource {
     readonly app: string;
     readonly at: number;
     readonly reason: string | null;
+  }[];
+  /** Routines and watches that ended on their own: their date came, or their agent ended them. */
+  readonly ended: readonly {
+    readonly kind: 'routine' | 'watch';
+    readonly id: string;
+    readonly agentId: string;
+    readonly name: string;
+    readonly at: number;
+    readonly reason: string;
   }[];
   readonly drafts: readonly {
     readonly id: string;
@@ -346,6 +363,29 @@ export function gatherFacts(src: FactSource): PresenceFact[] {
       count: null,
       place: agentPlace(look.agentId, null, null),
       at: look.at,
+    });
+  }
+
+  // What the person ended they know: only an end that came on its own is news.
+  for (const end of src.ended) {
+    const name = names.get(end.agentId);
+    if (name === undefined) continue;
+    const thing = clip(end.name, 80);
+    const reason = end.reason.trim() === '' ? null : clip(end.reason, 160);
+    facts.push({
+      key: `${end.kind}Ended:${end.id}:${end.at}`,
+      kind: end.kind === 'routine' ? 'routineEnded' : 'watchEnded',
+      source: 'agents',
+      text: `${
+        end.kind === 'routine'
+          ? `${name}'s routine «${thing}» ended`
+          : `${name} stopped watching «${thing}»`
+      }${reason === null ? '' : `: ${reason}`}`,
+      about: name,
+      detail: thing,
+      count: null,
+      place: agentPlace(end.agentId, null, null),
+      at: end.at,
     });
   }
 
@@ -520,7 +560,8 @@ export function greetingPrompt(input: {
   readonly more: number;
 }): string {
   // Words a free model got wrong in a live run, each said plainly: a first hello is not a
-  // return; a return says how long; the facts keep their order.
+  // return; a return says how long; the facts keep their order. No stock phrase a model would
+  // say back ("one line on how things stand"): its thinking quotes its request, and shows.
   const away = awayWords(input.awayMs ?? AWAY_MS);
   const moment =
     input.kind === 'first'
@@ -534,13 +575,13 @@ export function greetingPrompt(input: {
     `Greet the person. ${moment} You speak first, as their chief of staff.`,
     `Write in ${LANGUAGE_NAME[input.language]}, in your own voice, short and plain.`,
     `${hello}, with their name if you know it from your memory or this conversation (never guess a name).`,
-    `Then one line on how things stand${input.facts.length === 0 ? '' : ` (${input.facts.length} new ${input.facts.length === 1 ? 'thing' : 'things'} below)`}.`,
+    `Then one sentence on what is new${input.facts.length === 0 ? '' : ` (${input.facts.length} new ${input.facts.length === 1 ? 'thing' : 'things'})`}.`,
   ];
   if (input.facts.length > 0) {
     lines.push(
       `Then at most ${ITEMS_MAX} items from the facts below, in the order given (the most useful come first), one per line, as "- a few words [n]", where n is the number of the fact.`,
       'Every item comes from one fact below. Name nothing that is not in the facts: no other task, file, person, number or outcome.',
-      'You may end with one idea, as a last plain sentence (not a question), only if it follows from these facts. Otherwise end after the items: no closing line.',
+      'You may end with one idea, as a last plain sentence (not a question), only if it follows from these facts and decides nothing that is the person’s to decide (a payment, a time, a yes or no). Otherwise end after the items: no closing line.',
     );
   } else {
     lines.push('There is nothing new: write those two lines only, with no list and no offer.');
@@ -1006,6 +1047,10 @@ export interface GreeterHost {
   tips(chief: Agent): Promise<TipSource>;
   /** A daily briefing at this time (the tip's accepted offer). */
   scheduleBriefing(time: string): void;
+  /** Routines agents suggested that still wait for the person, the oldest first. */
+  suggestions(): readonly Proposal[];
+  /** Accepts a suggestion: what it describes is made, through its own path. */
+  acceptSuggestion(id: string): Promise<unknown>;
   emit<E extends keyof GreeterEvents>(event: E, payload: GreeterEvents[E]): void;
   stopped(): boolean;
 }
@@ -1376,9 +1421,36 @@ export class Greeter {
           }
         }
       }
+      this.#offer(greeting, chief);
     } catch (error) {
       this.#h.log.warn('the cards under a greeting were not made', { error });
     }
+  }
+
+  /**
+   * One routine another agent suggested, brought under the greeting: each suggestion once, and
+   * never one made in this very conversation (its own card is already here).
+   */
+  #offer(greeting: Greeting, chief: Agent): void {
+    const suggestion = this.#h
+      .suggestions()
+      .find(
+        (proposal) =>
+          proposal.state === 'open' &&
+          proposal.routine !== null &&
+          proposal.threadId !== greeting.threadId &&
+          this.nudges.last('offer', proposal.id) === null,
+      );
+    if (suggestion?.routine == null) return;
+    this.#card(greeting, chief, 'offer', suggestion.id, {
+      offer: {
+        agentId: suggestion.agentId,
+        name: suggestion.routine.name,
+        instruction: suggestion.routine.instruction,
+        schedule: suggestion.routine.schedule,
+        proposalId: suggestion.id,
+      },
+    });
   }
 
   #card(
@@ -1418,11 +1490,14 @@ export class Greeter {
     this.nudges.insert(nudge, subject);
     const itemId = this.#h.note(threadId, {
       level: 'info',
-      code: kind === 'tip' ? 'presenceTip' : 'presenceStillGoing',
+      code:
+        kind === 'tip' ? 'presenceTip' : kind === 'offer' ? 'presenceOffer' : 'presenceStillGoing',
       text:
         kind === 'tip'
           ? `Something the chief can do: ${content.tip?.offer.capability ?? ''}`
-          : `Still going on with ${content.project?.name ?? ''}?`,
+          : kind === 'offer'
+            ? `A routine suggested: ${content.offer?.name ?? ''}`
+            : `Still going on with ${content.project?.name ?? ''}?`,
       resetsAt: null,
       subject: { kind: 'nudge', id },
     });
@@ -1433,10 +1508,11 @@ export class Greeter {
 
   /**
    * The person answered a card. `later` on a project is remembered for `LATER_MS`; `accept` on
-   * a daily briefing schedules it at the time the card named. Other offers open their place
-   * in the interface, which says so after this.
+   * a daily briefing schedules it at the time the card named, and on a suggested routine accepts
+   * that suggestion. Other offers open their place in the interface, which says so after this.
+   * `later` on a suggestion leaves it open where it was made.
    */
-  answer(id: string, answer: 'accept' | 'later'): Nudge {
+  async answer(id: string, answer: 'accept' | 'later'): Promise<Nudge> {
     const nudge = this.nudges.get(id);
     if (nudge === null) throw new Error('That card is gone');
     if (nudge.state !== 'open' && nudge.state !== 'failed') return nudge;
@@ -1449,9 +1525,13 @@ export class Greeter {
     if (answer === 'later' && nudge.project !== null) {
       this.marks.set(laterKey(nudge.project.id), now, now + LATER_MS);
     }
-    if (answer === 'accept' && nudge.tip?.offer.capability === 'briefing') {
+    if (
+      answer === 'accept' &&
+      (nudge.tip?.offer.capability === 'briefing' || nudge.offer !== null)
+    ) {
       try {
-        this.#h.scheduleBriefing(nudge.tip.offer.time ?? '08:30');
+        if (nudge.offer !== null) await this.#h.acceptSuggestion(nudge.offer.proposalId);
+        else this.#h.scheduleBriefing(nudge.tip?.offer.time ?? '08:30');
       } catch (error) {
         next = {
           ...nudge,
@@ -1565,6 +1645,45 @@ export function failedWatches(db: Database, since: number): FactSource['failedWa
   return rows;
 }
 
+/** Routines and watches that ended on their own since `since` (not by the person, not a one-time run). */
+export function endedOnTheirOwn(db: Database, since: number): FactSource['ended'] {
+  const routines = db
+    .prepare(
+      `SELECT 'routine' AS kind, id, agent_id AS agentId, name, ended_at AS at,
+              COALESCE(ended_reason, '') AS reason
+         FROM agents_routines
+        WHERE ended_at IS NOT NULL AND ended_at >= ? AND ended_by IN ('date', 'agent')`,
+    )
+    .all(since) as unknown as FactSource['ended'][number][];
+  const watches = (
+    db
+      .prepare(
+        `SELECT id, agent_id AS agentId, COALESCE(name, '') AS name, ended
+           FROM agents_watches WHERE active = 0 AND ended IS NOT NULL`,
+      )
+      .all() as { id: string; agentId: string; name: string; ended: string }[]
+  ).flatMap((row) => {
+    try {
+      const ending = JSON.parse(row.ended) as { at?: unknown; by?: unknown; reason?: unknown };
+      if (typeof ending.at !== 'number' || ending.at < since) return [];
+      if (ending.by !== 'date' && ending.by !== 'agent') return [];
+      return [
+        {
+          kind: 'watch' as const,
+          id: row.id,
+          agentId: row.agentId,
+          name: row.name,
+          at: ending.at,
+          reason: typeof ending.reason === 'string' ? ending.reason : '',
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+  return [...routines, ...watches];
+}
+
 function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), ms);
@@ -1659,6 +1778,7 @@ export function presenceSources(h: SourceHost) {
         projects: known.map((project) => ({ id: project.id, name: project.name })),
         failedRuns: failedRuns(h.db, now - FAILED_WITHIN),
         failedWatches: failedWatches(h.db, now - FAILED_WITHIN),
+        ended: endedOnTheirOwn(h.db, now - FAILED_WITHIN),
         drafts: h
           .drafts()
           .filter((draft) => draft.state === 'ready' && on.has(draft.appId))

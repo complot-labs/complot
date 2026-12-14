@@ -471,17 +471,50 @@ const idle = async (minutes = 5): Promise<void> => {
       throw new Error(`BUDGET: past ${budget} real turns; the app is ended`);
     }
     watchQuestions();
+    printAudits();
     await allowOnScreen();
     if ((await page.locator(`${room}[data-busy]`).count()) === 0) return;
     await page.waitForTimeout(1000);
   }
   throw new Error('the turn did not end in time');
 };
-/** The person allows a read-only look, once; never a send. */
+/** Every answer the host recorded, as its audit line says (how it arrived, who gave it). */
+let auditsSeen = 0;
+function printAudits(): void {
+  const file = join(dataDir, 'logs', 'host.log');
+  if (!existsSync(file)) return;
+  const lines = readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('"request answered"'));
+  for (const line of lines.slice(auditsSeen)) {
+    const { fields } = JSON.parse(line) as { fields: Record<string, unknown> };
+    say(`  [audit] ${JSON.stringify(fields)} at ${new Date().toISOString()}`);
+  }
+  auditsSeen = lines.length;
+}
+const cardsSeen = new Set<string>();
+/** The person allows a read-only look, once; never a send. Says what it saw and pressed. */
 async function allowOnScreen(): Promise<void> {
   // The chief's own offers (the greeting's cards) are not requests to allow.
   const card = page.locator(`${room} .th-request:not(.pr-card)`).last();
   const buttons = card.locator('.th-request-actions button:enabled');
+  // Each card once, the moment it is first seen: its words, its type, where the focus is.
+  if ((await card.count()) > 0) {
+    const seen = await card
+      .evaluate((element) => ({
+        text: (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+        type: element.getAttribute('data-type'),
+        focus: document.activeElement?.className.toString().slice(0, 60) ?? 'none',
+        picked: element.querySelectorAll('[aria-checked="true"]').length,
+      }))
+      .catch(() => null);
+    if (seen !== null && !cardsSeen.has(seen.text)) {
+      cardsSeen.add(seen.text);
+      say(
+        `  [card seen] ${seen.type}: ${seen.text} (picked ${seen.picked}, focus on «${seen.focus}») at ${new Date().toISOString()}`,
+      );
+    }
+  }
   if (
     (await buttons.count()) === 0 ||
     !(await buttons
@@ -503,7 +536,7 @@ async function allowOnScreen(): Promise<void> {
   );
   if (pick !== undefined) {
     await buttons.filter({ hasText: pick }).first().click();
-    say(`  allowed with "${pick}"`);
+    say(`  allowed with "${pick}" at ${new Date().toISOString()}`);
     await page.waitForTimeout(800);
   }
 }
@@ -796,6 +829,7 @@ try {
   wrongTotal += 1;
   if (page !== undefined) await shot('stopped').catch(() => undefined);
 } finally {
+  printAudits();
   ledgerTurns('end', 'counted at the end');
   if (app !== undefined) {
     await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);

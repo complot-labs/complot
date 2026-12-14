@@ -15,6 +15,8 @@ export const presenceStrings = defineStrings({
     limited: 'At its plan limit',
     runFailed: 'Routine failed',
     watchFailed: 'Watch failed',
+    routineEnded: 'Routine ended',
+    watchEnded: 'Stopped watching',
     codeWaiting: 'Waits for you',
     codeDone: 'Finished, not read',
     codeFailed: 'Stopped on an error',
@@ -38,6 +40,10 @@ export const presenceStrings = defineStrings({
     lapsed: (app: string) => `The sign-in to ${app} lapsed`,
     reconnect: 'Reconnect',
     original: 'Read the mail it answers',
+    // Where a fact the reply states comes from
+    fromAnswer: 'From your answer',
+    fromAnswerOf: (agent: string) => `From ${agent}’s answer`,
+    fromRead: (what: string) => `From ${what}`,
 
     // Still going on with a project?
     stillGoing: (project: string) => `Still going on with ${project}?`,
@@ -67,6 +73,14 @@ export const presenceStrings = defineStrings({
     scheduled: 'Scheduled',
     tipFailed: (reason: string) => `Not scheduled: ${reason}`,
 
+    // A routine another agent suggested
+    offerBy: (agent: string) => `Suggested by ${agent}`,
+    offerDo: 'Set it up',
+    offerMade: 'Set up',
+    offerDismissed: 'Dismissed on its own card',
+    offerExpired: 'No longer offered',
+    offerFailed: (reason: string) => `Not set up: ${reason}`,
+
     // The setting
     speaksFirst: 'Speaks first',
     speaksBack: 'When I come back',
@@ -89,6 +103,8 @@ export const presenceStrings = defineStrings({
     limited: 'En el límite del plan',
     runFailed: 'La rutina falló',
     watchFailed: 'La vigilancia falló',
+    routineEnded: 'Rutina terminada',
+    watchEnded: 'Vigilancia terminada',
     codeWaiting: 'Espera respuesta',
     codeDone: 'Terminó, sin leer',
     codeFailed: 'Se detuvo por un error',
@@ -112,6 +128,9 @@ export const presenceStrings = defineStrings({
     lapsed: (app: string) => `La sesión de ${app} caducó`,
     reconnect: 'Volver a conectar',
     original: 'Leer el correo que responde',
+    fromAnswer: 'Según la respuesta recibida',
+    fromAnswerOf: (agent: string) => `Según la respuesta de ${agent}`,
+    fromRead: (what: string) => `Según ${what}`,
 
     stillGoing: (project: string) => `¿Sigue en marcha «${project}»?`,
     untouched: (days: number) =>
@@ -138,6 +157,13 @@ export const presenceStrings = defineStrings({
     tipMarks: (seen: number, total: number) => `${seen} de ${total} vistas`,
     scheduled: 'Programado',
     tipFailed: (reason: string) => `No se programó: ${reason}`,
+
+    offerBy: (agent: string) => `Sugerida por ${agent}`,
+    offerDo: 'Configurarla',
+    offerMade: 'Configurada',
+    offerDismissed: 'Descartada en su propia tarjeta',
+    offerExpired: 'Ya no se ofrece',
+    offerFailed: (reason: string) => `No se configuró: ${reason}`,
 
     speaksFirst: 'Habla primero',
     speaksBack: 'Al volver',
