@@ -298,7 +298,8 @@ describe('grok usage, as its own billing request reports it', () => {
       windows: [
         {
           id: 'weekly',
-          label: 'weekly credits',
+          // Grok's own name for the period's row on its usage screen (1.0.112).
+          label: 'Weekly limit',
           usedPercent: 37,
           resetsAt: Date.parse('2026-12-15T10:00:00Z'),
           durationMs: 7 * 24 * 3_600_000,
@@ -312,6 +313,26 @@ describe('grok usage, as its own billing request reports it', () => {
       '_x.ai/billing',
     ]);
     expect(played.processes[0]?.closed).toBe(true);
+  });
+
+  it('a new week before Grok is used: its answer leaves the zero out, and that is 0 %', async () => {
+    // Recorded from Grok 1.0.112 on 2026-12-14 at 23:42 UTC, 5 h after its weekly period began:
+    // the same fields as a week in use, with `creditUsagePercent` left out (its JSON drops a zero).
+    const played = replay(fixture('billing-new-week'), { only: [1] });
+    const limits = await setup(played).limits();
+    expect(limits).toMatchObject({
+      state: 'ok',
+      unavailable: null,
+      windows: [
+        {
+          id: 'weekly',
+          label: 'Weekly limit',
+          usedPercent: 0,
+          resetsAt: Date.parse('2026-12-21T18:44:03.820Z'),
+          durationMs: 7 * 24 * 3_600_000,
+        },
+      ],
+    });
   });
 
   it('a Grok without the request says so, with no window and no zero', async () => {

@@ -123,7 +123,7 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
       windows: [
         {
           id: 'weekly',
-          label: 'weekly credits',
+          label: 'Weekly limit',
           usedPercent: 100,
           resetsAt: now + DAY + 2 * HOUR,
           durationMs: 7 * DAY,

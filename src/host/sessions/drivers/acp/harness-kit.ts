@@ -11,6 +11,7 @@
  *        [--next <prompt>] [--again <prompt>] [--resume <id>] [--fork] [--image <path>]
  *        [--instructions <text>] [--record <file.jsonl>] [--tool-arg <arg>]…
  *   session --cwd <dir> [--hold <ms>]
+ *   limits [--record <file.jsonl>]   (plan usage, through the tool's own way; never a turn)
  *
  * `--next` closes the session after the first turn and resumes it in a new
  * process for a second one; `--again` sends a second prompt on the same
@@ -162,6 +163,8 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
   try {
     if (command === 'probe') {
       print({ probe: await driver.probe() });
+    } else if (command === 'limits') {
+      print({ limits: (await driver.limits?.()) ?? null });
     } else if (command === 'controls') {
       await driver.probe();
       print({ controls: await driver.controls(controls) });
