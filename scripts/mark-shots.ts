@@ -77,12 +77,19 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
       const tag = `${theme}-${language}-${width}`;
       await resize(app, width, height);
       await go(page, '#/settings/about');
-      await page.locator('[data-about-identity]').waitFor();
+      const identity = page.locator('[data-about-identity]');
+      await identity.waitFor();
       await shot(
         page,
         `about-${tag}`,
         `Settings › About (${theme}, ${language}, ${width} × ${height}): the page opens with the mark at 24 px beside "Complot" in the text's ink, the Version row right under it; nothing else changed`,
       );
+      // The dialog does not follow a route outside settings: close it before leaving.
+      for (let tries = 0; tries < 3 && (await identity.count()) > 0; tries += 1) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
+      }
+      await identity.waitFor({ state: 'detached' });
       await go(page, '#/dev/motif');
       await page.locator('.motif-mark').first().waitFor();
       await shot(
