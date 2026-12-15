@@ -1,9 +1,9 @@
 /**
  * Reading what a tool's sign-in prints, as plain text (control codes already out): the page it
- * sends the person to, a code to enter there, and a question it waits on. Each shape here was
- * taken from the tools' help, their makers' pages and the text in their installed files (see
- * `plans.ts`); none was seen from a real sign-in, which the app never runs on its own. The
- * stand-ins in `test-hooks.ts` print these shapes.
+ * sends the person to, a code to enter there, and a question it waits on. The tools' real
+ * sign-ins were recorded on 2026-12-15 (`plans.ts`, `scripts/lib/signin-shapes.json`) and are
+ * read here as the app reads them (`runner.test.ts`, "what the tools really print"); the other
+ * shapes come from the tools' help and installed files.
  */
 
 import type { SignInChoice, SignInQuestion } from '../../shared/accounts';
