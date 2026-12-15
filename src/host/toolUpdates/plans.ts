@@ -11,7 +11,8 @@
  * |---|---|---|---|---|
  * | Claude Code | native installer, `%USERPROFILE%\.local\bin\claude.exe` | `https://downloads.claude.ai/claude-code-releases/latest` (the address the maker's own install script reads) | `claude update` ("Check for updates and install if available"; its help says package-manager installs update through the package manager, so an npm install runs `npm install -g @anthropic-ai/claude-code@latest`) | 2.1.337 |
  * | Codex | npm, `@openai/codex` (also the maker's standalone installer, checked only) | the npm registry | `npm install -g --prefix <its prefix> @openai/codex@latest` (its own `codex update` runs npm with no prefix) | 0.177.4 (2026-12-14) |
- * | Grok | npm, `@xai-official/grok` (its install script copies the binary to `%GROK_HOME%\bin`, else `%USERPROFILE%\.grok\bin`; the maker's own installer puts it there too) | the maker's unified build, `https://x.ai/cli/unified/latest-windows` (2.0.21 on 2026-12-15, when npm's `latest` was 1.0.112) | the app's own steps (`unpack.ts`): the build from x.ai, checked, put in place of `grok.exe`; the maker's line is `irm https://x.ai/cli/unified/install.ps1 \| iex` | 1.0.112 moved to 2.0.21 on a scratch copy (2026-12-15) |
+ * | Grok 1 | npm, `@xai-official/grok` (its install script copies the binary to `%GROK_HOME%\bin`, else `%USERPROFILE%\.grok\bin`), or the maker's own installer (the same place) | the npm registry | `npm install -g --prefix <its prefix> @xai-official/grok@latest` (README: "npm i -g @xai-official/grok@latest"); with its own installer, `grok update` | 1.0.112 (2026-12-14) |
+ * | Grok 2 | the same place, reached by the person's own `grok update --channel unified` | the maker's unified build, `https://x.ai/cli/unified/latest-windows` | the app's own steps (`grok-build.ts`): the build from x.ai, checked, put in place of `grok.exe`; the maker's line is `irm https://x.ai/cli/unified/install.ps1 \| iex` | 2.0.21, on a scratch copy (2026-12-15) |
  * | OpenCode | npm, `opencode-ai` (OpenCode 1) or `@opencode/cli` (OpenCode 2) | the npm registry's `@opencode/cli` | within `@opencode/cli`, `npm install -g --prefix <its prefix> @opencode/cli@latest`; from `opencode-ai`, the move of `moveLaunch` (its own `opencode upgrade` runs npm with no prefix and was seen installing into npm's default prefix) | 1.19.6 and 2.5.1 (2026-12-14) |
  * | Antigravity | its own installer, `%LOCALAPPDATA%\agy\bin\agy.exe` | `…run.app/manifests/windows_<arch>.json` (the address the maker's own install script reads) | `agy update` ("Update CLI"; `agy help update` lists no option) | 1.4.4 |
  * | Cursor | its own installer, `%LOCALAPPDATA%\cursor-agent\versions\<date>-<commit>` | the version in the maker's own install script, `https://cursor.com/install?win32=true` | the app's own steps (`unpack.ts`): the package from `downloads.cursor.com`, unpacked beside the installed version; `agent update` is the command a person types | 2026.09.02-c22c1a3, updated for real on a scratch copy to 2026.12.14-b001b4d (2026-12-14) |
@@ -41,8 +42,10 @@
  *   `codex.exe` every session and the driver's own connection run.
  * - OpenCode (npm): npm replaces `node_modules\opencode-ai`, whose `bin\opencode.exe` every
  *   session runs.
- * - Grok: the app's steps write the new build beside `grok.exe` and rename it over, moving a busy
- *   one aside (`unpack.ts`), as its npm install script and the maker's installer do.
+ * - Grok 1 (npm): its install script writes `grok-<version>.exe` beside the running one and swaps
+ *   `grok.exe`, renaming a busy one aside.
+ * - Grok 2: the app's steps write the new build beside `grok.exe` and rename it over, moving a
+ *   busy one aside (`grok-build.ts`), as the maker's installer does.
  * - Antigravity: leaves the replaced `agy.exe` beside the new one as `agy.exe.<time>.old`.
  * - Cursor: puts each version in its own folder under `versions`.
  * So the app treats every tool alike (`checker.ts`): an update waits until no thread or agent of
@@ -148,10 +151,10 @@ const NEXT_PACKAGES: Readonly<Record<string, string>> = {
 export const CLAUDE_LATEST = 'https://downloads.claude.ai/claude-code-releases/latest';
 export const CURSOR_INSTALL = 'https://cursor.com/install?win32=true';
 /**
- * Grok's builds: the maker's unified build, read from its install script
+ * Grok 2's builds, the maker's unified build, read from its install script
  * (`https://x.ai/cli/unified/install.ps1`, read 2026-12-15): `latest-windows` names the version,
- * `agent-host-<version>-<platform>.exe` is the program, beside it `.gz` and `.sha256`. npm's
- * `@xai-official/grok` stays at 1.0.x.
+ * `agent-host-<version>-<platform>.exe` is the program, beside it `.gz` and `.sha256`. Only a
+ * Grok 2 install is updated from here; npm's `@xai-official/grok` stays at 1.0.x.
  */
 export const GROK_BUILDS = 'https://x.ai/cli/unified';
 /** The maker's own line for the same build, as a person types it. */
@@ -231,18 +234,29 @@ function grokBin(env: PlanContext['env']): string | null {
 }
 
 /**
- * Grok whose program is `<its home>\bin\grok.exe`, the file the app starts: updated by putting the
- * maker's newest build there (`unpack.ts`). Whoever put it there, the same file is what a typed
- * `grok` runs afterwards: npm's `grok.cmd` starts `<home>\bin\grok.exe` whenever it exists, with
- * no version check (`grok-bootstrap.js`, 1.0.112, read 2026-12-15), and the maker's installer puts
- * that folder on PATH. The app changes no PATH and no configuration. Seen on a scratch copy of an
- * npm install of 1.0.112 (2026-12-15): afterwards the typed `grok --version` printed 2.0.21, and
- * Grok 2's own `grok update` leaves it as it is ("Grok is not updating: config defines no custom
- * channel"), so the next version comes from the app's Update too.
+ * Grok 2 ("unified"; `grok --version` says `2.0.21 (…) [unified]`).
+ *
+ * The move from Grok 1 is the person's own choice, by the maker's own command: "If you already
+ * use one of the two CLIs, update it instead: … The legacy Grok CLI: `grok update --channel
+ * unified`", and back with `grok update --legacy-stable` (docs.grok.com/build/whats-new, read
+ * 2026-12-15; the page has no date). The maker rolls it out per account: Grok 1.0.112's own text
+ * says its stable build stays "off the unified rollout" unless the account is on it. So the app
+ * never moves a Grok 1 install (its plan is npm's or its own `grok update`, `planFor`).
+ *
+ * A Grok 2 whose program is `<its home>\bin\grok.exe`, the file the app starts, is updated within
+ * the unified build by putting the maker's newest build there (`grok-build.ts`). Its own
+ * `grok update` did not move it on a scratch copy (2026-12-15: "Grok is not updating: config
+ * defines no custom channel"). Whoever put it there, the same file is what a typed `grok` runs
+ * afterwards: npm's `grok.cmd` starts `<home>\bin\grok.exe` whenever it exists (`grok-bootstrap.js`,
+ * 1.0.112, read 2026-12-15). The app changes no PATH and no configuration.
  */
-function grokPlan(path: string, context: PlanContext): Plan | null {
+function grokPlan(path: string, version: string, context: PlanContext): Plan | null {
+  if (!unifiedGrok(version)) return null;
   const bin = grokBin(context.env);
-  if (bin === null || !under(path, bin) || !same(basename(path), 'grok.exe')) return null;
+  if (bin === null || !under(path, bin) || !same(basename(path), 'grok.exe')) {
+    // Grok 2 anywhere else: told, not updated.
+    return checkedOnly('other', { kind: 'text', url: `${GROK_BUILDS}/latest-windows` });
+  }
   return {
     install: grokFromNpm(path, context) === null ? 'native' : 'npm',
     feed: { kind: 'text', url: `${GROK_BUILDS}/latest-windows` },
@@ -254,6 +268,11 @@ function grokPlan(path: string, context: PlanContext): Plan | null {
     command: GROK_INSTALL_LINE,
     folder: dirname(path),
   };
+}
+
+/** Grok 2 and later, by the version it reports. */
+function unifiedGrok(version: string): boolean {
+  return Number.parseInt(version, 10) >= 2;
 }
 
 /**
@@ -360,10 +379,10 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
   if (path === null || provider.version === null) return null;
   const id = provider.id;
   if (id === 'grok') {
-    const plan = grokPlan(path, context);
+    const plan = grokPlan(path, provider.version, context);
     if (plan !== null) return plan;
   }
-  const npm = npmInstall(path);
+  const npm = npmInstall(path) ?? (id === 'grok' ? grokFromNpm(path, context) : null);
   const next = nextPackage(id);
   // An install of the newer package (OpenCode 2's `@opencode/cli`) updates within it.
   const npmName = next !== null && npm !== null && same(npm.name, next) ? next : PACKAGES[id];
@@ -444,9 +463,17 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
           )
         : checkedOnly('other', feed);
     }
-    case 'grok':
-      // Installed some other way (a package manager of the system, a copy): told, not updated.
-      return checkedOnly('other', { kind: 'npm', package: '@xai-official/grok' });
+    case 'grok': {
+      // Grok 1 by the maker's own installer puts it in `%USERPROFILE%\.grok\bin`, and
+      // `grok update` ("Check for updates or install a specific version") is its update. Its
+      // releases are the ones on npm (the stable channel is `latest`). Anywhere else: told only.
+      const feed: Feed = { kind: 'npm', package: '@xai-official/grok' };
+      const bin = grokBin(context.env);
+      const native = bin !== null && under(path, bin);
+      return native
+        ? updating('native', feed, { file: path, args: ['update'] }, dirname(path))
+        : checkedOnly('other', feed);
+    }
     case 'codex':
     case 'opencode': {
       // Installed some other way (a package manager of the system, a copy): the releases are

@@ -13,11 +13,11 @@
  * the copies in `channel-switch.json`, installs helper programs and a bundled Git, and puts `bin`
  * on the user's PATH. The app does the first part, step by step, and none of the last.
  *
- * What changes for the person (seen on a scratch copy of an npm install of 1.0.112, 2026-12-15):
- * the app starts Grok 2; the `grok` typed in a terminal runs it too (npm's launcher starts
- * `bin\grok.exe` whenever it exists); Grok 2's own `grok update` then says it is not updating
- * ("config defines no custom channel"), so it neither goes back nor moves on by itself: the app's
- * Update brings the next version, the same way.
+ * Only a Grok 2 install is updated this way, within the unified build (`plans.ts`): a Grok 1
+ * install is never moved to it, which is the person's own choice by the maker's command. On a
+ * scratch copy (2026-12-15) Grok 2's own `grok update` said it is not updating ("config defines
+ * no custom channel"), so the app's Update brings its next version; the `grok` typed in a
+ * terminal runs the same file (npm's launcher starts `bin\grok.exe` whenever it exists).
  *
  * Each step's failure is said in its own words; they are the update's output (`output()`).
  */
@@ -32,7 +32,7 @@ import { createGunzip } from 'node:zlib';
 import { killProcessTree } from '../sessions/drivers/lifecycle';
 import { OUTPUT_LIMIT, type RunEnd, UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
-/** The app's own steps for Grok's update. */
+/** The app's own steps for a Grok 2 update. */
 export interface GrokBuild {
   readonly kind: 'grok';
   /** Where the maker publishes the builds: `latest-windows` and the programs beside it. */
