@@ -13,25 +13,50 @@ const WARNING_PERCENT = 80;
 const MINUTES_PER_DAY = 1_440;
 
 /**
- * Codex's own names for the plans it reports by id, read from the installed
- * tool (0.172.0 lists them next to its plan ids). Only the ids whose name is
- * certain are here; any other id is written as words (`prolite` → "Prolite").
+ * The plan ids of Codex's account protocol (`PlanType` in its app-server schema, 0.177.4) by the
+ * names its own status screen gives them (`SubscriptionDisplay::Status` in the maker's source at
+ * tag rust-v0.177.4, codex-rs/tui/src/subscription.rs; the same labels are in the installed
+ * program). They are the maker's present names: https://chatgpt.com/pricing (read 2026-12-15)
+ * sells Free $0, Go, Plus $20 and Pro "from $100" in three tiers it names Pro 100, Pro 200 and
+ * Pro 500; `prolite` is the 100-dollar tier (the maker's issue #29243). The old Team plan is now
+ * Business (help.openai.com, "ChatGPT Business rename FAQ"), and the tool shows its `business` id
+ * as "Enterprise". `education` and `hc` are the protocol's other spellings of `edu` and
+ * `enterprise`. Any other id is written as words.
  */
 const PLAN_NAMES: Readonly<Record<string, string>> = {
   free: 'Free',
   go: 'Go',
   plus: 'Plus',
-  business: 'Business',
+  pro: 'Pro 200',
+  prolite: 'Pro 100',
+  promax: 'Pro 500',
+  team: 'Business',
+  self_serve_business_usage_based: 'Business',
+  self_serve_business_prolite: 'Business Premium',
+  business: 'Enterprise',
   enterprise: 'Enterprise',
+  hc: 'Enterprise',
+  ent26: 'Enterprise',
+  enterprise_cbp_usage_based: 'Enterprise',
+  enterprise_cbp_automation: 'Enterprise (Automation)',
+  hc_consumption: 'Enterprise',
+  law: 'Enterprise',
+  finserv: 'Enterprise',
   edu: 'Edu',
+  education: 'Edu',
   edu_plus: 'Edu Plus',
   edu_pro: 'Edu Pro',
-  education: 'Education',
+  sci: 'Academic Researchers',
+  sci_plus: 'Academic Researchers Plus',
 };
 
-/** A plan id as Codex names the plan: `free` → "Free". */
-export function planNameOf(planType: string): string {
-  return planName(planType, PLAN_NAMES);
+/**
+ * A plan id as Codex names the plan: `free` → "Free", `pro` → "Pro 200". `unknown` (the
+ * protocol's word for a plan it cannot name) names no plan.
+ */
+export function planNameOf(planType: string): string | null {
+  if (planType.trim().toLowerCase() === 'unknown') return null;
+  return planName(planType, PLAN_NAMES) || null;
 }
 
 /**

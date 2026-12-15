@@ -9,6 +9,7 @@ import type {
   ProviderLimits,
   SessionControl,
 } from '../../../../shared/sessions';
+import { planName as planWords } from '../../../../shared/wording';
 import type {
   DriverContext,
   DriverSession,
@@ -113,22 +114,41 @@ function writerPrompt(request: GenerateRequest): string {
 }
 
 /**
- * The plan in Claude Code's own words, as its status screen names it (2.1.337: `max`
- * is "Claude Max"). A kind it does not name is not shown: its id is never drawn.
+ * The plans by the maker's present names (https://claude.com/pricing, read 2026-12-15):
+ * Pro $20 a month, Max $100 ("5x Pro usage"), Ultra $200, Team, Enterprise.
  */
-export function planName(subscriptionType: unknown): string | null {
-  switch (subscriptionType) {
-    case 'enterprise':
-      return 'Claude Enterprise';
-    case 'team':
-      return 'Claude Team';
-    case 'max':
-      return 'Claude Max';
-    case 'pro':
-      return 'Claude Pro';
-    default:
-      return null;
+const PLANS: Readonly<Record<string, string>> = {
+  pro: 'Claude Pro',
+  team: 'Claude Team',
+  enterprise: 'Claude Enterprise',
+};
+
+/**
+ * Max and Ultra are both `"subscriptionType": "max"` in `claude auth status --json` (2.1.347);
+ * its `planTier` tells them apart. Seen here: `max_20x` on the 200-dollar plan, which the tool's
+ * own `auth status --text` calls "Claude Ultra account"; its rate-limit tiers are
+ * `default_claude_max_5x` and `default_claude_max_20x`, and the maker's page sells the 5x tier
+ * as Max.
+ */
+const MAX_TIERS: Readonly<Record<string, string>> = {
+  max_5x: 'Claude Max',
+  max_20x: 'Claude Ultra',
+};
+
+/**
+ * The plan's name from what `claude auth status --json` reports. `max` without a `planTier`
+ * (older versions) is Max or Ultra and the tool does not say which: no name then, never the
+ * wrong one. A kind or tier not in the maps is drawn as the tool's own words, never as a
+ * neighbour's name.
+ */
+export function planName(subscriptionType: unknown, planTier?: unknown): string | null {
+  if (typeof subscriptionType !== 'string' || subscriptionType.trim() === '') return null;
+  const kind = subscriptionType.trim().toLowerCase();
+  if (kind === 'max') {
+    if (typeof planTier !== 'string' || planTier.trim() === '') return null;
+    return planWords(planTier, MAX_TIERS);
   }
+  return planWords(kind, PLANS);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
@@ -285,7 +305,7 @@ export class ClaudeDriver implements ProviderDriver {
           ? null
           : {
               label: email ?? (org === null || maskEmails(org) !== org ? null : org),
-              plan: planName(auth.subscriptionType),
+              plan: planName(auth.subscriptionType, auth.planTier),
             },
       capabilities,
       missing,
@@ -313,7 +333,7 @@ export class ClaudeDriver implements ProviderDriver {
     return {
       state: 'ready',
       reason: null,
-      account: { label: email, plan: planName(auth.subscriptionType) },
+      account: { label: email, plan: planName(auth.subscriptionType, auth.planTier) },
     };
   }
 

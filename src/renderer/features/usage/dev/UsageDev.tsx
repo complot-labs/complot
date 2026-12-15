@@ -27,7 +27,7 @@ const DAY = 24 * HOUR;
 
 function tools(): ProviderStatus[] {
   const plan: Readonly<Record<string, string>> = {
-    claude: 'Max',
+    claude: 'Claude Ultra',
     codex: 'Plus',
     grok: 'Premium',
     opencode: '',
