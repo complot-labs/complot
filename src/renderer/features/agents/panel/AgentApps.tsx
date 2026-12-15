@@ -4,8 +4,8 @@
  * these switches is on until it is turned off). Each row says what the app
  * lets the agent do or, when it cannot be used right now, where its sign-in
  * stands instead, in the same words and colour as Settings › Apps. Sites
- * signed in to on this agent's computer are listed too: they are this agent's
- * alone, so they have no switch.
+ * signed in to on this agent's computer are not apps here: they are where it
+ * may go, so they stand with its site rules (`SignedInSites`, its computer).
  */
 import { useState } from 'react';
 import type { Agent, ConnectedApp } from '../../../../shared/agents';
@@ -84,26 +84,17 @@ function SiteSignInRow({ agent, app }: { readonly agent: Agent; readonly app: Co
   );
 }
 
-/** Past this many apps the list has its own filter. */
-const FILTER_FROM = 8;
-
-export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
-  const s = useStrings(agentsStrings);
-  const w = useStrings(appsStrings);
+/**
+ * The sites this agent is signed in to on its own computer (they are its alone: no switch),
+ * and the one menu to sign in to another. Drawn in the Sites card, beside its site rules.
+ */
+export function SignedInSites({ agent }: { readonly agent: Agent }) {
   const e = useStrings(entryStrings);
+  const w = useStrings(appsStrings);
   const apps = useApps();
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState('');
   // Another agent's sign-ins are its own: they are not listed here.
   const mine = apps.apps.filter((app) => siteOf(app)?.agentId === agent.id);
-  const all = apps.apps.filter((app) => siteOf(app) === null);
-  const words = fold(query).trim();
-  const shared =
-    words === ''
-      ? all
-      : all.filter((app) => fold(`${app.name} ${lineOf(app, w, e)}`).includes(words));
-  // The filter narrows the sites signed in to on its computer too, by their name.
-  const sites = words === '' ? mine : mine.filter((app) => fold(app.name).includes(words));
   const unsigned = APP_CATALOG.filter(
     (entry) => entry.site !== undefined && !mine.some((app) => siteOf(app)?.service === entry.id),
   );
@@ -113,6 +104,62 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
       .catch(fail)
       .finally(() => setBusy(false));
   };
+  return (
+    <>
+      {mine.map((app) => (
+        <SiteSignInRow key={app.id} agent={agent} app={app} />
+      ))}
+      {apps.phase === 'ready' && unsigned.length > 0 && (
+        <div className="ag-detail-block ag-detail-start ag-slot-actions">
+          {/* One menu for every site signed in to on this computer: the catalogue holds many. */}
+          <Menu
+            side="bottom"
+            align="start"
+            filter={unsigned.length > 10}
+            filterLabel={w.search}
+            trigger={
+              <Button
+                size={28}
+                icon="log-in"
+                className="ag-slot-action"
+                loading={busy}
+                data-action="sign-in-site"
+              >
+                {e.signInSite}
+              </Button>
+            }
+          >
+            {unsigned.map((entry) => (
+              <MenuItem
+                key={entry.id}
+                leading={<AppTile name={entry.name} service={entry.id} size={20} />}
+                onSelect={() => signIn(entry.id)}
+              >
+                {entry.name}
+              </MenuItem>
+            ))}
+          </Menu>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Past this many apps the list has its own filter. */
+const FILTER_FROM = 8;
+
+export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
+  const s = useStrings(agentsStrings);
+  const w = useStrings(appsStrings);
+  const e = useStrings(entryStrings);
+  const apps = useApps();
+  const [query, setQuery] = useState('');
+  const all = apps.apps.filter((app) => siteOf(app) === null);
+  const words = fold(query).trim();
+  const shared =
+    words === ''
+      ? all
+      : all.filter((app) => fold(`${app.name} ${lineOf(app, w, e)}`).includes(words));
   return (
     <SettingsCard label={s.apps} className="ag-apps-card">
       {apps.phase === 'error' && <p className="ag-detail-note">{apps.error}</p>}
@@ -126,9 +173,6 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
           onChange={(event) => setQuery(event.target.value)}
         />
       )}
-      {sites.map((app) => (
-        <SiteSignInRow key={app.id} agent={agent} app={app} />
-      ))}
       {shared.map((app) => {
         // An app signed in with its own account says when it cannot be used right now.
         const state = app.signIn?.state ?? null;
@@ -168,43 +212,13 @@ export function AgentAppsCard({ agent }: { readonly agent: Agent }) {
       })}
       {apps.phase === 'ready' && (
         <div className="ag-detail-block ag-detail-start ag-slot-actions">
-          {unsigned.length > 0 && (
-            // One menu for every site signed in to on this computer: the catalogue holds many.
-            <Menu
-              side="bottom"
-              align="start"
-              filter={unsigned.length > 10}
-              filterLabel={w.search}
-              trigger={
-                <Button
-                  size={28}
-                  icon="log-in"
-                  className="ag-slot-action"
-                  loading={busy}
-                  data-action="sign-in-site"
-                >
-                  {e.signInSite}
-                </Button>
-              }
-            >
-              {unsigned.map((entry) => (
-                <MenuItem
-                  key={entry.id}
-                  leading={<AppTile name={entry.name} service={entry.id} size={20} />}
-                  onSelect={() => signIn(entry.id)}
-                >
-                  {entry.name}
-                </MenuItem>
-              ))}
-            </Menu>
-          )}
           <Button
             size={28}
             icon="settings"
             className="ag-slot-action"
             onClick={() => openSettings('apps')}
           >
-            {shared.length + mine.length === 0 ? s.appsConnect : s.appsManage}
+            {all.length === 0 ? s.appsConnect : s.appsManage}
           </Button>
         </div>
       )}

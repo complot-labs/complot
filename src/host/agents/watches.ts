@@ -2,7 +2,8 @@
  * Watches: an agent following something without spending a turn on it. The
  * host looks on its own, every `everySeconds`; only a change (or a test the
  * app runs itself turning true) wakes the agent, under the watch's
- * instruction, at most `perHour` times an hour, never in quiet hours. A
+ * instruction, never in quiet hours, and at most `perHour` times an hour when
+ * the person set a limit (none by default). Bursts are one wake. A
  * computer that slept looks once when it wakes, not once per missed look: a
  * look always covers everything since the one before.
  *
@@ -30,7 +31,6 @@ import type {
 } from '../../shared/agents';
 import { cleanReason, ENDED_KEPT_DAYS, type Ending, REASON_LIMIT } from '../../shared/routine-life';
 import {
-  PAGE_WATCHES_PER_AGENT,
   paceOf,
   READING_LIMIT,
   STOP_AFTER_TRIES,
@@ -135,11 +135,10 @@ interface LookRow {
   held: string | null;
 }
 
-export const WATCH_DEFAULTS = { everyMinutes: 1, perHour: 6 } as const;
+/** `perHour: null`: no limit unless the person or the agent sets one. */
+export const WATCH_DEFAULTS = { everyMinutes: 1, perHour: null } as const;
 /** How often a watch looks when nothing says, by what it follows (seconds). */
 export const EVERY_DEFAULT = { live: 30, reload: 300, address: 300, app: 60 } as const;
-/** Watches an agent keeps at once (ended ones are not counted). */
-export const WATCHES_PER_AGENT = 10;
 const INSTRUCTION_LIMIT = 2000;
 const NAME_LIMIT = 80;
 const SEEN_LIMIT = 500;
@@ -178,7 +177,8 @@ function toWatch(row: Row): WatchRecord {
       row.quiet_from === null || row.quiet_to === null
         ? null
         : { from: row.quiet_from, to: row.quiet_to },
-    perHour: row.per_hour,
+    // 0 is stored for no limit (the column has always held a number).
+    perHour: row.per_hour > 0 ? row.per_hour : null,
     actsFreely: row.acts_freely === 1,
     active: row.active === 1,
     lastLookAt: row.last_look_at,
@@ -250,11 +250,7 @@ function everyOf(input: {
 function checkEvery(every: number, target: WatchTarget | null): number {
   const { min, max } = paceBounds(target);
   if (!Number.isInteger(every) || every < min || every > max) {
-    throw new WatchError(
-      min >= 60
-        ? `This watch looks every ${min / 60} minute${min === 60 ? '' : 's'} to 24 hours`
-        : `This watch looks every ${min} seconds to 24 hours`,
-    );
+    throw new WatchError('A watch looks every 1 second to 24 hours (in whole seconds)');
   }
   return every;
 }
@@ -280,8 +276,8 @@ function checked(patch: WatchPatch): WatchPatch {
     }
   }
   const perHour = patch.perHour;
-  if (perHour !== undefined && (!Number.isInteger(perHour) || perHour < 1 || perHour > 60)) {
-    throw new WatchError('A watch wakes its agent 1 to 60 times an hour');
+  if (perHour != null && (!Number.isInteger(perHour) || perHour < 1)) {
+    throw new WatchError('A limit is a whole number of times an hour, 1 or more; or none');
   }
   const quiet = patch.quiet;
   if (
@@ -355,11 +351,6 @@ export class WatchStore {
     const target = draft.target ?? null;
     if (kind !== 'app' && target?.kind !== kind) throw new WatchError('Say what the watch follows');
     if (kind === 'app' && (draft.appId ?? null) === null) throw new WatchError('Choose an app');
-    const mine = this.list(draft.agentId).filter((w) => w.ended === null);
-    if (mine.length >= WATCHES_PER_AGENT) {
-      throw new WatchError(`At most ${WATCHES_PER_AGENT} watches per agent`);
-    }
-    if (kind === 'page') this.#checkPages(draft.agentId, null);
     const every = checkEvery(everyOf(draft) ?? EVERY_DEFAULT[paceOf(target)], target);
     const id = crypto.randomUUID();
     const quiet = draft.quiet ?? null;
@@ -384,7 +375,8 @@ export class WatchStore {
         every,
         quiet?.from ?? null,
         quiet?.to ?? null,
-        draft.perHour ?? WATCH_DEFAULTS.perHour,
+        // No limit unless one was given (0 is stored for none).
+        draft.perHour ?? 0,
         draft.actsFreely === true ? 1 : 0,
         reason,
         draft.life == null ? null : JSON.stringify(draft.life),
@@ -430,7 +422,7 @@ export class WatchStore {
         every,
         quiet?.from ?? null,
         quiet?.to ?? null,
-        patch.perHour ?? current.perHour,
+        (patch.perHour === undefined ? current.perHour : patch.perHour) ?? 0,
         (patch.actsFreely ?? current.actsFreely) ? 1 : 0,
         reason,
         life === null ? null : JSON.stringify(life),
@@ -453,10 +445,7 @@ export class WatchStore {
    * end (Start again); the caller checks an end that is still ahead.
    */
   setActive(id: string, active: boolean, now: number): WatchRecord {
-    const current = this.#require(id);
-    if (active && !current.active && current.kind === 'page') {
-      this.#checkPages(current.agentId, id);
-    }
+    this.#require(id);
     if (active) {
       this.#db
         .prepare(
@@ -616,18 +605,6 @@ export class WatchStore {
       )
       .run(look.watchId, look.watchId, LOOKS_KEPT);
     return this.looks(look.watchId, 1)[0] as WatchLook;
-  }
-
-  /** Page watches looking at once, per agent: each keeps a page of its own. */
-  #checkPages(agentId: string, except: string | null): void {
-    const pages = this.list(agentId).filter(
-      (w) => w.kind === 'page' && w.active && w.ended === null && w.id !== except,
-    );
-    if (pages.length >= PAGE_WATCHES_PER_AGENT) {
-      throw new WatchError(
-        `An agent watches at most ${PAGE_WATCHES_PER_AGENT} pages at once. Stop one first.`,
-      );
-    }
   }
 
   #require(id: string): WatchRecord {
@@ -1018,7 +995,7 @@ export class WatchRunner {
       waiting: (threadId, since) => this.#host.waiting?.(threadId, since) ?? false,
     });
     if (hold !== null) return hold.reason;
-    // Changes close together are one wake: the ones after a wake wait out its minute.
+    // Changes close together are one wake: the ones right after a wake wait out its burst.
     if (
       !isMailWatch(watch) &&
       last !== null &&
@@ -1205,7 +1182,7 @@ export class WatchRunner {
       log('held', fresh.length, null, null, null, held);
       return;
     }
-    if (store.wakes(watch.id, at - HOUR) >= watch.perHour) {
+    if (watch.perHour !== null && store.wakes(watch.id, at - HOUR) >= watch.perHour) {
       // What it found is not marked as told: the first look after the hour wakes with it.
       store.looked(watch.id, { at, changedAt: at });
       log('ceiling', fresh.length);
@@ -1312,7 +1289,7 @@ export class WatchRunner {
       log('held', found, null, line, null, held);
       return;
     }
-    if (store.wakes(watch.id, at - HOUR) >= watch.perHour) {
+    if (watch.perHour !== null && store.wakes(watch.id, at - HOUR) >= watch.perHour) {
       store.looked(watch.id, {
         at,
         last: now,

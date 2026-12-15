@@ -301,7 +301,7 @@ function scheduleHelp(error: unknown): string {
   }
   switch (error.code) {
     case 'interval':
-      return 'every must be 5 minutes to 7 days (minutes ≥ 5, hours ≥ 1)';
+      return 'every must be 1 minute to 7 days (minutes 1 to 10080, hours 1 to 168)';
     case 'time':
       return `times are local HH:mm, and from/to come together and differ (${error.detail})`;
     case 'date':

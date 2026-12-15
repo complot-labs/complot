@@ -255,7 +255,12 @@ const noInput: ObjectSchema = { type: 'object', properties: {}, additionalProper
 const scheduleSchema: ObjectSchema = {
   type: 'object',
   properties: {
-    kind: { type: 'string', enum: ['once', 'interval', 'daily', 'weekly', 'monthly', 'cron'] },
+    kind: {
+      type: 'string',
+      enum: ['once', 'interval', 'daily', 'weekly', 'monthly', 'cron'],
+      description:
+        'once: one time, give at. interval: every N minutes or hours, give every and unit. daily: every day, give time. weekly: give days and time. monthly: give day and time. cron: only if nothing else fits.',
+    },
     at: {
       type: 'string',
       description: 'once: local date and time, YYYY-MM-DDTHH:mm',
@@ -263,7 +268,8 @@ const scheduleSchema: ObjectSchema = {
     },
     every: {
       type: 'integer',
-      description: 'interval: how many units (minutes ≥ 5, hours ≥ 1)',
+      description:
+        'interval: how many units, with unit: 1 or more (every 15 minutes: every 15, unit minutes)',
       minimum: 1,
       maximum: 10080,
     },
@@ -505,7 +511,7 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
   return {
     id: 'routines',
     instructions:
-      'Your scheduled work. Runs only while the app runs. Every routine has a reason and a life: temporary (it ends on a date, or when something is true) or permanent. Each run reminds you of both; end a routine with end_routine when its need is gone.',
+      'Routines are work you do at a time ("every day at 9", "every 15 minutes", "tomorrow at 8"). Each run is one turn of yours. They run while the app runs. To be told when something happens instead ("tell me when"), use a watch: it costs no turn until something changes. Every routine has a reason and a life: temporary (it ends on a date, or when something is true) or permanent; end one with end_routine when its need is gone. After you create one, tell the person in one plain sentence what you set up and when it runs next.',
     parseOptions: parseWaitOptions,
     tools: [
       tool(

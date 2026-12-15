@@ -50,6 +50,12 @@ held by a test (`src/shared/words-guard.test.ts`); the tool vocabulary lives in 
     reads as agents. The roster's "Needs you" holds the
     agents those things belong to (`waitsByAgent()` in `src/renderer/features/agents/model.ts`),
     so a number and a group under it never disagree.
+14. **What an agent does by itself is one idea said two ways.** Its card is "On its own"; the
+    card's one Add asks "At a time" or "When something happens" and then only what that one
+    needs. Each row reads as the person would say it: "Every day at 9:00 am · next tomorrow",
+    "When it changes · Every second · Checked 3 s ago". The card never sets routines, watches
+    and a schedule side by side as three things to learn. A limit is the person's choice and is
+    off until set: the form says "No limit: every change is told".
 
 A table of visible text is a `defineStrings({ en, es })` in a file named `strings.ts`; the guard
 walks every one of them and every row of the settings schema, and fails on a lowercase start, a
@@ -240,6 +246,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Something failed | Algo falló | Algo ha fallado |
 | video | video | vídeo |
 | quotes | «…» | "…" |
+| On its own (what an agent does by itself) | Por su cuenta | Automatizaciones |
+| At a time / When something happens | A una hora / Cuando pase algo | |
+| No limit | Sin límite | Ilimitado |
 | at 1:44, at 2:10 | a la 1:44, a las 2:10 (`laHora()` gives the article) | a las 1:44 |
 
 Names that stay in English: worktree, pull request, commit, push, merge and rebase as nouns, shell,

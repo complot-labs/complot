@@ -473,14 +473,15 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
   });
 }
 
+// What it may do and where it may go stand together (its permission, then its computer and its
+// sites); what it does by itself is one card, 'routines' (its watches are in it).
 const SECTIONS: readonly DetailsSection[] = [
   'about',
   'model',
   'permission',
+  'computer',
   'memory',
   'routines',
-  'watches',
-  'computer',
   'tools',
   'team',
   'danger',
@@ -498,9 +499,7 @@ export function detailSections(
     (section) =>
       // How the chief of staff gets new agents: only the agent that leads has a team.
       (section !== 'team' || agent.primary === true) &&
-      (section !== 'computer' || agent.tools.browser) &&
-      // A watch reads an app, an address or a page: only while it may use apps or its browser.
-      (section !== 'watches' || agent.tools.apps || agent.tools.browser),
+      (section !== 'computer' || agent.tools.browser),
   );
 }
 

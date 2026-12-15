@@ -1,4 +1,8 @@
-/** How the agent uses its browser: its site rules, and clearing what it stored. How much it may do without asking is in Permission. */
+/**
+ * Its computer and where it may go: the sites it is signed in to there and its site rules (one
+ * Sites card), and clearing what it stored. How much it may do without asking is in Permission,
+ * just above.
+ */
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
 import { type SiteRule, type SiteRuleKind, siteName } from '../../../../shared/browser';
@@ -14,6 +18,7 @@ import { toast } from '../../../ui/Toast';
 import { fail, messageOf } from '../actions';
 import { agentsStrings } from '../strings';
 import { profileOf } from '../tabs';
+import { SignedInSites } from './AgentApps';
 
 /** `example.com` or a full address, as the origin a rule is kept under; `null` when it is not a web address. */
 function originOf(text: string): string | null {
@@ -76,6 +81,8 @@ function SiteRules({ agent }: { readonly agent: Agent }) {
 
   return (
     <SettingsCard label={s.siteRules}>
+      {/* Where it is signed in, then where it may or may not go. */}
+      <SignedInSites agent={agent} />
       {rules.length === 0 && <p className="ag-detail-note">{s.siteRulesEmpty}</p>}
       {rules.map((rule) => (
         <div key={rule.origin} className="ag-site" data-site={rule.origin}>
