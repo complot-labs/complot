@@ -2066,14 +2066,8 @@
    * still picture (while a divider is dragged, or something floats over it) has the same
    * corners, and the shape does not change when one takes the other's place. Its inset is
    * `PAGE_EDGES` in `stage/chat-column.ts`.
-   *
-   * The frame is drawn only around what is drawn of the page: while the exchange floats at its
-   * foot (`--ag-cs-foot`, the height main does not draw), the frame's lower hairline is the
-   * page's edge, and the band under it is the stage's own surface, the dock's, holding the
-   * card. Nothing paints there: no second layer over the stage, no dark bar across the page.
    */
   .ag-cs-page {
-    --ag-cs-foot: 0px;
     position: relative;
     display: flex;
     flex: 1;
@@ -2084,7 +2078,7 @@
     overflow: hidden;
     &::before {
       position: absolute;
-      inset: 0 0 var(--ag-cs-foot);
+      inset: 0;
       border: var(--hair) solid var(--line);
       background: var(--bg-inset);
       content: "";
@@ -2137,197 +2131,6 @@
   }
   .ag-cs-pill > .ui-btn {
     flex: none;
-  }
-  /*
-   * Over the page's foot after a send from the field under it: what was sent and the answer,
-   * one exchange at a time. Main does not draw the page under it (the page keeps its size,
-   * nothing in it moves). Its content fades; the surface never slides, it is cut to its content.
-   */
-  /*
-   * Exactly the field's width, at every size: the field is the dock's width less its padding
-   * (16 a side), and this box is the dock's width less the page's margin (12 a side). Its
-   * height is set at the send and kept: the message sent, and room for the answer's lines,
-   * however many have arrived (`--ag-cs-lines`, by the room the page keeps: `answerLines`).
-   */
-  .ag-cs-exchange {
-    --glass-drop: var(--drop-pill);
-    --ag-cs-lines: 4;
-    position: absolute;
-    z-index: 1;
-    inset-inline: 0;
-    bottom: var(--space-12);
-    display: grid;
-    align-content: start;
-    width: calc(100% - 2 * (var(--space-16) - var(--space-12)));
-    max-width: var(--column-w);
-    height: calc(
-      2 *
-      var(--space-12) +
-      var(--type-ui-line) +
-      var(--space-4) +
-      var(--ag-cs-lines) *
-      var(--type-ui-line)
-    );
-    margin-inline: auto;
-    padding: var(--space-12) var(--space-16);
-    border-radius: var(--r-xl);
-    line-height: var(--type-ui-line);
-    /* Stepped back: one quiet line, as wide as its words. */
-    &[data-phase="quiet"] {
-      width: fit-content;
-      max-width: min(calc(100% - 2 * var(--space-16)), calc(var(--column-w) / 2));
-      height: auto;
-      padding: 0;
-      border-radius: var(--r-full);
-    }
-  }
-  /* One exchange's content; the one it replaces fades out in the same place first. */
-  .ag-cs-x {
-    display: flex;
-    grid-area: 1 / 1;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-width: 0;
-    animation: ag-cs-x-in var(--dur-swap) var(--ease-out) both;
-    /* Seen going after a key too: the keyboard takes the swap to nothing and keeps a short exit. */
-    &[data-leaving],
-    &[data-fading] {
-      animation-name: ag-cs-x-out;
-      animation-duration: max(var(--dur-swap), var(--dur-exit));
-    }
-    &[data-leaving] {
-      pointer-events: none;
-    }
-  }
-  @keyframes ag-cs-x-in {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes ag-cs-x-out {
-    to {
-      opacity: 0;
-    }
-  }
-  .ag-cs-x-line {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-8);
-    min-width: 0;
-    margin: 0;
-    color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    /* The arrow and the face take the same width: the lines start their words together. */
-    & > .ui-icon,
-    & > .ag-face {
-      flex: none;
-      margin-block: calc((var(--type-ui-line) - var(--space-16)) / 2);
-    }
-    & > .ui-icon {
-      width: var(--space-16);
-      color: var(--text-3);
-    }
-    /* What the person sent, in the quieter ink: the answer under it is what is new. */
-    &[data-who="person"] {
-      color: var(--text-2);
-    }
-    &[data-who="queue"] {
-      align-items: center;
-      & > .ui-icon {
-        margin-block: 0;
-      }
-    }
-  }
-  .ag-cs-x-sent,
-  .ag-cs-x-one {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /*
-   * The answer's lines, as many as the room gives (`--ag-cs-lines`), cut at a line's end with
-   * no mark: the action at the end of the last line says there is more. Its control is a little
-   * taller than a line, so the cut lets it out by the difference.
-   */
-  .ag-cs-x-answer {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-    height: calc(var(--ag-cs-lines) * var(--type-ui-line));
-    overflow: clip;
-    overflow-clip-margin: var(--space-2);
-  }
-  /*
-   * Room on the last line for the action: a float the action's own width (an unseen copy of
-   * it) at that line, under a float as tall as the lines above it, so the words wrap there
-   * and only there.
-   */
-  .ag-cs-x-lift {
-    float: right;
-    width: 0;
-    height: calc((var(--ag-cs-lines) - 1) * var(--type-ui-line));
-  }
-  .ag-cs-x-room {
-    float: right;
-    clear: right;
-    height: var(--type-ui-line);
-    visibility: hidden;
-  }
-  .ag-cs-x-words {
-    margin: 0;
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-  }
-  .ag-cs-x-note {
-    margin: 0;
-    color: var(--text-3);
-  }
-  .ag-cs-x-more {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    height: var(--type-ui-line);
-    padding-inline-start: var(--space-8);
-    color: var(--text-3);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    white-space: nowrap;
-    &:not(.ag-cs-x-room) {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-    }
-  }
-  .ag-cs-x-made {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-4);
-  }
-  .ag-cs-x-recall {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-    height: var(--h-control-sm);
-    padding-inline: var(--space-8) var(--space-12);
-    border: 0;
-    border-radius: inherit;
-    background: none;
-    color: var(--text-3);
-    font: inherit;
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    cursor: default;
-    & > .ag-face,
-    & > .ui-icon {
-      flex: none;
-    }
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
   }
   /* The agent's details. */
   .ag-details {

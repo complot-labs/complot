@@ -366,6 +366,15 @@ export const WorkRow = memo(function WorkRow({
     );
   }
 
+  // A call that started a sub-agent opens that sub-agent's own view, in the thread's place.
+  const openAgent =
+    words === null &&
+    item.kind === 'tool' &&
+    item.tool.category === 'agent' &&
+    item.tool.parentItemId === null
+      ? actions.onOpenAgent
+      : undefined;
+
   const line = (
     <>
       <span className="th-row-lead">
@@ -378,7 +387,9 @@ export const WorkRow = memo(function WorkRow({
             ) : (
               <span className="th-glyph th-lead">{lead}</span>
             )}
-            {panel !== null && <Icon name="chevron-right" size={12} className="th-chevron" />}
+            {(panel !== null || openAgent !== undefined) && (
+              <Icon name="chevron-right" size={12} className="th-chevron" />
+            )}
           </>
         )}
       </span>
@@ -414,6 +425,19 @@ export const WorkRow = memo(function WorkRow({
     </>
   );
 
+  if (openAgent !== undefined) {
+    return (
+      <button
+        type="button"
+        className="th-row"
+        data-tone={view.bad ? 'bad' : undefined}
+        data-opens=""
+        onClick={() => openAgent(item.id)}
+      >
+        {line}
+      </button>
+    );
+  }
   if (panel === null) {
     return (
       <div

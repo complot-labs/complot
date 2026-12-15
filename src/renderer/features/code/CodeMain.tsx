@@ -6,6 +6,7 @@ import './code.css';
 import './commands';
 import './snapshots';
 import { CodeBreadcrumb } from './CodeBreadcrumb';
+import { EarlierSessions } from './EarlierSessions';
 import { CodeFoot, useCodeOpeners } from './services';
 import { followHost } from './state';
 import { ThreadScreen } from './ThreadScreen';
@@ -38,6 +39,7 @@ export function CodeMain() {
     <>
       <ThreadScreen />
       <TurnChangesDialog />
+      <EarlierSessions />
     </>
   );
 }

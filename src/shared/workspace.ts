@@ -20,4 +20,8 @@ export const workspaceSettings = {
   computerChat: flag(false),
   /** Pixels; 0 means the column's default width. */
   computerChatWidth: integer(0, { min: 0, max: 4096 }),
+  /** Its conversation over the page, while the column is hidden: folded to its pill. */
+  computerLayerFolded: flag(false),
+  /** The page's corner the conversation sits in. */
+  computerLayerSide: choice(['end', 'start'] as const, 'end'),
 };

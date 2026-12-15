@@ -11,6 +11,7 @@ export const accountsPageStrings = defineStrings({
     signedOut: 'Signed out',
     unsupported: 'Not supported',
     failed: 'Not working',
+    checking: 'Checking…',
     checkFailed: (name: string) => `${name} failed its check`,
     notInstalled: (count: number) =>
       count === 1 ? '1 tool not installed' : `${count} tools not installed`,
@@ -29,6 +30,7 @@ export const accountsPageStrings = defineStrings({
     signedOut: 'Sin sesión',
     unsupported: 'No compatible',
     failed: 'No funciona',
+    checking: 'Comprobando…',
     checkFailed: (name: string) => `La verificación de ${name} falló`,
     notInstalled: (count: number) =>
       count === 1 ? '1 herramienta sin instalar' : `${count} herramientas sin instalar`,

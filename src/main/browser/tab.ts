@@ -31,6 +31,11 @@ export interface TabHooks {
   readonly detached: (tab: Tab, reason: string) => void;
 }
 
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
 interface Placement {
   readonly window: BrowserWindow;
   rect: Rect;
@@ -57,6 +62,13 @@ export class Tab {
    * (its foot, while something of the app floats there) without resizing it.
    */
   #frame: View | null = null;
+  /**
+   * A view of the app's own drawn over the page inside its frame (the
+   * conversation layer of Agents): it moves, cuts and hides with the page, and
+   * the page keeps its whole size under it. `place` says where, from the page's size.
+   */
+  #overlay: { view: View; place: (size: Size) => Rect | null } | null = null;
+  #liveVisible = true;
   #home: BaseWindow | null = null;
   #placement: Placement | null = null;
   #size: { width: number; height: number } = { ...AGENT_VIEWPORT };
@@ -250,7 +262,34 @@ export class Tab {
 
   /** Hides or shows the live view where it is placed (the still-image swap). */
   setLiveVisible(visible: boolean): void {
+    this.#liveVisible = visible;
     this.#view?.setVisible(visible);
+    // Over the still image the app draws its own things: nothing native stays over them.
+    this.#overlay?.view.setVisible(visible);
+  }
+
+  /**
+   * Draws `view` over the page, inside its frame, where `place` says from the
+   * page's size (`null`: not drawn); `null` takes the one it holds away. Set
+   * again to move it: the page is not touched.
+   */
+  setOverlay(view: View | null, place?: (size: Size) => Rect | null): void {
+    const before = this.#overlay?.view ?? null;
+    if (before !== null && before !== view) this.#frame?.removeChildView(before);
+    if (view === null || place === undefined) {
+      this.#overlay = null;
+      return;
+    }
+    this.#overlay = { view, place };
+    const frame = this.#frame;
+    // Added after the page, it is drawn over it.
+    if (frame !== null && !frame.children.includes(view)) frame.addChildView(view);
+    this.#fitOverlay();
+  }
+
+  /** The overlay this tab holds now. */
+  get overlay(): View | null {
+    return this.#overlay?.view ?? null;
   }
 
   /** Captures what the view shows now. */
@@ -350,6 +389,8 @@ export class Tab {
       this.#unmount();
       if (!view.webContents.isDestroyed()) view.webContents.close();
     }
+    // The overlay is the app's own: it outlives the page and goes over another one.
+    this.setOverlay(null);
     this.#view = null;
     this.#frame = null;
     this.#placement = null;
@@ -373,7 +414,9 @@ export class Tab {
       for (const window of windowsHolding(frame)) {
         if (window !== placement.window) window.contentView.removeChildView(frame);
       }
-      if (!frame.children.includes(view)) frame.addChildView(view);
+      if (!frame.children.includes(view)) frame.addChildView(view, 0);
+      const overlay = this.#overlay?.view;
+      if (overlay !== undefined && !frame.children.includes(overlay)) frame.addChildView(overlay);
       // Added again it comes on top of the window's other views, as a page brought on screen does.
       placement.window.contentView.addChildView(frame);
       this.#fit(view);
@@ -394,6 +437,21 @@ export class Tab {
     const { rect, foot } = placement;
     frame.setBounds({ x: rect.x, y: rect.y, width: rect.width, height: rect.height - foot });
     view.setBounds({ x: 0, y: 0, width: rect.width, height: rect.height });
+    this.#fitOverlay();
+  }
+
+  /** The overlay where its place says, over the page as it is placed now. */
+  #fitOverlay(): void {
+    const overlay = this.#overlay;
+    const placement = this.#placement;
+    if (overlay === null || placement === null) return;
+    const at = overlay.place({ width: placement.rect.width, height: placement.rect.height });
+    if (at === null) {
+      overlay.view.setVisible(false);
+      return;
+    }
+    overlay.view.setBounds(at);
+    overlay.view.setVisible(this.#liveVisible);
   }
 
   #unmount(): void {

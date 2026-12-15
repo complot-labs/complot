@@ -68,6 +68,8 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
     }),
     log: ctx.log,
     strings,
+    // What each tool said last: the next start answers with it at once while each is looked at.
+    cacheFile: join(root, 'cache', 'providers.json'),
     onChange: (statuses) => {
       engine?.notify({ type: 'providersChanged', providers: statuses });
       // Another account or plan signed in: its usage is not the last one's.
@@ -147,6 +149,7 @@ function publish(ctx: HostContext<'sessions'>, event: SessionsEvent): void {
 function serviceOf(engine: SessionEngine): SessionsService {
   return {
     providers: () => engine.providers(),
+    knownProviders: () => engine.knownProviders(),
     refreshProviders: () => engine.refreshProviders(),
     controls: (params) => engine.controls(params),
     threads: (params) => engine.threads(params),
@@ -192,7 +195,8 @@ type Handlers = {
 /** RPC handlers: every parameter is checked before it reaches the engine. */
 function handlers(engine: SessionEngine): Handlers {
   return {
-    providers: () => engine.providers(),
+    // A screen never waits for the tools: what is known now, then 'providersChanged' per tool.
+    providers: () => engine.knownProviders(),
     refreshProviders: () => engine.refreshProviders(),
     controls: (raw) => {
       const p = v.record(raw);
@@ -311,6 +315,13 @@ function handlers(engine: SessionEngine): Handlers {
         providerId: v.id(p.providerId, 'providerId'),
         threadId:
           p.threadId === null || p.threadId === undefined ? null : v.id(p.threadId, 'threadId'),
+      });
+    },
+    earlierSessions: (raw) => {
+      const p = v.record(raw);
+      return engine.earlierSessions({
+        providerId: v.id(p.providerId, 'providerId'),
+        cwd: v.path(p.cwd, 'cwd'),
       });
     },
   };

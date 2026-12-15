@@ -5,7 +5,7 @@
  */
 import type { Project } from '../../../shared/projects';
 import { RpcError } from '../../../shared/rpc/errors';
-import type { Attachment, Thread } from '../../../shared/sessions';
+import type { Attachment, EarlierSession, Thread } from '../../../shared/sessions';
 import { bridge } from '../../lib/bridge';
 import { caretIsElsewhere } from '../../lib/caret';
 import { host } from '../../lib/host';
@@ -147,6 +147,34 @@ export function rememberControls(
   const next = { ...before, ...controls };
   if (JSON.stringify(next) === JSON.stringify(before)) return;
   void setSetting('code.lastControls', { ...all, [providerId]: next });
+}
+
+/**
+ * A thread that continues one of the tool's own earlier sessions in a project, opened at once:
+ * its first message goes to that session through the tool's own resume. False when it failed
+ * (said in a toast).
+ */
+export async function continueSession(
+  projectId: string,
+  providerId: string,
+  session: EarlierSession,
+): Promise<boolean> {
+  const started = await attempt(() =>
+    host.call('code.startThread', {
+      projectId,
+      workspace: 'root',
+      baseRef: null,
+      providerId,
+      controls: getSetting('code.lastControls')[providerId] ?? {},
+      firstMessage: '',
+      attachments: [],
+      resume: { sessionId: session.id, title: session.title },
+    }),
+  );
+  if (started === undefined) return false;
+  adopt(started.thread, started.workspace);
+  openThread(started.thread.id);
+  return true;
 }
 
 /** A new thread that continues from this one, opened at once. */

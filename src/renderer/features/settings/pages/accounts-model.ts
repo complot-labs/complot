@@ -22,6 +22,8 @@ export function toolNote(provider: ProviderStatus): ToolNote | null {
   switch (provider.state) {
     case 'ready':
     case 'notInstalled':
+    // Being looked at: its badge says so, and what it finds fills in.
+    case 'checking':
       return null;
     case 'error':
       return { kind: 'failed', detail: provider.reason };

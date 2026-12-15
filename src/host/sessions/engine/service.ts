@@ -87,6 +87,11 @@ export type CreateThreadInput = Params<'createThread'> & {
    * contributor instead.
    */
   readonly extras?: SessionContribution | null;
+  /**
+   * An earlier session of the tool (an id from `earlierSessions`) this thread continues, by the
+   * tool's own resume, from its first message on.
+   */
+  readonly providerSessionId?: string | null;
 };
 
 /** How a turn started with `sendAndWait` ended. */
@@ -121,7 +126,13 @@ export type SessionsEvent =
  * schedules and git need.
  */
 export interface SessionsService {
+  /** Every tool once the first look at each has ended (what needs an answer from the tools). */
   providers(): Promise<readonly ProviderStatus[]>;
+  /**
+   * Every tool as known right now, at once: the last run's answer or `checking` until each look
+   * lands (what a screen shows; `providersChanged` follows each look).
+   */
+  knownProviders?(): readonly ProviderStatus[];
   refreshProviders(): Promise<readonly ProviderStatus[]>;
   controls(params: Params<'controls'>): Promise<readonly SessionControl[]>;
 

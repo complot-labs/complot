@@ -300,7 +300,8 @@ export function toolsFromItem(
           id: item.id,
           tool: call(
             item.tool,
-            'agent',
+            // Only the call that starts a sub-agent stands for one; waiting for it is another step.
+            item.tool === 'spawnAgent' ? 'agent' : 'other',
             item.prompt ? item.prompt : item.tool,
             item.status,
             item.prompt

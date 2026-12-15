@@ -4,6 +4,7 @@
  * the host. See `docs/design.md` §5.4 and §5.6.
  */
 import './thread.css';
+import './subagents.css';
 import './media/media.css';
 
 export { CodeBlock, type CodeBlockProps } from './CodeBlock';
@@ -28,6 +29,12 @@ export { ImageViewer, type ImageViewerProps } from './ProseImage';
 export { RequestCard, type RequestCardProps, SettledRequest } from './RequestCard';
 export { ThreadScope, type ThreadScopeProps } from './Scope';
 export { StatusLine, type StatusLineProps } from './StatusLine';
+export {
+  SubagentFrame,
+  type SubagentFrameProps,
+  SubagentsChip,
+  type SubagentsChipProps,
+} from './Subagents';
 export {
   forgetThreadScroll,
   Timeline,

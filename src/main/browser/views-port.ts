@@ -1,7 +1,9 @@
 import type { MessagePortMain } from 'electron';
 import type { Logger } from '../../node/log';
 import { type MainToViews, parseProfile, type Rect, type ViewsToMain } from '../../shared/browser';
+import { parseLayerModel } from '../../shared/layer';
 import type { BrowserEngine } from './engine';
+import { StageLayer } from './layer';
 import type { Previews } from './previews';
 
 const MAX_COORD = 100_000;
@@ -30,13 +32,28 @@ export class ViewsPort {
   readonly #focusWanted = new Set<string>();
   readonly #covers = new Map<string, Cover>();
   readonly #send = (message: MainToViews): void => this.#port.postMessage(message);
+  readonly #layer: StageLayer;
   #closed = false;
 
-  constructor(port: MessagePortMain, engine: BrowserEngine, previews: Previews, log: Logger) {
+  constructor(
+    port: MessagePortMain,
+    engine: BrowserEngine,
+    previews: Previews,
+    log: Logger,
+    /** The window's renderer: its conversation layer's document is served beside it. */
+    app: { readonly layerUrl: string; readonly focus: () => void },
+  ) {
     this.#port = port;
     this.#engine = engine;
     this.#previews = previews;
     this.#log = log;
+    this.#layer = new StageLayer({
+      engine,
+      url: app.layerUrl,
+      send: this.#send,
+      focusApp: app.focus,
+      log: log.child('layer'),
+    });
     port.on('message', (event) => this.#receive(event.data));
     port.on('close', () => this.close());
     port.start();
@@ -46,6 +63,7 @@ export class ViewsPort {
     if (this.#closed) return;
     this.#closed = true;
     this.#previews.stopAll(this.#send);
+    this.#layer.destroy();
     for (const tabId of this.#placed) {
       this.#engine.find(tabId)?.setLiveVisible(true);
       this.#engine.place(tabId, null);
@@ -110,6 +128,9 @@ export class ViewsPort {
         return;
       case 'thumbStop':
         this.#previews.thumbStop(message.thumbId);
+        return;
+      case 'layer':
+        this.#layer.update(message.tabId, message.model);
         return;
     }
   }
@@ -212,6 +233,11 @@ function parse(raw: unknown): ViewsToMain | null {
       };
     case 'thumbStop':
       return isId(m.thumbId) ? { type: 'thumbStop', thumbId: m.thumbId } : null;
+    case 'layer': {
+      if (m.tabId === null) return { type: 'layer', tabId: null, model: null };
+      const model = parseLayerModel(m.model);
+      return isId(m.tabId) && model !== null ? { type: 'layer', tabId: m.tabId, model } : null;
+    }
     default:
       return null;
   }

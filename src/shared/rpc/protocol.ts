@@ -15,7 +15,9 @@ export type WireMessage =
   | { readonly kind: 'error'; readonly id: number; readonly error: RpcErrorShape }
   | { readonly kind: 'subscribe'; readonly topic: string }
   | { readonly kind: 'unsubscribe'; readonly topic: string }
-  | { readonly kind: 'event'; readonly topic: string; readonly payload: unknown };
+  | { readonly kind: 'event'; readonly topic: string; readonly payload: unknown }
+  /** The server took the connection and answers from now on (sent once, first). */
+  | { readonly kind: 'ready' };
 
 const hasNumberId = (v: Record<string, unknown>): boolean =>
   typeof v.id === 'number' && Number.isSafeInteger(v.id);
@@ -36,6 +38,8 @@ export function parseWireMessage(value: unknown): WireMessage | undefined {
       return typeof v.topic === 'string' ? (v as WireMessage) : undefined;
     case 'event':
       return typeof v.topic === 'string' ? (v as WireMessage) : undefined;
+    case 'ready':
+      return { kind: 'ready' };
     default:
       return undefined;
   }

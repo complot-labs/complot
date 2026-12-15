@@ -20,12 +20,8 @@ const EDIT = new Set([
 const READ = new Set(['read_file', 'view_file', 'list_dir', 'read_resource']);
 const SEARCH = new Set(['grep_search', 'find_by_name', 'search_web', 'search_marketplace']);
 const FETCH = new Set(['read_url_content']);
-const AGENT = new Set([
-  'browser_subagent',
-  'invoke_subagent',
-  'define_subagent',
-  'manage_subagents',
-]);
+/** Calls that start a sub-agent. Defining one or managing them is another kind of step. */
+const AGENT = new Set(['browser_subagent', 'invoke_subagent']);
 
 export function categoryOf(name: string): ToolCategory {
   if (COMMAND.has(name)) return 'command';

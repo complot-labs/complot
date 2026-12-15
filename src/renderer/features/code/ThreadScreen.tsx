@@ -38,7 +38,14 @@ import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, useSectionVisible } from '../shell';
-import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import {
+  type FileRef,
+  StatusLine,
+  SubagentFrame,
+  SubagentsChip,
+  ThreadStage,
+  type ThreadSuggestion,
+} from '../thread';
 import { useMediaActions } from '../thread/media/actions';
 import { resetSaid, UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -57,6 +64,7 @@ import {
 } from './actions';
 import { loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
+import { showEarlierSessions } from './EarlierSessions';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
@@ -343,8 +351,15 @@ function Screen() {
     list: NO_ATTACHMENTS,
   });
   const attached = extras.key === key ? extras.list : NO_ATTACHMENTS;
+  // The sub-agent shown in the thread's place, per thread: another thread opens on its own chat.
+  const [agentView, setAgentView] = useState<{ key: string; id: string } | null>(null);
+  const agentOpen = agentView !== null && agentView.key === key ? agentView.id : null;
+  const openAgent = useCallback((id: string) => setAgentView({ key, id }), [key]);
+  const closeAgent = useCallback(() => setAgentView(null), []);
 
   const onSend = async (message: ComposerMessage): Promise<void> => {
+    // What is sent goes to the main chat: it is shown there.
+    setAgentView(null);
     if (thread === undefined) {
       const quiet = background.current;
       background.current = false;
@@ -393,10 +408,41 @@ function Screen() {
     workspace?.state !== 'preparing' &&
     workspace?.state !== 'failed';
   const toolCommands = useToolCommands(provider?.id ?? null, thread?.id ?? null);
+  // The tool's own earlier sessions in this project: offered where the tool lists them and its
+  // resume continues them, in a project (a thread without one has no folder of its own to ask).
+  const earlierProject =
+    thread === undefined ? (resolved.project?.id ?? null) : projectIdOf(thread, workspace);
+  const earlierFolder =
+    earlierProject === null
+      ? null
+      : (data.projects.find((project) => project.id === earlierProject && project.exists)?.path ??
+        null);
+  const earlierTool =
+    provider !== null &&
+    provider.state === 'ready' &&
+    provider.listsSessions === true &&
+    provider.capabilities.includes('resume')
+      ? provider.id
+      : null;
   const commands = useMemo<readonly ComposerCommand[]>(() => {
     // The tool's own commands first, as it reported them; then the app's. A new thread that
     // has not started offers no New thread: it is one already.
     const list: ComposerCommand[] = [...toolCommandRows(toolCommands)];
+    if (earlierTool !== null && earlierProject !== null && earlierFolder !== null) {
+      list.push({
+        id: 'code.earlier',
+        name: 'resume',
+        source: 'app',
+        title: s.earlierSessions,
+        icon: 'history',
+        run: () =>
+          showEarlierSessions({
+            providerId: earlierTool,
+            projectId: earlierProject,
+            cwd: earlierFolder,
+          }),
+      });
+    }
     if (thread !== undefined) {
       const id = thread.id;
       list.push({
@@ -427,7 +473,7 @@ function Screen() {
       });
     }
     return list;
-  }, [thread, canFork, s, toolCommands]);
+  }, [thread, canFork, s, toolCommands, earlierTool, earlierProject, earlierFolder]);
 
   const recall = useMemo(
     () =>
@@ -681,6 +727,7 @@ function Screen() {
                 canFork: forkableTurn,
               }
             : {}),
+          onOpenAgent: openAgent,
           onEditMessage: (itemId: string) => {
             const item = currentItems(thread.id).find((entry) => entry.id === itemId);
             if (item === undefined || item.kind !== 'user') return;
@@ -945,6 +992,7 @@ function Screen() {
                       }}
                     />
                   )}
+                  <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
                   {attached.length > 0 && (
                     <div className="code-extras">
@@ -1029,17 +1077,24 @@ function Screen() {
             }
           >
             {thread !== undefined && timeline !== null && (
-              <CodeTimeline
-                key={thread.id}
-                threadId={thread.id}
+              <SubagentFrame
                 items={items}
-                running={busy}
+                open={agentOpen}
+                onBack={closeAgent}
                 cwd={workspace?.folder ?? thread.cwd}
-                hasOlder={loaded.hasOlder}
-                loadingOlder={loaded.loadingOlder}
-                onLoadOlder={() => loadOlder(thread.id)}
-                {...timeline}
-              />
+              >
+                <CodeTimeline
+                  key={thread.id}
+                  threadId={thread.id}
+                  items={items}
+                  running={busy}
+                  cwd={workspace?.folder ?? thread.cwd}
+                  hasOlder={loaded.hasOlder}
+                  loadingOlder={loaded.loadingOlder}
+                  onLoadOlder={() => loadOlder(thread.id)}
+                  {...timeline}
+                />
+              </SubagentFrame>
             )}
           </ThreadStage>
         </div>

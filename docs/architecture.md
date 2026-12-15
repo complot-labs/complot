@@ -31,7 +31,7 @@ export interface NotesDomain {
 ```
 
 - Renderer (`src/renderer/lib/host.ts`): `await host.call('notes.add', { text })` and `const off = host.on('notes.changed', (e) => …)`. Fully typed; no `any`.
-- Calls time out (15 s default, `{ timeoutMs }` per call) with `RpcError` code `timeout`; a dropped connection gives `disconnected`; handler failures arrive as `{ code, message, data? }`. Throw `new RpcError('notes.not_found', '…')` from a handler for a domain error. Core codes: `timeout`, `disconnected`, `unknown_method`, `invalid_params`, `internal`.
+- The server says `ready` on each connection once it can answer (the host: once every domain is set up); the client is `connected` from then, and holds calls made while the host is still starting, so their limit counts from then. Calls time out (15 s default, `{ timeoutMs }` per call) with `RpcError` code `timeout`; a dropped connection gives `disconnected`; handler failures arrive as `{ code, message, data? }`. Throw `new RpcError('notes.not_found', '…')` from a handler for a domain error. Core codes: `timeout`, `disconnected`, `unknown_method`, `invalid_params`, `internal`.
 - Payloads must be JSON-safe (no `Date`, `Map`, class instances). The machinery in `src/shared/rpc/` only sees a `Transport`, so the same contract can run over a WebSocket later.
 - Handlers receive untrusted input: validate params at the boundary (the types are compile-time only).
 

@@ -31,6 +31,7 @@ async function setup() {
     log: silent,
     strings: () => sessionStrings.en,
     onChange: (statuses) => changes.push(statuses),
+    retryDelaysMs: [],
   });
   await providers.load();
   await providers.probe();

@@ -14,8 +14,13 @@ import type { Transport } from './transport';
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 
 export interface RpcClientOptions {
-  /** Default per-call timeout. */
+  /** Default per-call timeout, counted from the moment the server can answer. */
   readonly timeoutMs?: number;
+  /**
+   * How long a call waits for a server that is still starting before it fails.
+   * Only the error path: a starting server is normally ready in seconds.
+   */
+  readonly startLimitMs?: number;
   /** Receives errors thrown by event handlers, which are otherwise isolated. */
   readonly onHandlerError?: (error: unknown, topic: string) => void;
 }
@@ -24,33 +29,45 @@ interface PendingCall {
   readonly id: number;
   readonly method: string;
   readonly params: unknown;
+  readonly timeoutMs: number;
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: RpcError) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  /** The call's own time limit is running (it was sent, or made while the server was gone). */
+  bounded: boolean;
   sent: boolean;
 }
 
 type EventHandler = (payload: unknown) => void;
 
+const START_LIMIT_MS = 120_000;
+
 /**
  * Typed RPC client. It survives transport changes: `attach()` a new transport
  * after the old one dropped and every subscription is renewed and every queued
- * call is sent. Calls made while detached wait for the next transport (their
- * timeout keeps running). Calls already sent when the transport drops fail with
+ * call is sent once the server says it is ready (`connected`). A call's time
+ * limit counts from then: a call made while the server is still starting waits
+ * for it instead of running out against a server that cannot answer yet. Calls
+ * made after a connection was lost wait for the next one with their limit
+ * running. Calls already sent when the transport drops fail with
  * `disconnected`; they are never resent, because a method may not be idempotent.
  */
 export class RpcClient<C extends ContractSpec> {
   readonly #timeoutMs: number;
+  readonly #startLimitMs: number;
   readonly #onHandlerError: ((error: unknown, topic: string) => void) | undefined;
   readonly #pending = new Map<number, PendingCall>();
   readonly #topics = new Map<string, Set<EventHandler>>();
   readonly #statusListeners = new Set<(status: ConnectionStatus) => void>();
   #transport: Transport | undefined;
+  /** The server behind `#transport` said it is ready. */
+  #ready = false;
   #status: ConnectionStatus = 'connecting';
   #nextId = 1;
 
   constructor(options: RpcClientOptions = {}) {
     this.#timeoutMs = options.timeoutMs ?? 15_000;
+    this.#startLimitMs = options.startLimitMs ?? START_LIMIT_MS;
     this.#onHandlerError = options.onHandlerError;
   }
 
@@ -58,18 +75,18 @@ export class RpcClient<C extends ContractSpec> {
     return this.#status;
   }
 
+  /** Takes a new transport; calls and subscriptions go out once its server says it is ready. */
   attach(transport: Transport): void {
     this.detach();
     this.#transport = transport;
+    this.#ready = false;
     transport.receive((raw) => {
       if (this.#transport === transport) this.#receive(raw);
     });
     transport.onClose(() => {
       if (this.#transport === transport) this.detach();
     });
-    for (const topic of this.#topics.keys()) transport.send({ kind: 'subscribe', topic });
-    for (const call of this.#pending.values()) if (!call.sent) this.#send(transport, call);
-    this.#setStatus('connected');
+    this.#setStatus('connecting');
   }
 
   /** Drops the current transport. In-flight calls fail with `disconnected`. */
@@ -80,9 +97,12 @@ export class RpcClient<C extends ContractSpec> {
       return;
     }
     this.#transport = undefined;
+    this.#ready = false;
     for (const call of [...this.#pending.values()]) {
       if (call.sent)
         this.#settle(call.id, new RpcError('disconnected', `${call.method}: connection lost`));
+      // A call that waited for a server that went away waits for the next one, bounded.
+      else this.#bound(call);
     }
     transport.close();
     this.#setStatus('disconnected');
@@ -100,15 +120,28 @@ export class RpcClient<C extends ContractSpec> {
         id,
         method,
         params,
+        timeoutMs,
         resolve: (value) => resolve(value as ResultOf<C, N>),
         reject,
+        timer: undefined,
+        bounded: false,
         sent: false,
-        timer: setTimeout(() => {
-          this.#settle(id, new RpcError('timeout', `${method}: no response in ${timeoutMs} ms`));
-        }, timeoutMs),
       };
       this.#pending.set(id, call);
-      if (this.#transport !== undefined) this.#send(this.#transport, call);
+      if (this.#transport !== undefined && this.#ready) this.#send(this.#transport, call);
+      else if (this.#status === 'disconnected') this.#bound(call);
+      else {
+        // The server is starting: the call waits for it, with only the error-path limit.
+        call.timer = setTimeout(() => {
+          this.#settle(
+            id,
+            new RpcError(
+              'timeout',
+              `${method}: the host did not start in ${this.#startLimitMs} ms`,
+            ),
+          );
+        }, this.#startLimitMs);
+      }
     });
   }
 
@@ -118,7 +151,7 @@ export class RpcClient<C extends ContractSpec> {
     if (handlers === undefined) {
       handlers = new Set();
       this.#topics.set(topic, handlers);
-      this.#transport?.send({ kind: 'subscribe', topic });
+      if (this.#ready) this.#transport?.send({ kind: 'subscribe', topic });
     }
     const stored = handler as EventHandler;
     handlers.add(stored);
@@ -126,7 +159,7 @@ export class RpcClient<C extends ContractSpec> {
       const current = this.#topics.get(topic);
       if (current === undefined || !current.delete(stored) || current.size > 0) return;
       this.#topics.delete(topic);
-      this.#transport?.send({ kind: 'unsubscribe', topic });
+      if (this.#ready) this.#transport?.send({ kind: 'unsubscribe', topic });
     };
   }
 
@@ -146,7 +179,30 @@ export class RpcClient<C extends ContractSpec> {
 
   #send(transport: Transport, call: PendingCall): void {
     call.sent = true;
+    this.#bound(call);
     transport.send({ kind: 'request', id: call.id, method: call.method, params: call.params });
+  }
+
+  /** Starts the call's own time limit, once. */
+  #bound(call: PendingCall): void {
+    if (call.bounded) return;
+    call.bounded = true;
+    clearTimeout(call.timer);
+    call.timer = setTimeout(() => {
+      this.#settle(
+        call.id,
+        new RpcError('timeout', `${call.method}: no response in ${call.timeoutMs} ms`),
+      );
+    }, call.timeoutMs);
+  }
+
+  /** The server can answer: subscriptions are renewed and waiting calls go out. */
+  #serverReady(transport: Transport): void {
+    if (this.#ready) return;
+    this.#ready = true;
+    for (const topic of this.#topics.keys()) transport.send({ kind: 'subscribe', topic });
+    for (const call of [...this.#pending.values()]) if (!call.sent) this.#send(transport, call);
+    this.#setStatus('connected');
   }
 
   #settle(id: number, outcome: RpcError | { value: unknown }): void {
@@ -162,6 +218,9 @@ export class RpcClient<C extends ContractSpec> {
     const message = parseWireMessage(raw);
     if (message === undefined) return;
     switch (message.kind) {
+      case 'ready':
+        if (this.#transport !== undefined) this.#serverReady(this.#transport);
+        return;
       case 'result':
         this.#settle(message.id, { value: message.result });
         return;

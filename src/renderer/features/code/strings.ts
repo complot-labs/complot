@@ -132,6 +132,10 @@ export const codeStrings = defineStrings({
 
     forkThread: 'Fork this thread',
     archiveThread: 'Archive this thread',
+    earlierSessions: 'Earlier sessions',
+    noEarlierSessions: 'No earlier sessions in this project',
+    untitledSession: 'Untitled session',
+    earlierFailed: 'The sessions could not be read',
 
     turnChanges: 'Changes in this turn',
     noTurnChanges: 'This turn changed no files',
@@ -281,6 +285,10 @@ export const codeStrings = defineStrings({
 
     forkThread: 'Bifurcar este hilo',
     archiveThread: 'Archivar este hilo',
+    earlierSessions: 'Sesiones anteriores',
+    noEarlierSessions: 'No hay sesiones anteriores en este proyecto',
+    untitledSession: 'Sesión sin título',
+    earlierFailed: 'No se pudieron leer las sesiones',
 
     turnChanges: 'Cambios de este turno',
     noTurnChanges: 'Este turno no cambió archivos',

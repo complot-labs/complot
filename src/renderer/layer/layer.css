@@ -1,0 +1,253 @@
+/*
+ * The conversation layer over an agent's page (its own document). Its surface
+ * is solid: it is read over any page, light or dark, busy or plain. The
+ * document itself paints nothing around it: where the view is wider than what
+ * is drawn (a moment while it folds), the page shows through.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  html,
+  body {
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .ly-root {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    height: 100%;
+    &[data-side="start"] {
+      justify-content: flex-start;
+    }
+  }
+
+  .ly-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    color: var(--text);
+    background: var(--bg-raised);
+    border: var(--hair) solid var(--line-strong);
+    border-radius: var(--r-xl);
+  }
+
+  .ly-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-height: 0;
+    padding: var(--space-12) var(--space-12) var(--space-8);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* A few messages sit at the foot, next to where the answer is written. */
+    & > :first-child {
+      margin-top: auto;
+    }
+  }
+
+  .ly-msg {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+    min-width: 0;
+    &[data-who="person"] {
+      align-self: flex-end;
+      align-items: flex-end;
+      max-width: 85%;
+    }
+  }
+
+  .ly-text {
+    margin: 0;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    [data-who="person"] > & {
+      padding: var(--space-6) var(--space-12);
+      background: var(--fill-2);
+      border-radius: var(--r-bubble);
+    }
+    [data-who="agent"] > &:not([data-open]) {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: var(--ly-lines);
+    }
+    /* Words still arriving: a soft mark where the next ones come. */
+    &[data-streaming]::after {
+      content: "";
+      display: inline-block;
+      width: 0.5em;
+      height: 0.5em;
+      margin-inline-start: var(--space-4);
+      vertical-align: middle;
+      background: var(--busy);
+      border-radius: var(--r-full);
+      animation: ly-pulse var(--dur-shimmer) var(--ease-move) infinite alternate;
+      animation-play-state: var(--loop-state);
+    }
+  }
+
+  @keyframes ly-pulse {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.25;
+    }
+  }
+
+  .ly-more {
+    padding: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    background: none;
+    border: 0;
+    cursor: pointer;
+    &:hover {
+      color: var(--text);
+    }
+  }
+
+  .ly-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--h-control);
+    padding: var(--space-4) var(--space-6) var(--space-4) var(--space-12);
+    border-top: var(--hair) solid var(--line);
+  }
+
+  .ly-state {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    --ly-tone: var(--ly-color);
+    &[data-tone="busy"] {
+      --ly-tone: var(--busy);
+    }
+    &[data-tone="warn"] {
+      --ly-tone: var(--warn);
+    }
+    &[data-tone="bad"] {
+      --ly-tone: var(--bad);
+    }
+    &[data-tone="ok"] {
+      --ly-tone: var(--ok);
+    }
+  }
+
+  .ly-state-words {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ly-dot {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    background: var(--ly-tone);
+    border-radius: var(--r-full);
+    [data-tone="busy"] > & {
+      animation: ly-pulse var(--dur-shimmer) var(--ease-move) infinite alternate;
+      animation-play-state: var(--loop-state);
+    }
+  }
+
+  .ly-icon,
+  .ly-pill {
+    color: var(--text-2);
+    font: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .ly-icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--h-control-sm);
+    height: var(--h-control-sm);
+    border-radius: var(--r-full);
+    &:hover {
+      color: var(--text);
+      background: var(--fill-1);
+    }
+    &:active {
+      background: var(--fill-2);
+    }
+  }
+
+  /*
+   * As wide as its words, past the view if they grew: main reads its size and the view follows.
+   * Cut to the view, the words would never say they need more.
+   */
+  .ly-pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-12);
+    white-space: nowrap;
+    background: var(--bg-raised);
+    border: var(--hair) solid var(--line-strong);
+    border-radius: var(--r-full);
+    & .ly-state {
+      flex: initial;
+      max-width: 16rem;
+      color: var(--text);
+    }
+    &:hover {
+      color: var(--text);
+    }
+    /* Pressed, a fill over the solid surface: the page never shows through it. */
+    &:active {
+      box-shadow: inset 0 0 0 100vmax var(--fill-2);
+    }
+  }
+
+  .ly-icon:focus-visible,
+  .ly-pill:focus-visible {
+    outline: var(--focus-w) solid var(--accent);
+    outline-offset: calc(var(--focus-off) * -1);
+  }
+
+  .ly-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding-inline: var(--space-4);
+    color: var(--text);
+    font-size: var(--type-micro);
+    font-weight: var(--weight-semibold);
+    background: var(--fill-3);
+    border-radius: var(--r-full);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ly-text[data-streaming]::after,
+    [data-tone="busy"] > .ly-dot {
+      animation: none;
+    }
+  }
+}

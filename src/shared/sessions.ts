@@ -19,7 +19,17 @@ export type ProviderId = string;
 
 // ---------------------------------------------------------------- providers
 
-export type ProviderState = 'ready' | 'notInstalled' | 'signedOut' | 'unsupported' | 'error';
+/**
+ * `checking`: the tool is being looked at for the first time and nothing is known of it yet
+ * (a first run, or a tool new to the app). It is never kept or shown as a failure.
+ */
+export type ProviderState =
+  | 'ready'
+  | 'notInstalled'
+  | 'signedOut'
+  | 'unsupported'
+  | 'error'
+  | 'checking';
 
 /** What a tool can do when driven by the app. A missing capability carries its reason. */
 export type Capability =
@@ -53,6 +63,21 @@ export interface ProviderStatus {
    * it signed in: its own account's state, for where that account itself is shown.
    */
   readonly own?: { readonly state: ProviderState; readonly reason: string | null };
+  /**
+   * The tool can list its own earlier sessions in a folder (read only) and the app can continue
+   * one of them as a thread, with the tool's own resume. Absent: it cannot.
+   */
+  readonly listsSessions?: boolean;
+}
+
+/** One of a tool's own earlier sessions in a folder, as the tool keeps it. */
+export interface EarlierSession {
+  /** The tool's own id for it: what its resume takes. */
+  readonly id: string;
+  /** Its name or its first message, as the tool keeps it; `null` when it has none. */
+  readonly title: string | null;
+  /** When it last changed, in milliseconds; `null` when the tool does not say. */
+  readonly updatedAt: number | null;
 }
 
 /**
@@ -764,6 +789,14 @@ export interface SessionsDomain {
     commands: {
       params: { readonly providerId: ProviderId; readonly threadId: string | null };
       result: readonly ToolCommand[];
+    };
+    /**
+     * The tool's own earlier sessions in a folder, newest first, read only: none that a thread of
+     * the app already holds. Empty when the tool cannot list them (`listsSessions`).
+     */
+    earlierSessions: {
+      params: { readonly providerId: ProviderId; readonly cwd: string };
+      result: readonly EarlierSession[];
     };
   };
   events: {
