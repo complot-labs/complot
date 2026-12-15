@@ -14,6 +14,7 @@ export const updateStrings = defineStrings({
     cancel: 'Not now',
     badFeed: 'The update feed answered with something that is not a release',
     badFile: 'The downloaded update did not match its checksum and was removed',
+    stalled: 'The download stopped receiving data and was dropped',
     unreachable: (status: string) => `The update feed could not be reached (${status})`,
   },
   es: {
@@ -29,6 +30,7 @@ export const updateStrings = defineStrings({
     cancel: 'Ahora no',
     badFeed: 'El servidor de actualizaciones respondió con algo que no es una versión',
     badFile: 'La actualización descargada no coincidía con su suma de control y se eliminó',
+    stalled: 'La descarga dejó de recibir datos y se descartó',
     unreachable: (status: string) => `No se pudo llegar al servidor de actualizaciones (${status})`,
   },
 });

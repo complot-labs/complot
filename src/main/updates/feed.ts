@@ -15,9 +15,23 @@ export interface FeedRelease {
   readonly size: number | null;
 }
 
+/** The code host whose releases page can hold the two files of each release. */
+const CODE_HOST = 'github.com';
+/** What may follow `owner/repo` on its address and still mean "the newest release". */
+const RELEASE_TAILS = new Set(['', 'releases', 'releases/latest', 'releases/latest/download']);
+
 /**
  * The feed's address, when it may be used: `https://`, or plain `http://` to
  * this computer only in development builds (the local feed tests serve).
+ *
+ * The folder that holds `latest.yml` and the installer; written as the
+ * folder, or as the address of its `latest.yml`. On the code host's releases
+ * page the repository's address (or its releases, or its latest release) is
+ * enough: it becomes the newest release's download folder
+ * (`…/releases/latest/download/`), which answers with redirects to that
+ * release's files. The installer named in `latest.yml` is resolved against
+ * this same folder, never against where a redirect ended (a signed storage
+ * address), so it comes from the newest release too.
  */
 export function feedUrl(value: string | undefined, packaged: boolean): URL | null {
   if (value === undefined || value.trim() === '') return null;
@@ -32,9 +46,17 @@ export function feedUrl(value: string | undefined, packaged: boolean): URL | nul
     return null;
   }
   if (url.username !== '' || url.password !== '') return null;
-  if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`;
   url.search = '';
   url.hash = '';
+  url.pathname = url.pathname.replace(/\/latest\.yml$/i, '/');
+  if (url.hostname === CODE_HOST || url.hostname === `www.${CODE_HOST}`) {
+    const [owner, repo, ...rest] = url.pathname.split('/').filter((part) => part !== '');
+    if (owner !== undefined && repo !== undefined && RELEASE_TAILS.has(rest.join('/'))) {
+      url.hostname = CODE_HOST;
+      url.pathname = `/${owner}/${repo.replace(/\.git$/i, '')}/releases/latest/download/`;
+    }
+  }
+  if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`;
   return url;
 }
 

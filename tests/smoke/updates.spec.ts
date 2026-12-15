@@ -83,14 +83,12 @@ async function about(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 }
 
-test('without a feed the row says updates are not set up, with nothing to press', async () => {
+test('without a feed there is no updates row and nothing in the title bar', async () => {
   await withApp({}, async (_app, page) => {
     await about(page);
     await expect(page.locator('[id="settings-row-about-welcome"]')).toBeVisible();
-    const row = updatesRow(page);
-    await expect(row).toContainText('Not set up in this build');
-    await expect(row).not.toContainText('Up to date');
-    await expect(row.getByRole('button')).toHaveCount(0);
+    await expect(updatesRow(page)).toHaveCount(0);
+    await expect(page.locator('.upd-title')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('data-update', 'none');
   });
 });
@@ -105,6 +103,7 @@ test('a newer release is downloaded, verified, and installed only when asked (dr
       await row.getByRole('button', { name: 'Check now' }).click();
       await expect(row).toContainText(`Version ${VERSION} is ready`);
       await expect(page.locator('html[data-update="ready"]')).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
 
       const kept = join(dataDir, 'updates', FILE);
       expect(existsSync(kept)).toBe(true);

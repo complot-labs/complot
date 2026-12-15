@@ -85,7 +85,7 @@ export function SiteRules() {
           <ErrorLine
             text={s.sitesFailed}
             reason={rules.error}
-            onRetry={() => void siteRules.refresh()}
+            onRetry={() => siteRules.refresh()}
           />
         </div>
       </div>

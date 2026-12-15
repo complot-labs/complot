@@ -228,7 +228,7 @@ async function start(): Promise<void> {
     language: () => settings.get('general.language'),
     window: () => mainWindow?.window,
     log: log.child('updates'),
-    quit: () => quit.force(),
+    quit: (then) => quit.force(then),
     ask: (question) => asker.ask(question),
   });
   app.on('before-quit', () => {

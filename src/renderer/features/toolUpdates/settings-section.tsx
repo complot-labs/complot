@@ -41,9 +41,8 @@ function LastCheck() {
         icon="refresh"
         size={24}
         tooltipSide="top"
-        data-busy={state.checking ? '' : undefined}
-        className="settings-refresh"
-        onClick={() => void host.call('toolUpdates.check').catch(() => undefined)}
+        busy={state.checking}
+        onClick={() => host.call('toolUpdates.check').catch(() => undefined)}
       />
     </span>
   );
