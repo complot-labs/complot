@@ -4,6 +4,7 @@ import {
   accessGlyph,
   appliesNote,
   can,
+  chipName,
   controlTone,
   flattenGroups,
   groupOptions,
@@ -185,6 +186,36 @@ describe('the model list', () => {
     expect(groupOptions(list, 'swift')).toEqual([
       { label: null, recent: false, options: [list[1], list[2]] },
     ]);
+  });
+});
+
+describe("the model chip's name", () => {
+  it('leaves out the size of the context window, however the tool writes it', () => {
+    expect(chipName('Opus 5.5 1M')).toBe('Opus 5.5');
+    expect(chipName('Claude Fable 5.2 [1m]')).toBe('Claude Fable 5.2');
+    expect(chipName('Opus 5.5 (1M context)')).toBe('Opus 5.5');
+    expect(chipName('Sonnet 5 · 200K context')).toBe('Sonnet 5');
+    expect(chipName('Opus 4.8 [context=1m,effort=high,fast=false]')).toBe('Opus 4.8');
+    expect(chipName('Muse 2 128k')).toBe('Muse 2');
+  });
+
+  it('keeps every other part of a name', () => {
+    for (const name of [
+      'Opus 5.5',
+      'GPT-5.3-Codex',
+      'GPT-5 mini',
+      'o4-mini',
+      'Llama 3.1 70B',
+      'Kimi K2',
+      'Claude Haiku 4.5 20251001',
+      'Muse Ember 1.1 Free',
+    ]) {
+      expect(chipName(name)).toBe(name);
+    }
+  });
+
+  it('never leaves the chip without a name', () => {
+    expect(chipName('1M')).toBe('1M');
   });
 });
 

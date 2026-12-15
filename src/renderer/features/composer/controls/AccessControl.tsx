@@ -42,7 +42,6 @@ export function AccessControl({ control, index, level, scope, anchor }: AccessCo
       onOpenChange={setOpen}
       trigger={
         <TipControl
-          text="meta"
           tip={glyph ? s.valueOf(noun, value) : noun}
           tipOff={open}
           aria-label={s.valueOf(control.label, value)}

@@ -34,6 +34,7 @@ import {
   baseName,
   type Incoming,
   LIMITS,
+  MEDIA_ACCEPT,
   megabytes,
   pastedImageName,
   planAttachments,
@@ -82,7 +83,7 @@ import {
 } from './editor/triggers';
 import { composerStrings } from './strings';
 import { itemCount, rowId, type TriggerItems, TriggerMenu } from './TriggerMenu';
-import { makeThumbnail } from './thumbnail';
+import { makeClipPreview, makeThumbnail } from './thumbnail';
 import type {
   AttachSource,
   ComposerChip,
@@ -191,7 +192,6 @@ const NOTE_LIFE = MOTION.toastLife * 2;
 const MENU_HANDOVER_MS = 1000;
 /** How long the draft rests before it is reported. */
 const DRAFT_REST_MS = 300;
-const IMAGE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp';
 const NOT_RECALLING = { index: -1, stash: null, expect: null } as const;
 const count = new Intl.NumberFormat();
 
@@ -239,7 +239,8 @@ export function Composer(props: ComposerProps) {
   const ready = provider !== null && provider.state === 'ready';
   const busy = state === 'running' || state === 'waiting';
   const hasAttach = ready && props.attach !== undefined;
-  const images = hasAttach && can(provider, 'images');
+  // Every tool takes pictures and videos: as content where it looks at them, as paths elsewhere.
+  const images = hasAttach;
 
   const core = useRef<EditorCore | null>(null);
   const editorRoot = useRef<HTMLElement | null>(null);
@@ -507,6 +508,8 @@ export function Composer(props: ComposerProps) {
             path,
             name: baseName(path) || item.name,
             folder: kind === 'folder',
+            // A clip: a frame of it and its length on the chip; it is sent as its path.
+            ...(kind === 'video' ? { clip: await makeClipPreview(item.file) } : {}),
           });
           continue;
         }
@@ -872,6 +875,7 @@ export function Composer(props: ComposerProps) {
                   onProviderChange={props.onProviderChange}
                   loadControls={props.loadControls}
                   onOpenProviderSettings={onOpenSettings}
+                  text="ui"
                 />
               </div>
             </div>
@@ -946,11 +950,11 @@ export function Composer(props: ComposerProps) {
           context={context}
           recording={isRecording}
           bare={pill}
+          onAttach={images ? () => openPicker(imageInput) : undefined}
           plus={{
             editor: editorRoot,
             anchor: card,
             onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
-            onAttachImage: images ? () => openPicker(imageInput) : undefined,
             onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
             onCommands:
               allCommands.length === 0
@@ -1005,7 +1009,7 @@ export function Composer(props: ComposerProps) {
             multiple
             hidden
             tabIndex={-1}
-            accept={IMAGE_ACCEPT}
+            accept={MEDIA_ACCEPT}
             data-input="images"
             onChange={(event) => onPicked(event.currentTarget)}
           />

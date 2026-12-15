@@ -246,7 +246,7 @@ async function pillOpens(prefix: string): Promise<void> {
   const editor = page.locator(`${room} .composer-editor`);
   for (const size of sizes) {
     if (size.tag !== '') await resize(size.width, size.height);
-    const add = page.locator(`${room} .composer-add button`).first();
+    const add = page.locator(`${room} .composer-add [data-control="add"]`);
     if ((await add.count()) > 0) {
       await add.click({ timeout: 5000 });
       const shown = await seen('[role="menu"]');
@@ -462,7 +462,7 @@ try {
     await tip(head.locator('[data-control="browser"]'), 'b05-browser-tip');
     await tip(head.locator('[data-control="details"]'), 'b06-details-tip');
     await tip(head.locator('.ag-face').first(), 'b07-character-tip');
-    await opened(page.locator(`${room} .composer-add button`).first(), 'b08-plus-menu');
+    await opened(page.locator(`${room} .composer-add [data-control="add"]`), 'b08-plus-menu');
     await page.locator(`${room} .composer-editor`).click();
     await page.keyboard.insertText('A message that has not been sent yet');
     await away();

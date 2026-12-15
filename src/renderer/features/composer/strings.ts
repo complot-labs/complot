@@ -16,7 +16,7 @@ export const composerStrings = defineStrings({
 
     add: 'Add',
     attachFiles: 'Attach files',
-    attachImage: 'Attach images',
+    attachImage: 'Attach pictures and videos',
     mentionFile: 'Mention a file',
     commands: 'Commands',
     moreControls: 'More settings',
@@ -109,7 +109,7 @@ export const composerStrings = defineStrings({
 
     add: 'Agregar',
     attachFiles: 'Adjuntar archivos',
-    attachImage: 'Adjuntar imágenes',
+    attachImage: 'Adjuntar imágenes y videos',
     mentionFile: 'Mencionar un archivo',
     commands: 'Comandos',
     moreControls: 'Más opciones',

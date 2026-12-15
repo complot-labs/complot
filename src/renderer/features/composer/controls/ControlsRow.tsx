@@ -8,6 +8,7 @@ import type {
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
+import { IconButton } from '../../../ui/IconButton';
 import { ProgressRing } from '../../../ui/ProgressRing';
 import { Tooltip } from '../../../ui/Tooltip';
 import { composerStrings } from '../strings';
@@ -42,6 +43,8 @@ export interface ControlsRowProps {
   readonly onHandOff?: ((pick: ProviderPick) => void) | undefined;
   readonly context: ContextUsage | null | undefined;
   readonly plus: PlusMenuProps;
+  /** Attach: the picker of pictures and videos at once, several at a time. */
+  readonly onAttach: (() => void) | undefined;
   /** The right group: the microphone slot and Send, or whatever replaces them while recording. */
   readonly end: ReactNode;
   /** While recording, the microphone lane owns the whole right group of the field row. */
@@ -53,13 +56,14 @@ export interface ControlsRowProps {
 const count = new Intl.NumberFormat();
 
 /**
- * The pill's controls. In the field row: add before the text; the microphone
- * and Send after it. In the foot (28 px, meta type, words and glyphs, no
- * boxes): the access controls on the left; the model, its effort and the
- * context ring on the right. As the composer narrows the foot sheds, in
- * order: the effort beside the model, the words of the access controls, the
- * model's name, and at last the access controls themselves move into the
- * overflow menu (docs/design.md §5.5 and §6).
+ * The pill's controls. A bare pill keeps one line: attach and add before the
+ * text; the microphone and Send after it. A pill with a foot writes on a line
+ * of its own and puts every control in one row under it (28 px, words and
+ * glyphs, no boxes): attach and add, the access controls; then the model, its
+ * effort, the context ring, the microphone and Send at the end. As the
+ * composer narrows the row sheds, in order: the effort beside the model, the
+ * words of the access controls, the model's name, and at last the access
+ * controls themselves move into the overflow menu (docs/design.md §5.5 and §6).
  */
 export function ControlsRow({
   scope,
@@ -72,6 +76,7 @@ export function ControlsRow({
   onHandOff,
   context,
   plus,
+  onAttach,
   end,
   recording,
   bare = false,
@@ -88,7 +93,9 @@ export function ControlsRow({
     .join('|');
 
   useLayoutEffect(() => {
-    const element = foot.current;
+    // The row shares the pill's width with attach, the microphone and Send: where it starts is
+    // read from the pill, what it sheds from the row itself.
+    const element = foot.current?.closest<HTMLElement>('.composer-card') ?? foot.current;
     if (element === null) return;
     setWidth(element.clientWidth);
     const observer = new ResizeObserver(() => setWidth(element.clientWidth));
@@ -121,6 +128,15 @@ export function ControlsRow({
   const field = (
     <>
       <div className="composer-add">
+        {onAttach !== undefined && (
+          <IconButton
+            label={s.attachImage}
+            icon="paperclip"
+            tooltipSide="top"
+            data-control="attach"
+            onClick={onAttach}
+          />
+        )}
         <PlusMenu {...plus} />
       </div>
       <div className="composer-right" data-recording={recording ? '' : undefined}>
@@ -180,6 +196,7 @@ export function ControlsRow({
               onOpenProviderSettings={onOpenProviderSettings}
               onHandOff={onHandOff}
               anchor={plus.anchor}
+              text="ui"
             />
           ) : (
             // A tool with no model to choose and no other tool to switch to: its name, nothing to open.

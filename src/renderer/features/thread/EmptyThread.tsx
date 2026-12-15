@@ -34,7 +34,7 @@ export interface ThreadSuggestion {
 }
 
 export interface ThreadStageProps {
-  /** Nothing has been said yet: the composer sits at 38 % of the height, under a greeting. */
+  /** Nothing has been said yet: the bigger composer sits a little below the middle, under a greeting. */
   readonly empty: boolean;
   /** The composer. It is the same element in both states, so it can travel. */
   readonly composer: ReactNode;
@@ -104,7 +104,9 @@ export function ThreadStage({
     from.current = null;
     if (element === null || field === null || first === null) return;
     // The pill is what is followed: what floats above it is new and has nowhere to come from.
-    const travel = first.top - field.getBoundingClientRect().top;
+    // Its bottom edge, not its top: the pill changes size on the way (a new thread's is bigger),
+    // and docked its bottom is where it will stay while the size settles over the same time.
+    const travel = first.bottom - field.getBoundingClientRect().bottom;
     if (Math.abs(travel) < 1) return;
     // First, last, invert, play: the composer starts where it was and travels by transform alone.
     element.removeAttribute('data-travel');
