@@ -110,7 +110,12 @@ function fileToClipboard(path: string): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:COMPLOT_CLIPBOARD_FILE'],
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        'Set-Clipboard -LiteralPath $env:COMPLOT_CLIPBOARD_FILE',
+      ],
       { windowsHide: true, timeout: 15_000, env: { ...process.env, COMPLOT_CLIPBOARD_FILE: path } },
       (error) => (error === null ? resolve() : reject(error)),
     );
