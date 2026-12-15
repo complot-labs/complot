@@ -26,14 +26,8 @@ interface State {
   readonly labels: readonly AccountLabel[];
   /** The accounts the person added, removed ones too (their conversations name them). */
   readonly homes: readonly AccountHome[];
-  /** Which account each tool's new threads use; a tool not listed uses its own. */
+  /** The account in use of each tool; a tool not listed uses its own. */
   readonly defaults: AccountDefaults;
-  /** Which account each thread of a tool with an added account uses. */
-  readonly threadHomes: Readonly<Record<string, string>>;
-  /** The account picked in the composer for a tool's next new thread (this window only). */
-  readonly picks: Readonly<Record<string, string>>;
-  /** The account each agent's new conversations start in (agents given one). */
-  readonly agentHomes: Readonly<Record<string, string>>;
 }
 
 /** An added account's figure on screen is asked again once older than this (the ring's pace). */
@@ -52,9 +46,6 @@ const store = createStore<State>({
   labels: [],
   homes: [],
   defaults: {},
-  threadHomes: {},
-  picks: {},
-  agentHomes: {},
 });
 /** Addresses shown whole, by `accountKey`: never kept, never past the window's going away. */
 const shown = createStore<ReadonlySet<string>>(new Set());
@@ -110,14 +101,6 @@ function load(): void {
     .call('accounts.defaults')
     .then((defaults) => store.set((state) => ({ ...state, defaults })))
     .catch(() => undefined);
-  host
-    .call('accounts.threadHomes')
-    .then((threadHomes) => store.set((state) => ({ ...state, threadHomes })))
-    .catch(() => undefined);
-  host
-    .call('accounts.agentHomes')
-    .then((agentHomes) => store.set((state) => ({ ...state, agentHomes })))
-    .catch(() => undefined);
 }
 
 let started = false;
@@ -136,12 +119,6 @@ function start(): void {
   host.on('accounts.labelsChanged', (labels) => store.set((state) => ({ ...state, labels })));
   host.on('accounts.homesChanged', (homes) => store.set((state) => ({ ...state, homes })));
   host.on('accounts.defaultsChanged', (defaults) => store.set((state) => ({ ...state, defaults })));
-  host.on('accounts.threadHomesChanged', (threadHomes) =>
-    store.set((state) => ({ ...state, threadHomes })),
-  );
-  host.on('accounts.agentHomesChanged', (agentHomes) =>
-    store.set((state) => ({ ...state, agentHomes })),
-  );
   host.onStatus((status) => {
     if (status === 'connected') load();
   });
@@ -222,16 +199,10 @@ export async function removeAccount(homeId: string): Promise<void> {
   await host.call('accounts.removeHome', { homeId });
 }
 
-/** The account a tool's new threads use. */
-export async function setNewThreadsAccount(providerId: string, homeId: string): Promise<void> {
+/** Uses this account of the tool for every new turn, everywhere. */
+export async function switchAccount(providerId: string, homeId: string): Promise<void> {
   const defaults = await host.call('accounts.setDefault', { providerId, homeId });
   store.set((state) => ({ ...state, defaults }));
-}
-
-/** Sets the account of a thread that has not begun (the composer's pick). */
-export async function chooseThreadAccount(threadId: string, homeId: string): Promise<void> {
-  await host.call('accounts.useHome', { threadId, homeId });
-  store.set((state) => ({ ...state, threadHomes: { ...state.threadHomes, [threadId]: homeId } }));
 }
 
 /** The added accounts of a tool, in the order they were added; removed ones left out. */
@@ -239,97 +210,52 @@ export function useHomes(providerId: string): readonly AccountHome[] {
   return useAccounts().homes.filter((home) => home.providerId === providerId && !home.removed);
 }
 
-/** The added accounts a new thread of a tool can start in: live and signed in. */
-function usable(homes: readonly AccountHome[], providerId: string): readonly AccountHome[] {
-  return homes.filter(
-    (home) => home.providerId === providerId && !home.removed && home.state === 'ready',
-  );
-}
-
-function pickOf(state: State, providerId: string): string | null {
-  const choices = usable(state.homes, providerId);
-  if (choices.length === 0) return null;
-  const live = (homeId: string | undefined): homeId is string =>
-    homeId !== undefined && (homeId === OWN_HOME || choices.some((home) => home.id === homeId));
-  const picked = state.picks[providerId];
-  if (live(picked)) return picked;
-  const preset = state.defaults[providerId];
-  return live(preset) ? preset : OWN_HOME;
-}
-
-/** The added accounts a new thread of the tool can start in; none: the tool has one account. */
-export function useUsableHomes(providerId: string): readonly AccountHome[] {
-  const { homes } = useAccounts();
-  return usable(homes, providerId);
-}
-
-/** The account the tool's next new thread starts in; `null` while the tool has only its own. */
-export function usePickedHome(providerId: string): string | null {
-  return pickOf(useAccounts(), providerId);
-}
-
-/** As `usePickedHome`, read once (when the thread is started). */
-export function pickedHomeNow(providerId: string): string | null {
-  return pickOf(store.get(), providerId);
-}
-
-/** The account an agent's new conversations start in; its begun ones keep theirs. */
-export async function setAgentAccount(
-  agentId: string,
-  providerId: string,
-  homeId: string,
-): Promise<void> {
-  const agentHomes = await host.call('accounts.setAgentHome', { agentId, providerId, homeId });
-  store.set((state) => ({ ...state, agentHomes }));
-}
-
-export function pickHome(providerId: string, homeId: string): void {
-  store.set((state) => ({ ...state, picks: { ...state.picks, [providerId]: homeId } }));
+/** The account in use of a tool: `OWN_HOME` or an added one that is still there. */
+export function inUseOf(state: Pick<State, 'defaults' | 'homes'>, providerId: string): string {
+  const homeId = state.defaults[providerId];
+  if (homeId === undefined || homeId === OWN_HOME) return OWN_HOME;
+  return state.homes.some((home) => home.id === homeId && !home.removed) ? homeId : OWN_HOME;
 }
 
 /**
- * The usage figures as a thread sees them: when the thread runs in an added account, its tool's
- * entry is that account's own figure (the tool's own account's never stands in for it). Every
- * other place gets the list as it came.
+ * The usage figures as the ring reads them: a tool whose account in use is an added one shows
+ * that account's own figure (the tool's own account's never stands in for it). The figure of the
+ * account in use is asked again when it is drawn and older than the ring's pace.
  */
-export function useThreadLimits(
-  threadId: string | null | undefined,
+export function useInUseLimits(
   limits: readonly ProviderLimits[] | undefined,
 ): readonly ProviderLimits[] | undefined {
-  const { homes, threadHomes } = useAccounts();
-  const homeId = threadId == null ? undefined : threadHomes[threadId];
-  const home = homeId === undefined ? undefined : homes.find((entry) => entry.id === homeId);
-  // Its figure grows old as the tool's own does: asked again when the thread comes on screen.
-  const asked = home !== undefined && !home.removed && home.state === 'ready' ? home.id : null;
+  const state = useAccounts();
+  const used = state.homes.filter(
+    (home) => !home.removed && inUseOf(state, home.providerId) === home.id,
+  );
+  const asked = used
+    .filter((home) => home.state === 'ready')
+    .map((home) => home.id)
+    .join(',');
   useEffect(() => {
-    if (asked === null || !windowShows()) return;
-    host
-      .call('accounts.refreshUsage', { homeId: asked, maxAgeMs: ACCOUNT_USAGE_AGE_MS })
-      .catch(() => undefined);
+    if (asked === '' || !windowShows()) return;
+    for (const homeId of asked.split(',')) {
+      host
+        .call('accounts.refreshUsage', { homeId, maxAgeMs: ACCOUNT_USAGE_AGE_MS })
+        .catch(() => undefined);
+    }
   }, [asked]);
-  if (limits === undefined || home === undefined) return limits;
-  const providerId = home.providerId;
-  const own: ProviderLimits = home.removed
-    ? {
-        providerId,
-        account: null,
-        state: 'unknown',
-        windows: [],
-        updatedAt: null,
-        // Removed: nothing to show for it, and the thread says why it cannot go on.
-        unavailable: '',
-      }
-    : home.limits === null
+  if (limits === undefined || used.length === 0) return limits;
+  return limits.map((entry) => {
+    const home = used.find((candidate) => candidate.providerId === entry.providerId);
+    if (home === undefined) return entry;
+    return home.limits === null
       ? {
-          providerId,
+          providerId: entry.providerId,
           account: null,
           state: 'unknown',
           windows: [],
           updatedAt: null,
           unavailable: null,
         }
-      : { ...home.limits, providerId };
-  return limits.map((entry) => (entry.providerId === providerId ? own : entry));
+      : { ...home.limits, providerId: entry.providerId };
+  });
 }
 
 /** Told when a sign-in is over, so a list that keeps its own copy of the tools reads them again. */

@@ -1,13 +1,12 @@
 /**
- * Pictures of more than one account of a tool, for review, in the real built app with nothing
- * real signed in to: the demo tool stands in for Claude Code, Codex and Grok (`stand-ins.ts`) and
- * the stand-in sign-in program (`scripts/lib/standin-signin.mjs`) for their own sign-in and
- * sign-out in the home the app made; the script plays the browser's part. Settings › Accounts
- * with an added account signed in by the tool's own sign-in, its own usage, Add account and what
- * a new home starts without, and Antigravity's one line; the composer's account pick on a new
- * thread; a thread that says which account it is in; the confirmation of Remove; a thread whose
- * account was removed. Dark in English at 1280×800 and light in Spanish at 720×600, with an
- * `index.txt` beside them. Every address is invented.
+ * Pictures of a tool with two accounts, for review, in the real built app with nothing real
+ * signed in to: the demo tool stands in for Claude Code, Codex and Grok (`stand-ins.ts`) and the
+ * stand-in sign-in program (`scripts/lib/standin-signin.mjs`) for their own sign-in in the folder
+ * the app made; the script plays the browser's part. Each tool's own home is a scratch folder
+ * made here (its variable set for the app), never a real one. Settings › Accounts with the two
+ * Claude Code accounts (In use on one, Use on the other), and the usage popover over the ring
+ * with each account, its plan and its own usage. Dark in English at 1280×800 and light in
+ * Spanish at 720×600, with an `index.txt` beside them. Every address is invented.
  *
  * Runs only inside a heavy-work slot this lane holds, and builds nothing: run `pnpm build` first.
  *
@@ -33,7 +32,7 @@ const log = (text: string): void => void process.stdout.write(`${text}\n`);
 
 // Runs only inside a heavy-work slot this lane already holds, and never takes one itself.
 const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
-const LANE = 'accounts-in';
+const LANE = 'acc-share';
 const slotText = (file: string): string => {
   try {
     return readFileSync(file, 'utf8');
@@ -55,19 +54,21 @@ const VARIANTS = [
   { theme: 'light', language: 'es', width: 720, height: 600 },
 ] as const;
 const TOOLS = {
-  claude: { name: 'Claude Code', kind: 'page', plan: 'Claude Pro' },
-  codex: { name: 'Codex', kind: 'code', plan: 'Plus' },
-  grok: { name: 'Grok', kind: 'page', plan: 'SuperGrok' },
+  claude: { name: 'Claude Code', kind: 'page', plan: 'Claude Pro', variable: 'CLAUDE_CONFIG_DIR' },
+  codex: { name: 'Codex', kind: 'code', plan: 'Plus', variable: 'CODEX_HOME' },
+  grok: { name: 'Grok', kind: 'page', plan: 'SuperGrok', variable: 'GROK_HOME' },
 } as const;
 const index: string[] = [];
 
 function setUp(root: string) {
   const folder = (id: string): string => join(root, 'signin', id);
-  const standIns: Record<string, object> = {
-    antigravity: { name: 'Antigravity', used: 20 },
-  };
+  const standIns: Record<string, object> = {};
   const signIn: Record<string, { script: string; args: string[] }> = {};
+  const homes: Record<string, string> = {};
   for (const [id, tool] of Object.entries(TOOLS)) {
+    const own = join(root, 'own', id);
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, id === 'codex' ? 'config.toml' : 'settings.json'), '{}');
     mkdirSync(folder(id), { recursive: true });
     writeFileSync(
       join(folder(id), 'account.json'),
@@ -77,12 +78,18 @@ function setUp(root: string) {
       name: tool.name,
       accountFile: join(folder(id), 'account.json'),
       reason: `${tool.name} is not signed in`,
+      used: 70,
     };
-    signIn[id] = { script: STAND_IN, args: [tool.kind, folder(id), OWN, tool.plan] };
+    signIn[id] = {
+      script: STAND_IN,
+      args: [tool.kind, folder(id), OWN, tool.plan, tool.variable, own],
+    };
+    homes[tool.variable] = own;
   }
   return {
     folder,
     env: {
+      ...homes,
       COMPLOT_PROVIDERS: ['demo', ...Object.keys(standIns)].join(','),
       COMPLOT_TEST_STAND_INS: JSON.stringify(standIns),
       COMPLOT_TEST_SIGN_IN: JSON.stringify({ tools: signIn, quietMs: 300, limitMs: 600_000 }),
@@ -145,92 +152,31 @@ for (const variant of VARIANTS) {
     await resize(app, variant.width, variant.height);
     await openAccounts(page);
     const claude = card(page, 'claude');
-    await claude.scrollIntoViewIfNeeded();
-    await shot(
-      page,
-      `${tag}-01-add`,
-      'Claude Code: its own account, Add account and what a new home starts without',
-    );
-
     writeFileSync(join(folder('claude'), 'next-address'), ADDED);
     await claude.locator('[data-add-account="claude"]').click();
-    const block = claude.locator('[data-sign-in-block="claude"]');
-    await block.waitFor();
     await page.waitForSelector('[data-sign-in-block="claude"][data-sign-in-phase="waiting"]', {
       timeout: 20_000,
     });
-    await block.scrollIntoViewIfNeeded();
-    await shot(
-      page,
-      `${tag}-02-signing-in`,
-      'The added account signed in by the tool’s own sign-in, in its own home',
-    );
-
     writeFileSync(join(folder('claude'), 'approve-home'), '');
     await page.waitForSelector('[data-account-home][data-home-state="ready"]', { timeout: 20_000 });
     await claude.locator('[data-home-usage]').waitFor({ timeout: 20_000 });
-    await claude.locator('[data-account-home]').scrollIntoViewIfNeeded();
+    await claude.scrollIntoViewIfNeeded();
     await shot(
       page,
-      `${tag}-03-added`,
-      'Two Claude Code accounts: the added one with its name, half-hidden address, plan and its own usage',
-    );
-
-    const antigravity = card(page, 'antigravity');
-    await antigravity.scrollIntoViewIfNeeded();
-    await shot(
-      page,
-      `${tag}-04-one-account`,
-      'Antigravity says it keeps one account at a time; no Add account',
+      `${tag}-01-accounts`,
+      'Two Claude Code accounts: In use on the first, Use on the added one (its plan, its own usage); no line on what a new account starts without',
     );
 
     await page.keyboard.press('Escape');
     await settings(page).waitFor({ state: 'detached' });
-    const pick = page.locator('[data-control="account"]');
-    await pick.click();
-    await page.locator('[role="menuitemradio"]').nth(1).waitFor();
+    await page.locator('.usage-indicator[data-provider="claude"]').hover();
+    await page.locator('.usage-popover [data-account-block]').nth(1).waitFor();
+    await page.waitForTimeout(400);
     await shot(
       page,
-      `${tag}-05-pick`,
-      'A new thread of a tool with two accounts: the composer’s account pick',
+      `${tag}-02-popover`,
+      'The ring’s popover: each Claude Code account with its name, plan and own usage; In use on one, Use on the other',
       true,
-    );
-    await page.locator('[role="menuitemradio"]').nth(1).click();
-    await page.locator('.code-main [role="textbox"]').click();
-    await page.keyboard.type('whichaccount');
-    await page.keyboard.press('Enter');
-    const mark = page.locator('[data-account-mark]').first();
-    await mark.waitFor({ timeout: 30_000 });
-    await page.getByText('in an added home', { exact: false }).waitFor({ timeout: 30_000 });
-    await shot(page, `${tag}-06-thread`, 'A thread that has begun says which account it is in');
-
-    await openAccounts(page);
-    const homeId = await card(page, 'claude')
-      .locator('[data-account-home]')
-      .getAttribute('data-account-home');
-    await card(page, 'claude').locator(`[data-account-menu="claude:${homeId}"]`).click();
-    await page.locator('[role="menuitem"]').last().click();
-    await page.locator('[role="alertdialog"]').waitFor();
-    await shot(
-      page,
-      `${tag}-07-remove`,
-      'Remove: the tool signs it out, then the folder the app made is deleted',
-    );
-    await page.locator('[role="alertdialog"] button').last().click();
-    await card(page, 'claude')
-      .locator('[data-account-home]')
-      .waitFor({ state: 'detached', timeout: 20_000 });
-    await page.keyboard.press('Escape');
-    await settings(page).waitFor({ state: 'detached' });
-    await page.locator('[data-account-mark="removed"]').waitFor();
-    await page.locator('.code-main [role="textbox"]').click();
-    await page.keyboard.type('hello again');
-    await page.keyboard.press('Enter');
-    await page.getByRole('alert').first().waitFor({ timeout: 10_000 });
-    await shot(
-      page,
-      `${tag}-08-removed`,
-      'Its account was removed: the thread stays to read and says why it cannot go on',
     );
   } finally {
     await app.close();

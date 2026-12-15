@@ -19,10 +19,9 @@ import {
   AddedAccounts,
   accountNamesNow,
   addressesOf,
-  NewThreadsBadge,
-  NewThreadsItem,
   SignInButton,
   SignInFlow,
+  UseControl,
   useSignInWay,
 } from '../../accounts';
 import { ACTION, ToolVersion, UpdateBlock, useUpdateFailed } from '../../toolUpdates/card';
@@ -324,13 +323,9 @@ function ToolCard({
             )}
           </>
         ) : (
-          <AccountEnd
-            provider={provider}
-            others={others}
-            menu={<NewThreadsItem providerId={provider.id} homeId={OWN_HOME} />}
-          >
+          <AccountEnd provider={provider} others={others}>
             {account?.plan != null && <Badge>{account.plan}</Badge>}
-            <NewThreadsBadge providerId={provider.id} homeId={OWN_HOME} />
+            <UseControl provider={provider} homeId={OWN_HOME} />
           </AccountEnd>
         )}
       </SettingsRow>

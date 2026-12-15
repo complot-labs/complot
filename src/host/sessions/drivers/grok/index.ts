@@ -94,10 +94,25 @@ export interface GrokDeps {
  * or anything under `node_modules`), which unpacks a copy of the program into the home it
  * starts with (its `grok-bootstrap.js`, 1.0.112).
  */
-/** The home an added account moves Grok to; `null` for the tool's own. */
+/**
+ * The added account Grok runs for: its sign-in file (`GROK_AUTH_PATH`, with Grok in its own
+ * home), else a home of its own (`GROK_HOME`); `null` for the tool's own account.
+ */
 function grokHomeOf(env: Readonly<Record<string, string>> | undefined): string | null {
-  const home = env?.GROK_HOME;
+  const home = env?.GROK_AUTH_PATH || env?.GROK_HOME;
   return home === undefined || home === '' ? null : home;
+}
+
+/**
+ * Whether Grok's answer to `initialize` offers the sign-in it keeps (`cached_token`): it does
+ * when someone is signed in, and does not with nobody (1.0.112, read on this computer).
+ */
+function offersCachedSignIn(result: unknown): boolean {
+  if (!isRecord(result)) return false;
+  const meta = isRecord(result._meta) ? result._meta : {};
+  if (meta.defaultAuthMethodId === 'cached_token') return true;
+  const methods = Array.isArray(result.authMethods) ? result.authMethods : [];
+  return methods.some((method) => isRecord(method) && method.id === 'cached_token');
 }
 
 export function isGrokProgram(path: string): boolean {
@@ -294,6 +309,10 @@ export class GrokDriver implements ProviderDriver {
         enough: (notes) => notes.some((note) => note.method === '_x.ai/settings/update'),
         log: this.#context.log,
       });
+      // Grok answers with nobody signed in too: it then offers no kept sign-in.
+      if (!offersCachedSignIn(looked.result)) {
+        return { state: 'signedOut', reason: words.signedOut, account: null };
+      }
       let plan: string | null = null;
       for (const note of looked.notifications) {
         if (note.method === '_x.ai/settings/update' && isRecord(note.params)) {

@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -7,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
@@ -15,9 +16,9 @@ import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
  * More than one account of a tool, in the real built app, with nothing real signed in to: the
  * demo tool stands in for Claude Code, Codex and Grok (`stand-ins.ts`), and the stand-in sign-in
  * program (`scripts/lib/standin-signin.mjs`) for each tool's own sign-in and sign-out, started
- * in the home the app made for the added account (the variable each maker documents). The test
- * plays the browser's part by writing the program's `approve-home` file. Every address is
- * invented.
+ * in the folder the app made for the added account. Each tool's own home is a scratch folder the
+ * test makes (its variable set for the app), never a real one. The test plays the browser's part
+ * by writing the program's `approve-home` file. Every address is invented.
  */
 
 const STAND_IN = join(ROOT, 'scripts', 'lib', 'standin-signin.mjs');
@@ -26,10 +27,15 @@ const ADDED = 'bruno.diaz@example.com';
 const ADDED_CODEX = 'carla.ruiz@example.com';
 
 const TOOLS = {
-  claude: { name: 'Claude Code', kind: 'page', plan: 'Claude Pro' },
-  codex: { name: 'Codex', kind: 'code', plan: 'Plus' },
-  grok: { name: 'Grok', kind: 'page', plan: 'SuperGrok' },
+  claude: { name: 'Claude Code', kind: 'page', plan: 'Claude Pro', variable: 'CLAUDE_CONFIG_DIR' },
+  codex: { name: 'Codex', kind: 'code', plan: 'Plus', variable: 'CODEX_HOME' },
+  grok: { name: 'Grok', kind: 'page', plan: 'SuperGrok', variable: 'GROK_HOME' },
 } as const;
+
+function put(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
 
 function setUp() {
   const base = join(ROOT, '.tmp');
@@ -37,8 +43,23 @@ function setUp() {
   const root = mkdtempSync(join(base, 'accounts-homes-'));
   const dataDir = join(root, 'data');
   const folder = (id: string): string => join(root, 'signin', id);
+  const own = (id: string): string => join(root, 'own', id);
+  // The tools' own homes: the person's settings, instructions, servers and conversations.
+  put(join(own('claude'), 'settings.json'), JSON.stringify({ model: 'own-model' }));
+  put(join(own('claude'), 'CLAUDE.md'), 'Own instructions');
+  put(join(own('claude'), 'skills', 'review', 'SKILL.md'), '# review');
+  put(join(own('claude'), 'projects', 'C--work', 'earlier.jsonl'), '{}');
+  put(
+    join(own('claude'), '.claude.json'),
+    JSON.stringify({ mcpServers: { docs: { command: 'docs-server' } }, theme: 'own' }),
+  );
+  put(join(own('codex'), 'config.toml'), 'model = "own-model"');
+  put(join(own('codex'), 'AGENTS.md'), 'Own instructions');
+  put(join(own('codex'), 'sessions', '2026', '12', '15', 'rollout-earlier.jsonl'), '{}');
+  put(join(own('grok'), 'sessions', 'earlier.json'), '{}');
   const standIns: Record<string, object> = {};
   const signIn: Record<string, { script: string; args: string[] }> = {};
+  const homes: Record<string, string> = {};
   for (const [id, tool] of Object.entries(TOOLS)) {
     mkdirSync(folder(id), { recursive: true });
     // The tool's own account is signed in already, in its own home.
@@ -50,15 +71,42 @@ function setUp() {
       name: tool.name,
       accountFile: join(folder(id), 'account.json'),
       reason: `${tool.name} is not signed in`,
+      // The first account's 5-hour window, apart from an added account's 33 %.
+      used: 70,
     };
-    signIn[id] = { script: STAND_IN, args: [tool.kind, folder(id), OWN, tool.plan] };
+    signIn[id] = {
+      script: STAND_IN,
+      args: [tool.kind, folder(id), OWN, tool.plan, tool.variable, own(id)],
+    };
+    homes[tool.variable] = own(id);
   }
   const env = {
+    ...homes,
     COMPLOT_PROVIDERS: ['demo', ...Object.keys(standIns)].join(','),
     COMPLOT_TEST_STAND_INS: JSON.stringify(standIns),
     COMPLOT_TEST_SIGN_IN: JSON.stringify({ tools: signIn, quietMs: 300, limitMs: 120_000 }),
   };
-  return { root, dataDir, folder, env };
+  return { root, dataDir, folder, own, env };
+}
+
+/** Every file under a folder with its text, by relative path (links followed). */
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (at: string) => {
+    for (const name of readdirSync(at)) {
+      const path = join(at, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else out[relative(dir, path)] = readFileSync(path, 'utf8');
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+function sameFile(a: string, b: string): boolean {
+  const one = statSync(a, { bigint: true });
+  const two = statSync(b, { bigint: true });
+  return one.ino === two.ino && one.dev === two.dev;
 }
 
 /** Every file under a folder, read as text, for what must never be in it. */
@@ -109,8 +157,25 @@ async function addAccount(page: Page, id: string, folder: string): Promise<strin
   return home;
 }
 
-test('add an account, start a thread in it, its own usage, then remove it', async () => {
-  const { root, dataDir, folder, env } = setUp();
+const popover = (page: Page): Locator => page.locator('.usage-popover');
+
+/** The ring's popover, opened by the pointer, on the Claude Code panel. */
+async function openUsage(page: Page): Promise<Locator> {
+  await page.locator('.usage-indicator[data-provider="claude"]').hover();
+  await expect(popover(page)).toBeVisible();
+  const panel = popover(page).locator('.usage-panel[data-provider="claude"][data-shown]');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+async function send(page: Page, text: string): Promise<void> {
+  await page.locator('.code-main [role="textbox"]').click();
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+}
+
+test('an added account is the same tool with another sign-in, switched where usage is seen', async () => {
+  const { root, dataDir, folder, own, env } = setUp();
   let app: ElectronApplication | undefined;
   try {
     let page: Page;
@@ -122,15 +187,15 @@ test('add an account, start a thread in it, its own usage, then remove it', asyn
 
     await openAccounts(page);
     // Antigravity, Cursor and OpenCode are not here; the three that can are offered Add account,
-    // with what a new home starts without said once, beside it.
+    // with no line on what a new account would start without: it starts with everything.
     for (const id of Object.keys(TOOLS)) {
       await expect(card(page, id).locator(`[data-add-account="${id}"]`)).toBeVisible();
     }
-    await expect(card(page, 'claude').locator('[data-add-account-block]')).toContainText(
-      "Starts with none of the first account's settings, instructions or history.",
+    await expect(card(page, 'claude').locator('[data-add-account-block]')).toHaveText(
+      'Add account',
     );
 
-    // Claude Code: a second account, signed in by the tool's own sign-in in its own home.
+    // Claude Code: a second account, signed in by the tool's own sign-in in its own folder.
     writeFileSync(join(folder('claude'), 'next-address'), ADDED);
     const claudeHome = await addAccount(page, 'claude', folder('claude'));
     const claudeRow = card(page, 'claude').locator(`[data-account-home="${claudeHome}"]`);
@@ -144,75 +209,121 @@ test('add an account, start a thread in it, its own usage, then remove it', asyn
     await expect(claudeCard.locator('.settings-usages:not([data-home-usage])')).not.toContainText(
       '33 %',
     );
-    expect(readFileSync(join(folder('claude'), 'calls.txt'), 'utf8')).toContain(
-      'start page in an added home',
-    );
-    // The first account is the tool's own home, never moved: its file is where it was.
-    expect(JSON.parse(readFileSync(join(folder('claude'), 'account.json'), 'utf8')).label).toBe(
-      OWN,
-    );
+    // One account in use: the first one; Use on the other.
+    await expect(claudeCard.locator('[data-in-use="own"]')).toHaveText('In use');
+    await expect(claudeRow.locator(`[data-use-account="${claudeHome}"]`)).toHaveText('Use');
+
+    // Its folder keeps only the sign-in; the rest is the tool's own home, linked.
     const claudeFolder = join(dataDir, 'accounts', 'claude', claudeHome);
     expect(existsSync(join(claudeFolder, 'account.json'))).toBe(true);
+    expect(existsSync(join(folder('claude'), 'account.json'))).toBe(true);
+    for (const name of ['projects', 'skills']) {
+      expect(lstatSync(join(claudeFolder, name)).isSymbolicLink()).toBe(true);
+    }
+    for (const name of ['settings.json', 'CLAUDE.md']) {
+      expect(sameFile(join(claudeFolder, name), join(own('claude'), name))).toBe(true);
+    }
+    // The person's own MCP servers, and nothing else of the first identity file.
+    expect(JSON.parse(readFileSync(join(claudeFolder, '.claude.json'), 'utf8'))).toEqual({
+      mcpServers: { docs: { command: 'docs-server' } },
+    });
 
-    // Codex and Grok, the same way. Grok's home never holds a program of its own.
+    // Codex and Grok, the same way. Codex links; Grok's folder holds its sign-in and nothing of
+    // the program.
     writeFileSync(join(folder('codex'), 'next-address'), ADDED_CODEX);
     const codexHome = await addAccount(page, 'codex', folder('codex'));
     await expect(
       card(page, 'codex').locator(`[data-account-home="${codexHome}"] .acc-address-text`),
     ).toHaveText('car…@example.com');
+    const codexFolder = join(dataDir, 'accounts', 'codex', codexHome);
+    expect(lstatSync(join(codexFolder, 'sessions')).isSymbolicLink()).toBe(true);
+    expect(sameFile(join(codexFolder, 'config.toml'), join(own('codex'), 'config.toml'))).toBe(
+      true,
+    );
     const grokHome = await addAccount(page, 'grok', folder('grok'));
     const grokFolder = join(dataDir, 'accounts', 'grok', grokHome);
-    expect(readdirSync(grokFolder)).toEqual(['account.json']);
+    expect(readdirSync(grokFolder)).toContain('account.json');
     expect(existsSync(join(grokFolder, 'bin'))).toBe(false);
+    const ownClaude = snapshot(own('claude'));
     await closeSettings(page);
 
-    // A new thread: its tool has two accounts now, so the composer offers the pick.
-    const pick = page.locator('[data-control="account"]');
-    await expect(pick).toBeVisible();
-    await expect(pick).toContainText('ana…@example.com');
-    await pick.click();
-    await page.getByRole('menuitemradio', { name: 'bru…@example.com' }).click();
-    await expect(pick).toContainText('bru…@example.com');
-    await page.locator('.code-main [role="textbox"]').click();
-    await page.keyboard.type('whichaccount');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('Signed in as bru…@example.com in an added home.')).toBeVisible({
-      timeout: 30_000,
-    });
-    // A thread that has begun says which account it is in.
-    await expect(page.locator(`[data-account-mark="${claudeHome}"]`)).toContainText(
-      'bru…@example.com',
-    );
-
-    // A fork goes on with the conversation, which lives in that account's home: it stays there.
-    const said = page.getByText('Signed in as bru…@example.com in an added home.');
-    await page.locator('.code-main').getByRole('button', { name: 'Fork from here' }).last().click();
+    // No account anywhere in the chat: no pick in the composer, no mark on a thread.
+    await expect(page.locator('[data-control="account"]')).toHaveCount(0);
+    await send(page, 'whichaccount');
     await expect(
-      page
-        .locator('.code-main')
-        .getByText(/^Fork of/)
-        .first(),
-    ).toBeVisible();
-    await expect(page.locator(`[data-account-mark="${claudeHome}"]`)).toContainText(
-      'bru…@example.com',
-    );
-    await page.locator('.code-main [role="textbox"]').click();
-    await page.keyboard.type('whichaccount');
-    await page.keyboard.press('Enter');
-    await expect(page.getByText(/^Signed in as .+ in (an added|my own) home\.$/)).toHaveCount(2, {
-      timeout: 30_000,
-    });
-    await expect(said).toHaveCount(2);
+      page.getByText(
+        'Signed in as ana…@example.com in my own home. Turn 1 of this conversation. My settings say model own-model.',
+      ),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-account-mark]')).toHaveCount(0);
 
-    // Remove: the tool signs it out in that home, then the folder the app made goes.
+    // The ring's popover: each account, its plan and its own usage; Use switches at once.
+    await expect(page.locator('.usage-indicator[data-provider="claude"]')).toHaveAttribute(
+      'aria-label',
+      'Claude Code usage 70 %',
+    );
+    let panel = await openUsage(page);
+    await expect(panel.locator('[data-account-block]')).toHaveCount(2);
+    await expect(panel.locator('[data-account-block="own"]')).toContainText('ana…@example.com');
+    await expect(panel.locator('[data-account-block="own"] [data-in-use="own"]')).toBeVisible();
+    const added = panel.locator(`[data-account-block="${claudeHome}"]`);
+    await expect(added).toContainText('bru…@example.com');
+    await expect(added).toContainText('Claude Pro');
+    await expect(added).toContainText('33 %');
+    // The pointer travels from the ring to the button: the popover stays.
+    await added.locator(`[data-use-account="${claudeHome}"]`).click();
+    await expect(added.locator(`[data-in-use="${claudeHome}"]`)).toBeVisible();
+    await expect(
+      panel.locator('[data-account-block="own"] [data-use-account="own"]'),
+    ).toBeVisible();
+    // The ring reads the account in use: the added account's fullest window (its weekly 40 %),
+    // no longer the first account's 70 %.
+    await expect(page.locator('.usage-indicator[data-provider="claude"]')).toHaveAttribute(
+      'aria-label',
+      'Claude Code usage 40 %',
+    );
+    await page.mouse.move(4, 400);
+    await expect(popover(page)).toHaveCount(0);
+
+    // The same conversation goes on, on the other sign-in, with the person's own settings.
+    await send(page, 'whichaccount');
+    await expect(
+      page.getByText(
+        'Signed in as bru…@example.com in an added home. Turn 2 of this conversation. My settings say model own-model.',
+      ),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // With the keyboard: the ring, the row of tools, then Use on the first account.
+    // Reached with Tab, the ring opens as hover does (its key comes up on it).
+    const ring = page.locator('.usage-indicator[data-provider="claude"]');
+    await ring.focus();
+    await ring.dispatchEvent('keyup', { key: 'Tab' });
+    panel = popover(page).locator('.usage-panel[data-provider="claude"][data-shown]');
+    await expect(panel).toBeVisible();
+    const useOwn = panel.locator('[data-use-account="own"]');
+    for (let step = 0; step < 8; step++) {
+      await page.keyboard.press('Tab');
+      if (await useOwn.evaluate((node) => node === document.activeElement)) break;
+    }
+    await expect(useOwn).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(panel.locator('[data-account-block="own"] [data-in-use="own"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Settings › Accounts has the same Use; the added account in use again, then removed.
     await openAccounts(page);
+    await expect(card(page, 'claude').locator('[data-in-use="own"]')).toHaveText('In use');
+    await card(page, 'claude').locator(`[data-use-account="${claudeHome}"]`).click();
+    await expect(card(page, 'claude').locator(`[data-in-use="${claudeHome}"]`)).toHaveText(
+      'In use',
+    );
     await card(page, 'claude').locator(`[data-account-menu="claude:${claudeHome}"]`).click();
     await page.getByRole('menuitem', { name: 'Remove' }).click();
     const confirm = page.getByRole('alertdialog', { name: 'Remove this Claude Code account?' });
-    await expect(confirm).toContainText('Claude Code signs it out, and the folder made for it');
+    await expect(confirm).toContainText(
+      'Claude Code signs it out, and the folder made for it is deleted. Its threads stay.',
+    );
     await confirm.getByRole('button', { name: 'Remove' }).click();
-    // Settings stays open over it: the row goes once the tool has signed it out.
-    await expect(card(page, 'claude')).toBeVisible();
     await expect(card(page, 'claude').locator(`[data-account-home="${claudeHome}"]`)).toHaveCount(
       0,
       { timeout: 20_000 },
@@ -221,25 +332,21 @@ test('add an account, start a thread in it, its own usage, then remove it', asyn
     expect(readFileSync(join(folder('claude'), 'calls.txt'), 'utf8')).toContain(
       'start logout in an added home',
     );
+    // Its folder is gone, links as links: every file of the tool's own home is still there.
     expect(existsSync(claudeFolder)).toBe(false);
-    // The first account is untouched.
+    expect(snapshot(own('claude'))).toEqual(ownClaude);
     expect(existsSync(join(folder('claude'), 'account.json'))).toBe(true);
+    // One account again: nothing to mark.
+    await expect(card(page, 'claude').locator('[data-in-use]')).toHaveCount(0);
     await closeSettings(page);
 
-    // The thread stays to read, and says why it cannot go on.
-    await expect(said.first()).toBeVisible();
-    await expect(page.locator('[data-account-mark="removed"]')).toHaveText(
-      'Its Claude Code account was removed, so it can only be read',
-    );
-    await page.locator('.code-main [role="textbox"]').click();
-    await page.keyboard.type('hello again');
-    await page.keyboard.press('Enter');
-    // The host refuses the message with the reason, and it is not sent to any account.
+    // The conversation goes on, on the account left.
+    await send(page, 'whichaccount');
     await expect(
-      page.getByRole('alert').filter({ hasText: 'The message was not sent' }),
-    ).toContainText('This conversation used a Claude Code account that was removed.', {
-      timeout: 10_000,
-    });
+      page.getByText('Signed in as ana…@example.com in my own home. Turn 3 of this conversation.', {
+        exact: false,
+      }),
+    ).toBeVisible({ timeout: 30_000 });
 
     // No whole address outside the tools' own homes: not in the app's database, logs or settings.
     await app.close();
