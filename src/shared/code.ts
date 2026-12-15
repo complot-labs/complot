@@ -144,6 +144,11 @@ export interface StartThreadParams {
    * one: `own` or an added account's id. Absent: the account set for new threads.
    */
   readonly accountHome?: string;
+  /**
+   * One of the tool's own earlier sessions (from `sessions.earlierSessions`) the thread continues
+   * with the tool's own resume. It starts in the folder that session ran in, never a worktree.
+   */
+  readonly resume?: { readonly sessionId: string; readonly title: string | null };
 }
 
 export interface StartedThread {

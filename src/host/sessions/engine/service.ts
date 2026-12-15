@@ -87,6 +87,11 @@ export type CreateThreadInput = Params<'createThread'> & {
    * contributor instead.
    */
   readonly extras?: SessionContribution | null;
+  /**
+   * An earlier session of the tool (an id from `earlierSessions`) this thread continues, by the
+   * tool's own resume, from its first message on.
+   */
+  readonly providerSessionId?: string | null;
 };
 
 /** How a turn started with `sendAndWait` ended. */

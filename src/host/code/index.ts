@@ -1,6 +1,7 @@
 import { RpcError } from '../../shared/rpc/errors';
 import { bool, idSegment, oneOf, record, refName, str, strArray } from '../git/validate';
 import { defineDomain } from '../kernel/domain';
+import { SESSION_ID } from '../sessions/earlier';
 import * as v from '../sessions/engine/validate';
 import { codeMigrations } from './migrations';
 import { CodeService } from './service';
@@ -9,6 +10,16 @@ import { CodeStore } from './store';
 const MAX_THREADS = 500;
 /** Base64 of the largest picture the composer accepts, with room for padding. */
 const MAX_IMAGE_TEXT = 7 * 1024 * 1024;
+
+/** An earlier session to continue: an id the tool's command line can only read as an id. */
+function resumeOf(raw: unknown): { sessionId: string; title: string | null } {
+  const p = record(raw);
+  const sessionId = p.sessionId;
+  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
+    throw new RpcError('invalid_params', 'resume.sessionId is not a session id');
+  }
+  return { sessionId, title: v.optStr(p.title, 'title', 500) };
+}
 
 /**
  * The Code section's host side: where each thread runs, the snapshots around
@@ -77,6 +88,7 @@ export default defineDomain('code', {
           ...(p.accountHome === undefined || p.accountHome === null
             ? {}
             : { accountHome: idSegment(p.accountHome, 'accountHome') }),
+          ...(p.resume === undefined || p.resume === null ? {} : { resume: resumeOf(p.resume) }),
         });
       },
       prepareSpare: (params) => {

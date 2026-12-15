@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type {
   Capability,
+  EarlierSession,
   GenerateRequest,
   GenerateResult,
   ProviderLimits,
@@ -29,6 +30,7 @@ import {
   toolSettingsFrom,
 } from './catalog';
 import { replayedClaudeDriver } from './dev-replay';
+import { claudeConfigDir, readEarlierSessions } from './earlier';
 import { ClaudeLimits, readUsage } from './limits';
 import { type Located, locateClaude } from './locate';
 import { killTree, maskEmails, type RunResult, runOnce, toolEnvironment } from './process';
@@ -318,7 +320,14 @@ export class ClaudeDriver implements ProviderDriver {
             },
       capabilities,
       missing,
+      // Its sessions are files in its configuration folder; `--resume` continues any of them.
+      listsSessions: true,
     };
+  }
+
+  async earlierSessions(cwd: string): Promise<readonly EarlierSession[]> {
+    this.#life.check();
+    return readEarlierSessions(claudeConfigDir(), cwd);
   }
 
   /**

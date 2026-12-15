@@ -32,6 +32,7 @@ import type {
   ToolServerRef,
   TurnInput,
 } from '../driver';
+import { cleanEarlier } from '../earlier';
 import { probeFile } from '../media/probe';
 import {
   absoluteIn,
@@ -467,6 +468,25 @@ export class SessionEngine {
     return this.#commands.of(params.providerId, params.threadId);
   }
 
+  /** The tool's own earlier sessions in a folder, less the ones a thread already holds. */
+  async earlierSessions(params: Params<'earlierSessions'>): Promise<Result<'earlierSessions'>> {
+    this.#requireProvider(params.providerId);
+    const driver = this.#o.providers.driver(params.providerId);
+    const status = this.#o.providers.status(params.providerId);
+    if (driver?.earlierSessions === undefined || status?.listsSessions !== true) return [];
+    if (!this.#o.providers.can(params.providerId, 'resume')) return [];
+    const found = await driver.earlierSessions(params.cwd);
+    const held = new Set<string>();
+    for (const archived of [false, true]) {
+      for (const record of this.#store.listThreads(null, archived)) {
+        if (record.providerId !== params.providerId) continue;
+        if (record.providerSessionId !== null) held.add(record.providerSessionId);
+        if (record.forkOf !== null) held.add(record.forkOf);
+      }
+    }
+    return cleanEarlier(found, held);
+  }
+
   isReady(providerId: ProviderId): boolean {
     return this.#o.providers.status(providerId)?.state === 'ready';
   }
@@ -547,7 +567,8 @@ export class SessionEngine {
       controls: controls.values,
       cwd: params.cwd,
       instructions: params.instructions,
-      providerSessionId: null,
+      // An earlier session of the tool, continued: its first message resumes it.
+      providerSessionId: params.providerSessionId ?? null,
       forkOf: null,
       state: 'idle',
       pendingRequestId: null,

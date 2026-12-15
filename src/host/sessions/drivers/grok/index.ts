@@ -14,7 +14,12 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Capability, ProviderLimits, SessionControl } from '../../../../shared/sessions.ts';
+import type {
+  Capability,
+  EarlierSession,
+  ProviderLimits,
+  SessionControl,
+} from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,
@@ -24,6 +29,7 @@ import type {
   ProviderProbe,
   SessionOptions,
 } from '../../driver.ts';
+import { listEarlierSessions, listsSessions } from '../acp/earlier.ts';
 import { onPath, resolveExecutable } from '../acp/executable.ts';
 import { handshake } from '../acp/handshake.ts';
 import { RpcFailure } from '../acp/jsonrpc.ts';
@@ -321,7 +327,26 @@ export class GrokDriver implements ProviderDriver {
       account: this.#plan ? { label: null, plan: this.#plan } : null,
       capabilities,
       missing,
+      listsSessions: listsSessions(caps),
     };
+  }
+
+  /** Its own sessions in `cwd`: `session/list`, asked of Grok started there. */
+  async earlierSessions(cwd: string): Promise<readonly EarlierSession[]> {
+    this.#life.check();
+    const located = this.#locate();
+    if (located.kind !== 'found') return [];
+    return listEarlierSessions(
+      {
+        spec: { path: located.path, args: GROK_ARGS, cwd, env: GROK_ENV },
+        start: this.#start(),
+        clientVersion: this.#deps.clientVersion ?? '0.0.0',
+        timeoutMs: 30_000,
+        signal: this.#life.signal,
+        log: this.#context.log,
+      },
+      cwd,
+    );
   }
 
   /**
