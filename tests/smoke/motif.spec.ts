@@ -78,12 +78,15 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     const first = await levels();
     await expect.poll(levels).not.toBe(first);
 
-    // The backdrop is not there at first, then fades in and starts to move.
+    // The backdrop is not there at first, then fades in. It is still at rest: a press on the
+    // background swells its light, and only then are frames drawn.
     await page.click('[data-tab="backdrop"]');
     await expect(backdrop(page)).toHaveAttribute('data-phase', 'settled', { timeout: 15_000 });
     await expect(backdrop(page)).toHaveAttribute('data-renderer', /^(webgl|software)$/);
     await expect(page.locator('canvas.motif-backdrop-canvas')).toHaveCount(1);
     await expect.poll(() => running(app as ElectronApplication, page)).toBe('true');
+    const box = await backdrop(page).boundingBox();
+    if (box !== null) await page.mouse.click(box.x + box.width * 0.92, box.y + box.height * 0.92);
     await expect
       .poll(async () => Number(await backdrop(page).getAttribute('data-frames')), {
         timeout: 10_000,

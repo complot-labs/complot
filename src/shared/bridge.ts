@@ -39,6 +39,12 @@ export const IPC = {
   voiceOpen: 'voice:open',
   /** renderer → main (invoke): show the system's folder dialog; answers with the path or null. */
   dialogPickFolder: 'dialog:pick-folder',
+  /** renderer → main (invoke): keep this picture (JPEG bytes) as the background; answers its stamp. */
+  backdropKeep: 'backdrop:keep',
+  /** renderer → main (invoke): the bytes of the background picture, or null when there is none. */
+  backdropRead: 'backdrop:read',
+  /** renderer → main (invoke): forget the background picture. */
+  backdropRemove: 'backdrop:remove',
   /** main → renderer: ask this in the window's own dialog (a `WindowQuestion`), or take it back. */
   windowAsk: 'window:ask',
   /** renderer → main: the question is on screen, or the person's answer to it. */
@@ -133,5 +139,15 @@ export interface Bridge {
     pathOf(file: File): string | null;
     /** Shows the system's folder dialog. Null when the person cancelled. */
     pickFolder(): Promise<string | null>;
+  };
+  /** One's own background picture, kept in the app's data folder. */
+  readonly backdrop: {
+    /**
+     * Keeps a picture, already decoded and made a JPEG by the page, as the app's own copy.
+     * Answers the copy's stamp (it changes with every picture), or null when it was refused.
+     */
+    keep(jpeg: Uint8Array): Promise<string | null>;
+    read(): Promise<Uint8Array | null>;
+    remove(): Promise<void>;
   };
 }

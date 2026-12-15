@@ -14,14 +14,11 @@ function sceneOf(): Scene {
 }
 
 const MOMENTS: readonly (readonly [string, Partial<Moment>])[] = [
-  ['at rest', { time: 0 }],
-  ['later', { time: 37.25 }],
-  ['under the pointer', { time: 5.5, pointerX: 30, pointerY: 20, light: 0.8 }],
-  ['with a wave passing', { time: 9, waves: [{ x: 20, y: 30, age: 0.3 }] }],
+  ['at rest', {}],
+  ['with a swell coming up', { waves: [{ x: 20, y: 30, age: 0.1 }] }],
   [
-    'with three waves crossing',
+    'with three swells alive',
     {
-      time: 9,
       waves: [
         { x: 20, y: 30, age: 1.9 },
         { x: 50, y: 10, age: 0.8 },
@@ -29,8 +26,8 @@ const MOMENTS: readonly (readonly [string, Partial<Moment>])[] = [
       ],
     },
   ],
-  ['dissolving', { time: 12, dissolve: 0.45, originX: 36, originY: 22 }],
-  ['gone', { time: 12, dissolve: 1, originX: 36, originY: 22 }],
+  ['dissolving', { dissolve: 0.45, originX: 36, originY: 22 }],
+  ['gone', { dissolve: 1, originX: 36, originY: 22 }],
 ];
 
 /** These tests draw whole frames cell by cell: slow on a busy machine, never wrong for it. */
@@ -57,9 +54,9 @@ describe('the background in software', SLOW, () => {
   it('draws the same frame twice, whatever came between', () => {
     const first = new Uint8ClampedArray(scene.cols * scene.rows * 4);
     const again = new Uint8ClampedArray(first.length);
-    renderer.draw({ ...REST, time: 3 }, color, first);
-    renderer.draw({ ...REST, time: 80, light: 1, pointerX: 4, pointerY: 4 }, color, again);
-    renderer.draw({ ...REST, time: 3 }, color, again);
+    renderer.draw(REST, color, first);
+    renderer.draw({ ...REST, waves: [{ x: 4, y: 4, age: 0.5 }] }, color, again);
+    renderer.draw(REST, color, again);
     expect(again).toEqual(first);
   });
 });

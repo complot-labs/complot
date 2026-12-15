@@ -272,8 +272,8 @@ describe('ink over glass', () => {
 
     /**
      * The translucent window: the sidebar is frosted over the base, the surface with the
-     * living background on it. Blurred, the dots reach the pane as a faint haze of ink, a few
-     * percent at their brightest (a dot covers about 6 % of its cell); 15 % is held here. On
+     * living background on it. Blurred, the glow reaches the pane as a faint haze of ink, a few
+     * percent where the sidebar stands (its light is heaviest at the far corner); 15 % is held here. On
      * the pane, every ink level keeps the floor it keeps on the solid sidebar.
      */
     it(`${theme}: the frosted sidebar reads as the solid one over the living background`, () => {
@@ -299,6 +299,55 @@ describe('ink over glass', () => {
           low('--text-3').ratio,
           `--text-3 on ${low('--text-3').surface}`,
         ).toBeGreaterThanOrEqual(FLOOR.text3);
+      }
+    });
+
+    /**
+     * The background the translucent window draws, at its harshest: the glow at its brightest
+     * (Intensity at 100, with the accent's extra) and one's own picture as white behind dark or
+     * black behind light, covered by the surface (`--picture-dim`). Behind the chat column both
+     * are veiled (`--veil-tint`, `--veil-tint-picture`), and the thread keeps every floor there;
+     * the frosted sidebar keeps its floors over the covered picture.
+     */
+    it(`${theme}: the thread and the sidebar read over the glow and over a picture`, () => {
+      for (const step of CONTRAST_STEPS) {
+        const tokens = tokensFor(css, theme, 'mono', step);
+        const base = tokenColor(tokens, '--bg-surface');
+        const share = (name: string): number => Number.parseFloat(tokens.get(name) ?? '') / 100;
+        const strongest = Math.min(
+          1,
+          Number.parseFloat(tokens.get('--backdrop-alpha') ?? '') * 1.2,
+        );
+        const glow = over({ ...tokenColor(tokens, '--text'), a: strongest }, base);
+        const picture = over({ ...base, a: share('--picture-dim') }, harshestBackdrop(theme));
+        const column = [
+          {
+            name: `the veil over the glow, contrast ${step}`,
+            color: over({ ...base, a: share('--veil-tint') }, glow),
+          },
+          {
+            name: `the veil over a picture, contrast ${step}`,
+            color: over({ ...base, a: share('--veil-tint-picture') }, picture),
+          },
+        ];
+        const sidebar = glassSurfaces(tokens, 'frost', picture).map((surface) => ({
+          ...surface,
+          name: `${surface.name} over a picture, contrast ${step}`,
+        }));
+        for (const on of [column, sidebar]) {
+          const low = (ink: string) => worst(measure(tokens, ink, on));
+          expect(low('--text').ratio, `--text on ${low('--text').surface}`).toBeGreaterThanOrEqual(
+            FLOOR.text,
+          );
+          expect(
+            low('--text-2').ratio,
+            `--text-2 on ${low('--text-2').surface}`,
+          ).toBeGreaterThanOrEqual(FLOOR.text2);
+          expect(
+            low('--text-3').ratio,
+            `--text-3 on ${low('--text-3').surface}`,
+          ).toBeGreaterThanOrEqual(FLOOR.text3);
+        }
       }
     });
   }

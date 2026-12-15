@@ -349,6 +349,15 @@
   --scrim-k: 50%; /* the scrim's share, for what the system draws over the page (the caption buttons) */
   /* The frosted sidebar of the translucent window: how much of the window color is in its body. */
   --frost-tint: 62%;
+  /*
+   * The background (docs/design.md §7.1): how strong the glow is at its brightest, how much of
+   * the surface is in the veil behind the chat column (over the glow, over one's own picture),
+   * and how far one's own picture is dimmed toward the surface everywhere.
+   */
+  --backdrop-alpha: 0.42;
+  --veil-tint: 84%;
+  --veil-tint-picture: 88%;
+  --picture-dim: 56%;
   /* Depth: one soft shadow under a floating surface, by how far it floats. */
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.5);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.5);
@@ -423,6 +432,10 @@
   --scrim: rgb(0 0 0 / 0.28);
   --scrim-k: 28%;
   --frost-tint: 64%;
+  --backdrop-alpha: 0.3;
+  --veil-tint: 78%;
+  --veil-tint-picture: 88%;
+  --picture-dim: 72%;
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.16);
   --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.2);
@@ -566,6 +579,38 @@
   --frost-sheen: none;
   --frost-rim: 0 0 0 var(--hair) var(--line);
   --frost-drop: var(--drop-none);
+  /*
+   * The veil behind the chat column, over the background the shell draws (docs/design.md §7.1):
+   * the surface at --veil-tint, blurred with the glass on, faded out at the column's edges.
+   */
+  --veil-blur: 28px;
+  --veil-fade: calc(var(--space-48) * 4);
+  /* Eased at both ends (a smoothstep in eight steps), so no line shows where the veil starts or ends. */
+  --veil-mask: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.04) calc(var(--veil-fade) * 0.125),
+    rgb(0 0 0 / 0.16) calc(var(--veil-fade) * 0.25),
+    rgb(0 0 0 / 0.32) calc(var(--veil-fade) * 0.375),
+    rgb(0 0 0 / 0.5) calc(var(--veil-fade) * 0.5),
+    rgb(0 0 0 / 0.68) calc(var(--veil-fade) * 0.625),
+    rgb(0 0 0 / 0.84) calc(var(--veil-fade) * 0.75),
+    rgb(0 0 0 / 0.96) calc(var(--veil-fade) * 0.875),
+    black var(--veil-fade),
+    black calc(100% - var(--veil-fade)),
+    rgb(0 0 0 / 0.96) calc(100% - var(--veil-fade) * 0.875),
+    rgb(0 0 0 / 0.84) calc(100% - var(--veil-fade) * 0.75),
+    rgb(0 0 0 / 0.68) calc(100% - var(--veil-fade) * 0.625),
+    rgb(0 0 0 / 0.5) calc(100% - var(--veil-fade) * 0.5),
+    rgb(0 0 0 / 0.32) calc(100% - var(--veil-fade) * 0.375),
+    rgb(0 0 0 / 0.16) calc(100% - var(--veil-fade) * 0.25),
+    rgb(0 0 0 / 0.04) calc(100% - var(--veil-fade) * 0.125),
+    transparent
+  );
+  --veil-filter: none;
+  --veil-body: color-mix(in srgb, var(--bg-surface) var(--veil-tint), transparent);
+  /* One's own picture, dimmed toward the surface so the sidebar and the start screen read on it. */
+  --picture-cover: color-mix(in srgb, var(--bg-surface) var(--picture-dim), transparent);
 
   /* Native colors, resolved and sent to main (caption buttons, window background). */
   --native-caption-bg: var(--bg-window);
@@ -675,6 +720,11 @@
   --frost-filter: blur(var(--frost-blur)) saturate(var(--glass-saturate)) var(--glass-clamp);
   --frost-body: color-mix(in srgb, var(--bg-window-solid) var(--frost-tint), transparent);
   --frost-sheen: linear-gradient(to bottom, var(--glass-sheen-top), transparent var(--space-48));
+  --veil-filter: blur(var(--veil-blur));
+}
+/* One's own picture carries more than the glow: the column's veil is thicker over it. */
+:root[data-backdrop="picture"] {
+  --veil-tint: var(--veil-tint-picture);
 }
 
 /* Nothing moves when the keyboard triggered it: surfaces appear at once and leave with a short fade. */
@@ -709,4 +759,5 @@
 :root[data-window="hidden"][data-glass] {
   --glass-filter: none;
   --frost-filter: none;
+  --veil-filter: none;
 }

@@ -116,6 +116,19 @@ const bridge: Bridge = {
       return typeof path === 'string' && path !== '' ? path : null;
     },
   },
+  backdrop: {
+    keep: async (jpeg: Uint8Array) => {
+      const stamp: unknown = await ipcRenderer.invoke(IPC.backdropKeep, jpeg);
+      return typeof stamp === 'string' && /^[a-z0-9]{1,24}$/.test(stamp) ? stamp : null;
+    },
+    read: async () => {
+      const bytes: unknown = await ipcRenderer.invoke(IPC.backdropRead);
+      return bytes instanceof Uint8Array ? bytes : null;
+    },
+    remove: async () => {
+      await ipcRenderer.invoke(IPC.backdropRemove);
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('complot', bridge);

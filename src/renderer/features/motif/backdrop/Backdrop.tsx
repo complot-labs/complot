@@ -1,8 +1,9 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import type { BackdropColor } from '../../../../shared/appearance';
+import type { BackdropColor, BackdropKind } from '../../../../shared/appearance';
 import { watchOnScreen } from '../../../lib/on-screen';
 import { onWindowVisibility } from '../../../lib/visibility';
 import { type Rgb, sameRgb, toRgb } from '../rgb';
+import { usePictureUrl } from './picture';
 import type { BackdropConfig, Renderer } from './protocol';
 import { cellSize, cellsFor, MAX_ZONES } from './scene';
 import { BackdropSession } from './session';
@@ -15,12 +16,16 @@ export type { BackdropZone } from './shared';
 export interface BackdropProps {
   /** Off: nothing is drawn (Appearance → Background). */
   readonly on?: boolean;
-  /** 10 to 100. */
+  /** The glow that comes with the app, or the person's own picture (when there is one). */
+  readonly kind?: BackdropKind;
+  /** The stamp of the person's own picture; empty while there is none. */
+  readonly picture?: string;
+  /** 10 to 100. The glow's only. */
   readonly intensity?: number;
-  /** 3, 4 or 5 pixels. */
-  readonly dotSize?: number;
+  /** The glow's grain: 3, 4 or 5 pixels. */
+  readonly grain?: number;
   readonly color?: BackdropColor;
-  /** A press on the background sends a wave through the dots, and the pointer carries a light. */
+  /** A press on the background swells the glow's light there. */
   readonly interactive?: boolean;
   /**
    * The shell already draws the background behind everything (the translucent window): this
@@ -32,9 +37,9 @@ export interface BackdropProps {
    * is where the dissolve starts.
    */
   readonly clearZones?: readonly BackdropZone[];
-  /** The composer has text: the backdrop calms to 60 %. */
+  /** The composer has text: the glow calms to 60 %. */
   readonly calm?: boolean;
-  /** Behind reading rather than an empty thread: the dots rest at a third and carry no light. */
+  /** Behind a screen with no veil of its own: the background rests quieter. */
   readonly quiet?: boolean;
   /** The first message was sent: the backdrop dissolves and releases everything. */
   readonly leaving?: boolean;
@@ -119,14 +124,17 @@ export function onBackground(event: PointerEvent): boolean {
 }
 
 /**
- * The living background: a grid of dots that breathes at rest, and a wave
- * from wherever the background is pressed. Mount it inside a positioned
+ * The background: a still glow, heavier toward one corner, that swells softly
+ * wherever the background is pressed; or the person's own picture, still and
+ * covered enough for text to read. Mount it inside a positioned
  * container that isolates its stacking (`isolation: isolate`): it fills the
  * container, behind everything in it.
  */
 export function Backdrop(props: BackdropProps) {
   if (props.on === false) return <NoBackdrop {...props} />;
   if (props.shared === true) return <StageNoteBackdrop {...props} />;
+  if (props.kind === 'picture' && (props.picture ?? '') !== '')
+    return <PictureBackdrop {...props} />;
   return <DrawnBackdrop {...props} />;
 }
 
@@ -195,7 +203,71 @@ function StageNoteBackdrop({
 function levelOf(phase: Phase, intensity: number, calm: boolean, quiet: boolean): number {
   if (phase !== 'shown' && phase !== 'settled') return 0;
   const strength = Math.min(100, Math.max(10, intensity)) / 100;
-  return strength * (quiet ? 0.35 : calm ? 0.6 : 1);
+  return strength * (quiet ? 0.55 : calm ? 0.6 : 1);
+}
+
+/**
+ * The person's own picture: still, covered by the surface enough for the sidebar and the start
+ * screen to read (`--picture-cover`), a little more behind a screen with no veil. It fades in once
+ * decoded and out on the first message; nothing else ever moves on it.
+ */
+function PictureBackdrop({ picture = '', quiet = false, leaving = false, onGone }: BackdropProps) {
+  const url = usePictureUrl(picture);
+  const gone = useLatest(onGone);
+  const [phase, setPhase] = useState<Phase>('waiting');
+
+  useEffect(() => {
+    if (url === undefined) return;
+    let live = true;
+    const image = new Image();
+    image.src = url;
+    void image
+      .decode()
+      .catch(() => undefined)
+      .then(() => {
+        if (live) setPhase((now) => (now === 'waiting' ? 'shown' : now));
+      });
+    return () => {
+      live = false;
+    };
+  }, [url]);
+
+  useEffect(() => {
+    if (phase !== 'shown') return;
+    const timer = setTimeout(
+      () => setPhase((now) => (now === 'shown' ? 'settled' : now)),
+      BACKDROP_FADE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the moment `leaving` turns true matters
+  useEffect(() => {
+    if (!leaving) return;
+    setPhase((now) => (now === 'gone' ? now : 'leaving'));
+    const timer = setTimeout(() => {
+      setPhase('gone');
+      gone.current?.();
+    }, BACKDROP_DISSOLVE_MS);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+
+  if (phase === 'gone') return null;
+  const level = phase === 'shown' || phase === 'settled' ? (quiet ? 0.7 : 1) : 0;
+  return (
+    <div
+      className="motif-backdrop"
+      data-kind="picture"
+      data-phase={phase}
+      aria-hidden="true"
+      style={{ '--motif-level': level } as CSSProperties}
+    >
+      <div
+        className="motif-backdrop-layer"
+        style={url === undefined ? undefined : { backgroundImage: `url("${url}")` }}
+      />
+    </div>
+  );
 }
 
 interface Box {
@@ -207,7 +279,7 @@ type Battery = EventTarget & { readonly charging: boolean };
 
 export function DrawnBackdrop({
   intensity = 60,
-  dotSize = 4,
+  grain = 4,
   color = 'ink',
   interactive = true,
   clearZones = NO_ZONES,
@@ -232,8 +304,7 @@ export function DrawnBackdrop({
   const [opened, setOpened] = useState(0);
   const gone = useLatest(onGone);
 
-  const size = Math.min(5, Math.max(3, Math.round(dotSize)));
-  const cell = cellSize(size);
+  const cell = cellSize(Math.min(5, Math.max(3, Math.round(grain))));
 
   // The box, in whole pixels.
   useEffect(() => {
@@ -445,25 +516,17 @@ export function DrawnBackdrop({
     };
   }, [phase, paused, opened]);
 
-  // The pointer's light, and a wave for a press on the background. The press is heard on the
+  // A swell for a press on the background. The press is heard on the
   // window: the empty thread lays its content beside the backdrop's layer, not inside it, so a
   // press there never passes through the backdrop's own container. It counts inside the
   // backdrop's box, in the app's own page (not in a menu or a dialog over it).
-  const lit = interactive && !quiet;
   useEffect(() => {
     const element = root.current;
     if (!interactive || phase !== 'settled' || element === null) return;
-    let last = 0;
     const cellAt = (event: PointerEvent): readonly [number, number] => {
       const rect = element.getBoundingClientRect();
       return [(event.clientX - rect.left) / cell, (event.clientY - rect.top) / cell];
     };
-    const move = (event: PointerEvent): void => {
-      if (!running.current || event.timeStamp - last < 33) return;
-      last = event.timeStamp;
-      session.current?.pointer(cellAt(event));
-    };
-    const leave = (): void => session.current?.pointer(undefined);
     const press = (event: PointerEvent): void => {
       if (!running.current || event.button !== 0 || !onBackground(event)) return;
       if (!(event.target instanceof Element) || event.target.closest('#root') === null) return;
@@ -475,21 +538,11 @@ export function DrawnBackdrop({
         event.clientY < rect.bottom;
       if (inside) session.current?.wave(cellAt(event));
     };
-    if (lit) {
-      window.addEventListener('pointermove', move, { passive: true });
-      document.documentElement.addEventListener('pointerleave', leave);
-    } else {
-      session.current?.pointer(undefined);
-    }
     window.addEventListener('pointerdown', press, { passive: true });
-    return () => {
-      window.removeEventListener('pointermove', move);
-      document.documentElement.removeEventListener('pointerleave', leave);
-      window.removeEventListener('pointerdown', press);
-    };
-  }, [phase, cell, interactive, lit]);
+    return () => window.removeEventListener('pointerdown', press);
+  }, [phase, cell, interactive]);
 
-  // The way out: a ring leaves the composer and takes the dots with it; still, they simply fade.
+  // The way out: a ring leaves the composer and takes the light with it; still, it simply fades.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the moment `leaving` turns true matters
   useEffect(() => {
     if (!leaving) return;
@@ -527,7 +580,6 @@ export function DrawnBackdrop({
   const style = {
     '--motif-level': levelOf(phase, intensity, calm, quiet),
     '--motif-cell': `${cell}px`,
-    '--motif-dot': `${size / 2}px`,
     '--motif-cols': config?.cols ?? 1,
     '--motif-rows': config?.rows ?? 1,
   } as CSSProperties;
@@ -535,6 +587,7 @@ export function DrawnBackdrop({
     <div
       ref={root}
       className="motif-backdrop"
+      data-kind="glow"
       data-color={color}
       data-phase={phase}
       aria-hidden="true"

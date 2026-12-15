@@ -5,7 +5,13 @@ import { LicensesControl } from '../about/licenses';
 import { type BlockComponent, buildModel, type CustomComponent, type ModelInput } from './model';
 import { pageTools } from './page-tools';
 import { AccountsPage, AccountsTools } from './pages/accounts';
-import { AccentControl, FontFamilyControl, TextSample, ThemeControl } from './pages/appearance';
+import {
+  AccentControl,
+  BackdropKindControl,
+  FontFamilyControl,
+  TextSample,
+  ThemeControl,
+} from './pages/appearance';
 import { CodeTools, GitTools, ProjectSettingsBlock, ProjectWorktreesBlock } from './pages/code';
 import {
   GithubControl,
@@ -38,6 +44,7 @@ export const CONTROLS: Readonly<Record<string, CustomComponent>> = {
   'appearance.theme': ThemeControl,
   'appearance.accent': AccentControl,
   'appearance.fontFamily': FontFamilyControl,
+  'appearance.backdropKind': BackdropKindControl,
   'models.writer': WriterControl,
   'git.github': GithubControl,
   'git.identityName': IdentityNameControl,

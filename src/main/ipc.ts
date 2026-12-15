@@ -2,6 +2,7 @@ import { dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from 'ele
 import type { Logger } from '../node/log';
 import { IPC, type RendererErrorReport, type WindowChrome } from '../shared/bridge';
 import type { WindowAsker } from './ask';
+import { keepPicture, looksLikeJpeg, readPicture, removePicture } from './backdrop-picture';
 import type { HostSupervisor } from './host-supervisor';
 import type { MainWindow } from './main-window';
 import { originOf } from './security';
@@ -12,6 +13,8 @@ export interface IpcOptions {
   readonly allowedOrigins: readonly string[];
   /** Questions main asks in the window: the page's answers go to it. */
   readonly asker: WindowAsker;
+  /** Where the app keeps its own files (the background picture). */
+  readonly dataDir: string;
   readonly log: Logger;
 }
 
@@ -67,6 +70,20 @@ export function registerIpc(options: IpcOptions): void {
       properties: ['openDirectory', 'createDirectory'],
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
+
+  // One's own background picture: only the main window may keep, read or forget it.
+  const fromMain = (event: IpcMainInvokeEvent): boolean =>
+    fromApp(event) && options.mainWindow()?.window.webContents === event.sender;
+  ipcMain.handle(IPC.backdropKeep, async (event, bytes: unknown) => {
+    if (!fromMain(event) || !looksLikeJpeg(bytes)) return null;
+    return keepPicture(options.dataDir, bytes);
+  });
+  ipcMain.handle(IPC.backdropRead, async (event) =>
+    fromMain(event) ? readPicture(options.dataDir) : null,
+  );
+  ipcMain.handle(IPC.backdropRemove, async (event) => {
+    if (fromMain(event)) await removePicture(options.dataDir);
   });
 
   let windowStart = Date.now();

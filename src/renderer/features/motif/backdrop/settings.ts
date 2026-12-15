@@ -1,16 +1,20 @@
 import { useSetting } from '../../../lib/settings';
 import type { BackdropProps } from './Backdrop';
 
-type Look = Required<Pick<BackdropProps, 'on' | 'intensity' | 'dotSize' | 'color' | 'interactive'>>;
+type Look = Required<
+  Pick<BackdropProps, 'on' | 'kind' | 'picture' | 'intensity' | 'grain' | 'color' | 'interactive'>
+>;
 
 /** The background as the person set it in Appearance. */
 export function useBackdropLook(): Look {
   const on = useSetting('appearance.backdrop');
+  const kind = useSetting('appearance.backdropKind');
+  const picture = useSetting('appearance.backdropPictureStamp');
   const interactive = useSetting('appearance.backdropInteractive');
   const intensity = useSetting('appearance.backdropIntensity');
-  const dotSize = useSetting('appearance.backdropDotSize');
+  const grain = useSetting('appearance.backdropDotSize');
   const color = useSetting('appearance.backdropColor');
-  return { on, interactive, intensity, dotSize, color };
+  return { on, kind, picture, interactive, intensity, grain, color };
 }
 
 /**

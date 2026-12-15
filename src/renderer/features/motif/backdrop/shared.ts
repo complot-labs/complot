@@ -20,3 +20,9 @@ export interface StageNote {
 }
 
 export const stageNote = createStore<StageNote | undefined>(undefined);
+
+/**
+ * How many chat columns on screen veil the background the shell draws. While one does, the
+ * background stays at full strength behind the conversation: the veil keeps the text reading.
+ */
+export const veils = createStore<number>(0);

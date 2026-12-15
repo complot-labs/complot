@@ -22,6 +22,7 @@ import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { Icon, type IconName } from '../../ui/Icon';
 import { OpenSideProvider } from '../../ui/open-side';
+import { BackdropVeil } from '../motif/backdrop/Veil';
 import { AppMark } from '../motif/mark/AppMark';
 import { TasksChip } from './Plan';
 import { StageContext, type StageLink } from './stage';
@@ -195,6 +196,8 @@ export function ThreadStage({
             {background}
           </div>
         )}
+        {/* The veil behind the column: the background the shell draws stays whole at the sides. */}
+        <BackdropVeil />
         <div className="th-stage-body">{children}</div>
         <div ref={dock} className="th-dock">
           {empty &&
