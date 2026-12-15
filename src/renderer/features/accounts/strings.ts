@@ -103,7 +103,7 @@ export const accountsStrings = defineStrings({
     removeLine: (tool: string) =>
       `${tool} cierra su sesión y se borra la carpeta creada para ella. Sus hilos se conservan.`,
     removeStoreLine: (tool: string) =>
-      `Se borra su sesión de ${tool}, sin cerrar la tuya. Sus hilos se conservan.`,
+      `Se borra su sesión de ${tool}, sin cerrar la de la cuenta propia. Sus hilos se conservan.`,
     removeFailed: 'La cuenta se mantuvo',
     addFailed: 'No se pudo agregar la cuenta',
     noWay: (tool: string) => `Aún no hay una forma probada de guardar otra cuenta de ${tool}`,

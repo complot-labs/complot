@@ -3,7 +3,9 @@
  * under the tool's own, with its name, its half-hidden address, its plan, In use or Use, and a
  * menu (Rename, Remove). Add account makes a folder for it inside the app's data folder that holds
  * only its sign-in (everything else is the tool's own home, linked) and starts the tool's own
- * sign-in there. A tool that keeps one account says so in one line and has no Add account.
+ * sign-in there. A tool with a second store in its own home instead (`STORE_TOOLS`, Antigravity)
+ * holds one added account there: once it exists, Add account is absent, with no line. A tool that
+ * keeps one account says so in one line and has no Add account.
  */
 import { type ReactNode, useState } from 'react';
 import {
