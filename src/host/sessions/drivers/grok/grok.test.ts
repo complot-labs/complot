@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { presentControls } from '../../../../shared/wording.ts';
 import type { DriverContext, ProviderDriver } from '../../driver.ts';
+import type { CommandRunner, ProcessSpec } from '../acp/process.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { type GrokDeps, GrokDriver } from './index.ts';
@@ -21,6 +22,7 @@ import {
   grokWindows,
   usageMethods,
 } from './limits.ts';
+import { whoamiSignedIn } from './signin.ts';
 import { grokStrings } from './strings.ts';
 
 function fixture(name: string) {
@@ -510,5 +512,166 @@ describe('grok usage, as its own billing request reports it', () => {
       unavailable: grokStrings.en.limitsNone,
       updatedAt: 5,
     });
+  });
+});
+
+describe('grok sign-in, as each version says it', () => {
+  // Grok 2.0.21 ("unified") answered `initialize` signed out with only this sign-in and no
+  // default, and `grok whoami --format json` with this, exit 0 (scratch homes, 2026-12-15).
+  const GROK2_METHODS = [{ id: 'grok.com', name: 'Cursor', description: 'Sign in with Cursor' }];
+  const SIGNED_OUT = `${JSON.stringify(
+    {
+      status: 'unauthenticated',
+      isAuthenticated: false,
+      hasAccessToken: false,
+      hasRefreshToken: false,
+      message: 'Not logged in',
+    },
+    null,
+    2,
+  )}\n`;
+  // Not seen here: no sign-in was finished. Its help says the output follows `agent status`,
+  // whose signed-in shape is the Cursor driver's test; the values are invented.
+  const SIGNED_IN = JSON.stringify({
+    status: 'authenticated',
+    isAuthenticated: true,
+    hasAccessToken: true,
+    hasRefreshToken: true,
+    userInfo: { email: 'ana.lopez@example.com', userId: 1 },
+  });
+
+  /** The recorded exchange, with `initialize` answered as Grok 2.0.21 answered it signed out. */
+  function asGrok2(): Replay {
+    const recording = fixture('tiny-resume').map((entry) => {
+      const message = entry.msg as { result?: Record<string, unknown> };
+      const result = message.result;
+      if (entry.dir !== 'in' || result === undefined || !Array.isArray(result.authMethods)) {
+        return entry;
+      }
+      const meta = (result._meta ?? {}) as Record<string, unknown>;
+      return {
+        ...entry,
+        msg: {
+          ...message,
+          result: {
+            ...result,
+            authMethods: GROK2_METHODS,
+            _meta: { ...meta, agentVersion: '2.0.21', defaultAuthMethodId: null },
+          },
+        },
+      };
+    });
+    return replay(recording, { only: [1, 2] });
+  }
+
+  /** Answers every short command with `stdout`, and keeps what was run. */
+  function whoami(stdout: string, extra: { code?: number | null; timedOut?: boolean } = {}) {
+    const runs: ProcessSpec[] = [];
+    const run: CommandRunner = async (spec) => {
+      runs.push(spec);
+      return {
+        code: extra.code === undefined ? 0 : extra.code,
+        stdout,
+        stderr: '',
+        timedOut: extra.timedOut ?? false,
+      };
+    };
+    return { run, runs };
+  }
+
+  /** Runs `work` with `XAI_API_KEY` set to `key` (or unset), then puts it back. */
+  async function withKey<T>(key: string | undefined, work: () => Promise<T>): Promise<T> {
+    const before = process.env.XAI_API_KEY;
+    if (key === undefined) delete process.env.XAI_API_KEY;
+    else process.env.XAI_API_KEY = key;
+    try {
+      return await work();
+    } finally {
+      if (before === undefined) delete process.env.XAI_API_KEY;
+      else process.env.XAI_API_KEY = before;
+    }
+  }
+
+  const ADDED = { GROK_AUTH_PATH: 'C:\\data\\accounts\\grok\\a1b2c3d4\\auth.json' };
+
+  it('reads the answer whoami gives, and nothing else of it', () => {
+    expect(whoamiSignedIn(SIGNED_OUT)).toBe(false);
+    expect(whoamiSignedIn(SIGNED_IN)).toBe(true);
+    expect(whoamiSignedIn('Not logged in\n')).toBeNull();
+    expect(whoamiSignedIn('{}')).toBeNull();
+    expect(whoamiSignedIn(JSON.stringify({ isAuthenticated: 'yes' }))).toBeNull();
+  });
+
+  it('an added Grok 2 account is signed in when its whoami, asked in that home, says so', async () => {
+    const asked = whoami(SIGNED_IN);
+    const driver = setup(asGrok2(), { run: asked.run });
+    const read = await driver.homeAccount(ADDED);
+    expect(read).toEqual({ state: 'ready', reason: null, account: { label: null, plan: null } });
+    expect(JSON.stringify(read)).not.toContain('@');
+    expect(asked.runs.map((spec) => [spec.path, spec.args, spec.env])).toEqual([
+      [
+        process.execPath,
+        ['whoami', '--format', 'json'],
+        { ...ADDED, GROK_DISABLE_AUTOUPDATER: '1' },
+      ],
+    ]);
+  });
+
+  it('an added Grok 2 account is signed out when its whoami says nobody is', async () => {
+    const asked = whoami(SIGNED_OUT);
+    const driver = setup(asGrok2(), { run: asked.run });
+    expect(await driver.homeAccount(ADDED)).toEqual({
+      state: 'signedOut',
+      reason: grokStrings.en.signedOut,
+      account: null,
+    });
+  });
+
+  it('a Grok 2 whoami that gives no answer never makes an account signed out', async () => {
+    for (const asked of [
+      whoami('error: unexpected argument', { code: 2 }),
+      whoami('', { code: null, timedOut: true }),
+    ]) {
+      const driver = setup(asGrok2(), { run: asked.run });
+      expect(await driver.homeAccount(ADDED)).toEqual({
+        state: 'error',
+        reason: grokStrings.en.whoamiFailed,
+        account: null,
+      });
+    }
+  });
+
+  it('the own Grok 2 account follows its whoami, unless an xAI API key is set', async () => {
+    await withKey(undefined, async () => {
+      const out = whoami(SIGNED_OUT);
+      const probe = await setup(asGrok2(), { run: out.run }).probe();
+      expect(probe).toMatchObject({
+        state: 'signedOut',
+        reason: grokStrings.en.signedOut,
+        version: '2.0.21',
+      });
+      expect(out.runs.map((spec) => spec.env)).toEqual([{ GROK_DISABLE_AUTOUPDATER: '1' }]);
+
+      const signedIn = await setup(asGrok2(), { run: whoami(SIGNED_IN).run }).probe();
+      expect(signedIn).toMatchObject({ state: 'ready', reason: null, version: '2.0.21' });
+
+      const silent = await setup(asGrok2(), { run: whoami('', { code: 1 }).run }).probe();
+      expect(silent.state).toBe('ready');
+    });
+    await withKey('xai-test', async () => {
+      const keyed = whoami(SIGNED_OUT);
+      const probe = await setup(asGrok2(), { run: keyed.run }).probe();
+      expect(probe.state).toBe('ready');
+      expect(keyed.runs).toEqual([]);
+    });
+  });
+
+  it('Grok 1 is read as before: its kept sign-in, never a whoami it does not have', async () => {
+    // 1.0.112 refuses `whoami --format` ("unexpected argument '--format' found").
+    const asked = whoami(SIGNED_OUT);
+    const driver = setup(SCENARIOS.tiny(), { run: asked.run });
+    expect(await driver.homeAccount(ADDED)).toMatchObject({ state: 'ready' });
+    expect(await driver.probe()).toMatchObject({ state: 'ready', version: '1.0.96' });
+    expect(asked.runs).toEqual([]);
   });
 });

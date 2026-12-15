@@ -27,7 +27,14 @@ import type {
 import { onPath, resolveExecutable } from '../acp/executable.ts';
 import { handshake } from '../acp/handshake.ts';
 import { RpcFailure } from '../acp/jsonrpc.ts';
-import { heldStarter, type ProcessStarter, startProcess } from '../acp/process.ts';
+import {
+  type CommandRunner,
+  heldRunner,
+  heldStarter,
+  type ProcessStarter,
+  runCommand,
+  startProcess,
+} from '../acp/process.ts';
 import { type ConfigOption, type InitializeResult, isRecord } from '../acp/protocol.ts';
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
@@ -43,6 +50,7 @@ import {
   resolveValues,
 } from './controls.ts';
 import { grokLimits, grokPlan, usageMethods } from './limits.ts';
+import { isUnifiedGrok, offersCachedSignIn, WHOAMI_ARGS, whoamiSignedIn } from './signin.ts';
 import { grokWords } from './strings.ts';
 import { grokToolHooks } from './tools.ts';
 
@@ -77,6 +85,8 @@ const METHOD_NOT_FOUND = -32601;
 const BILLING_TIMEOUT_MS = 20_000;
 /** How long a look at the tool waits for the usage answer that names the plan. */
 const PLAN_TIMEOUT_MS = 8_000;
+/** How long `grok whoami` may take; it answered within a second signed out (2.0.21). */
+const WHOAMI_TIMEOUT_MS = 30_000;
 
 /** The version Grok's reply to `initialize` names. */
 function grokVersion(result: InitializeResult): string | null {
@@ -116,6 +126,8 @@ function planOf(
 export interface GrokDeps {
   /** Starts the agent process; tests replay recordings instead. */
   readonly start?: ProcessStarter;
+  /** Runs Grok's short commands (`whoami`); tests answer with recorded output. */
+  readonly run?: CommandRunner;
   /** Every wire line, for recording fixtures. Never set in the product. */
   readonly onWire?: (direction: 'in' | 'out', line: string) => void;
   /** Where to look for the executable, in order, when no override is set. */
@@ -140,18 +152,6 @@ export interface GrokDeps {
 function grokHomeOf(env: Readonly<Record<string, string>> | undefined): string | null {
   const home = env?.GROK_AUTH_PATH || env?.GROK_HOME;
   return home === undefined || home === '' ? null : home;
-}
-
-/**
- * Whether Grok's answer to `initialize` offers the sign-in it keeps (`cached_token`): it does
- * when someone is signed in, and does not with nobody (1.0.112, read on this computer).
- */
-function offersCachedSignIn(result: unknown): boolean {
-  if (!isRecord(result)) return false;
-  const meta = isRecord(result._meta) ? result._meta : {};
-  if (meta.defaultAuthMethodId === 'cached_token') return true;
-  const methods = Array.isArray(result.authMethods) ? result.authMethods : [];
-  return methods.some((method) => isRecord(method) && method.id === 'cached_token');
 }
 
 export function isGrokProgram(path: string): boolean {
@@ -307,9 +307,15 @@ export class GrokDriver implements ProviderDriver {
     if (caps.sessionCapabilities?.resume || caps.loadSession) capabilities.push('resume');
     if (caps.mcpCapabilities?.http) capabilities.push('tools');
     capabilities.push('instructions');
+    // Grok 1's own account stays as it was: ready once it answers. Grok 2 says who is signed in;
+    // with an xAI API key set (a sign-in its docs list for scripts) it is never called signed out.
+    const signedOut =
+      isUnifiedGrok(version) &&
+      !process.env.XAI_API_KEY?.trim() &&
+      (await this.#signedIn(path, {}, result)) === false;
     return {
-      state: 'ready',
-      reason: null,
+      state: signedOut ? 'signedOut' : 'ready',
+      reason: signedOut ? words.signedOut : null,
       version,
       path,
       account: this.#plan ? { label: null, plan: this.#plan } : null,
@@ -319,9 +325,9 @@ export class GrokDriver implements ProviderDriver {
   }
 
   /**
-   * Who is signed in with Grok's home moved (`GROK_HOME` in `env`): the probe's handshake, with
-   * the one program the app already runs and its updater off, in that home. Grok names no
-   * account; its plan is what it reports. Only Grok's own program file is started: never its npm
+   * Who is signed in with Grok's home moved (`GROK_AUTH_PATH` or `GROK_HOME` in `env`): the
+   * probe's handshake, with the one program the app already runs and its updater off, in that
+   * home, and on Grok 2 its `whoami` there too. Grok names no account; its plan is what it reports. Only Grok's own program file is started: never its npm
    * launcher, which would copy the program into the new home.
    */
   async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
@@ -349,10 +355,10 @@ export class GrokDriver implements ProviderDriver {
         ...(this.#deps.probePlan === false ? {} : { ask: askPlan }),
         log: this.#context.log,
       });
-      // Grok answers with nobody signed in too: it then offers no kept sign-in.
-      if (!offersCachedSignIn(looked.result)) {
-        return { state: 'signedOut', reason: words.signedOut, account: null };
-      }
+      // Grok answers with nobody signed in too; who is signed in is what its version says.
+      const signedIn = await this.#signedIn(located.path, env, looked.result);
+      if (signedIn === false) return { state: 'signedOut', reason: words.signedOut, account: null };
+      if (signedIn === null) return { state: 'error', reason: words.whoamiFailed, account: null };
       const plan = planOf(looked.answer, looked.notifications);
       return { state: 'ready', reason: null, account: { label: null, plan } };
     } catch (error) {
@@ -360,6 +366,40 @@ export class GrokDriver implements ProviderDriver {
       const detail = error instanceof Error ? error.message : String(error);
       return { state: 'error', reason: words.probeFailed(detail), account: null };
     }
+  }
+
+  /**
+   * Is someone signed in to the Grok at `path` that answered `initialize` with `result`, in the
+   * home `env` moves it to: the kept sign-in it offers (Grok 1, and Grok 2 if it ever does), else,
+   * on Grok 2, its own `grok whoami --format json` in that home. `null` when Grok 2 gives no
+   * answer that says it. See `signin.ts`.
+   */
+  async #signedIn(
+    path: string,
+    env: Readonly<Record<string, string>>,
+    result: InitializeResult,
+  ): Promise<boolean | null> {
+    if (offersCachedSignIn(result)) return true;
+    if (!isUnifiedGrok(grokVersion(result))) return false;
+    const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
+    const answer = await run(
+      {
+        path,
+        args: WHOAMI_ARGS,
+        cwd: this.#context.cacheDir,
+        env: { ...env, ...GROK_ENV },
+      },
+      WHOAMI_TIMEOUT_MS,
+    );
+    if (answer.timedOut) return null;
+    const said = whoamiSignedIn(answer.stdout);
+    if (said === null) {
+      this.#context.log.debug('grok: whoami gave no answer', {
+        code: answer.code,
+        stderr: answer.stderr.slice(0, 200),
+      });
+    }
+    return said;
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
