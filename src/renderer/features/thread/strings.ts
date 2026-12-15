@@ -9,6 +9,9 @@ export const threadStrings = defineStrings({
   en: {
     conversation: 'Conversation',
     jumpToLatest: 'Jump to latest',
+    // The map of the scroll at the column's left edge, and a tick of a message without words.
+    messagesMap: 'Your messages',
+    yourMessage: 'Your message',
     loadingEarlier: 'Loading earlier messages',
 
     working: 'Working',
@@ -118,6 +121,8 @@ export const threadStrings = defineStrings({
   es: {
     conversation: 'Conversación',
     jumpToLatest: 'Ir a lo último',
+    messagesMap: 'Tus mensajes',
+    yourMessage: 'Tu mensaje',
     loadingEarlier: 'Cargando mensajes anteriores',
 
     working: 'Trabajando',

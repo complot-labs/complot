@@ -83,6 +83,16 @@ const generalRows: readonly RowSpec[] = [
     control: { kind: 'toggle' },
     keywords: { en: ['thinking', 'thoughts'], es: ['pensamiento', 'pensar'] },
   },
+  {
+    id: 'show-steps',
+    page: 'general',
+    card: 'threads',
+    label: t('showSteps'),
+    setting: 'sessions.showSteps',
+    tooltip: t('showStepsTip'),
+    control: { kind: 'toggle' },
+    keywords: { en: ['steps', 'tools', 'commands'], es: ['pasos', 'herramientas', 'comandos'] },
+  },
 ];
 
 // --------------------------------------------------------------- appearance

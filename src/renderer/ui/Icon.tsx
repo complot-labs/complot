@@ -236,6 +236,7 @@ import {
 } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { AskAllowed, AskWaits } from './ask-glyphs';
+import { SubagentGlyph } from './subagent-glyph';
 import { cx } from './cx';
 
 /**
@@ -483,6 +484,7 @@ const ICONS = {
 const OWN = {
   'ask-waits': AskWaits,
   'ask-allowed': AskAllowed,
+  'sub-agent': SubagentGlyph,
 } as const;
 
 const GLYPHS = { ...ICONS, ...OWN };
