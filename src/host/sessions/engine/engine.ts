@@ -1753,8 +1753,9 @@ export class SessionEngine {
 
   /** A turn's summary with its model's name as the tool's model list gives it, once read. */
   #named(threadId: string, summary: TurnSummary): TurnSummary {
+    if (summary.model === null) return summary;
     const providerId = this.#store.getThread(threadId)?.providerId;
-    if (summary.model === null || providerId === undefined) return summary;
+    if (providerId === undefined) return summary;
     const name = this.#o.providers.modelName(providerId, summary.model);
     return name === null ? summary : { ...summary, modelName: name };
   }
