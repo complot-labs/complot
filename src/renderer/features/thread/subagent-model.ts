@@ -205,7 +205,8 @@ export function subagentWork(items: readonly Item[], id: string): WorkNode[] {
   const children = childrenOf(items);
   const nodeOf = (item: ToolItem, depth: number): WorkNode => ({
     item,
-    children: depth < 8 ? (children.get(item.id) ?? []).map((child) => nodeOf(child, depth + 1)) : [],
+    children:
+      depth < 8 ? (children.get(item.id) ?? []).map((child) => nodeOf(child, depth + 1)) : [],
   });
   return (children.get(id) ?? []).map((child) => nodeOf(child, 0));
 }

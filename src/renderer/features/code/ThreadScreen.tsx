@@ -960,12 +960,7 @@ function Screen() {
                       }}
                     />
                   )}
-                  <SubagentsChip
-                    key="subagents"
-                    items={items}
-                    running={busy}
-                    onOpen={openAgent}
-                  />
+                  <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
                   {attached.length > 0 && (
                     <div className="code-extras">

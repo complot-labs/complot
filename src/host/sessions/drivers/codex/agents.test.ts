@@ -17,7 +17,11 @@ const collab = (patch: Partial<Collab>): Collab => ({
 });
 
 function play(agents: CodexAgents, item: Collab, now: number) {
-  const own = toolsFromItem(item, { startedAt: 1000, endedAt: item.status === 'inProgress' ? null : 1100 }, null);
+  const own = toolsFromItem(
+    item,
+    { startedAt: 1000, endedAt: item.status === 'inProgress' ? null : 1100 },
+    null,
+  );
   return agents.events(item, own, now);
 }
 
@@ -69,7 +73,13 @@ describe('Codex sub-agents', () => {
     );
     expect(erred.find((event) => event.id === 'spawn-1')?.tool.status).toBe('failed');
 
-    const bare: Collab = { type: 'collabAgentToolCall', id: 's', tool: 'spawnAgent', status: 'completed', prompt: null };
+    const bare: Collab = {
+      type: 'collabAgentToolCall',
+      id: 's',
+      tool: 'spawnAgent',
+      status: 'completed',
+      prompt: null,
+    };
     expect(play(new CodexAgents(), bare, 1100)[0]?.tool.status).toBe('done');
   });
 });

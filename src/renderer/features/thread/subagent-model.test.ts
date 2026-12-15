@@ -6,7 +6,7 @@ import {
   subagentsOf,
   subagentWork,
   turnSubagents,
-} from './subagents';
+} from './subagent-model';
 
 let seq = 0;
 const base = (id: string, turnId: string | null) => ({ id, seq: seq++, turnId, at: 1000 + seq });

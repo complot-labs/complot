@@ -13,8 +13,8 @@ import { ThreadContext, type ThreadContextValue } from './context';
 import { formatDuration } from './format';
 import { WorkingIndicator } from './motif';
 import { Prose } from './Prose';
-import { type Subagent, subagentById, subagentWork, turnSubagents } from './subagents';
 import { type ThreadStrings, threadStrings } from './strings';
+import { type Subagent, subagentById, subagentWork, turnSubagents } from './subagent-model';
 import { Elapsed, WorkingRow, WorkRow } from './Work';
 
 function stateWord(agent: Subagent, s: ThreadStrings): string {
