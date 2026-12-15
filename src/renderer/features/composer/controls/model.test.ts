@@ -6,15 +6,12 @@ import {
   can,
   controlTone,
   flattenGroups,
-  foldedAtStart,
   groupOptions,
   LONG_LIST,
   needsConfirmation,
-  nextEntry,
   nextLevel,
   optionOf,
   otherTools,
-  type PickerEntry,
   readContext,
   riskTone,
   searchOptions,
@@ -280,28 +277,5 @@ describe('the other tools of a begun conversation', () => {
   it("are the ready tools other than its own, in the app's order", () => {
     const list = [tool('gamma'), tool('alpha'), tool('beta', 'signedOut'), tool('delta')];
     expect(otherTools(list, 'alpha').map((entry) => entry.id)).toEqual(['gamma', 'delta']);
-  });
-
-  it('fold to their name only when their list is long', () => {
-    expect(foldedAtStart(LONG_LIST)).toBe(false);
-    expect(foldedAtStart(LONG_LIST + 1)).toBe(true);
-  });
-
-  it('are walked by the keyboard with the names that fold, past models that cannot be picked', () => {
-    const entries: PickerEntry[] = [
-      { kind: 'model', providerId: 'alpha', option: option('a1') },
-      { kind: 'tool', providerId: 'beta' },
-      {
-        kind: 'model',
-        providerId: 'beta',
-        option: option('b1', { unavailable: 'Not on this plan' }),
-      },
-      { kind: 'model', providerId: 'beta', option: option('b2') },
-    ];
-    expect(nextEntry(entries, 1, 1)).toBe(1);
-    expect(nextEntry(entries, 2, 1)).toBe(3);
-    expect(nextEntry(entries, 4, 1)).toBe(0);
-    expect(nextEntry(entries, -1, -1)).toBe(3);
-    expect(nextEntry([], 0, 1)).toBe(-1);
   });
 });

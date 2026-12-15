@@ -445,36 +445,6 @@
     padding: var(--space-6) var(--space-8);
     color: var(--text-2);
   }
-  /*
-   * A begun conversation's picker: each tool under its mark and name, its models below with
-   * their words on the name's edge. The name is a heading in the second ink; a tool that folds
-   * is a row of the menu, its chevron at the end.
-   */
-  .composer-picker-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    height: var(--h-item);
-    padding-inline: var(--space-8);
-    border-radius: var(--r-md);
-    color: var(--text-2);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-
-    & > .ui-label {
-      flex: 1;
-      min-width: 0;
-      overflow-x: clip;
-      text-overflow: ellipsis;
-    }
-  }
-  .ui-menu-item.composer-picker-head:not([data-highlighted]) {
-    color: var(--text-2);
-  }
-  /* Lines under a tool (a group heading, a note, a failure) start where its models' words do. */
-  .composer-picker-sub {
-    margin-inline-start: calc(var(--icon) + var(--space-8));
-  }
   /* Beneath a hairline: the tool's effort-like control, its values in a row under its own noun. */
   .composer-effort {
     flex: none;
@@ -482,13 +452,6 @@
     margin-top: var(--space-4);
     padding-top: var(--space-4);
     border-top: var(--hair) solid var(--line);
-  }
-  /* The tool's effort sits with its models: no hairline of its own, its words on their edge. */
-  .composer-picker-main[data-layout="tools"] .composer-effort {
-    margin-top: 0;
-    padding-block: 0 var(--space-4);
-    padding-inline-start: calc(var(--icon) + var(--space-8));
-    border-top: 0;
   }
   .composer-values {
     display: flex;

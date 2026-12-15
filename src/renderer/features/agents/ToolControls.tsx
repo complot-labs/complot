@@ -28,8 +28,9 @@ export interface ToolControlsProps {
   /** A model of another tool was picked in the rail (an agent being made). */
   readonly onProviderChange?: (pick: ProviderPick) => void;
   /**
-   * An agent that exists: every other ready tool's models are listed under its
-   * name, and picking one moves the agent there (its next turn opens with a brief).
+   * An agent that exists: the rail holds its tool first, then the other ready
+   * tools; a model of another tool moves the agent there (its next turn opens
+   * with a brief).
    */
   readonly onHandOff?: (pick: ProviderPick) => void;
   /** Which parts to draw. Default: the model. */

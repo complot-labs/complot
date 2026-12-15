@@ -116,8 +116,9 @@ export interface ComposerProps {
   /** A model of another tool was picked in the rail. */
   readonly onProviderChange?: (pick: ProviderPick) => void;
   /**
-   * A begun conversation: the picker lists the other ready tools' models, and
-   * picking one moves the conversation to that tool (a hand-off with a brief).
+   * A begun conversation: the picker's rail holds its tool first, then the other
+   * ready tools; a model of another tool moves the conversation there (a hand-off
+   * with a brief).
    */
   readonly onHandOff?: (pick: ProviderPick) => void;
   /** The controls another tool would start with, to list its models in the picker. */
