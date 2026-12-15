@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type MediaAccess, nameOf } from '../../shared/media';
@@ -100,6 +101,22 @@ export class ReferenceBook {
   }
 }
 
+/**
+ * Puts a file on the system clipboard as a file, the way a folder copies one:
+ * it pastes into a folder, a mail or a chat as the file itself. The path
+ * travels in the environment, never inside the command.
+ */
+function fileToClipboard(path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:COMPLOT_CLIPBOARD_FILE'],
+      { windowsHide: true, timeout: 15_000, env: { ...process.env, COMPLOT_CLIPBOARD_FILE: path } },
+      (error) => (error === null ? resolve() : reject(error)),
+    );
+  });
+}
+
 /** The thread as the access rule sees it; `null` when there is no such thread. */
 export function accessThread(
   sessions: Sessions,
@@ -160,6 +177,9 @@ export default defineDomain('media', {
       },
       reveal: async (raw) => {
         await os().reveal(named(raw).path);
+      },
+      copyFile: async (raw) => {
+        await fileToClipboard(named(raw).path);
       },
       saveCopy: async (raw) => {
         const found = named(raw);

@@ -47,15 +47,17 @@ describe('pictures under a group of steps', () => {
 });
 
 describe('files under an answer', () => {
-  it('puts pictures in the row and everything else on cards', () => {
+  it('puts pictures in the row, clips in players and everything else on cards', () => {
     const made = [
       ref('C:\\p\\chart.png', { origin: 'made' }),
       ref('C:\\p\\report.pdf', { kind: 'file', origin: 'made' }),
       ref('C:\\p\\clip.mp4', { kind: 'video', origin: 'made' }),
+      ref('C:\\p\\voice.mp3', { kind: 'audio', origin: 'made' }),
     ];
-    const { pictures, files } = splitMade(made);
+    const { pictures, clips, files } = splitMade(made);
     expect(pictures.map((entry) => entry.name)).toEqual(['chart.png']);
-    expect(files.map((entry) => entry.name)).toEqual(['report.pdf', 'clip.mp4']);
+    expect(clips.map((entry) => entry.name)).toEqual(['clip.mp4']);
+    expect(files.map((entry) => entry.name)).toEqual(['report.pdf', 'voice.mp3']);
   });
 });
 
@@ -115,6 +117,17 @@ describe('what a turn made, less what its answer draws', () => {
     ]);
     expect(names(['![Chart](<C:\\work\\out\\chart.png>)'])).toEqual(['other.png', 'report.pdf']);
     expect(names(['No pictures here.'])).toEqual(['chart.png', 'other.png', 'report.pdf']);
+  });
+
+  it('leaves out a clip the answer draws, and keeps one it only links', () => {
+    const made = [
+      ref('C:\\work\\out\\clip.webm', { kind: 'video', origin: 'made' }),
+      ref('C:\\work\\out\\take.mp4', { kind: 'video', origin: 'made' }),
+    ];
+    const names = (texts: string[]) => unshownMedia(made, texts).map((entry) => entry.name);
+    expect(names(['![The clip](out/clip.webm) and [the take](out/take.mp4)'])).toEqual([
+      'take.mp4',
+    ]);
   });
 });
 
