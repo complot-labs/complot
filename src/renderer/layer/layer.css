@@ -35,19 +35,31 @@
     border-radius: var(--r-xl);
   }
 
+  /* Its edges fade where there is more to scroll to, as the app's scrollers' do (`.ui-scroll-view`). */
   .ly-list {
+    --fade: var(--space-16);
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--space-12);
     min-height: 0;
     padding: var(--space-12) var(--space-12) var(--space-8);
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* A few messages sit at the foot, next to where the answer is written. */
-    & > :first-child {
-      margin-top: auto;
-    }
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black min(var(--fade), var(--ly-over-start, 0px)),
+      black calc(100% - min(var(--fade), var(--ly-over-end, 0px))),
+      transparent
+    );
+  }
+
+  /* A few messages sit at the foot, next to where the answer is written. */
+  .ly-items {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    margin-top: auto;
   }
 
   .ly-msg {

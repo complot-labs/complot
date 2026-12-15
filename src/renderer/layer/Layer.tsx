@@ -8,6 +8,7 @@
 import {
   type CSSProperties,
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -33,6 +34,13 @@ const bridge = (window as unknown as { complotLayer: LayerBridge }).complotLayer
 const FOLLOW_PX = 24;
 /** The lines a long message of the agent's shows folded. */
 const FOLDED_LINES = 8;
+
+/** How far the list runs past each of its edges: those edges fade, as the app's scrollers do. */
+function edges(element: HTMLElement): void {
+  const end = element.scrollHeight - element.scrollTop - element.clientHeight;
+  element.style.setProperty('--ly-over-start', `${Math.max(0, element.scrollTop)}px`);
+  element.style.setProperty('--ly-over-end', `${Math.max(0, end)}px`);
+}
 
 export function Layer() {
   const [model, setModel] = useState<LayerModel | null>(null);
@@ -148,22 +156,28 @@ function Panel({
 }) {
   const { words } = model;
   const list = useRef<HTMLDivElement>(null);
+  const items = useRef<HTMLDivElement>(null);
+  // It opens at the newest message.
   const atEnd = useRef(true);
   // New words come at the end: followed while the person reads there, left alone when they
-  // scrolled back to read something earlier.
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
-  });
-  useLayoutEffect(() => {
+  // scrolled back to read something earlier. The edges fade where there is more to scroll to.
+  const follow = useCallback((): void => {
     const element = list.current;
     if (element === null) return;
-    const observer = new ResizeObserver(() => {
-      if (atEnd.current) element.scrollTop = element.scrollHeight;
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
+    if (atEnd.current) element.scrollTop = element.scrollHeight;
+    edges(element);
   }, []);
+  useLayoutEffect(follow);
+  useLayoutEffect(() => {
+    const element = list.current;
+    const content = items.current;
+    if (element === null || content === null) return;
+    // A message that grows, or gains its Show all, changes the height without a new model.
+    const observer = new ResizeObserver(follow);
+    observer.observe(element);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [follow]);
   const other = model.side === 'end' ? 'start' : 'end';
   const moveWords = other === 'start' ? words.toStart : words.toEnd;
   return (
@@ -181,11 +195,14 @@ function Panel({
           const element = event.currentTarget;
           atEnd.current =
             element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_PX;
+          edges(element);
         }}
       >
-        {model.messages.map((message) => (
-          <Message key={message.id} message={message} words={words} />
-        ))}
+        <div ref={items} className="ly-items">
+          {model.messages.map((message) => (
+            <Message key={message.id} message={message} words={words} />
+          ))}
+        </div>
       </div>
       <footer className="ly-foot">
         <State model={model} />
