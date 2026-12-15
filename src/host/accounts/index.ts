@@ -8,22 +8,22 @@
  */
 import { type AccountHome, canAddAccount, OWN_HOME, type SignIn } from '../../shared/accounts';
 import { RpcError } from '../../shared/rpc/errors';
-import type { Thread } from '../../shared/sessions';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { HomeStore } from './homes';
 import { accountsMigrations, LabelStore } from './labels';
 import {
   homeEnvironment,
+  homeSignInEnvironment,
   homeSignInPlan,
   homeSignOut,
+  prepareHome,
   runsInHome,
   type SignInPlan,
   signInPlan,
 } from './plans';
 import { startSignIn } from './runner';
 import { SignInError, SignIns } from './signins';
-import { accountsHostStrings } from './strings';
 import { signInStandInsOf, standInSignIn } from './test-hooks';
 
 export { accountsMigrations };
@@ -73,13 +73,11 @@ export default defineDomain('accounts', {
     const labels = new LabelStore(ctx.db);
     const homes = new HomeStore(ctx.db, ctx.dataDir);
     const standIns = signInStandInsOf(process.env.COMPLOT_TEST_SIGN_IN, ctx.log);
-    const words = () => accountsHostStrings[ctx.settings.get('general.language')];
 
     const statusOf = async (providerId: string) =>
       (await sessions.providers()).find((provider) => provider.id === providerId) ?? null;
 
     const emitHomes = () => ctx.emit('homesChanged', homes.list());
-    const emitThreads = () => ctx.emit('threadHomesChanged', homes.threadHomes());
 
     /** A live home of this tool, or a refusal. */
     const liveHome = (providerId: string, homeId: string): string => {
@@ -90,10 +88,33 @@ export default defineDomain('accounts', {
       return folder;
     };
 
+    /**
+     * Before each start of a tool in an added account: its folder linked to the tool's own home
+     * again. A failure is logged and the start goes on: the account still works, with what it has.
+     */
+    const prepare = (providerId: string, folder: string): void => {
+      try {
+        prepareHome(providerId, folder);
+      } catch (error) {
+        ctx.log.warn("accounts: an added account's links could not be made", {
+          provider: providerId,
+          error: errorText(error),
+        });
+      }
+    };
+    const envFor = (providerId: string, folder: string): Readonly<Record<string, string>> => {
+      prepare(providerId, folder);
+      return homeEnvironment(providerId, folder) ?? {};
+    };
+    const signInEnvFor = (providerId: string, folder: string) => {
+      prepare(providerId, folder);
+      return homeSignInEnvironment(providerId, folder);
+    };
+
     const planOf = async (providerId: string, homeId: string): Promise<SignInPlan | null> => {
       const folder = homeId === OWN_HOME ? null : homes.folderOf(homeId);
       if (homeId !== OWN_HOME && folder === null) return null;
-      const home = folder === null ? {} : (homeEnvironment(providerId, folder) ?? null);
+      const home = folder === null ? {} : (signInEnvFor(providerId, folder) ?? null);
       if (home === null) return null;
       const standIn = standIns?.tools[providerId];
       if (standIns !== null && standIn !== undefined) {
@@ -107,7 +128,7 @@ export default defineDomain('accounts', {
 
     /** The tool's own sign-out in an added account's home. */
     const signOutOf = async (providerId: string, folder: string) => {
-      const home = homeEnvironment(providerId, folder);
+      const home = homeSignInEnvironment(providerId, folder);
       if (home === null) return null;
       const standIn = standIns?.tools[providerId];
       if (standIns !== null && standIn !== undefined) {
@@ -137,7 +158,7 @@ export default defineDomain('accounts', {
         if (providerId === null || folder === null || sessions.readAccountLimits === undefined) {
           return;
         }
-        const env = homeEnvironment(providerId, folder) ?? {};
+        const env = envFor(providerId, folder);
         try {
           const limits = await sessions.readAccountLimits(providerId, env);
           if (limits !== null) {
@@ -178,7 +199,7 @@ export default defineDomain('accounts', {
         const providerId = homes.providerOf(homeId);
         const folder = homes.folderOf(homeId);
         if (providerId === null || folder === null) return homes.get(homeId);
-        const env = homeEnvironment(providerId, folder) ?? {};
+        const env = envFor(providerId, folder);
         try {
           const read = (await sessions.readAccount?.(providerId, env)) ?? null;
           homes.read(
@@ -200,6 +221,8 @@ export default defineDomain('accounts', {
           homes.read(homeId, { state: 'error', account: null, plan: null, reason: null });
         }
         emitHomes();
+        // Signed out while in use, with another signed in: that one is used from now on.
+        settle(providerId);
         const read = homes.get(homeId);
         // Signed in: its usage, read in its own home.
         if (read?.state === 'ready') void readUsage(homeId);
@@ -248,108 +271,100 @@ export default defineDomain('accounts', {
     });
     ctx.onShutdown(() => signIns.stop());
 
-    // ---------------------------------------------------------- conversations
+    // ------------------------------------------------------- the account in use
 
-    /** Each tool's name as its maker writes it, for the words said here. */
+    /** Each tool's name as its maker writes it, and whether its own account is signed in. */
     const names = new Map<string, string>();
+    const ownStates = new Map<string, string>();
+    const learn = (list: readonly { id: string; name: string; state: string }[]) => {
+      for (const provider of list) {
+        names.set(provider.id, provider.name);
+        ownStates.set(provider.id, provider.state);
+      }
+    };
     void sessions
       .providers()
       .then((list) => {
-        for (const provider of list) names.set(provider.id, provider.name);
+        learn(list);
+        for (const provider of list) settle(provider.id);
       })
       .catch(() => undefined);
 
-    // Conversations from before any account was added began in the tool's own home.
-    const known = new Set<string>();
-    for (const archived of [false, true]) {
-      for (const thread of sessions.threads({ scope: null, archived })) {
-        known.add(thread.id);
-        if (canAddAccount(thread.providerId)) {
-          homes.adopt(thread.id, thread.providerId, OWN_HOME, true);
-        }
+    /** The account each open session of a tool with added accounts was started in. */
+    const opened = new Map<string, string>();
+    /** Every new turn of the tool runs on the account now in use: open sessions start again. */
+    const restartOthers = (providerId: string, homeId: string) => {
+      for (const [threadId, started] of opened) {
+        if (started === homeId) continue;
+        const thread = sessions.thread({ id: threadId });
+        if (thread === null || thread.providerId !== providerId) continue;
+        // A running turn ends on the account it began with; the next opens on this one.
+        sessions.restartSession(threadId);
       }
-    }
-    const useHome = (threadId: string, homeId: string): void => {
-      const thread = sessions.thread({ id: threadId });
-      if (thread === null) throw new RpcError('accounts.noThread', 'That conversation is gone');
-      if (homeId !== OWN_HOME) liveHome(thread.providerId, homeId);
-      if (!homes.choose(threadId, thread.providerId, homeId)) {
-        throw new RpcError('accounts.begun', 'A conversation keeps the account it began with');
+    };
+    const signedIn = (providerId: string, homeId: string): boolean | null => {
+      if (homeId === OWN_HOME) {
+        const state = ownStates.get(providerId);
+        return state === undefined ? null : state === 'ready';
       }
-      emitThreads();
+      const home = homes.get(homeId);
+      if (home === null || home.removed || home.providerId !== providerId) return false;
+      return home.state === 'ready' ? true : home.state === 'signedOut' ? false : null;
+    };
+    const use = (providerId: string, homeId: string) => {
+      homes.setDefault(providerId, homeId);
+      ctx.emit('defaultsChanged', homes.defaults());
+      restartOthers(providerId, homeId);
     };
     /**
-     * The account a new conversation starts in: its agent's, when the agent has one for this
-     * tool that is still there; else the tool's account for new conversations.
+     * The account in use for a tool, never one signed out while another is signed in: that other
+     * becomes the one in use by itself.
      */
-    const startOf = (thread: Thread): string => {
-      if (thread.scope.kind === 'agent') {
-        const chosen = homes.agentHome(thread.scope.agentId, thread.providerId);
-        if (chosen !== null && (chosen === OWN_HOME || homes.folderOf(chosen) !== null)) {
-          return chosen;
-        }
-      }
-      return homes.defaultOf(thread.providerId);
+    const settle = (providerId: string): string => {
+      const current = homes.defaultOf(providerId);
+      if (!canAddAccount(providerId) || signedIn(providerId, current) !== false) return current;
+      const others = [
+        OWN_HOME,
+        ...homes
+          .list()
+          .filter((home) => home.providerId === providerId && !home.removed)
+          .map((home) => home.id),
+      ];
+      const ready = others.find((homeId) => signedIn(providerId, homeId) === true);
+      if (ready === undefined) return current;
+      use(providerId, ready);
+      return ready;
     };
     ctx.provide('accounts', {
       check: (providerId, homeId) => {
         if (homeId !== OWN_HOME) liveHome(providerId, homeId);
       },
-      choose: useHome,
+      // A conversation no longer keeps an account of its own: the one in use is used.
+      choose: () => undefined,
     });
     const offEvents = sessions.subscribe((event) => {
       if (event.type === 'providersChanged') {
-        for (const provider of event.providers) names.set(provider.id, provider.name);
+        learn(event.providers);
+        for (const provider of event.providers) settle(provider.id);
         return;
       }
-      if (event.type === 'threadRemoved') {
-        known.delete(event.threadId);
-        if (homes.forget(event.threadId)) emitThreads();
-        return;
-      }
-      if (event.type !== 'threadChanged' || known.has(event.thread.id)) return;
-      known.add(event.thread.id);
-      const { id: threadId, providerId } = event.thread;
-      const startIn = startOf(event.thread);
-      // A new conversation starts in its agent's account, else the tool's for new conversations.
-      if (canAddAccount(providerId) && homes.adopt(threadId, providerId, startIn, false)) {
-        emitThreads();
-      }
+      if (event.type === 'threadRemoved') opened.delete(event.threadId);
     });
-    // A fork stays in its source's account: the conversation it goes on with is only there.
-    const offFork =
-      sessions.addForkListener?.((fork, sourceId, carries) => {
-        if (!canAddAccount(fork.providerId)) return;
-        known.add(fork.id);
-        if (homes.adoptFork(fork.id, fork.providerId, sourceId, carries)) emitThreads();
-      }) ?? (() => undefined);
-    // Each time the tool starts for a conversation: the home of the account it began with.
+    // Each time the tool starts for a conversation: the account in use, its folder linked again.
     const offContributor = sessions.addContributor((thread) => {
       if (!canAddAccount(thread.providerId)) return null;
-      let mapped = homes.threadHome(thread.id);
-      if (mapped === null) {
-        homes.adopt(thread.id, thread.providerId, startOf(thread), true);
-        mapped = homes.threadHome(thread.id);
-        emitThreads();
-      }
-      if (mapped === null) return null;
-      if (!mapped.begun) homes.begin(thread.id);
-      if (mapped.homeId === OWN_HOME) return null;
-      const folder = homes.folderOf(mapped.homeId);
-      if (folder === null) {
-        // Removed (the send guard refuses first): never the person's own account instead.
-        ctx.log.warn('accounts: a conversation of a removed account was started');
-        return { env: homeEnvironment(thread.providerId, '') ?? {} };
-      }
-      return { env: homeEnvironment(thread.providerId, folder) ?? {} };
+      const homeId = settle(thread.providerId);
+      const folder = homeId === OWN_HOME ? null : homes.folderOf(homeId);
+      opened.set(thread.id, folder === null ? OWN_HOME : homeId);
+      if (folder === null) return null;
+      return { env: envFor(thread.providerId, folder) };
     });
-    // What a thread in an added account reports of its usage is that account's, never the tool's
+    // What a thread on an added account reports of its usage is that account's, never the tool's
     // own: it is kept with the account (usage key `tool:home`).
     const offRoute =
       sessions.addLimitsRoute?.((threadId) => {
-        const mapped = homes.threadHome(threadId);
-        if (mapped === null || mapped.homeId === OWN_HOME) return null;
-        const { homeId } = mapped;
+        const homeId = opened.get(threadId);
+        if (homeId === undefined || homeId === OWN_HOME) return null;
         return {
           record: (limits) => {
             if (homes.folderOf(homeId) === null) return;
@@ -373,20 +388,10 @@ export default defineDomain('accounts', {
           },
         };
       }) ?? (() => undefined);
-    // A conversation of a removed account stays readable and says why it cannot go on.
-    const offGuard = sessions.addSendGuard((thread) => {
-      const mapped = homes.threadHome(thread.id);
-      if (mapped === null || mapped.homeId === OWN_HOME) return null;
-      if (homes.folderOf(mapped.homeId) !== null) return null;
-      const name = names.get(thread.providerId) ?? thread.providerId;
-      return { code: 'accounts.removed', message: words().removed(name) };
-    });
     ctx.onShutdown(() => {
       offEvents();
       offContributor();
-      offGuard();
       offRoute();
-      offFork();
     });
 
     const signInCall = async (providerId: string, homeId: string): Promise<SignIn> => {
@@ -494,6 +499,8 @@ export default defineDomain('accounts', {
         homes.remove(homeId);
         emitHomes();
         ctx.emit('defaultsChanged', homes.defaults());
+        // What ran on it goes on with the account now in use.
+        restartOthers(home.providerId, settle(home.providerId));
       },
       checkHome: async (params) => {
         const homeId = id(params, 'homeId');
@@ -501,27 +508,6 @@ export default defineDomain('accounts', {
         if (home === null)
           throw new RpcError('accounts.noHome', 'That account is not there any more');
         return home;
-      },
-      agentHomes: () => homes.agentHomes(),
-      setAgentHome: (params) => {
-        const agentId = id(params, 'agentId');
-        const providerId = providerIdOf(params);
-        const homeId = homeIdOf(params);
-        if (!canAddAccount(providerId))
-          throw new RpcError('accounts.oneAccount', 'This tool keeps one account');
-        if (homeId !== OWN_HOME) liveHome(providerId, homeId);
-        homes.setAgentHome(agentId, providerId, homeId);
-        // Its main conversation, made but not begun, starts in the account chosen.
-        for (const thread of sessions.threads({
-          scope: { kind: 'agent', agentId },
-          archived: false,
-        })) {
-          if (thread.providerId === providerId) homes.choose(thread.id, providerId, homeId);
-        }
-        emitThreads();
-        const list = homes.agentHomes();
-        ctx.emit('agentHomesChanged', list);
-        return list;
       },
       refreshUsage: (params) => {
         const p = (params ?? {}) as { homeId?: unknown; maxAgeMs?: unknown };
@@ -545,12 +531,9 @@ export default defineDomain('accounts', {
         const providerId = providerIdOf(params);
         const homeId = homeIdOf(params);
         if (homeId !== OWN_HOME) liveHome(providerId, homeId);
-        const list = homes.setDefault(providerId, homeId);
-        ctx.emit('defaultsChanged', list);
-        return list;
+        if (homes.defaultOf(providerId) !== homeId) use(providerId, homeId);
+        return homes.defaults();
       },
-      threadHomes: () => homes.threadHomes(),
-      useHome: (params) => useHome(id(params, 'threadId'), homeIdOf(params)),
     };
   },
 });
