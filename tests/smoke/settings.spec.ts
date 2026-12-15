@@ -444,13 +444,16 @@ test('over fixtures: every state of an account, a project behind the scope switc
   await expect(body).toContainText('Run opencode auth login in a terminal');
   await expect(body).not.toContainText('Signed out');
   await expect(body).toContainText('1 tool not installed');
-  // An address reads masked until the pointer is on it.
-  const address = body.locator('.settings-masked').first();
-  await expect(address.locator('[data-part="mask"]')).toHaveText('a…@example.com');
-  await expect(address.locator('[data-part="full"]')).toBeHidden();
-  await address.hover();
-  await expect(address.locator('[data-part="full"]')).toBeVisible();
-  await expect(address.locator('[data-part="mask"]')).toBeHidden();
+  // An address reads half hidden until it is asked for, and hides again.
+  const address = body.locator('.acc-address[data-address]').first();
+  await expect(address).toHaveAttribute('data-address', 'masked');
+  await expect(address.locator('.acc-address-text')).toHaveText('a…@example.com');
+  await expect(body).not.toContainText('ada@example.com');
+  await address.getByRole('button', { name: 'Show address' }).click();
+  await expect(address).toHaveAttribute('data-address', 'shown');
+  await expect(address.locator('.acc-address-text')).toHaveText('ada@example.com');
+  await address.getByRole('button', { name: 'Hide address' }).click();
+  await expect(address.locator('.acc-address-text')).toHaveText('a…@example.com');
 
   // Models: each tool's own words, and its unrestricted values named, not offered.
   await open('models');

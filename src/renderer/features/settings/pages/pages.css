@@ -354,20 +354,6 @@
   }
 
   /* ── Accounts ─────────────────────────────────────────────────────────── */
-  .settings-masked {
-    cursor: default;
-    & > [data-part="full"] {
-      display: none;
-    }
-    &:is(:hover, :focus-visible) {
-      & > [data-part="mask"] {
-        display: none;
-      }
-      & > [data-part="full"] {
-        display: inline;
-      }
-    }
-  }
   .settings-usages {
     display: flex;
     flex-direction: column;
