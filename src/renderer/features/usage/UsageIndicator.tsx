@@ -6,17 +6,21 @@
  * others with something to show; a click opens Settings › Accounts at that
  * tool. A tool with nothing to show (no usage reported, or not ready) has no
  * ring; while its figure is being read and another tool has one, the ring
- * says so with dots; while no tool has a figure, there is no ring.
+ * says so with dots; while no tool has a figure, there is no ring. The ring reads the
+ * account in use; a tool with more than one account shows each one in the popover, its plan and
+ * its own usage, the one in use marked and Use on the others.
  */
 import './usage.css';
 import { Popover as Base } from '@base-ui/react/popover';
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { OWN_HOME } from '../../../shared/accounts';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Icon, Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
-import { useThreadLimits } from '../accounts/store';
+import { type ToolAccount, UseControl, useToolAccounts } from '../accounts/InUse';
+import { useInUseLimits } from '../accounts/store';
 import { ToolTab } from '../composer/controls/ToolTab';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
@@ -36,8 +40,6 @@ export const REST_MS = 200;
 export interface UsageIndicatorProps {
   /** The tool of the chat it sits in; the most constrained tool when left out. */
   readonly providerId?: string;
-  /** The thread on screen: one in an added account shows that account's figure. */
-  readonly threadId?: string | null;
   readonly className?: string;
 }
 
@@ -79,13 +81,13 @@ function ReadingRing() {
   );
 }
 
-export function UsageIndicator({ providerId, threadId, className }: UsageIndicatorProps) {
+export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const s = useStrings(usageStrings);
   const warnAt = useSetting('limits.warnAt');
   const usage = useUsage();
   const providers = usage.providers;
-  // Keyed by account: a thread in an added account reads that account's figure.
-  const limits = useThreadLimits(threadId, usage.limits);
+  // The figure of each tool's account in use.
+  const limits = useInUseLimits(usage.limits);
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // The tool chosen in the row: it lasts while the popover is open and is stored nowhere.
@@ -380,12 +382,38 @@ function ToolPanel({
   readonly now: number;
 }) {
   const s = useStrings(usageStrings);
+  // The tool's own account's figure, as it came (the ring's list carries the one in use).
+  const ownLimits = useUsage().limits;
   const provider = providers?.find((entry) => entry.id === providerId);
   const read = toolUsage(providerId, providers, limits);
   const stale = read.kind === 'figure' ? staleness(read.limits, now) : null;
   // The popover is about usage: the title is the tool's name, and each line under it says the
   // rest once, never the name again.
   const name = provider?.name ?? providerId;
+  const accounts = useToolAccounts(provider);
+  if (provider !== undefined && accounts.length > 1) {
+    return (
+      <section className="usage-tool">
+        <div className="usage-tool-head">
+          <h3 className="usage-tool-name">{name}</h3>
+        </div>
+        {accounts.map((account) => (
+          <AccountBlock
+            key={account.homeId}
+            provider={provider}
+            account={account}
+            // The tool's own account's figure is the tool's, as it came; an added one's is its own.
+            limits={
+              account.homeId === OWN_HOME
+                ? ownLimits?.find((entry) => entry.providerId === providerId)
+                : (account.limits ?? undefined)
+            }
+            now={now}
+          />
+        ))}
+      </section>
+    );
+  }
   return (
     <section className="usage-tool">
       {/* An old figure says its age once, beside its tool: one grey line under each bar. */}
@@ -401,6 +429,36 @@ function ToolPanel({
         <p className="usage-note">{underName(read.failed ?? s.reading, name)}</p>
       )}
     </section>
+  );
+}
+
+/** One account of a tool with more than one: its name, plan, In use or Use, and its windows. */
+function AccountBlock({
+  provider,
+  account,
+  limits,
+  now,
+}: {
+  readonly provider: ProviderStatus;
+  readonly account: ToolAccount;
+  readonly limits: ProviderLimits | undefined;
+  readonly now: number;
+}) {
+  const stale = limits === undefined ? null : staleness(limits, now);
+  return (
+    <div className="usage-account" data-account-block={account.homeId}>
+      <div className="usage-account-head">
+        <span className="usage-account-name">{account.title}</span>
+        {account.plan !== null && <span className="usage-account-plan">{account.plan}</span>}
+        <span className="usage-account-use">
+          <UseControl provider={provider} homeId={account.homeId} />
+        </span>
+      </div>
+      {stale !== null && <UsageAge stale={stale} className="usage-age" />}
+      {limits?.windows.map((window) => (
+        <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
+      ))}
+    </div>
   );
 }
 

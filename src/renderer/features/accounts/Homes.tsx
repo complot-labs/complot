@@ -1,27 +1,20 @@
 /**
  * The accounts a person adds to a tool that can keep more than one (`HOME_TOOLS`): one row each
- * under the tool's own, with its name, its half-hidden address, its plan, and a menu (Rename,
- * Use for new threads, Remove). Add account makes a home for it inside the app's data folder and
- * starts the tool's own sign-in there; the line beside it says, once, what that home starts
- * without. A tool that keeps one account says so in one line and has no Add account.
+ * under the tool's own, with its name, its half-hidden address, its plan, In use or Use, and a
+ * menu (Rename, Remove). Add account makes a folder for it inside the app's data folder that holds
+ * only its sign-in (everything else is the tool's own home, linked) and starts the tool's own
+ * sign-in there. A tool that keeps one account says so in one line and has no Add account.
  */
 import { type ReactNode, useState } from 'react';
-import { type AccountHome, canAddAccount, OWN_HOME } from '../../../shared/accounts';
+import { type AccountHome, canAddAccount } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Badge, Button, MenuItem, SettingsRow, Spinner } from '../../ui';
 import { confirm } from '../../ui/ConfirmDialog';
 import { AccountEnd } from './AccountName';
+import { UseControl } from './InUse';
 import { SignInFlow } from './SignIn';
-import {
-  addAccount,
-  removeAccount,
-  setNewThreadsAccount,
-  signIn,
-  useAccounts,
-  useHomes,
-  useSignIn,
-} from './store';
+import { addAccount, removeAccount, signIn, useHomes, useSignIn } from './store';
 import { accountsStrings } from './strings';
 import './accounts.css';
 
@@ -41,42 +34,6 @@ export function oneAccountLine(provider: ProviderStatus, s: Words): string | nul
     default:
       return null;
   }
-}
-
-/** "Use for new threads": in the menu of every account of a tool that has more than one. */
-export function NewThreadsItem({
-  providerId,
-  homeId,
-}: {
-  readonly providerId: string;
-  readonly homeId: string;
-}) {
-  const s = useStrings(accountsStrings);
-  const { defaults } = useAccounts();
-  if ((defaults[providerId] ?? OWN_HOME) === homeId) return null;
-  return (
-    <MenuItem
-      icon="check"
-      onSelect={() => void setNewThreadsAccount(providerId, homeId).catch(() => undefined)}
-    >
-      {s.useForNewThreads}
-    </MenuItem>
-  );
-}
-
-/** The badge on the account a tool's new threads use, when the tool has more than one. */
-export function NewThreadsBadge({
-  providerId,
-  homeId,
-}: {
-  readonly providerId: string;
-  readonly homeId: string;
-}) {
-  const s = useStrings(accountsStrings);
-  const { defaults } = useAccounts();
-  const homes = useHomes(providerId);
-  if (homes.length === 0 || (defaults[providerId] ?? OWN_HOME) !== homeId) return null;
-  return <Badge data-new-threads="">{s.forNewThreads}</Badge>;
 }
 
 function HomeRow({
@@ -99,12 +56,9 @@ function HomeRow({
   const current = useSignIn(provider.id, home.id);
   const [starting, setStarting] = useState(false);
   const menu = (
-    <>
-      {home.state === 'ready' && <NewThreadsItem providerId={provider.id} homeId={home.id} />}
-      <MenuItem icon="trash" onSelect={onRemove}>
-        {s.remove}
-      </MenuItem>
-    </>
+    <MenuItem icon="trash" onSelect={onRemove}>
+      {s.remove}
+    </MenuItem>
   );
   return (
     <>
@@ -146,9 +100,7 @@ function HomeRow({
             menu={menu}
           >
             {home.state === 'ready' && home.plan !== null && <Badge>{home.plan}</Badge>}
-            {home.state === 'ready' && (
-              <NewThreadsBadge providerId={provider.id} homeId={home.id} />
-            )}
+            <UseControl provider={provider} homeId={home.id} />
           </AccountEnd>
         </span>
       </SettingsRow>
@@ -238,7 +190,7 @@ export function AddedAccounts({
         >
           {s.addAccount}
         </Button>
-        <span className="settings-note">{failure ?? s.addLine}</span>
+        {failure !== null && <span className="settings-note">{failure}</span>}
       </div>
     </>
   );

@@ -7,11 +7,12 @@
  * which home each conversation began in. Never the account's address: who is signed in is asked
  * of the tool and held in memory only.
  */
-import { mkdirSync, rmSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { type AccountDefaults, type AccountHome, OWN_HOME } from '../../shared/accounts';
 import type { ProviderLimits } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
+import { removeAddedHome } from './links';
 
 export const homesMigrations = [
   {
@@ -198,16 +199,13 @@ export class HomeStore {
 
   /**
    * Marks a home removed and deletes its folder: only a folder inside the app's own accounts
-   * folder, never anything else. Its conversations keep pointing at it.
+   * folder, its links removed as links (`removeAddedHome`), never the tool's own home.
    */
   remove(id: string): void {
     const row = this.#row(id);
     if (row === null || row.removed_at !== null) return;
-    const inside = relative(this.#root, resolve(row.folder));
-    if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) {
-      throw new Error('That folder is not one the app made');
-    }
-    rmSync(row.folder, { recursive: true, force: true });
+    // Links go as links; nothing whose real path is outside the folder is deleted.
+    removeAddedHome(row.folder, this.#root);
     this.#db.prepare('UPDATE accounts_homes SET removed_at = ? WHERE id = ?').run(this.#now(), id);
     this.#readings.delete(id);
     this.#usage.delete(id);

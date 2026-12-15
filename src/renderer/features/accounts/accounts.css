@@ -194,16 +194,11 @@
     align-items: center;
     gap: var(--space-6);
   }
-  /* Above a begun thread of a tool with more than one account: which one it uses. */
-  .acc-mark {
+  /* The mark on a tool's account in use: the badge, kept with the account it marks. */
+  .acc-in-use {
     display: inline-flex;
-    align-items: center;
-    gap: var(--space-6);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
   }
-  /* Add account, with the one line on what the new home starts without. */
+  /* Add account, and why adding one failed when it did. */
   .acc-add {
     display: flex;
     flex-wrap: wrap;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
-import { homeSignInPlan, homeSignOut, runsInHome, signInPlan } from './plans';
+import { homeEnvironment, homeSignInPlan, homeSignOut, runsInHome, signInPlan } from './plans';
 import { signInStandInsOf, standInSignIn } from './test-hooks';
 
 function tool(id: string, path: string | null, state: ProviderStatus['state'] = 'signedOut') {
@@ -120,6 +120,8 @@ describe('an added account’s sign-in and sign-out', () => {
     const grok = homeSignInPlan(tool('grok', grokPath), HOME);
     expect(grok?.launch).toEqual({ file: grokPath, args: ['login'] });
     expect(grok?.env.GROK_HOME).toBe(HOME);
+    // Wherever Grok writes its sign-in, it is inside the added folder.
+    expect(grok?.env.GROK_AUTH_PATH).toBe(`${HOME}\\auth.json`);
     expect(grok?.env.GROK_DISABLE_AUTOUPDATER).toBe('1');
 
     // The tool's own home: none of these variables.
@@ -142,6 +144,28 @@ describe('an added account’s sign-in and sign-out', () => {
     expect(own?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
     // Its `logout` clears the credential store, where the person's own sign-in is.
     expect(homeSignOut(tool('antigravity', agyPath), HOME)).toBeNull();
+  });
+
+  it('runs a turn of an added account with only its sign-in moved', () => {
+    const own = { USERPROFILE: 'C:\\Users\\a' };
+    expect(homeEnvironment('claude', HOME, own)).toEqual({ CLAUDE_CONFIG_DIR: HOME });
+    // One state database: the tool's own home's (or the one the person set).
+    expect(homeEnvironment('codex', HOME, { CODEX_HOME: 'D:\\codex' })).toEqual({
+      CODEX_HOME: HOME,
+      CODEX_SQLITE_HOME: 'D:\\codex',
+    });
+    expect(homeEnvironment('codex', HOME, { CODEX_SQLITE_HOME: 'E:\\state' })).toEqual({
+      CODEX_HOME: HOME,
+      CODEX_SQLITE_HOME: 'E:\\state',
+    });
+    // Grok stays in its own home; only its sign-in file is the added folder's.
+    expect(homeEnvironment('grok', HOME, own)).toEqual({ GROK_AUTH_PATH: `${HOME}\\auth.json` });
+    // Antigravity's folder is the account's own gemini folder, its sign-in kept in a file there.
+    expect(homeEnvironment('antigravity', HOME, own)).toEqual({
+      ANTIGRAVITY_GEMINI_DIR: HOME,
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    });
+    expect(homeEnvironment('cursor', HOME, own)).toBeNull();
   });
 
   it('never starts Grok’s npm launcher in a new home: it would unpack the program into it', () => {

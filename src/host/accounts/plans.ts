@@ -52,6 +52,14 @@ import type { SignInWay } from '../../shared/accounts';
 import type { ProviderStatus } from '../../shared/sessions';
 import { toolEnvironment } from '../sessions/drivers/claude/process';
 import type { Launch } from '../toolUpdates/plans';
+import {
+  claudeIdentityFile,
+  giveBackOnce,
+  LINK_SPECS,
+  linkHome,
+  ownHomeOf,
+  shareMcpServers,
+} from './links';
 
 export const SIGN_IN_LIMIT_MS = 15 * 60_000;
 
@@ -173,7 +181,20 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
  *  - Grok: `GROK_HOME`, "Home for config, auth, sessions, skills, plugins, and logs". Its own
  *    program file runs there, never its npm launcher (which would unpack a copy into it).
  *  - Antigravity: `ANTIGRAVITY_GEMINI_DIR`, its `.gemini` folder. Its maker documents none: this
- *    one is in its program's text, and held apart only with `HOME_EXTRA` (below), by experiment.
+ *    one is in its program's text, and holds an account apart only with its file storage on
+ *    (`AGY_FILE_STORAGE`), found by experiment.
+ *
+ * Everything but the sign-in is the tool's own home, linked (`links.ts`). Codex's state databases
+ * follow `CODEX_SQLITE_HOME`, set to its own home so there is one. Grok 1.0.112 reads its sign-in
+ * from `GROK_AUTH_PATH` (undocumented): with its own home and that variable pointing at a missing
+ * file, its agent offers no `cached_token` sign-in (and `defaultAuthMethodId` is null), as in an
+ * empty home, where its own sign-in offers it (read on this computer, 2026-12-15). So an added
+ * Grok account runs in Grok's own home with only that variable; its sign-in and sign-out also move
+ * `GROK_HOME` into the added folder, so they can only ever write there.
+ *
+ * Antigravity's added folder is the account's own gemini folder: only the settings,
+ * instructions and conversations listed in `links.ts` are linked into it from the person's own,
+ * one by one; everything else the program makes there stays the account's.
  */
 export const HOME_VARIABLE: Readonly<Record<string, string>> = {
   claude: 'CLAUDE_CONFIG_DIR',
@@ -183,7 +204,7 @@ export const HOME_VARIABLE: Readonly<Record<string, string>> = {
 };
 
 /**
- * What a home needs beside its folder. Antigravity keeps its sign-in in Windows Credential
+ * What Antigravity's home needs beside its folder. It keeps its sign-in in Windows Credential
  * Manager under one fixed name whatever its folder (`gemini:antigravity-unified`), so its folder
  * alone keeps nothing apart: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` ("Using file-based token storage
  * because %s is set", its program's own line) makes it keep the sign-in in a file instead. Seen
@@ -192,17 +213,78 @@ export const HOME_VARIABLE: Readonly<Record<string, string>> = {
  * there leaves nothing outside the folder. Where the file goes once a sign-in completes was not
  * seen (none is finished here); the maker documents neither variable.
  */
-const HOME_EXTRA: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  antigravity: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
+const AGY_FILE_STORAGE: Readonly<Record<string, string>> = {
+  AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
 };
 
-/** The environment that puts a tool in an added account's home; `null` for a tool with none. */
+/** Where an added Grok account keeps its sign-in. */
+export function grokAuthFile(folder: string): string {
+  return join(folder, 'auth.json');
+}
+
+/**
+ * The environment a tool runs in for an added account (its turns, who is signed in, its usage);
+ * `null` for a tool with none.
+ */
 export function homeEnvironment(
   providerId: string,
   folder: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): Readonly<Record<string, string>> | null {
-  const name = HOME_VARIABLE[providerId];
-  return name === undefined ? null : { ...(HOME_EXTRA[providerId] ?? {}), [name]: folder };
+  switch (providerId) {
+    case 'claude':
+      return { CLAUDE_CONFIG_DIR: folder };
+    case 'codex': {
+      const own = env.CODEX_SQLITE_HOME?.trim() || ownHomeOf(LINK_SPECS.codex ?? CODEX_SPEC, env);
+      return { CODEX_HOME: folder, CODEX_SQLITE_HOME: own };
+    }
+    case 'grok':
+      return { GROK_AUTH_PATH: grokAuthFile(folder) };
+    case 'antigravity':
+      // Its folder alone keeps nothing apart: see `AGY_FILE_STORAGE`.
+      return { ...AGY_FILE_STORAGE, ANTIGRAVITY_GEMINI_DIR: folder };
+    default:
+      return null;
+  }
+}
+
+/** The environment of an added account's sign-in and sign-out: only ever writes in its folder. */
+export function homeSignInEnvironment(
+  providerId: string,
+  folder: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Readonly<Record<string, string>> | null {
+  if (providerId === 'grok') return { GROK_HOME: folder, GROK_AUTH_PATH: grokAuthFile(folder) };
+  return homeEnvironment(providerId, folder, env);
+}
+
+const CODEX_SPEC = { variable: 'CODEX_HOME', defaultHome: '.codex' };
+
+/**
+ * Before each start of a tool in an added account: its folder linked to the tool's own home again
+ * (Claude Code also gets the person's own MCP servers), or, for Grok, a folder from before the
+ * links giving its conversations back once.
+ */
+export function prepareHome(
+  providerId: string,
+  folder: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  const spec = LINK_SPECS[providerId];
+  if (spec !== undefined) {
+    linkHome(spec, ownHomeOf(spec, env), folder);
+    if (providerId === 'claude') {
+      shareMcpServers(claudeIdentityFile(env), join(folder, '.claude.json'));
+    }
+    return;
+  }
+  if (providerId === 'grok') {
+    giveBackOnce(
+      ['sessions'],
+      ownHomeOf({ variable: 'GROK_HOME', defaultHome: '.grok' }, env),
+      folder,
+    );
+  }
 }
 
 /** A program the app can start in a moved home as it is (Grok: its own `.exe`, not npm's). */
@@ -216,7 +298,7 @@ export function runsInHome(providerId: string, path: string): boolean {
  * moved to `folder`. `null` when the tool keeps one account, or cannot be started as it is.
  */
 export function homeSignInPlan(provider: ProviderStatus, folder: string): SignInPlan | null {
-  const home = homeEnvironment(provider.id, folder);
+  const home = homeSignInEnvironment(provider.id, folder);
   const path = provider.path;
   if (home === null || path === null || provider.state === 'notInstalled') return null;
   if (!runsInHome(provider.id, path)) return null;
@@ -238,7 +320,7 @@ export function homeSignOut(
   provider: ProviderStatus,
   folder: string,
 ): { launch: Launch; env: Readonly<Record<string, string>> } | null {
-  const home = homeEnvironment(provider.id, folder);
+  const home = homeSignInEnvironment(provider.id, folder);
   const path = provider.path;
   if (home === null || path === null || provider.state === 'notInstalled') return null;
   if (!runsInHome(provider.id, path)) return null;

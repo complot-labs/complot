@@ -607,11 +607,15 @@ class DemoSession implements DriverSession {
         const home = homeIn(this.#options.env);
         const account =
           home === null ? this.#driver.ownAccount() : accountIn(join(home, 'account.json'));
+        // What a real tool reads in the home it runs in: its settings file, and this
+        // conversation as far as it has gone (turns counted across every account).
+        const settings = settingsModel(home ?? process.env.CLAUDE_CONFIG_DIR ?? null);
+        const turns = this.#driver.conversations.get(this.#sessionId) ?? 0;
         const text =
           account === null
             ? 'Nobody is signed in here.'
             : // Half hidden, as the app draws an address: the thread is kept on disk.
-              `Signed in as ${account.label === null ? 'an account with no name' : maskAddress(account.label)}${home === null ? ' in my own home' : ' in an added home'}.`;
+              `Signed in as ${account.label === null ? 'an account with no name' : maskAddress(account.label)}${home === null ? ' in my own home' : ' in an added home'}. Turn ${turns} of this conversation.${settings === null ? '' : ` My settings say model ${settings}.`}`;
         await this.#step({ type: 'text', text }, block, signal);
         return;
       }
@@ -671,11 +675,27 @@ class DemoSession implements DriverSession {
 const ADDED_HOME_USED = 33;
 
 function homeIn(env: Readonly<Record<string, string>>): string | null {
+  // Grok runs an added account in its own home, its sign-in file moved into the added folder.
+  const auth = env.GROK_AUTH_PATH;
+  if (typeof auth === 'string' && auth !== '') return dirname(auth);
   for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME']) {
     const value = env[name];
     if (typeof value === 'string' && value !== '') return value;
   }
   return null;
+}
+
+/** The `model` of `settings.json` in a stand-in's home, as a tool would read it; `null`: none. */
+function settingsModel(home: string | null): string | null {
+  if (home === null) return null;
+  try {
+    const read = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')) as {
+      model?: unknown;
+    };
+    return typeof read.model === 'string' ? read.model : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The account a stand-in's sign-in left (`{ label, plan }`), or `null` while there is none. */

@@ -41,18 +41,38 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const [kind = 'page', folder = '.', given = 'ana.lopez@example.com', plan = 'Plus'] =
-  process.argv.slice(2);
+const [
+  kind = 'page',
+  folder = '.',
+  given = 'ana.lopez@example.com',
+  plan = 'Plus',
+  // Optional: the one variable of its tool, and that tool's own home (a test that moves the own
+  // homes to scratch folders sets all three variables, so the first one set says nothing).
+  variable = '',
+  ownHome = '',
+] = process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
+// Antigravity's folder keeps a sign-in apart only with its file storage on (the real program
+// keeps it in the person's credential store otherwise).
 const agyHome = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE
-  ? process.env.ANTIGRAVITY_GEMINI_DIR
-  : undefined;
+  ? process.env.ANTIGRAVITY_GEMINI_DIR || ''
+  : '';
+const moved =
+  variable === ''
+    ? ''
+    : variable === 'ANTIGRAVITY_GEMINI_DIR'
+      ? agyHome
+      : process.env[variable] || '';
 const home =
-  process.env.CLAUDE_CONFIG_DIR ||
-  process.env.CODEX_HOME ||
-  process.env.GROK_HOME ||
-  agyHome ||
-  null;
+  variable !== ''
+    ? moved !== '' && moved.toLowerCase() !== ownHome.toLowerCase()
+      ? moved
+      : null
+    : process.env.CLAUDE_CONFIG_DIR ||
+      process.env.CODEX_HOME ||
+      process.env.GROK_HOME ||
+      agyHome ||
+      null;
 const nextAddress = join(folder, 'next-address');
 const address =
   home !== null && existsSync(nextAddress) ? readFileSync(nextAddress, 'utf8').trim() : given;
