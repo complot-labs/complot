@@ -809,8 +809,11 @@ export interface Watch {
   readonly everyMinutes: number;
   /** Local `HH:mm` hours in which it neither looks nor wakes; what arrives is told after. */
   readonly quiet: { readonly from: string; readonly to: string } | null;
-  /** At most this many wakes in any hour; what arrives beyond waits for the next. */
-  readonly perHour: number;
+  /**
+   * At most this many wakes in any hour; what arrives beyond waits for the next.
+   * `null`: no limit (the default), every change is told.
+   */
+  readonly perHour: number | null;
   /** Its wakes may send, delete, move and act without asking first (off by default). */
   readonly actsFreely: boolean;
   readonly active: boolean;
@@ -847,7 +850,8 @@ export interface WatchDraft {
   readonly everySeconds?: number;
   readonly everyMinutes?: number;
   readonly quiet?: { readonly from: string; readonly to: string } | null;
-  readonly perHour?: number;
+  /** Left out or `null`: no limit. */
+  readonly perHour?: number | null;
   readonly actsFreely?: boolean;
   readonly reason?: string | null;
   /** Left out or `null`: until it is stopped. */
@@ -861,7 +865,8 @@ export interface WatchPatch {
   readonly everySeconds?: number;
   readonly everyMinutes?: number;
   readonly quiet?: { readonly from: string; readonly to: string } | null;
-  readonly perHour?: number;
+  /** `null`: no limit. */
+  readonly perHour?: number | null;
   readonly actsFreely?: boolean;
   readonly reason?: string | null;
   readonly life?: WatchLife | null;
@@ -873,7 +878,7 @@ export interface WatchPatch {
  * What one look found and did: the first look only learns what is already
  * there (`first`); `nothingNew`; `woke` the agent; saw a change it holds for
  * now (`held`: the last wake is still running or waiting for the person, or
- * came less than a minute ago); did not wake because of the ceiling
+ * came a few seconds ago, in the same burst); did not wake because of the limit
  * (`ceiling`: what it found waits for the next hour); did not look in quiet
  * hours (`quiet`) or while the agent is paused (`paused`); the look failed
  * (`failed`, `reason`); the watch stopped looking after failed looks
