@@ -55,7 +55,7 @@ export const BACKDROP_DISSOLVE_MS = 280;
 
 const NO_ZONES: readonly BackdropZone[] = [];
 const INTERACTIVE =
-  'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="textbox"], [role="menuitem"], [role="option"], [tabindex]';
+  'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="textbox"], [role="menuitem"], [role="option"], [tabindex]:not([role="log"])';
 /** What is content even where it has no text: a picture, a drawing, a frame. */
 const MEDIA = 'img, svg, video, canvas, iframe, picture';
 
@@ -65,6 +65,19 @@ type Phase = 'waiting' | 'shown' | 'settled' | 'leaving' | 'gone';
 const SAMPLES = [0.34, 0.42, 0.5, 0.58, 0.66] as const;
 /** How often the middle is looked at while the backdrop could run. */
 const LOOK_MS = 500;
+
+/**
+ * What the backdrop stands behind: its parent, or above it while the parent is only a layer
+ * hidden from assistive technology (the empty thread puts the backdrop in such a layer, beside
+ * its content, not around it).
+ */
+function hostOf(element: Element): Element {
+  let host = element.parentElement ?? element;
+  while (host.getAttribute('aria-hidden') === 'true' && host.parentElement !== null) {
+    host = host.parentElement;
+  }
+  return host;
+}
 
 /** True when something that does not belong to the container is drawn over the middle of the backdrop. */
 function coveredAt(backdrop: Element, container: Element): boolean {
@@ -327,7 +340,7 @@ export function DrawnBackdrop({
   useEffect(() => {
     const element = root.current;
     if (element === null) return;
-    const container = element.parentElement ?? element;
+    const container = hostOf(element);
     const html = document.documentElement;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     // Reduced motion: the system's, or Appearance → Reduced motion (`data-motion`).
@@ -432,20 +445,14 @@ export function DrawnBackdrop({
     };
   }, [phase, paused, opened]);
 
-  // The pointer's light, and a wave for a press on the background.
+  // The pointer's light, and a wave for a press on the background. The press is heard on the
+  // window: the empty thread lays its content beside the backdrop's layer, not inside it, so a
+  // press there never passes through the backdrop's own container. It counts inside the
+  // backdrop's box, in the app's own page (not in a menu or a dialog over it).
   const lit = interactive && !quiet;
   useEffect(() => {
     const element = root.current;
-    const container = element?.parentElement;
-    if (
-      !interactive ||
-      phase !== 'settled' ||
-      element === null ||
-      container === null ||
-      container === undefined
-    ) {
-      return;
-    }
+    if (!interactive || phase !== 'settled' || element === null) return;
     let last = 0;
     const cellAt = (event: PointerEvent): readonly [number, number] => {
       const rect = element.getBoundingClientRect();
@@ -459,7 +466,14 @@ export function DrawnBackdrop({
     const leave = (): void => session.current?.pointer(undefined);
     const press = (event: PointerEvent): void => {
       if (!running.current || event.button !== 0 || !onBackground(event)) return;
-      session.current?.wave(cellAt(event));
+      if (!(event.target instanceof Element) || event.target.closest('#root') === null) return;
+      const rect = element.getBoundingClientRect();
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX < rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY < rect.bottom;
+      if (inside) session.current?.wave(cellAt(event));
     };
     if (lit) {
       window.addEventListener('pointermove', move, { passive: true });
@@ -467,11 +481,11 @@ export function DrawnBackdrop({
     } else {
       session.current?.pointer(undefined);
     }
-    container.addEventListener('pointerdown', press);
+    window.addEventListener('pointerdown', press, { passive: true });
     return () => {
       window.removeEventListener('pointermove', move);
       document.documentElement.removeEventListener('pointerleave', leave);
-      container.removeEventListener('pointerdown', press);
+      window.removeEventListener('pointerdown', press);
     };
   }, [phase, cell, interactive, lit]);
 

@@ -81,18 +81,22 @@ export function waveAlive(wave: Wave): boolean {
 }
 
 /**
- * One wave at a cell, 0 to 1: a crest that leaves the point pressed at a
- * steady speed, steep in front and with a long soft wake behind, fading as it
- * travels until nothing is left of it.
+ * One wave at a cell, 0 to 1: a bright ring that leaves the point pressed at
+ * a steady speed, with a softer wake behind it, fading as it travels until
+ * nothing is left of it.
  */
 export function waveAt(wave: Wave, x: number, y: number, cell: number): number {
   if (!waveAlive(wave)) return 0;
   const distance = Math.hypot(x - wave.x, y - wave.y) * cell;
   const offset = distance - wave.age * TUNING.waveSpeed;
-  const width = offset > 0 ? TUNING.waveCrest : TUNING.waveWake;
   const fade = 1 - wave.age / TUNING.waveLife;
-  const ring = offset / width;
-  return fade * fade * Math.exp(-ring * ring);
+  const ring = offset / TUNING.waveCrest;
+  const crest = Math.exp(-ring * ring);
+  if (offset > 0) return fade * fade * crest;
+  const trail = offset / TUNING.waveWake;
+  return (
+    fade * fade * (TUNING.wakeShare * Math.exp(-trail * trail) + (1 - TUNING.wakeShare) * crest)
+  );
 }
 
 /** Every wave at a cell, together. */
@@ -102,9 +106,12 @@ export function wavesAt(scene: Scene, moment: Moment, x: number, y: number): num
   return sum;
 }
 
-/** How bright a dot is from its breath, the light and the waves, before the openness. */
+/**
+ * How bright a dot is from its breath, the light and the waves, before the openness. At rest a
+ * dot stays at a third or less: the rest is kept for what answers the person.
+ */
 export function dotLevel(breath: number, light: number, wave: number): number {
-  return 0.16 + 0.84 * Math.min(1, breath * breath * 0.8 + light * 0.9 + wave * 1.2);
+  return 0.12 + 0.88 * Math.min(1, breath * breath * 0.26 + light * 0.45 + wave * 1.3);
 }
 
 /** The farthest any cell is from where the dissolve starts, in cells. */
