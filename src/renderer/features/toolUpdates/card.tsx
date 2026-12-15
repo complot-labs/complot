@@ -273,7 +273,7 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
             <Button
               size={ACTION}
               variant="outline"
-              onClick={() => void updateTool(provider.id).catch(() => undefined)}
+              onClick={() => updateTool(provider.id).catch(() => undefined)}
             >
               {s.retry}
             </Button>

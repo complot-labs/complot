@@ -2,21 +2,27 @@
  * The app's own updates, only when the build was given a feed
  * (`MAIN_VITE_UPDATE_FEED`): checked a little after start and every few
  * hours, downloaded in the background and verified against the feed's
- * SHA-512, then offered as "Restart to update". Without a feed nothing here
- * runs, nothing is contacted, and Settings › About says updates are not set up.
+ * SHA-512, then offered as Update in the title bar. Without a feed nothing
+ * here runs, nothing is contacted, and no update control exists.
  *
  * The installer runs only when the person asks, and when something is still
- * working the app asks first. Development builds may point at a local feed
- * (`COMPLOT_TEST_UPDATE_FEED`, loopback `http://` allowed) and, with
- * `COMPLOT_TEST_UPDATE_DRY=1`, keep the installer they would run on
- * `globalThis.__complotUpdate` instead of running it.
+ * working the app asks first. It runs silently, per person, with no
+ * elevation, and only after the host has stopped (its terminals and agents
+ * ended): no file of the app is in use when the installer replaces it, and
+ * the app's own last process is gone a moment later, before the installer
+ * would close it. The installer starts the new version itself
+ * (`--force-run`); one that could not be started brings this version back.
+ *
+ * Development builds may point at a local feed (`COMPLOT_TEST_UPDATE_FEED`,
+ * loopback `http://` allowed) and, with `COMPLOT_TEST_UPDATE_DRY=1`, keep the
+ * installer they would run on `globalThis.__complotUpdate` instead of running it.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { open, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type BrowserWindow, dialog, net } from 'electron';
+import { app, type BrowserWindow, dialog, net } from 'electron';
 import type { Logger } from '../../node/log';
 import type { Contract } from '../../shared/contract';
 import type { Language } from '../../shared/i18n';
@@ -38,6 +44,10 @@ declare global {
 const FIRST_CHECK_MS = 30_000;
 const EVERY_MS = 4 * 60 * 60_000;
 const FETCH_TIMEOUT_MS = 30_000;
+/** A download that receives nothing for this long is dropped, so it never hangs unseen. */
+const STALL_MS = 60_000;
+/** How long Windows may take to start the installer before it counts as not started. */
+const LAUNCH_MS = 15_000;
 
 export interface UpdaterOptions {
   readonly client: RpcClient<Contract>;
@@ -47,8 +57,11 @@ export interface UpdaterOptions {
   readonly language: () => Language;
   readonly window: () => BrowserWindow | undefined;
   readonly log: Logger;
-  /** Ends the app the clean way (the quit flow, without its own question). */
-  readonly quit: () => Promise<void>;
+  /**
+   * Ends the app the clean way (the quit flow, without its own question), running `then` once
+   * the host has stopped and before the app exits.
+   */
+  readonly quit: (then: () => Promise<void>) => Promise<void>;
   /**
    * Asks in the window's own dialog. `undefined`: it could not, and the system's box asks.
    */
@@ -88,6 +101,15 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     });
   };
 
+  /** Installers of earlier downloads, and a part left by one that stopped. */
+  const clear = (): void => {
+    try {
+      for (const name of readdirSync(folder)) rmSync(join(folder, name), { force: true });
+    } catch {
+      // No folder yet.
+    }
+  };
+
   const download = async (release: FeedRelease, checkedAt: number): Promise<void> => {
     mkdirSync(folder, { recursive: true });
     const target = join(folder, release.file);
@@ -102,38 +124,62 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     } catch {
       // Not downloaded yet.
     }
-    for (const name of readdirSync(folder)) rmSync(join(folder, name), { force: true });
+    clear();
     report({ kind: 'downloading', version: release.version, percent: 0 });
-    const response = await net.fetch(new URL(release.file, feed).href, { cache: 'no-store' });
-    if (!response.ok || response.body === null) {
-      throw new Error(words().unreachable(String(response.status)));
-    }
-    const total = release.size ?? Number(response.headers.get('content-length') ?? 0);
+    // Nothing received for a minute (a connection that hangs, a host that stops answering):
+    // dropped, said as a failure, and looked for again later.
+    const abort = new AbortController();
+    let stall: ReturnType<typeof setTimeout> | undefined;
+    const arm = (): void => {
+      clearTimeout(stall);
+      stall = setTimeout(() => abort.abort(new Error(words().stalled)), STALL_MS);
+    };
+    const aborted = new Promise<never>((_, reject) => {
+      abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true });
+    });
+    aborted.catch(() => undefined);
+    arm();
     const part = `${target}.part`;
-    const file = await open(part, 'w');
     const hash = createHash('sha512');
     let received = 0;
-    let shown = 0;
     try {
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (stopped) {
-          await reader.cancel();
-          throw new Error('stopped');
-        }
-        hash.update(value);
-        await file.write(value);
-        received += value.byteLength;
-        const percent = total > 0 ? Math.min(99, Math.floor((received / total) * 100)) : null;
-        if (percent !== null && percent !== shown) {
-          shown = percent;
-          report({ kind: 'downloading', version: release.version, percent });
-        }
+      const response = await Promise.race([
+        net.fetch(new URL(release.file, feed).href, { cache: 'no-store', signal: abort.signal }),
+        aborted,
+      ]);
+      if (!response.ok || response.body === null) {
+        throw new Error(words().unreachable(String(response.status)));
       }
+      const total = release.size ?? Number(response.headers.get('content-length') ?? 0);
+      const file = await open(part, 'w');
+      let shown = 0;
+      const reader = response.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await Promise.race([reader.read(), aborted]);
+          if (done) break;
+          arm();
+          if (stopped) throw new Error('stopped');
+          hash.update(value);
+          await file.write(value);
+          received += value.byteLength;
+          const percent = total > 0 ? Math.min(99, Math.floor((received / total) * 100)) : null;
+          if (percent !== null && percent !== shown) {
+            shown = percent;
+            report({ kind: 'downloading', version: release.version, percent });
+          }
+        }
+      } catch (error) {
+        reader.cancel().catch(() => undefined);
+        throw error;
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      await rm(part, { force: true });
+      throw error;
     } finally {
-      await file.close();
+      clearTimeout(stall);
     }
     if (
       hash.digest('base64') !== release.sha512 ||
@@ -156,7 +202,7 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
 
   const check = async (): Promise<void> => {
     if (stopped || state.kind === 'checking' || state.kind === 'downloading') return;
-    if (state.kind === 'ready') return;
+    if (state.kind === 'ready' || state.kind === 'restarting') return;
     if (record !== null) record.checks++;
     const checkedAt = Date.now();
     report({ kind: 'checking', checkedAt: state.kind === 'idle' ? state.checkedAt : null });
@@ -174,6 +220,8 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
         return;
       }
       if (!isNewer(release.version, options.version)) {
+        // Up to date: the installer that brought this version is not needed any more.
+        clear();
         report({ kind: 'idle', checkedAt });
         return;
       }
@@ -208,50 +256,101 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     }
   };
 
-  const install = async (): Promise<void> => {
-    if (state.kind !== 'ready' || installer === null) return;
+  /** `true` when nothing is running, or the person said to restart anyway. */
+  const mayRestart = async (): Promise<boolean> => {
     const count = await busy();
-    if (count > 0) {
-      const s = words();
-      const asked = await options.ask?.({
-        title: s.title,
-        body: s.body(count),
-        confirm: s.confirm,
-        cancel: s.cancel,
-      });
-      if (asked === false) return;
-      if (asked === undefined) {
-        const parent = options.window();
-        const box = {
-          type: 'question' as const,
-          title: s.title,
-          message: s.busy(count),
-          detail: s.detail,
-          buttons: [s.confirm, s.cancel],
-          defaultId: 1,
-          cancelId: 1,
-          noLink: true,
-        };
-        const { response } =
-          parent?.isVisible() === true
-            ? await dialog.showMessageBox(parent, box)
-            : await dialog.showMessageBox(box);
-        if (response !== 0) return;
-      }
-    }
-    if (record !== null) {
-      record.installs.push(installer);
-      log.info('update install recorded (dry run)');
-      return;
-    }
-    log.info('installing the update', { version: state.version });
-    const child = spawn(installer, ['--updated', '/S', '--force-run'], {
-      detached: true,
-      stdio: 'ignore',
+    if (count === 0) return true;
+    const s = words();
+    const asked = await options.ask?.({
+      title: s.title,
+      body: s.body(count),
+      confirm: s.confirm,
+      cancel: s.cancel,
     });
-    child.on('error', (error) => log.error('the installer did not start', { error }));
-    child.unref();
-    await options.quit();
+    if (asked !== undefined) return asked;
+    const parent = options.window();
+    const box = {
+      type: 'question' as const,
+      title: s.title,
+      message: s.busy(count),
+      detail: s.detail,
+      buttons: [s.confirm, s.cancel],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const { response } =
+      parent?.isVisible() === true
+        ? await dialog.showMessageBox(parent, box)
+        : await dialog.showMessageBox(box);
+    return response === 0;
+  };
+
+  /**
+   * Starts the installer, silent and detached, and waits until Windows has started it (or
+   * refused to). `false`: it is not running.
+   */
+  const launch = (file: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      let settled = false;
+      const done = (started: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(late);
+        resolve(started);
+      };
+      const late = setTimeout(() => {
+        log.error('the installer did not start in time');
+        done(false);
+      }, LAUNCH_MS);
+      try {
+        const child = spawn(file, ['--updated', '/S', '--force-run'], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.once('spawn', () => {
+          child.unref();
+          done(true);
+        });
+        child.once('error', (error) => {
+          log.error('the installer did not start', { error });
+          done(false);
+        });
+      } catch (error) {
+        log.error('the installer did not start', { error });
+        done(false);
+      }
+    });
+
+  let installing = false;
+  const install = async (): Promise<void> => {
+    if (state.kind !== 'ready' || installer === null || installing) return;
+    installing = true;
+    const { version } = state;
+    const file = installer;
+    // The control in the title bar shows the restart at once, also while the question is open.
+    report({ kind: 'restarting', version });
+    try {
+      if (!(await mayRestart())) {
+        report({ kind: 'ready', version });
+        return;
+      }
+      if (record !== null) {
+        record.installs.push(file);
+        log.info('update install recorded (dry run)');
+        report({ kind: 'ready', version });
+        return;
+      }
+      log.info('installing the update', { version });
+      await options.quit(async () => {
+        // The host is stopped: nothing of the app holds a file the installer replaces.
+        if (await launch(file)) return;
+        // Not started: this version opens again, and offers the update again.
+        app.relaunch();
+      });
+    } finally {
+      installing = false;
+    }
   };
 
   const offs = [

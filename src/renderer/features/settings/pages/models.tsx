@@ -40,7 +40,7 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
           <ErrorLine
             text={s.readFailed}
             reason={state.error}
-            onRetry={() => void loadToolDefaults(provider.id)}
+            onRetry={() => loadToolDefaults(provider.id)}
           />
         </div>
       </SettingsCard>
@@ -89,7 +89,7 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
           <ErrorLine
             text={s.saveFailed}
             reason={state.error}
-            onRetry={() => void loadToolDefaults(provider.id)}
+            onRetry={() => loadToolDefaults(provider.id)}
           />
         </div>
       )}

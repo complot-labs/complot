@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { maskAddress, OWN_HOME } from '../../../../shared/accounts';
 import {
   type LimitWindow,
@@ -30,6 +30,7 @@ import {
   SignInButton,
   SignInFlow,
   tabStop,
+  useInToolOrder,
   useSignInWay,
   useToolAccounts,
 } from '../../accounts';
@@ -87,7 +88,8 @@ function installed(provider: ProviderStatus): boolean {
 
 /**
  * "Checked 2 min ago": when the tools and their usage were last read, with Check again beside
- * it. Not "Updated": that word belongs to a tool's new version.
+ * it. Not "Updated": that word belongs to a tool's new version. Its arrow turns while any check
+ * runs, the one it started and the ones the page starts by itself, at least one whole turn.
  */
 function Updated({ at, busy }: { readonly at: number | null; readonly busy: boolean }) {
   const s = useStrings(strings);
@@ -105,9 +107,9 @@ function Updated({ at, busy }: { readonly at: number | null; readonly busy: bool
         icon="refresh"
         size={24}
         tooltipSide="top"
-        data-busy={busy ? '' : undefined}
-        className="settings-refresh"
-        onClick={() => void refreshAccounts()}
+        busy={busy}
+        data-check-again=""
+        onClick={() => refreshAccounts()}
       />
     </span>
   );
@@ -249,17 +251,8 @@ function FailedCheck({ name, detail }: { readonly name: string; readonly detail:
 /** Looking again stands at the row's end, as every action in a settings row does. */
 function CheckAgain() {
   const s = useStrings(strings);
-  const [checking, setChecking] = useState(false);
   return (
-    <Button
-      size={ACTION}
-      variant="outline"
-      loading={checking}
-      onClick={() => {
-        setChecking(true);
-        void refreshAccounts().finally(() => setChecking(false));
-      }}
-    >
+    <Button size={ACTION} variant="outline" icon="refresh" onClick={() => refreshAccounts()}>
       {s.refresh}
     </Button>
   );
@@ -333,11 +326,7 @@ function OwnUsage({
         )}
       {usage === undefined && usageError !== null && (
         <div className={blockOf()}>
-          <ErrorLine
-            text={s.usageFailed}
-            reason={usageError}
-            onRetry={() => void limits.refresh()}
-          />
+          <ErrorLine text={s.usageFailed} reason={usageError} onRetry={() => limits.refresh()} />
         </div>
       )}
     </>
@@ -345,9 +334,10 @@ function OwnUsage({
 }
 
 /**
- * One tool: a head with its mark, name and version (and what the tool itself needs: Sign in,
- * Check again, an update), then one row per account, its own first. A tool with more than one
- * account lists them as one choice of the account in use.
+ * One tool: a head with its mark, name and version, and its plan when it has one account (and
+ * what the tool itself needs: Sign in, Check again, an update), then one row per account, its own
+ * first. A tool with more than one account lists them as one choice of the account in use, each
+ * with its own plan.
  */
 function ToolCard({
   provider,
@@ -403,7 +393,8 @@ function ToolCard({
           data={{ 'data-own-account': provider.id }}
           end={
             ready ? (
-              account?.plan != null && <Badge>{account.plan}</Badge>
+              // One account: its plan is the tool's, in the head. Several: each row says its own.
+              several && account?.plan != null && <Badge>{account.plan}</Badge>
             ) : (
               <>
                 <SignInButton provider={provider} />
@@ -447,6 +438,7 @@ function ToolCard({
                 ),
             })}
       >
+        {ready && !several && account?.plan != null && <Badge>{account.plan}</Badge>}
         {!ready && !(ownRow && signedOut) && (
           <>
             {signedOut && way !== null ? (
@@ -507,8 +499,10 @@ export function AccountsPage() {
   const tools = useResource(providers);
   const usage = useResource(limits);
   const list = tools.value ?? [];
-  const present = list.filter(installed);
-  const missing = list.filter((provider) => !installed(provider));
+  // Claude Code, Codex, Antigravity, Grok, Cursor, OpenCode; a tool signed in comes before one
+  // that is not.
+  const present = useInToolOrder(list.filter(installed));
+  const missing = useInToolOrder(list.filter((provider) => !installed(provider)));
 
   // Opening Accounts asks every tool whose figure is older than a minute.
   useEffect(() => refreshUsage(), []);
@@ -524,11 +518,7 @@ export function AccountsPage() {
     return tools.error === null ? null : (
       <div className="ui-settings-card">
         <div className="settings-block">
-          <ErrorLine
-            text={s.readFailed}
-            reason={tools.error}
-            onRetry={() => void providers.refresh()}
-          />
+          <ErrorLine text={s.readFailed} reason={tools.error} onRetry={() => providers.refresh()} />
         </div>
       </div>
     );

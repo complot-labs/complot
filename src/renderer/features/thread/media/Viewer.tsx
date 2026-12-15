@@ -234,16 +234,32 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
   const [copied, setCopied] = useState<{ ok: boolean; text: string } | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const copyFile = actions.onCopyMediaFile;
+  const [copying, setCopying] = useState(false);
   const copy = async (): Promise<void> => {
-    const picture = image.current;
-    if (picture === null) return;
     let said: { ok: boolean; text: string };
-    try {
-      const png = await pngOf(picture);
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-      said = { ok: true, text: s.copied };
-    } catch (error) {
-      said = { ok: false, text: s.copyFailed(reason(error)) };
+    if (entry.kind === 'image') {
+      const picture = image.current;
+      if (picture === null) return;
+      try {
+        const png = await pngOf(picture);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+        said = { ok: true, text: s.copied };
+      } catch (error) {
+        said = { ok: false, text: s.copyFailed(reason(error)) };
+      }
+    } else {
+      // A clip or a sound goes on the clipboard as the file itself.
+      if (copyFile === undefined || copying) return;
+      setCopying(true);
+      try {
+        await copyFile(entry.path);
+        said = { ok: true, text: entry.kind === 'video' ? s.videoCopied : s.fileCopied };
+      } catch (error) {
+        said = { ok: false, text: s.fileCopyFailed(reason(error)) };
+      } finally {
+        setCopying(false);
+      }
     }
     setCopied(said);
     clearTimeout(copyTimer.current);
@@ -297,6 +313,22 @@ export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewe
                 label={copied?.text ?? s.copyPicture}
                 icon={copied === null ? 'copy' : copied.ok ? 'check' : 'circle-alert'}
                 size={28}
+                data-copied={copied?.ok ? '' : undefined}
+                data-failed={copied !== null && !copied.ok ? '' : undefined}
+                onClick={() => void copy()}
+              />
+              <span className="sr-only" role="status">
+                {copied?.text ?? ''}
+              </span>
+            </>
+          )}
+          {entry.kind !== 'image' && own && copyFile !== undefined && (
+            <>
+              <IconButton
+                label={copied?.text ?? (entry.kind === 'video' ? s.copyVideo : s.copyFile)}
+                icon={copied === null ? 'copy' : copied.ok ? 'check' : 'circle-alert'}
+                size={28}
+                aria-busy={copying}
                 data-copied={copied?.ok ? '' : undefined}
                 data-failed={copied !== null && !copied.ok ? '' : undefined}
                 onClick={() => void copy()}

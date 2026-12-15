@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { nameOf } from '../../../shared/media';
+import { mediaKindOf, nameOf } from '../../../shared/media';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { useThread } from './context';
+import { MediaClip } from './media/Clip';
 import { localTarget } from './media/derive';
 import { useImageSrc } from './media/source';
 import { MediaViewer } from './media/Viewer';
@@ -48,6 +49,15 @@ export interface ProseImageProps {
  * read as written: the markdown parser hands it over percent-encoded.
  */
 export function ProseImage({ src, alt }: ProseImageProps) {
+  // An answer that draws a clip as an image (`![clip](out/clip.mp4)`) gets a player.
+  const path = localTarget(src);
+  if (path !== null && mediaKindOf(path) === 'video') {
+    return <MediaClip path={path} name={alt.trim() === '' ? nameOf(path) : alt} size="prose" />;
+  }
+  return <ProsePicture src={src} alt={alt} />;
+}
+
+function ProsePicture({ src, alt }: ProseImageProps) {
   const s = useStrings(threadStrings);
   const { actions } = useThread();
   const path = localTarget(src) ?? src;

@@ -228,7 +228,8 @@ test('Settings › Accounts: Sign in to who is in, each tool’s real page, Canc
     await expect(codex.locator('.acc-address-text')).toHaveText('julian.w…@example.com');
     expect(await html()).not.toContain('julian.work@example.com');
 
-    // ── A name of the person's own, which outlives a sign-out and a sign-in ──
+    // ── A name of the person's own on the tool's own account, which outlives a sign-out and a
+    // sign-in ──
     await codex.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Rename' }).click();
     const field = codex.getByRole('textbox', { name: 'Name of the Codex account' });
@@ -236,7 +237,10 @@ test('Settings › Accounts: Sign in to who is in, each tool’s real page, Canc
     await field.fill('Main');
     await field.press('Enter');
     await expect(codex.locator('[data-account-name]')).toHaveText('Main');
-    await expect(codex.locator('.acc-name')).toHaveText(/^Main\s*julian\.w…@example\.com$/);
+    // The name leads; the address, half hidden, stays under it.
+    await expect(codex.locator('[data-own-account] .acc-row-who')).toHaveText(
+      /^Main\s*julian\.w…@example\.com$/,
+    );
     // Escape leaves the name as it was.
     await codex.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Rename' }).click();

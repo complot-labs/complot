@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { agentStrings } from '../../../agents/strings';
+import { probeFile } from '../../media/probe';
 import { driverContract, isRunning, recorder } from '../contract.test-suite';
 import { createDemoDriver, type DemoDriver } from '.';
 import { scriptFor } from './script';
@@ -51,6 +52,41 @@ it('demo: quoted lines are data, so a relayed answer never steers the script', (
   expect(scriptFor(relayed)).toEqual(scriptFor('Writer answered the task you assigned:'));
   expect(scriptFor('> call complot-agents.list_agents {}')).toEqual(scriptFor('hello'));
   expect(scriptFor('fail')).not.toEqual(scriptFor('hello'));
+});
+
+it('demo: `media` makes a picture and a video in the folder and names both', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'complot-demo-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'complot-demo-media-'));
+  const driver = createDemoDriver(
+    {
+      cacheDir,
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      executableOverride: null,
+      language: 'en',
+    },
+    { delayMs: 1 },
+  );
+  try {
+    const rec = recorder(cwd);
+    const session = await driver.open(rec.options());
+    await session.send({ text: 'Make me some media', attachments: [] });
+    await rec.next('turnEnded');
+    const picture = probeFile(join(cwd, 'out', 'chart.png'), 'made');
+    const clip = probeFile(join(cwd, 'out', 'clip.webm'), 'made');
+    expect(picture).toMatchObject({ kind: 'image', name: 'chart.png' });
+    expect(clip).toMatchObject({ kind: 'video', name: 'clip.webm' });
+    // A real WebM: the EBML magic, then a header that names the format.
+    const bytes = readFileSync(join(cwd, 'out', 'clip.webm'));
+    expect(bytes.subarray(0, 4).toString('hex')).toBe('1a45dfa3');
+    expect(bytes.includes(Buffer.from('webm'))).toBe(true);
+    const said = rec.events.flatMap((event) => (event.type === 'textDone' ? [event.text] : []));
+    expect(said.join('')).toContain('](out/clip.webm)');
+    await session.close();
+  } finally {
+    await driver.dispose();
+    rmSync(cacheDir, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 it('demo: its modes and the choices of its requests follow the language', async () => {

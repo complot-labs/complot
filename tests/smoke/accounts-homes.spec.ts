@@ -209,9 +209,13 @@ test('an added account is the same tool with another sign-in, switched where usa
     await expect(claudeCard.locator('.settings-usages:not([data-home-usage])')).not.toContainText(
       '33 %',
     );
-    // One account in use: the first one; Use on the other.
+    // One account in use: the first one; the other's round mark is empty, Use is its word.
     await expect(claudeCard.locator('[data-in-use="own"]')).toHaveText('In use');
-    await expect(claudeRow.locator(`[data-use-account="${claudeHome}"]`)).toHaveText('Use');
+    await expect(claudeRow.locator(`[data-use-account="${claudeHome}"]`)).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    await expect(claudeRow.locator('[data-word="use"]')).toHaveText('Use');
 
     // Its folder keeps only the sign-in; the rest is the tool's own home, linked.
     const claudeFolder = join(dataDir, 'accounts', 'claude', claudeHome);
