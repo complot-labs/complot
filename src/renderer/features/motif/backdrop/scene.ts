@@ -75,11 +75,15 @@ export const TUNING = {
   noise: 300,
   /** The radius of the light that follows the pointer. */
   light: 140,
-  /** A wave: its speed (per second), the width of its crest and of its wake, how long it lasts (seconds). */
-  waveSpeed: 720,
-  waveCrest: 54,
-  waveWake: 150,
-  waveLife: 2.6,
+  /**
+   * A wave: its speed (per second), the width of its ring, the width of the softer wake behind
+   * it and how much of the ring's strength the wake keeps, how long it lasts (seconds).
+   */
+  waveSpeed: 520,
+  waveCrest: 40,
+  waveWake: 120,
+  wakeShare: 0.3,
+  waveLife: 3.6,
   /** The distance between the dots, in dot sizes. */
   pitch: 3.5,
 } as const;

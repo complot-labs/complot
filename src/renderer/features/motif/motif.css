@@ -132,8 +132,8 @@
  */
 @layer components {
   .motif-backdrop {
-    /* A grid has few dots, far apart: each one carries much. */
-    --motif-backdrop-alpha: 0.8;
+    /* A grid has few dots, far apart: each one carries much. A dot at rest is at half or less. */
+    --motif-backdrop-alpha: 1;
     position: absolute;
     inset: 0;
     z-index: -1;

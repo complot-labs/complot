@@ -82,9 +82,14 @@ float waves(vec2 cell) {
     vec3 wave = uWaves[index];
     if (wave.z < 0.0 || wave.z >= ${number(TUNING.waveLife)}) continue;
     float offset = length(cell - wave.xy) * uCell - wave.z * ${number(TUNING.waveSpeed)};
-    float width = offset > 0.0 ? ${number(TUNING.waveCrest)} : ${number(TUNING.waveWake)};
     float fade = 1.0 - wave.z / ${number(TUNING.waveLife)};
-    sum += fade * fade * exp(-(offset / width) * (offset / width));
+    float ring = offset / ${number(TUNING.waveCrest)};
+    float crest = exp(-ring * ring);
+    float trail = offset / ${number(TUNING.waveWake)};
+    float shape = offset > 0.0
+      ? crest
+      : ${number(TUNING.wakeShare)} * exp(-trail * trail) + ${number(Math.round((1 - TUNING.wakeShare) * 100) / 100)} * crest;
+    sum += fade * fade * shape;
   }
   return sum;
 }
@@ -97,7 +102,7 @@ void main() {
     vec2 pixel = (cell + 0.5) * uCell;
     float noise = fieldNoise(pixel * ${number(BREATH_STRETCH)}, uTime * ${number(BREATH_PACE)});
     float breath = smoothstep(0.34, 0.74, noise);
-    float level = 0.16 + 0.84 * min(1.0, breath * breath * 0.8 + glow(cell) * 0.9 + waves(cell) * 1.2);
+    float level = 0.12 + 0.88 * min(1.0, breath * breath * 0.26 + glow(cell) * 0.45 + waves(cell) * 1.3);
     if (uDissolve.x > 0.0) {
       float span = length(cell - uDissolve.yz);
       float front = uDissolve.x * (uReach + 4.0);
