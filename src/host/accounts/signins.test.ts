@@ -72,7 +72,7 @@ function setUp(kind: string, options: { plan?: SignInPlan | null } = {}) {
       opened.push(url);
     },
     emit: (signIn) => changes.push(signIn),
-    ended: (providerId, signedIn) => ended.push({ providerId, signedIn }),
+    ended: (providerId, _homeId, signedIn) => ended.push({ providerId, signedIn }),
     log: { warn: () => undefined },
   });
   return { dir, signIns, changes, ended, opened };
@@ -153,6 +153,25 @@ describe('SignIns', () => {
     await until(() => (existsSync(join(dir, 'calls.txt')) ? true : null));
     await signIns.cancel('codex');
     expect(ended).toEqual([{ providerId: 'codex', signedIn: false }]);
+    expect(signIns.list()).toEqual([]);
+  }, 20_000);
+
+  it('runs a sign-in in an added account’s home apart from the tool’s own', async () => {
+    const { signIns } = setUp('hang');
+    const own = await signIns.start('codex');
+    const added = await signIns.start('codex', 'a1b2c3d4');
+    expect(own.homeId).toBe('own');
+    expect(added.homeId).toBe('a1b2c3d4');
+    expect(signIns.busy('codex', 'a1b2c3d4')).toBe(true);
+    expect(
+      signIns
+        .list()
+        .map((signIn) => signIn.homeId)
+        .sort(),
+    ).toEqual(['a1b2c3d4', 'own']);
+    await signIns.cancel('codex', 'a1b2c3d4');
+    expect(signIns.list().map((signIn) => signIn.homeId)).toEqual(['own']);
+    await signIns.cancel('codex');
     expect(signIns.list()).toEqual([]);
   }, 20_000);
 

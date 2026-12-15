@@ -51,7 +51,16 @@ describe('account names', () => {
       ],
       silent,
     );
-    expect(tables(after)).toEqual([...old, 'accounts_labels'].sort());
+    expect(tables(after)).toEqual(
+      [
+        ...old,
+        'accounts_agents',
+        'accounts_defaults',
+        'accounts_homes',
+        'accounts_labels',
+        'accounts_threads',
+      ].sort(),
+    );
     const kept = after
       .prepare("SELECT domain, version, name FROM _migrations WHERE domain != 'accounts'")
       .all();

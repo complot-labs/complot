@@ -139,6 +139,11 @@ export interface StartThreadParams {
   readonly controls: Readonly<Record<string, string>>;
   readonly firstMessage: string;
   readonly attachments: readonly Attachment[];
+  /**
+   * Which of the tool's accounts the thread uses (Settings → Accounts), when it has more than
+   * one: `own` or an added account's id. Absent: the account set for new threads.
+   */
+  readonly accountHome?: string;
 }
 
 export interface StartedThread {

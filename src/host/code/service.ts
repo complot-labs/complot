@@ -40,6 +40,8 @@ export interface CodeServiceOptions {
   readonly sessions: () => HostServices['sessions'];
   readonly git: () => HostServices['git'];
   readonly projects: () => HostServices['projects'];
+  /** Absent in tests that make no thread with another account. */
+  readonly accounts?: () => HostServices['accounts'];
   /** Null when the hosting domain is not there (tests). */
   readonly hosting: () => Pick<HostServices['hosting'], 'links' | 'summary'> | null;
   /** Times and waits, replaceable in tests. */
@@ -224,6 +226,8 @@ export class CodeService {
       cwd = project.path;
     }
     const first: PendingMessage = { text: params.firstMessage, attachments: params.attachments };
+    const home = params.accountHome;
+    if (home !== undefined) this.#o.accounts?.().check(params.providerId, home);
     const thread = await sessions.createThread({
       scope: project === null ? { kind: 'scratch' } : { kind: 'project', projectId: project.id },
       cwd,
@@ -232,6 +236,8 @@ export class CodeService {
       title: null,
       instructions: null,
     });
+    // Before anything can start the tool: the thread begins in the account that was picked.
+    if (home !== undefined) this.#o.accounts?.().choose(thread.id, home);
     const workspace: ThreadWorkspace = {
       threadId: thread.id,
       projectId: project?.id ?? null,

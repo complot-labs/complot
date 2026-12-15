@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
-import { signInPlan } from './plans';
+import { homeSignInPlan, homeSignOut, runsInHome, signInPlan } from './plans';
 import { signInStandInsOf, standInSignIn } from './test-hooks';
 
 function tool(id: string, path: string | null, state: ProviderStatus['state'] = 'signedOut') {
@@ -95,5 +95,65 @@ describe('the stand-ins of the sign-in', () => {
     expect(plan.limitMs).toBe(500);
     expect(signInStandInsOf(JSON.stringify({ tools: { codex: {} } }), log)).toBeNull();
     expect(signInStandInsOf(undefined, log)).toBeNull();
+  });
+});
+
+describe('an added account’s sign-in and sign-out', () => {
+  const HOME = 'C:\\data\\accounts\\x\\a1b2c3d4';
+
+  it('runs the same program in the home its maker documents, and nothing else changes', () => {
+    const claude = homeSignInPlan(tool('claude', 'C:\\Users\\a\\.local\\bin\\claude.exe'), HOME);
+    // A claude.ai sign-in: a Console one without a key is kept outside the folder.
+    expect(claude?.launch?.args).toEqual(['auth', 'login', '--claudeai']);
+    expect(claude?.env.CLAUDE_CONFIG_DIR).toBe(HOME);
+    expect(claude?.env.DISABLE_AUTOUPDATER).toBe('1');
+    expect(claude?.way.command).toBe('claude auth login --claudeai');
+
+    const codexPath =
+      'C:\\npm\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe';
+    const codex = homeSignInPlan(tool('codex', codexPath), HOME);
+    expect(codex?.launch).toEqual({ file: codexPath, args: ['login'] });
+    expect(codex?.env.CODEX_HOME).toBe(HOME);
+    expect(codex?.env.CODEX_MANAGED_BY_NPM).toBe('1');
+
+    const grokPath = 'C:\\Users\\a\\.grok\\bin\\grok.exe';
+    const grok = homeSignInPlan(tool('grok', grokPath), HOME);
+    expect(grok?.launch).toEqual({ file: grokPath, args: ['login'] });
+    expect(grok?.env.GROK_HOME).toBe(HOME);
+    expect(grok?.env.GROK_DISABLE_AUTOUPDATER).toBe('1');
+
+    // The tool's own home: none of these variables.
+    const own = signInPlan(tool('claude', 'C:\\Users\\a\\.local\\bin\\claude.exe'));
+    expect(own?.env.CLAUDE_CONFIG_DIR).toBeUndefined();
+  });
+
+  it('never starts Grok’s npm launcher in a new home: it would unpack the program into it', () => {
+    expect(runsInHome('grok', 'C:\\Users\\a\\.grok\\bin\\grok.exe')).toBe(true);
+    expect(runsInHome('grok', 'C:\\npm\\grok.cmd')).toBe(false);
+    expect(runsInHome('grok', 'C:\\npm\\node_modules\\@xai-official\\grok\\bin\\grok.exe')).toBe(
+      false,
+    );
+    expect(homeSignInPlan(tool('grok', 'C:\\npm\\grok.cmd'), HOME)).toBeNull();
+    expect(homeSignOut(tool('grok', 'C:\\npm\\grok.cmd'), HOME)).toBeNull();
+  });
+
+  it('has none for a tool that keeps one account, or one not installed', () => {
+    for (const id of ['antigravity', 'cursor', 'opencode']) {
+      expect(homeSignInPlan(tool(id, 'C:\\tools\\x.exe'), HOME)).toBeNull();
+      expect(homeSignOut(tool(id, 'C:\\tools\\x.exe'), HOME)).toBeNull();
+    }
+    expect(homeSignInPlan(tool('codex', null, 'notInstalled'), HOME)).toBeNull();
+  });
+
+  it('signs out with the tool’s own command, in that home', () => {
+    const claude = homeSignOut(tool('claude', 'C:\\c\\claude.exe'), HOME);
+    expect(claude?.launch.args).toEqual(['auth', 'logout']);
+    expect(claude?.env.CLAUDE_CONFIG_DIR).toBe(HOME);
+    const codex = homeSignOut(tool('codex', 'C:\\c\\codex.exe'), HOME);
+    expect(codex?.launch.args).toEqual(['logout']);
+    expect(codex?.env.CODEX_HOME).toBe(HOME);
+    const grok = homeSignOut(tool('grok', 'C:\\g\\grok.exe'), HOME);
+    expect(grok?.launch.args).toEqual(['logout']);
+    expect(grok?.env.GROK_HOME).toBe(HOME);
   });
 });

@@ -128,3 +128,75 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
       return null;
   }
 }
+
+// ------------------------------------------------------------------ added accounts
+
+/**
+ * The variable each tool's maker documents for moving its home, and so for keeping a second
+ * account apart (read 2026-12-14; the quotes are in the lane's report):
+ *  - Claude Code: `CLAUDE_CONFIG_DIR` — "give each account its own configuration directory";
+ *    on Windows its `.credentials.json` is kept "under that directory instead". A Console
+ *    sign-in without a key is kept outside it, so an added account signs in with `--claudeai`.
+ *  - Codex: `CODEX_HOME`, "the root for Codex state, including config, auth…"; its sign-in is
+ *    `auth.json` there, or the credential store under a key made from that folder's path. The
+ *    folder must exist first and never changes once made.
+ *  - Grok: `GROK_HOME`, "Home for config, auth, sessions, skills, plugins, and logs". Its own
+ *    program file runs there, never its npm launcher (which would unpack a copy into it).
+ */
+export const HOME_VARIABLE: Readonly<Record<string, string>> = {
+  claude: 'CLAUDE_CONFIG_DIR',
+  codex: 'CODEX_HOME',
+  grok: 'GROK_HOME',
+};
+
+/** The environment that puts a tool in an added account's home; `null` for a tool with none. */
+export function homeEnvironment(
+  providerId: string,
+  folder: string,
+): Readonly<Record<string, string>> | null {
+  const name = HOME_VARIABLE[providerId];
+  return name === undefined ? null : { [name]: folder };
+}
+
+/** A program the app can start in a moved home as it is (Grok: its own `.exe`, not npm's). */
+export function runsInHome(providerId: string, path: string): boolean {
+  if (providerId !== 'grok') return true;
+  return /\.exe$/i.test(path) && !underNodeModules(path);
+}
+
+/**
+ * The sign-in of an added account: the tool's own command, as for its own home, with the home
+ * moved to `folder`. `null` when the tool keeps one account, or cannot be started as it is.
+ */
+export function homeSignInPlan(provider: ProviderStatus, folder: string): SignInPlan | null {
+  const home = homeEnvironment(provider.id, folder);
+  const path = provider.path;
+  if (home === null || path === null || provider.state === 'notInstalled') return null;
+  if (!runsInHome(provider.id, path)) return null;
+  const own = signInPlan(provider);
+  if (own === null || own.launch === null) return null;
+  const launch =
+    provider.id === 'claude' ? { file: path, args: ['auth', 'login', '--claudeai'] } : own.launch;
+  return {
+    ...own,
+    way:
+      provider.id === 'claude' ? { ...own.way, command: 'claude auth login --claudeai' } : own.way,
+    launch,
+    env: { ...own.env, ...home },
+  };
+}
+
+/** The sign-out of an added account: the tool's own command, in that home. */
+export function homeSignOut(
+  provider: ProviderStatus,
+  folder: string,
+): { launch: Launch; env: Readonly<Record<string, string>> } | null {
+  const home = homeEnvironment(provider.id, folder);
+  const path = provider.path;
+  if (home === null || path === null || provider.state === 'notInstalled') return null;
+  if (!runsInHome(provider.id, path)) return null;
+  const own = signInPlan(provider);
+  if (own === null) return null;
+  const args = provider.id === 'claude' ? ['auth', 'logout'] : ['logout'];
+  return { launch: { file: path, args }, env: { ...own.env, ...home } };
+}

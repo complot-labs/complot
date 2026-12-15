@@ -5,7 +5,9 @@
  */
 import { type AccountLabel, cleanLabel } from '../../shared/accounts';
 import type { Database } from '../kernel/database';
+import { homesMigrations } from './homes';
 
+/** The accounts domain's migrations, in order: appended at the end only. */
 export const accountsMigrations = [
   {
     name: 'create-accounts-labels',
@@ -19,6 +21,7 @@ export const accountsMigrations = [
       );
     `,
   },
+  ...homesMigrations,
 ];
 
 interface Row {
