@@ -33,6 +33,9 @@ export const MediaThumb = memo(function MediaThumb({
   const drawn = kind === 'image' || kind === 'video';
   const src = useImageSrc(drawn ? path : '', drawn ? thumbPixels(size) : null);
   const [failed, setFailed] = useState<string | null>(null);
+  // A clip the system draws no thumbnail of (WebM): its own first frame, from the file.
+  const clip = useImageSrc(kind === 'video' ? path : '');
+  const [clipFailed, setClipFailed] = useState(false);
   const open = useOpenInViewer();
   const broken = src !== undefined && failed === src;
   const small = size === 'strip';
@@ -54,27 +57,37 @@ export const MediaThumb = memo(function MediaThumb({
     );
   }
 
-  const picture =
-    src !== undefined && !broken ? (
-      <img
-        src={src}
-        alt=""
-        width={box.width}
-        height={box.height}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        onError={() => setFailed(src)}
+  const frame = kind === 'video' && broken && clip !== undefined && !clipFailed;
+  const picture = frame ? (
+    <video
+      src={clip}
+      preload="metadata"
+      muted
+      playsInline
+      tabIndex={-1}
+      aria-hidden="true"
+      onError={() => setClipFailed(true)}
+    />
+  ) : src !== undefined && !broken ? (
+    <img
+      src={src}
+      alt=""
+      width={box.width}
+      height={box.height}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(src)}
+    />
+  ) : (
+    <span className="md-thumb-glyph">
+      <Icon
+        name={kind === 'audio' ? 'audio-lines' : kind === 'video' ? 'video' : 'file'}
+        size={small ? 16 : 20}
       />
-    ) : (
-      <span className="md-thumb-glyph">
-        <Icon
-          name={kind === 'audio' ? 'audio-lines' : kind === 'video' ? 'video' : 'file'}
-          size={small ? 16 : 20}
-        />
-      </span>
-    );
-  const play = kind === 'video' && src !== undefined && !broken && (
+    </span>
+  );
+  const play = kind === 'video' && ((src !== undefined && !broken) || frame) && (
     <span className="md-thumb-play" aria-hidden="true">
       <Icon name="play" size={small ? 12 : 14} />
     </span>
