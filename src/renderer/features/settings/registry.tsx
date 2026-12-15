@@ -5,12 +5,7 @@ import { LicensesControl } from '../about/licenses';
 import { type BlockComponent, buildModel, type CustomComponent, type ModelInput } from './model';
 import { pageTools } from './page-tools';
 import { AccountsPage, AccountsTools } from './pages/accounts';
-import {
-  AccentControl,
-  FontFamilyControl,
-  TextSample,
-  ThemeControl,
-} from './pages/appearance';
+import { AccentControl, FontFamilyControl, TextSample, ThemeControl } from './pages/appearance';
 import { CodeTools, GitTools, ProjectSettingsBlock, ProjectWorktreesBlock } from './pages/code';
 import {
   GithubControl,

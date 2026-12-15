@@ -76,7 +76,7 @@ export const TUNING = {
   /** The radius of the light that follows the pointer. */
   light: 140,
   /** A wave: its speed (per second), the width of its crest and of its wake, how long it lasts (seconds). */
-  waveSpeed: 640,
+  waveSpeed: 720,
   waveCrest: 54,
   waveWake: 150,
   waveLife: 2.6,

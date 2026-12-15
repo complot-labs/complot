@@ -91,7 +91,8 @@ export function waveAt(wave: Wave, x: number, y: number, cell: number): number {
   const offset = distance - wave.age * TUNING.waveSpeed;
   const width = offset > 0 ? TUNING.waveCrest : TUNING.waveWake;
   const fade = 1 - wave.age / TUNING.waveLife;
-  return fade * fade * Math.exp(-(offset / width) ** 2);
+  const ring = offset / width;
+  return fade * fade * Math.exp(-ring * ring);
 }
 
 /** Every wave at a cell, together. */

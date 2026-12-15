@@ -422,7 +422,7 @@
   --agent-pink-text: color-mix(in srgb, var(--agent-pink), var(--seed-ink) 35%);
   --scrim: rgb(0 0 0 / 0.28);
   --scrim-k: 28%;
-  --frost-tint: 60%;
+  --frost-tint: 64%;
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.16);
   --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.2);

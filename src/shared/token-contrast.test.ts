@@ -291,12 +291,14 @@ describe('ink over glass', () => {
         expect(low('--text').ratio, `--text on ${low('--text').surface}`).toBeGreaterThanOrEqual(
           FLOOR.text,
         );
-        expect(low('--text-2').ratio, `--text-2 on ${low('--text-2').surface}`).toBeGreaterThanOrEqual(
-          FLOOR.text2,
-        );
-        expect(low('--text-3').ratio, `--text-3 on ${low('--text-3').surface}`).toBeGreaterThanOrEqual(
-          FLOOR.text3,
-        );
+        expect(
+          low('--text-2').ratio,
+          `--text-2 on ${low('--text-2').surface}`,
+        ).toBeGreaterThanOrEqual(FLOOR.text2);
+        expect(
+          low('--text-3').ratio,
+          `--text-3 on ${low('--text-3').surface}`,
+        ).toBeGreaterThanOrEqual(FLOOR.text3);
       }
     });
   }
