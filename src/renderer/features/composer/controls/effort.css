@@ -17,17 +17,17 @@
   .effort-level {
     flex: none;
     color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    font-size: var(--type-title);
+    line-height: var(--type-title-line);
   }
 
   .effort-slider {
     --effort-inset: var(--space-2);
-    --effort-knob: calc(var(--h-control-xs) - 2 * var(--effort-inset));
+    --effort-knob: calc(var(--h-control-sm) - 2 * var(--effort-inset));
     --effort-ink: color-mix(in srgb, var(--text) 26%, transparent);
     position: relative;
-    height: var(--h-control-xs);
-    margin: var(--space-2) var(--space-8) var(--space-4);
+    height: var(--h-control-sm);
+    margin: var(--space-4) var(--space-8) var(--space-4);
     border-radius: var(--r-full);
     background: var(--fill-2);
     cursor: default;
@@ -75,48 +75,50 @@
     background: var(--effort-ink);
   }
 
-  /* Short soft streaks and specks, in the same ink, drifting toward the knob. */
+  /*
+   * Soft light flowing toward the knob, in the same ink: a wide sheen and a few long, faint,
+   * blurred streaks. Calm at the second-highest level, fuller at the highest, never sharp.
+   */
   .effort-streaks {
-    --effort-streak: color-mix(in srgb, var(--text) 70%, transparent);
+    --effort-light: color-mix(in srgb, var(--text) 55%, transparent);
+    --effort-sheen: color-mix(in srgb, var(--text) 16%, transparent);
     --effort-drift: 0px;
     position: absolute;
     inset: 0;
     opacity: 0;
     background-repeat: repeat-x;
+    filter: blur(calc(var(--hair) * 1.5));
     transition: opacity var(--dur-3) var(--ease-out);
   }
   .effort-slider[data-life="1"] .effort-streaks {
-    opacity: 0.45;
+    opacity: 0.5;
     background-image:
-      linear-gradient(90deg, transparent 0 55%, var(--effort-streak) 78%, transparent 92%),
-      linear-gradient(90deg, transparent 0 68%, var(--effort-streak) 86%, transparent);
+      linear-gradient(90deg, transparent, var(--effort-sheen) 50%, transparent),
+      linear-gradient(90deg, transparent 0 25%, var(--effort-light) 70%, transparent);
     background-size:
-      calc(var(--space-48) + var(--space-8)) var(--hair),
-      calc(var(--space-40) + var(--space-2)) var(--hair);
+      calc(var(--space-48) * 4) 100%,
+      calc(var(--space-48) * 3) var(--space-2);
     background-position:
-      var(--effort-drift) 34%,
-      calc(var(--effort-drift) * 1.4 + var(--space-16)) 70%;
+      var(--effort-drift) 0,
+      calc(var(--effort-drift) * 1.3 + var(--space-40)) 45%;
   }
   .effort-slider[data-life="2"] .effort-streaks {
-    opacity: 0.9;
+    opacity: 0.8;
     background-image:
-      linear-gradient(90deg, transparent 0 50%, var(--effort-streak) 76%, transparent 90%),
-      linear-gradient(90deg, transparent 0 62%, var(--effort-streak) 84%, transparent),
-      linear-gradient(90deg, transparent 0 40%, var(--effort-streak) 72%, transparent 88%),
-      radial-gradient(circle closest-side, var(--effort-streak), transparent),
-      radial-gradient(circle closest-side, var(--effort-streak), transparent);
+      linear-gradient(90deg, transparent, var(--effort-sheen) 50%, transparent),
+      linear-gradient(90deg, transparent 0 25%, var(--effort-light) 70%, transparent),
+      linear-gradient(90deg, transparent 0 35%, var(--effort-light) 75%, transparent),
+      linear-gradient(90deg, transparent 0 20%, var(--effort-light) 65%, transparent);
     background-size:
-      var(--space-48) var(--hair),
-      calc(var(--space-32) + var(--space-4)) var(--hair),
-      calc(var(--space-40) + var(--space-8)) var(--hair),
-      var(--space-40) var(--space-4),
-      calc(var(--space-24) + var(--space-4)) var(--space-2);
+      calc(var(--space-48) * 3) 100%,
+      calc(var(--space-48) * 3) var(--space-2),
+      calc(var(--space-40) * 3) var(--space-2),
+      calc(var(--space-48) * 4) var(--space-2);
     background-position:
-      var(--effort-drift) 30%,
-      calc(var(--effort-drift) * 1.5 + var(--space-12)) 66%,
-      calc(var(--effort-drift) * 0.8 + var(--space-20)) 50%,
-      calc(var(--effort-drift) * 1.2 + var(--space-6)) 44%,
-      calc(var(--effort-drift) * 1.7 + var(--space-16)) 78%;
+      var(--effort-drift) 0,
+      calc(var(--effort-drift) * 1.3 + var(--space-40)) 34%,
+      calc(var(--effort-drift) * 1.1 + var(--space-12)) 66%,
+      calc(var(--effort-drift) * 1.5 + var(--space-24)) 50%;
   }
 
   /* A dot at each level, centred under where the knob's centre would stand. */
@@ -124,8 +126,8 @@
     position: absolute;
     top: 50%;
     left: calc(var(--effort-stop) * 100% + var(--effort-knob) / 2);
-    width: var(--space-4);
-    height: var(--space-4);
+    width: var(--space-6);
+    height: var(--space-6);
     border-radius: var(--r-full);
     background: var(--text-3);
     transform: translate(-50%, -50%);
