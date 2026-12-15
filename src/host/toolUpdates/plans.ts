@@ -52,6 +52,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import type { ProviderStatus } from '../../shared/sessions';
+import type { Unpack } from './unpack';
 
 /** Where the newest version is read. */
 export type Feed =
@@ -69,6 +70,11 @@ export interface Launch {
   /** An executable or a `.cmd` launcher by its path, or a bare name found on PATH (`npm.cmd`). */
   readonly file: string;
   readonly args: readonly string[];
+  /**
+   * Steps the app does itself instead of starting `file` (`unpack.ts`). `file` and `args` stay the
+   * tool's own command, the one a person types when the app's way fails.
+   */
+  readonly unpack?: Unpack;
 }
 
 export interface Plan {
@@ -95,6 +101,17 @@ const PACKAGES: Readonly<Record<string, string>> = {
 
 export const CLAUDE_LATEST = 'https://downloads.claude.ai/claude-code-releases/latest';
 export const CURSOR_INSTALL = 'https://cursor.com/install?win32=true';
+
+/**
+ * The machine's architecture as Cursor's install script tells it (its `Get-Architecture`, read
+ * 2026-12-14): `PROCESSOR_ARCHITEW6432`, else `PROCESSOR_ARCHITECTURE`, ARM64 or x64. (The script also
+ * asks WMI, for x64 PowerShell on an ARM64 machine; this host's own variables already say ARM64
+ * there when it runs as arm64.)
+ */
+export function windowsArch(env: Readonly<Record<string, string | undefined>>): 'x64' | 'arm64' {
+  const arch = env.PROCESSOR_ARCHITEW6432 ?? env.PROCESSOR_ARCHITECTURE ?? '';
+  return arch.toUpperCase() === 'ARM64' ? 'arm64' : 'x64';
+}
 export function antigravityManifest(arch: string = process.arch): string {
   const platform = arch === 'arm64' ? 'windows_arm64' : 'windows_amd64';
   return `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${platform}.json`;
@@ -149,12 +166,23 @@ export function npmInstall(path: string): { prefix: string; name: string } | nul
 
 /**
  * Grok's npm package does not run from its own folder: its launcher copies the binary to
- * `%USERPROFILE%\.grok\bin`, where the maker's own installer puts it too. The binary there
+ * `%GROK_HOME%\bin` (else `%USERPROFILE%\.grok\bin`), where the maker's own installer puts it too. The binary there
  * came from npm when the package sits under an npm prefix on PATH (or npm's default one).
  */
+/**
+ * Where Grok keeps its binary: `GROK_HOME`, else `~/.grok` (its package's `bin/postinstall.js`,
+ * 1.0.112, read 2026-12-14), then `bin`.
+ */
+function grokBin(env: PlanContext['env']): string | null {
+  const own = env.GROK_HOME?.trim();
+  if (own) return join(own, 'bin');
+  const home = env.USERPROFILE ?? '';
+  return home === '' ? null : join(home, '.grok', 'bin');
+}
+
 function grokFromNpm(path: string, context: PlanContext): { prefix: string; name: string } | null {
-  const home = context.env.USERPROFILE ?? '';
-  if (home === '' || !under(path, join(home, '.grok', 'bin'))) return null;
+  const bin = grokBin(context.env);
+  if (bin === null || !under(path, bin)) return null;
   const raw = context.env.PATH ?? context.env.Path ?? '';
   const dirs = raw
     .split(';')
@@ -251,7 +279,22 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
       const native =
         same(dirname(dirname(path)), join(root, 'versions')) && context.exists(launcher);
       return native
-        ? updating('native', feed, { file: launcher, args: ['update'] }, root)
+        ? updating(
+            'native',
+            feed,
+            // Not `agent update` itself: see unpack.ts for why, and what is done instead.
+            {
+              file: launcher,
+              args: ['update'],
+              unpack: {
+                kind: 'cursor',
+                script: CURSOR_INSTALL,
+                root,
+                arch: windowsArch(context.env),
+              },
+            },
+            root,
+          )
         : checkedOnly('other', feed);
     }
     case 'grok': {
@@ -259,7 +302,8 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
       // ("Check for updates or install a specific version") is its update. Its releases are
       // the ones on npm (the stable channel is `latest`).
       const feed: Feed = { kind: 'npm', package: '@xai-official/grok' };
-      const native = home !== '' && under(path, join(home, '.grok', 'bin'));
+      const bin = grokBin(context.env);
+      const native = bin !== null && under(path, bin);
       return native
         ? updating('native', feed, { file: path, args: ['update'] }, dirname(path))
         : checkedOnly('other', feed);

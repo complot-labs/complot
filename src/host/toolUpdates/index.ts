@@ -12,8 +12,9 @@ import { defineDomain } from '../kernel/domain';
 import { ToolUpdatesChecker } from './checker';
 import { readLatest } from './feeds';
 import { planFor } from './plans';
-import { startUpdate, UPDATE_LIMIT_MS } from './runner';
+import { UPDATE_LIMIT_MS } from './runner';
 import { standInPlan, standInProviders, standInsOf, standInVersion } from './test-hooks';
+import { startLaunch } from './unpack';
 
 export const toolUpdatesMigrations = [
   {
@@ -81,7 +82,7 @@ export default defineDomain('toolUpdates', {
       latest: (plan, signal) => readLatest(plan.feed, (url, init) => fetch(url, init), signal),
       enabled: () => ctx.settings.get('toolUpdates.check'),
       start: (launch, onProgress) =>
-        startUpdate(launch, {
+        startLaunch(launch, {
           limitMs,
           onProgress,
           ...(standIns?.questionMs === undefined ? {} : { questionMs: standIns.questionMs }),

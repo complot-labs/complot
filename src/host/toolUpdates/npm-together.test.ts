@@ -12,7 +12,7 @@
  * Nothing real is installed and nothing leaves this computer (the registry is an address that
  * answers nobody, and npm runs offline from the tarballs).
  */
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -60,11 +60,11 @@ function faults(pkg: StandInPackage): string[] {
     if (!existsSync(join(PREFIX, shim))) found.push(`${pkg.name}: no ${shim} in the prefix`);
   }
   try {
-    const said = execFileSync(
+    const said = spawnSync(
       process.env.ComSpec ?? 'cmd.exe',
       ['/d', '/s', '/c', `""${join(PREFIX, `${pkg.command}.cmd`)}""`],
       { windowsHide: true, windowsVerbatimArguments: true, encoding: 'utf8', timeout: 30_000 },
-    ).trim();
+    ).stdout.trim();
     if (said !== `${pkg.name} ${pkg.version}`)
       found.push(`${pkg.name}: its command said "${said}"`);
   } catch (error) {

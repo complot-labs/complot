@@ -97,6 +97,22 @@ describe('how a tool is checked and updated', () => {
     const cursor = planFor(provider('cursor', node), context([join(cursorRoot, 'agent.cmd')]));
     expect(cursor?.command).toBe(`& ${quoted(join(cursorRoot, 'agent.cmd'))} update`);
     expect(cursor?.feed).toEqual({ kind: 'script', url: 'https://cursor.com/install?win32=true' });
+    // The app does the maker's steps itself; `agent update` stays the command a person types.
+    expect(cursor?.launch).toEqual({
+      file: join(cursorRoot, 'agent.cmd'),
+      args: ['update'],
+      unpack: {
+        kind: 'cursor',
+        script: 'https://cursor.com/install?win32=true',
+        root: cursorRoot,
+        arch: 'x64',
+      },
+    });
+    const arm = planFor(provider('cursor', node), {
+      ...context([join(cursorRoot, 'agent.cmd')]),
+      env: { LOCALAPPDATA: LOCAL, PROCESSOR_ARCHITECTURE: 'ARM64' },
+    });
+    expect(arm?.launch?.unpack?.arch).toBe('arm64');
   });
 
   it('updates an npm install of Grok with npm, and its own install with its own command', () => {
@@ -116,6 +132,27 @@ describe('how a tool is checked and updated', () => {
       folder: NPM,
     });
     expect(planFor(provider('grok', grok), context())?.command).toBe(`& ${quoted(grok)} update`);
+
+    // Its install script and the tool read `GROK_HOME` before `~/.grok` (bin/postinstall.js of
+    // @xai-official/grok 1.0.112, read 2026-12-14).
+    const moved = join('D:', 'tools', 'grok-home');
+    const movedGrok = join(moved, 'bin', 'grok.exe');
+    const withHome = (files: readonly string[]): PlanContext => ({
+      ...context(files),
+      env: { ...context().env, GROK_HOME: moved },
+    });
+    expect(
+      planFor(
+        provider('grok', movedGrok),
+        withHome([
+          join(NPM, 'grok.cmd'),
+          join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
+        ]),
+      )?.install,
+    ).toBe('npm');
+    expect(planFor(provider('grok', movedGrok), withHome([]))?.command).toBe(
+      `& ${quoted(movedGrok)} update`,
+    );
   });
 
   it('writes the update command as a person types it', () => {
