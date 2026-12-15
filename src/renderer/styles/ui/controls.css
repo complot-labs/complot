@@ -215,8 +215,13 @@
   .ui-btn[data-loading] > :not(.ui-spinner) {
     visibility: hidden;
   }
-  .ui-btn > .ui-spinner {
+  .ui-btn[data-loading] > .ui-spinner {
     position: absolute;
+  }
+  /* A busy glyph stands where the glyph stood: a turning arrow turns about its own center. */
+  .ui-turning {
+    display: inline-flex;
+    flex: none;
   }
 
   /* ── Chevron control: a word and a chevron, no box ────────────────────── */

@@ -427,16 +427,6 @@
       border-top: var(--hair) solid var(--line);
     }
   }
-  .settings-refresh[data-busy] > svg {
-    animation: settings-turn var(--dur-shimmer) linear infinite;
-    animation-play-state: var(--loop-state);
-  }
-  @keyframes settings-turn {
-    to {
-      rotate: 1turn;
-    }
-  }
-
   /* ── Paths, lists, facts ──────────────────────────────────────────────── */
   .settings-path {
     display: grid;
