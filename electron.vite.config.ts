@@ -64,7 +64,11 @@ export default defineConfig(({ mode }) => {
       plugins: [notices.plugin('preload')],
       build: {
         rolldownOptions: {
-          input: { index: resolve(import.meta.dirname, 'src/preload/index.ts') },
+          input: {
+            index: resolve(import.meta.dirname, 'src/preload/index.ts'),
+            // The conversation layer over an agent's page: its own small document.
+            layer: resolve(import.meta.dirname, 'src/preload/layer.ts'),
+          },
           // Sandboxed preload scripts cannot be ES modules.
           output: { format: 'cjs', entryFileNames: '[name].cjs' },
         },
@@ -81,7 +85,10 @@ export default defineConfig(({ mode }) => {
       build: {
         minify: true,
         rolldownOptions: {
-          input: { index: resolve(import.meta.dirname, 'src/renderer/index.html') },
+          input: {
+            index: resolve(import.meta.dirname, 'src/renderer/index.html'),
+            layer: resolve(import.meta.dirname, 'src/renderer/layer.html'),
+          },
         },
       },
     },

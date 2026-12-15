@@ -13,6 +13,7 @@
  * Payloads are plain JSON; optional values are `null`; times are epoch ms.
  */
 
+import type { LayerAct, LayerModel } from './layer';
 import { choice, flag, integer } from './setting';
 
 // ------------------------------------------------------------------ profiles
@@ -421,7 +422,12 @@ export type ViewsToMain =
       readonly width: number;
       readonly height: number;
     }
-  | { readonly type: 'thumbStop'; readonly thumbId: string };
+  | { readonly type: 'thumbStop'; readonly thumbId: string }
+  /**
+   * The conversation layer over an agent's page (`shared/layer.ts`): drawn by
+   * main over the page of `tabId`; `tabId: null` takes it away.
+   */
+  | { readonly type: 'layer'; readonly tabId: string | null; readonly model: LayerModel | null };
 
 /** Messages main sends the renderer on the views port. */
 export type MainToViews =
@@ -444,6 +450,8 @@ export type MainToViews =
       readonly viewportHeight: number;
     }
   | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction }
+  /** The person folded the conversation layer, or moved it: the renderer keeps the choice. */
+  | { readonly type: 'layerAct'; readonly act: Extract<LayerAct, { type: 'fold' | 'side' }> }
   /** A page's thumbnail: one PNG, base64, no larger than the card asked for. */
   | {
       readonly type: 'thumbShot';

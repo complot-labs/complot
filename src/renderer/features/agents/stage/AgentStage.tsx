@@ -8,16 +8,16 @@
  * same real page the person gets on Take over, shown to be watched: their
  * pointer and keys do not reach it.
  *
- * Under the page floats the conversation's own field. What is sent from it
- * and the agent's answer float over the page's foot, one exchange at a time
- * (`StageExchange.tsx`): the layout never changes for a send. Beside the page, on
+ * Under the page floats the conversation's own field. Over the page, in one of
+ * its lower corners, the conversation's latest messages (`StageLayer.tsx`): the
+ * page keeps its whole size under them, live, and they stay until the person
+ * folds them to a pill: the layout never changes for a send. Beside the page, on
  * the left, the conversation itself can be shown, only when the person asks
  * for it with the switch in the head; it never opens by itself. Where the two
  * do not fit side by side the switch puts one or the other in front.
  */
 import './stage.css';
 import {
-  type CSSProperties,
   type KeyboardEvent,
   memo,
   type PointerEvent,
@@ -64,10 +64,9 @@ import { listedSiteOf, pendingSignIn, siteName } from '../sites';
 import { shownConversation, useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
-import { openAt } from '../team';
 import { useWatches } from '../watches';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
-import { type ExchangeEntry, StageExchange } from './StageExchange';
+import { openLayer, StageLayer } from './StageLayer';
 import {
   closeStage,
   followedPage,
@@ -831,35 +830,6 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
     if (view?.fit === 'switch') setSwitched((before) => !before);
     else void setSetting('workspace.computerChat', !chatOpen);
   };
-  // Sent from the floating field: the layout stays as it is. What was sent and the answer float
-  // over the page's foot; a second send takes the place of the first, which fades out.
-  const [exchange, setExchange] = useState<ExchangeEntry | null>(null);
-  const [leaving, setLeaving] = useState<ExchangeEntry | null>(null);
-  const [foot, setFoot] = useState(0);
-  // The whole answer: the conversation on screen, as the head's switch shows it, at that answer.
-  const threadId = thread?.id ?? null;
-  const readAnswer = useCallback(
-    (sentId: string | null): void => {
-      showChat();
-      if (sentId !== null && threadId !== null) openAt(agent.id, threadId, sentId);
-    },
-    [showChat, agent.id, threadId],
-  );
-  const latest = useRef<ExchangeEntry | null>(null);
-  latest.current = exchange;
-  const sends = useRef(0);
-  const onSent = useCallback((text: string): void => {
-    sends.current += 1;
-    setLeaving(latest.current);
-    setExchange({ key: sends.current, text, at: Date.now() });
-  }, []);
-  // The conversation on screen says it all: the exchange goes.
-  const chatShown = view?.chat === true;
-  useEffect(() => {
-    if (!chatShown) return;
-    setExchange(null);
-    setLeaving(null);
-  }, [chatShown]);
 
   // A window too narrow for the page beside the sidebar: the sidebar gives way while the page is
   // large in front, and comes back with it. Only on crossing: the person may bring it back.
@@ -939,8 +909,6 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   }, [narrowChat]);
 
   const beside = view?.fit === 'beside' && view.chat;
-  // The height at the page's foot that is not drawn: the exchange floats there.
-  const floatingFoot = view?.floating === true && exchange !== null ? foot : 0;
   return (
     <div className="ag-cs" data-agent={agent.id} data-tab={pageId ?? undefined}>
       <StageHead
@@ -1001,31 +969,23 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                 canOpen={page.held}
               />
               <StageNav page={page} />
-              <div
-                className="ag-cs-page"
-                style={{ '--ag-cs-foot': `${floatingFoot}px` } as CSSProperties}
-              >
+              <div className="ag-cs-page">
                 <BrowserView
                   key={page.id}
                   tabId={page.id}
                   readOnly={!page.held}
                   frozen={frozen}
                   agentSize
-                  foot={floatingFoot}
                   addressShown
                   className="ag-cs-real"
                 />
-                {view.floating && exchange !== null && (
-                  <StageExchange
+                {view.floating && (
+                  <StageLayer
                     agent={agent}
+                    status={status}
                     threadId={thread?.id ?? null}
-                    queued={thread?.queued ?? []}
-                    entry={exchange}
-                    leaving={leaving}
-                    holding={holding}
-                    onLeft={() => setLeaving(null)}
-                    onReadAll={readAnswer}
-                    onFoot={setFoot}
+                    tabId={page.id}
+                    held={page.held}
                   />
                 )}
               </div>
@@ -1038,7 +998,9 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                   chat={view.chat}
                   onShowChat={showChat}
                 />
-                {view.floating && <StageComposer agent={agent} holding={holding} onSent={onSent} />}
+                {view.floating && (
+                  <StageComposer agent={agent} holding={holding} onSent={openLayer} />
+                )}
               </div>
             </div>
           )}

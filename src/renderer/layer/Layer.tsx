@@ -1,0 +1,266 @@
+/**
+ * The conversation over the agent's page, as its own document draws it: the
+ * latest messages on a solid surface in a corner of the page, the agent's state
+ * at their foot, and, folded, one pill with the state and what is unread. It
+ * draws what main hands it and says what the person does; the place of the
+ * view it is drawn in is main's (`layerPlace`).
+ */
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  type LayerAct,
+  type LayerMessage,
+  type LayerModel,
+  type LayerWords,
+  parseLayerModel,
+} from '../../shared/layer';
+import { Icon } from '../ui/Icon';
+
+interface LayerBridge {
+  onModel(listener: (model: unknown) => void): void;
+  act(act: LayerAct): void;
+}
+
+const bridge = (window as unknown as { complotLayer: LayerBridge }).complotLayer;
+
+/** Within this of its end, the list follows new words as they come. */
+const FOLLOW_PX = 24;
+/** The lines a long message of the agent's shows folded. */
+const FOLDED_LINES = 8;
+
+export function Layer() {
+  const [model, setModel] = useState<LayerModel | null>(null);
+  useEffect(() => {
+    bridge.onModel((raw) => {
+      const next = parseLayerModel(raw);
+      if (next !== null) setModel(next);
+    });
+  }, []);
+
+  // The window's appearance, as the window's own root has it: theme, accent, text size.
+  const lookKey = model === null ? '' : JSON.stringify(model.look);
+  useLayoutEffect(() => {
+    if (lookKey === '') return;
+    const look = JSON.parse(lookKey) as LayerModel['look'];
+    const root = document.documentElement;
+    for (const key of Object.keys(root.dataset)) {
+      if (!(key in look.data)) delete root.dataset[key];
+    }
+    for (const [key, value] of Object.entries(look.data)) root.dataset[key] = value;
+    root.style.cssText = look.style;
+  }, [lookKey]);
+
+  // Main sizes the view from what is drawn: the pill's size, the surface's radius.
+  const shape = useRef<HTMLElement | null>(null);
+  const ready = useRef(false);
+  const folded = model?.folded ?? false;
+  const shown = model !== null;
+  useLayoutEffect(() => {
+    const element = shape.current;
+    if (!shown || element === null) return;
+    const report = (): void => {
+      const radius = Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--r-xl'),
+      );
+      bridge.act({
+        type: 'size',
+        width: element.offsetWidth,
+        height: element.offsetHeight,
+        radius: Number.isFinite(radius) ? radius : 0,
+      });
+      if (!ready.current) {
+        ready.current = true;
+        bridge.act({ type: 'ready' });
+      }
+    };
+    report();
+    if (!folded) return;
+    // The pill's words change with the state: its view follows its size.
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [shown, folded]);
+
+  if (model === null) return null;
+  return (
+    <div
+      className="ly-root"
+      data-side={model.side}
+      style={{ '--ly-color': `var(--agent-${model.color})` } as CSSProperties}
+    >
+      {model.folded ? <Pill model={model} shape={shape} /> : <Panel model={model} shape={shape} />}
+    </div>
+  );
+}
+
+function State({ model }: { readonly model: LayerModel }) {
+  const words = model.state?.words ?? model.name;
+  return (
+    <span className="ly-state" data-tone={model.state?.tone ?? 'neutral'} title={words}>
+      <span className="ly-dot" aria-hidden="true" />
+      <span className="ly-state-words">{words}</span>
+    </span>
+  );
+}
+
+function Pill({
+  model,
+  shape,
+}: {
+  readonly model: LayerModel;
+  readonly shape: RefObject<HTMLElement | null>;
+}) {
+  const { words, unread } = model;
+  return (
+    <button
+      ref={(element) => {
+        shape.current = element;
+      }}
+      type="button"
+      className="ly-pill"
+      data-action="layer-open"
+      title={words.unfold}
+      onClick={() => bridge.act({ type: 'fold', folded: false })}
+    >
+      <State model={model} />
+      {unread > 0 && (
+        <span className="ly-count" title={words.unread}>
+          {unread}
+        </span>
+      )}
+      <Icon name="chevron-up" size={12} />
+    </button>
+  );
+}
+
+function Panel({
+  model,
+  shape,
+}: {
+  readonly model: LayerModel;
+  readonly shape: RefObject<HTMLElement | null>;
+}) {
+  const { words } = model;
+  const list = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  // New words come at the end: followed while the person reads there, left alone when they
+  // scrolled back to read something earlier.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
+  });
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element === null) return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const other = model.side === 'end' ? 'start' : 'end';
+  const moveWords = other === 'start' ? words.toStart : words.toEnd;
+  return (
+    <section
+      ref={(element) => {
+        shape.current = element;
+      }}
+      className="ly-panel"
+      aria-label={words.conversation}
+    >
+      <div
+        ref={list}
+        className="ly-list"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          atEnd.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_PX;
+        }}
+      >
+        {model.messages.map((message) => (
+          <Message key={message.id} message={message} words={words} />
+        ))}
+      </div>
+      <footer className="ly-foot">
+        <State model={model} />
+        <button
+          type="button"
+          className="ly-icon"
+          data-action="layer-side"
+          title={moveWords}
+          aria-label={moveWords}
+          onClick={() => bridge.act({ type: 'side', side: other })}
+        >
+          <Icon name={other === 'start' ? 'arrow-left' : 'arrow-right'} size={14} />
+        </button>
+        <button
+          type="button"
+          className="ly-icon"
+          data-action="layer-fold"
+          title={words.fold}
+          aria-label={words.fold}
+          onClick={() => bridge.act({ type: 'fold', folded: true })}
+        >
+          <Icon name="chevron-down" size={14} />
+        </button>
+      </footer>
+    </section>
+  );
+}
+
+/**
+ * One message. A long one of the agent's is folded to a few lines with the way
+ * to read all of it; one that streamed in while the layer was open stays whole,
+ * as the person was reading it.
+ */
+function Message({
+  message,
+  words,
+}: {
+  readonly message: LayerMessage;
+  readonly words: LayerWords;
+}) {
+  const [open, setOpen] = useState(message.streaming);
+  const [long, setLong] = useState(false);
+  const text = useRef<HTMLParagraphElement>(null);
+  // Long: its words take more lines than a folded message shows, folded or not.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again as its words grow
+  useLayoutEffect(() => {
+    const element = text.current;
+    if (element === null || message.who !== 'agent') return;
+    const line = Number.parseFloat(getComputedStyle(element).lineHeight);
+    setLong(Number.isFinite(line) && element.scrollHeight > line * FOLDED_LINES + 1);
+  }, [message.text, message.who]);
+  return (
+    <div className="ly-msg" data-who={message.who}>
+      <p
+        ref={text}
+        className="ly-text"
+        data-open={open ? '' : undefined}
+        data-streaming={message.streaming ? '' : undefined}
+        style={{ '--ly-lines': FOLDED_LINES } as CSSProperties}
+      >
+        {message.text}
+      </p>
+      {long && !(open && message.streaming) && (
+        <button
+          type="button"
+          className="ly-more"
+          data-action={open ? 'show-less' : 'show-all'}
+          onClick={() => {
+            setOpen((before) => !before);
+            bridge.act({ type: 'back' });
+          }}
+        >
+          {open ? words.showLess : words.showAll}
+        </button>
+      )}
+    </div>
+  );
+}

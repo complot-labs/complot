@@ -7,7 +7,8 @@ import { createStore, useStore } from '../../lib/store';
 
 type StillMessage = Extract<MainToViews, { type: 'still' }>;
 export type ThumbMessage = Extract<MainToViews, { type: 'thumbShot' }>;
-type PreviewMessage = Exclude<MainToViews, StillMessage | ThumbMessage>;
+type LayerActMessage = Extract<MainToViews, { type: 'layerAct' }>;
+type PreviewMessage = Exclude<MainToViews, StillMessage | ThumbMessage | LayerActMessage>;
 
 /**
  * The window's port to the browser views in main: where each view sits, the
@@ -21,15 +22,20 @@ class ViewsClient {
   readonly #stills = new Map<string, Set<(message: StillMessage) => void>>();
   readonly #previews = new Map<string, (message: PreviewMessage) => void>();
   readonly #thumbs = new Map<string, (message: ThumbMessage) => void>();
+  readonly #layerActs = new Set<(act: LayerActMessage['act']) => void>();
 
   send(message: ViewsToMain): void {
     if (this.#port !== null) {
       this.#port.postMessage(message);
       return;
     }
-    // Only the latest placement of a tab matters while the port is on its way.
+    // Only the latest placement of a tab, and the latest layer, matter while the port is on its way.
     if (message.type === 'place') {
       const index = this.#queue.findIndex((m) => m.type === 'place' && m.tabId === message.tabId);
+      if (index >= 0) this.#queue.splice(index, 1);
+    }
+    if (message.type === 'layer') {
+      const index = this.#queue.findIndex((m) => m.type === 'layer');
       if (index >= 0) this.#queue.splice(index, 1);
     }
     this.#queue.push(message);
@@ -63,6 +69,14 @@ class ViewsClient {
     };
   }
 
+  /** What the person does in the conversation layer over an agent's page. */
+  onLayerAct(listener: (act: LayerActMessage['act']) => void): () => void {
+    this.#layerActs.add(listener);
+    return () => {
+      this.#layerActs.delete(listener);
+    };
+  }
+
   #connect(): void {
     if (this.#requested) return;
     this.#requested = true;
@@ -83,6 +97,10 @@ class ViewsClient {
     const message = raw as MainToViews;
     if (message.type === 'still') {
       for (const listener of [...(this.#stills.get(message.tabId) ?? [])]) listener(message);
+      return;
+    }
+    if (message.type === 'layerAct') {
+      for (const listener of [...this.#layerActs]) listener(message.act);
       return;
     }
     if (message.type === 'thumbShot') {

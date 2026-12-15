@@ -70,7 +70,13 @@ export function startBrowser(options: BrowserOptions): { stop(): void } {
       return;
     }
     const { port1, port2 } = new MessageChannelMain();
-    const views = new ViewsPort(port2, engine, previews, log.child('views'));
+    const app = event.sender;
+    const views = new ViewsPort(port2, engine, previews, log.child('views'), {
+      layerUrl: new URL('layer.html', frame.url).toString(),
+      focus: () => {
+        if (!app.isDestroyed()) app.focus();
+      },
+    });
     ports.add(views);
     event.sender.once('destroyed', () => {
       views.close();
