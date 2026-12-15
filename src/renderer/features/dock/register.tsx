@@ -11,6 +11,7 @@ import {
 } from '../code/workbench';
 import { answerRequest, canAnswer, followThreads, rememberTab, showKind } from './actions';
 import { browserKind } from './browser/kind';
+import { environmentKind } from './environment/kind';
 import { filesKind } from './files/kind';
 import { findKind, listKinds, registerDockKind } from './kinds';
 import { useLayout } from './store';
@@ -61,6 +62,7 @@ function Bridge({
 }
 
 type SeamProps = ComponentProps<PanelTabKind['Component']>;
+const EnvironmentBridge = (props: SeamProps) => <Bridge kindId="environment" {...props} />;
 const FilesBridge = (props: SeamProps) => <Bridge kindId="files" {...props} />;
 const FileBridge = (props: SeamProps) => <Bridge kindId="file" {...props} />;
 const TerminalBridge = (props: SeamProps) => <Bridge kindId="terminal" {...props} />;
@@ -72,7 +74,7 @@ const hasThread = (): boolean => activeThread.get() !== null;
  * Everything the side panel of the Code section registers, in one call:
  *
  *  - the panel's body (`registerPanelHost`): the tab system;
- *  - its own tab kinds through the seam: `files`, `file`, `terminal`, `browser`;
+ *  - its own tab kinds through the seam: `environment`, `files`, `file`, `terminal`, `browser`;
  *  - the answer to `panel.open(request)`;
  *  - the panel's open state and width per thread;
  *  - "Follow the agent": while the setting is on, the file the agent edits shows in the viewer;
@@ -84,6 +86,7 @@ const hasThread = (): boolean => activeThread.get() !== null;
 export function registerDock(): () => void {
   const group = (language: 'en' | 'es'): string => dockStrings[language].group;
   const undo = [
+    registerDockKind(environmentKind.seam, environmentKind.extra, EnvironmentBridge),
     registerDockKind(filesKind.seam, filesKind.extra, FilesBridge),
     registerDockKind(fileKind.seam, fileKind.extra, FileBridge),
     registerDockKind(terminalKind.seam, terminalKind.extra, TerminalBridge),

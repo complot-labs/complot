@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { arch, release, version } from 'node:os';
+import { arch, hostname, release, version } from 'node:os';
 import { join } from 'node:path';
 import {
   type GlobalGitIdentity,
@@ -36,6 +36,7 @@ export default defineDomain('machine', {
       sqlite,
       system: `${version()} ${release()}`.trim(),
       arch: arch(),
+      computer: hostname(),
       dataDir: folders.data,
       logsDir: folders.logs,
       worktreesDir: folders.worktrees,
