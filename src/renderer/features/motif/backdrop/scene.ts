@@ -1,12 +1,13 @@
 /**
- * What the backdrop draws, in numbers. One canvas pixel is one dot cell; a
+ * What the backdrop draws, in numbers. One canvas pixel is one grain cell; a
  * scene says how many cells there are and where nothing may be drawn, a moment
- * says what time it is, where the pointer is and where the waves are. The same
- * arithmetic runs in the worker's fragment shader and in its software fallback.
+ * says where the swells are. The same arithmetic runs in the worker's fragment
+ * shader and in its software fallback.
  *
- * The backdrop is one grid of round dots whose brightness breathes at rest. A
- * press on the background sends a wave through the dots from that point: a
- * bright crest with a softer wake, crossing the whole box and dying away.
+ * The backdrop is a glow: a soft light in the ink (or the accent), heaviest
+ * past one corner of the box and almost nothing across the middle, laid down
+ * as a fine grain so it never bands. It is still at rest. A press on the
+ * background swells the light there for a moment and lets it settle.
  */
 
 /** A rectangle, in cells. */
@@ -26,7 +27,7 @@ export interface Scene {
   readonly zones: readonly Zone[];
 }
 
-/** One wave: where it started, in cells, and the seconds since; a negative age is no wave. */
+/** One swell: where it was pressed, in cells, and the seconds since; a negative age is no swell. */
 export interface Wave {
   readonly x: number;
   readonly y: number;
@@ -34,13 +35,7 @@ export interface Wave {
 }
 
 export interface Moment {
-  /** Seconds. */
-  readonly time: number;
-  /** The pointer, in cells, and how much of its light is on (0 to 1). */
-  readonly pointerX: number;
-  readonly pointerY: number;
-  readonly light: number;
-  /** The waves still crossing the box, newest last; at most `MAX_WAVES`. */
+  /** The swells still alive, newest last; at most `MAX_WAVES`. */
   readonly waves: readonly Wave[];
   /** How far the dissolve is, 0 to 1, and where it starts (the composer), in cells. */
   readonly dissolve: number;
@@ -49,10 +44,6 @@ export interface Moment {
 }
 
 export const REST: Moment = {
-  time: 0,
-  pointerX: 0,
-  pointerY: 0,
-  light: 0,
   waves: [],
   dissolve: 0,
   originX: 0,
@@ -61,36 +52,39 @@ export const REST: Moment = {
 
 /** The most zones a scene holds. */
 export const MAX_ZONES = 4;
-/** The most waves crossing at once: a fourth press takes the place of the oldest. */
+/** The most swells alive at once: a fourth press takes the place of the oldest. */
 export const MAX_WAVES = 3;
 
-/** Design distances, in CSS pixels. */
+/** Design values. Distances in CSS pixels, places as shares of the box. */
 export const TUNING = {
-  /** How far from an edge of the box the dots reach full strength. */
-  vignetteX: 180,
-  vignetteY: 130,
-  /** How far outside a zone the dots reach full strength. */
+  /** Where the light comes from: just past the bottom right corner. */
+  anchorX: 0.94,
+  anchorY: 1.08,
+  /** How far it reaches, as a share of the box's diagonal (where it is down to about a third). */
+  reach: 0.4,
+  /** The size of the clouds that break its edge, large and small. */
+  cloud: 460,
+  cloudFine: 170,
+  /** How far outside a zone the light comes back in full. */
   feather: 120,
-  /** The size of one unit of the slowest noise. */
-  noise: 300,
-  /** The radius of the light that follows the pointer. */
-  light: 140,
+  /** How many steps of brightness the grain has. */
+  levels: 4,
+  /** How much of a cell is the grain, and how much a smooth wash under it. */
+  grain: 0.72,
   /**
-   * A wave: its speed (per second), the width of its ring, the width of the softer wake behind
-   * it and how much of the ring's strength the wake keeps, how long it lasts (seconds).
+   * A swell: the radius it starts at and the one it grows to, how long it lives (seconds), how
+   * long it takes to come up, and how much light it adds at its heart.
    */
-  waveSpeed: 520,
-  waveCrest: 40,
-  waveWake: 120,
-  wakeShare: 0.3,
-  waveLife: 3.6,
-  /** The distance between the dots, in dot sizes. */
-  pitch: 3.5,
+  swellFrom: 60,
+  swellTo: 380,
+  swellLife: 2.6,
+  swellRise: 0.18,
+  swellGain: 0.5,
 } as const;
 
-/** The distance between dot cells on screen for a dot size, in CSS pixels. */
-export function cellSize(dotSize: number): number {
-  return Math.round(dotSize * TUNING.pitch);
+/** The size of a grain cell on screen for a grain size, in CSS pixels. */
+export function cellSize(grain: number): number {
+  return Math.max(2, Math.round(grain));
 }
 
 /** How many cells a box of CSS pixels holds. */

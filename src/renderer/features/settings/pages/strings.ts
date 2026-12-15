@@ -52,12 +52,22 @@ export const appearancePageStrings = defineStrings({
     sampleCode: 'const total = items.reduce((sum, item) => sum + item.price, 0);',
     fontMissing: 'That font is not installed on this computer',
     customColor: 'Custom color',
+    backdropGlow: 'Glow',
+    backdropPicture: 'Your picture',
+    pictureAnother: 'Choose another',
+    pictureRemove: 'Remove',
+    pictureUnreadable: 'Complot cannot read that file as a picture',
   },
   es: {
     sampleProse: 'Así se leen los hilos, los diffs y las terminales',
     sampleCode: 'const total = items.reduce((sum, item) => sum + item.price, 0);',
     fontMissing: 'Esa fuente no está instalada en este equipo',
     customColor: 'Color personalizado',
+    backdropGlow: 'Resplandor',
+    backdropPicture: 'Imagen propia',
+    pictureAnother: 'Elegir otra',
+    pictureRemove: 'Quitar',
+    pictureUnreadable: 'Complot no puede leer ese archivo como imagen',
   },
 });
 

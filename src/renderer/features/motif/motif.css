@@ -125,15 +125,14 @@
 }
 
 /*
- * The background: a grid of round dots. The canvas holds one pixel per dot
- * cell and is scaled up without smoothing; a static mask cuts a round dot out
- * of every cell. How strong it is (intensity, calm, quiet, the fades) is one
- * opacity on the layer, so none of that ever redraws the canvas.
+ * The background: a glow laid down as a fine grain. The canvas holds one pixel
+ * per grain cell and is scaled up without smoothing, so the grain stays crisp.
+ * How strong it is (intensity, quiet, the fades) is one opacity on the layer,
+ * so none of that ever redraws the canvas. One's own picture is a still layer
+ * under a cover of the surface; nothing is drawn on it.
  */
 @layer components {
   .motif-backdrop {
-    /* A grid has few dots, far apart: each one carries much. A dot at rest is at half or less. */
-    --motif-backdrop-alpha: 1;
     position: absolute;
     inset: 0;
     z-index: -1;
@@ -155,15 +154,9 @@
     inset: 0;
     opacity: min(
       1,
-      calc(var(--motif-backdrop-alpha) * var(--motif-backdrop-boost, 1) * var(--motif-level, 0))
+      calc(var(--backdrop-alpha) * var(--motif-backdrop-boost, 1) * var(--motif-level, 0))
     );
     transition: opacity var(--dur-4) var(--ease-out);
-    mask-image: radial-gradient(
-      circle at center,
-      black calc(var(--motif-dot) - 0.35px),
-      transparent calc(var(--motif-dot) + 0.45px)
-    );
-    mask-size: var(--motif-cell) var(--motif-cell);
   }
   .motif-backdrop[data-phase="shown"] > .motif-backdrop-layer {
     transition-duration: var(--dur-backdrop-in);
@@ -177,5 +170,52 @@
     width: calc(var(--motif-cols) * var(--motif-cell));
     height: calc(var(--motif-rows) * var(--motif-cell));
     image-rendering: pixelated;
+  }
+
+  /* One's own picture: it fills the box, and the surface covers it enough for text to read. */
+  .motif-backdrop[data-kind="picture"] > .motif-backdrop-layer {
+    opacity: var(--motif-level, 0);
+    background-position: center;
+    background-size: cover;
+    &::after {
+      position: absolute;
+      inset: 0;
+      background: var(--picture-cover);
+      content: "";
+    }
+  }
+
+  /*
+   * The veil behind the chat column (in the thread's stage, under its timeline): the background
+   * the shell draws stays whole at the sides and is blurred and dimmed toward the surface behind
+   * the column, the dock and the message box, fading out past the column's edges. No edge, no
+   * box. Only where the shell draws a background (the translucent window); nothing otherwise.
+   */
+  .motif-veil {
+    display: none;
+  }
+  :root[data-backdrop] .motif-veil {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: var(--scrollbar);
+    z-index: 0;
+    display: block;
+    width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)) + 2 * var(--veil-fade));
+    max-width: calc(100% - 2 * var(--scrollbar));
+    margin-inline: auto;
+    background: var(--veil-body);
+    backdrop-filter: var(--veil-filter);
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--veil-fade),
+      black calc(100% - var(--veil-fade)),
+      transparent
+    );
+    pointer-events: none;
+  }
+  /* A new thread keeps the glow whole around its greeting (it stays clear of it by itself); one's own picture is veiled there too. */
+  :root[data-backdrop="glow"] [data-empty] > .motif-veil {
+    display: none;
   }
 }

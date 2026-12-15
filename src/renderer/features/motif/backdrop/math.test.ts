@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cellAlpha, renderFrame, waveAt } from './math';
+import { cellAlpha, fieldAt, renderFrame, shade, threshold, waveAt } from './math';
 import { cellSize, cellsFor, type Moment, REST, type Scene, TUNING } from './scene';
 
 const WIDTH = 1280;
 const HEIGHT = 720;
 
 /** An empty thread: a greeting and a composer in the middle of the box. */
-function sceneOf(dotSize = 4): Scene {
-  const cell = cellSize(dotSize);
+function sceneOf(grain = 4): Scene {
+  const cell = cellSize(grain);
   return {
     cols: cellsFor(WIDTH, cell),
     rows: cellsFor(HEIGHT, cell),
@@ -19,29 +19,38 @@ function sceneOf(dotSize = 4): Scene {
   };
 }
 
-function lit(scene: Scene, moment: Moment): boolean[] {
-  const cells: boolean[] = [];
-  for (let y = 0; y < scene.rows; y++) {
-    for (let x = 0; x < scene.cols; x++) cells.push(cellAlpha(scene, moment, x, y) > 0);
+/** The mean opacity over a square of cells around a point given in shares of the box. */
+function meanAround(scene: Scene, moment: Moment, u: number, v: number, half = 6): number {
+  const cx = Math.round(scene.cols * u);
+  const cy = Math.round(scene.rows * v);
+  let sum = 0;
+  let count = 0;
+  for (let y = Math.max(0, cy - half); y <= Math.min(scene.rows - 1, cy + half); y++) {
+    for (let x = Math.max(0, cx - half); x <= Math.min(scene.cols - 1, cx + half); x++) {
+      sum += cellAlpha(scene, moment, x, y);
+      count++;
+    }
   }
-  return cells;
+  return sum / count;
 }
-
-const count = (cells: readonly boolean[]): number => cells.filter(Boolean).length;
 
 /** These tests draw whole frames cell by cell: slow on a busy machine, never wrong for it. */
 const SLOW = { timeout: 30_000 } as const;
 
-describe('the background', SLOW, () => {
+describe('the glow', SLOW, () => {
   const scene = sceneOf();
-  const moment: Moment = { ...REST, time: 7 };
+  const moment: Moment = REST;
 
-  it('draws its dots everywhere in the open', () => {
-    const cells = lit(scene, moment);
-    expect(count(cells)).toBeGreaterThan(cells.length * 0.5);
+  it('is heaviest toward the bottom right corner and almost nothing across from it', () => {
+    const corner = meanAround(scene, moment, 0.95, 0.95);
+    const middle = meanAround(scene, { ...moment }, 0.5, 0.15);
+    const across = meanAround(scene, moment, 0.05, 0.05);
+    expect(corner).toBeGreaterThan(0.5);
+    expect(middle).toBeLessThan(corner * 0.35);
+    expect(across).toBeLessThan(0.02);
   });
 
-  it('leaves the clear zones and the edges of the box empty', () => {
+  it('leaves the clear zones empty', () => {
     for (const zone of scene.zones) {
       for (let y = Math.ceil(zone.y); y < zone.y + zone.height - 1; y++) {
         for (let x = Math.ceil(zone.x); x < zone.x + zone.width - 1; x++) {
@@ -49,121 +58,111 @@ describe('the background', SLOW, () => {
         }
       }
     }
-    // The outermost cells keep, at most, a trace.
-    let edge = 0;
-    let inner = 0;
-    for (let x = 0; x < scene.cols; x++) {
-      edge += cellAlpha(scene, moment, x, 0) + cellAlpha(scene, moment, x, scene.rows - 1);
-      inner += cellAlpha(scene, moment, x, Math.round(scene.rows * 0.2));
-    }
-    expect(edge).toBeLessThan(inner * 0.2);
   });
 
-  it('is the same picture for the same moment', () => {
-    expect(lit(scene, moment)).toEqual(lit(scene, moment));
+  it('is still at rest: the same picture every time', () => {
+    const at = (): number[] => [0.3, 0.6, 0.9].map((v) => meanAround(scene, moment, 0.8, v));
+    expect(at()).toEqual(at());
   });
 
-  it('breathes at rest: the grid stays, the brightness of its dots moves', () => {
-    const at = (time: number): number => cellAlpha(scene, { ...moment, time }, 12, 8);
-    expect(new Set([at(1), at(4), at(7), at(10)]).size).toBeGreaterThan(1);
-  });
-
-  it('answers the pointer', () => {
-    const x = Math.round(scene.cols * 0.15);
-    const y = Math.round(scene.rows * 0.75);
-    const near = (at: Moment): number => {
-      let sum = 0;
-      for (let dy = -3; dy <= 3; dy++) {
-        for (let dx = -3; dx <= 3; dx++) sum += cellAlpha(scene, at, x + dx, y + dy);
+  it('grains its light in a few steps, with no step left out and nothing below zero', () => {
+    for (const level of [0, 0.1, 0.37, 0.5, 0.82, 1]) {
+      for (const step of [0, 0.25, 0.5, 0.99]) {
+        const alpha = shade(level, step);
+        expect(alpha).toBeGreaterThanOrEqual(0);
+        expect(alpha).toBeLessThanOrEqual(1);
       }
-      return sum;
-    };
-    expect(near({ ...moment, pointerX: x, pointerY: y, light: 1 })).toBeGreaterThan(near(moment));
+    }
+    expect(shade(0, 0.99)).toBe(0);
+    expect(shade(1, 0)).toBe(1);
+    // Over many cells the grain averages to the light it stands for: no banding, no bias.
+    let sum = 0;
+    let count = 0;
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        sum += shade(0.4, threshold(x, y));
+        count++;
+      }
+    }
+    expect(sum / count).toBeCloseTo(0.4, 1);
   });
 
-  it('sends a wave from a press that spreads across the box and dies away', () => {
-    const from = { x: scene.cols * 0.2, y: scene.rows * 0.8 };
-    // Brightest where the crest is, at every age: it leaves the point pressed at a steady speed.
-    const crest = (age: number): number => {
-      let best = 0;
-      let at = 0;
-      for (let span = 0; span < 2400; span += 4) {
-        const value = waveAt({ ...from, age }, from.x + span / scene.cell, from.y, scene.cell);
-        if (value > best) {
-          best = value;
-          at = span;
+  it('swells softly where the background is pressed, and settles back to rest', () => {
+    const from = { x: scene.cols * 0.2, y: scene.rows * 0.2 };
+    const near = (age: number): number =>
+      meanAround(scene, { ...moment, waves: [{ ...from, age }] }, 0.2, 0.2, 10);
+    const rest = near(-1);
+    // It comes up, then fades: never a ring, always brightest where it was pressed.
+    expect(near(0.4)).toBeGreaterThan(rest + 0.05);
+    expect(near(0.4)).toBeGreaterThan(near(2));
+    const heart = waveAt({ ...from, age: 0.8 }, from.x, from.y, scene.cell);
+    const aside = waveAt({ ...from, age: 0.8 }, from.x + 100 / scene.cell, from.y, scene.cell);
+    expect(heart).toBeGreaterThan(aside);
+    expect(heart).toBeLessThanOrEqual(TUNING.swellGain);
+    // Gone once its life is over, and nothing before it starts.
+    expect(waveAt({ ...from, age: TUNING.swellLife }, from.x, from.y, scene.cell)).toBe(0);
+    expect(waveAt({ ...from, age: -1 }, from.x, from.y, scene.cell)).toBe(0);
+    const over = { ...moment, waves: [{ ...from, age: TUNING.swellLife + 1 }] };
+    expect(meanAround(scene, over, 0.2, 0.2, 10)).toBe(rest);
+  });
+
+  it('dissolves from the composer by only ever taking light away, down to nothing', () => {
+    const origin = { originX: scene.cols / 2, originY: scene.rows * 0.55 };
+    const lit = (dissolve: number): boolean[] => {
+      const cells: boolean[] = [];
+      for (let y = 0; y < scene.rows; y += 2) {
+        for (let x = 0; x < scene.cols; x += 2) {
+          cells.push(cellAlpha(scene, { ...moment, ...origin, dissolve }, x, y) > 0);
         }
       }
-      return at;
+      return cells;
     };
-    expect(crest(0)).toBe(0);
-    expect(crest(0.5)).toBeCloseTo(0.5 * TUNING.waveSpeed, -1);
-    expect(crest(1.5)).toBeCloseTo(1.5 * TUNING.waveSpeed, -1);
-    // It reaches the far corner of a wide window before it is gone.
-    expect(TUNING.waveSpeed * TUNING.waveLife).toBeGreaterThan(Math.hypot(1600, 900));
-    // Weaker as it travels, and nothing once its life is over.
-    expect(waveAt({ ...from, age: 0 }, from.x, from.y, scene.cell)).toBeCloseTo(1, 5);
-    const at = (age: number): number =>
-      waveAt({ ...from, age }, from.x + (age * TUNING.waveSpeed) / scene.cell, from.y, scene.cell);
-    expect(at(0.4)).toBeGreaterThan(at(1.2));
-    expect(at(1.2)).toBeGreaterThan(at(2.2));
-    expect(at(TUNING.waveLife)).toBe(0);
-    expect(waveAt({ ...from, age: -1 }, from.x, from.y, scene.cell)).toBe(0);
-
-    // In the dots: the ring is brighter than the same place at rest, and nothing changes after.
-    const x = Math.round(from.x + (0.6 * TUNING.waveSpeed) / scene.cell);
-    const y = Math.round(from.y);
-    const passing = { ...moment, waves: [{ ...from, age: 0.6 }] };
-    expect(cellAlpha(scene, passing, x, y)).toBeGreaterThan(cellAlpha(scene, moment, x, y));
-    const over = { ...moment, waves: [{ ...from, age: TUNING.waveLife + 1 }] };
-    expect(lit(scene, over)).toEqual(lit(scene, moment));
-    expect(cellAlpha(scene, over, x, y)).toBe(cellAlpha(scene, moment, x, y));
-  });
-
-  it('dissolves from the composer by only ever taking dots away, down to nothing', () => {
-    const origin = { originX: scene.cols / 2, originY: scene.rows * 0.55 };
-    let before = lit(scene, { ...moment, ...origin, dissolve: 0 });
-    const start = count(before);
+    const count = (cells: readonly boolean[]): number => cells.filter(Boolean).length;
+    let before = lit(0);
+    expect(count(before)).toBeGreaterThan(0);
     for (const dissolve of [0.25, 0.5, 0.75, 1]) {
-      const after = lit(scene, { ...moment, ...origin, dissolve });
-      const returned = after.filter((cell, index) => cell && before[index] !== true).length;
-      expect(returned).toBe(0);
-      expect(count(after)).toBeLessThan(count(before));
+      const after = lit(dissolve);
+      expect(after.filter((cell, index) => cell && before[index] !== true).length).toBe(0);
+      expect(count(after)).toBeLessThanOrEqual(count(before));
       before = after;
     }
-    expect(start).toBeGreaterThan(0);
     expect(count(before)).toBe(0);
+  });
+
+  it('is the same light at any grain', () => {
+    const fine = sceneOf(3);
+    const coarse = sceneOf(5);
+    const at = (s: Scene): number => fieldAt(s, Math.round(s.cols * 0.9), Math.round(s.rows * 0.9));
+    expect(Math.abs(at(fine) - at(coarse))).toBeLessThan(0.08);
   });
 });
 
 describe('a frame', SLOW, () => {
-  it('carries the ink in every cell and the strength of the dot in its alpha', () => {
+  it('carries the ink in every cell and the strength of the light in its alpha', () => {
     const scene = sceneOf();
     const frame = new Uint8ClampedArray(scene.cols * scene.rows * 4);
-    const moment = { ...REST, time: 3 };
-    renderFrame(scene, moment, [200, 100, 50], frame);
-    let dots = 0;
+    renderFrame(scene, REST, [200, 100, 50], frame);
+    let shown = 0;
     let wrong = 0;
     for (let index = 0; index < frame.length; index += 4) {
       if (frame[index] !== 200 || frame[index + 1] !== 100 || frame[index + 2] !== 50) wrong++;
       const cell = index / 4;
-      const alpha = cellAlpha(scene, moment, cell % scene.cols, Math.floor(cell / scene.cols));
+      const alpha = cellAlpha(scene, REST, cell % scene.cols, Math.floor(cell / scene.cols));
       if (frame[index + 3] !== Math.round(alpha * 255)) wrong++;
-      if (alpha > 0) dots++;
+      if (alpha > 0) shown++;
     }
     expect(wrong).toBe(0);
-    expect(dots).toBeGreaterThan(0);
+    expect(shown).toBeGreaterThan(0);
   });
 });
 
 describe('the cells of a box', () => {
-  it('cover the whole box, one cell per dot, three and a half dots apart', () => {
-    expect(cellSize(3)).toBe(11);
-    expect(cellSize(4)).toBe(14);
-    expect(cellSize(5)).toBe(18);
-    expect(cellsFor(1920, 14)).toBe(138);
-    expect(cellsFor(1932, 14)).toBe(138);
-    expect(cellsFor(1933, 14)).toBe(139);
-    expect(cellsFor(0, 14)).toBe(1);
+  it('cover the whole box, one cell per grain', () => {
+    expect(cellSize(3)).toBe(3);
+    expect(cellSize(4)).toBe(4);
+    expect(cellSize(5)).toBe(5);
+    expect(cellsFor(1920, 4)).toBe(480);
+    expect(cellsFor(1921, 4)).toBe(481);
+    expect(cellsFor(0, 4)).toBe(1);
   });
 });

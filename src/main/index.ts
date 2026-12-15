@@ -146,6 +146,7 @@ async function start(): Promise<void> {
     mainWindow: () => mainWindow,
     allowedOrigins,
     asker,
+    dataDir,
     log: log.child('ipc'),
   });
   const browser = startBrowser({

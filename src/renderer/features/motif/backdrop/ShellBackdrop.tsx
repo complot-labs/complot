@@ -1,24 +1,40 @@
+import { useEffect } from 'react';
 import { useSetting } from '../../../lib/settings';
 import { useStore } from '../../../lib/store';
-import { DrawnBackdrop } from './Backdrop';
+import { Backdrop } from './Backdrop';
 import { useBackdropLook } from './settings';
-import { stageNote } from './shared';
+import { stageNote, veils } from './shared';
 
 /**
  * The background behind the whole shell, in the translucent window: the base
  * that the sidebar and everything that floats are frosted over. Full on an
- * empty thread (which tells it where to stay clear), quieter behind reading.
+ * empty thread (which tells it where to stay clear) and behind a conversation
+ * (whose column veils it); quieter behind anything else. While it is there the
+ * root carries `data-backdrop` (`glow` or `picture`), which shows the veils.
  * Mount it first in the shell, which isolates its stacking.
  */
 export function ShellBackdrop() {
   const material = useSetting('appearance.material');
   const look = useBackdropLook();
   const note = useStore(stageNote);
-  if (material !== 'translucent' || !look.on) return null;
+  const veiled = useStore(veils) > 0;
+  const shown = material === 'translucent' && look.on;
+  const kind = look.kind === 'picture' && look.picture !== '' ? 'picture' : 'glow';
+
+  useEffect(() => {
+    if (!shown) return;
+    const root = document.documentElement;
+    root.dataset.backdrop = kind;
+    return () => {
+      delete root.dataset.backdrop;
+    };
+  }, [shown, kind]);
+
+  if (!shown) return null;
   return (
-    <DrawnBackdrop
+    <Backdrop
       {...look}
-      quiet={note === undefined}
+      quiet={note === undefined && !veiled}
       calm={note?.calm ?? false}
       {...(note === undefined ? {} : { clearZones: note.zones })}
     />

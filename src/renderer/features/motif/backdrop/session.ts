@@ -73,12 +73,7 @@ export class BackdropSession {
     this.post({ type: 'run', running });
   }
 
-  /** The pointer, in cells; `undefined` when it left the window. */
-  pointer(at: readonly [number, number] | undefined): void {
-    this.post(at === undefined ? { type: 'pointer' } : { type: 'pointer', at });
-  }
-
-  /** A press on the background, in cells: a wave leaves from there. */
+  /** A press on the background, in cells: a swell comes up there. */
   wave(at: readonly [number, number]): void {
     this.post({ type: 'wave', at });
   }

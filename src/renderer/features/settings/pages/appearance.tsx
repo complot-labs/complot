@@ -1,12 +1,17 @@
-import { type ChangeEvent, useMemo } from 'react';
-import type { AccentPreference, ThemePreference } from '../../../../shared/appearance';
+import { type ChangeEvent, useMemo, useRef, useState } from 'react';
+import type {
+  AccentPreference,
+  BackdropKind,
+  ThemePreference,
+} from '../../../../shared/appearance';
 import { ACCENTS, THEMES } from '../../../../shared/appearance';
 import { schemaStrings } from '../../../../shared/settings-schema';
 import { useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
 import { onAccent } from '../../../styles/appearance-model';
 import { isFontInstalled } from '../../../styles/theme';
-import { Icon } from '../../../ui';
+import { Button, Icon } from '../../../ui';
+import { choosePicture, forgetPicture, usePictureUrl } from '../../motif/backdrop/picture';
 import { motifStrings } from '../../motif/strings';
 import { TextControl } from '../RowView';
 import { Picker } from './Picker';
@@ -150,6 +155,99 @@ export function TextSample() {
     <div className="settings-block settings-sample" aria-hidden="true">
       <p className="settings-sample-prose">{s.sampleProse}</p>
       <p className="settings-sample-code font-code">{s.sampleCode}</p>
+    </div>
+  );
+}
+
+/**
+ * The background's style: the glow that comes with the app, or the person's own picture. The
+ * picture's tile opens the file dialog while there is none; once there is one it shows it, and
+ * two buttons under the choice change or remove it.
+ */
+export function BackdropKindControl({ labelId }: RowProps) {
+  const s = useStrings(strings);
+  const kind = useSetting('appearance.backdropKind');
+  const stamp = useSetting('appearance.backdropPictureStamp');
+  const url = usePictureUrl(stamp);
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const value: BackdropKind = kind === 'picture' && stamp !== '' ? 'picture' : 'glow';
+
+  const choose = (event: ChangeEvent<HTMLInputElement>): void => {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (picked === undefined) return;
+    setFailed(false);
+    setBusy(true);
+    choosePicture(picked)
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+  const onChange = (next: BackdropKind): void => {
+    if (next === 'picture' && stamp === '') {
+      file.current?.click();
+      return;
+    }
+    void setSetting('appearance.backdropKind', next);
+  };
+  return (
+    <div className="settings-stack">
+      <Picker
+        labelledBy={labelId}
+        value={value}
+        onChange={onChange}
+        options={[
+          {
+            value: 'glow' as const,
+            label: s.backdropGlow,
+            preview: <span className="settings-backdrop-thumb" data-kind="glow" />,
+          },
+          {
+            value: 'picture' as const,
+            label: s.backdropPicture,
+            preview:
+              url === undefined ? (
+                <span className="settings-backdrop-thumb" data-kind="add" aria-busy={busy}>
+                  <Icon name="plus" />
+                </span>
+              ) : (
+                <span
+                  className="settings-backdrop-thumb"
+                  data-kind="picture"
+                  style={{ backgroundImage: `url("${url}")` }}
+                />
+              ),
+          },
+        ]}
+      />
+      {stamp !== '' && (
+        <div className="settings-inline">
+          <Button
+            size={24}
+            variant="outline"
+            loading={busy}
+            onClick={() => file.current?.click()}
+          >
+            {s.pictureAnother}
+          </Button>
+          <Button size={24} variant="quiet" onClick={() => void forgetPicture()}>
+            {s.pictureRemove}
+          </Button>
+        </div>
+      )}
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"
+        hidden
+        onChange={choose}
+      />
+      {failed && (
+        <span className="settings-note" data-tone="bad" role="alert">
+          {s.pictureUnreadable}
+        </span>
+      )}
     </div>
   );
 }

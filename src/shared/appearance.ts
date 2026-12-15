@@ -1,4 +1,4 @@
-import { type ChoiceSpec, choice, flag, integer, type SettingSpec } from './setting';
+import { type ChoiceSpec, choice, flag, integer, type SettingSpec, text } from './setting';
 
 export const THEMES = ['system', 'dark', 'light'] as const;
 export type ThemePreference = (typeof THEMES)[number];
@@ -89,7 +89,11 @@ function backgroundSwitch(fallback: boolean): SettingSpec<boolean> {
   };
 }
 
-/** What the dots of the backdrop are drawn in: the text color, or the accent. */
+/** What the background is: the glow that comes with the app, or the person's own picture. */
+export const BACKDROP_KINDS = ['glow', 'picture'] as const;
+export type BackdropKind = (typeof BACKDROP_KINDS)[number];
+
+/** What the glow of the backdrop is drawn in: the text color, or the accent. */
 export const BACKDROP_COLORS = ['ink', 'accent'] as const;
 export type BackdropColor = (typeof BACKDROP_COLORS)[number];
 
@@ -110,9 +114,13 @@ export const appearanceSettings = {
   glass: flag(true),
   diffPalette: choice(DIFF_PALETTES, 'standard'),
   backdrop: backgroundSwitch(true),
-  /** A press on the background sends a wave through it. */
+  backdropKind: choice(BACKDROP_KINDS, 'glow'),
+  /** The stamp of the person's own picture, kept in the data folder; empty while there is none. */
+  backdropPictureStamp: text('', 24),
+  /** A press on the background swells its light there. */
   backdropInteractive: flag(true),
   backdropIntensity: integer(60, BACKDROP_INTENSITY),
+  /** The size of the glow's grain, in pixels (stored under its first name). */
   backdropDotSize: integer(4, BACKDROP_DOT_SIZE),
   backdropColor: choice(BACKDROP_COLORS, 'ink'),
 };

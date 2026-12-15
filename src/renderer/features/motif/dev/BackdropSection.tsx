@@ -306,7 +306,7 @@ export function BackdropSection() {
               <Backdrop
                 key={generation}
                 intensity={intensity}
-                dotSize={dotSize}
+                grain={dotSize}
                 color={color}
                 interactive={interactive}
                 clearZones={zones}

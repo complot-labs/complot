@@ -1,6 +1,17 @@
 import { LANGUAGES } from '../i18n';
 import { minutesWords, pxWords, same, t } from './strings';
-import type { CardSpec, OptionSpec, RowSpec } from './types';
+import type { CardSpec, OptionSpec, RowContext, RowSpec } from './types';
+
+/** The rows that tune the glow: shown while the background is on and is the glow, not a picture. */
+function glowShown(context: RowContext): boolean {
+  return (
+    context.get('appearance.backdrop') === true &&
+    !(
+      context.get('appearance.backdropKind') === 'picture' &&
+      context.get('appearance.backdropPictureStamp') !== ''
+    )
+  );
+}
 
 /**
  * The rows that ship with the app, page by page. A row stands here only when
@@ -243,8 +254,21 @@ const appearanceRows: readonly RowSpec[] = [
     setting: 'appearance.backdrop',
     control: { kind: 'toggle' },
     keywords: {
-      en: ['dots', 'grid', 'wallpaper', 'living', 'animated'],
-      es: ['puntos', 'cuadrícula', 'vivo', 'animado'],
+      en: ['glow', 'wallpaper', 'living', 'picture', 'image', 'photo'],
+      es: ['resplandor', 'fondo de pantalla', 'vivo', 'imagen', 'foto'],
+    },
+  },
+  {
+    id: 'backdrop-kind',
+    page: 'appearance',
+    card: 'backdrop',
+    label: t('backdropKind'),
+    setting: 'appearance.backdropKind',
+    control: { kind: 'custom', component: 'appearance.backdropKind', layout: 'stack' },
+    visible: (context) => context.get('appearance.backdrop') === true,
+    keywords: {
+      en: ['glow', 'picture', 'image', 'photo', 'wallpaper', 'your picture'],
+      es: ['resplandor', 'imagen', 'foto', 'tu imagen', 'fondo de pantalla'],
     },
   },
   {
@@ -255,10 +279,10 @@ const appearanceRows: readonly RowSpec[] = [
     setting: 'appearance.backdropInteractive',
     tooltip: t('backdropInteractiveTip'),
     control: { kind: 'toggle' },
-    visible: (context) => context.get('appearance.backdrop') === true,
+    visible: glowShown,
     keywords: {
-      en: ['wave', 'click', 'ripple', 'press'],
-      es: ['onda', 'clic', 'presionar'],
+      en: ['swell', 'click', 'press'],
+      es: ['clic', 'presionar'],
     },
   },
   {
@@ -268,7 +292,7 @@ const appearanceRows: readonly RowSpec[] = [
     label: t('backdropIntensity'),
     setting: 'appearance.backdropIntensity',
     control: { kind: 'slider', min: 10, max: 100, step: 5, readout: 'percent' },
-    visible: (context) => context.get('appearance.backdrop') === true,
+    visible: glowShown,
   },
   {
     id: 'backdrop-dot-size',
@@ -280,7 +304,7 @@ const appearanceRows: readonly RowSpec[] = [
       kind: 'choice',
       options: [3, 4, 5].map((value) => ({ value, label: pxWords(value) })),
     },
-    visible: (context) => context.get('appearance.backdrop') === true,
+    visible: glowShown,
   },
   {
     id: 'backdrop-color',
@@ -296,8 +320,7 @@ const appearanceRows: readonly RowSpec[] = [
       ],
     },
     // In Mono the accent is the ink: there is nothing to choose.
-    visible: (context) =>
-      context.get('appearance.backdrop') === true && context.get('appearance.accent') !== 'mono',
+    visible: (context) => glowShown(context) && context.get('appearance.accent') !== 'mono',
   },
 ];
 

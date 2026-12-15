@@ -22,9 +22,7 @@ export type ToWorker =
     }
   | { readonly type: 'config'; readonly config: BackdropConfig }
   | { readonly type: 'run'; readonly running: boolean }
-  /** The pointer in cells, or `undefined` when it left. */
-  | { readonly type: 'pointer'; readonly at?: readonly [number, number] }
-  /** A press on the background, in cells: a wave starts there. */
+  /** A press on the background, in cells: a swell starts there. */
   | { readonly type: 'wave'; readonly at: readonly [number, number] }
   | { readonly type: 'dissolve'; readonly origin: readonly [number, number]; readonly ms: number }
   /** Development only: drop the WebGL context as a driver reset would. */
@@ -46,13 +44,10 @@ export type FromWorker =
   | { readonly type: 'disposed' };
 
 /**
- * Frames per second. The ceiling is kept for what answers the person: the
- * light under the pointer, a wave, the dissolve. At rest the dots only
- * breathe, slowly: a third of the rate shows the same thing for a third of
- * the cost, and every frame is also a frame for whatever is frosted over it.
+ * Frames per second, only while something moves (a swell, the dissolve): at
+ * rest the light is still and nothing is drawn at all. Every frame is also a
+ * frame for whatever is frosted or veiled over it.
  */
 export const FRAME_RATE = 24;
-export const REST_FRAME_RATE = 8;
-/** In software every frame is computed cell by cell: slower still. */
+/** In software every frame is computed cell by cell: slower. */
 export const SOFTWARE_FRAME_RATE = 12;
-export const SOFTWARE_REST_FRAME_RATE = 4;

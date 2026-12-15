@@ -17,47 +17,50 @@ export function lattice(x: number, y: number, layer: number): number {
   return fract(Math.sin(n) * 9173.31);
 }
 
-/** Smooth noise in [0, 1] whose every lattice point breathes at its own pace. */
-export function breathingNoise(x: number, y: number, time: number, layer: number): number {
+/** Smooth value noise in [0, 1]. It does not move: the glow is still. */
+export function valueNoise(x: number, y: number, layer: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const fx = x - ix;
   const fy = y - iy;
   const ux = fx * fx * (3 - 2 * fx);
   const uy = fy * fy * (3 - 2 * fy);
-  const corner = (cx: number, cy: number): number => {
-    const phase = lattice(cx, cy, layer) * 6.2832;
-    const pace = 0.5 + lattice(cx, cy, layer + 0.5);
-    return 0.5 + 0.5 * Math.sin(phase + time * pace);
-  };
-  const top = corner(ix, iy) + (corner(ix + 1, iy) - corner(ix, iy)) * ux;
-  const bottom = corner(ix, iy + 1) + (corner(ix + 1, iy + 1) - corner(ix, iy + 1)) * ux;
+  const a = lattice(ix, iy, layer);
+  const b = lattice(ix + 1, iy, layer);
+  const c = lattice(ix, iy + 1, layer);
+  const d = lattice(ix + 1, iy + 1, layer);
+  const top = a + (b - a) * ux;
+  const bottom = c + (d - c) * ux;
   return top + (bottom - top) * uy;
 }
 
-/** Three octaves of breathing noise, drifting. The result stays in [0, 1]. */
-export function fieldNoise(px: number, py: number, time: number): number {
-  const x = px / TUNING.noise + time * 0.012;
-  const y = py / TUNING.noise - time * 0.007;
+/** The clouds that break the edge of the light, 0 to 1, at a point in pixels. */
+export function cloudAt(px: number, py: number): number {
   return (
-    0.5 * breathingNoise(x, y, time * 0.22, 0) +
-    0.3 * breathingNoise(x * 2.03 + 17.1, y * 2.03 + 9.2, time * 0.3, 1) +
-    0.2 * breathingNoise(x * 4.01 + 43.7, y * 4.01 + 27.4, time * 0.41, 2)
+    0.62 * valueNoise(px / TUNING.cloud, py / TUNING.cloud, 0) +
+    0.38 * valueNoise(px / TUNING.cloudFine + 17.1, py / TUNING.cloudFine + 9.2, 1)
   );
 }
 
-/** The noise is read this much closer than its own scale, and this much faster: it breathes. */
-export const BREATH_STRETCH = 0.55;
-export const BREATH_PACE = 1.6;
+/** The light at rest in a cell, 0 to 1: full past the corner, almost nothing across the middle. */
+export function fieldAt(scene: Scene, x: number, y: number): number {
+  const width = scene.cols * scene.cell;
+  const height = scene.rows * scene.cell;
+  const px = (x + 0.5) * scene.cell;
+  const py = (y + 0.5) * scene.cell;
+  const span =
+    Math.hypot(px - TUNING.anchorX * width, py - TUNING.anchorY * height) /
+    Math.hypot(width, height);
+  const fall = span / TUNING.reach;
+  const base = Math.exp(-fall * fall);
+  return Math.min(1, base * (0.55 + 0.9 * cloudAt(px, py)));
+}
 
-/** How much of the pattern a cell keeps: 0 inside a zone and at the edges of the box, 1 in the open. */
+/** How much of the light a cell keeps: 0 inside a zone, 1 a feather away from every zone. */
 export function openness(scene: Scene, x: number, y: number): number {
-  const { cell } = scene;
-  const edgeX = Math.min(x + 0.5, scene.cols - x - 0.5) * cell;
-  const edgeY = Math.min(y + 0.5, scene.rows - y - 0.5) * cell;
-  let open = smoothstep(0, TUNING.vignetteX, edgeX) * smoothstep(0, TUNING.vignetteY, edgeY);
+  let open = 1;
   for (const zone of scene.zones) {
-    open *= 1 - zoneCover(zone, x + 0.5, y + 0.5, cell, TUNING.feather);
+    open *= 1 - zoneCover(zone, x + 0.5, y + 0.5, scene.cell, TUNING.feather);
   }
   return open;
 }
@@ -69,49 +72,39 @@ export function zoneCover(zone: Zone, x: number, y: number, cell: number, feathe
   return 1 - smoothstep(0, feather, Math.hypot(dx, dy) * cell);
 }
 
-export function glow(scene: Scene, moment: Moment, x: number, y: number): number {
-  if (moment.light <= 0) return 0;
-  const distance = Math.hypot(x - moment.pointerX, y - moment.pointerY) * scene.cell;
-  return moment.light * Math.exp(-(distance * distance) / (2 * TUNING.light * TUNING.light));
+/**
+ * Where a cell's grain steps up, 0 to 1: a gradient noise spread evenly without a visible
+ * pattern, so the grain reads as a fine texture and never as a grid.
+ */
+export function threshold(x: number, y: number): number {
+  return fract(52.9829189 * fract(0.06711056 * x + 0.00583715 * y));
 }
 
-/** True while a wave still crosses the box. */
+/** True while a swell is alive. */
 export function waveAlive(wave: Wave): boolean {
-  return wave.age >= 0 && wave.age < TUNING.waveLife;
+  return wave.age >= 0 && wave.age < TUNING.swellLife;
 }
 
 /**
- * One wave at a cell, 0 to 1: a bright ring that leaves the point pressed at
- * a steady speed, with a softer wake behind it, fading as it travels until
- * nothing is left of it.
+ * One swell at a cell, 0 to `swellGain`: a soft light that comes up where the background was
+ * pressed, widens as it settles and is gone by the end of its life. No ring, no edge.
  */
 export function waveAt(wave: Wave, x: number, y: number, cell: number): number {
   if (!waveAlive(wave)) return 0;
-  const distance = Math.hypot(x - wave.x, y - wave.y) * cell;
-  const offset = distance - wave.age * TUNING.waveSpeed;
-  const fade = 1 - wave.age / TUNING.waveLife;
-  const ring = offset / TUNING.waveCrest;
-  const crest = Math.exp(-ring * ring);
-  if (offset > 0) return fade * fade * crest;
-  const trail = offset / TUNING.waveWake;
-  return (
-    fade * fade * (TUNING.wakeShare * Math.exp(-trail * trail) + (1 - TUNING.wakeShare) * crest)
-  );
+  const life = wave.age / TUNING.swellLife;
+  const open = 1 - (1 - life) ** 3;
+  const radius = TUNING.swellFrom + (TUNING.swellTo - TUNING.swellFrom) * open;
+  const rise = smoothstep(0, TUNING.swellRise, wave.age);
+  const fade = (1 - life) * (1 - life);
+  const span = (Math.hypot(x - wave.x, y - wave.y) * cell) / radius;
+  return TUNING.swellGain * rise * fade * Math.exp(-span * span);
 }
 
-/** Every wave at a cell, together. */
+/** Every swell at a cell, together. */
 export function wavesAt(scene: Scene, moment: Moment, x: number, y: number): number {
   let sum = 0;
-  for (const wave of moment.waves) sum += waveAt(wave, x, y, scene.cell);
+  for (const wave of moment.waves) sum += waveAt(wave, x + 0.5, y + 0.5, scene.cell);
   return sum;
-}
-
-/**
- * How bright a dot is from its breath, the light and the waves, before the openness. At rest a
- * dot stays at a third or less: the rest is kept for what answers the person.
- */
-export function dotLevel(breath: number, light: number, wave: number): number {
-  return 0.12 + 0.88 * Math.min(1, breath * breath * 0.26 + light * 0.45 + wave * 1.3);
 }
 
 /** The farthest any cell is from where the dissolve starts, in cells. */
@@ -122,28 +115,33 @@ export function reachOf(scene: Scene, moment: Moment): number {
   );
 }
 
-/** A dot while the dissolve passes: gone inside the ring, lit along its edge. */
+/** The light while the dissolve passes: gone inside the ring, a little brighter along its edge. */
 export function dissolved(level: number, distance: number, front: number): number {
   if (distance < front) return 0;
   const ring = (distance - front) / 2.5;
-  return Math.min(1, level + 0.7 * Math.exp(-ring * ring));
+  return Math.min(1, level * (1 + 0.6 * Math.exp(-ring * ring)));
+}
+
+/**
+ * The opacity of a cell for a level of light: a few steps of grain, spread by the cell's
+ * threshold, over a smooth wash of the same light.
+ */
+export function shade(level: number, step: number): number {
+  const grain = Math.min(1, Math.floor(level * TUNING.levels + step) / TUNING.levels);
+  return TUNING.grain * grain + (1 - TUNING.grain) * level;
 }
 
 /** The opacity of one cell, 0 to 1. */
 export function cellAlpha(scene: Scene, moment: Moment, x: number, y: number): number {
   const open = openness(scene, x, y);
   if (open <= 0) return 0;
-  const px = (x + 0.5) * scene.cell;
-  const py = (y + 0.5) * scene.cell;
-  const noise = fieldNoise(px * BREATH_STRETCH, py * BREATH_STRETCH, moment.time * BREATH_PACE);
-  const breath = smoothstep(0.34, 0.74, noise);
-  let level = dotLevel(breath, glow(scene, moment, x, y), wavesAt(scene, moment, x, y));
+  let level = Math.min(1, fieldAt(scene, x, y) + wavesAt(scene, moment, x, y));
   if (moment.dissolve > 0) {
-    // Dissolving: a ring leaves the composer and takes the dots with it.
+    // Dissolving: a ring leaves the composer and takes the light with it.
     const distance = Math.hypot(x - moment.originX, y - moment.originY);
     level = dissolved(level, distance, moment.dissolve * (reachOf(scene, moment) + 4));
   }
-  return level * open;
+  return open * shade(level, threshold(x, y));
 }
 
 /** Draws a whole frame into RGBA bytes (not premultiplied), `cols` × `rows`. */
