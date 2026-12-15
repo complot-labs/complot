@@ -927,8 +927,7 @@ function Screen() {
       projectId === null ? undefined : data.projects.find((entry) => entry.id === projectId);
     const branchName = workspace?.branch ?? branch;
     return {
-      project:
-        owner === undefined ? null : { name: owner.name, folder: folder ?? owner.path },
+      project: owner === undefined ? null : { name: owner.name, folder: folder ?? owner.path },
       branch:
         branchName === null
           ? null

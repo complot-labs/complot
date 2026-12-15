@@ -334,74 +334,6 @@
       inset-inline: var(--space-20);
     }
   }
-  /*
-   * ── A begun conversation: one calm line ────────────────────────────────
-   * Attach and add, the text, the model, the microphone and Send on one line of the capsule.
-   * The text keeps a fair share; the model gives up words before it squeezes the text (the
-   * row's own shedding, measured on the foot). Once the text needs a second line it takes the
-   * pill's width on lines of its own and the controls stand under it (`data-wrapped`).
-   */
-  .composer[data-presentation="card"][data-shape="line"] {
-    & > .composer-card {
-      grid-template-columns: auto minmax(min(12rem, 45%), 1fr) minmax(0, auto) auto;
-      grid-template-rows: auto auto;
-      grid-template-areas:
-        "add text foot end"
-        "note note note note";
-      align-items: end;
-    }
-    & .composer-editor {
-      padding: var(--space-12) var(--space-6);
-      &[data-empty]::before {
-        inset-inline: var(--space-6);
-      }
-    }
-    & .composer-add {
-      padding: var(--pill-inset) 0 var(--pill-inset) var(--pill-inset);
-      &:empty {
-        padding: 0 0 0 var(--space-12);
-      }
-    }
-    & .composer-foot {
-      justify-content: flex-end;
-      padding: var(--pill-inset) 0;
-    }
-    & .composer-left:empty {
-      display: none;
-    }
-    & .composer-right {
-      padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-2);
-    }
-    /* While dictating the strip stands in for the microphone and Send: the model gives it room. */
-    & .composer-card:has(.composer-right[data-recording]) .composer-foot {
-      display: none;
-    }
-  }
-  .composer[data-presentation="card"][data-shape="line"][data-wrapped] {
-    & > .composer-card {
-      grid-template-rows: auto auto auto;
-      grid-template-areas:
-        "text text text text"
-        "note note note note"
-        "add . foot end";
-    }
-    & .composer-editor {
-      padding: var(--space-12) var(--space-16) var(--space-4);
-      &[data-empty]::before {
-        inset-inline: var(--space-16);
-      }
-    }
-    & .composer-add {
-      padding: 0 0 var(--pill-inset) var(--pill-inset);
-    }
-    & .composer-foot {
-      padding: 0 0 var(--pill-inset);
-    }
-    & .composer-right {
-      padding: 0 var(--pill-inset) var(--pill-inset) var(--space-2);
-    }
-  }
-
   /* The model reads first in the row: its name in the medium weight, its effort in the second ink. */
   .composer-model .ui-chev-label {
     font-weight: var(--weight-medium);
@@ -722,7 +654,12 @@
     &:not([data-tone]) {
       color: var(--text-2);
     }
-    &:not([data-tone]):is(:active, [data-popup-open], [aria-expanded="true"], [aria-pressed="true"]) {
+    &:not([data-tone]):is(
+      :active,
+      [data-popup-open],
+      [aria-expanded="true"],
+      [aria-pressed="true"]
+    ) {
       color: var(--text);
     }
     & .ui-icon {
@@ -777,5 +714,71 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--dur-2) var(--ease-out);
+  }
+
+  /*
+   * ── A begun conversation: one calm line ────────────────────────────────
+   * Attach and add, the text, the model, the microphone and Send on one line of the capsule.
+   * The text keeps a fair share; the model gives up words before it squeezes the text (the
+   * row's own shedding, measured on the foot). Once the text needs a second line it takes the
+   * pill's width on lines of its own and the controls stand under it (`data-wrapped`).
+   */
+  .composer[data-presentation="card"][data-shape="line"] > .composer-card {
+    grid-template-columns: auto minmax(min(12rem, 45%), 1fr) minmax(0, auto) auto;
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      "add text foot end"
+      "note note note note";
+    align-items: end;
+    & .composer-editor {
+      padding: var(--space-12) var(--space-6);
+      &[data-empty]::before {
+        inset-inline: var(--space-6);
+      }
+    }
+    & .composer-add {
+      padding: var(--pill-inset) 0 var(--pill-inset) var(--pill-inset);
+      &:empty {
+        padding: 0 0 0 var(--space-12);
+      }
+    }
+    & .composer-foot {
+      justify-content: flex-end;
+      padding: var(--pill-inset) 0;
+    }
+    & .composer-left:empty {
+      display: none;
+    }
+    & .composer-right {
+      padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-2);
+    }
+  }
+  .composer[data-presentation="card"][data-shape="line"][data-wrapped] > .composer-card {
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "text text text text"
+      "note note note note"
+      "add . foot end";
+    & .composer-editor {
+      padding: var(--space-12) var(--space-16) var(--space-4);
+      &[data-empty]::before {
+        inset-inline: var(--space-16);
+      }
+    }
+    & .composer-add {
+      padding: 0 0 var(--pill-inset) var(--pill-inset);
+    }
+    & .composer-foot {
+      padding: 0 0 var(--pill-inset);
+    }
+    & .composer-right {
+      padding: 0 var(--pill-inset) var(--pill-inset) var(--space-2);
+    }
+  }
+  /* While dictating the strip stands in for the microphone and Send: the model gives it room. */
+  .composer[data-presentation="card"][data-shape="line"]
+    > .composer-card:has(.composer-right[data-recording])
+    .composer-foot {
+    display: none;
   }
 }

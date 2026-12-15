@@ -7,7 +7,6 @@
 
 export { Composer, type ComposerProps } from './Composer';
 export { ContextStrip } from './ContextStrip';
-export type { ComposerPlace } from './PlaceRow';
 export { AccessControl, type AccessControlProps } from './controls/AccessControl';
 export { ModelControl, type ModelControlProps } from './controls/ModelControl';
 export {
@@ -19,6 +18,7 @@ export {
 export type { ControlScope } from './controls/parts';
 export { editorIn } from './editor/core';
 export { parseDraft } from './editor/draft';
+export type { ComposerPlace } from './PlaceRow';
 export type {
   AttachSource,
   BranchOption,

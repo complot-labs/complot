@@ -59,8 +59,12 @@ function useNarrow(element: RefObject<HTMLElement | null>): boolean {
 }
 
 /** Lines added and removed, each in its diff color; nothing when there is nothing. */
-function Counts({ changes }: { readonly changes: ChangeTotals | null }) {
-  if (changes === null || (changes.added === 0 && changes.removed === 0)) return null;
+function countsOf(changes: ChangeTotals | null): { readonly detail?: ReactNode } {
+  if (changes === null || (changes.added === 0 && changes.removed === 0)) return {};
+  return { detail: <Counts changes={changes} /> };
+}
+
+function Counts({ changes }: { readonly changes: ChangeTotals }) {
   return (
     <span className="composer-under-counts" data-numeric="">
       {changes.added > 0 && <span data-diff="add">+{count.format(changes.added)}</span>}
@@ -138,18 +142,14 @@ export function PlaceRow({
           ))}
         {branch !== null &&
           (onTogglePanel === undefined ? (
-            <Word
-              icon={branchGlyph}
-              label={branch.name}
-              detail={<Counts changes={branch.changes} />}
-            />
+            <Word icon={branchGlyph} label={branch.name} {...countsOf(branch.changes)} />
           ) : (
             <Tooltip label={panelOpen ? s.closePanel : s.openPanel} side="top">
               <ChevronControl
                 size={24}
                 icon={branchGlyph}
                 label={branch.name}
-                detail={<Counts changes={branch.changes} />}
+                {...countsOf(branch.changes)}
                 chevron={false}
                 aria-pressed={panelOpen}
                 data-control="place-branch"

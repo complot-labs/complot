@@ -50,7 +50,6 @@ import { can, sendKind, splitControls, whyNot } from './controls/model';
 import type { ControlScope } from './controls/parts';
 import { SendButton } from './controls/SendButton';
 import { Editor } from './Editor';
-import { type ComposerPlace, PlaceRow } from './PlaceRow';
 import type { CoreListener, EditorCore } from './editor/core';
 import {
   attachmentCount,
@@ -83,6 +82,7 @@ import {
   sameTrigger,
   type Trigger,
 } from './editor/triggers';
+import { type ComposerPlace, PlaceRow } from './PlaceRow';
 import { composerStrings } from './strings';
 import { itemCount, rowId, type TriggerItems, TriggerMenu } from './TriggerMenu';
 import { makeClipPreview, makeThumbnail } from './thumbnail';
