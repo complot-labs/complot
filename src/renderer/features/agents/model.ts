@@ -13,7 +13,7 @@ import type {
   AgentTool,
   AttentionItem,
 } from '../../../shared/agents';
-import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
+import type { Item, ItemOp, MessageOrigin, ProviderStatus } from '../../../shared/sessions';
 import { withoutFinalPeriod } from '../../../shared/wording';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
@@ -168,27 +168,32 @@ function noticeAuthor(subject: string | undefined): Author {
     : 'agent';
 }
 
+/**
+ * Who a message in the conversation is from, by its origin; its text is never read for that.
+ * The conversation over the agent's page reads it too: what is not the person's is not drawn as theirs.
+ */
+export function messageAuthor(origin: MessageOrigin | null): Author {
+  switch (origin?.kind) {
+    case 'routine':
+    case 'watch':
+      return 'routine';
+    case 'agent':
+      return 'peer';
+    case 'room':
+      return origin.agentId === null ? 'person' : 'peer';
+    case 'briefing':
+    case 'greeting':
+    case 'presence':
+      return 'none';
+    default:
+      return 'person';
+  }
+}
+
 export function authorOf(row: TimelineRow): Author {
   switch (row.kind) {
-    case 'user': {
-      // Who a message is from is in its origin; its text is never read for that.
-      const origin = row.item.origin ?? null;
-      switch (origin?.kind) {
-        case 'routine':
-        case 'watch':
-          return 'routine';
-        case 'agent':
-          return 'peer';
-        case 'room':
-          return origin.agentId === null ? 'person' : 'peer';
-        case 'briefing':
-        case 'greeting':
-        case 'presence':
-          return 'none';
-        default:
-          return 'person';
-      }
-    }
+    case 'user':
+      return messageAuthor(row.item.origin ?? null);
     case 'text':
     case 'work':
     case 'request':

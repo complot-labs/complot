@@ -50,6 +50,19 @@ describe('layerMessages', () => {
     ]);
   });
 
+  it('draws as the person’s only what the conversation says is theirs', () => {
+    const greeting = { ...user('Hello. Introduce yourself'), origin: { kind: 'greeting' } } as Item;
+    const lines = layerMessages([
+      greeting,
+      said('Hello. What should I start with?', 'g'),
+      user('Go'),
+    ]);
+    expect(lines.map((m) => [m.who, m.text])).toEqual([
+      ['agent', 'Hello. What should I start with?'],
+      ['person', 'Go'],
+    ]);
+  });
+
   it('shows the words still arriving, short as they are', () => {
     const lines = layerMessages([user('Hi'), said('Let me', 'b', true)]);
     expect(lines.at(-1)).toMatchObject({ who: 'agent', text: 'Let me', streaming: true });

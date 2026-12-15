@@ -7,6 +7,7 @@
 import { LAYER_MESSAGES, type LayerMessage, type LayerTone } from '../../../../shared/layer';
 import type { Item } from '../../../../shared/sessions';
 import type { Tone } from '../../../ui/Badge';
+import { messageAuthor } from '../model';
 import { speaksAside } from '../reading/fold';
 
 /** The most of one message the layer carries; the conversation itself has all of it. */
@@ -39,7 +40,9 @@ export function plainLines(text: string): string {
 }
 
 /**
- * The layer's messages: every message of the person's, and the agent's words
+ * The layer's messages: every message of the person's (as the conversation says who a message
+ * is from: the app's first message for them, a routine's or another agent's is not theirs), and
+ * the agent's words
  * as the conversation reads them: an aside said between steps ("Done.") is
  * left out, but the last words of each turn stay, the ones still arriving
  * included, so what it says now is always there. The latest `LAYER_MESSAGES`.
@@ -52,6 +55,7 @@ export function layerMessages(items: readonly Item[]): LayerMessage[] {
   const out: LayerMessage[] = [];
   for (const item of items) {
     if (item.kind === 'user') {
+      if (messageAuthor(item.origin ?? null) !== 'person') continue;
       const text = item.text.trim();
       if (text !== '') out.push({ id: item.id, who: 'person', text, streaming: false });
       continue;
