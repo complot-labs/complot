@@ -278,6 +278,12 @@
     & .composer-editor {
       grid-area: text;
       padding: var(--space-16) var(--space-16) var(--space-4);
+      /* A new thread's bigger size (below) settles over the travel down, on its curve. */
+      transition:
+        min-height var(--th-dock-dur) var(--ease-move),
+        font-size var(--th-dock-dur) var(--ease-move),
+        line-height var(--th-dock-dur) var(--ease-move),
+        padding var(--th-dock-dur) var(--ease-move);
       &[data-empty]::before {
         inset-inline: var(--space-16);
       }
@@ -308,13 +314,6 @@
    * first send it takes the docked size on the same curve, over the same time, as its travel
    * down, so it arrives at its place and size together.
    */
-  .composer[data-presentation="card"] .composer-editor {
-    transition:
-      min-height var(--th-dock-dur) var(--ease-move),
-      font-size var(--th-dock-dur) var(--ease-move),
-      line-height var(--th-dock-dur) var(--ease-move),
-      padding var(--th-dock-dur) var(--ease-move);
-  }
   /* On a thread's stage the dock gives the pill its width, the column's or a new thread's wider one. */
   .th-dock .composer {
     max-width: none;

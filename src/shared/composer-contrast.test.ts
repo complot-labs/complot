@@ -27,10 +27,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tokensCss = readFileSync(join(here, '../renderer/styles/tokens.css'), 'utf8');
-const composerCss = readFileSync(
-  join(here, '../renderer/features/composer/composer.css'),
-  'utf8',
-);
+const composerCss = readFileSync(join(here, '../renderer/features/composer/composer.css'), 'utf8');
 const THEMES: readonly ThemeName[] = ['dark', 'light'];
 
 /** The text typed in the box: the level for small body text, with room to spare. */
