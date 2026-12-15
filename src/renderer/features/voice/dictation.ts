@@ -10,6 +10,7 @@ import { getSetting } from '../../lib/settings';
 import { createStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
 import { CaptureFailure, type Frame, Microphone, resolveMicrophone } from './capture';
+import { cueRinging, playCue } from './cues';
 import { type SpeechEvent, speech } from './speech';
 
 /**
@@ -468,7 +469,11 @@ class DictationController {
 
   // ------------------------------------------------------------ microphone
 
-  #onFrame(frame: Frame): void {
+  #onFrame(heard: Frame): void {
+    // The microphone's own cue is not speech: what it hears while a cue rings is kept as silence.
+    const frame = cueRinging()
+      ? { pcm: new Int16Array(heard.pcm.length), rms: 0, clipped: 0 }
+      : heard;
     const { phase } = this.state;
     const recording = phase === 'recording' || phase === 'starting';
     if (!recording || this.#take === null) {
@@ -643,3 +648,13 @@ function messageOf(error: unknown): string {
 }
 
 export const dictation = new DictationController();
+
+// The microphone's cues: one when listening really starts (the microphone is open and the take
+// is kept), one when it ends, however it ends: a press, a shortcut, a cancel, a failure.
+let listening = false;
+dictation.store.subscribe(() => {
+  const now = dictation.store.get().phase === 'recording';
+  if (now === listening) return;
+  listening = now;
+  playCue(now ? 'open' : 'close').catch(() => undefined);
+});
