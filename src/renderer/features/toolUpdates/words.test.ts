@@ -6,7 +6,7 @@ const s = toolUpdatesStrings.en;
 const COMMAND =
   "npm install -g --prefix 'C:\\Users\\someone\\AppData\\Roaming\\npm' --prefer-offline opencode-ai@1.19.6";
 
-describe('a failed move to a newer major, on its card', () => {
+describe('a failed move between packages, on its card', () => {
   it('says the version that was installed is back, with nothing to run', () => {
     expect(
       putBackWords({ version: '1.19.6', done: true, command: COMMAND }, 'OpenCode', s),

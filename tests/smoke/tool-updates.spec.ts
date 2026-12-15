@@ -57,7 +57,6 @@ async function launch(
   providers: readonly string[],
   dataDir: string,
   settings: Readonly<Record<string, unknown>> = {},
-  next: Readonly<Record<string, string>> = {},
   extra: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {},
 ): Promise<void> {
   mkdirSync(dataDir, { recursive: true });
@@ -73,7 +72,6 @@ async function launch(
           providerId: id,
           tool: tools[id]?.path,
           feed: feed.url(id),
-          ...(next[id] === undefined ? {} : { next: next[id] }),
           ...extra[id],
         })),
         delayMs: 500,
@@ -497,62 +495,30 @@ test('an update waits for a running thread of its tool, can be cancelled, and ru
   }
 });
 
-test('a newer major is told on its row and its card, with no Update and the maker’s command to copy', async () => {
-  await app?.close();
-  app = undefined;
-  for (const id of TOOLS) standIn(id, 'clean');
-  // Nothing newer in the install's own feed; its maker's other feed names major 3, and the
-  // stand-in is checked with major 1 (it runs 2).
-  for (const id of TOOLS) VERSIONS[id] = INSTALLED;
-  VERSIONS['demo-next'] = '3.0.0';
-  await launch(TOOLS, join(RUN, 'data-major'), {}, { demo: feed.url('demo-next') });
-  const demo = row('Demo');
-  await expect(rowLine('Demo')).toHaveText('Version 3 is out, not yet checked with Complot', {
-    timeout: 30_000,
-  });
-  await expect(column().locator('.tu-row')).toHaveCount(1);
-  await expect(demo.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
-  await expect(column().locator('.tu-rows-head')).toHaveCount(0);
-  await calmFaces();
-  await demo.getByRole('button', { name: 'Show' }).click();
-  await expect(dialog()).toBeVisible();
-  const block = card('demo').locator('.tu-block');
-  await expect(block.locator('[role="status"]')).toHaveText(
-    'Demo 3 is out. Complot has not been checked with it yet.',
-  );
-  await expect(block.locator('.tu-fix')).toHaveText(
-    'Its first start converts Demo’s saved data for Demo 3',
-  );
-  await expect(block.getByRole('button', { name: 'Copy command' })).toBeVisible();
-  await expect(card('demo').getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
-  await calmFaces();
-  // Told, never run.
-  expect(calls('demo')).toEqual(['--version']);
-  await closeSettings();
-});
-
 /**
- * The move to a newer major Complot was checked with (OpenCode 1 to 2), against a stand-in npm
- * (`writeStandInNpm`): the demo tool at 1.19.6, its maker's other feed at 2.5.1, checked with
- * major 2. With `TOOL_UPDATES_SHOTS=<folder>` the steps also leave their pictures there (dark,
- * English, 1280 × 800) with an `index.txt`.
+ * A tool whose newer versions ship as another npm package (OpenCode 1 to 2), against a stand-in
+ * npm (`writeStandInNpm`): the demo tool at 1.19.6, its feed at 2.5.1. Its Update is the plain one:
+ * a row like any other, the app's steps (the old package out, the new one in at the version read,
+ * the old one put back when the install fails), no question first. With
+ * `TOOL_UPDATES_SHOTS=<folder>` the steps also leave their pictures there (dark, English,
+ * 1280 × 800) with an `index.txt`.
  */
 const SHOTS = process.env.TOOL_UPDATES_SHOTS;
 const shotIndex: string[] = [];
 let npm: StandInNpm;
+const MOVED = '2.5.1';
 
-async function moveLaunch(data: string): Promise<void> {
+async function moveLaunch(data: string, offered: readonly string[] = []): Promise<void> {
   await app?.close();
   app = undefined;
   for (const id of TOOLS) standIn(id, 'clean');
   tools.demo = writeStandIn(join(RUN, 'tools'), 'clean', {
     from: '1.19.6',
-    to: '2.5.1',
+    to: MOVED,
     name: 'demo',
   });
-  for (const id of TOOLS) VERSIONS[id] = INSTALLED;
-  VERSIONS.demo = '1.19.6';
-  VERSIONS['demo-next'] = '2.5.1';
+  for (const id of TOOLS) VERSIONS[id] = offered.includes(id) ? LATEST : INSTALLED;
+  VERSIONS.demo = MOVED;
   npm = writeStandInNpm(join(RUN, `npm-${data}`), tools.demo.versionFile);
   const move = {
     npm: npm.path,
@@ -560,13 +526,7 @@ async function moveLaunch(data: string): Promise<void> {
     from: 'standin-old',
     to: '@standin/cli',
   };
-  await launch(
-    TOOLS,
-    join(RUN, data),
-    {},
-    { demo: feed.url('demo-next') },
-    { demo: { checked: 2, move } },
-  );
+  await launch(TOOLS, join(RUN, data), {}, { demo: { move } });
   // `launch` set it again: read it as such, not as the `undefined` written above.
   const started = app as ElectronApplication | undefined;
   if (SHOTS !== undefined) {
@@ -592,80 +552,70 @@ async function shot(name: string, what: string): Promise<void> {
   writeFileSync(join(SHOTS, 'index.txt'), `${shotIndex.join('\n')}\n`);
 }
 
-const confirmBox = (): Locator => page.getByRole('alertdialog', { name: 'Update Demo to 2.5.1?' });
-const majorBlock = (): Locator => card('demo').locator('.tu-block');
 const versionOf = (): string => readFileSync(tools.demo?.versionFile ?? '', 'utf8').trim();
-
-async function openMove(): Promise<void> {
-  await expect(rowLine('Demo')).toHaveText('Version 2 is out', { timeout: 30_000 });
-  await row('Demo').getByRole('button', { name: 'Show' }).click();
-  await expect(dialog()).toBeVisible();
-  await expect(majorBlock().locator('[role="status"]')).toHaveText('Demo 2 is out');
-  await expect(majorBlock().locator('.tu-fix')).toHaveText(
-    'Its first start converts Demo’s saved data for Demo 2',
-  );
+const moveSteps = (): string[] => {
+  const prefix = join(RUN, 'prefix');
+  return [
+    `uninstall -g --prefix ${prefix} standin-old`,
+    `install -g --prefix ${prefix} @standin/cli@${MOVED}`,
+  ];
+};
+/** Nothing anywhere says a version is out or unchecked, and nothing asks first. */
+async function nothingTold(): Promise<void> {
+  await expect(page.getByText(/is out|not yet checked|has not been checked/)).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 }
 
-async function confirmMove(): Promise<void> {
-  await majorBlock().getByRole('button', { name: 'Update', exact: true }).click();
-  await expect(confirmBox()).toBeVisible();
-  await confirmBox().getByRole('button', { name: 'Update', exact: true }).click();
-  await expect(confirmBox()).toHaveCount(0);
-}
-
-test('a newer major Complot was checked with asks first; Cancel changes nothing; the move runs its steps', async () => {
+test('a newer version in another package is a plain Update: its row, no question, the app’s steps', async () => {
   await moveLaunch('data-move');
-  await openMove();
-  await expect(majorBlock().getByRole('button', { name: 'Copy command' })).toHaveCount(0);
+  const demo = row('Demo');
+  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
+  await expect(column().locator('.tu-row')).toHaveCount(1);
+  await nothingTold();
   await calmFaces();
   await shot(
-    'major-update',
-    'The Accounts card of a tool with a newer major Complot was checked with (the demo tool at 1.19.6, its next major 2.5.1): "Demo 2 is out", what its first start does to the saved data, and Update',
+    'move-row',
+    `The row of a tool whose newer version is in another package (the demo tool at 1.19.6, ${MOVED} in the feed): the versions and Update, like any other row`,
   );
-
-  await majorBlock().getByRole('button', { name: 'Update', exact: true }).click();
-  await expect(confirmBox()).toBeVisible();
-  await expect(confirmBox().locator('.ui-dialog-text')).toHaveText(
-    'Its first start converts Demo’s saved data, and your conversations are kept. This cannot be undone: Demo 1 does not open what Demo 2 saves.',
-  );
-  await shot(
-    'major-confirm',
-    'The confirmation before the move: its title, that the data is converted and the conversations kept, and that it cannot be undone; Cancel and Update',
-  );
-  await confirmBox().getByRole('button', { name: 'Cancel' }).click();
-  await expect(confirmBox()).toHaveCount(0);
-  // Cancel leaves the row, the card and the install exactly as they were.
-  await expect(majorBlock().locator('[role="status"]')).toHaveText('Demo 2 is out');
-  await expect(rowLine('Demo')).toHaveText('Version 2 is out');
-  expect(npm.calls()).toEqual([]);
-  expect(versionOf()).toBe('1.19.6');
-
   const asked = calls('demo').filter((call) => call === '--version').length;
-  await confirmMove();
-  await expect(card('demo').locator('.tu-block [role="status"]')).toHaveText('Up to date', {
-    timeout: 30_000,
-  });
-  const prefix = join(RUN, 'prefix');
-  expect(npm.calls()).toEqual([
-    `uninstall -g --prefix ${prefix} standin-old`,
-    `install -g --prefix ${prefix} @standin/cli@2.5.1`,
-  ]);
-  expect(versionOf()).toBe('2.5.1');
-  await expect(row('Demo').locator('.tu-row-amount')).toHaveText('2.5.1');
+  await demo.getByRole('button', { name: 'Update', exact: true }).click();
+  await nothingTold();
+  await expect(rowLine('Demo')).toHaveText('Up to date', { timeout: 30_000 });
+  expect(npm.calls()).toEqual(moveSteps());
+  expect(versionOf()).toBe(MOVED);
+  await expect(demo.locator('.tu-row-amount')).toHaveText(MOVED);
   // The tool was asked again after the steps: its version, the way its probe reads it.
   expect(calls('demo').filter((call) => call === '--version').length).toBeGreaterThan(asked);
-  await closeSettings();
+  // Its own `update` never ran.
+  expect(calls('demo')).not.toContain('update');
+  await noTerminal();
+});
+
+test('Update all moves it with the others', async () => {
+  await moveLaunch('data-move-all', ['claude']);
+  await expect(column().locator('.tu-row')).toHaveCount(2, { timeout: 30_000 });
+  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`);
+  await column().locator('.tu-rows-head').getByRole('button', { name: 'Update all' }).click();
+  await nothingTold();
+  for (const name of ['Demo', 'Claude Code']) {
+    await expect(rowLine(name)).toHaveText('Up to date', { timeout: 30_000 });
+  }
+  expect(npm.calls()).toEqual(moveSteps());
+  expect(versionOf()).toBe(MOVED);
+  expect(calls('claude')).toContain('update');
+  await expect(column()).toHaveCount(0, { timeout: 15_000 });
 });
 
 test('a move whose install fails puts the old version back and says so; when that fails too, the line that does it', async () => {
   await moveLaunch('data-move-failed');
   npm.fail({ install: true });
-  await openMove();
-  await confirmMove();
+  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
+  await row('Demo').getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(rowLine('Demo')).toHaveText('No network connection', { timeout: 30_000 });
+  await row('Demo').getByRole('button', { name: 'Show' }).click();
+  await expect(dialog()).toBeVisible();
   const block = card('demo').locator('.tu-block');
-  await expect(block.locator('[role="status"]')).toHaveText('No network connection', {
-    timeout: 30_000,
-  });
+  await expect(block.locator('[role="status"]')).toHaveText('No network connection');
   await expect(block.locator('.tu-said')).toHaveText('“npm error network aborted” · Exit code 1');
   await expect(block.locator('.tu-fix')).toHaveText([
     'Demo 1.19.6 was put back',
@@ -673,21 +623,20 @@ test('a move whose install fails puts the old version back and says so; when tha
   ]);
   const prefix = join(RUN, 'prefix');
   expect(npm.calls()).toEqual([
-    `uninstall -g --prefix ${prefix} standin-old`,
-    `install -g --prefix ${prefix} @standin/cli@2.5.1`,
+    ...moveSteps(),
     `install -g --prefix ${prefix} --prefer-offline standin-old@1.19.6`,
   ]);
   expect(versionOf()).toBe('1.19.6');
   await calmFaces();
   await shot(
-    'major-put-back',
-    'The card after the install of the newer major failed: no network, the failed step’s own last line and exit code, and "Demo 1.19.6 was put back"',
+    'move-put-back',
+    'The card after the install of the new package failed: no network, the failed step’s own last line and exit code, and "Demo 1.19.6 was put back"',
   );
 
-  // Closed, the newer major's Update is back; this time the old version cannot come back either.
+  // Closed, the card's Update is back; this time the old version cannot come back either.
   await block.getByRole('button', { name: 'Close' }).click();
   npm.fail({ install: true, restore: true });
-  await confirmMove();
+  await card('demo').getByRole('button', { name: 'Update', exact: true }).click();
   await expect(block.locator('.tu-fix')).toHaveText(
     ['Demo 1.19.6 could not be put back', 'Run this in PowerShell to put Demo back'],
     { timeout: 30_000 },
@@ -695,4 +644,41 @@ test('a move whose install fails puts the old version back and says so; when tha
   await expect(block.getByRole('button', { name: 'Copy command' })).toBeVisible();
   await expect(block.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await closeSettings();
+});
+
+test('a move cut short by quitting, the tool gone, is finished by the next start on its own', async () => {
+  await moveLaunch('data-move-cut');
+  npm.hold({ install: true });
+  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
+  await row('Demo').getByRole('button', { name: 'Update', exact: true }).click();
+  // The old package is out and the new one's install hangs: the app quits right there.
+  await expect.poll(() => npm.calls().length, { timeout: 20_000 }).toBe(2);
+  expect(versionOf()).toBe('');
+  await app?.close();
+  app = undefined;
+
+  // The next start, same data: the noted move's install runs by itself, at the version noted.
+  npm.hold({});
+  await launch(
+    TOOLS,
+    join(RUN, 'data-move-cut'),
+    {},
+    {
+      demo: {
+        move: {
+          npm: npm.path,
+          prefix: join(RUN, 'prefix'),
+          from: 'standin-old',
+          to: '@standin/cli',
+        },
+      },
+    },
+  );
+  await expect.poll(() => versionOf(), { timeout: 30_000 }).toBe(MOVED);
+  expect(npm.calls()).toEqual([...moveSteps(), moveSteps()[1]]);
+  // Nothing else: no row, nothing told, and its own `update` never ran.
+  await page.waitForTimeout(1500);
+  await expect(column()).toHaveCount(0);
+  await nothingTold();
+  expect(calls('demo')).not.toContain('update');
 });

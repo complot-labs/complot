@@ -18,7 +18,6 @@ function tool(providerId: string, extra: Partial<ToolUpdate> = {}): ToolUpdate {
     updatedTo: null,
     failure: null,
     error: null,
-    major: null,
     putBack: null,
     said: null,
     ...extra,
@@ -135,18 +134,10 @@ describe('every start', () => {
   });
 });
 
-describe('a newer major', () => {
-  const major = {
-    version: '2.5.1',
-    command: 'tool upgrade --major',
-    convertsData: true,
-    checked: false,
-    updatable: false,
-  };
-
-  it('has its own row, with no Update, when there is nothing else to offer', () => {
+describe('a newer version of another major', () => {
+  it('is offered as Update on its row, like any other, and counted for Update all', () => {
     const rows = rowsOf(
-      state([tool('atlas', { installed: '1.19.6', latest: '1.19.6', available: false, major })]),
+      state([tool('atlas', { installed: '1.19.6', latest: '2.5.1' })]),
       none,
       none,
     );
@@ -156,33 +147,9 @@ describe('a newer major', () => {
         name: 'Atlas',
         installed: '1.19.6',
         latest: '2.5.1',
-        state: { kind: 'major', version: '2.5.1', checked: false },
+        state: { kind: 'offer' },
       },
     ]);
-    expect(offered(rows)).toEqual([]);
-  });
-
-  it('says a checked one is out, and leaves its Update to the card, never to Update all', () => {
-    const ready = { ...major, checked: true, updatable: true };
-    const rows = rowsOf(
-      state([
-        tool('atlas', { installed: '1.19.6', latest: '1.19.6', available: false, major: ready }),
-      ]),
-      none,
-      none,
-    );
-    expect(rows[0]?.state).toEqual({ kind: 'major', version: '2.5.1', checked: true });
-    expect(offered(rows)).toEqual([]);
-  });
-
-  it('leaves an update inside the checked major offered on the row', () => {
-    const rows = rowsOf(state([tool('atlas', { major })]), none, none);
-    expect(rows[0]?.state).toEqual({ kind: 'offer' });
-  });
-
-  it('is put away by its close glyph until the next start', () => {
-    const atlas = tool('atlas', { latest: '1.19.6', available: false, major });
-    const closed = new Set([closeKey({ providerId: 'atlas', latest: '2.5.1' })]);
-    expect(rowsOf(state([atlas]), closed, none)).toEqual([]);
+    expect(offered(rows)).toHaveLength(1);
   });
 });

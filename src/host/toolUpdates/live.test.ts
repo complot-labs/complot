@@ -115,7 +115,7 @@ describe.skipIf(process.env.COMPLOT_CURSOR_LIVE !== '1')(
           env: process.env,
           exists: existsSync,
         });
-        expect(plan?.launch?.unpack?.root).toBe(copy);
+        expect(plan?.launch?.unpack).toMatchObject({ kind: 'cursor', root: copy });
         const launch = plan?.launch;
         if (launch === undefined || launch === null) return;
 

@@ -33,7 +33,7 @@ function spanOf(ms: number): string {
 }
 
 /**
- * What a failed move to a newer major says of the version that was installed: that it is back,
+ * What a failed move between packages says of the version that was installed: that it is back,
  * or that it is not, what to do, and the one command that puts it back, to copy.
  */
 export function putBackWords(

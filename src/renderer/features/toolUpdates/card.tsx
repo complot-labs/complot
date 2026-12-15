@@ -13,19 +13,12 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ProviderStatus } from '../../../shared/sessions';
-import { majorOf, type NewMajor, type ToolUpdate } from '../../../shared/toolUpdates';
+import type { ToolUpdate } from '../../../shared/toolUpdates';
 import { useStrings } from '../../lib/i18n';
 import { MOTION } from '../../styles/motion';
-import { Button, Collapsible, confirm, copyText, Icon, IconButton, Tooltip } from '../../ui';
+import { Button, Collapsible, copyText, Icon, IconButton, Tooltip } from '../../ui';
 import { UpdateBar } from './bar';
-import {
-  cancelUpdate,
-  dismissUpdate,
-  updateMajor,
-  updateOutput,
-  updateTool,
-  useToolUpdates,
-} from './store';
+import { cancelUpdate, dismissUpdate, updateOutput, updateTool, useToolUpdates } from './store';
 import { toolUpdatesStrings } from './strings';
 import { byHand, exitCodeOf, failureLine, fixLine, putBackWords, retries, waitLine } from './words';
 import './tool-updates.css';
@@ -179,11 +172,7 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   const update = useToolUpdate(provider.id);
   const afterName = useToolName(update?.after ?? null);
   if (update === null) return null;
-  if (update.phase === null) {
-    return update.major === null ? null : (
-      <MajorBlock provider={provider} major={update.major} installed={update.installed} />
-    );
-  }
+  if (update.phase === null) return null;
   const { phase, failure } = update;
 
   let glyph: ReactNode = null;
@@ -215,8 +204,8 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   }
 
   const failed = phase === 'failed' ? failure : null;
-  // A failed move to a newer major: its own words about the old version, and no Try again (the
-  // newer major's Update comes back once this is closed).
+  // A failed move between packages: its own words about the old version, and no Try again (the
+  // Update comes back once this is closed).
   const back =
     failed !== null && update.putBack !== null
       ? putBackWords(update.putBack, provider.name, s)
@@ -294,66 +283,6 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
       )}
       {failed !== null && (
         <Details providerId={provider.id} command={update.command} code={exitCodeOf(failed)} />
-      )}
-    </section>
-  );
-}
-
-/**
- * A newer major: that it is out and what its first start does to the tool's data. Not checked with
- * Complot: it says so, and the maker's command is there to copy. Checked, with steps the app
- * knows: Update, and before anything runs a confirmation that says the data is converted, the
- * conversations stay, and it cannot be taken back (OpenCode 1 does not open what OpenCode 2 saves).
- */
-function MajorBlock({
-  provider,
-  major,
-  installed,
-}: {
-  readonly provider: ProviderStatus;
-  readonly major: NewMajor;
-  readonly installed: string;
-}) {
-  const s = useStrings(toolUpdatesStrings);
-  const [starting, setStarting] = useState(false);
-  const number = String(majorOf(major.version) ?? major.version);
-  const from = String(majorOf(installed) ?? installed);
-  const move = async () => {
-    const yes = await confirm({
-      title: s.majorAsk(provider.name, major.version),
-      body: s.majorAskBody(provider.name, from, number),
-      confirmLabel: s.update,
-      warn: true,
-    });
-    if (!yes) return;
-    setStarting(true);
-    await updateMajor(provider.id).catch(() => undefined);
-    setStarting(false);
-  };
-  return (
-    <section
-      className="settings-block tu-block"
-      aria-label={s.majorBlock(provider.name)}
-      data-phase="major"
-    >
-      <div className="tu-line">
-        <span className="tu-text" role="status">
-          {major.checked ? s.majorReady(provider.name, number) : s.majorOut(provider.name, number)}
-        </span>
-      </div>
-      {major.convertsData && <p className="tu-fix">{s.majorData(provider.name, number)}</p>}
-      {major.updatable ? (
-        <div className="tu-actions">
-          <Button size={ACTION} variant="outline" loading={starting} onClick={() => void move()}>
-            {s.update}
-          </Button>
-        </div>
-      ) : (
-        major.command !== null && (
-          <div className="tu-actions">
-            <CopyCommand command={major.command} />
-          </div>
-        )
       )}
     </section>
   );
