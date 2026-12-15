@@ -271,6 +271,17 @@ export class HomeStore {
     return Number(result.changes) > 0;
   }
 
+  /**
+   * A fork's account: its source's, since the conversation it goes on with lives in the home the
+   * source ran in. When it carries that conversation it can never change (it has begun there).
+   * False when the source has no account recorded, or the fork has one already.
+   */
+  adoptFork(forkId: string, providerId: string, sourceId: string, carries: boolean): boolean {
+    const source = this.threadHome(sourceId);
+    if (source === null) return false;
+    return this.adopt(forkId, providerId, source.homeId, carries);
+  }
+
   /** Changes the account of a conversation that has not begun; false once it has. */
   choose(threadId: string, providerId: string, homeId: string): boolean {
     const current = this.threadHome(threadId);

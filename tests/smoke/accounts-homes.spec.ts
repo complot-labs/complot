@@ -184,6 +184,26 @@ test('add an account, start a thread in it, its own usage, then remove it', asyn
       'bru…@example.com',
     );
 
+    // A fork goes on with the conversation, which lives in that account's home: it stays there.
+    const said = page.getByText('Signed in as bru…@example.com in an added home.');
+    await page.locator('.code-main').getByRole('button', { name: 'Fork from here' }).last().click();
+    await expect(
+      page
+        .locator('.code-main')
+        .getByText(/^Fork of/)
+        .first(),
+    ).toBeVisible();
+    await expect(page.locator(`[data-account-mark="${claudeHome}"]`)).toContainText(
+      'bru…@example.com',
+    );
+    await page.locator('.code-main [role="textbox"]').click();
+    await page.keyboard.type('whichaccount');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/^Signed in as .+ in (an added|my own) home\.$/)).toHaveCount(2, {
+      timeout: 30_000,
+    });
+    await expect(said).toHaveCount(2);
+
     // Remove: the tool signs it out in that home, then the folder the app made goes.
     await openAccounts(page);
     await card(page, 'claude').locator(`[data-account-menu="claude:${claudeHome}"]`).click();
@@ -207,7 +227,7 @@ test('add an account, start a thread in it, its own usage, then remove it', asyn
     await closeSettings(page);
 
     // The thread stays to read, and says why it cannot go on.
-    await expect(page.getByText('Signed in as bru…@example.com in an added home.')).toBeVisible();
+    await expect(said.first()).toBeVisible();
     await expect(page.locator('[data-account-mark="removed"]')).toHaveText(
       'Its Claude Code account was removed, so it can only be read',
     );

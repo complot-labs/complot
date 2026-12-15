@@ -316,6 +316,13 @@ export default defineDomain('accounts', {
         emitThreads();
       }
     });
+    // A fork stays in its source's account: the conversation it goes on with is only there.
+    const offFork =
+      sessions.addForkListener?.((fork, sourceId, carries) => {
+        if (!canAddAccount(fork.providerId)) return;
+        known.add(fork.id);
+        if (homes.adoptFork(fork.id, fork.providerId, sourceId, carries)) emitThreads();
+      }) ?? (() => undefined);
     // Each time the tool starts for a conversation: the home of the account it began with.
     const offContributor = sessions.addContributor((thread) => {
       if (!canAddAccount(thread.providerId)) return null;
@@ -379,6 +386,7 @@ export default defineDomain('accounts', {
       offContributor();
       offGuard();
       offRoute();
+      offFork();
     });
 
     const signInCall = async (providerId: string, homeId: string): Promise<SignIn> => {

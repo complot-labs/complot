@@ -172,6 +172,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     readAccount: (providerId, env) => engine.readAccount(providerId, env),
     readAccountLimits: (providerId, env) => engine.readAccountLimits(providerId, env),
     addLimitsRoute: (route) => engine.addLimitsRoute(route),
+    addForkListener: (listener) => engine.addForkListener(listener),
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
     restartSession: (threadId) => engine.restartSession(threadId),
     addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),

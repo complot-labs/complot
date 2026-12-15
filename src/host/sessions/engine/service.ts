@@ -73,6 +73,13 @@ export interface LimitsSink {
 }
 export type LimitsRoute = (threadId: string, providerId: ProviderId) => LimitsSink | null;
 
+/**
+ * Told of a fork before it is announced: the thread it was forked from, and whether it goes on
+ * with that thread's conversation in the tool (it resumes the source's session), which lives
+ * where the source's session ran.
+ */
+export type ForkListener = (fork: Thread, sourceId: string, carriesConversation: boolean) => void;
+
 export type CreateThreadInput = Params<'createThread'> & {
   /**
    * Extra session parts for this thread while the host runs. They are not
@@ -185,6 +192,8 @@ export interface SessionsService {
   ): Promise<ProviderLimits | null>;
   /** Sends the usage of threads in added accounts elsewhere. Returns the remover. */
   addLimitsRoute?(route: LimitsRoute): () => void;
+  /** Hears of each fork before it is announced. Returns the remover. */
+  addForkListener?(listener: ForkListener): () => void;
   /**
    * Adds a notice to a thread's timeline, inside the running turn when there is
    * one (an agent's "Remembered: …"). With `replace`, rewrites that notice

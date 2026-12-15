@@ -194,4 +194,25 @@ describe('added accounts', () => {
     expect(homes.get(home.id)?.limits).toBeNull();
     db.close();
   });
+
+  it("keeps a fork in its source's account, for good when it carries the conversation", () => {
+    const dir = dataDir();
+    const db = migrated(dir);
+    const store = new HomeStore(db, dir);
+    const home = store.create('claude', 'f00d0004');
+    store.adopt('source', 'claude', home.id, true);
+    expect(store.adoptFork('fork', 'claude', 'source', true)).toBe(true);
+    expect(store.threadHome('fork')).toEqual({ homeId: home.id, begun: true });
+    // Its conversation is only in that home: no other account can take it.
+    expect(store.choose('fork', 'claude', OWN_HOME)).toBe(false);
+    // A fork of a thread that never reached the tool carries nothing yet: it may still change.
+    store.adopt('fresh', 'claude', home.id, false);
+    expect(store.adoptFork('fresh-fork', 'claude', 'fresh', false)).toBe(true);
+    expect(store.threadHome('fresh-fork')).toEqual({ homeId: home.id, begun: false });
+    expect(store.choose('fresh-fork', 'claude', OWN_HOME)).toBe(true);
+    // A source with no account recorded leaves the fork to the usual start.
+    expect(store.adoptFork('stray', 'claude', 'unknown', true)).toBe(false);
+    expect(store.threadHome('stray')).toBeNull();
+    db.close();
+  });
 });
