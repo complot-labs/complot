@@ -135,6 +135,62 @@ describe('startSignIn', () => {
     expect((await cancelled.process.ended).how).toBe('stopped');
   }, 20_000);
 
+  it('what the tools really print: each one’s page, whole, and only Claude Code asks', async () => {
+    // The recorded sign-ins of 2026-12-15 (`scripts/lib/signin-shapes.json`), read as the app reads
+    // them: the address the person is given, whole, and the one question a tool waits on.
+    const pages: Record<string, RegExp> = {
+      claude: /^https:\/\/claude\.ai\/oauth\/authorize\?R4nd0mS3ss10nT0k3nStandIn_\w+$/,
+      codex: /^https:\/\/auth\.openai\.com\/oauth\/authorize\?.*&originator=codex_cli_rs$/,
+      grok: /^https:\/\/auth\.x\.ai\/oauth2\/authorize\?.*&referrer=grok-build$/,
+      cursor: /^https:\/\/cursor\.com\/loginDeepControl\?.*&redirectTarget=cli$/,
+      antigravity: /^https:\/\/accounts\.google\.com\/o\/oauth2\/auth\?.*&state=STANDIN$/,
+    };
+    for (const [kind, page] of Object.entries(pages)) {
+      const { process: signIn, views } = run(kind, folder());
+      const view = await until(() => views.find((entry) => entry.url !== null));
+      // Its output rests: what the app shows while the tool waits.
+      await new Promise((done) => setTimeout(done, 400));
+      const now = views[views.length - 1] ?? view;
+      expect(now.url, kind).toMatch(page);
+      expect(now.code, kind).toBeNull();
+      if (kind === 'claude') {
+        expect(now.question).toEqual({
+          text: 'Paste code here if prompted >',
+          choices: [],
+          secret: false,
+          enter: false,
+        });
+      } else {
+        expect(now.question, kind).toBeNull();
+      }
+      await signIn.stop();
+    }
+  }, 30_000);
+
+  it('keeps the field when the tool refuses a pasted code, and takes the next one', async () => {
+    const dir = folder();
+    const { process: signIn, views } = run('claude', dir);
+    await until(() => views.find((entry) => entry.question !== null)?.question);
+    signIn.answer('not the whole code');
+    // The tool says why on its error stream and reads the next line without asking again.
+    const again = await until(
+      () =>
+        views.findLast((entry) => entry.question?.text.startsWith("That doesn't") === true)
+          ?.question,
+    );
+    expect(again).toEqual({
+      text: "That doesn't look like the full code. Copy all of it, including the # in the middle.",
+      choices: [],
+      secret: false,
+      enter: false,
+    });
+    signIn.answer('abc#def');
+    expect((await signIn.ended).code).toBe(0);
+    expect(readFileSync(join(dir, 'calls.txt'), 'utf8')).toBe(
+      'start claude\nanswer text\nanswer text\n',
+    );
+  }, 20_000);
+
   it('ends at once as not started when the program is missing', async () => {
     const missing = startSignIn(
       { file: join(folder(), 'missing.exe'), args: [] },
