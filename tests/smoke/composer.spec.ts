@@ -452,6 +452,9 @@ test('the row is built from what each tool reports, in the tool’s own words', 
   // Three models: nothing to search, the field keeps the keyboard and is not drawn.
   await expect(picker.locator('.ui-menu-filter')).toHaveCount(0);
   await picker.locator('[data-option]', { hasText: 'GPT-5.3-Codex-Mini' }).click();
+  // A tool with an effort keeps the picker open on the chosen model: the effort is next.
+  await expect(picker.getByRole('slider', { name: 'Reasoning effort' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
   await expect(control('tool-codex', 'model')).toContainText('GPT-5.3-Codex-Mini');
 

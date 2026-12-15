@@ -1,0 +1,158 @@
+/*
+ * The effort slider (EffortSlider) at the foot of the model picker: a thick
+ * capsule track, a round knob, a dot at each of the tool's levels. One neutral
+ * ink for every level: the levels differ by how far the track is filled and,
+ * at the two highest, by streaks drifting through the filled part (the pace
+ * moves them; `--effort-drift` is their place). Every value is a token.
+ */
+
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .effort-head {
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .effort-level {
+    flex: none;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+
+  .effort-slider {
+    --effort-inset: var(--space-2);
+    --effort-knob: calc(var(--h-control-xs) - 2 * var(--effort-inset));
+    --effort-ink: color-mix(in srgb, var(--text) 26%, transparent);
+    position: relative;
+    height: var(--h-control-xs);
+    margin: var(--space-2) var(--space-8) var(--space-4);
+    border-radius: var(--r-full);
+    background: var(--fill-2);
+    cursor: default;
+    touch-action: none;
+  }
+  .effort-slider:focus-visible {
+    outline: var(--focus-w) solid var(--focus);
+    outline-offset: var(--space-2);
+  }
+
+  /* The filled part is clipped to the track; the knob and its glow are not. */
+  .effort-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+  /* The span the knob's start can travel: the track less its inset and the knob itself. */
+  .effort-travel {
+    position: absolute;
+    inset-block: 0;
+    left: var(--effort-inset);
+    right: calc(var(--effort-inset) + var(--effort-knob));
+  }
+  /* As wide as the travel, moved by the level's place along it: only a transform changes. */
+  .effort-runner {
+    position: absolute;
+    inset: 0;
+    transform: translateX(calc(var(--effort-at) * 100%));
+    transition: transform var(--dur-slide) var(--ease-move);
+    pointer-events: none;
+  }
+  .effort-slider[data-dragging] .effort-runner {
+    transition: none;
+  }
+
+  /* From the track's start to just past the knob: a capsule around the knob. */
+  .effort-fill {
+    position: absolute;
+    inset-block: 0;
+    left: calc(-100% - var(--effort-inset));
+    width: calc(100% + var(--effort-knob) + 2 * var(--effort-inset));
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: var(--effort-ink);
+  }
+
+  /* Short soft streaks and specks, in the same ink, drifting toward the knob. */
+  .effort-streaks {
+    --effort-streak: color-mix(in srgb, var(--text) 70%, transparent);
+    --effort-drift: 0px;
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background-repeat: repeat-x;
+    transition: opacity var(--dur-3) var(--ease-out);
+  }
+  .effort-slider[data-life="1"] .effort-streaks {
+    opacity: 0.45;
+    background-image:
+      linear-gradient(90deg, transparent 0 55%, var(--effort-streak) 78%, transparent 92%),
+      linear-gradient(90deg, transparent 0 68%, var(--effort-streak) 86%, transparent);
+    background-size:
+      calc(var(--space-48) + var(--space-8)) var(--hair),
+      calc(var(--space-40) + var(--space-2)) var(--hair);
+    background-position:
+      var(--effort-drift) 34%,
+      calc(var(--effort-drift) * 1.4 + var(--space-16)) 70%;
+  }
+  .effort-slider[data-life="2"] .effort-streaks {
+    opacity: 0.9;
+    background-image:
+      linear-gradient(90deg, transparent 0 50%, var(--effort-streak) 76%, transparent 90%),
+      linear-gradient(90deg, transparent 0 62%, var(--effort-streak) 84%, transparent),
+      linear-gradient(90deg, transparent 0 40%, var(--effort-streak) 72%, transparent 88%),
+      radial-gradient(circle closest-side, var(--effort-streak), transparent),
+      radial-gradient(circle closest-side, var(--effort-streak), transparent);
+    background-size:
+      var(--space-48) var(--hair),
+      calc(var(--space-32) + var(--space-4)) var(--hair),
+      calc(var(--space-40) + var(--space-8)) var(--hair),
+      var(--space-40) var(--space-4),
+      calc(var(--space-24) + var(--space-4)) var(--space-2);
+    background-position:
+      var(--effort-drift) 30%,
+      calc(var(--effort-drift) * 1.5 + var(--space-12)) 66%,
+      calc(var(--effort-drift) * 0.8 + var(--space-20)) 50%,
+      calc(var(--effort-drift) * 1.2 + var(--space-6)) 44%,
+      calc(var(--effort-drift) * 1.7 + var(--space-16)) 78%;
+  }
+
+  /* A dot at each level, centred under where the knob's centre would stand. */
+  .effort-stop {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--effort-stop) * 100% + var(--effort-knob) / 2);
+    width: var(--space-4);
+    height: var(--space-4);
+    border-radius: var(--r-full);
+    background: var(--text-3);
+    transform: translate(-50%, -50%);
+
+    &[data-filled] {
+      background: var(--text-2);
+    }
+    &[data-disabled] {
+      background: var(--text-4);
+    }
+  }
+
+  .effort-knob {
+    position: absolute;
+    top: var(--effort-inset);
+    left: 0;
+    width: var(--effort-knob);
+    height: var(--effort-knob);
+    border-radius: var(--r-full);
+    background: var(--text);
+    box-shadow: var(--shadow-thumb);
+    transition: box-shadow var(--dur-3) var(--ease-out);
+  }
+  /* The highest level: a soft halo of the same ink around the knob. */
+  .effort-slider[data-life="2"] .effort-knob {
+    box-shadow:
+      var(--shadow-thumb),
+      0 0 var(--space-8) color-mix(in srgb, var(--text) 35%, transparent);
+  }
+}

@@ -15,6 +15,7 @@ import { Tooltip } from '../../../ui/Tooltip';
 import { WorkingMark } from '../motif';
 import { composerStrings } from '../strings';
 import type { ProviderPick } from '../types';
+import { EffortSlider } from './EffortSlider';
 import {
   type ControlSets,
   chipName,
@@ -193,12 +194,21 @@ function ModelPicker({
     list.current?.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
+  // A model of a tool that has an effort-like control keeps the picker open: the effort is the
+  // next thing to set, and it shows at the foot at once (the thread's tool's, as soon as the
+  // thread holds the chosen tool). A hand-off moves the conversation away: the picker closes.
   const choose = (option: ControlOption | undefined): void => {
     if (option === undefined || option.unavailable !== null || model === null) return;
-    if (own) pick(model, option.id);
-    else if (canSwitchProvider) onProviderChange?.({ providerId: browsing, modelId: option.id });
-    else onHandOff?.({ providerId: browsing, modelId: option.id });
-    close();
+    if (own) {
+      pick(model, option.id);
+      if (ownSets.effort === null) close();
+    } else if (canSwitchProvider) {
+      onProviderChange?.({ providerId: browsing, modelId: option.id });
+      if ((sets?.effort ?? null) === null) close();
+    } else {
+      onHandOff?.({ providerId: browsing, modelId: option.id });
+      close();
+    }
   };
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -364,85 +374,8 @@ function ModelPicker({
             );
           })}
         </div>
-        {effort !== null && <EffortRow control={effort} scope={scope} onPick={pick} />}
+        {effort !== null && <EffortSlider control={effort} scope={scope} onPick={pick} />}
       </div>
     </>
-  );
-}
-
-/** The tool's effort-like control: its own values in a row, under its own noun. */
-function EffortRow({
-  control,
-  scope,
-  onPick,
-}: {
-  readonly control: SessionControl;
-  readonly scope: ControlScope;
-  readonly onPick: (control: SessionControl, id: string) => void;
-}) {
-  const s = useStrings(composerStrings);
-  const note = useNoteText()(noteOf(control, scope));
-  const row = useRef<HTMLDivElement>(null);
-  const checked = control.options.findIndex((option) => option.id === control.value);
-
-  const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const step =
-      event.key === 'ArrowRight' || event.key === 'ArrowDown'
-        ? 1
-        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-          ? -1
-          : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const from = control.options.findIndex(
-      (option) => option.id === (event.target as HTMLElement).dataset.value,
-    );
-    const next = nextPickable(control.options, from + step, step);
-    const option = control.options[next];
-    if (option === undefined) return;
-    onPick(control, option.id);
-    row.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(option.id)}"]`)?.focus();
-  };
-
-  return (
-    <div className="composer-effort">
-      <div className="ui-menu-label">
-        {note === null ? control.label : s.withNote(control.label, note)}
-      </div>
-      <div
-        ref={row}
-        className="composer-values"
-        role="radiogroup"
-        aria-label={control.label}
-        onKeyDown={onKey}
-      >
-        {control.options.map((option, index) => {
-          const tip = option.unavailable ?? option.hint;
-          const value = (
-            // biome-ignore lint/a11y/useSemanticElements: radio inputs cannot be drawn as words in a row
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={option.id === control.value}
-              aria-disabled={option.unavailable !== null || undefined}
-              tabIndex={index === Math.max(0, checked) ? 0 : -1}
-              className="composer-value"
-              data-value={option.id}
-              onClick={() => onPick(control, option.id)}
-            >
-              {option.label}
-            </button>
-          );
-          return tip === null ? (
-            value
-          ) : (
-            <Tooltip key={option.id} label={tip} side="top">
-              {value}
-            </Tooltip>
-          );
-        })}
-      </div>
-    </div>
   );
 }
