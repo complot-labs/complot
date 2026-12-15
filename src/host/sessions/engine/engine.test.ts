@@ -1222,6 +1222,34 @@ describe('session engine: answers and notices from tools', () => {
   });
 });
 
+describe('session engine: a refusal on the plan limit', () => {
+  it('gives a tool with no figure its own sentence until one of its turns completes', async () => {
+    const { driver, engine } = await setup();
+    const of = () => engine.limits().find((entry) => entry.providerId === driver.id);
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({
+      type: 'notice',
+      level: 'error',
+      code: 'limitReached',
+      text: 'Free usage limit reached.',
+      resetsAt: null,
+    });
+    driver.last.emit({
+      type: 'turnEnded',
+      status: 'failed',
+      model: null,
+      error: 'Free usage limit reached.',
+    });
+    expect(of()?.refusal?.text).toBe('Free usage limit reached.');
+    await engine.send({ threadId: thread.id, text: 'again', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    expect(of()?.refusal ?? null).toBeNull();
+  });
+});
+
 describe('session engine: a setup the person left for later', () => {
   it("asks the tool's live session to offer it again, and opens one when none is open", async () => {
     const { driver, engine } = await setup({ settings: { 'sessions.idleCloseMinutes': 0.002 } });

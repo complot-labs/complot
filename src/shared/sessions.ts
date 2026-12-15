@@ -551,6 +551,12 @@ export interface ProviderLimits {
   readonly error?: string | null;
   /** The plan the figure was read under: another plan signed in makes it someone else's. */
   readonly plan?: string | null;
+  /**
+   * A tool with no figure that refused a turn on its limit: its own sentence
+   * ("Free usage limit reached.") and when it was seen. It holds until a turn
+   * of that tool completes; never set beside windows, which say the limit.
+   */
+  readonly refusal?: { readonly text: string; readonly at: number } | null;
 }
 
 export interface LimitWindow {

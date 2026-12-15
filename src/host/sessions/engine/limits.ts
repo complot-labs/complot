@@ -40,6 +40,8 @@ export class LimitsBook {
   /** When each tool was last asked, and why that ask failed. */
   readonly #asked = new Map<ProviderId, { at: number; error: string | null }>();
   readonly #reading = new Map<ProviderId, Promise<void>>();
+  /** What a tool said when it refused a turn on its limit, until a turn of it completes. */
+  readonly #refusals = new Map<ProviderId, { text: string; at: number }>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #stopped = false;
 
@@ -79,8 +81,32 @@ export class LimitsBook {
     this.#changed();
   }
 
+  /**
+   * A turn ended on the tool's limit (its `limitReached` notice): for a tool
+   * with no figure, its sentence is the one thing it can say about its usage.
+   */
+  refused(id: ProviderId, text: string): void {
+    if (this.#stopped || !this.#providers.has(id) || text.trim() === '') return;
+    this.#refusals.set(id, { text: text.trim(), at: this.#now() });
+    this.#changed();
+  }
+
+  /** A turn of the tool completed: whatever it refused before no longer holds. */
+  turnCompleted(id: ProviderId): void {
+    if (this.#stopped || !this.#refusals.delete(id)) return;
+    this.#changed();
+  }
+
   /** One entry per registered provider, in registry order. */
   snapshot(): readonly ProviderLimits[] {
+    return this.#figures().map((entry) =>
+      entry.windows.length > 0
+        ? entry
+        : { ...entry, refusal: this.#refusals.get(entry.providerId) ?? null },
+    );
+  }
+
+  #figures(): readonly ProviderLimits[] {
     const strings = this.#strings();
     const now = this.#now();
     return this.#providers.ids().map((id) => {

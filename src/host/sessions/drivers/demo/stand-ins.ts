@@ -15,6 +15,11 @@ export interface StandIn {
   readonly usage?: boolean;
   /** Its 5-hour window while nothing has used it up. */
   readonly used?: number;
+  /**
+   * With `usage: false`: the sentence it refuses a turn with on its limit (a
+   * prompt with "limit reached"), as a tool with no figure does (OpenCode).
+   */
+  readonly refuses?: string;
   /** Not ready: its state and the reason it gives. */
   readonly state?: 'notInstalled' | 'signedOut' | 'unsupported' | 'error';
   readonly reason?: string;

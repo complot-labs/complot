@@ -104,6 +104,7 @@ No session was started to read them.
 | | `auto` | Auto-review | same |
 | | `always-approve` | Always approve | same; `--permission-mode` values beyond these three are aliases and are not offered |
 | Reasoning effort | as reported | Low, Medium, High, Extra high | the tool's label "Reasoning Effort" and its levels, in sentence case |
+| Plan window (1.0.112) | `USAGE_PERIOD_TYPE_WEEKLY`, `…_MONTHLY` | Weekly, Monthly ("Weekly limit" in a sentence) | the row names of its usage screen, "Weekly limit" and "Monthly limit" |
 
 ### Antigravity (checked on 1.4.4)
 

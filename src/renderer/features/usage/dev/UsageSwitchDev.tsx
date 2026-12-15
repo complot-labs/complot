@@ -11,8 +11,9 @@ import { type UsageDevWords, usageDevStrings } from './strings';
 /**
  * The usage popover one tool at a time, over fixtures (`#/dev/usage/switch`):
  * six tools in the selector's order, each kind of tool there is (two windows,
- * one window at its limit, a figure that could not be read again, none
- * reported, signed out), one ring per tool, and the same with two tools.
+ * a figure that could not be read again, a new week at 0 %, windows per model
+ * group, none reported, signed out), one ring per tool, and the same with two
+ * tools. The two with nothing to show have no ring and no mark.
  */
 
 const MINUTE = 60_000;
@@ -25,9 +26,9 @@ function tools(count: 'six' | 'two'): ProviderStatus[] {
   return kept.flatMap((id): ProviderStatus[] => {
     const provider = PROVIDERS.find((entry) => entry.id === id);
     if (provider === undefined) return [];
-    const reports = ['claude', 'codex', 'grok'].includes(id);
-    // Signed out, with no reason of its own: the app's words say it in either language.
-    if (id === 'antigravity') {
+    const reports = ['claude', 'codex', 'grok', 'antigravity'].includes(id);
+    // Signed out, with no reason of its own: it has nothing to show, and is not there.
+    if (id === 'cursor') {
       return [{ ...provider, state: 'signedOut', reason: null, capabilities: [] }];
     }
     return [
@@ -101,23 +102,56 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
     {
       providerId: 'grok',
       account: null,
-      state: 'reached',
+      state: 'ok',
       updatedAt: now - 2 * MINUTE,
       checkedAt: now - 2 * MINUTE,
       error: null,
       unavailable: null,
+      // A week nothing was used in yet: Grok's answer leaves the share out (grok/limits.ts).
       windows: [
         {
           id: 'weekly',
-          label: 'weekly credits',
-          usedPercent: 100,
-          resetsAt: now + DAY + 2 * HOUR,
+          label: 'Weekly limit',
+          usedPercent: 0,
+          resetsAt: now + 6 * DAY + 19 * HOUR,
           durationMs: 7 * DAY,
         },
       ],
     },
     nothing('opencode', w.opencode),
-    nothing('antigravity', w.antigravity),
+    {
+      providerId: 'antigravity',
+      account: null,
+      state: 'ok',
+      updatedAt: now - 3 * MINUTE,
+      checkedAt: now - 3 * MINUTE,
+      error: null,
+      unavailable: null,
+      // As its own usage command names them (`agy usage --json`): a window per model group.
+      windows: [
+        {
+          id: 'gemini-pro-weekly',
+          label: 'Weekly Gemini Pro',
+          usedPercent: 38,
+          resetsAt: now + 6 * DAY,
+          durationMs: 7 * DAY,
+        },
+        {
+          id: 'gemini-pro-5h',
+          label: '5h Gemini Pro',
+          usedPercent: 9.6,
+          resetsAt: now + 3 * HOUR,
+          durationMs: 5 * HOUR,
+        },
+        {
+          id: 'gemini-flash-weekly',
+          label: 'Weekly Gemini Flash',
+          usedPercent: 0,
+          resetsAt: now + 6 * DAY,
+          durationMs: 7 * DAY,
+        },
+      ],
+    },
     nothing('cursor', w.cursor),
   ];
 }
@@ -160,7 +194,7 @@ export function UsageSwitchDev() {
           Two tools
         </Button>
       </div>
-      {/* One ring per tool, each opening on its own: a figure, or the form that says none. */}
+      {/* One ring per tool with something to show, each opening on its own. */}
       <section key={count} className="flex items-center gap-16" data-usage-rings="">
         {list.map((entry) => (
           <UsageIndicator key={entry.id} providerId={entry.id} />

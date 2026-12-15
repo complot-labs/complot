@@ -10,15 +10,13 @@ export const usageDevStrings = defineStrings({
   en: {
     // The engine, when a tool's read timed out.
     timedOut: 'The tool did not answer in time',
-    opencode: 'OpenCode does not report its usage',
-    cursor: 'Cursor does not report its usage. See it in Cursor.',
-    antigravity: 'Antigravity does not report its usage. See it in Antigravity.',
+    opencode: 'OpenCode reports cost, not plan usage',
+    cursor: 'Cursor shows its usage only inside Cursor',
   },
   es: {
     timedOut: 'La herramienta no respondió a tiempo',
-    opencode: 'OpenCode no informa de su uso',
-    cursor: 'Cursor no informa de su uso. Se puede ver en Cursor.',
-    antigravity: 'Antigravity no informa de su uso. Se puede ver en Antigravity.',
+    opencode: 'OpenCode informa del costo, no del uso del plan',
+    cursor: 'Cursor muestra su uso solo dentro de Cursor',
   },
 });
 

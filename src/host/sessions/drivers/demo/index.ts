@@ -240,6 +240,9 @@ async function callToolServer(
   }
 }
 
+/** A turn the tool refused, its sentence already said in a notice: it ends with no other. */
+class Refused extends Error {}
+
 class DemoSession implements DriverSession {
   readonly #options: SessionOptions;
   readonly #driver: DemoDriver;
@@ -361,13 +364,15 @@ class DemoSession implements DriverSession {
         this.#emit({ type: 'turnEnded', status: 'interrupted', model: model.label, error: null });
       } else {
         const message = error instanceof Error ? error.message : 'failed';
-        this.#emit({
-          type: 'notice',
-          level: 'error',
-          code: 'failed',
-          text: message,
-          resetsAt: null,
-        });
+        if (!(error instanceof Refused)) {
+          this.#emit({
+            type: 'notice',
+            level: 'error',
+            code: 'failed',
+            text: message,
+            resetsAt: null,
+          });
+        }
         this.#emit({ type: 'turnEnded', status: 'failed', model: model.label, error: message });
       }
     } finally {
@@ -558,6 +563,18 @@ class DemoSession implements DriverSession {
       case 'limit': {
         await this.#wait(signal);
         const reached = step.reached === true;
+        const refuses = this.#driver.refuses();
+        if (reached && refuses !== null) {
+          // A tool with no figure, as OpenCode does it: its sentence, and the turn ends.
+          this.#emit({
+            type: 'notice',
+            level: 'error',
+            code: 'limitReached',
+            text: refuses,
+            resetsAt: null,
+          });
+          throw new Refused(refuses);
+        }
         const limits = this.#driver.reach(reached ? 'reached' : 'warning', step.liftMs ?? null);
         this.#emit({ type: 'limits', limits });
         this.#emit({
@@ -771,6 +788,12 @@ export class DemoDriver implements ProviderDriver {
   async limits(): Promise<ProviderLimits | null> {
     this.#life.check();
     return this.snapshot(this.#current());
+  }
+
+  /** A stand-in with no figure: the sentence it refuses a turn with on its limit. */
+  refuses(): string | null {
+    const standIn = this.#standIn;
+    return standIn?.usage === false ? (standIn.refuses ?? null) : null;
   }
 
   /** A turn used the plan up to a warning or to its limit; `liftMs` brings the reset near. */
