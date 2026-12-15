@@ -35,6 +35,13 @@ export const sessionStrings = defineStrings({
     invalidControl: (label: string, value: string) => `"${value}" is not an option of ${label}`,
     commitSubject: (count: number) => (count === 1 ? 'Update 1 file' : `Update ${count} files`),
     untitled: 'Changes',
+    /** One quiet line: the tool lost the conversation and a new session took it over. */
+    sessionRenewed: 'Started a new session; the conversation so far was passed on',
+    /** What the new session hears first (sent to the tool, never shown). */
+    renewedIntro: (from: string) =>
+      `I am taking over a conversation that began in an earlier ${from} session, which can no longer be opened. Here is what it covered; the person's new message follows.`,
+    renewedLeft: 'Their message before this one',
+    renewedMessage: 'The new message',
   },
   es: {
     interrupted: 'Detenido',
@@ -68,6 +75,11 @@ export const sessionStrings = defineStrings({
     commitSubject: (count: number) =>
       count === 1 ? 'Actualiza 1 archivo' : `Actualiza ${count} archivos`,
     untitled: 'Cambios',
+    sessionRenewed: 'Se inició una sesión nueva; se pasó la conversación hasta aquí',
+    renewedIntro: (from: string) =>
+      `Retomo una conversación que empezó en una sesión anterior de ${from}, que ya no se puede abrir. Esto es lo que cubrió; sigue el mensaje nuevo de la persona.`,
+    renewedLeft: 'Su mensaje anterior a este',
+    renewedMessage: 'El mensaje nuevo',
   },
 });
 
