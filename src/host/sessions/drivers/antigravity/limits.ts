@@ -142,6 +142,8 @@ export interface AgyUsageOptions {
   readonly now: () => number;
   /** Where the command runs: the driver's own folder, never a project. */
   readonly cwd: () => string;
+  /** An added account's environment (`homeEnvironment`); none for the person's own. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** Reads Antigravity's usage through its own command, and remembers an account that cannot report. */
@@ -165,7 +167,7 @@ export class AgyUsage {
       return nothing(this.#unable.reason, now);
     }
     const result = await this.#o.run()(
-      { path, args: ['usage', '--json'], cwd: this.#o.cwd(), env: AGY_ENV },
+      { path, args: ['usage', '--json'], cwd: this.#o.cwd(), env: { ...this.#o.env, ...AGY_ENV } },
       USAGE_TIMEOUT_MS,
     );
     if (result.timedOut) throw new Error(words.limitsTimedOut);

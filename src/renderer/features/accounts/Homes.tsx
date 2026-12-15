@@ -3,10 +3,17 @@
  * under the tool's own, with its name, its half-hidden address, its plan, In use or Use, and a
  * menu (Rename, Remove). Add account makes a folder for it inside the app's data folder that holds
  * only its sign-in (everything else is the tool's own home, linked) and starts the tool's own
- * sign-in there. A tool that keeps one account says so in one line and has no Add account.
+ * sign-in there. A tool with a second store in its own home instead (`STORE_TOOLS`, Antigravity)
+ * holds one added account there: once it exists, Add account is absent, with no line. A tool that
+ * keeps one account says so in one line and has no Add account.
  */
 import { type ReactNode, useState } from 'react';
-import { type AccountHome, canAddAccount } from '../../../shared/accounts';
+import {
+  type AccountHome,
+  canAddAccount,
+  canAddAnother,
+  STORE_TOOLS,
+} from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Badge, Button, MenuItem, SettingsRow, Spinner } from '../../ui';
@@ -25,9 +32,6 @@ type Words = (typeof accountsStrings)['en'];
 /** Why a tool has no Add account, in one line; `null` for a tool that has one or says nothing. */
 export function oneAccountLine(provider: ProviderStatus, s: Words): string | null {
   switch (provider.id) {
-    // The maker's own words: it keeps one signed-in account at a time.
-    case 'antigravity':
-      return s.oneAccount(provider.name);
     case 'cursor':
     case 'opencode':
       return s.noWay(provider.name);
@@ -156,7 +160,9 @@ export function AddedAccounts({
               // The app's one confirmation, over Settings: what goes, and what stays.
               const yes = await confirm({
                 title: s.removeTitle(provider.name),
-                body: s.removeLine(provider.name),
+                body: STORE_TOOLS.includes(provider.id)
+                  ? s.removeStoreLine(provider.name)
+                  : s.removeLine(provider.name),
                 confirmLabel: s.remove,
                 danger: true,
               });
@@ -173,25 +179,28 @@ export function AddedAccounts({
           }}
         />
       ))}
-      <div className="settings-block acc-add" data-add-account-block={provider.id}>
-        <Button
-          size={ACTION}
-          variant="outline"
-          icon="plus"
-          loading={adding}
-          data-add-account={provider.id}
-          onClick={() => {
-            setAdding(true);
-            setFailure(null);
-            void addAccount(provider.id)
-              .catch(() => setFailure(s.addFailed))
-              .finally(() => setAdding(false));
-          }}
-        >
-          {s.addAccount}
-        </Button>
-        {failure !== null && <span className="settings-note">{failure}</span>}
-      </div>
+      {/* A tool with a second store holds one added account: then there is nothing to add. */}
+      {canAddAnother(provider.id, homes) && (
+        <div className="settings-block acc-add" data-add-account-block={provider.id}>
+          <Button
+            size={ACTION}
+            variant="outline"
+            icon="plus"
+            loading={adding}
+            data-add-account={provider.id}
+            onClick={() => {
+              setAdding(true);
+              setFailure(null);
+              void addAccount(provider.id)
+                .catch(() => setFailure(s.addFailed))
+                .finally(() => setAdding(false));
+            }}
+          >
+            {s.addAccount}
+          </Button>
+          {failure !== null && <span className="settings-note">{failure}</span>}
+        </div>
+      )}
     </>
   );
 }

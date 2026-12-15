@@ -6,7 +6,14 @@
  * nothing by itself, reads no stored sign-in and writes nothing into a tool's own home: the
  * tool's own command does all of it, and who is in is asked of the tool afterwards.
  */
-import { type AccountHome, canAddAccount, OWN_HOME, type SignIn } from '../../shared/accounts';
+import {
+  type AccountHome,
+  canAddAccount,
+  canAddAnother,
+  OWN_HOME,
+  type SignIn,
+  STORE_TOOLS,
+} from '../../shared/accounts';
 import { RpcError } from '../../shared/rpc/errors';
 import { ownStatusOf, type ProviderStatus } from '../../shared/sessions';
 import { parentPortBridge } from '../git/os-bridge';
@@ -14,11 +21,13 @@ import { defineDomain } from '../kernel/domain';
 import { HomeStore } from './homes';
 import { accountsMigrations, LabelStore } from './labels';
 import {
+  agyGeminiDir,
   homeEnvironment,
   homeSignInEnvironment,
   homeSignInPlan,
   homeSignOut,
   prepareHome,
+  removeStoreSignIn,
   runsInHome,
   type SignInPlan,
   signInPlan,
@@ -143,6 +152,18 @@ export default defineDomain('accounts', {
       }
       const status = await statusOf(providerId);
       return status === null ? null : homeSignOut(status, folder);
+    };
+
+    /**
+     * The gemini folder whose second store holds an added Antigravity account's sign-in: the
+     * person's own; a stand-in's own home (its sixth argument) in a test, never the real one.
+     */
+    const storeGeminiOf = (providerId: string): string => {
+      const standIn = standIns?.tools[providerId];
+      if (standIns === null || standIn === undefined) return agyGeminiDir();
+      const own = standIn.args[5];
+      if (own === undefined || own === '') throw new Error('The stand-in names no home');
+      return own;
     };
 
     /**
@@ -407,6 +428,34 @@ export default defineDomain('accounts', {
       offRoute();
     });
 
+    /**
+     * The tool's own sign-out in an added account's home, before its folder goes: Codex may keep
+     * the sign-in in the credential store under a key made from this folder's path, which is gone
+     * after. Refused while the tool still says someone is signed in there.
+     */
+    const signOutHome = async (providerId: string, homeId: string, folder: string) => {
+      const signOut = await signOutOf(providerId, folder);
+      let signedOut = false;
+      if (signOut !== null) {
+        const run = startSignIn(signOut.launch, {
+          env: signOut.env,
+          limitMs: SIGN_OUT_LIMIT_MS,
+          onView: () => undefined,
+        });
+        const end = await run.ended;
+        signedOut = end.how === 'exit' && end.code === 0;
+      }
+      if (!signedOut) {
+        const now = await readHome(homeId);
+        if (now?.state !== 'signedOut') {
+          throw new RpcError(
+            'accounts.signOutFailed',
+            'The tool did not sign this account out, so it was kept',
+          );
+        }
+      }
+    };
+
     const signInCall = async (providerId: string, homeId: string): Promise<SignIn> => {
       if (homeId !== OWN_HOME) liveHome(providerId, homeId);
       try {
@@ -455,8 +504,9 @@ export default defineDomain('accounts', {
       },
       addHome: async (params) => {
         const providerId = providerIdOf(params);
-        if (!canAddAccount(providerId)) {
-          throw new RpcError('accounts.oneAccount', `${providerId} keeps one account at a time`);
+        // A tool with a second store (Antigravity) holds one added account.
+        if (!canAddAnother(providerId, homes.list())) {
+          throw new RpcError('accounts.oneAccount', `${providerId} keeps no more accounts`);
         }
         if (standIns?.tools[providerId] === undefined) {
           const status = await statusOf(providerId);
@@ -487,27 +537,16 @@ export default defineDomain('accounts', {
         const folder = homes.folderOf(homeId);
         if (home === null || folder === null) return;
         await signIns.cancel(home.providerId, homeId);
-        // The tool's own sign-out in that home first: Codex may keep the sign-in in the
-        // credential store under a key made from this folder's path, which is gone after.
-        const signOut = await signOutOf(home.providerId, folder);
-        let signedOut = false;
-        if (signOut !== null) {
-          const run = startSignIn(signOut.launch, {
-            env: signOut.env,
-            limitMs: SIGN_OUT_LIMIT_MS,
-            onView: () => undefined,
-          });
-          const end = await run.ended;
-          signedOut = end.how === 'exit' && end.code === 0;
-        }
-        if (!signedOut) {
-          const now = await readHome(homeId);
-          if (now?.state !== 'signedOut') {
-            throw new RpcError(
-              'accounts.signOutFailed',
-              'The tool did not sign this account out, so it was kept',
-            );
+        if (STORE_TOOLS.includes(home.providerId)) {
+          // A second store's account (Antigravity): its one file is deleted. Never the tool's
+          // sign-out, which clears the credential store where the person's own sign-in is.
+          try {
+            removeStoreSignIn(storeGeminiOf(home.providerId));
+          } catch (error) {
+            throw new RpcError('accounts.signOutFailed', errorText(error));
           }
+        } else {
+          await signOutHome(home.providerId, homeId, folder);
         }
         homes.remove(homeId);
         emitHomes();

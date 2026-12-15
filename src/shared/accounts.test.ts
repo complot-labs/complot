@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { accountKey, cleanLabel, isAddress, maskAddress } from './accounts';
+import {
+  type AccountHome,
+  accountKey,
+  canAddAccount,
+  canAddAnother,
+  cleanLabel,
+  isAddress,
+  maskAddress,
+} from './accounts';
 
 describe('maskAddress', () => {
   it('keeps a third of the name, one to three characters, and the domain', () => {
@@ -60,5 +68,24 @@ describe('cleanLabel', () => {
     expect(cleanLabel('  Main 2 \n')).toBe('Main 2');
     expect(cleanLabel('a'.repeat(40))).toHaveLength(32);
     expect(cleanLabel('Work\tlaptop')).toBe('Work laptop');
+  });
+});
+
+describe('canAddAnother', () => {
+  const home = (providerId: string, removed = false) =>
+    ({ id: `${providerId}-1`, providerId, removed }) as unknown as AccountHome;
+
+  it('offers Antigravity one added account: its second store holds one', () => {
+    expect(canAddAccount('antigravity')).toBe(true);
+    expect(canAddAnother('antigravity', [])).toBe(true);
+    expect(canAddAnother('antigravity', [home('antigravity')])).toBe(false);
+    // A removed one leaves the store free again.
+    expect(canAddAnother('antigravity', [home('antigravity', true)])).toBe(true);
+  });
+
+  it('offers more to a tool with homes of their own, and none to a tool with one account', () => {
+    expect(canAddAnother('claude', [home('claude'), home('claude')])).toBe(true);
+    expect(canAddAnother('claude', [home('antigravity')])).toBe(true);
+    expect(canAddAnother('cursor', [])).toBe(false);
   });
 });

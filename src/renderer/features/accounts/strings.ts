@@ -50,9 +50,10 @@ export const accountsStrings = defineStrings({
     removeTitle: (tool: string) => `Remove this ${tool} account?`,
     removeLine: (tool: string) =>
       `${tool} signs it out, and the folder made for it is deleted. Its threads stay.`,
+    removeStoreLine: (tool: string) =>
+      `Its sign-in is deleted from ${tool}, without signing out your own. Its threads stay.`,
     removeFailed: 'The account was kept',
     addFailed: 'The account could not be added',
-    oneAccount: (tool: string) => `${tool} keeps one account at a time`,
     noWay: (tool: string) => `No proven way yet to keep a second ${tool} account`,
     ownAccount: 'Own account',
   },
@@ -101,9 +102,10 @@ export const accountsStrings = defineStrings({
     removeTitle: (tool: string) => `¿Quitar esta cuenta de ${tool}?`,
     removeLine: (tool: string) =>
       `${tool} cierra su sesión y se borra la carpeta creada para ella. Sus hilos se conservan.`,
+    removeStoreLine: (tool: string) =>
+      `Se borra su sesión de ${tool}, sin cerrar la de la cuenta propia. Sus hilos se conservan.`,
     removeFailed: 'La cuenta se mantuvo',
     addFailed: 'No se pudo agregar la cuenta',
-    oneAccount: (tool: string) => `${tool} guarda una cuenta a la vez`,
     noWay: (tool: string) => `Aún no hay una forma probada de guardar otra cuenta de ${tool}`,
     ownAccount: 'Cuenta propia',
   },
