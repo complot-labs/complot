@@ -47,6 +47,13 @@ export interface UpdateProcess {
   output(): string;
   /** Stops it with everything it started; resolves once it is gone. */
   stop(): Promise<void>;
+  /**
+   * An update made of steps (`steps.ts`) whose install failed: true once the old version is back,
+   * false when putting it back failed too; null when nothing had to be put back.
+   */
+  readonly restored?: () => boolean | null;
+  /** An update made of steps: what the step that failed printed (its last line is the tool's). */
+  readonly failedOutput?: () => string | null;
 }
 
 export interface RunOptions {

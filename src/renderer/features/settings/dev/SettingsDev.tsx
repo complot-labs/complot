@@ -92,6 +92,7 @@ function freezeToolUpdates(list: readonly ProviderStatus[]): void {
             failure: null,
             error: null,
             major: null,
+            putBack: null,
             said: null,
             ...extra,
           },

@@ -43,6 +43,19 @@ export type UpdateFailure =
   /** It was stopped after running this long. */
   | { readonly kind: 'timeout'; readonly afterMs: number };
 
+/**
+ * A move to a newer major whose install failed (`updateMajor`): the app then puts the version
+ * that was installed back.
+ */
+export interface PutBack {
+  /** The version that was installed before, and is put back. */
+  readonly version: string;
+  /** It is back. False: putting it back failed too, and the tool is not installed now. */
+  readonly done: boolean;
+  /** The line that puts it back, as a person types it in PowerShell. */
+  readonly command: string;
+}
+
 /** A major version the tool's maker publishes that Complot has not been checked with. */
 export interface NewMajor {
   /** The newest version of that major, as the maker writes it. */
@@ -120,6 +133,8 @@ export interface ToolUpdate {
    * Update. Null when there is none, or with the switch off.
    */
   readonly major: NewMajor | null;
+  /** Once a move to a newer major `failed`: whether the old version was put back. */
+  readonly putBack: PutBack | null;
   /** Once `failed`: the tool's own last line, masked; null when it printed nothing. */
   readonly said: string | null;
 }

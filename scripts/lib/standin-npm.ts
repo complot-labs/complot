@@ -7,7 +7,7 @@
  * sent to a registry, and nothing touches the person's own npm prefix or cache.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface StandInPackage {
@@ -126,4 +126,82 @@ export function installEnv(
   }
   env.npm_config_registry = 'http://127.0.0.1:9/';
   return env;
+}
+
+/** A stand-in for npm itself: the move of a tool's install to its next major's package. */
+export interface StandInNpm {
+  /** The program: `<npm> uninstall|install -g --prefix <prefix> [--prefer-offline] <package>`. */
+  readonly path: string;
+  /** How it was called, one line each, its arguments as given. */
+  calls(): string[];
+  /** Makes the next installs fail: the new package's, the old one's put back, or neither. */
+  fail(steps: { readonly install?: boolean; readonly restore?: boolean }): void;
+}
+
+/**
+ * Writes a stand-in npm into `folder` for the move of one stand-in tool (`standin-tools.ts`):
+ * `uninstall` empties the tool's version file (the tool is gone), `install <name>@<version>`
+ * writes that version into it, and `--prefer-offline` marks the put-back of the old one. Either
+ * install fails on request the way npm does without a network (`ECONNRESET`, exit code 1). No
+ * real npm, registry or package is involved.
+ */
+export function writeStandInNpm(folder: string, versionFile: string): StandInNpm {
+  mkdirSync(folder, { recursive: true });
+  const script = join(folder, 'npm-standin.cjs');
+  const config = join(folder, 'npm-standin.json');
+  const callsFile = join(folder, 'npm-standin.calls.txt');
+  const path = join(folder, 'npm-standin.cmd');
+  writeFileSync(
+    script,
+    [
+      "const fs = require('node:fs');",
+      `const config = JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8'));`,
+      'const args = process.argv.slice(2);',
+      `fs.appendFileSync(${JSON.stringify(callsFile)}, args.join(' ') + '\\n');`,
+      'const target = args[args.length - 1] ?? "";',
+      "const at = target.lastIndexOf('@');",
+      "const version = at > 0 ? target.slice(at + 1) : '';",
+      "if (args[0] === 'uninstall') {",
+      "  fs.writeFileSync(config.versionFile, '');",
+      "  console.log('removed 3 packages in 1s');",
+      '  process.exit(0);',
+      '}',
+      "if (args[0] === 'install') {",
+      "  const back = args.includes('--prefer-offline');",
+      '  if (back ? config.restore : config.install) {',
+      "    console.error('npm error code ECONNRESET');",
+      "    console.error('npm error network aborted');",
+      '    process.exit(1);',
+      '  }',
+      "  fs.writeFileSync(config.versionFile, version + '\\r\\n');",
+      "  console.log('added 3 packages in 2s');",
+      '  process.exit(0);',
+      '}',
+      'process.exit(1);',
+      '',
+    ].join('\n'),
+  );
+  const write = (steps: { readonly install?: boolean; readonly restore?: boolean }): void =>
+    writeFileSync(
+      config,
+      JSON.stringify({
+        versionFile,
+        install: steps.install ?? false,
+        restore: steps.restore ?? false,
+      }),
+    );
+  write({});
+  writeFileSync(callsFile, '');
+  writeFileSync(
+    path,
+    ['@echo off', `"${process.execPath}" "${script}" %*`, 'exit /b %errorlevel%', ''].join('\r\n'),
+  );
+  return {
+    path,
+    calls: () =>
+      readFileSync(callsFile, 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => line.trim() !== ''),
+    fail: write,
+  };
 }

@@ -3,7 +3,7 @@
  * Accounts card, so the two never say it differently: what an update waits for, what failed,
  * the one thing to do about it, and which failures are tried again or run by hand.
  */
-import type { UpdateFailure, UpdateHold } from '../../../shared/toolUpdates';
+import type { PutBack, UpdateFailure, UpdateHold } from '../../../shared/toolUpdates';
 import type { toolUpdatesStrings } from './strings';
 
 export type Words = (typeof toolUpdatesStrings)['en'];
@@ -30,6 +30,24 @@ export function waitLine(hold: UpdateHold, s: Words): string {
 function spanOf(ms: number): string {
   const seconds = Math.round(ms / 1000);
   return seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
+}
+
+/**
+ * What a failed move to a newer major says of the version that was installed: that it is back,
+ * or that it is not, what to do, and the one command that puts it back, to copy.
+ */
+export function putBackWords(
+  putBack: PutBack,
+  tool: string,
+  s: Words,
+): { readonly line: string; readonly fix: string | null; readonly command: string | null } {
+  return putBack.done
+    ? { line: s.putBack(tool, putBack.version), fix: null, command: null }
+    : {
+        line: s.notPutBack(tool, putBack.version),
+        fix: s.putBackFix(tool),
+        command: putBack.command,
+      };
 }
 
 /** What failed, in words. */
