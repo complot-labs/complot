@@ -179,16 +179,56 @@ describe('model names', () => {
     expect(modelLabel('grok-4.7-fast', 'Grok 4.7 Fast')).toBe('Grok 4.7 Fast');
   });
 
-  it('makes a name from the id when the id is all there is', () => {
-    expect(modelLabel('claude-haiku-4-5-20251001', 'claude-haiku-4-5-20251001')).toBe(
-      'Claude Haiku 4.5',
+  it('keeps the display names each tool wrote (recorded from the tools)', () => {
+    // Claude Code 2.1: `displayName` of its model list at start.
+    expect(modelLabel('claude-opus-5-5', 'Opus 5.5')).toBe('Opus 5.5');
+    // Codex 0.177.4: `displayName` of the app-server's `model/list`.
+    expect(modelLabel('gpt-6.3-astra', 'GPT-6.3-Astra')).toBe('GPT-6.3-Astra');
+    expect(modelLabel('gpt-6.1-terra', 'GPT-6.1 Terra')).toBe('GPT-6.1 Terra');
+    // Grok: `name` of the session's `availableModels`.
+    expect(modelLabel('grok-4.7-build-fast', 'Grok 4.7 Fast')).toBe('Grok 4.7 Fast');
+    // Antigravity: the name `agy models` prints after the id.
+    expect(modelLabel('gemini-4-neon', 'Gemini 4 Neon')).toBe('Gemini 4 Neon');
+    // OpenCode 1: `name` of `models --verbose`; OpenCode 2: a session's model option.
+    expect(modelLabel('opencode/big-pickle', 'Big Pickle')).toBe('Big Pickle');
+    expect(modelLabel('opencode/hy4-flash-free', 'Hy4 flash Free')).toBe('Hy4 flash Free');
+    expect(modelLabel('opencode/mimo-v2.6-flash-free', 'MiMo-V2.6-Flash Free')).toBe(
+      'MiMo-V2.6-Flash Free',
     );
+  });
+
+  it('writes a name properly when a tool gave its id or small letters', () => {
+    // OpenCode 2.5.1's `models` prints ids alone, before any session named them.
+    expect(modelLabel('opencode/muse-ember-1.1-free', 'muse-ember-1.1-free')).toBe(
+      'Muse Ember 1.1 Free',
+    );
+    expect(modelLabel('opencode/big-pickle', 'big-pickle')).toBe('Big Pickle');
+    expect(modelLabel('opencode/deepseek-v4.1-flash-free', null)).toBe(
+      'DeepSeek V4.1 Flash Free',
+    );
+    expect(modelLabel('opencode/nemotron-3.5-super-vl-free', 'nemotron-3.5-super-vl-free')).toBe(
+      'Nemotron 3.5 Super VL Free',
+    );
+    expect(modelLabel('opencode/subq-savant-1.4-free', 'subq-savant-1.4-free')).toBe(
+      'SubQ Savant 1.4 Free',
+    );
+    expect(modelLabel('opencode/hy4-flash-free', 'hy4-flash-free')).toBe('Hy4 Flash Free');
+    // Codex writes some names in small letters; Cursor may print an id with no name.
     expect(modelLabel('gpt-5.3-codex', 'gpt-5.3-codex')).toBe('GPT-5.3-Codex');
     expect(modelLabel('gpt-5.3-codex-mini', null)).toBe('GPT-5.3-Codex-Mini');
+    expect(modelLabel('auto', 'auto')).toBe('Auto');
+    // A turn's model, known by its id alone: the date stays, nothing is rounded.
+    expect(modelLabel('claude-haiku-4-5-20251001', 'claude-haiku-4-5-20251001')).toBe(
+      'Claude Haiku 4.5 20251001',
+    );
     expect(modelNameFromId('grok-code-fast-1')).toBe('Grok Code Fast 1');
     expect(modelNameFromId('provider/gemini-2-5-pro')).toBe('Gemini 2.5 Pro');
     expect(modelNameFromId('claude-fable-5-2[1m]')).toBe('Claude Fable 5.2 [1m]');
     expect(modelNameFromId('o4-mini')).toBe('o4 Mini');
+    expect(modelNameFromId('qwen3-coder-30b-a3b')).toBe('Qwen3 Coder 30B A3B');
+    expect(modelNameFromId('mixtral-8x7b')).toBe('Mixtral 8x7B');
+    expect(modelNameFromId('glm-4.6')).toBe('GLM 4.6');
+    expect(modelNameFromId('gpt-oss-120b')).toBe('GPT-OSS-120B');
   });
 });
 
