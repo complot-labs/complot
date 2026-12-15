@@ -1,13 +1,11 @@
 import './voice.css';
-import { useEffect, useRef, useState } from 'react';
-import { isLocalModel } from '../../../shared/voice';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { bridge } from '../../lib/bridge';
-import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
-import { getSetting } from '../../lib/settings';
 import { Button, cx, IconButton, Spinner } from '../../ui';
-import type { DictationErrorCode, DictationNotice } from './dictation';
-import { formatElapsed } from './format';
+import { editorIn } from '../composer';
+import type { DictationErrorCode, DictationNotice, LiveWriter } from './dictation';
+import { formatElapsed, percentOf } from './format';
 import { openVoiceSettings } from './open-settings';
 import { voiceStrings } from './strings';
 import type { Dictation } from './useDictation';
@@ -24,17 +22,27 @@ const BAR_STEP = 4;
  * What the composer shows while it dictates, in place of its right-hand
  * controls: cancel, the level of the last seconds (newest on the right), the
  * time, and stop. A problem takes the level's place as one line with at most
- * one action.
+ * one action. The first take fetches the model: its progress is the line.
+ * While the strip is up, the composer's editor around it shows the words
+ * being heard.
  */
 export function RecorderStrip({ dictation, className }: RecorderStripProps) {
   const s = useStrings(voiceStrings);
   const { phase, error, notice } = dictation;
   const finishing = phase === 'finishing';
+  const strip = useRef<HTMLDivElement>(null);
+  const { attachLive } = dictation;
+
+  useLayoutEffect(() => {
+    const element = strip.current;
+    const writer = element === null ? null : liveWriterNear(element);
+    return writer === null ? undefined : attachLive(writer);
+  }, [attachLive]);
 
   if (phase === 'error' && error !== null) {
     const action = errorAction(error.code, error.canRetry, dictation, s);
     return (
-      <div className={cx('voice-strip', className)} role="status">
+      <div ref={strip} className={cx('voice-strip', className)} role="status">
         <IconButton
           label={s.dismiss}
           icon="x"
@@ -54,9 +62,37 @@ export function RecorderStrip({ dictation, className }: RecorderStripProps) {
     );
   }
 
+  if (phase === 'fetching') {
+    const { fetch } = dictation;
+    const percent = fetch === null ? 0 : percentOf(fetch.received, fetch.total);
+    return (
+      <div ref={strip} className={cx('voice-strip', className)}>
+        <IconButton
+          label={s.cancel}
+          icon="x"
+          size={28}
+          tooltipSide="top"
+          onClick={dictation.cancel}
+        />
+        <span className="voice-strip-line text-ink-2" role="status">
+          {s.fetching}
+        </span>
+        <span className="voice-fetch">
+          <progress
+            className="voice-fetch-bar"
+            max={100}
+            value={percent}
+            aria-label={s.fetchProgress}
+          />
+          <span className="voice-strip-time">{percent} %</span>
+        </span>
+      </div>
+    );
+  }
+
   const noticeText = noticeLabel(notice, finishing, s);
   return (
-    <div className={cx('voice-strip', className)}>
+    <div ref={strip} className={cx('voice-strip', className)}>
       <IconButton
         label={s.cancel}
         icon="x"
@@ -163,14 +199,7 @@ export function errorText(code: DictationErrorCode, s: Strings): string {
     mic_blocked: s.micBlocked,
     engine_stopped: s.engineStopped,
     model_missing: s.modelMissing,
-    no_model: s.noModel,
-    no_language: s.noLanguage,
-    language_unsupported: s.languageUnsupported,
-    no_key: s.noKey,
-    bad_key: s.badKey,
-    cloud_limit: s.cloudLimit,
-    cloud_failed: s.cloudFailed,
-    offline: s.offline,
+    fetch_failed: s.fetchFailed,
     failed: s.failed,
   };
   return texts[code];
@@ -185,31 +214,33 @@ function errorAction(
   if (code === 'mic_blocked')
     return { label: s.openPrivacy, run: () => bridge.voice.open('privacy') };
   if (canRetry) return { label: s.retry, run: dictation.retry };
-  if (code === 'model_missing') {
-    return {
-      label: s.download,
-      run: () => {
-        const model = getSetting('voice.model');
-        if (isLocalModel(model)) void host.call('voice.download', { modelId: model });
-        dictation.dismiss();
-        openVoiceSettings();
-      },
-    };
+  // The model comes again with the next take.
+  if (code === 'model_missing' || code === 'fetch_failed') {
+    return { label: s.retry, run: dictation.start };
   }
-  if (
-    code === 'no_microphone' ||
-    code === 'no_model' ||
-    code === 'no_language' ||
-    code === 'language_unsupported' ||
-    code === 'no_key' ||
-    code === 'bad_key'
-  ) {
+  if (code === 'no_microphone') {
     return {
       label: s.chooseInSettings,
       run: () => {
         dictation.dismiss();
         openVoiceSettings();
       },
+    };
+  }
+  return null;
+}
+
+/** The editor of the composer this strip sits in: the nearest one around it. */
+function liveWriterNear(strip: HTMLElement): LiveWriter | null {
+  for (let at = strip.parentElement; at !== null; at = at.parentElement) {
+    const root = at.querySelector('.composer-editor');
+    if (root === null) continue;
+    const core = editorIn(root);
+    if (core === null) return null;
+    return {
+      show: (words) => core.showLive(words),
+      commit: (text) => core.commitLive(text),
+      drop: () => core.dropLive(),
     };
   }
   return null;

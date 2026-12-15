@@ -15,8 +15,8 @@ import {
 
 /**
  * The speech engine: one model loaded at a time, plus the voice detector.
- * The native library is imported on first use only, so a process that only
- * talks to a cloud service never loads it.
+ * The native library is imported on first use only: the process pays for it
+ * when a take or a measurement needs it.
  */
 
 export class SpeechError extends Error {
@@ -224,10 +224,9 @@ function engineCode(caps: Capabilities, code: string): string | null {
 }
 
 /**
- * Which language to tell the model, from the person's languages (main first):
- * none when it can find the language itself among several, the main one
- * when it must be told or there is only one. A model with a single language
- * is never told.
+ * Which language to tell the model: none when it finds the language itself,
+ * else the hint (the app's language). A model with a single language is
+ * never told.
  */
 export function chooseLanguage(
   entry: LocalModel,
@@ -235,12 +234,12 @@ export function chooseLanguage(
   spoken: readonly string[],
 ): string | null {
   if (caps.languages.length <= 1) return null;
+  // A model that finds the language itself is never told one: the person may switch.
+  if (entry.detectsLanguage && caps.supportsLanguageDetect) return null;
   const main = spoken[0];
   if (main === undefined) {
-    if (entry.detectsLanguage && caps.supportsLanguageDetect) return null;
     throw new SpeechError('no_language', `${entry.name} needs to know the language you speak`);
   }
-  if (spoken.length > 1 && entry.detectsLanguage && caps.supportsLanguageDetect) return null;
   const code = engineCode(caps, main);
   if (code === null) {
     throw new SpeechError('language_unsupported', `${entry.name} does not hear "${main}"`);

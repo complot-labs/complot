@@ -20,7 +20,6 @@ import {
   writeJson,
 } from '../../voice/paths';
 import { type MainToSpeech, SPEECH_ENV } from '../../voice/protocol';
-import { answerOsRequest, isOsRequest } from '../os-requests';
 
 /** Process name of the speech engine, as it appears in `app.getAppMetrics()`. */
 export const SPEECH_SERVICE_NAME = 'Complot Speech';
@@ -144,28 +143,11 @@ export class SpeechSupervisor {
       for (const contents of this.#waiting) this.#sendPort(child, contents);
       this.#waiting.clear();
     });
-    child.on('message', (message: unknown) => this.#onMessage(child, message));
+    child.on('message', (message: unknown) => this.#onMessage(message));
     child.on('exit', (code) => this.#onExit(child, code));
   }
 
-  #onMessage(child: UtilityProcess, message: unknown): void {
-    if (isOsRequest(message)) {
-      // The speech process may only read a cloud key back.
-      if (message.op !== 'decrypt') {
-        child.postMessage({
-          type: 'osResult',
-          id: message.id,
-          ok: false,
-          value: null,
-          error: 'Not allowed',
-        });
-        return;
-      }
-      void answerOsRequest(message).then((result) => {
-        if (this.#child === child) child.postMessage(result);
-      });
-      return;
-    }
+  #onMessage(message: unknown): void {
     const m = message as { type?: unknown; backend?: unknown; device?: unknown } | null;
     if (m?.type === 'device' && (m.backend === 'cpu' || m.backend === 'gpu')) {
       this.#device = {

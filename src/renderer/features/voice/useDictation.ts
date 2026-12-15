@@ -6,12 +6,13 @@ import {
   type DictationPhase,
   type DictationState,
   dictation,
+  type LiveWriter,
 } from './dictation';
 
 export interface UseDictationOptions {
   /** The finished text of a take: insert it at the caret. */
   readonly onText: (text: string) => void;
-  /** Words so far, while the person speaks (streaming models; phrase by phrase otherwise). */
+  /** Words so far, while the person speaks. */
   readonly onPartial?: (text: string) => void;
 }
 
@@ -28,6 +29,8 @@ export interface Dictation {
   readonly levels: readonly number[];
   readonly elapsedMs: number;
   readonly partial: string;
+  /** Bytes of the model fetched so far, while the phase is `fetching`. */
+  readonly fetch: { readonly received: number; readonly total: number } | null;
   readonly notice: DictationNotice | null;
   readonly error: DictationError | null;
   start(): void;
@@ -44,6 +47,8 @@ export interface Dictation {
   dismiss(): void;
   /** Makes this composer the one the dictation shortcut types into. */
   claim(): void;
+  /** This composer's editor shows the words being heard. Returns what detaches it. */
+  attachLive(writer: LiveWriter): () => void;
 }
 
 const NOT_MINE: DictationState = {
@@ -53,6 +58,7 @@ const NOT_MINE: DictationState = {
   stoppedAt: null,
   levels: [],
   partial: '',
+  fetch: null,
   notice: null,
   error: null,
 };
@@ -95,6 +101,7 @@ export function useDictation(options: UseDictationOptions): Dictation {
       retry: () => void dictation.retry(),
       dismiss: () => dictation.dismiss(),
       claim: () => dictation.claim(id),
+      attachLive: (writer: LiveWriter) => dictation.attachLive(id, writer),
     }),
     [id],
   );
@@ -108,6 +115,7 @@ export function useDictation(options: UseDictationOptions): Dictation {
     levels: state.levels,
     elapsedMs: state.startedAt === 0 ? 0 : Math.max(0, end - state.startedAt),
     partial: state.partial,
+    fetch: state.fetch,
     notice: state.notice,
     error: state.error,
     ...actions,

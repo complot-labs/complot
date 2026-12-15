@@ -45,6 +45,7 @@ function take(
     readonly error?: DictationError;
     readonly elapsedMs?: number;
     readonly quiet?: boolean;
+    readonly fetch?: { readonly received: number; readonly total: number };
   } = {},
 ): Dictation {
   return {
@@ -55,6 +56,7 @@ function take(
     levels: extra.quiet === true ? LEVELS.map(() => 0.02) : LEVELS,
     elapsedMs: extra.elapsedMs ?? 12_400,
     partial: '',
+    fetch: extra.fetch ?? null,
     notice: extra.notice ?? null,
     error: extra.error ?? null,
     start: nothing,
@@ -66,6 +68,7 @@ function take(
     retry: nothing,
     dismiss: nothing,
     claim: nothing,
+    attachLive: () => nothing,
   };
 }
 
@@ -74,6 +77,11 @@ const TAKES: readonly {
   readonly label: string;
   readonly dictation: Dictation;
 }[] = [
+  {
+    id: 'fetching',
+    label: 'First press: the voice model is on its way',
+    dictation: take('fetching', { fetch: { received: 310_000_000, total: 741_604_224 } }),
+  },
   { id: 'recording', label: 'Recording', dictation: take('recording') },
   {
     id: 'silence',
@@ -98,10 +106,10 @@ const TAKES: readonly {
     }),
   },
   {
-    id: 'cloud-failed',
-    label: 'The service failed, the take is kept',
+    id: 'engine-stopped',
+    label: 'The engine stopped, the take is kept',
     dictation: take('error', {
-      error: { code: 'cloud_failed', detail: 'HTTP 503', canRetry: true },
+      error: { code: 'engine_stopped', detail: 'exit 3221225477', canRetry: true },
     }),
   },
 ];

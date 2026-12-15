@@ -1,7 +1,6 @@
 import { GLOBAL_TOGGLE_ACCELERATOR } from '../../../shared/voice';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
-import { SettingsCard } from '../../ui';
 import type { RowReset, SettingsSection } from '../settings/section';
 import { DICTATE_SHORTCUT, dictationReset } from './row-reset';
 import { voiceShortcuts } from './shortcuts';
@@ -12,33 +11,23 @@ import {
   GlobalShortcutControl,
   GpuControl,
   KeepLoadedControl,
-  LanguagesControl,
   MicReadyControl,
   MicrophoneControl,
   MicTest,
-  ModelList,
-  ModelsFolderControl,
   MouseButtonControl,
   ShortcutControl,
 } from './VoiceSettings';
 import { useVoiceState } from './voice-state';
 
 /**
- * Voice in the settings dialog: four cards on the Voice page, in the order a
- * person sets dictation up — turn it on, pick the microphone, pick what is
- * spoken and the model that hears it, then how the engine runs.
+ * Voice in the settings dialog: three cards on the Voice page, in the order a
+ * person sets dictation up — turn it on, pick the microphone, then how the
+ * engine runs. There is no model to pick: dictation fetches its one model the
+ * first time the microphone is pressed.
  */
-
-function LanguagesRow() {
-  return <LanguagesControl state={useVoiceState()} />;
-}
 
 function GpuRow({ labelId }: { readonly labelId: string }) {
   return <GpuControl labelId={labelId} state={useVoiceState()} />;
-}
-
-function ModelsFolderRow() {
-  return <ModelsFolderControl state={useVoiceState()} />;
 }
 
 /**
@@ -60,15 +49,6 @@ function useShortcutReset(): RowReset | null {
       void setSetting('shortcuts.bindings', next.overrides);
     },
   };
-}
-
-/** The models to download and choose from, with what each one costs and gives. */
-function ModelsBlock() {
-  return (
-    <SettingsCard>
-      <ModelList state={useVoiceState()} />
-    </SettingsCard>
-  );
 }
 
 export const voiceSection: SettingsSection = {
@@ -136,20 +116,6 @@ export const voiceMicrophoneSection: SettingsSection = {
   ],
 };
 
-export const voiceModelsSection: SettingsSection = {
-  id: 'voice-models',
-  page: 'voice',
-  label: (l) => voiceStrings[l].models,
-  rows: [
-    {
-      id: 'languages',
-      label: (l) => voiceStrings[l].languages,
-      control: { kind: 'custom', Component: LanguagesRow },
-    },
-  ],
-  Component: ModelsBlock,
-};
-
 export const voiceEngineSection: SettingsSection = {
   id: 'voice-engine',
   page: 'voice',
@@ -164,11 +130,6 @@ export const voiceEngineSection: SettingsSection = {
       id: 'gpu',
       label: (l) => voiceStrings[l].gpu,
       control: { kind: 'custom', Component: GpuRow },
-    },
-    {
-      id: 'models-folder',
-      label: (l) => voiceStrings[l].modelsFolder,
-      control: { kind: 'custom', Component: ModelsFolderRow },
     },
   ],
 };

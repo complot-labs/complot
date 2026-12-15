@@ -17,7 +17,7 @@ import { catalog, type LocalModel } from './catalog';
 export interface VoicePaths {
   /** One folder per model, plus `vad/`. */
   readonly models: string;
-  /** Small state: speed measurements, the engine's last device, a GPU failure, keys. */
+  /** Small state: speed measurements, the engine's last device, a GPU failure. */
   readonly state: string;
 }
 
@@ -43,10 +43,6 @@ export function modelFile(paths: VoicePaths, model: LocalModel): string {
 
 export function vadFile(paths: VoicePaths): string {
   return join(paths.models, 'vad', catalog.vad.file);
-}
-
-export function keyFile(paths: VoicePaths, provider: string): string {
-  return join(paths.state, 'keys', `${provider}.key`);
 }
 
 // ------------------------------------------------------------- state files

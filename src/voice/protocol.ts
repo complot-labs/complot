@@ -1,11 +1,4 @@
-import type { OsRequest, OsResult } from '../shared/host-control';
-import {
-  isCloudModel,
-  isLocalModel,
-  KEEP_LOADED,
-  type KeepLoaded,
-  type ToSpeech,
-} from '../shared/voice';
+import { isLocalModel, KEEP_LOADED, type KeepLoaded, type ToSpeech } from '../shared/voice';
 
 /**
  * Messages on the speech process's parent port (main ↔ speech process), and
@@ -18,21 +11,16 @@ export type MainToSpeech =
   | { readonly type: 'connect' }
   /** Exit as soon as no take is running (a setting that needs a restart changed). */
   | { readonly type: 'drain' }
-  | { readonly type: 'shutdown' }
-  | OsResult;
+  | { readonly type: 'shutdown' };
 
 export type SpeechToMain =
   /** Sent before the first compute on a device: a crash after it is that device's. */
-  | { readonly type: 'device'; readonly backend: 'cpu' | 'gpu'; readonly device: string }
-  /** Decrypting a cloud key: only `decrypt` is answered for this process. */
-  | OsRequest;
+  { readonly type: 'device'; readonly backend: 'cpu' | 'gpu'; readonly device: string };
 
 /** Environment variables main sets for the speech process. */
 export const SPEECH_ENV = {
   /** `1`: never touch the graphics processor. */
   cpuOnly: 'COMPLOT_VOICE_CPU_ONLY',
-  /** Test hook (never in a packaged build): the origin of a local fake cloud service. */
-  cloudOrigin: 'COMPLOT_TEST_VOICE_CLOUD_URL',
 } as const;
 
 const TAKE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -80,15 +68,6 @@ export function parseToSpeech(raw: unknown): ToSpeech | null {
           type: 'start',
           take,
           engine: { kind: 'local', modelId },
-          languages: spoken,
-          keepLoaded: keep,
-        };
-      }
-      if (engine.kind === 'cloud' && typeof modelId === 'string' && isCloudModel(modelId)) {
-        return {
-          type: 'start',
-          take,
-          engine: { kind: 'cloud', modelId },
           languages: spoken,
           keepLoaded: keep,
         };

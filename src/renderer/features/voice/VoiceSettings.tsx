@@ -1,26 +1,18 @@
 import './voice.css';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { VoiceShortcutStatus } from '../../../shared/bridge';
-import type { Language } from '../../../shared/i18n';
 import {
-  type Accuracy,
-  type CloudModelView,
   DICTATION_MODES,
   type DictationMode,
   GPU_MODES,
   type GpuMode,
-  isCloudModel,
-  isLocalModel,
   KEEP_LOADED,
   type KeepLoaded,
-  type LanguageRate,
-  type LocalModelView,
   MIC_READY,
   type MicReady,
   MOUSE_BUTTONS,
   type MouseButton,
-  type Speed,
-  type TakeEngine,
+  VOICE_MODEL,
   type VoiceState,
 } from '../../../shared/voice';
 import { bridge } from '../../lib/bridge';
@@ -31,23 +23,14 @@ import { useStore } from '../../lib/store';
 import { useWindowVisibility } from '../../lib/visibility';
 import { shortcuts } from '../../registries/shortcuts';
 import {
-  Badge,
   Button,
-  Chip,
   Icon,
-  IconButton,
-  Input,
   Keycap,
-  Menu,
-  MenuItem,
   Meter,
-  Popover,
-  ProgressRing,
   Segmented,
   Select,
   SettingsCard,
   SettingsRow,
-  Spinner,
   Switch,
   Tooltip,
 } from '../../ui';
@@ -55,18 +38,15 @@ import { KeyRecorder } from '../settings/KeyRecorder';
 import { entriesOf } from '../settings/pages/shortcuts-model';
 import { CaptureFailure, listMicrophones, Microphone, resolveMicrophone } from './capture';
 import { dictation } from './dictation';
-import { formatFigure, formatSize, languageName } from './format';
 import { globalKeysProblem } from './global-keys';
 import { speech } from './speech';
 import { voiceStrings } from './strings';
 import { useVoiceState } from './voice-state';
 
-type Strings = (typeof voiceStrings)['en'];
-
 /**
  * Every voice setting, in one self-contained component: what triggers
- * dictation, the microphone, the languages the person speaks, the model, and
- * how the engine runs. One icon and a short label per row; the explanations
+ * dictation, the microphone, and how the engine runs. There is no model to
+ * choose: dictation uses one, fetched the first time it is needed. One icon and a short label per row; the explanations
  * are in tooltips.
  */
 export function VoiceSettings() {
@@ -91,17 +71,8 @@ export function VoiceSettings() {
         <SettingsRow label={s.echoCancellation}>{(id) => <EchoControl labelId={id} />}</SettingsRow>
       </SettingsCard>
       <SettingsCard>
-        <SettingsRow label={s.languages}>{() => <LanguagesControl state={state} />}</SettingsRow>
-      </SettingsCard>
-      <SettingsCard label={s.models}>
-        <ModelList state={state} />
-      </SettingsCard>
-      <SettingsCard>
         <SettingsRow label={s.keepLoaded}>{(id) => <KeepLoadedControl labelId={id} />}</SettingsRow>
         <SettingsRow label={s.gpu}>{(id) => <GpuControl labelId={id} state={state} />}</SettingsRow>
-        <SettingsRow label={s.modelsFolder}>
-          {() => <ModelsFolderControl state={state} />}
-        </SettingsRow>
       </SettingsCard>
     </div>
   );
@@ -345,8 +316,9 @@ export function MicTest({ labelId }: RowProps) {
   const { phase } = useStore(dictation.store);
   const remembered = useSetting('voice.microphone');
   const echo = useSetting('voice.echoCancellation');
-  const model = useSetting('voice.model');
-  const languages = useSetting('voice.languages');
+  // What the model heard, once it is here: the test never fetches it.
+  const ready = useVoiceState()?.model.install.kind === 'installed';
+  const language = useSetting('general.language');
   const keepLoaded = useSetting('voice.keepLoaded');
   const [test, setTest] = useState<TestState>({ kind: 'idle' });
   const [heard, setHeard] = useState<string | null>(null);
@@ -383,7 +355,7 @@ export function MicTest({ labelId }: RowProps) {
       samples.set(chunk, at);
       at += chunk.length;
     }
-    const transcript = model === '' ? Promise.resolve(null) : transcribeTest(samples);
+    const transcript = ready ? transcribeTest(samples) : Promise.resolve(null);
     setTest({ kind: 'playing' });
     await playBack(samples);
     const text = await transcript;
@@ -398,12 +370,6 @@ export function MicTest({ labelId }: RowProps) {
     } catch {
       return null;
     }
-    const engine: TakeEngine | null = isLocalModel(model)
-      ? { kind: 'local', modelId: model }
-      : isCloudModel(model)
-        ? { kind: 'cloud', modelId: model }
-        : null;
-    if (engine === null) return null;
     const result = new Promise<string | null>((resolve) => {
       const off = speech.on((event) => {
         if ((event.type === 'final' || event.type === 'failed') && event.take === take) {
@@ -416,7 +382,13 @@ export function MicTest({ labelId }: RowProps) {
         }
       });
     });
-    speech.send({ type: 'start', take, engine, languages, keepLoaded });
+    speech.send({
+      type: 'start',
+      take,
+      engine: { kind: 'local', modelId: VOICE_MODEL },
+      languages: [language],
+      keepLoaded,
+    });
     for (let i = 0; i < samples.length; i += 16_000) {
       const piece = samples.slice(i, i + 16_000);
       speech.send({ type: 'audio', take, pcm: piece.buffer });
@@ -523,470 +495,6 @@ export function EchoControl({ labelId }: RowProps) {
   );
 }
 
-// ---------------------------------------------------------------- languages
-
-export function LanguagesControl({ state }: { readonly state: VoiceState | null }) {
-  const s = useStrings(voiceStrings);
-  const ui = useLanguage();
-  const chosen = useSetting('voice.languages');
-  const available = (state?.languages ?? [])
-    .filter((code) => !chosen.includes(code))
-    .map((code) => ({ code, name: languageName(code, ui) }))
-    .sort((a, b) => a.name.localeCompare(b.name, ui));
-  return (
-    <div className="voice-languages">
-      {chosen.length === 0 && <span className="text-ui text-ink-2">{s.noLanguages}</span>}
-      {chosen.map((code, index) => {
-        const chip = (
-          <Chip
-            key={code}
-            icon={index === 0 ? 'star' : undefined}
-            onRemove={() =>
-              void setSetting(
-                'voice.languages',
-                chosen.filter((other) => other !== code),
-              )
-            }
-          >
-            {languageName(code, ui)}
-          </Chip>
-        );
-        return index === 0 ? (
-          <Tooltip key={code} label={s.mainLanguage}>
-            <span>{chip}</span>
-          </Tooltip>
-        ) : (
-          chip
-        );
-      })}
-      <Menu
-        filter
-        filterLabel={s.filterLanguages}
-        align="end"
-        trigger={<IconButton label={s.addLanguage} icon="plus" size={28} />}
-      >
-        {available.map(({ code, name }) => (
-          <MenuItem
-            key={code}
-            onSelect={() => void setSetting('voice.languages', [...chosen, code])}
-          >
-            {name}
-          </MenuItem>
-        ))}
-      </Menu>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------- models
-
-type Tab = 'local' | 'cloud';
-
-export function ModelList({ state }: { readonly state: VoiceState | null }) {
-  const s = useStrings(voiceStrings);
-  const model = useSetting('voice.model');
-  const [tab, setTab] = useState<Tab>(isCloudModel(model) ? 'cloud' : 'local');
-  const id = useId();
-  const shown: readonly { readonly accuracy: Accuracy }[] =
-    state === null ? [] : tab === 'local' ? state.local : state.cloud;
-  // No language chosen: no row can say how well it hears. The reason is said here, once.
-  const unrated = shown.some((view) => view.accuracy.kind === 'no-languages');
-  return (
-    <div className="flex flex-col">
-      {/* The switch starts on the column the rows' names start on. */}
-      <div className="flex items-center gap-12 py-8 pr-12 pl-16">
-        <Segmented
-          label={s.models}
-          semantics="tabs"
-          value={tab}
-          onValueChange={setTab}
-          options={[
-            { value: 'local', label: s.onThisPc, id: `${id}-local` },
-            { value: 'cloud', label: s.cloud, id: `${id}-cloud` },
-          ]}
-        />
-        {unrated && (
-          <span className="min-w-0 flex-1 text-end text-ui text-ink-2">{s.pickLanguages}</span>
-        )}
-      </div>
-      <div className="voice-models hairline-t" role="tabpanel" aria-labelledby={`${id}-${tab}`}>
-        {state === null ? (
-          <div className="flex justify-center p-16">
-            <Spinner />
-          </div>
-        ) : tab === 'local' ? (
-          state.local.map((view) => <LocalModelRow key={view.id} view={view} state={state} />)
-        ) : (
-          state.cloud.map((view) => <CloudModelRow key={view.id} view={view} state={state} />)
-        )}
-      </div>
-    </div>
-  );
-}
-
-function accuracyWord(
-  accuracy: Exclude<Accuracy, { kind: 'no-languages' }>,
-  ui: Language,
-  s: Strings,
-): string {
-  switch (accuracy.kind) {
-    case 'unheard':
-      return s.doesntHear(languageName(accuracy.language, ui));
-    case 'unmeasured':
-      return s.notMeasured;
-    case 'rated': {
-      const words = {
-        excellent: s.excellent,
-        'very-good': s.veryGood,
-        good: s.good,
-        fair: s.fair,
-        poor: s.poor,
-      } as const;
-      return words[accuracy.tier];
-    }
-  }
-}
-
-function AccuracyLabel({
-  accuracy,
-  rates,
-  testSet,
-  fromLocal,
-}: {
-  readonly accuracy: Accuracy;
-  readonly rates: readonly LanguageRate[];
-  readonly testSet: string;
-  readonly fromLocal: boolean;
-}) {
-  const s = useStrings(voiceStrings);
-  const ui = useLanguage();
-  // With no language chosen the row says nothing here: the head of the list gives the reason.
-  if (accuracy.kind === 'no-languages') return null;
-  const word = accuracyWord(accuracy, ui, s);
-  const lines = rates.map((rate) =>
-    rate.percent === null
-      ? s.noFigure(languageName(rate.language, ui))
-      : s.wordsWrong(languageName(rate.language, ui), formatFigure(rate.percent)),
-  );
-  const tone =
-    accuracy.kind === 'rated'
-      ? 'text-ink-2'
-      : accuracy.kind === 'unheard'
-        ? 'text-ink-4'
-        : 'text-ink-2';
-  return (
-    <Tooltip
-      label={
-        <span className="flex flex-col">
-          {lines.map((line) => (
-            <span key={line}>{line}</span>
-          ))}
-          <span className="text-ink-2">
-            {fromLocal ? s.accuracyFromLocal(testSet) : s.accuracySource(testSet)}
-          </span>
-        </span>
-      }
-    >
-      <span className={`voice-fact-accuracy ${tone}`}>
-        {word}
-        {lines.length > 0 && <span className="sr-only">{`: ${lines.join('; ')}`}</span>}
-      </span>
-    </Tooltip>
-  );
-}
-
-function SpeedLabel({
-  speed,
-  referenceCpu,
-}: {
-  readonly speed: Speed;
-  readonly referenceCpu: string;
-}) {
-  const s = useStrings(voiceStrings);
-  const seconds = formatFigure(speed.secondsPer30);
-  const device = speed.backend === 'gpu' ? s.graphics : s.processor;
-  const label =
-    speed.source === 'this-pc'
-      ? s.speedHere(seconds, device)
-      : s.speedReference(seconds, referenceCpu);
-  return (
-    <Tooltip label={label}>
-      <span className="voice-speed" role="img" aria-label={`${s.speed}: ${label}`}>
-        {[1, 2, 3, 4].map((bar) => (
-          <span key={bar} data-on={bar <= speed.bars ? '' : undefined} />
-        ))}
-      </span>
-    </Tooltip>
-  );
-}
-
-/** How many languages a model hears; nothing when its maker does not say. */
-function languagesText(
-  languages: readonly string[] | null,
-  ui: Language,
-  s: Strings,
-): string | null {
-  if (languages === null) return null;
-  const [only] = languages;
-  return languages.length === 1 && only !== undefined
-    ? languageName(only, ui)
-    : s.languageCount(languages.length);
-}
-
-function LanguagesFact({ languages }: { readonly languages: readonly string[] | null }) {
-  const s = useStrings(voiceStrings);
-  const ui = useLanguage();
-  const text = languagesText(languages, ui, s);
-  return text === null ? null : (
-    <span className="voice-fact-languages voice-model-optional">{text}</span>
-  );
-}
-
-function LocalModelRow({
-  view,
-  state,
-}: {
-  readonly view: LocalModelView;
-  readonly state: VoiceState;
-}) {
-  const s = useStrings(voiceStrings);
-  return (
-    <div className="voice-model">
-      <div className="voice-model-name">
-        <span className="truncate text-ui text-ink">{view.name}</span>
-        {view.recommended && <Badge tone="accent">{s.recommended}</Badge>}
-        {view.streams && (
-          <Tooltip label={s.streams}>
-            <span className="inline-grid text-ink-2" role="img" aria-label={s.streams}>
-              <Icon name="audio-lines" size={14} />
-            </span>
-          </Tooltip>
-        )}
-      </div>
-      <div className="voice-model-facts">
-        <AccuracyLabel
-          accuracy={view.accuracy}
-          rates={view.rates}
-          testSet={state.benchmark.testSet}
-          fromLocal={false}
-        />
-        <SpeedLabel speed={view.speed} referenceCpu={state.benchmark.referenceCpu} />
-        <LanguagesFact languages={view.languages} />
-        <span className="voice-fact-size voice-model-optional">{formatSize(view.bytes)}</span>
-      </div>
-      <div className="voice-model-action">
-        <LocalAction view={view} />
-      </div>
-    </div>
-  );
-}
-
-function downloadError(code: string, s: Strings): string {
-  switch (code) {
-    case 'disk_full':
-      return s.diskFull;
-    case 'hash_mismatch':
-      return s.hashMismatch;
-    case 'server_busy':
-      return s.serverBusy;
-    case 'network':
-      return s.networkFailed;
-    default:
-      return s.downloadFailed;
-  }
-}
-
-function LocalAction({ view }: { readonly view: LocalModelView }) {
-  const s = useStrings(voiceStrings);
-  const { install } = view;
-  const download = (): void => void host.call('voice.download', { modelId: view.id });
-  switch (install.kind) {
-    case 'absent':
-      return (
-        <Button size={28} variant="outline" icon="download" onClick={download}>
-          {s.download}
-        </Button>
-      );
-    case 'failed':
-      return (
-        <>
-          <Tooltip label={install.message}>
-            <span className="truncate text-meta text-bad">{downloadError(install.code, s)}</span>
-          </Tooltip>
-          <IconButton label={s.download} icon="refresh" size={28} onClick={download} />
-        </>
-      );
-    case 'downloading': {
-      const value = install.total > 0 ? Math.round((install.received / install.total) * 100) : 0;
-      return (
-        <>
-          {install.waitSeconds !== null ? (
-            <span className="text-ui text-ink-2">{s.waiting(install.waitSeconds)}</span>
-          ) : (
-            <ProgressRing
-              value={value}
-              label={s.download}
-              detail={`${formatSize(install.received)} / ${formatSize(install.total)} · ${value} %`}
-              tooltipSide="top"
-            />
-          )}
-          <IconButton
-            label={s.cancelDownload}
-            icon="x"
-            size={28}
-            onClick={() => void host.call('voice.cancelDownload', { modelId: view.id })}
-          />
-        </>
-      );
-    }
-    case 'verifying':
-      return (
-        <span className="flex items-center gap-6 text-ui text-ink-2">
-          <Spinner size={14} />
-          {s.verifying}
-        </span>
-      );
-    case 'installed':
-      return (
-        <>
-          <IconButton
-            label={s.deleteModel}
-            icon="trash"
-            size={28}
-            className="voice-model-delete"
-            // The row going back to "Download" is the confirmation.
-            onClick={() => void host.call('voice.remove', { modelId: view.id })}
-          />
-          {view.selected ? (
-            <Badge tone="ok" icon="check">
-              {s.inUse}
-            </Badge>
-          ) : (
-            <Button size={28} onClick={() => void setSetting('voice.model', view.id)}>
-              {s.use}
-            </Button>
-          )}
-        </>
-      );
-  }
-}
-
-function CloudModelRow({
-  view,
-  state,
-}: {
-  readonly view: CloudModelView;
-  readonly state: VoiceState;
-}) {
-  const s = useStrings(voiceStrings);
-  return (
-    <div className="voice-model">
-      <div className="voice-model-name">
-        <span className="truncate text-ui text-ink">{view.name}</span>
-        <span className="text-ui text-ink-2">{PROVIDER_NAMES[view.provider] ?? view.provider}</span>
-      </div>
-      <div className="voice-model-facts">
-        <AccuracyLabel
-          accuracy={view.accuracy}
-          rates={view.rates}
-          testSet={state.benchmark.testSet}
-          fromLocal={view.figuresFromLocalRun}
-        />
-        <LanguagesFact languages={view.languages} />
-      </div>
-      <div className="voice-model-action">
-        <KeyButton view={view} />
-        {view.hasKey &&
-          (view.selected ? (
-            <Badge tone="ok" icon="check">
-              {s.inUse}
-            </Badge>
-          ) : (
-            <Button size={28} onClick={() => void setSetting('voice.model', view.id)}>
-              {s.use}
-            </Button>
-          ))}
-      </div>
-    </div>
-  );
-}
-
-const PROVIDER_NAMES: Readonly<Record<string, string>> = { groq: 'Groq', openai: 'OpenAI' };
-
-/** Adds, replaces or removes the person's key; it goes straight to the OS-protected store. */
-function KeyButton({ view }: { readonly view: CloudModelView }) {
-  const s = useStrings(voiceStrings);
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const provider = PROVIDER_NAMES[view.provider] ?? view.provider;
-  const save = (): void => {
-    const key = value.trim();
-    if (key === '') return;
-    void host.call('voice.setKey', { provider: view.provider, key }).then(() => {
-      setValue('');
-      setOpen(false);
-    });
-  };
-  const trigger = view.hasKey ? (
-    <IconButton label={s.replaceKey} icon="key" size={28} />
-  ) : (
-    <Button size={28} variant="outline" icon="key">
-      {s.addKey}
-    </Button>
-  );
-  return (
-    <Popover
-      title={s.keyLabel(provider)}
-      trigger={trigger}
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setValue('');
-      }}
-      initialFocus={input}
-    >
-      <form
-        className="flex flex-col gap-8"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save();
-        }}
-      >
-        <Input
-          ref={input}
-          size={32}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={s.keyLabel(provider)}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <span className="text-ui text-ink-2">{s.keyStored}</span>
-        <span className="flex justify-end gap-8">
-          {view.hasKey && (
-            <Button
-              size={28}
-              variant="danger"
-              onClick={() =>
-                void host
-                  .call('voice.setKey', { provider: view.provider, key: null })
-                  .then(() => setOpen(false))
-              }
-            >
-              {s.removeKey}
-            </Button>
-          )}
-          <Button size={28} variant="primary" type="submit" disabled={value.trim() === ''}>
-            {s.save}
-          </Button>
-        </span>
-      </form>
-    </Popover>
-  );
-}
-
 // ------------------------------------------------------------------- engine
 
 export function KeepLoadedControl({ labelId }: RowProps) {
@@ -1050,21 +558,5 @@ export function GpuControl({ labelId, state }: RowProps & { readonly state: Voic
         options={GPU_MODES.map((choice) => ({ value: choice, label: labels[choice] }))}
       />
     </span>
-  );
-}
-
-export function ModelsFolderControl({ state }: { readonly state: VoiceState | null }) {
-  const s = useStrings(voiceStrings);
-  return (
-    <Tooltip label={state?.modelsFolder ?? s.modelsFolder}>
-      <Button
-        size={28}
-        variant="outline"
-        icon="folder-open"
-        onClick={() => bridge.voice.open('models')}
-      >
-        {s.openFolder}
-      </Button>
-    </Tooltip>
   );
 }

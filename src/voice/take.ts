@@ -1,4 +1,3 @@
-import type { Stream } from 'transcribe-cpp';
 import { SPEECH_SAMPLE_RATE } from '../shared/voice';
 import { int16ToFloat32, rms } from './audio';
 import { chooseLanguage, type LoadedModel, messageOf, SpeechError } from './engine';
@@ -7,6 +6,8 @@ import { PauseSegmenter, type Span } from './segmenter';
 /**
  * One take: audio in, text out. A take starts the moment the person does;
  * its audio waits while the model loads, so nothing said early is lost.
+ * Each phrase is decoded when a pause ends it; while it is still being said,
+ * it is decoded again as it grows, so the words show up as they are spoken.
  */
 
 export interface TakeEvents {
@@ -57,8 +58,10 @@ class SampleBuffer {
   }
 }
 
-/** Audio is fed to a streaming model in pieces of at least this many samples. */
-const STREAM_FEED = SPEECH_SAMPLE_RATE * 0.32;
+/** The phrase being said is decoded again after at least this much more audio. */
+export const PREVIEW_EVERY = SPEECH_SAMPLE_RATE;
+/** A phrase shorter than this is not worth a preview. */
+const PREVIEW_MIN = SPEECH_SAMPLE_RATE * 0.5;
 
 export class LocalTake {
   readonly #loading: Promise<LoadedModel>;
@@ -66,13 +69,15 @@ export class LocalTake {
   readonly #events: TakeEvents;
   readonly #buffer = new SampleBuffer();
   readonly #segmenter = new PauseSegmenter();
-  /** Samples the detector (or the stream) has consumed. */
+  /** Samples the detector has consumed. */
   #fed = 0;
   #received = 0;
   #pieces: string[] = [];
   #decodeMs = 0;
   #queue: Promise<void> = Promise.resolve();
-  #stream: Stream | null = null;
+  /** Where the last preview ended, and how much more audio the next one waits for. */
+  #previewAt = 0;
+  #previewGap = PREVIEW_EVERY;
   #cancelled = false;
   #detectorFresh = false;
   #failure: SpeechError | null = null;
@@ -105,8 +110,6 @@ export class LocalTake {
 
   cancel(): void {
     this.#cancelled = true;
-    this.#stream?.reset();
-    this.#stream = null;
   }
 
   #schedule(task: () => Promise<void>): void {
@@ -125,43 +128,8 @@ export class LocalTake {
     const loaded = await this.#loading;
     if (this.#cancelled) return;
     const language = chooseLanguage(loaded.entry, loaded.caps, this.#spoken);
-    if (loaded.entry.streams && loaded.caps.supportsStreaming) {
-      await this.#pumpStream(loaded, language, final);
-    } else {
-      await this.#pumpPhrases(loaded, language, final);
-    }
-  }
-
-  // ------------------------------------------------------------ streaming
-
-  async #pumpStream(loaded: LoadedModel, language: string | null, final: boolean): Promise<void> {
-    if (this.#stream === null) {
-      this.#stream = await loaded.session.stream({
-        ...(language === null ? {} : { language }),
-        commitPolicy: 'stable_prefix',
-      });
-    }
-    const stream = this.#stream;
-    const end = this.#buffer.end;
-    if (end - this.#fed >= STREAM_FEED || (final && end > this.#fed)) {
-      const piece = this.#buffer.slice(this.#fed, end);
-      const started = performance.now();
-      await stream.feed(piece);
-      this.#decodeMs += performance.now() - started;
-      this.#fed = end;
-      this.#buffer.dropBefore(end);
-      const { committed, tentative } = stream.text;
-      this.#events.partial(committed.trim(), tentative.trim());
-    }
-    if (final) {
-      const started = performance.now();
-      await stream.finalize();
-      this.#decodeMs += performance.now() - started;
-      const text = stream.text;
-      this.#pieces = [`${text.committed}${text.tentative}`.trim()];
-      stream.reset();
-      this.#stream = null;
-    }
+    await this.#pumpPhrases(loaded, language, final);
+    if (!final) await this.#preview(loaded, language);
   }
 
   // -------------------------------------------------------------- phrases
@@ -223,6 +191,26 @@ export class LocalTake {
     return probs;
   }
 
+  /**
+   * The words of the phrase still being said: decoded again from its start,
+   * so they may change until a pause ends it. A slow computer previews less
+   * often, so the preview never falls behind the voice.
+   */
+  async #preview(loaded: LoadedModel, language: string | null): Promise<void> {
+    if (this.#cancelled || !this.#segmenter.speaking) return;
+    const end = this.#buffer.end;
+    const start = this.#segmenter.start;
+    if (end - start < PREVIEW_MIN || end - this.#previewAt < this.#previewGap) return;
+    const pcm = this.#buffer.slice(start, end);
+    const started = performance.now();
+    const result = await loaded.session.run(pcm, language === null ? {} : { language });
+    const seconds = (performance.now() - started) / 1000;
+    this.#previewAt = end;
+    this.#previewGap = Math.max(PREVIEW_EVERY, Math.round(seconds * 2 * SPEECH_SAMPLE_RATE));
+    if (this.#cancelled) return;
+    this.#events.partial(joinPieces(this.#pieces), result.text.trim());
+  }
+
   async #decode(loaded: LoadedModel, span: Span, language: string | null): Promise<void> {
     const pcm = this.#buffer.slice(span.start, span.end);
     if (pcm.length < SPEECH_SAMPLE_RATE * 0.2) return;
@@ -230,8 +218,9 @@ export class LocalTake {
     const result = await loaded.session.run(pcm, language === null ? {} : { language });
     this.#decodeMs += performance.now() - started;
     const text = result.text.trim();
-    if (text !== '') {
-      this.#pieces.push(text);
+    if (text !== '') this.#pieces.push(text);
+    // The phrase is final now: its preview, if one showed, gives way to it.
+    if (text !== '' || this.#previewAt > span.start) {
       this.#events.partial(joinPieces(this.#pieces), '');
     }
   }

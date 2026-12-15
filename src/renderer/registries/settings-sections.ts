@@ -18,7 +18,6 @@ import { usageSection } from '../features/usage/settings-section';
 import {
   voiceEngineSection,
   voiceMicrophoneSection,
-  voiceModelsSection,
   voiceSection,
 } from '../features/voice/settings-section';
 
@@ -32,7 +31,6 @@ export const settingsSections = {
   composer: composerSection,
   voice: voiceSection,
   voiceMicrophone: voiceMicrophoneSection,
-  voiceModels: voiceModelsSection,
   voiceEngine: voiceEngineSection,
   agents: agentsSection,
   apps: appsSection,

@@ -894,7 +894,7 @@ async function checkRun(): Promise<void> {
 
   // A model already on this computer, copied into the run's data folder.
   const models = process.env.COMPLOT_CHECK_MODELS;
-  const modelId = 'canary-180m-flash';
+  const modelId = 'parakeet-ultra';
   const haveModel =
     models !== undefined && existsSync(join(models, modelId)) && existsSync(join(models, 'vad'));
   if (haveModel) {
@@ -946,18 +946,11 @@ async function checkRun(): Promise<void> {
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await settings.waitFor({ timeout: 20_000 });
       if (!haveModel) {
-        await settings.locator('.voice-model').first().waitFor({ timeout: 20_000 });
-        note(
-          S,
-          'info',
-          'speech engine',
-          'no model on this computer: stops at the list that asks for one',
-        );
+        note(S, 'info', 'speech engine', 'no model on this computer: nothing to load');
         await page.keyboard.press('Escape');
         return;
       }
-      const row = settings.locator('.voice-model', { hasText: 'Canary 180M Flash' });
-      await row.getByRole('button', { name: 'Use', exact: true }).click();
+      // With the model here, the Voice page measures this computer's speed by itself.
       const engineFile = join(dataDir, 'voice', 'engine.json');
       const speedFile = join(dataDir, 'voice', 'speed.json');
       const engine = await until(

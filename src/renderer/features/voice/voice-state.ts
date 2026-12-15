@@ -6,10 +6,10 @@ import { createStore, useStore } from '../../lib/store';
 import { speech } from './speech';
 
 /**
- * The voice catalog as the host sees it (install state, indicators for the
- * person's languages), loaded when a voice screen is on and kept current by
- * the host's events. Also measures this PC's speed for a model once it is
- * downloaded, or when the engine moved to another device.
+ * The one model as the host sees it (here or not, where the engine ran),
+ * loaded when a voice screen is on and kept current by the host's events.
+ * Also measures this PC's speed once the model is here, or when the engine
+ * moved to another device.
  */
 
 const store = createStore<VoiceState | null>(null);
@@ -41,13 +41,8 @@ function install(): void {
   });
   host.on('voice.progress', ({ modelId, install: next }) => {
     const state = store.get();
-    if (state !== null) {
-      store.set({
-        ...state,
-        local: state.local.map((model) =>
-          model.id === modelId ? { ...model, install: next } : model,
-        ),
-      });
+    if (state !== null && state.model.id === modelId) {
+      store.set({ ...state, model: { ...state.model, install: next } });
     }
     if (next.kind === 'installed') {
       void refreshVoiceState().then(() => measure(modelId));
@@ -85,11 +80,10 @@ function measure(modelId: LocalModelId): void {
 /** Measures what the settings screen would otherwise show from the reference laptop. */
 function measureStale(state: VoiceState): void {
   if (watchers === 0) return;
-  const stale = state.local.find((model) => model.needsMeasure && model.selected);
-  if (stale !== undefined) measure(stale.id);
+  if (state.model.needsMeasure) measure(state.model.id);
 }
 
-/** The catalog while the calling component is mounted; `null` until it loads. */
+/** The model's state while the calling component is mounted; `null` until it loads. */
 export function useVoiceState(): VoiceState | null {
   useEffect(() => {
     install();

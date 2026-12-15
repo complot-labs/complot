@@ -82,7 +82,6 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_FAKE_MIC', packaged: 'inert', where: 'main/voice' },
   { name: 'COMPLOT_TEST_SCALE', packaged: 'inert', where: 'main/main-window' },
   { name: 'COMPLOT_TEST_POWER', packaged: 'inert', where: 'main/index (main/power.ts)' },
-  { name: 'COMPLOT_TEST_VOICE_CLOUD_URL', packaged: 'inert', where: 'the speech process' },
   {
     name: 'COMPLOT_TEST_SILENCE_MS',
     packaged: 'inert',

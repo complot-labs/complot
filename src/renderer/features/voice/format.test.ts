@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatElapsed, formatFigure, formatSize, languageName } from './format';
+import { formatElapsed, percentOf } from './format';
 
 describe('formatElapsed', () => {
   it('reads as m:ss, with no limit past an hour', () => {
@@ -12,25 +12,12 @@ describe('formatElapsed', () => {
   });
 });
 
-describe('formatSize', () => {
-  it('uses MB below a gigabyte and GB above, with a decimal point', () => {
-    expect(formatSize(43_000_000)).toBe('43 MB');
-    expect(formatSize(120_000)).toBe('1 MB');
-    expect(formatSize(1_620_000_000)).toBe('1.6 GB');
-  });
-});
-
-describe('formatFigure', () => {
-  it('keeps up to two decimals', () => {
-    expect(formatFigure(6.318)).toBe('6.32');
-    expect(formatFigure(4)).toBe('4');
-  });
-});
-
-describe('languageName', () => {
-  it('names a language in the interface language, capitalized', () => {
-    expect(languageName('es', 'en')).toBe('Spanish');
-    expect(languageName('es', 'es')).toBe('Español');
-    expect(languageName('de', 'es')).toBe('Alemán');
+describe('percentOf', () => {
+  it('counts whole percent and says 100 only when everything came', () => {
+    expect(percentOf(0, 740)).toBe(0);
+    expect(percentOf(370, 740)).toBe(50);
+    expect(percentOf(739, 740)).toBe(99);
+    expect(percentOf(740, 740)).toBe(100);
+    expect(percentOf(5, 0)).toBe(0);
   });
 });

@@ -28,6 +28,7 @@ import {
   ChipHosts,
   isChipHost,
   offsetOf,
+  pointAt,
   readDom,
   readSel,
   revealCaret,
@@ -36,6 +37,7 @@ import {
 } from './dom';
 import { encodeSlice, SLICE_TYPE } from './draft';
 import { type EditKind, EMPTY_HISTORY, type History, redo, remember, undo } from './history';
+import { commitLive, dropLive, followLive, type Live, showLive } from './live';
 
 export interface CoreListener {
   /** The document changed. `prev` is what it was. */
@@ -59,6 +61,16 @@ const DELETES: Readonly<Record<string, readonly [direction: 'back' | 'forth', un
     deleteByDrag: ['back', 'char'],
   };
 
+/** The name the words being heard are painted under (`::highlight()` in CSS). */
+export const LIVE_HIGHLIGHT = 'composer-live';
+
+const editors = new WeakMap<Element, EditorCore>();
+
+/** The editor whose editable element this is, if any. */
+export function editorIn(element: Element): EditorCore | null {
+  return editors.get(element) ?? null;
+}
+
 /**
  * The editor without React: it owns the document, applies every edit itself
  * and keeps the page in step. The browser only writes into the page while an
@@ -78,10 +90,16 @@ export class EditorCore {
   } = { chips: [], byId: new Map() };
   readonly #root: HTMLElement;
   readonly #listener: CoreListener;
+  /** Words of a take still being heard; see `live.ts`. */
+  #live: Live | null = null;
+  /** The person edited into them: the rest of that take leaves the box alone. */
+  #adopted = false;
+  #liveRange: Range | null = null;
 
   constructor(root: HTMLElement, listener: CoreListener) {
     this.#root = root;
     this.#listener = listener;
+    editors.set(root, this);
   }
 
   /** The editable element. */
@@ -122,6 +140,11 @@ export class EditorCore {
   reset(doc: Doc, sel: Sel = caret(doc.text.length)): void {
     const prev = this.state.doc;
     this.#history = EMPTY_HISTORY;
+    // Another draft: a take still being heard no longer writes here.
+    if (this.#live !== null) {
+      this.#live = null;
+      this.#adopted = true;
+    }
     this.state = { doc, sel: clampSel(doc, sel) };
     this.#paint();
     this.#listener.change(this.state, prev);
@@ -133,7 +156,8 @@ export class EditorCore {
     const before = this.state;
     if (next === before) return;
     if (next.doc !== before.doc) {
-      this.#history = remember(this.#history, before, kind, performance.now());
+      this.#history = remember(this.#history, this.#withoutLive(before), kind, performance.now());
+      this.#follow(before.doc, next.doc);
     }
     this.state = { doc: next.doc, sel: clampSel(next.doc, next.sel) };
     this.#paint();
@@ -171,19 +195,66 @@ export class EditorCore {
     const doc = replaceRange(this.state.doc, at, at + 1, { text: SLOT, chips: [chip] });
     // Not an edit of the person's: it leaves no step behind.
     const prev = this.state.doc;
+    this.#follow(prev, doc);
     this.state = { doc, sel: this.state.sel };
     this.#paint();
     this.#listener.change(this.state, prev);
   }
 
   undo(): void {
+    this.#settleLive();
     const step = undo(this.#history, this.state);
     if (step !== null) this.#travel(step.history, step.state);
   }
 
   redo(): void {
+    this.#settleLive();
     const step = redo(this.#history, this.state);
     if (step !== null) this.#travel(step.history, step.state);
+  }
+
+  // ----------------------------------------------------------- dictation
+
+  /** The words of a take still being heard, at the caret, in the second ink. Not an edit. */
+  showLive(words: string): void {
+    if (this.#adopted || this.#composing) return;
+    if (this.#live === null) this.#pullSelection();
+    const next = showLive(this.state, this.#live, words);
+    this.#live = next.live;
+    this.#quietly(next.state);
+  }
+
+  /** The take's final text takes the place of its words: one step to undo. */
+  commitLive(text: string): void {
+    const adopted = this.#adopted;
+    this.#adopted = false;
+    if (adopted) return;
+    if (text.trim() === '') {
+      this.dropLive();
+      return;
+    }
+    let live = this.#live;
+    if (live === null) {
+      // Nothing showed (the take was short): the text goes where the caret is.
+      this.#pullSelection();
+      const { sel, doc } = this.state;
+      const from = Math.min(sel.anchor, sel.focus);
+      const to = Math.max(sel.anchor, sel.focus);
+      live = { start: from, end: to, original: sliceDoc(doc, from, to) };
+    }
+    const before = dropLive(this.state, live);
+    this.#history = remember(this.#history, before, 'other', performance.now());
+    this.#live = null;
+    this.#quietly(commitLive(this.state, live, text));
+  }
+
+  /** The take's words go, and the text is as it was before it. */
+  dropLive(): void {
+    this.#adopted = false;
+    const live = this.#live;
+    if (live === null) return;
+    this.#live = null;
+    this.#quietly(dropLive(this.state, live));
   }
 
   focus(): void {
@@ -218,11 +289,60 @@ export class EditorCore {
 
   #paint(): void {
     syncDom(this.#root, this.state.doc, this.hosts);
+    this.#paintLive();
     this.hosts.mark(selectedChips(this.state));
     if (this.focused) {
       writeSel(this.#root, this.state.sel);
       revealCaret(this.#root, this.state.doc, this.state.sel.focus);
     }
+  }
+
+  /** A change of the take's words: drawn and told, never remembered. */
+  #quietly(next: EditorState): void {
+    const prev = this.state.doc;
+    this.state = { doc: next.doc, sel: clampSel(next.doc, next.sel) };
+    this.#paint();
+    if (next.doc !== prev) this.#listener.change(this.state, prev);
+    this.#listener.select(this.state);
+  }
+
+  #withoutLive(state: EditorState): EditorState {
+    return this.#live === null ? state : dropLive(state, this.#live);
+  }
+
+  /** Keeps the words in place across the person's edit, or gives them up to it. */
+  #follow(prev: Doc, next: Doc): void {
+    if (this.#live === null || prev === next) return;
+    this.#live = followLive(prev.text, next.text, this.#live);
+    if (this.#live === null) this.#adopted = true;
+  }
+
+  /** Before undo or redo: the history never holds the words, so they go first. */
+  #settleLive(): void {
+    if (this.#live === null) return;
+    this.dropLive();
+    this.#adopted = true;
+  }
+
+  #paintLive(): void {
+    const registry = globalThis.CSS?.highlights;
+    if (registry === undefined) return;
+    let highlight = registry.get(LIVE_HIGHLIGHT);
+    if (highlight === undefined) {
+      highlight = new Highlight();
+      registry.set(LIVE_HIGHLIGHT, highlight);
+    }
+    if (this.#liveRange !== null) highlight.delete(this.#liveRange);
+    this.#liveRange = null;
+    const live = this.#live;
+    if (live === null || live.start === live.end) return;
+    const from = pointAt(this.#root, live.start);
+    const to = pointAt(this.#root, live.end);
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    highlight.add(range);
+    this.#liveRange = range;
   }
 
   #pullSelection(): void {
@@ -249,7 +369,8 @@ export class EditorCore {
     const changed = doc.text !== prev.doc.text;
     if (changed) {
       const before = this.#beforeComposition ?? prev;
-      this.#history = remember(this.#history, before, 'type', performance.now());
+      this.#history = remember(this.#history, this.#withoutLive(before), 'type', performance.now());
+      this.#follow(prev.doc, doc);
       // Typing never changes the chip list: keep its identity when it is the same.
       const same =
         doc.chips.length === prev.doc.chips.length &&
