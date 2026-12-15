@@ -34,6 +34,8 @@ const DATA = join(RUN, 'data');
 const TOOLS = ['demo', 'claude', 'codex'];
 
 let feed: Feed;
+/** What the feed answers, per address: read at every request, so a test may change it. */
+const VERSIONS: Record<string, string> = { demo: LATEST, claude: LATEST, codex: LATEST };
 let app: ElectronApplication | undefined;
 let page: Page;
 /** The stand-in in place of each tool, rewritten as the tests go. */
@@ -54,6 +56,7 @@ async function launch(
   providers: readonly string[],
   dataDir: string,
   settings: Readonly<Record<string, unknown>> = {},
+  next: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   mkdirSync(dataDir, { recursive: true });
   ({ app, page } = await launchApp({
@@ -68,6 +71,7 @@ async function launch(
           providerId: id,
           tool: tools[id]?.path,
           feed: feed.url(id),
+          ...(next[id] === undefined ? {} : { next: next[id] }),
         })),
         delayMs: 500,
         limitMs: 15_000,
@@ -78,7 +82,7 @@ async function launch(
 }
 
 test.beforeAll(async () => {
-  feed = await startFeed({ demo: LATEST, claude: LATEST, codex: LATEST });
+  feed = await startFeed(VERSIONS);
   standIn('demo', 'steps');
   standIn('claude', 'clean');
   standIn('codex', 'clean');
@@ -226,15 +230,28 @@ test('Update on a row runs right there: no amount, then the percent, then up to 
   await expect(toasts().filter({ hasText: /updated/ })).toHaveCount(0);
 });
 
-test('Update all runs the rows one after another; the container goes with its last row', async () => {
+test('Update all starts every row at once, each with its own bar; the container goes with its last row', async () => {
+  // Updates that take a while, so both are seen running at the same moment.
+  standIn('claude', 'steps');
+  standIn('codex', 'steps');
   await column().locator('.tu-rows-head').getByRole('button', { name: 'Update all' }).click();
+  // Neither waits for the other: both say Updating with their own bar, then their own percent.
+  for (const name of ['Claude Code', 'Codex']) {
+    await expect(rowLine(name)).toHaveText('Updating…');
+    await expect(row(name).getByRole('progressbar')).toBeVisible();
+  }
+  await expect(column().locator('.tu-row .tu-row-amount')).toHaveCount(2, { timeout: 20_000 });
+  for (const name of ['Claude Code', 'Codex']) {
+    await expect(row(name).getByRole('progressbar')).toBeVisible();
+  }
+  await calmFaces();
   for (const name of ['Claude Code', 'Codex']) {
     await expect(rowLine(name)).toHaveText('Up to date', { timeout: 30_000 });
   }
   await noTerminal();
   await expect(column()).toHaveCount(0, { timeout: 15_000 });
   for (const id of ['claude', 'codex']) {
-    expect(calls(id)).toEqual(['--version', 'update', '--version']);
+    expect(calls(id)).toEqual(['update', '--version']);
   }
   // The card says the new version; the updated lines went with the rows.
   await openAccounts();
@@ -344,6 +361,8 @@ for (const [kind, words, fix, offers] of failures) {
       await card('claude').getByRole('button', { name: 'Update', exact: true }).click();
       await expect(line('claude')).toHaveText(words, { timeout: 30_000 });
       const block = card('claude').locator('.tu-block');
+      // The tool's own last line, quoted, with its exit code when it has one: on the face.
+      if (offers.code) await expect(block.locator('.tu-said')).toHaveText(/^“.+” · Exit code \d+$/);
       // What to do, with its verb, then buttons only.
       await expect(block.locator('.tu-fix')).toHaveText(fix);
       await expect(block.getByRole('button', { name: 'Try again' })).toHaveCount(
@@ -473,4 +492,38 @@ test('an update waits for a running thread of its tool, can be cancelled, and ru
     // A thread still working would hold the app's quit on its question.
     if (await stop.isVisible()) await stop.click();
   }
+});
+
+test('a newer major is told on its row and its card, with no Update and the maker’s command to copy', async () => {
+  await app?.close();
+  app = undefined;
+  for (const id of TOOLS) standIn(id, 'clean');
+  // Nothing newer in the install's own feed; its maker's other feed names major 3, and the
+  // stand-in is checked with major 1 (it runs 2).
+  for (const id of TOOLS) VERSIONS[id] = INSTALLED;
+  VERSIONS['demo-next'] = '3.0.0';
+  await launch(TOOLS, join(RUN, 'data-major'), {}, { demo: feed.url('demo-next') });
+  const demo = row('Demo');
+  await expect(rowLine('Demo')).toHaveText('Version 3 is out, not yet checked with Complot', {
+    timeout: 30_000,
+  });
+  await expect(column().locator('.tu-row')).toHaveCount(1);
+  await expect(demo.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
+  await expect(column().locator('.tu-rows-head')).toHaveCount(0);
+  await calmFaces();
+  await demo.getByRole('button', { name: 'Show' }).click();
+  await expect(dialog()).toBeVisible();
+  const block = card('demo').locator('.tu-block');
+  await expect(block.locator('[role="status"]')).toHaveText(
+    'Demo 3 is out. Complot has not been checked with it yet.',
+  );
+  await expect(block.locator('.tu-fix')).toHaveText(
+    'Its first start converts Demo’s saved data for Demo 3.',
+  );
+  await expect(block.getByRole('button', { name: 'Copy command' })).toBeVisible();
+  await expect(card('demo').getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
+  await calmFaces();
+  // Told, never run.
+  expect(calls('demo')).toEqual(['--version']);
+  await closeSettings();
 });

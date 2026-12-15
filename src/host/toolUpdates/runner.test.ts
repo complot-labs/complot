@@ -1,5 +1,15 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { asksSomething, lastLine, percentIn, plainText, startLine } from './runner';
+import {
+  asksSomething,
+  lastLine,
+  onPath,
+  percentIn,
+  plainText,
+  startLine,
+  startUpdate,
+} from './runner';
 
 const ESC = String.fromCharCode(27);
 
@@ -52,12 +62,33 @@ describe('how an update starts', () => {
       startLine(
         { file: 'npm.cmd', args: ['install', '-g', '--prefix', 'D:\\my tools', 'x@latest'] },
         'cmd.exe',
+        (name) => (name === 'npm.cmd' ? 'C:\\Program Files\\nodejs\\npm.cmd' : null),
       ),
     ).toEqual({
       file: 'cmd.exe',
-      args: ['/d', '/s', '/c', '""npm.cmd" install -g --prefix "D:\\my tools" x@latest"'],
+      args: [
+        '/d',
+        '/s',
+        '/c',
+        '""C:\\Program Files\\nodejs\\npm.cmd" install -g --prefix "D:\\my tools" x@latest"',
+      ],
       verbatim: true,
     });
+  });
+
+  it('finds a launcher named without its folder on PATH, never in the working folder', () => {
+    const found = onPath(
+      'npm.cmd',
+      'C:\\empty;C:\\Program Files\\nodejs;',
+      (path) => path.toLowerCase() === 'c:\\program files\\nodejs\\npm.cmd',
+    );
+    expect(found).toBe('C:\\Program Files\\nodejs\\npm.cmd');
+    expect(onPath('npm.cmd', '"C:\\Program Files\\nodejs"', () => true)).toBe(
+      'C:\\Program Files\\nodejs\\npm.cmd',
+    );
+    expect(onPath('npm.cmd', 'C:\\empty', () => false)).toBeNull();
+    // A launcher named with its folder is left as it is.
+    expect(onPath('C:\\a\\agent.cmd', 'C:\\other', () => false)).toBe('C:\\a\\agent.cmd');
   });
 
   it('refuses what cmd.exe cannot be handed safely', () => {
@@ -65,3 +96,23 @@ describe('how an update starts', () => {
     expect(() => startLine({ file: 'a.cmd', args: ['say "hi"'] }, 'cmd.exe')).toThrow();
   });
 });
+
+/** npm's own launcher on this computer, when Node.js is installed. */
+const npmHere = (process.env.PATH ?? '')
+  .split(';')
+  .some((dir) => dir !== '' && existsSync(join(dir.replace(/^"|"$/g, ''), 'npm.cmd')));
+
+describe.skipIf(process.platform !== 'win32' || !npmHere)(
+  'npm started the way an update starts it',
+  () => {
+    // cmd.exe given a quoted bare name ("npm.cmd") runs it from PATH but tells the script it lives
+    // in the working folder: npm then looks for itself there and fails. Every update starts in the
+    // home folder.
+    it('runs from the home folder and answers with its version', async () => {
+      const run = startUpdate({ file: 'npm.cmd', args: ['--version'] }, { limitMs: 60_000 });
+      const end = await run.ended;
+      expect(end, run.output()).toEqual({ code: 0, how: 'exit', error: null });
+      expect(run.output().trim()).toMatch(/^\d+\.\d+\.\d+$/);
+    }, 90_000);
+  },
+);

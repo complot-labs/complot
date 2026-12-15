@@ -74,17 +74,23 @@ describe('how a tool is checked and updated', () => {
 
     const codexExe = join(NPM, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe');
     const codex = planFor(provider('codex', codexExe), context([join(NPM, 'codex.cmd')]));
-    expect(codex).toEqual({
+    expect(codex).toMatchObject({
       install: 'npm',
       feed: { kind: 'npm', package: '@openai/codex' },
-      launch: { file: join(NPM, 'codex.cmd'), args: ['update'] },
-      command: `& ${quoted(join(NPM, 'codex.cmd'))} update`,
+      launch: { file: 'npm.cmd', args: ['install', '-g', '--prefix', NPM, '@openai/codex@latest'] },
+      command: commandLine({
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@openai/codex@latest'],
+      }),
       folder: NPM,
     });
 
     const opencodeExe = join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
     expect(planFor(provider('opencode', opencodeExe), context())?.command).toBe(
-      `& ${quoted(opencodeExe)} upgrade`,
+      commandLine({
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, 'opencode-ai@latest'],
+      }),
     );
 
     const agy = join(LOCAL, 'agy', 'bin', 'agy.exe');
@@ -97,6 +103,74 @@ describe('how a tool is checked and updated', () => {
     const cursor = planFor(provider('cursor', node), context([join(cursorRoot, 'agent.cmd')]));
     expect(cursor?.command).toBe(`& ${quoted(join(cursorRoot, 'agent.cmd'))} update`);
     expect(cursor?.feed).toEqual({ kind: 'script', url: 'https://cursor.com/install?win32=true' });
+    // The app does the maker's steps itself; `agent update` stays the command a person types.
+    expect(cursor?.launch).toEqual({
+      file: join(cursorRoot, 'agent.cmd'),
+      args: ['update'],
+      unpack: {
+        kind: 'cursor',
+        script: 'https://cursor.com/install?win32=true',
+        root: cursorRoot,
+        arch: 'x64',
+      },
+    });
+    const arm = planFor(provider('cursor', node), {
+      ...context([join(cursorRoot, 'agent.cmd')]),
+      env: { LOCALAPPDATA: LOCAL, PROCESSOR_ARCHITECTURE: 'ARM64' },
+    });
+    expect(arm?.launch?.unpack?.arch).toBe('arm64');
+  });
+
+  it('updates every npm install with npm into its own prefix, never with the tool’s own command', () => {
+    // `codex update` runs `npm install -g @openai/codex` and `opencode upgrade` runs
+    // `npm install -g opencode-ai@<version>`, both without a prefix (read from their programs,
+    // 2026-12-14; OpenCode's was seen installing into npm's default prefix from another one).
+    const other = join('D:', 'tools', 'npm');
+    for (const prefix of [NPM, other]) {
+      const installs: [string, string, string, string[]][] = [
+        [
+          'claude',
+          join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+          '@anthropic-ai/claude-code',
+          [],
+        ],
+        [
+          'codex',
+          join(prefix, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe'),
+          '@openai/codex',
+          [join(prefix, 'codex.cmd')],
+        ],
+        [
+          'opencode',
+          join(prefix, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+          'opencode-ai',
+          [],
+        ],
+        [
+          'grok',
+          join(HOME, '.grok', 'bin', 'grok.exe'),
+          '@xai-official/grok',
+          [
+            join(prefix, 'grok.cmd'),
+            join(prefix, 'node_modules', '@xai-official', 'grok', 'package.json'),
+          ],
+        ],
+      ];
+      for (const [id, path, name, files] of installs) {
+        const plan = planFor(provider(id, path), {
+          ...context(files),
+          env: { ...context().env, PATH: prefix },
+        });
+        expect(plan?.install, `${id} in ${prefix}`).toBe('npm');
+        expect(plan?.launch, `${id} in ${prefix}`).toEqual({
+          file: 'npm.cmd',
+          args: ['install', '-g', '--prefix', prefix, `${name}@latest`],
+        });
+        expect(plan?.folder).toBe(prefix);
+        expect(plan?.launch?.args).not.toContain('update');
+        expect(plan?.launch?.args).not.toContain('upgrade');
+      }
+    }
   });
 
   it('updates an npm install of Grok with npm, and its own install with its own command', () => {
@@ -108,14 +182,41 @@ describe('how a tool is checked and updated', () => {
         join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
       ]),
     );
-    expect(npmGrok).toEqual({
+    expect(npmGrok).toMatchObject({
       install: 'npm',
       feed: { kind: 'npm', package: '@xai-official/grok' },
-      launch: { file: 'npm.cmd', args: ['install', '-g', '@xai-official/grok@latest'] },
-      command: 'npm.cmd install -g @xai-official/grok@latest',
+      launch: {
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
+      },
+      command: commandLine({
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
+      }),
       folder: NPM,
     });
     expect(planFor(provider('grok', grok), context())?.command).toBe(`& ${quoted(grok)} update`);
+
+    // Its install script and the tool read `GROK_HOME` before `~/.grok` (bin/postinstall.js of
+    // @xai-official/grok 1.0.112, read 2026-12-14).
+    const moved = join('D:', 'tools', 'grok-home');
+    const movedGrok = join(moved, 'bin', 'grok.exe');
+    const withHome = (files: readonly string[]): PlanContext => ({
+      ...context(files),
+      env: { ...context().env, GROK_HOME: moved },
+    });
+    expect(
+      planFor(
+        provider('grok', movedGrok),
+        withHome([
+          join(NPM, 'grok.cmd'),
+          join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
+        ]),
+      )?.install,
+    ).toBe('npm');
+    expect(planFor(provider('grok', movedGrok), withHome([]))?.command).toBe(
+      `& ${quoted(movedGrok)} update`,
+    );
   });
 
   it('writes the update command as a person types it', () => {
@@ -163,16 +264,13 @@ describe('how a tool is checked and updated', () => {
       provider('claude', join('C:', 'Program Files', 'Claude', 'claude.exe')),
       context(),
     );
-    expect(elsewhere).toEqual({
+    expect(elsewhere).toMatchObject({
       install: 'other',
       feed: { kind: 'text', url: 'https://downloads.claude.ai/claude-code-releases/latest' },
       launch: null,
       command: null,
       folder: null,
     });
-    // An npm install without its launcher: Codex would not know npm manages it.
-    const codexExe = join(NPM, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe');
-    expect(planFor(provider('codex', codexExe), context())?.command).toBeNull();
     const scoop = join(HOME, 'scoop', 'apps', 'opencode', 'current', 'opencode.exe');
     expect(planFor(provider('opencode', scoop), context())?.command).toBeNull();
   });
@@ -207,7 +305,39 @@ describe('how a tool is checked and updated', () => {
       const plan = planFor(provider(id, path), context(files));
       expect(plan, id).not.toBeNull();
       if (plan !== null) hosts.add(new URL(feedUrl(plan.feed)).host);
+      const next = plan?.major?.successor;
+      if (next) hosts.add(new URL(feedUrl(next.feed)).host);
     }
     expect([...hosts].sort()).toEqual([...TOOL_UPDATE_HOSTS].sort());
+  });
+  it('knows the major each tool was checked with, and where its next major is published', () => {
+    const opencode = planFor(
+      provider('opencode', join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')),
+      context(),
+    );
+    expect(opencode?.major).toEqual({
+      checked: 1,
+      successor: {
+        feed: { kind: 'npm', package: '@opencode/cli' },
+        command: 'opencode upgrade --major',
+        convertsData: true,
+      },
+    });
+    const grok = planFor(provider('grok', join(HOME, '.grok', 'bin', 'grok.exe')), context());
+    expect(grok?.major?.successor?.feed).toEqual({
+      kind: 'text',
+      url: 'https://x.ai/cli/unified/latest-windows',
+    });
+    const claude = planFor(
+      provider('claude', join(HOME, '.local', 'bin', 'claude.exe')),
+      context(),
+    );
+    expect(claude?.major).toEqual({ checked: 2, successor: null });
+    const cursorRoot = join(LOCAL, 'cursor-agent');
+    const cursor = planFor(
+      provider('cursor', join(cursorRoot, 'versions', '2026.09.02-c22c1a3', 'node.exe')),
+      context([join(cursorRoot, 'agent.cmd')]),
+    );
+    expect(cursor?.major).toBeUndefined();
   });
 });

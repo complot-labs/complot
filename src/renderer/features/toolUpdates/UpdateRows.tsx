@@ -8,6 +8,7 @@
  * scrolls inside the container. No command and nothing monospace in a row.
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { majorOf } from '../../../shared/toolUpdates';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { useStrings } from '../../lib/i18n';
 import { Button, GroupLabel, Icon, IconButton, ScrollArea, Tooltip } from '../../ui';
@@ -158,6 +159,18 @@ function RowView({ row }: { readonly row: UpdateRow }) {
       line = <span className="tu-row-text">{s.updated}</span>;
       end = <span className="tu-row-amount">{state.version}</span>;
       break;
+    case 'major':
+      line = <Cut text={s.majorRow(String(majorOf(state.version) ?? state.version))} />;
+      end = (
+        <Button
+          size={ACTION}
+          variant="outline"
+          onClick={() => openSettings('accounts', row.providerId)}
+        >
+          {s.show}
+        </Button>
+      );
+      break;
     case 'failed':
       glyph = <Icon name="triangle-alert" size={14} />;
       line = <Cut text={state.failure === null ? s.failed : failureLine(state.failure, s)} />;
@@ -172,7 +185,7 @@ function RowView({ row }: { readonly row: UpdateRow }) {
       );
       break;
   }
-  const closable = state.kind === 'offer' || state.kind === 'failed';
+  const closable = state.kind === 'offer' || state.kind === 'failed' || state.kind === 'major';
   return (
     <li className="tu-row" data-state={state.kind}>
       <span className="tu-row-mark">
