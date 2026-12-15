@@ -72,6 +72,25 @@ export function TriggerMenu({
     setTipOffset(Math.max(0, Math.round(inside)) + TIP_GAP);
   };
 
+  // The list ends on a whole row: where the menu's height would cut one (a separator moves them
+  // off the grid), the list stops at the last row that fits and the rest scrolls into view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `items` is the trigger: new rows, new fit
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (box === null) return;
+    box.style.removeProperty('max-height');
+    if (box.scrollHeight <= box.clientHeight + 0.5) return;
+    const top = box.getBoundingClientRect().top;
+    const limit = top + box.clientHeight + 0.5;
+    let end = top;
+    for (const option of box.querySelectorAll('[role="option"]')) {
+      const bottom = option.getBoundingClientRect().bottom;
+      if (bottom > limit) break;
+      end = bottom;
+    }
+    if (end > top) box.style.maxHeight = `${Math.floor(end - top)}px`;
+  }, [items]);
+
   useLayoutEffect(() => {
     if (count === 0) return;
     list.current?.querySelector(`#${CSS.escape(rowId(id, active))}`)?.scrollIntoView({

@@ -464,7 +464,14 @@
     min-width: var(--menu-min-w);
   }
 
-  /* ── The @ and / menus: they belong to the editor, which keeps the focus ── */
+  /*
+   * ── The @ and / menus: they belong to the editor, which keeps the focus ──
+   * They open over the thread (a picture, a playing clip): the pill's dense body, so nothing
+   * behind them shows through their rows. The list ends on a whole row (TriggerMenu).
+   */
+  .ui-glass.ui-menu.composer-trigger {
+    --glass-paint: var(--glass-body-dialog);
+  }
   .ui-menu.composer-trigger {
     width: min(var(--popover-max-w), var(--anchor-width, 100vw));
     min-width: 0;
@@ -515,8 +522,9 @@
     user-select: none;
     cursor: default;
 
+    /* The middle between a long list and a short one: the rail, five or six rows and the effort. */
     &:has(.composer-rail) {
-      height: min(var(--available-height, 100vh), 23rem);
+      height: min(var(--available-height, 100vh), 18rem);
     }
   }
   .composer-rail {
