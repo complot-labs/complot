@@ -186,7 +186,7 @@ test('an added account is the same tool with another sign-in, switched where usa
     }));
 
     await openAccounts(page);
-    // Antigravity, Cursor and OpenCode are not here; the three that can are offered Add account,
+    // Cursor and OpenCode are not here; the three that can are offered Add account,
     // with no line on what a new account would start without: it starts with everything.
     for (const id of Object.keys(TOOLS)) {
       await expect(card(page, id).locator(`[data-add-account="${id}"]`)).toBeVisible();
@@ -417,6 +417,136 @@ test('own account signed out, an added one signed in: the tool is signed in ever
       page.getByText(
         'Signed in as bru…@example.com in an added home. Turn 1 of this conversation. My settings say model own-model.',
       ),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await app?.close();
+    removeDir(root);
+  }
+});
+
+test('Antigravity: one added account in the second store of the same home, used and removed', async () => {
+  const base = join(ROOT, '.tmp');
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(join(base, 'accounts-store-'));
+  const dataDir = join(root, 'data');
+  const folder = join(root, 'signin', 'antigravity');
+  // Antigravity's own home (scratch): the person's settings, a conversation, the first store's flag.
+  const own = join(root, 'own', 'antigravity');
+  put(join(own, 'settings.json'), JSON.stringify({ model: 'own-model' }));
+  put(join(own, 'antigravity-unified-session'), '');
+  put(join(own, 'antigravity-cli', 'conversations', 'earlier.pb'), 'earlier');
+  // The person's own account, in the first store (the credential store, here a file).
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'account.json'), JSON.stringify({ label: OWN, plan: 'Pro' }));
+  const store = join(own, 'antigravity-cli', 'antigravity-oauth-token');
+  const env = {
+    COMPLOT_PROVIDERS: 'demo,antigravity',
+    COMPLOT_TEST_STAND_INS: JSON.stringify({
+      antigravity: {
+        name: 'Antigravity',
+        accountFile: join(folder, 'account.json'),
+        storeHome: own,
+        reason: 'Antigravity is not signed in',
+        used: 70,
+      },
+    }),
+    COMPLOT_TEST_SIGN_IN: JSON.stringify({
+      tools: {
+        antigravity: {
+          script: STAND_IN,
+          args: ['antigravity', folder, OWN, 'Pro', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', own],
+        },
+      },
+      quietMs: 300,
+      limitMs: 120_000,
+    }),
+  };
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({
+      dataDir,
+      settings: { 'workspace.section': 'code', 'code.lastProvider': 'antigravity' },
+      env,
+    }));
+    const ownBefore = snapshot(own);
+
+    await openAccounts(page);
+    const tool = card(page, 'antigravity');
+    await expect(tool.locator('[data-add-account="antigravity"]')).toBeVisible();
+    writeFileSync(join(folder, 'next-address'), ADDED);
+    const home = await addAccount(page, 'antigravity', folder);
+    const row = tool.locator(`[data-account-home="${home}"]`);
+    await expect(row.locator('.acc-address-text')).toHaveText('bru…@example.com');
+    // Signed in to the second store, in the tool's own home: its file is the only thing added
+    // there, the person's own store is untouched, and nothing is linked anywhere.
+    expect(readFileSync(store, 'utf8')).toContain(ADDED);
+    expect(JSON.parse(readFileSync(join(folder, 'account.json'), 'utf8')).label).toBe(OWN);
+    const withStore = snapshot(own);
+    delete withStore[relative(own, store)];
+    expect(withStore).toEqual(ownBefore);
+    expect(readdirSync(join(dataDir, 'accounts', 'antigravity', home))).toEqual([]);
+    // One store, one added account: Add account is gone, with no line in its place.
+    await expect(tool.locator('[data-add-account="antigravity"]')).toHaveCount(0);
+    await expect(tool.locator('[data-add-account-block]')).toHaveCount(0);
+    await expect(tool.locator('[data-one-account]')).toHaveCount(0);
+    await closeSettings(page);
+
+    // The own account runs first.
+    await send(page, 'whichaccount');
+    await expect(
+      page.getByText('Signed in as ana…@example.com in my own home. Turn 1 of this conversation.', {
+        exact: false,
+      }),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Use, in the ring's popover: the same conversation goes on, on the added account, with the
+    // own home's settings.
+    await page.locator('.usage-indicator[data-provider="antigravity"]').hover();
+    const panel = popover(page).locator('.usage-panel[data-provider="antigravity"][data-shown]');
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('[data-account-block]')).toHaveCount(2);
+    const added = panel.locator(`[data-account-block="${home}"]`);
+    await expect(added).toContainText('bru…@example.com');
+    await added.locator(`[data-use-account="${home}"]`).click();
+    await expect(added.locator(`[data-in-use="${home}"]`)).toBeVisible();
+    await page.mouse.move(4, 400);
+    await expect(popover(page)).toHaveCount(0);
+    await send(page, 'whichaccount');
+    await expect(
+      page.getByText(
+        'Signed in as bru…@example.com in an added home. Turn 2 of this conversation. My settings say model own-model.',
+      ),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Remove, in Settings: its file goes, never the tool's sign-out; the home is as it was.
+    await openAccounts(page);
+    await expect(tool.locator(`[data-in-use="${home}"]`)).toHaveText('In use');
+    await tool.locator(`[data-account-menu="antigravity:${home}"]`).click();
+    await page.getByRole('menuitem', { name: 'Remove' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Remove this Antigravity account?' });
+    await expect(confirm).toContainText(
+      'Its sign-in is deleted from Antigravity, without signing out your own. Its threads stay.',
+    );
+    await confirm.getByRole('button', { name: 'Remove' }).click();
+    await expect(tool.locator(`[data-account-home="${home}"]`)).toHaveCount(0, {
+      timeout: 20_000,
+    });
+    expect(existsSync(store)).toBe(false);
+    expect(snapshot(own)).toEqual(ownBefore);
+    expect(readFileSync(join(folder, 'calls.txt'), 'utf8')).not.toContain('logout');
+    expect(JSON.parse(readFileSync(join(folder, 'account.json'), 'utf8')).label).toBe(OWN);
+    expect(existsSync(join(dataDir, 'accounts', 'antigravity', home))).toBe(false);
+    // The store is free again.
+    await expect(tool.locator('[data-add-account="antigravity"]')).toBeVisible();
+    await closeSettings(page);
+
+    // The conversation goes on, on the own account.
+    await send(page, 'whichaccount');
+    await expect(
+      page.getByText('Signed in as ana…@example.com in my own home. Turn 3 of this conversation.', {
+        exact: false,
+      }),
     ).toBeVisible({ timeout: 30_000 });
   } finally {
     await app?.close();
