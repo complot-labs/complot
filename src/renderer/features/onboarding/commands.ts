@@ -1,6 +1,8 @@
 /**
  * The command a person runs, in their own terminal, to set a tool up. The app
- * never runs it. Sign-in commands are the ones each tool's own message names;
+ * never runs these. A sign-in is shown here only for a tool the app cannot sign
+ * in to itself (`src/host/accounts/plans.ts` has the ones it can); each is
+ * the tool's own sign-in command, as its help names it;
  * install commands exist only for the installs the app's drivers look for:
  * the npm packages they find (Grok's as its package README writes it, see
  * `src/host/toolUpdates/plans.ts`) and Cursor's own install script, the
@@ -19,9 +21,10 @@ const INSTALL: Readonly<Record<string, string>> = {
 };
 
 const SIGN_IN: Readonly<Record<string, string>> = {
-  claude: 'claude',
+  claude: 'claude auth login',
   codex: 'codex login',
   cursor: 'agent login',
+  antigravity: 'agy login',
   grok: 'grok login',
   opencode: 'opencode auth login',
 };

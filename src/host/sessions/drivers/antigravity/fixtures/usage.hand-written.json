@@ -1,0 +1,36 @@
+{
+  "_written_by_hand": "Not recorded: on 2026-12-14 this computer's account answered `agy usage --json` with 'Eligibility check failed: Your current account is not eligible for Antigravity' (exit 1). Shape from the maker's issue github.com/google-antigravity/antigravity-cli/issues/1045 (command.data.groups[].buckets[] with window, remaining_fraction, reset_time), the JSON field names inside agy 1.5.30 (display_name, remaining_amount, disabled) and its release notes (fields absent when unknown; counted buckets give remaining_amount only); groups and windows from antigravity.google/docs/cli/commands/usage/ (each model group shares a weekly limit and a five-hour limit). The window words and every value are invented.",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "display_name": "Gemini Pro",
+          "buckets": [
+            {
+              "window": "weekly",
+              "remaining_fraction": 0.62,
+              "reset_time": "2026-12-21T08:00:00Z"
+            },
+            { "window": "5h", "remaining_fraction": 0.904, "reset_time": "2026-12-15T02:10:00Z" }
+          ]
+        },
+        {
+          "display_name": "Gemini Flash",
+          "buckets": [
+            { "window": "weekly", "remaining_fraction": 1, "reset_time": "2026-12-21T08:00:00Z" },
+            { "window": "5h", "disabled": true }
+          ]
+        },
+        {
+          "display_name": "Claude and GPT models",
+          "buckets": [
+            { "window": "weekly", "remaining_amount": 40, "reset_time": "2026-12-21T08:00:00Z" },
+            { "window": "5h", "reset_time": "2026-12-15T02:10:00Z" },
+            { "window": "5h", "remaining_fraction": 0, "reset_time": "2026-12-15T01:00:00Z" }
+          ]
+        }
+      ]
+    }
+  }
+}

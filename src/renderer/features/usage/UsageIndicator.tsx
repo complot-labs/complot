@@ -3,9 +3,10 @@
  * tool of the chat it sits in, else the most constrained tool. Hovering it, or
  * reaching it with the keyboard, opens that tool's usage, with a row of every
  * tool's mark (the composer's selector's tools, in its order) to look at the
- * others; a click opens Settings › Accounts at that tool. When its tool has no
- * figure and another tool has one, the ring says "no figure"; while no tool
- * has one, there is no ring.
+ * others with something to show; a click opens Settings › Accounts at that
+ * tool. A tool with nothing to show (no usage reported, or not ready) has no
+ * ring; while its figure is being read and another tool has one, the ring
+ * says so with dots; while no tool has a figure, there is no ring.
  */
 import './usage.css';
 import { Popover as Base } from '@base-ui/react/popover';
@@ -13,17 +14,15 @@ import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
-import { Button, Icon, Meter, Tooltip } from '../../ui';
+import { Icon, Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
-import { notReadyWords } from '../composer/blocked';
 import { ToolTab } from '../composer/controls/ToolTab';
-import { composerStrings } from '../composer/strings';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
 import { clampPercent, type Staleness, staleness, toneOf, windowName } from './model';
 import { refreshUsage, USAGE_PERIOD_MS, useUsage } from './store';
 import { usageStrings } from './strings';
-import { openOn, ringOf, type ToolUsage, toolRow, toolUsage, underName } from './switch';
+import { openOn, ringOf, toolRow, toolUsage, underName } from './switch';
 
 const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
@@ -62,11 +61,11 @@ function Ring({ percent, tone }: { readonly percent: number; readonly tone: stri
   );
 }
 
-/** Its tool has no figure: a ring of dots, which no share fills, so it never reads as 0 %. */
-function NoFigureRing() {
+/** Its tool's figure is being read: a ring of dots, which no share fills, so it never reads as 0 %. */
+function ReadingRing() {
   return (
     <svg
-      className="ui-ring usage-ring-none"
+      className="ui-ring usage-ring-reading"
       viewBox="0 0 14 14"
       fill="none"
       strokeWidth="1.75"
@@ -79,7 +78,6 @@ function NoFigureRing() {
 
 export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const s = useStrings(usageStrings);
-  const words = useStrings(composerStrings);
   const warnAt = useSetting('limits.warnAt');
   const { limits, providers } = useUsage();
   const [open, setOpen] = useState(false);
@@ -88,17 +86,18 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const [chosen, setChosen] = useState<string | null>(null);
 
   const home = openOn(providerId, providers, limits);
-  const ring = ringOf(home, limits, warnAt);
+  const ring = ringOf(home, providers, limits, warnAt);
   if (home === null || ring === null) return null;
 
   const nameOf = (id: string) => providers?.find((provider) => provider.id === id)?.name ?? id;
   const label = s.usageOf(nameOf(home));
+  const read = toolUsage(home, providers, limits);
   const said =
     ring.kind === 'figure'
       ? `${label} ${percentText(ring.percent)}`
-      : // No figure: its name once, then the rest of its line ("Cursor: Does not report its usage").
+      : // Being read: its name once, then the rest of its line ("Claude: Reading usage…").
         `${nameOf(home)}: ${underName(
-          usageLine(toolUsage(home, providers, limits), home, providers, s, words),
+          read.kind === 'reading' ? (read.failed ?? s.reading) : s.reading,
           nameOf(home),
         )}`;
 
@@ -114,8 +113,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
     setChosen(id);
     setNow(Date.now());
     // What is stored shows at once; a figure older than the slow timer's is read again.
-    const read = toolUsage(id, providers, limits);
-    if (read.kind === 'figure' || read.kind === 'reading') refreshUsage(id, USAGE_PERIOD_MS);
+    if (toolUsage(id, providers, limits).kind !== 'nothing') refreshUsage(id, USAGE_PERIOD_MS);
   };
 
   return (
@@ -141,7 +139,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             data-icon-only=""
             aria-label={said}
             data-tone={ring.kind === 'figure' ? ring.tone : undefined}
-            data-figure={ring.kind === 'none' ? 'none' : undefined}
+            data-figure={ring.kind === 'reading' ? 'reading' : undefined}
             data-provider={home}
             onKeyUp={(event) => {
               // Reached with Tab (its key comes up here), it opens as hover does; focus that comes
@@ -158,7 +156,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
         {ring.kind === 'figure' ? (
           <Ring percent={ring.percent} tone={ring.tone} />
         ) : (
-          <NoFigureRing />
+          <ReadingRing />
         )}
       </Base.Trigger>
       <Base.Portal>
@@ -191,26 +189,6 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   );
 }
 
-/** What a tool with no figure says, in one line: the popover's words, for the ring's label. */
-function usageLine(
-  read: ToolUsage,
-  id: string,
-  providers: readonly ProviderStatus[] | undefined,
-  s: (typeof usageStrings)['en'],
-  words: (typeof composerStrings)['en'],
-): string {
-  switch (read.kind) {
-    case 'none':
-      return read.line;
-    case 'reading':
-      return read.failed ?? s.reading;
-    case 'notReady':
-      return notReadyWords(providers?.find((provider) => provider.id === id) ?? null, words).reason;
-    case 'figure':
-      return '';
-  }
-}
-
 /**
  * The popover's body: the row of tools and one tool's usage. Every tool's usage
  * is laid out in the same place, the one shown on top, so the box takes the
@@ -233,7 +211,7 @@ export function UsageSwitch({
   readonly onLeave: () => void;
 }) {
   const base = useId();
-  const row = toolRow(providers);
+  const row = toolRow(providers, limits);
   const ids = row.map((tool) => tool.id);
   if (!ids.includes(shown)) ids.push(shown);
   const tabbed = row.length > 0;
@@ -253,13 +231,7 @@ export function UsageSwitch({
             inert={id !== shown}
             {...(tabbed ? { role: 'tabpanel', 'aria-labelledby': `${base}-tab-${id}` } : {})}
           >
-            <ToolPanel
-              providerId={id}
-              providers={providers}
-              limits={limits}
-              now={now}
-              onLeave={onLeave}
-            />
+            <ToolPanel providerId={id} providers={providers} limits={limits} now={now} />
           </div>
         ))}
       </div>
@@ -389,27 +361,22 @@ function ToolRow({
   );
 }
 
-/** One tool, as one tool reads: its name, its windows, its age; or why it has no figure. */
+/** One tool, as one tool reads: its name, its windows, its age; or that they are being read. */
 function ToolPanel({
   providerId,
   providers,
   limits,
   now,
-  onLeave,
 }: {
   readonly providerId: string;
   readonly providers: readonly ProviderStatus[] | undefined;
   readonly limits: readonly ProviderLimits[] | undefined;
   readonly now: number;
-  readonly onLeave: () => void;
 }) {
   const s = useStrings(usageStrings);
-  const words = useStrings(composerStrings);
   const provider = providers?.find((entry) => entry.id === providerId);
   const read = toolUsage(providerId, providers, limits);
   const stale = read.kind === 'figure' ? staleness(read.limits, now) : null;
-  const blocked =
-    read.kind === 'notReady' && provider !== undefined ? notReadyWords(provider, words) : null;
   // The popover is about usage: the title is the tool's name, and each line under it says the
   // rest once, never the name again.
   const name = provider?.name ?? providerId;
@@ -424,25 +391,8 @@ function ToolPanel({
         read.limits.windows.map((window) => (
           <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
         ))}
-      {read.kind === 'none' && <p className="usage-note">{underName(read.line, name)}</p>}
       {read.kind === 'reading' && (
         <p className="usage-note">{underName(read.failed ?? s.reading, name)}</p>
-      )}
-      {blocked !== null && (
-        <div className="usage-blocked">
-          <p className="usage-note">{underName(blocked.reason, name)}</p>
-          <Button
-            size={24}
-            variant="outline"
-            data-control="fix"
-            onClick={() => {
-              onLeave();
-              openSettings('accounts', providerId);
-            }}
-          >
-            {blocked.action}
-          </Button>
-        </div>
       )}
     </section>
   );

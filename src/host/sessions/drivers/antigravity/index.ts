@@ -12,7 +12,7 @@
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type { Capability, ProviderLimits, SessionControl } from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,
@@ -32,8 +32,9 @@ import {
 } from '../acp/process.ts';
 import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
-import { type AgyFeatures, type AgyModel, parseHelp, parseModels } from './catalog.ts';
+import { type AgyFeatures, type AgyModel, loginStatus, parseHelp, parseModels } from './catalog.ts';
 import { type AgyCatalog, buildControls, launchArgs, modelId, resolveValues } from './controls.ts';
+import { AgyUsage } from './limits.ts';
 import { AGY_ENV, type AgyControlSource, AgySession } from './session.ts';
 import { agyWords } from './strings.ts';
 
@@ -85,6 +86,16 @@ export class AgyDriver implements ProviderDriver {
   /** Every process and command this driver started, until it ends; refuses work after dispose. */
   readonly #life = new DriverLife('Antigravity');
   readonly #unavailable: Record<string, string> = {};
+  /** Its plan usage, through its own `usage` command (limits.ts). */
+  readonly #usage = new AgyUsage({
+    run: () => this.#run(),
+    words: () => this.#words(),
+    now: () => this.#now(),
+    cwd: () => {
+      mkdirSync(this.#context.cacheDir, { recursive: true });
+      return this.#context.cacheDir;
+    },
+  });
 
   constructor(context: DriverContext, deps: AgyDeps = {}) {
     this.#context = context;
@@ -199,6 +210,7 @@ export class AgyDriver implements ProviderDriver {
 
   async #probe(): Promise<ProviderProbe> {
     const words = this.#words();
+    this.#usage.forget();
     const base = { version: null, account: null, capabilities: [], missing: {} };
     const located = this.#locate();
     if (located.kind === 'overrideMissing') {
@@ -235,6 +247,21 @@ export class AgyDriver implements ProviderDriver {
         path,
       };
     }
+    // Who is signed in, as the tool says it (`agy login --status`); no stored sign-in is read.
+    const login = features.login
+      ? await this.#command(path, ['login', '--status'])
+          .then((result) => loginStatus(result.code, `${result.stdout}\n${result.stderr}`))
+          .catch(() => null)
+      : null;
+    if (login?.signedIn === false) {
+      return {
+        ...base,
+        version: features.version,
+        state: 'signedOut',
+        reason: words.signedOut,
+        path,
+      };
+    }
     // Warm the slow model list for the first controls request, once startup is over.
     if (this.#warm === null && this.#models === null) {
       this.#warm = setTimeout(() => {
@@ -250,20 +277,28 @@ export class AgyDriver implements ProviderDriver {
       steer: words.steer,
       images: words.images,
       fork: words.fork,
-      limits: words.limits,
+      ...(features.usage ? {} : { limits: words.limitsOldVersion }),
       instructions: words.instructions,
       tools: words.tools,
     };
     if (features.conversation) capabilities.push('resume');
+    if (features.usage) capabilities.push('limits');
     return {
       state: 'ready',
       reason: null,
       version: features.version,
       path,
-      account: null,
+      account: login?.label != null ? { label: login.label, plan: null } : null,
       capabilities,
       missing,
     };
+  }
+
+  /** Its plan usage, read with its own command; never a turn. */
+  async limits(): Promise<ProviderLimits | null> {
+    this.#life.check();
+    const located = this.#locate();
+    return located.kind === 'found' ? this.#usage.read(located.path) : null;
   }
 
   async #ready(path: string): Promise<AgyCatalog | null> {

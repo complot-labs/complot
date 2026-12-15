@@ -1,0 +1,61 @@
+/**
+ * What the account parts draw, as plain functions: the name a person gave an account, the
+ * addresses the half-hidden one must stay apart from, and how a sign-in that went wrong reads.
+ */
+import {
+  type AccountLabel,
+  accountKey,
+  isAddress,
+  type SignIn,
+  type SignInWay,
+} from '../../../shared/accounts';
+import type { ProviderStatus } from '../../../shared/sessions';
+import type { accountsStrings } from './strings';
+
+type Words = (typeof accountsStrings)['en'];
+
+/** The name the person gave this tool's account, or `null`. */
+export function nameOf(
+  labels: readonly AccountLabel[],
+  providerId: string,
+  account: string | null,
+): string | null {
+  if (account === null) return null;
+  const key = accountKey(providerId, account);
+  return (
+    labels.find((entry) => entry.providerId === providerId && entry.key === key)?.label ?? null
+  );
+}
+
+/** Every address the tools are signed in with: a half-hidden one shows enough to tell them apart. */
+export function addressesOf(providers: readonly ProviderStatus[]): string[] {
+  return providers
+    .map((provider) => provider.account?.label ?? null)
+    .filter((label): label is string => label !== null && isAddress(label));
+}
+
+/** The line a failed sign-in says, in the app's words. */
+export function failureLine(signIn: SignIn, tool: string, command: string, s: Words): string {
+  switch (signIn.failure) {
+    case 'notSignedIn':
+      return s.failedNobody(tool);
+    case 'timeout':
+      return s.failedTimeout;
+    case 'notStarted':
+      return s.failedStart(command);
+    case 'terminal':
+      return s.failedTerminal(tool);
+    default:
+      return s.failedExit(tool);
+  }
+}
+
+/** A sign-in that ended in a way the terminal mends offers the command to run there. */
+export function offersTerminal(signIn: SignIn): boolean {
+  return signIn.failure === 'terminal' || signIn.failure === 'notStarted';
+}
+
+/** The way a tool signs in, if the app knows one. */
+export function wayOf(ways: readonly SignInWay[], providerId: string): SignInWay | null {
+  return ways.find((way) => way.providerId === providerId) ?? null;
+}

@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { DriverContext } from '../../driver';
+import { recorder } from '../contract.test-suite';
+import { createDemoDriver } from '.';
 import { standInLoaders, standInsOf } from './stand-ins';
 
 let cacheDir: string;
@@ -72,4 +74,53 @@ it('each stand-in is the demo tool under that id and name, ready or not, reporti
 it('stands in only where the demo tool itself is switched on', async () => {
   const module = await standInLoaders(SPEC).codex?.();
   expect(module?.enabled?.()).toBe(false);
+});
+
+it('is signed out until its sign-in leaves an account, then names it', async () => {
+  process.env.COMPLOT_DEMO_DRIVER = '1';
+  const file = join(cacheDir, 'account.json');
+  const spec = JSON.stringify({
+    codex: { name: 'Codex', accountFile: file, reason: 'Codex is not signed in' },
+  });
+  const module = await standInLoaders(spec).codex?.();
+  const driver = await module?.default(context());
+  if (driver === undefined) throw new Error('no codex');
+  expect(await driver.probe()).toMatchObject({
+    state: 'signedOut',
+    reason: 'Codex is not signed in',
+    account: null,
+  });
+  writeFileSync(file, JSON.stringify({ label: 'ana.lopez@example.com', plan: 'Plus' }));
+  expect(await driver.probe()).toMatchObject({
+    state: 'ready',
+    account: { label: 'ana.lopez@example.com', plan: 'Plus' },
+  });
+  await driver.dispose();
+});
+
+it('a stand-in with no figure refuses a turn on its limit in its own sentence, as OpenCode does', async () => {
+  const driver = createDemoDriver(context(), {
+    delayMs: 1,
+    standIn: {
+      id: 'opencode',
+      name: 'OpenCode',
+      usage: false,
+      refuses: 'Free usage limit reached.',
+    },
+  });
+  try {
+    const rec = recorder(process.cwd());
+    const session = await driver.open(rec.options());
+    await session.send({ text: 'limit reached', attachments: [] });
+    const ended = await rec.next('turnEnded');
+    await session.close();
+    expect(
+      rec.events.flatMap((event) => (event.type === 'notice' ? [[event.code, event.text]] : [])),
+    ).toEqual([['limitReached', 'Free usage limit reached.']]);
+    // No figure goes with it, and the turn ends as a refused one does.
+    expect(rec.events.some((event) => event.type === 'limits')).toBe(false);
+    expect(ended).toMatchObject({ status: 'failed', error: 'Free usage limit reached.' });
+  } finally {
+    await driver.dispose();
+  }
 });

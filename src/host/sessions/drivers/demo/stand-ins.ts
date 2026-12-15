@@ -15,9 +15,19 @@ export interface StandIn {
   readonly usage?: boolean;
   /** Its 5-hour window while nothing has used it up. */
   readonly used?: number;
+  /**
+   * With `usage: false`: the sentence it refuses a turn with on its limit (a
+   * prompt with "limit reached"), as a tool with no figure does (OpenCode).
+   */
+  readonly refuses?: string;
   /** Not ready: its state and the reason it gives. */
   readonly state?: 'notInstalled' | 'signedOut' | 'unsupported' | 'error';
   readonly reason?: string;
+  /**
+   * Who is signed in, as a file the stand-in sign-in program writes (`{ label, plan }`): while
+   * it is missing the tool is signed out, with `reason`. Only test folders are named here.
+   */
+  readonly accountFile?: string;
 }
 
 export function standInsOf(raw: string | undefined): Readonly<Record<string, StandIn>> {

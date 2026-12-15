@@ -139,23 +139,37 @@
     }
   }
 
-  /* A tool with no figure: its one line, and for one that is not ready, what mends it. */
+  /* A tool whose figure is being read: its one line. */
   .usage-note {
     color: var(--text-2);
   }
-  .usage-blocked {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-8);
-  }
 
-  /* The ring of a tool with no figure: dots, in the quiet ink. */
-  .ui-ring.usage-ring-none {
+  /* The ring of a tool whose figure is being read: dots, in the quiet ink. */
+  .ui-ring.usage-ring-reading {
     color: var(--text-3);
     & > circle:only-child {
       stroke: currentColor;
     }
+  }
+
+  /*
+   * Settings › Accounts, a tool with no figure: its reason, and while it holds the sentence it
+   * refused a turn with, in the first ink (it is the tool's state now), then when it was seen.
+   */
+  .usage-none {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-wrap: pretty;
+  }
+  .usage-none-refusal {
+    color: var(--text);
+  }
+  .usage-none-seen {
+    color: var(--text-2);
   }
 
   /* ── The composer's warning line ──────────────────────────────────────── */

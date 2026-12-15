@@ -8,6 +8,7 @@ import {
   isEmail,
   maskEmail,
   percentText,
+  refusalLine,
   type UsageSample,
   usageLine,
   windowDuration,
@@ -105,6 +106,25 @@ describe('the words', () => {
   it('leaves out what is not known, and never writes a time that has passed', () => {
     expect(usageLine(win({ id: 'x', usedPercent: 40 }), NOW, 'en')).toBe('40 %');
     expect(usageLine(win({ id: 'x', usedPercent: 40, resetsAt: NOW - 1 }), NOW, 'en')).toBe('40 %');
+  });
+});
+
+describe('what a tool with no figure said when it refused', () => {
+  it('says its own sentence, untouched, and when it was seen, once', () => {
+    const refusal = { text: 'Free usage limit reached.', at: NOW - 12 * MINUTE };
+    expect(refusalLine('OpenCode', refusal, NOW, 'en', 'UTC')).toEqual({
+      said: 'OpenCode said: Free usage limit reached.',
+      seen: `Seen ${clockText(refusal.at, NOW, 'en', 'UTC')}`,
+    });
+    // Its words stay its own in Spanish: only the app's words around them change.
+    const es = refusalLine('OpenCode', refusal, NOW, 'es', 'UTC');
+    expect(es.said).toBe('OpenCode dijo: Free usage limit reached.');
+    expect(es.seen).toMatch(/^Visto a las? \d{1,2}:\d{2}$/);
+  });
+
+  it('a sentence seen another day says the day', () => {
+    const refusal = { text: 'Free usage limit reached.', at: NOW - 3 * DAY };
+    expect(refusalLine('OpenCode', refusal, NOW, 'en', 'UTC').seen).toMatch(/^Seen [A-Z][a-z]+day/);
   });
 });
 

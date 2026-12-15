@@ -1471,6 +1471,11 @@ export class SessionEngine {
           },
         });
         if (turn === null) runtime.log.settle();
+        if (event.code === 'limitReached') {
+          // For a tool with no figure, its own sentence is what its usage can say.
+          const providerId = this.#store.getThread(runtime.threadId)?.providerId;
+          if (providerId !== undefined) this.#o.limits.refused(providerId, event.text);
+        }
         return;
       }
       case 'turnEnded': {
@@ -1744,6 +1749,7 @@ export class SessionEngine {
       record.updatedAt = now;
       this.#store.saveThread(record);
       this.#emitThread(runtime.threadId, record);
+      if (status === 'completed') this.#o.limits.turnCompleted(record.providerId);
     }
     const outcome: TurnOutcome = {
       threadId: runtime.threadId,

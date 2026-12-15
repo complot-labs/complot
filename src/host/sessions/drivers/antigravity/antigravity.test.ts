@@ -190,6 +190,50 @@ describe('antigravity driver, replayed', () => {
     expect(probe.missing).toMatchObject({ approvals: words.approvals, images: words.images });
   });
 
+  it('asks the tool who is signed in where its help lists login (1.5.30)', async () => {
+    // `agy --help` on 1.5.30 lists the `login` subcommand; `agy login --status` exits 0 with
+    // "Signed in as <address> (Google OAuth)." when signed in and 1 when not.
+    const withLogin = (status: { code: number; stdout: string }): CommandRunner => {
+      const calls: string[] = [];
+      const runner: CommandRunner = async (spec, timeoutMs) => {
+        calls.push(spec.args.join(' '));
+        if (spec.args[0] === '--help') {
+          return {
+            code: 0,
+            stdout: `${HELP}\n  login           Sign in to your account\n`,
+            stderr: '',
+            timedOut: false,
+          };
+        }
+        if (spec.args[0] === 'login') return { ...status, stderr: '', timedOut: false };
+        return run(spec, timeoutMs);
+      };
+      return runner;
+    };
+    const signedIn = await setup(
+      SCENARIOS.tiny(),
+      undefined,
+      withLogin({ code: 0, stdout: 'Signed in as ana.lopez@example.com (Google OAuth).\n' }),
+    ).probe();
+    expect(signedIn).toMatchObject({
+      state: 'ready',
+      account: { label: 'ana.lopez@example.com', plan: null },
+    });
+    const signedOut = await setup(
+      SCENARIOS.tiny(),
+      undefined,
+      withLogin({ code: 1, stdout: 'Not signed in.\n' }),
+    ).probe();
+    expect(signedOut).toMatchObject({ state: 'signedOut', reason: words.signedOut });
+    // Any other ending says nothing about who is in: the tool stays ready.
+    const unclear = await setup(
+      SCENARIOS.tiny(),
+      undefined,
+      withLogin({ code: 2, stdout: '' }),
+    ).probe();
+    expect(unclear).toMatchObject({ state: 'ready', account: null });
+  });
+
   it('offers models with the efforts each lists, and modes in its own names', async () => {
     const driver = setup(SCENARIOS.tiny());
     const controls = await driver.controls(CONTROLS);

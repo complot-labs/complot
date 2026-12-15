@@ -222,7 +222,16 @@ describe('a tool waiting for its figure', () => {
     expect(awaiting(undefined)).toBeNull();
   });
 
-  it('names a window Grok counts in credits as it counts them', () => {
+  it('names Grok’s window as its usage screen does, its period’s limit', () => {
+    // Grok 1.0.112 names the row "Weekly limit": a row says the period, a sentence the limit.
+    const window = { id: 'weekly', label: 'Weekly limit', usedPercent: 37, resetsAt: null };
+    expect(windowName(window, usageStrings.en)).toBe('Weekly');
+    expect(windowName(window, usageStrings.es)).toBe('Semanal');
+    expect(limitName(window, usageStrings.en)).toBe('Weekly limit');
+    expect(limitName(window, usageStrings.es)).toBe('Límite semanal');
+  });
+
+  it('names a window a tool counts in credits as it counts them', () => {
     const window = { id: 'weekly', label: 'weekly credits', usedPercent: 37, resetsAt: null };
     expect(windowName(window, usageStrings.en)).toBe('Weekly credits');
     expect(windowName(window, usageStrings.es)).toBe('Créditos semanales');

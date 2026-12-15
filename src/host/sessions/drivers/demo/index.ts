@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import type {
   GenerateRequest,
@@ -240,6 +240,9 @@ async function callToolServer(
   }
 }
 
+/** A turn the tool refused, its sentence already said in a notice: it ends with no other. */
+class Refused extends Error {}
+
 class DemoSession implements DriverSession {
   readonly #options: SessionOptions;
   readonly #driver: DemoDriver;
@@ -361,13 +364,15 @@ class DemoSession implements DriverSession {
         this.#emit({ type: 'turnEnded', status: 'interrupted', model: model.label, error: null });
       } else {
         const message = error instanceof Error ? error.message : 'failed';
-        this.#emit({
-          type: 'notice',
-          level: 'error',
-          code: 'failed',
-          text: message,
-          resetsAt: null,
-        });
+        if (!(error instanceof Refused)) {
+          this.#emit({
+            type: 'notice',
+            level: 'error',
+            code: 'failed',
+            text: message,
+            resetsAt: null,
+          });
+        }
         this.#emit({ type: 'turnEnded', status: 'failed', model: model.label, error: message });
       }
     } finally {
@@ -558,6 +563,18 @@ class DemoSession implements DriverSession {
       case 'limit': {
         await this.#wait(signal);
         const reached = step.reached === true;
+        const refuses = this.#driver.refuses();
+        if (reached && refuses !== null) {
+          // A tool with no figure, as OpenCode does it: its sentence, and the turn ends.
+          this.#emit({
+            type: 'notice',
+            level: 'error',
+            code: 'limitReached',
+            text: refuses,
+            resetsAt: null,
+          });
+          throw new Refused(refuses);
+        }
         const limits = this.#driver.reach(reached ? 'reached' : 'warning', step.liftMs ?? null);
         this.#emit({ type: 'limits', limits });
         this.#emit({
@@ -632,6 +649,19 @@ class DemoSession implements DriverSession {
   }
 }
 
+/** The account a stand-in's sign-in left (`{ label, plan }`), or `null` while there is none. */
+function accountIn(file: string): { label: string | null; plan: string | null } | null {
+  try {
+    const read = JSON.parse(readFileSync(file, 'utf8')) as { label?: unknown; plan?: unknown };
+    return {
+      label: typeof read.label === 'string' ? read.label : null,
+      plan: typeof read.plan === 'string' ? read.plan : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class DemoDriver implements ProviderDriver {
   readonly id: string;
   readonly name: string;
@@ -693,7 +723,20 @@ export class DemoDriver implements ProviderDriver {
         missing: {},
       };
     }
-    const probe = this.#readyProbe();
+    const account = standIn?.accountFile === undefined ? undefined : accountIn(standIn.accountFile);
+    if (account === null) {
+      return {
+        state: 'signedOut',
+        reason: standIn?.reason ?? null,
+        version: '1.0.0',
+        path: null,
+        account: null,
+        capabilities: [],
+        missing: {},
+      };
+    }
+    const ready = this.#readyProbe();
+    const probe = account === undefined ? ready : { ...ready, account };
     return standIn?.usage === false
       ? { ...probe, capabilities: probe.capabilities.filter((c) => c !== 'limits') }
       : probe;
@@ -771,6 +814,12 @@ export class DemoDriver implements ProviderDriver {
   async limits(): Promise<ProviderLimits | null> {
     this.#life.check();
     return this.snapshot(this.#current());
+  }
+
+  /** A stand-in with no figure: the sentence it refuses a turn with on its limit. */
+  refuses(): string | null {
+    const standIn = this.#standIn;
+    return standIn?.usage === false ? (standIn.refuses ?? null) : null;
   }
 
   /** A turn used the plan up to a warning or to its limit; `liftMs` brings the reset near. */

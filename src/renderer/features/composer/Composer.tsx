@@ -29,6 +29,7 @@ import { MOTION } from '../../styles/motion';
 import { Button } from '../../ui/Button';
 import { cx } from '../../ui/cx';
 import { toast } from '../../ui/Toast';
+import { ComposerSignIn, SignInOr } from '../accounts';
 import {
   baseName,
   type Incoming,
@@ -838,16 +839,20 @@ export function Composer(props: ComposerProps) {
           <div className="composer-blocked" role="status">
             <span>{reason}</span>
             {onOpenSettings !== undefined && (
-              <Button
-                size={28}
-                variant="outline"
-                data-control="fix"
-                onClick={() => onOpenSettings(provider?.id ?? null)}
-              >
-                {action}
-              </Button>
+              // A tool the app can sign in to: Sign in runs here, its steps under this line.
+              <SignInOr provider={provider}>
+                <Button
+                  size={28}
+                  variant="outline"
+                  data-control="fix"
+                  onClick={() => onOpenSettings(provider?.id ?? null)}
+                >
+                  {action}
+                </Button>
+              </SignInOr>
             )}
           </div>
+          <ComposerSignIn provider={provider} />
           {scope !== null && canSwitchProvider && providers.length > 1 && (
             <div className="composer-foot">
               <div className="composer-left" />
