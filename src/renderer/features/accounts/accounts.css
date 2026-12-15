@@ -144,29 +144,43 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
   }
+  /*
+   * Short of room, the address shortens in the middle: the part before the @ gives way first
+   * (it shrinks a thousand times faster), the domain stays whole as long as anything can.
+   */
   .acc-address-text {
+    display: inline-flex;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .acc-address-start,
+  .acc-address-domain {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .acc-address-start {
+    flex: 0 1000 auto;
+  }
+  .acc-address-domain {
+    flex: 0 1 auto;
   }
 
   /* ── One account's row, under its tool's head ─────────────────────────── */
 
   /*
-   * In a tool with more than one account, the round mark comes first. Then the name, and the
-   * half-hidden address on its own line under it (or the address alone in the name's place);
-   * the plan, "In use" and the menu at the end; what more it says (its usage) under them, from
-   * the name's column. Empty lines take no room: the grid has no row gap. A settings row's inset
-   * and height.
+   * In a tool with more than one account, the round mark comes first. Then who it is: the name,
+   * and the half-hidden address under it in the second ink (or the address alone in the name's
+   * place); the plan, "In use" and the menu at the end, every row's menu in one column; what
+   * more it says (its usage) under them, from the name's column. Empty lines take no room: the
+   * grid has no row gap. A settings row's inset and height.
    */
   .acc-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: minmax(var(--h-control-sm), auto);
     grid-template-areas:
-      "title end"
-      "address address"
+      "who end"
       "more more";
     align-items: center;
     column-gap: var(--space-12);
@@ -176,13 +190,18 @@
     &[data-choice] {
       grid-template-columns: var(--check) minmax(0, 1fr) auto;
       grid-template-areas:
-        "mark title end"
-        ". address address"
+        "mark who end"
         ". more more";
     }
     &:has(> .acc-row-more) {
       padding-bottom: var(--space-12);
     }
+  }
+  .acc-row-who {
+    display: flex;
+    grid-area: who;
+    flex-direction: column;
+    min-width: 0;
   }
   /* The last row of a card follows its corners, so its hover never pokes out of them. */
   .ui-settings-card > .acc-row:last-child,
@@ -205,7 +224,6 @@
   /* The account's name leads, in the first ink; so does its address when it has no name. */
   .acc-row-title {
     display: flex;
-    grid-area: title;
     align-items: center;
     min-width: 0;
     color: var(--text);
@@ -222,11 +240,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Under a name, its address in the second ink, on a line of its own. */
+  /* Under a name, its address in the second ink, a size down, on a line of its own. */
   .acc-row-address {
     display: flex;
-    grid-area: address;
     min-width: 0;
+    & > .acc-address {
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
   }
   .acc-row-end {
     display: inline-flex;
@@ -258,18 +279,16 @@
       justify-self: end;
       visibility: hidden;
     }
+    /* The one in use says so in the first ink: it is what the row is about. */
     &[data-state="inUse"] > [data-word="inUse"] {
       visibility: visible;
+      color: var(--text);
     }
   }
   .acc-row[data-usable]:is(:hover, :has(.ui-radio:focus-visible))
     .acc-use-word
     > [data-word="use"] {
     visibility: visible;
-  }
-  /* The tool's own account has no menu: in a choice its place stays, so the ends line up. */
-  .acc-menu-place {
-    width: var(--hit-min);
   }
   /* What follows a row (a sign-in under way, a line about it, Add account) is parted by a hairline. */
   :is(.acc-row, .acc-rows) + .settings-block {
