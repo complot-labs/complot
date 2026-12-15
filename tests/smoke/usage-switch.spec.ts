@@ -53,6 +53,10 @@ async function openAccounts(page: Page): Promise<void> {
 }
 
 async function box(page: Page): Promise<{ width: number; height: number }> {
+  // A popover enters a little smaller than it is and grows: a box read on the way is not its size.
+  await popover(page).evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => null))),
+  );
   const measured = await popover(page).boundingBox();
   if (measured === null) throw new Error('the popover is not drawn');
   return { width: Math.round(measured.width), height: Math.round(measured.height) };
