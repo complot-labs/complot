@@ -8,7 +8,7 @@ import { createStore } from '../../lib/store';
 
 // -------------------------------------------------------------------- facts
 
-/** Facts by name (`window-material`, `projects`, `archived-threads`). Unknown facts are false. */
+/** Facts by name (`projects`, `archived-threads`). Unknown facts are false. */
 export const facts = createStore<Readonly<Record<string, boolean>>>({});
 
 export function setFact(name: string, value: boolean): void {

@@ -235,6 +235,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |
 | tool / coding tool | herramienta / herramienta de código | |
 | terminal | la terminal | el terminal |
+| Solid / Translucent (the material; of the window) | Sólido / Translúcido; Sólida / Translúcida | Transparente |
+| Background (the living dots); Interactive background | Fondo; Fondo interactivo | Fondo de pantalla |
+| a wave (sent by a click on the background) | una onda | una ola |
 | a limit resets | se restablece | se reinicia |
 | an app restarts | se reinicia | |
 | Something failed | Algo falló | Algo ha fallado |

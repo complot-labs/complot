@@ -1,6 +1,6 @@
 /**
  * Measures what the dot-matrix pieces cost in the real, built app, on this
- * machine: processor time and graphics load of every backdrop variant while
+ * machine: processor time and graphics load of the background while
  * it runs and while it is stopped, memory before, during and after, and the
  * cost of the agents' characters and of the working indicator.
  *
@@ -209,12 +209,15 @@ async function setShown(shown: boolean): Promise<void> {
   await wait(1500);
 }
 
-/** A fresh empty thread with one variant, filling the window, settled and running. */
-async function mount(variant: string): Promise<void> {
-  await click(`[data-choice="variant:${variant}"]`);
+/** A fresh empty thread, filling the window, settled and running; `none` sends at once, so nothing is left. */
+async function mount(variant: 'dots' | 'none'): Promise<void> {
   await click('[data-action="reset"]');
   await full(true);
   await wait(3000);
+  if (variant === 'none') {
+    await click('[data-action="send-now"]');
+    await wait(1000);
+  }
 }
 
 try {
@@ -241,11 +244,10 @@ try {
     await mount('none');
     await measure('backdrop: none (the baseline)', backdropNote);
     await full(false);
-    for (const variant of ['field', 'matrix', 'picture', 'still']) {
+    for (const variant of ['dots'] as const) {
       await mount(variant);
       await measure(`backdrop: ${variant}, running`, backdropNote);
       await full(false);
-      if (variant === 'still') continue;
       await click('[data-action="pause"]');
       await full(true);
       await wait(1500);
@@ -262,13 +264,13 @@ try {
     await wait(3000);
     await measure('memory: before (no backdrop)', backdropNote);
     await full(false);
-    await mount('field');
-    await measure('memory: during (field running)', backdropNote);
+    await mount('dots');
+    await measure('memory: during (dots running)', backdropNote);
     await click('[data-action="send"]');
     await wait(4000);
     await measure('memory: after the send', backdropNote);
     await full(false);
-    for (const variant of ['field', 'matrix', 'picture', 'field', 'matrix', 'picture']) {
+    for (const variant of ['dots', 'dots', 'dots', 'dots', 'dots', 'dots'] as const) {
       await mount(variant);
       await click('[data-action="send"]');
       await wait(1200);
@@ -290,28 +292,28 @@ try {
     await setShown(true);
     await full(false);
 
-    // The real stop conditions, on the field.
-    await mount('field');
+    // The real stop conditions.
+    await mount('dots');
     await app.evaluate(({ BrowserWindow }) => {
       const other = new BrowserWindow({ width: 320, height: 200, x: 40, y: 40 });
       other.focus();
       (globalThis as { other?: Electron.BrowserWindow }).other = other;
     });
     await wait(1500);
-    await measure('backdrop: field, window unfocused', backdropNote);
+    await measure('backdrop: window unfocused', backdropNote);
     await app.evaluate(({ BrowserWindow }) => {
       (globalThis as { other?: Electron.BrowserWindow }).other?.destroy();
       BrowserWindow.getAllWindows()[0]?.focus();
     });
     await wait(1000);
     await setShown(false);
-    await measure('backdrop: field, window hidden', backdropNote);
-    await measure('backdrop: field, window hidden, later', backdropNote);
+    await measure('backdrop: window hidden', backdropNote);
+    await measure('backdrop: window hidden, later', backdropNote);
     await setShown(true);
     await full(false);
     await click('[data-action="software"]');
-    await mount('field');
-    await measure('backdrop: field in software, running', backdropNote);
+    await mount('dots');
+    await measure('backdrop: in software, running', backdropNote);
     await full(false);
     await click('[data-action="software"]');
   }

@@ -107,7 +107,7 @@ export type ControlSpec =
 /** What a row's `visible` rule may look at. */
 export interface RowContext {
   get<K extends SettingKey>(key: K): SettingValue<K>;
-  /** A fact about this machine or this build, by name (`window-material`…). Unknown facts are false. */
+  /** A fact about this machine or this build, by name (`projects`…). Unknown facts are false. */
   has(fact: string): boolean;
 }
 

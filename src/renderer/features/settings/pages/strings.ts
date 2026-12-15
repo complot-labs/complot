@@ -50,14 +50,12 @@ export const appearancePageStrings = defineStrings({
     sampleCode: 'const total = items.reduce((sum, item) => sum + item.price, 0);',
     fontMissing: 'That font is not installed on this computer',
     customColor: 'Custom color',
-    pictureReplace: 'Choose another image',
   },
   es: {
     sampleProse: 'Así se leen los hilos, los diffs y las terminales',
     sampleCode: 'const total = items.reduce((sum, item) => sum + item.price, 0);',
     fontMissing: 'Esa fuente no está instalada en este equipo',
     customColor: 'Color personalizado',
-    pictureReplace: 'Elegir otra imagen',
   },
 });
 

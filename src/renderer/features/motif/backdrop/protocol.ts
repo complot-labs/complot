@@ -1,20 +1,15 @@
 /** What the page and the backdrop's worker say to each other. */
 
-import type { PictureId } from './pictures.ts';
-import type { DrawnVariant, LuminanceMap, Zone } from './scene.ts';
+import type { Zone } from './scene.ts';
 
 /** Everything the worker needs to draw a frame that does not change by itself. */
 export interface BackdropConfig {
-  readonly variant: DrawnVariant;
   readonly cols: number;
   readonly rows: number;
   /** CSS pixels per cell. */
   readonly cell: number;
   readonly zones: readonly Zone[];
   readonly color: readonly [number, number, number];
-  readonly invert: boolean;
-  /** Picture only: a bundled picture, or the person's own. */
-  readonly picture?: PictureId | LuminanceMap;
 }
 
 export type ToWorker =
@@ -29,7 +24,8 @@ export type ToWorker =
   | { readonly type: 'run'; readonly running: boolean }
   /** The pointer in cells, or `undefined` when it left. */
   | { readonly type: 'pointer'; readonly at?: readonly [number, number] }
-  | { readonly type: 'ripple'; readonly at: readonly [number, number] }
+  /** A press on the background, in cells: a wave starts there. */
+  | { readonly type: 'wave'; readonly at: readonly [number, number] }
   | { readonly type: 'dissolve'; readonly origin: readonly [number, number]; readonly ms: number }
   /** Development only: drop the WebGL context as a driver reset would. */
   | { readonly type: 'lose' }
@@ -51,11 +47,12 @@ export type FromWorker =
 
 /**
  * Frames per second. The ceiling is kept for what answers the person: the
- * light under the pointer, a ripple, the dissolve. At rest the pattern only
- * drifts, and half the rate shows the same thing for half the cost.
+ * light under the pointer, a wave, the dissolve. At rest the dots only
+ * breathe, slowly: a third of the rate shows the same thing for a third of
+ * the cost, and every frame is also a frame for whatever is frosted over it.
  */
 export const FRAME_RATE = 24;
-export const REST_FRAME_RATE = 12;
+export const REST_FRAME_RATE = 8;
 /** In software every frame is computed cell by cell: slower still. */
 export const SOFTWARE_FRAME_RATE = 12;
-export const SOFTWARE_REST_FRAME_RATE = 6;
+export const SOFTWARE_REST_FRAME_RATE = 4;

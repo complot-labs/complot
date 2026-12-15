@@ -167,7 +167,6 @@ async function start(): Promise<void> {
     preload: join(import.meta.dirname, '../preload/index.cjs'),
     icon: appIcon,
     state: new WindowStateFile(dataDir),
-    material: settings.get('appearance.material'),
     log: log.child('window'),
     mayClose: () => quit.quitting,
   });
@@ -238,7 +237,6 @@ async function start(): Promise<void> {
   settings.onChange((key) => {
     if (key === 'general.language') tray.refresh();
     if (key === 'appearance.theme') nativeTheme.themeSource = settings.get('appearance.theme');
-    if (key === 'appearance.material') mainWindow?.setMaterial(settings.get('appearance.material'));
   });
 
   app.on('second-instance', () => mainWindow?.show());

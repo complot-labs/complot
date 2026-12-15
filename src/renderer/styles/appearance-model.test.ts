@@ -8,7 +8,7 @@ import {
 
 const defaults: AppearanceSettings = {
   theme: 'system',
-  material: 'none',
+  material: 'solid',
   accent: 'mono',
   accentColor: '#4c8dff',
   contrast: 0,
@@ -26,7 +26,7 @@ describe('resolveAppearance', () => {
     const resolved = resolveAppearance(defaults, system);
     expect(resolved.attributes).toEqual({
       theme: 'dark',
-      material: 'none',
+      material: 'solid',
       accent: 'mono',
       font: 'default',
       glass: 'on',
@@ -61,10 +61,10 @@ describe('resolveAppearance', () => {
     expect(resolveAppearance({ ...defaults, glass: false }, less).attributes.glass).toBe('off');
     // The setting is only read: asking again without the system's wish gives the glass back.
     expect(resolveAppearance(defaults, system).attributes.glass).toBe('on');
-    // A window in the background, a reduced motion or a system backdrop change nothing here.
+    // A window in the background, a reduced motion or the translucent window change nothing here.
     expect(
       resolveAppearance(
-        { ...defaults, material: 'mica', reducedMotion: 'on' },
+        { ...defaults, material: 'translucent', reducedMotion: 'on' },
         { ...system, active: false },
       ).attributes.glass,
     ).toBe('on');

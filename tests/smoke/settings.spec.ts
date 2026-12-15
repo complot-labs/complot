@@ -173,7 +173,7 @@ test('a change applies at once, shows its reset, and goes back with it', async (
 
   // A dependent row appears with what it depends on, and leaves with it.
   await expect(row('appearance', 'backdrop-intensity')).toBeVisible();
-  await row('appearance', 'backdrop').getByRole('radio', { name: 'None' }).click();
+  await row('appearance', 'backdrop').getByRole('switch').click();
   await expect(row('appearance', 'backdrop-intensity')).toHaveCount(0);
   await row('appearance', 'backdrop').getByRole('button', { name: /Reset/ }).click();
   await expect(row('appearance', 'backdrop-intensity')).toBeVisible();

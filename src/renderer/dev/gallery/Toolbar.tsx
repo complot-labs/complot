@@ -185,13 +185,15 @@ export function Toolbar({
         </MenuCheckItem>
         <MenuSeparator />
         <MenuRadioGroup
-          value={material === 'none' ? 'none' : 'mica'}
-          onValueChange={(next: 'none' | 'mica') => void setSetting('appearance.material', next)}
+          value={material}
+          onValueChange={(next: 'solid' | 'translucent') =>
+            void setSetting('appearance.material', next)
+          }
         >
-          <MenuRadioItem icon="app-window" value="none">
+          <MenuRadioItem icon="app-window" value="solid">
             Solid window
           </MenuRadioItem>
-          <MenuRadioItem icon="layers" value="mica">
+          <MenuRadioItem icon="layers" value="translucent">
             Translucent window
           </MenuRadioItem>
         </MenuRadioGroup>

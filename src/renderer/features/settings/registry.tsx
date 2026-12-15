@@ -7,8 +7,6 @@ import { pageTools } from './page-tools';
 import { AccountsPage, AccountsTools } from './pages/accounts';
 import {
   AccentControl,
-  BackdropControl,
-  BackdropPictureControl,
   FontFamilyControl,
   TextSample,
   ThemeControl,
@@ -45,8 +43,6 @@ export const CONTROLS: Readonly<Record<string, CustomComponent>> = {
   'appearance.theme': ThemeControl,
   'appearance.accent': AccentControl,
   'appearance.fontFamily': FontFamilyControl,
-  'appearance.backdrop': BackdropControl,
-  'appearance.backdropPicture': BackdropPictureControl,
   'models.writer': WriterControl,
   'git.github': GithubControl,
   'git.identityName': IdentityNameControl,

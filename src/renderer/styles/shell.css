@@ -68,8 +68,8 @@
     corner-shape: squircle;
   }
   .shell-card {
-    border: var(--hair) solid var(--line);
-    background: var(--bg-surface);
+    border: var(--hair) solid var(--card-line);
+    background: var(--card-body);
   }
   .shell-main {
     display: flex;
@@ -112,6 +112,35 @@
     position: absolute;
     inset-block: 0 var(--card-gap);
     left: var(--sidebar-live);
+  }
+
+  /*
+   * The translucent window (docs/design.md §7.2): the living background lies behind the whole
+   * shell, and the docked sidebar is a pane of frosted material over it, one gap from the
+   * window edges. The pane is the sidebar's, not its content's: a section switch slides the
+   * rows over a pane that stays, and the section that leaves hides its own so two never stack.
+   */
+  :root[data-material="translucent"] .shell {
+    position: relative;
+    isolation: isolate;
+  }
+  :root[data-material="translucent"] .shell:not([data-narrow]) .shell-sidebar {
+    isolation: isolate;
+    &::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0 0 var(--card-gap) var(--card-gap);
+      border-radius: var(--r-xl-smooth);
+      corner-shape: squircle;
+      background: var(--frost-sheen), var(--frost-body);
+      box-shadow: var(--frost-rim), var(--frost-drop);
+      backdrop-filter: var(--frost-filter);
+      pointer-events: none;
+    }
+  }
+  :root[data-material="translucent"] .shell-section[data-phase="out"] > .shell-sidebar::before {
+    visibility: hidden;
   }
 
   /* ── Section switch: sidebar content slides 24 px and crossfades; the main area only crossfades ── */

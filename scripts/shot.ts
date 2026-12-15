@@ -2,12 +2,12 @@
  * Screenshot of the built app for a visual check, against a throwaway data folder.
  *
  *   pnpm shot -- --out shot.png [--route "/#/dev/gallery"] [--theme dark|light]
- *                [--material none|mica|acrylic] [--language en|es]
+ *                [--material solid|translucent] [--language en|es]
  *                [--width 1280 --height 800] [--frame] [--no-build] [--keep]
  *
  * By default it captures the page (web contents). `--frame` captures the
- * window from the screen instead, with the native caption buttons and the
- * system material; the window is brought to the front for that.
+ * window from the screen instead, with the native caption buttons; the
+ * window is brought to the front for that.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';

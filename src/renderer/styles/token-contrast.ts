@@ -413,8 +413,11 @@ export function worst(measurements: readonly Measurement[]): Measurement {
 
 // --------------------------------------------------------------------- glass
 
-/** The weights of the glass material (docs/design.md §2.6). */
-export const GLASS_WEIGHTS = ['regular', 'thick', 'dialog', 'bar'] as const;
+/**
+ * The weights of the glass material (docs/design.md §2.6), and the frosted sidebar of the
+ * translucent window (§7.2), which is the same material tinted with the window color.
+ */
+export const GLASS_WEIGHTS = ['regular', 'thick', 'dialog', 'bar', 'frost'] as const;
 export type GlassWeight = (typeof GLASS_WEIGHTS)[number];
 
 const GLASS_BODY: Readonly<
@@ -424,6 +427,7 @@ const GLASS_BODY: Readonly<
   thick: { layer: '--bg-raised', tint: '--glass-tint-thick', sheen: true },
   dialog: { layer: '--bg-raised', tint: '--glass-tint-dialog', sheen: true },
   bar: { layer: '--bg-surface', tint: '--glass-tint-bar', sheen: false },
+  frost: { layer: '--bg-window-solid', tint: '--frost-tint', sheen: true },
 };
 
 export const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 1 };

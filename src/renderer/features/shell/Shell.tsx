@@ -5,6 +5,7 @@ import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { Row } from '../../ui/Row';
 import { Splitter } from '../../ui/Splitter';
+import { ShellBackdrop } from '../motif/backdrop/ShellBackdrop';
 import { openSettings } from '../settings/dialog-store';
 import { ToolUpdateRows, useRowsInSight } from '../toolUpdates';
 import './commands';
@@ -118,6 +119,8 @@ export function Shell() {
       data-narrow={narrow ? '' : undefined}
       style={{ '--sidebar-live': `${width}px`, '--dir': direction } as CSSProperties}
     >
+      {/* The translucent window's living background, behind everything in the shell. */}
+      <ShellBackdrop />
       <TitleBar />
       <div className="shell-body">
         <div className="shell-card" />

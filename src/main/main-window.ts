@@ -1,6 +1,5 @@
 import { app, BrowserWindow } from 'electron';
 import type { Logger } from '../node/log';
-import type { WindowMaterial } from '../shared/appearance';
 import { IPC, type WindowChrome, type WindowVisibility } from '../shared/bridge';
 import { PRODUCT_NAME } from './paths';
 import { MIN_SIZE, WindowStateFile } from './window-state';
@@ -21,7 +20,6 @@ export interface MainWindowOptions {
   readonly preload: string;
   readonly icon: string;
   readonly state: WindowStateFile;
-  readonly material: WindowMaterial;
   readonly log: Logger;
   /** False while the app keeps running: closing then hides to the tray. */
   readonly mayClose: () => boolean;
@@ -32,8 +30,10 @@ const READY_FALLBACK_MS = 10_000;
 
 /**
  * The main window: native caption buttons through the window-controls overlay,
- * a Windows 11 backdrop material, hidden (not closed) by the close button, and
- * shown only once the renderer has painted with its theme applied.
+ * an opaque body (nothing behind the window ever shows through it: the
+ * translucent material lives inside the page), hidden (not closed) by the
+ * close button, and shown only once the renderer has painted with its theme
+ * applied.
  */
 export class MainWindow {
   readonly window: BrowserWindow;
@@ -55,7 +55,6 @@ export class MainWindow {
       titleBarStyle: 'hidden',
       // Real colors and height come from the renderer's tokens before the window is shown.
       titleBarOverlay: true,
-      backgroundMaterial: options.material,
       webPreferences: {
         preload: options.preload,
         contextIsolation: true,
@@ -131,10 +130,6 @@ export class MainWindow {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
-  }
-
-  setMaterial(material: WindowMaterial): void {
-    if (!this.window.isDestroyed()) this.window.setBackgroundMaterial(material);
   }
 
   applyChrome(chrome: WindowChrome): void {

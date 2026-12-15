@@ -213,7 +213,7 @@ How the rules above are carried out:
 
 - Frameless content with the native caption buttons kept (minimize, maximize with the snap flyout, close). The title bar is 40 px and is a drag region except for its controls.
 - Title bar, left to right: sidebar toggle · section switch **Code | Agents** (a two-segment pill, 28 px, sliding thumb in `--fill-2`) · quiet breadcrumb (project / thread, or the agent's name) centered in the remaining space, which never repeats a header (see below) · right-aligned tools for the active section · the caption buttons.
-- The sidebar and title bar paint `--bg-window`. The main area is the **content card**: `--bg-surface`, radius 12, a hairline, with a 6 px gap to the right and bottom window edges (and to the left when the sidebar is collapsed).
+- The sidebar and title bar paint `--bg-window`. The main area is the **content card**: `--bg-surface`, radius 12, a hairline, with a 6 px gap to the right and bottom window edges (and to the left when the sidebar is collapsed). In the translucent window (§7.2) the card paints nothing and the sidebar is a frosted pane over the base.
 - Sidebar: 264 px by default, resizable 208 – 420, collapsible. Below a 720 px window it becomes an overlay sheet.
   The width is kept (`workspace.sidebarWidth`); a double-click on the edge resets it, and dragging it well past the minimum collapses it. As a sheet it floats one gap from the window edges on the raised layer, over a scrim; Escape or a click outside closes it.
 - **Settings** has one home: the foot of the sidebar, as a full row, or as a glyph beside whatever a section puts in the foot (the usage ring and the account). When the sidebar is collapsed or is a sheet, the same glyph moves to the right of the title bar, so Settings is always one click away and never shown twice.
@@ -377,25 +377,23 @@ Components respond to their container. The named sizes are: `xs` < 420, `sm` 420
 
 ## 7. Optional layers
 
-### 7.1 Empty-state background
+### 7.1 The living background
 
-Off the reading column, behind the greeting only. Monochrome: dots in the ink (or the accent) at low alpha. A clear zone surrounds the greeting and the composer.
+One background, on by default: a grid of round dots (3, 4 or 5 px, three and a half dots apart) in the ink, or the accent, at low alpha. At rest the dots **breathe**: their brightness follows a slow drifting noise, drawn at 8 frames a second. A **press on the background** (not on a control, a picture or a line of text) sends a **wave** from that point: a bright crest that crosses the whole box at 640 px/s, steep in front with a soft wake, fading over 2.6 s; up to three cross at once. The pointer carries a soft light over an empty thread. While anything answers the person, 24 frames a second.
 
-| Variant | What it is |
-|---|---|
-| **Field** (default) | an ordered-dither field over slowly drifting noise, with a soft light that follows the pointer |
-| **Matrix** | a regular grid of round dots whose brightness breathes and reacts to the pointer |
-| **Picture** | a picture — a bundled one or the person's own — rendered as stippled dots |
-| **Still** | a static grain, no script; also the fallback for reduced motion and battery |
-| **None** | nothing |
+Controls in Appearance › Living background: **Background** (on/off), **Interactive background** (on by default; off, the dots only breathe; it does not exist while the background is off), intensity (10 – 100), dot size, dot color (ink or accent, only with a chromatic accent).
 
-Controls in Appearance: variant, intensity (10 – 100), dot size (3 / 4 / 5 px), color (ink or accent). Rendering rules: one pixel per dot cell, upscaled crisp; drawn in a worker at 24 fps at most; stopped when the window is hidden or unfocused, when the thread is not empty, and when anything covers the center; static on battery; never under a blurred surface; released entirely after the first message.
+Where it lives: in the solid window, behind the empty thread only, with a clear zone around the greeting and the composer; the first message dissolves it (a ring leaves the composer and takes the dots) and releases everything. In the translucent window (§7.2) it lies behind the whole shell: full on an empty thread (which hands it its clear zones), at a third and without the light behind reading.
+
+Rendering rules: one pixel per dot cell, upscaled crisp, drawn in a worker (WebGL, software when there is none); stopped when the window is hidden, minimized or unfocused, when anything covers the center, on battery and with reduced motion (the system's or the app's), where it holds its last frame; a wave never waits to finish later.
 
 ### 7.2 Window material
 
-Appearance → Window: **Solid** (default) or **Translucent** (the system's Mica material). In Translucent only the window layer (`--bg-window`: title bar, sidebar, the gap) lets the material through, tinted at 72 % (dark) / 65 % (light). The content card and every text-heavy surface stay at 96 % or more. When the system turns transparency off, or the window is inactive, the same tokens resolve to their solid values and the app still looks intended.
+Appearance → Window: **Solid** (default) or **Translucent**. The window is opaque in both: the desktop and other windows never show through the app. Translucent is a material inside it, after the floating sidebar of the best desktop programs: the content card paints nothing, so the chat area is the **base** (the surface, with the living background behind the whole shell), and the docked sidebar is a **pane of frosted material** over that base, one gap from the window edges, radius 12: the window color at `--frost-tint` (62 % dark / 60 % light) over `blur(10px) saturate(1.7)` and the glass clamp, with the glass rim, a sheen along its top and `--drop-pill`. Depth between the sidebar and the chat, not a hole to the desktop. Everything that floats (§2.6) is frosted over the same base.
 
-The window's material and **Glass** (§2.6, the row under it) are two settings that combine: one is what the window is made of, the other what floats inside it. Glass replaced the earlier "Translucent menus" switch.
+With Glass off (or the system asking for less transparency) the pane stays, solid, with its rim and shadow, and nothing is blurred. Nothing is blurred while the window is hidden. On the pane every ink level keeps the floor it keeps on the solid sidebar, over the base and over the brightest the dots can reach it (token-contrast.test.ts). A stored system material (`mica`, `acrylic`) reads as Translucent, `none` as Solid.
+
+The window's material and **Glass** (§2.6, the row under it) are two settings that combine: one is what the window is made of, the other what floats inside it.
 
 ## 8. Words
 

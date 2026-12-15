@@ -1,40 +1,41 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
-import type { BackdropColor, BackdropVariant } from '../../../../shared/appearance';
+import type { BackdropColor } from '../../../../shared/appearance';
 import { watchOnScreen } from '../../../lib/on-screen';
 import { onWindowVisibility } from '../../../lib/visibility';
 import { type Rgb, sameRgb, toRgb } from '../rgb';
-import { dissolves } from './math';
-import type { PictureId } from './pictures';
 import type { BackdropConfig, Renderer } from './protocol';
-import { cellSize, cellsFor, type DrawnVariant, type LuminanceMap, MAX_ZONES } from './scene';
+import { cellSize, cellsFor, MAX_ZONES } from './scene';
 import { BackdropSession } from './session';
+import { type BackdropZone, stageNote } from './shared';
 import { type Conditions, shouldRun, stopReasons } from './stop';
 import '../motif.css';
 
-/** A rectangle in CSS pixels, measured from the top left corner of the backdrop. */
-export interface BackdropZone {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type { BackdropZone } from './shared';
 
 export interface BackdropProps {
-  readonly variant: BackdropVariant;
+  /** Off: nothing is drawn (Appearance → Background). */
+  readonly on?: boolean;
   /** 10 to 100. */
   readonly intensity?: number;
   /** 3, 4 or 5 pixels. */
   readonly dotSize?: number;
   readonly color?: BackdropColor;
+  /** A press on the background sends a wave through the dots, and the pointer carries a light. */
+  readonly interactive?: boolean;
+  /**
+   * The shell already draws the background behind everything (the translucent window): this
+   * one draws nothing and only tells it where the empty thread is.
+   */
+  readonly shared?: boolean;
   /**
    * Where nothing may be drawn: the greeting, then the composer. The last zone
    * is where the dissolve starts.
    */
   readonly clearZones?: readonly BackdropZone[];
-  /** For `picture`: one that ships with the app, or the person's own, reduced. */
-  readonly picture?: PictureId | LuminanceMap;
   /** The composer has text: the backdrop calms to 60 %. */
   readonly calm?: boolean;
+  /** Behind reading rather than an empty thread: the dots rest at a third and carry no light. */
+  readonly quiet?: boolean;
   /** The first message was sent: the backdrop dissolves and releases everything. */
   readonly leaving?: boolean;
   /** Called once nothing is left of it; unmount it then. */
@@ -55,6 +56,8 @@ export const BACKDROP_DISSOLVE_MS = 280;
 const NO_ZONES: readonly BackdropZone[] = [];
 const INTERACTIVE =
   'a, button, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="textbox"], [role="menuitem"], [role="option"], [tabindex]';
+/** What is content even where it has no text: a picture, a drawing, a frame. */
+const MEDIA = 'img, svg, video, canvas, iframe, picture';
 
 type Phase = 'waiting' | 'shown' | 'settled' | 'leaving' | 'gone';
 
@@ -76,15 +79,42 @@ function coveredAt(backdrop: Element, container: Element): boolean {
 }
 
 /**
- * The dotted background of the empty thread. Mount it inside a positioned
+ * True when a press landed on the background: not on a control, a picture or a
+ * line of text. The element pressed is the deepest one under the pointer, so
+ * any text there is one of its own text nodes.
+ */
+export function onBackground(event: PointerEvent): boolean {
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
+  if (target.closest(INTERACTIVE) !== null || target.closest(MEDIA) !== null) return false;
+  for (const node of target.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE || (node.textContent ?? '').trim() === '') continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const box of range.getClientRects()) {
+      if (
+        event.clientX >= box.left &&
+        event.clientX <= box.right &&
+        event.clientY >= box.top &&
+        event.clientY <= box.bottom
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * The living background: a grid of dots that breathes at rest, and a wave
+ * from wherever the background is pressed. Mount it inside a positioned
  * container that isolates its stacking (`isolation: isolate`): it fills the
- * container, behind everything in it. Never mount it under a blurred surface.
+ * container, behind everything in it.
  */
 export function Backdrop(props: BackdropProps) {
-  const { variant } = props;
-  if (variant === 'none') return <NoBackdrop {...props} />;
-  if (variant === 'still') return <StillBackdrop {...props} />;
-  return <DrawnBackdrop {...props} variant={variant} />;
+  if (props.on === false) return <NoBackdrop {...props} />;
+  if (props.shared === true) return <StageNoteBackdrop {...props} />;
+  return <DrawnBackdrop {...props} />;
 }
 
 function useLatest<T>(value: T): { readonly current: T } {
@@ -102,68 +132,57 @@ function NoBackdrop({ leaving = false, onGone }: BackdropProps) {
   return null;
 }
 
-function levelOf(phase: Phase, intensity: number, calm: boolean): number {
-  if (phase !== 'shown' && phase !== 'settled') return 0;
-  return (Math.min(100, Math.max(10, intensity)) / 100) * (calm ? 0.6 : 1);
-}
-
-/** A static grain: one small picture repeated by CSS, no script and no canvas. */
-function StillBackdrop({
-  intensity = 60,
-  dotSize = 4,
-  color = 'ink',
+/**
+ * The empty thread while the shell draws the background: tells it where the
+ * thread's clear zones are, in window coordinates, for as long as the thread
+ * is empty and on screen.
+ */
+function StageNoteBackdrop({
   clearZones = NO_ZONES,
   calm = false,
   leaving = false,
+  paused = false,
   onGone,
 }: BackdropProps) {
-  const [phase, setPhase] = useState<Phase>('waiting');
+  const root = useRef<HTMLDivElement>(null);
   const gone = useLatest(onGone);
+  const [box, setBox] = useState<{ readonly left: number; readonly top: number } | undefined>();
 
   useEffect(() => {
-    const timer = setTimeout(() => setPhase('shown'), BACKDROP_DELAY_MS);
-    return () => clearTimeout(timer);
+    if (leaving) gone.current?.();
+  }, [leaving, gone]);
+
+  useEffect(() => {
+    const element = root.current;
+    if (element === null) return;
+    const measure = (): void => {
+      const rect = element.getBoundingClientRect();
+      setBox((now) =>
+        now?.left === rect.left && now.top === rect.top ? now : { left: rect.left, top: rect.top },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    if (!leaving) return;
-    setPhase((now) => (now === 'gone' ? now : 'leaving'));
-    const timer = setTimeout(() => {
-      setPhase('gone');
-      gone.current?.();
-    }, BACKDROP_DISSOLVE_MS);
-    return () => clearTimeout(timer);
-  }, [leaving, gone]);
+    if (leaving || paused || box === undefined) return;
+    stageNote.set({
+      calm,
+      zones: clearZones.map((zone) => ({ ...zone, x: zone.x + box.left, y: zone.y + box.top })),
+    });
+    return () => stageNote.set(undefined);
+  }, [leaving, paused, box, calm, clearZones]);
 
-  if (phase === 'gone') return null;
-  const zone = (index: number): string | undefined => {
-    const rect = clearZones[index];
-    if (rect === undefined) return undefined;
-    // A soft oval over the zone: the grain is taken out under it.
-    const width = rect.width * 0.72 + 110;
-    const height = rect.height * 0.72 + 110;
-    const x = rect.x + rect.width / 2;
-    const y = rect.y + rect.height / 2;
-    return `radial-gradient(ellipse ${width}px ${height}px at ${x}px ${y}px, black 55%, transparent 100%)`;
-  };
-  const style = {
-    '--motif-level': levelOf(phase, intensity, calm),
-    '--motif-zone-1': zone(0),
-    '--motif-zone-2': zone(1),
-  } as CSSProperties;
-  return (
-    <div
-      className="motif-backdrop"
-      data-variant="still"
-      data-color={color}
-      data-phase={phase}
-      data-dot={Math.min(5, Math.max(3, Math.round(dotSize)))}
-      aria-hidden="true"
-      style={style}
-    >
-      <div className="motif-backdrop-layer motif-backdrop-still" />
-    </div>
-  );
+  return <div ref={root} className="motif-backdrop" data-note="" aria-hidden="true" />;
+}
+
+function levelOf(phase: Phase, intensity: number, calm: boolean, quiet: boolean): number {
+  if (phase !== 'shown' && phase !== 'settled') return 0;
+  const strength = Math.min(100, Math.max(10, intensity)) / 100;
+  return strength * (quiet ? 0.35 : calm ? 0.6 : 1);
 }
 
 interface Box {
@@ -173,20 +192,20 @@ interface Box {
 
 type Battery = EventTarget & { readonly charging: boolean };
 
-function DrawnBackdrop({
-  variant,
+export function DrawnBackdrop({
   intensity = 60,
   dotSize = 4,
   color = 'ink',
+  interactive = true,
   clearZones = NO_ZONES,
-  picture = 'peaks',
   calm = false,
+  quiet = false,
   leaving = false,
   onGone,
   paused = false,
   software = false,
   slow = false,
-}: BackdropProps & { readonly variant: DrawnVariant }) {
+}: BackdropProps) {
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const session = useRef<BackdropSession | undefined>(undefined);
@@ -195,14 +214,13 @@ function DrawnBackdrop({
   const [armed, setArmed] = useState(false);
   const [box, setBox] = useState<Box | undefined>(undefined);
   const [ink, setInk] = useState<Rgb | undefined>(undefined);
-  const [lightTheme, setLightTheme] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   /** Counts the sessions opened, so the effects that follow one start over with the next. */
   const [opened, setOpened] = useState(0);
   const gone = useLatest(onGone);
 
   const size = Math.min(5, Math.max(3, Math.round(dotSize)));
-  const cell = cellSize(variant, size);
+  const cell = cellSize(size);
 
   // The box, in whole pixels.
   useEffect(() => {
@@ -224,7 +242,6 @@ function DrawnBackdrop({
     const read = (): void => {
       const next = toRgb(getComputedStyle(element).color);
       setInk((now) => (sameRgb(now, next) ? now : next));
-      setLightTheme(document.documentElement.dataset.theme === 'light');
     };
     read();
     const observer = new MutationObserver(read);
@@ -245,7 +262,6 @@ function DrawnBackdrop({
       return undefined;
     }
     return {
-      variant,
       cols: cellsFor(box.width, cell),
       rows: cellsFor(box.height, cell),
       cell,
@@ -256,12 +272,8 @@ function DrawnBackdrop({
         height: zone.height / cell,
       })),
       color: ink,
-      // A bundled picture is a drawing: its dots are its subject in both themes. A person's
-      // picture keeps its light and dark: on a light theme the dots are its shadows.
-      invert: lightTheme && typeof picture === 'object',
-      ...(variant === 'picture' ? { picture } : {}),
     };
-  }, [variant, box, ink, lightTheme, cell, clearZones, picture]);
+  }, [box, ink, cell, clearZones]);
   const latest = useLatest(config);
   const measured = config !== undefined;
 
@@ -316,13 +328,16 @@ function DrawnBackdrop({
     const element = root.current;
     if (element === null) return;
     const container = element.parentElement ?? element;
+    const html = document.documentElement;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Reduced motion: the system's, or Appearance → Reduced motion (`data-motion`).
+    const reduced = (): boolean => motion.matches || html.dataset.motion === 'reduce';
     const state: { -readonly [K in keyof Conditions]: Conditions[K] } = {
-      windowVisible: document.documentElement.dataset.window !== 'hidden',
+      windowVisible: html.dataset.window !== 'hidden',
       windowFocused: document.hasFocus(),
       onScreen: true,
       covered: false,
-      reducedMotion: motion.matches,
+      reducedMotion: reduced(),
       onBattery: false,
       paused,
       settled: phase === 'settled',
@@ -377,10 +392,12 @@ function DrawnBackdrop({
       apply();
     });
     const reduce = (): void => {
-      state.reducedMotion = motion.matches;
+      state.reducedMotion = reduced();
       apply();
     };
     motion.addEventListener('change', reduce);
+    const setting = new MutationObserver(reduce);
+    setting.observe(html, { attributes: true, attributeFilter: ['data-motion'] });
     const layers = new MutationObserver(() => {
       if (watch !== undefined) look();
     });
@@ -408,17 +425,25 @@ function DrawnBackdrop({
       window.removeEventListener('blur', blur);
       offScreen();
       motion.removeEventListener('change', reduce);
+      setting.disconnect();
       layers.disconnect();
       if (watch !== undefined) clearInterval(watch);
       battery?.removeEventListener('chargingchange', charge);
     };
   }, [phase, paused, opened]);
 
-  // The pointer's light, and a ripple for a click on empty space.
+  // The pointer's light, and a wave for a press on the background.
+  const lit = interactive && !quiet;
   useEffect(() => {
     const element = root.current;
     const container = element?.parentElement;
-    if (phase !== 'settled' || element === null || container === null || container === undefined) {
+    if (
+      !interactive ||
+      phase !== 'settled' ||
+      element === null ||
+      container === null ||
+      container === undefined
+    ) {
       return;
     }
     let last = 0;
@@ -433,21 +458,24 @@ function DrawnBackdrop({
     };
     const leave = (): void => session.current?.pointer(undefined);
     const press = (event: PointerEvent): void => {
-      if (!running.current || event.button !== 0) return;
-      if (event.target instanceof Element && event.target.closest(INTERACTIVE) !== null) return;
-      session.current?.ripple(cellAt(event));
+      if (!running.current || event.button !== 0 || !onBackground(event)) return;
+      session.current?.wave(cellAt(event));
     };
-    window.addEventListener('pointermove', move, { passive: true });
-    document.documentElement.addEventListener('pointerleave', leave);
+    if (lit) {
+      window.addEventListener('pointermove', move, { passive: true });
+      document.documentElement.addEventListener('pointerleave', leave);
+    } else {
+      session.current?.pointer(undefined);
+    }
     container.addEventListener('pointerdown', press);
     return () => {
       window.removeEventListener('pointermove', move);
       document.documentElement.removeEventListener('pointerleave', leave);
       container.removeEventListener('pointerdown', press);
     };
-  }, [phase, cell]);
+  }, [phase, cell, interactive, lit]);
 
-  // The way out: the picture falls apart while it moves, and simply fades when it is still.
+  // The way out: a ring leaves the composer and takes the dots with it; still, they simply fade.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the moment `leaving` turns true matters
   useEffect(() => {
     if (!leaving) return;
@@ -462,7 +490,7 @@ function DrawnBackdrop({
     };
     const live = session.current;
     const now = latest.current;
-    if (live !== undefined && now !== undefined && running.current && dissolves(variant)) {
+    if (live !== undefined && now !== undefined && running.current) {
       const origin = now.zones.at(-1);
       const from: readonly [number, number] =
         origin === undefined
@@ -483,9 +511,9 @@ function DrawnBackdrop({
 
   if (phase === 'gone') return null;
   const style = {
-    '--motif-level': levelOf(phase, intensity, calm),
+    '--motif-level': levelOf(phase, intensity, calm, quiet),
     '--motif-cell': `${cell}px`,
-    '--motif-dot': `${variant === 'matrix' ? size / 2 : cell * 0.38}px`,
+    '--motif-dot': `${size / 2}px`,
     '--motif-cols': config?.cols ?? 1,
     '--motif-rows': config?.rows ?? 1,
   } as CSSProperties;
@@ -493,7 +521,6 @@ function DrawnBackdrop({
     <div
       ref={root}
       className="motif-backdrop"
-      data-variant={variant}
       data-color={color}
       data-phase={phase}
       aria-hidden="true"
