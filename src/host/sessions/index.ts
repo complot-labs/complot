@@ -313,5 +313,12 @@ function handlers(engine: SessionEngine): Handlers {
           p.threadId === null || p.threadId === undefined ? null : v.id(p.threadId, 'threadId'),
       });
     },
+    earlierSessions: (raw) => {
+      const p = v.record(raw);
+      return engine.earlierSessions({
+        providerId: v.id(p.providerId, 'providerId'),
+        cwd: v.path(p.cwd, 'cwd'),
+      });
+    },
   };
 }

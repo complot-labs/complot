@@ -208,12 +208,19 @@ export class CodeService {
         path: project.path,
       });
     }
+    const resume = params.resume ?? null;
+    if (resume !== null && project === null) {
+      throw new RpcError('invalid_params', 'An earlier session continues in its project');
+    }
+    // An earlier session continues in the folder it ran in: a new worktree would not hold its work.
     const choice =
-      params.workspace === 'default'
-        ? project?.git.isRepository === true
-          ? project.settings.defaultWorkspace
-          : 'root'
-        : params.workspace;
+      resume !== null
+        ? 'root'
+        : params.workspace === 'default'
+          ? project?.git.isRepository === true
+            ? project.settings.defaultWorkspace
+            : 'root'
+          : params.workspace;
     const worktree = project !== null && choice === 'worktree';
     if (worktree && !project.git.isRepository) {
       throw new RpcError('code.not_repository', 'This project has no git repository');
@@ -233,8 +240,9 @@ export class CodeService {
       cwd,
       providerId: params.providerId,
       controls: params.controls,
-      title: null,
+      title: resume?.title ?? null,
       instructions: null,
+      ...(resume === null ? {} : { providerSessionId: resume.sessionId }),
     });
     // Before anything can start the tool: the thread begins in the account that was picked.
     if (home !== undefined) this.#o.accounts?.().choose(thread.id, home);

@@ -27,6 +27,7 @@ import type { Language } from '../../shared/i18n';
 import type {
   Attachment,
   Capability,
+  EarlierSession,
   GenerateRequest,
   GenerateResult,
   NoticeAction,
@@ -66,6 +67,8 @@ export interface ProviderProbe {
   readonly account: { readonly label: string | null; readonly plan: string | null } | null;
   readonly capabilities: readonly Capability[];
   readonly missing: Readonly<Record<string, string>>;
+  /** `earlierSessions` works for this version (it lists, and resume continues what it lists). */
+  readonly listsSessions?: boolean;
 }
 
 /** A tool server the app offers to the session (browser, memory…). Streamable HTTP on loopback. */
@@ -261,6 +264,11 @@ export interface ProviderDriver {
   homeLimits?(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null>;
   /** One-shot, tool-less writing with the tool's cheapest suitable model. */
   generate?(request: GenerateRequest): Promise<GenerateResult>;
+  /**
+   * The tool's own earlier sessions in `cwd`, newest first, read the tool's own way and only read:
+   * never a turn, nothing written. Present on drivers whose probe can say `listsSessions`.
+   */
+  earlierSessions?(cwd: string): Promise<readonly EarlierSession[]>;
   /**
    * The tool is about to be updated (or just was): close what the driver keeps open between
    * sessions (a shared connection) and forget what it read from the tool (its models), so the

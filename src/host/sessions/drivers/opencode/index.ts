@@ -35,7 +35,11 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Capability, SessionControl } from '../../../../shared/sessions.ts';
+import type {
+  Capability,
+  EarlierSession,
+  SessionControl,
+} from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,
@@ -44,6 +48,7 @@ import type {
   ProviderProbe,
   SessionOptions,
 } from '../../driver.ts';
+import { listEarlierSessions, listsSessions } from '../acp/earlier.ts';
 import { npmShimDirs, onPath, resolveExecutable } from '../acp/executable.ts';
 import { handshake } from '../acp/handshake.ts';
 import { RpcFailure } from '../acp/jsonrpc.ts';
@@ -619,7 +624,26 @@ export class OpenCodeDriver implements ProviderDriver {
         ...(instructions ? {} : { instructions: words.instructions }),
         sandbox: words.sandbox,
       },
+      listsSessions: listsSessions(caps),
     };
+  }
+
+  /** Its own sessions of the project in `cwd`: `session/list`, asked of OpenCode started there. */
+  async earlierSessions(cwd: string): Promise<readonly EarlierSession[]> {
+    this.#life.check();
+    const located = this.#locate();
+    if (located.kind !== 'found') return [];
+    return listEarlierSessions(
+      {
+        spec: { path: located.path, args: OPENCODE_ARGS, cwd, env: OPENCODE_ENV },
+        start: this.#start(),
+        clientVersion: this.#deps.clientVersion ?? '0.0.0',
+        timeoutMs: 30_000,
+        signal: this.#life.signal,
+        log: this.#context.log,
+      },
+      cwd,
+    );
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {

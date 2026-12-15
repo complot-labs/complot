@@ -233,6 +233,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
 | Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |
+| Earlier sessions (a tool's own sessions in a project, under `/`, continued as a thread); one without a name: Untitled session | Sesiones anteriores; Sesión sin título | Sesiones previas; Historial |
 | tool / coding tool | herramienta / herramienta de código | |
 | terminal | la terminal | el terminal |
 | a limit resets | se restablece | se reinicia |

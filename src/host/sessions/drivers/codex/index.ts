@@ -11,6 +11,7 @@
 import { mkdirSync } from 'node:fs';
 import type {
   Capability,
+  EarlierSession,
   GenerateRequest,
   GenerateResult,
   ProviderLimits,
@@ -24,6 +25,7 @@ import type {
   ProviderDriver,
   ProviderProbe,
 } from '../../driver.ts';
+import { toMillis } from '../../earlier.ts';
 import { DISPOSE_GRACE_MS, DriverLife, KILL_WAIT_MS, settlesWithin } from '../lifecycle.ts';
 import {
   type ClientIdentity,
@@ -55,12 +57,15 @@ const OPTIONAL = [
   'turn/interrupt',
   'thread/resume',
   'thread/fork',
+  'thread/list',
   'account/rateLimits/read',
   'windowsSandbox/readiness',
   'windowsSandbox/setupStart',
 ] as const;
 
 const SERVICE_IDLE_MS = 30_000;
+/** Earlier threads asked for at once: more than a picker shows. */
+const EARLIER_LIMIT = 60;
 const CATALOG_TTL_MS = 5 * 60_000;
 
 /** The contract's context, plus what this driver can use when the engine offers it. */
@@ -470,7 +475,11 @@ export class CodexDriver implements ProviderDriver {
   private capabilities(
     missing: ReadonlySet<string>,
     accountKind: string | null,
-  ): { capabilities: Capability[]; missing: Record<string, string> } {
+  ): {
+    capabilities: Capability[];
+    missing: Record<string, string>;
+    listsSessions: boolean;
+  } {
     const strings = this.strings;
     const capabilities: Capability[] = [
       'approvals',
@@ -493,7 +502,35 @@ export class CodexDriver implements ProviderDriver {
         absent.limits = strings.limitsNeedPlan;
       else capabilities.push(capability);
     }
-    return { capabilities, missing: absent };
+    // Its own threads in a folder are listed by `thread/list` and continued by `thread/resume`.
+    const listsSessions = !missing.has('thread/list') && !missing.has('thread/resume');
+    return { capabilities, missing: absent, listsSessions };
+  }
+
+  /** The tool's own threads whose folder is `cwd`, newest first: `thread/list`, read only. */
+  async earlierSessions(cwd: string): Promise<readonly EarlierSession[]> {
+    const page = await this.withService((connection) =>
+      connection.rpc.request<{ data?: unknown } | null>('thread/list', {
+        cwd,
+        limit: EARLIER_LIMIT,
+        sortKey: 'updated_at',
+        sortDirection: 'desc',
+        archived: false,
+      }),
+    );
+    const rows = Array.isArray(page?.data) ? page.data : [];
+    const out: EarlierSession[] = [];
+    for (const row of rows) {
+      const thread = row as { id?: unknown; name?: unknown; preview?: unknown; updatedAt?: unknown };
+      if (typeof thread?.id !== 'string') continue;
+      const name = typeof thread.name === 'string' && thread.name.trim() !== '' ? thread.name : null;
+      out.push({
+        id: thread.id,
+        title: name ?? (typeof thread.preview === 'string' ? thread.preview : null),
+        updatedAt: toMillis(thread.updatedAt),
+      });
+    }
+    return out;
   }
 
   // ------------------------------------------------------------ controls

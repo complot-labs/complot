@@ -57,6 +57,7 @@ import {
 } from './actions';
 import { loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
+import { showEarlierSessions } from './EarlierSessions';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
@@ -393,10 +394,41 @@ function Screen() {
     workspace?.state !== 'preparing' &&
     workspace?.state !== 'failed';
   const toolCommands = useToolCommands(provider?.id ?? null, thread?.id ?? null);
+  // The tool's own earlier sessions in this project: offered where the tool lists them and its
+  // resume continues them, in a project (a thread without one has no folder of its own to ask).
+  const earlierProject =
+    thread === undefined ? (resolved.project?.id ?? null) : projectIdOf(thread, workspace);
+  const earlierFolder =
+    earlierProject === null
+      ? null
+      : (data.projects.find((project) => project.id === earlierProject && project.exists)?.path ??
+        null);
+  const earlierTool =
+    provider !== null &&
+    provider.state === 'ready' &&
+    provider.listsSessions === true &&
+    provider.capabilities.includes('resume')
+      ? provider.id
+      : null;
   const commands = useMemo<readonly ComposerCommand[]>(() => {
     // The tool's own commands first, as it reported them; then the app's. A new thread that
     // has not started offers no New thread: it is one already.
     const list: ComposerCommand[] = [...toolCommandRows(toolCommands)];
+    if (earlierTool !== null && earlierProject !== null && earlierFolder !== null) {
+      list.push({
+        id: 'code.earlier',
+        name: 'resume',
+        source: 'app',
+        title: s.earlierSessions,
+        icon: 'history',
+        run: () =>
+          showEarlierSessions({
+            providerId: earlierTool,
+            projectId: earlierProject,
+            cwd: earlierFolder,
+          }),
+      });
+    }
     if (thread !== undefined) {
       const id = thread.id;
       list.push({
@@ -427,7 +459,7 @@ function Screen() {
       });
     }
     return list;
-  }, [thread, canFork, s, toolCommands]);
+  }, [thread, canFork, s, toolCommands, earlierTool, earlierProject, earlierFolder]);
 
   const recall = useMemo(
     () =>
