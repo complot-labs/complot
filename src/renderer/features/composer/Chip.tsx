@@ -1,7 +1,9 @@
 import { memo } from 'react';
+import { mediaKindOf } from '../../../shared/media';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Tooltip } from '../../ui/Tooltip';
+import { clipLength } from './attachments';
 import { composerStrings } from './strings';
 import type { ComposerChip } from './types';
 
@@ -16,7 +18,8 @@ function glyphOf(chip: ComposerChip): IconName {
     case 'mention':
       return chip.folder ? 'folder' : 'at-sign';
     case 'file':
-      return chip.folder ? 'folder' : 'file';
+      if (chip.folder) return 'folder';
+      return mediaKindOf(chip.path) === 'video' ? 'video' : 'file';
     case 'image':
       return 'image';
     case 'text':
@@ -39,14 +42,18 @@ function keepFocus(event: { preventDefault(): void }): void {
 export const ChipBody = memo(function ChipBody({ chip, onRemove, onExpand }: ChipBodyProps) {
   const s = useStrings(composerStrings);
   const name = chip.kind === 'text' ? s.pastedText : chip.name;
+  // The picture itself for an image, a frame of it for a clip.
+  const picture =
+    chip.kind === 'image' ? chip.thumb : chip.kind === 'file' ? (chip.clip?.thumb ?? null) : null;
+  const seconds = chip.kind === 'file' ? (chip.clip?.seconds ?? null) : null;
   let tip: React.ReactNode;
   if (chip.kind === 'text') {
     const lines = chip.text.split('\n').length;
     tip = s.pastedDetail(count.format(chip.text.length), count.format(lines));
-  } else if (chip.kind === 'image' && chip.thumb !== null) {
+  } else if (picture !== null) {
     tip = (
       <span className="composer-preview">
-        <img src={chip.thumb} alt="" />
+        <img src={picture} alt="" />
         <span>{chip.path}</span>
       </span>
     );
@@ -68,14 +75,15 @@ export const ChipBody = memo(function ChipBody({ chip, onRemove, onExpand }: Chi
           onMouseDown={keepFocus}
           onClick={() => onRemove(chip.id)}
         >
-          {chip.kind === 'image' && chip.thumb !== null ? (
-            <img src={chip.thumb} alt="" />
+          {picture !== null ? (
+            <img src={picture} alt="" />
           ) : (
             <Icon name={glyphOf(chip)} size={12} />
           )}
           <Icon name="x" size={12} className="composer-chip-x" />
         </button>
         <span className="composer-chip-label">{name}</span>
+        {seconds !== null && <span className="composer-chip-length">{clipLength(seconds)}</span>}
         {chip.kind === 'text' && (
           <button
             type="button"

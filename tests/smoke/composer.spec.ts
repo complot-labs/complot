@@ -367,13 +367,12 @@ test('a tool that takes no pictures does not offer them and says why on a drop',
   );
   await expect(chips('tool-grok')).toHaveCount(0);
 
-  // Attach is its own button in the row, the file picker at once; `+` no longer repeats it.
+  // Pictures and videos have their own button in the row, for every tool; `+` keeps any file.
   await expect(control('tool-grok', 'attach')).toBeVisible();
   await expect(control('tool-claude', 'attach')).toBeVisible();
   await control('tool-grok', 'add').click();
-  await expect(page.getByRole('menu')).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Attach files' })).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: 'Attach images' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Attach files' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Attach pictures and videos' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // The menu leaves with a short transition; the next press comes once it is gone.
   await expect(page.getByRole('menu')).toHaveCount(0);

@@ -220,6 +220,12 @@
       background: var(--fill-2);
     }
   }
+  /* A clip's length beside its name, in the second ink. */
+  .composer-chip-length {
+    flex: none;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
   /* A picture under the pointer: the same thumbnail, large enough to recognize. */
   .composer-preview {
     display: flex;

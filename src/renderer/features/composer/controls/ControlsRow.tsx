@@ -43,7 +43,7 @@ export interface ControlsRowProps {
   readonly onHandOff?: ((pick: ProviderPick) => void) | undefined;
   readonly context: ContextUsage | null | undefined;
   readonly plus: PlusMenuProps;
-  /** Attach: the file picker at once, several files at a time (pictures and videos too). */
+  /** Attach: the picker of pictures and videos at once, several at a time. */
   readonly onAttach: (() => void) | undefined;
   /** The right group: the microphone slot and Send, or whatever replaces them while recording. */
   readonly end: ReactNode;
@@ -130,7 +130,7 @@ export function ControlsRow({
       <div className="composer-add">
         {onAttach !== undefined && (
           <IconButton
-            label={s.attachFiles}
+            label={s.attachImage}
             icon="paperclip"
             tooltipSide="top"
             data-control="attach"
