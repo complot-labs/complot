@@ -17,6 +17,7 @@ import type {
   DriverContext,
   DriverFactory,
   DriverSession,
+  HomeAccount,
   ProviderDriver,
   ProviderProbe,
   SessionOptions,
@@ -87,15 +88,9 @@ export class AgyDriver implements ProviderDriver {
   readonly #life = new DriverLife('Antigravity');
   readonly #unavailable: Record<string, string> = {};
   /** Its plan usage, through its own `usage` command (limits.ts). */
-  readonly #usage = new AgyUsage({
-    run: () => this.#run(),
-    words: () => this.#words(),
-    now: () => this.#now(),
-    cwd: () => {
-      mkdirSync(this.#context.cacheDir, { recursive: true });
-      return this.#context.cacheDir;
-    },
-  });
+  readonly #usage = this.#usageReader();
+  /** Each added account's, by its environment: one account's answer is never another's. */
+  readonly #homeUsage = new Map<string, AgyUsage>();
 
   constructor(context: DriverContext, deps: AgyDeps = {}) {
     this.#context = context;
@@ -104,6 +99,19 @@ export class AgyDriver implements ProviderDriver {
 
   #words() {
     return agyWords(this.#context.language);
+  }
+
+  #usageReader(env?: Readonly<Record<string, string>>): AgyUsage {
+    return new AgyUsage({
+      run: () => this.#run(),
+      words: () => this.#words(),
+      now: () => this.#now(),
+      cwd: () => {
+        mkdirSync(this.#context.cacheDir, { recursive: true });
+        return this.#context.cacheDir;
+      },
+      ...(env === undefined ? {} : { env }),
+    });
   }
 
   #now(): number {
@@ -133,9 +141,13 @@ export class AgyDriver implements ProviderDriver {
     );
   }
 
-  #command(path: string, args: readonly string[]) {
+  /** One short command; `env`: an added account's, none for the person's own. */
+  #command(path: string, args: readonly string[], env: Readonly<Record<string, string>> = {}) {
     mkdirSync(this.#context.cacheDir, { recursive: true });
-    return this.#run()({ path, args, cwd: this.#context.cacheDir, env: AGY_ENV }, 60_000);
+    return this.#run()(
+      { path, args, cwd: this.#context.cacheDir, env: { ...env, ...AGY_ENV } },
+      60_000,
+    );
   }
 
   /** The flags this version takes, from its own help. */
@@ -211,6 +223,7 @@ export class AgyDriver implements ProviderDriver {
   async #probe(): Promise<ProviderProbe> {
     const words = this.#words();
     this.#usage.forget();
+    for (const usage of this.#homeUsage.values()) usage.forget();
     const base = { version: null, account: null, capabilities: [], missing: {} };
     const located = this.#locate();
     if (located.kind === 'overrideMissing') {
@@ -299,6 +312,48 @@ export class AgyDriver implements ProviderDriver {
     this.#life.check();
     const located = this.#locate();
     return located.kind === 'found' ? this.#usage.read(located.path) : null;
+  }
+
+  /**
+   * Who is signed in to an added account: `agy login --status` in that account's environment
+   * (`env`), as the probe asks it for the person's own. Exit 0 with "Signed in as …", 1 with
+   * "Error: not signed in…" (1.5.31, read with both of an added account's variables).
+   */
+  async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
+    this.#life.check();
+    const words = this.#words();
+    const located = this.#locate();
+    if (located.kind !== 'found') {
+      return { state: 'error', reason: words.notInstalled, account: null };
+    }
+    try {
+      const result = await this.#command(located.path, ['login', '--status'], env);
+      if (result.timedOut) return { state: 'error', reason: words.probeTimedOut, account: null };
+      const login = loginStatus(result.code, `${result.stdout}\n${result.stderr}`);
+      if (login === null) {
+        return { state: 'error', reason: words.probeExit(result.code ?? null), account: null };
+      }
+      return login.signedIn
+        ? { state: 'ready', reason: null, account: { label: login.label, plan: null } }
+        : { state: 'signedOut', reason: words.signedOut, account: null };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return { state: 'error', reason: words.probeFailed(detail), account: null };
+    }
+  }
+
+  /** An added account's usage: `agy usage --json` in its environment, never another's figure. */
+  async homeLimits(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null> {
+    this.#life.check();
+    const located = this.#locate();
+    if (located.kind !== 'found') return null;
+    const key = JSON.stringify(Object.entries(env).sort(([a], [b]) => a.localeCompare(b)));
+    let usage = this.#homeUsage.get(key);
+    if (usage === undefined) {
+      usage = this.#usageReader(env);
+      this.#homeUsage.set(key, usage);
+    }
+    return usage.read(located.path);
   }
 
   async #ready(path: string): Promise<AgyCatalog | null> {
