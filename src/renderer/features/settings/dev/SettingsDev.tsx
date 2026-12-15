@@ -44,7 +44,7 @@ function tools(w: SettingsDevWords): ProviderStatus[] {
     const provider = byId.get(id);
     if (provider !== undefined) list.push({ ...provider, ...patch });
   };
-  add('claude', { account: { label: 'ada@example.com', plan: 'Max' }, version: '2.1.0' });
+  add('claude', { account: { label: 'ada@example.com', plan: 'Claude Ultra' }, version: '2.1.0' });
   add('codex', { account: { label: 'ada@example.com', plan: 'Plus' }, version: '0.150.0' });
   add('opencode', { state: 'signedOut', reason: w.signedOut, account: null, version: '1.4.2' });
   add('grok', { account: { label: 'ada@example.com', plan: null }, version: '0.9.1' });

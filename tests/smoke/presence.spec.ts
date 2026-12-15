@@ -33,6 +33,21 @@ async function jump(page: Page, shiftMs: number): Promise<string> {
   return decision;
 }
 
+/**
+ * The chief's day turns at four in the morning, so a jump of some hours means one thing at noon
+ * and another near midnight. Every run starts its story at nine in the morning of the chief's
+ * clock, whatever the hour of the computer.
+ */
+const STORY_STARTS_AT_HOUR = 9;
+
+function untilMorning(): number {
+  const now = new Date();
+  const morning = new Date(now);
+  morning.setHours(STORY_STARTS_AT_HOUR, 0, 0, 0);
+  if (morning.getTime() <= now.getTime()) morning.setDate(morning.getDate() + 1);
+  return morning.getTime() - now.getTime();
+}
+
 async function idle(page: Page): Promise<void> {
   // A turn just asked for may not have started yet: give it the moment to.
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 5_000 }).catch(() => undefined);
@@ -90,6 +105,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
     const tip = page.locator(`${room} [data-card="tip"]`);
 
     await test.step('a chief made today said its hello: no second greeting the same day', async () => {
+      await jump(page, untilMorning());
       await page.locator('[data-action="create-chief"]').click();
       await page.locator('[data-form="create-agent"] [data-action="create"]').click();
       await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
