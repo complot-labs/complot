@@ -126,7 +126,7 @@ No session was started to read them.
 | Control | Id | Label | Checked against |
 |---|---|---|---|
 | Agent | `build`, `plan` | Build, Plan | the agents it lists (`agent list` on 1, `debug agents` on 2, which names them itself) |
-| Model | the id it lists | the name its session gives; on 2 the id's own words (Big Pickle) until a session named it | `models --verbose` on 1; `models` on 2 lists ids alone |
+| Model | the id it lists | `name` of `models --verbose` on 1 (Big Pickle); on 2 the name its session's model option gives ("OpenCode / Muse Ember 1.1 Free", after the provider), the id written properly until a session named it | `models --verbose` on 1; `models` on 2 lists ids alone (2.5.1) |
 | Variant | as reported | as reported, in sentence case | the model's own variants (on 2 only from a session, after the model is chosen) |
 | Permissions | — | Ask first, As configured, Free | the app's words over the tool's `edit`, `bash` (2 calls it `shell`) and `external_directory` permissions |
 | Model group | the provider id | OpenCode, Anthropic, OpenAI… | the provider names it lists |
@@ -141,8 +141,15 @@ No session was started to read them.
 | | `force` | Run everything | `--force` in `--help` ("Run Everything") |
 | Plan (2026.12.14) | — | none | `agent status --format json` names the person and the team, not the plan |
 
-Model names are proper names and are drawn as the tool gives them; a model known only by its id
-is named from the id (`claude-haiku-4-5-20251001` → "Claude Haiku 4.5").
+Model names are proper names and are drawn as the tool gives them, from each tool's own list:
+Claude Code's `displayName` at start, Codex's `displayName` in `model/list`, Grok's `name` in a
+session's `availableModels`, the name `agy models` and `agent models` print after the id,
+OpenCode's as above. The id is only what is sent back to the tool. A model the tool names only by
+its id, or in small letters, is written properly by `modelNameFromId()` in `wording.ts`: capitals
+for words, acronyms and makers' spellings (GPT, GLM, VL, DeepSeek, MiMo), every number and date
+kept exactly (`muse-ember-1.1-free` → "Muse Ember 1.1 Free", `claude-haiku-4-5-20251001` →
+"Claude Haiku 4.5 20251001"). The line under a turn uses the name the tool's list gave the model
+that answered (`TurnSummary.modelName`).
 
 ### The glyph of a value
 
