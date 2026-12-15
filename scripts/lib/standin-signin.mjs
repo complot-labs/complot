@@ -23,7 +23,9 @@
  * terminal), `deaf` (asks, then never reads an answer), `logout` (an added account's sign-out).
  *
  * Started in an added account's home (the variable its tool's maker documents for moving it:
- * `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`), it signs in there instead: the account file
+ * `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`; Antigravity's `ANTIGRAVITY_GEMINI_DIR` only
+ * with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` beside it, as the real program keeps its sign-in in
+ * the person's credential store otherwise), it signs in there instead: the account file
  * goes into that home, the address is the one in `<folder>/next-address` when the test left one,
  * and the browser's part is `<folder>/approve-home`. `logout` takes the account file out of it.
  */
@@ -42,8 +44,15 @@ import { fileURLToPath } from 'node:url';
 const [kind = 'page', folder = '.', given = 'ana.lopez@example.com', plan = 'Plus'] =
   process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
+const agyHome = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE
+  ? process.env.ANTIGRAVITY_GEMINI_DIR
+  : undefined;
 const home =
-  process.env.CLAUDE_CONFIG_DIR || process.env.CODEX_HOME || process.env.GROK_HOME || null;
+  process.env.CLAUDE_CONFIG_DIR ||
+  process.env.CODEX_HOME ||
+  process.env.GROK_HOME ||
+  agyHome ||
+  null;
 const nextAddress = join(folder, 'next-address');
 const address =
   home !== null && existsSync(nextAddress) ? readFileSync(nextAddress, 'utf8').trim() : given;

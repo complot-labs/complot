@@ -127,6 +127,23 @@ describe('an added account’s sign-in and sign-out', () => {
     expect(own?.env.CLAUDE_CONFIG_DIR).toBeUndefined();
   });
 
+  it('moves Antigravity with both of its variables, never its folder alone', () => {
+    // Its folder alone still reads the person's own sign-in from the credential store (seen on
+    // 1.5.31); the file variable keeps the added account's in a file instead.
+    const agyPath = 'C:\\Users\\a\\AppData\\Local\\agy\\bin\\agy.exe';
+    const agy = homeSignInPlan(tool('antigravity', agyPath), HOME);
+    expect(agy?.launch).toEqual({ file: agyPath, args: ['login'] });
+    expect(agy?.way.command).toBe('agy login');
+    expect(agy?.env.ANTIGRAVITY_GEMINI_DIR).toBe(HOME);
+    expect(agy?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+    expect(agy?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
+    const own = signInPlan(tool('antigravity', agyPath));
+    expect(own?.env.ANTIGRAVITY_GEMINI_DIR).toBeUndefined();
+    expect(own?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
+    // Its `logout` clears the credential store, where the person's own sign-in is.
+    expect(homeSignOut(tool('antigravity', agyPath), HOME)).toBeNull();
+  });
+
   it('never starts Grok’s npm launcher in a new home: it would unpack the program into it', () => {
     expect(runsInHome('grok', 'C:\\Users\\a\\.grok\\bin\\grok.exe')).toBe(true);
     expect(runsInHome('grok', 'C:\\npm\\grok.cmd')).toBe(false);
@@ -138,7 +155,7 @@ describe('an added account’s sign-in and sign-out', () => {
   });
 
   it('has none for a tool that keeps one account, or one not installed', () => {
-    for (const id of ['antigravity', 'cursor', 'opencode']) {
+    for (const id of ['cursor', 'opencode']) {
       expect(homeSignInPlan(tool(id, 'C:\\tools\\x.exe'), HOME)).toBeNull();
       expect(homeSignOut(tool(id, 'C:\\tools\\x.exe'), HOME)).toBeNull();
     }

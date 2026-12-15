@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { homeEnvironment } from './plans';
 import { type SignInView, startSignIn } from './runner';
 
 const STAND_IN = resolve(__dirname, '../../../scripts/lib/standin-signin.mjs');
@@ -189,6 +190,41 @@ describe('startSignIn', () => {
     expect(readFileSync(join(dir, 'calls.txt'), 'utf8')).toBe(
       'start claude\nanswer text\nanswer text\n',
     );
+  }, 20_000);
+
+  it('an added Antigravity account signs in inside its home only with both variables', async () => {
+    const start = (home: Record<string, string>) => {
+      const dir = folder();
+      const env: Record<string, string> = { ...process.env, ELECTRON_RUN_AS_NODE: '1' } as Record<
+        string,
+        string
+      >;
+      for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'ANTIGRAVITY_GEMINI_DIR'])
+        delete env[name];
+      delete env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE;
+      const views: SignInView[] = [];
+      const signIn = startSignIn(
+        { file: process.execPath, args: [STAND_IN, 'antigravity', dir] },
+        { env: { ...env, ...home }, limitMs: 30_000, quietMs: 150, onView: (v) => views.push(v) },
+      );
+      return { dir, signIn, views };
+    };
+    // The app's environment for the home: the account lands in it.
+    const home = folder();
+    const added = start({ ...(homeEnvironment('antigravity', home) ?? {}) });
+    await until(() => added.views.find((entry) => entry.url !== null));
+    writeFileSync(join(added.dir, 'approve-home'), '');
+    expect((await added.signIn.ended).code).toBe(0);
+    expect(existsSync(join(home, 'account.json'))).toBe(true);
+    expect(existsSync(join(added.dir, 'account.json'))).toBe(false);
+    // The folder alone: where the person's own sign-in is (the stand-in's own folder).
+    const other = folder();
+    const alone = start({ ANTIGRAVITY_GEMINI_DIR: other });
+    await until(() => alone.views.find((entry) => entry.url !== null));
+    writeFileSync(join(alone.dir, 'approve'), '');
+    expect((await alone.signIn.ended).code).toBe(0);
+    expect(existsSync(join(other, 'account.json'))).toBe(false);
+    expect(existsSync(join(alone.dir, 'account.json'))).toBe(true);
   }, 20_000);
 
   it('ends at once as not started when the program is missing', async () => {

@@ -172,11 +172,28 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
  *    folder must exist first and never changes once made.
  *  - Grok: `GROK_HOME`, "Home for config, auth, sessions, skills, plugins, and logs". Its own
  *    program file runs there, never its npm launcher (which would unpack a copy into it).
+ *  - Antigravity: `ANTIGRAVITY_GEMINI_DIR`, its `.gemini` folder. Its maker documents none: this
+ *    one is in its program's text, and held apart only with `HOME_EXTRA` (below), by experiment.
  */
 export const HOME_VARIABLE: Readonly<Record<string, string>> = {
   claude: 'CLAUDE_CONFIG_DIR',
   codex: 'CODEX_HOME',
   grok: 'GROK_HOME',
+  antigravity: 'ANTIGRAVITY_GEMINI_DIR',
+};
+
+/**
+ * What a home needs beside its folder. Antigravity keeps its sign-in in Windows Credential
+ * Manager under one fixed name whatever its folder (`gemini:antigravity-unified`), so its folder
+ * alone keeps nothing apart: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` ("Using file-based token storage
+ * because %s is set", its program's own line) makes it keep the sign-in in a file instead. Seen
+ * on 1.5.31 (2026-12-15): with both on an empty folder `agy login --status` says nobody is in,
+ * while with the folder alone it names the person's own account; a sign-in started and stopped
+ * there leaves nothing outside the folder. Where the file goes once a sign-in completes was not
+ * seen (none is finished here); the maker documents neither variable.
+ */
+const HOME_EXTRA: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  antigravity: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
 };
 
 /** The environment that puts a tool in an added account's home; `null` for a tool with none. */
@@ -185,7 +202,7 @@ export function homeEnvironment(
   folder: string,
 ): Readonly<Record<string, string>> | null {
   const name = HOME_VARIABLE[providerId];
-  return name === undefined ? null : { [name]: folder };
+  return name === undefined ? null : { ...(HOME_EXTRA[providerId] ?? {}), [name]: folder };
 }
 
 /** A program the app can start in a moved home as it is (Grok: its own `.exe`, not npm's). */
@@ -225,6 +242,9 @@ export function homeSignOut(
   const path = provider.path;
   if (home === null || path === null || provider.state === 'notInstalled') return null;
   if (!runsInHome(provider.id, path)) return null;
+  // Antigravity's `logout` "clear[s] saved credentials from the keyring", where the person's own
+  // sign-in is: never run in an added home until it is proven to touch only the file there.
+  if (provider.id === 'antigravity') return null;
   const own = signInPlan(provider);
   if (own === null) return null;
   const args = provider.id === 'claude' ? ['auth', 'logout'] : ['logout'];
