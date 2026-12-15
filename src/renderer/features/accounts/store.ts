@@ -18,7 +18,7 @@ import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
 import { providers, refreshAccounts } from '../settings/data/stores';
-import { nameOf } from './model';
+import { accountName } from './model';
 
 interface State {
   readonly ways: readonly SignInWay[];
@@ -300,9 +300,17 @@ export function closeTerminalWay(providerId: string): void {
   });
 }
 
-/** The name given to this tool's account, as a list for the search of Settings (no hook there). */
+/**
+ * The names given to the accounts added to this tool, as a list for the search of Settings (no
+ * hook there). The tool's own account has no name of the person's.
+ */
 export function accountNamesNow(provider: ProviderStatus): string[] {
   start();
-  const name = nameOf(store.get().labels, provider.id, provider.account?.label ?? '');
-  return name === null ? [] : [name];
+  const { labels, homes } = store.get();
+  return homes
+    .filter((home) => home.providerId === provider.id && !home.removed)
+    .flatMap((home) => {
+      const name = accountName(labels, provider.id, home.id, home.account);
+      return name === null ? [] : [name];
+    });
 }

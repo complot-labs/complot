@@ -46,6 +46,8 @@ export const accountsStrings = defineStrings({
     failed: 'Not available',
     inUse: 'In use',
     use: 'Use',
+    // Names the accounts of one tool, of which one is in use.
+    accountsOf: (tool: string) => `${tool} accounts`,
     remove: 'Remove',
     removeTitle: (tool: string) => `Remove this ${tool} account?`,
     removeLine: (tool: string) =>
@@ -88,7 +90,7 @@ export const accountsStrings = defineStrings({
     showAddress: 'Mostrar dirección',
     hideAddress: 'Ocultar dirección',
     more: 'Más',
-    rename: 'Cambiar nombre',
+    rename: 'Renombrar',
     nameOf: (tool: string) => `Nombre de la cuenta de ${tool}`,
     name: 'Nombre',
     addAccount: 'Agregar cuenta',
@@ -98,6 +100,7 @@ export const accountsStrings = defineStrings({
     failed: 'No disponible',
     inUse: 'En uso',
     use: 'Usar',
+    accountsOf: (tool: string) => `Cuentas de ${tool}`,
     remove: 'Quitar',
     removeTitle: (tool: string) => `¿Quitar esta cuenta de ${tool}?`,
     removeLine: (tool: string) =>

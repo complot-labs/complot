@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
-import { openOn, ringOf, toolRow, toolUsage, underName } from './switch';
+import { openOn, ringOf, ringOpenChange, toolRow, toolUsage, underName } from './switch';
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -178,6 +178,63 @@ describe('the ring', () => {
     expect(ringOf('claude', TOOLS, [nothing('cursor', 'x'), unread('claude')], 90)).toBeNull();
     expect(ringOf(null, TOOLS, LIMITS, 90)).toBeNull();
     expect(ringOf('claude', TOOLS, undefined, 90)).toBeNull();
+  });
+
+  it('of a tool with several accounts speaks for the one in use, also while its figure is not known', () => {
+    // The account in use is an added one, not read yet: no tool has a figure, the ring is there.
+    const added = [unread('codex')];
+    expect(ringOf('codex', TOOLS, added, 90)).toBeNull();
+    expect(ringOf('codex', TOOLS, added, 90, true)).toEqual({ kind: 'reading' });
+    // An added account the tool cannot read either: its popover says so, its ring is there.
+    expect(ringOf('codex', TOOLS, [nothing('codex', 'x')], 90, true)).toEqual({ kind: 'reading' });
+    expect(ringOf('codex', TOOLS, [figure('codex', [2])], 90, true)).toEqual({
+      kind: 'figure',
+      percent: 2,
+      tone: 'neutral',
+    });
+    // A tool that reports no usage, or is not ready, still has no ring.
+    expect(ringOf('cursor', TOOLS, added, 90, true)).toBeNull();
+    expect(ringOf('grok', TOOLS, added, 90, true)).toBeNull();
+  });
+});
+
+describe('the ring’s popover', () => {
+  const change = (reason: string) => {
+    let canceled = false;
+    return {
+      reason,
+      cancel: () => {
+        canceled = true;
+      },
+      get canceled() {
+        return canceled;
+      },
+    };
+  };
+
+  it('refuses a press outright, so a click on the ring never leaves its hover dead', () => {
+    const seen: string[] = [];
+    const answer = ringOpenChange(
+      () => seen.push('show'),
+      () => seen.push('hide'),
+    );
+    // A click goes to Settings: the popover must not count it as the way it opened, or the
+    // next hover is taken for a click and never opens it.
+    const press = change('trigger-press');
+    answer(true, press);
+    expect(press.canceled).toBe(true);
+    expect(seen).toEqual([]);
+
+    const hover = change('trigger-hover');
+    answer(true, hover);
+    expect(hover.canceled).toBe(false);
+    expect(seen).toEqual(['show']);
+
+    // Closing, by any way, is never refused: a press on an open ring closes it.
+    const closing = change('trigger-press');
+    answer(false, closing);
+    expect(closing.canceled).toBe(false);
+    expect(seen).toEqual(['show', 'hide']);
   });
 });
 

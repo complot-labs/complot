@@ -133,24 +133,8 @@
     user-select: text;
   }
 
-  /* ── An account's name and address ────────────────────────────────────── */
+  /* ── An account's address, half hidden, with its eye ────────────────── */
 
-  .acc-name {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-  }
-  /* The person's name leads, in the first ink; the address follows in the second. */
-  .acc-name-label {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .acc-address {
     display: inline-flex;
     align-items: center;
@@ -166,6 +150,117 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* ── One account's row, under its tool's head ─────────────────────────── */
+
+  /*
+   * In a tool with more than one account, the round mark comes first. Then the name, and the
+   * half-hidden address on its own line under it (or the address alone in the name's place);
+   * the plan, "In use" and the menu at the end; what more it says (its usage) under them, from
+   * the name's column. Empty lines take no room: the grid has no row gap. A settings row's inset
+   * and height.
+   */
+  .acc-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--h-control-sm), auto);
+    grid-template-areas:
+      "title end"
+      "address address"
+      "more more";
+    align-items: center;
+    column-gap: var(--space-12);
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    border-top: var(--hair) solid var(--line);
+    &[data-choice] {
+      grid-template-columns: var(--check) minmax(0, 1fr) auto;
+      grid-template-areas:
+        "mark title end"
+        ". address address"
+        ". more more";
+    }
+    &:has(> .acc-row-more) {
+      padding-bottom: var(--space-12);
+    }
+  }
+  /* The last row of a card follows its corners, so its hover never pokes out of them. */
+  .ui-settings-card > .acc-row:last-child,
+  .ui-settings-card > .acc-rows:last-child > .acc-row:last-child {
+    border-bottom-right-radius: var(--r-lg);
+    border-bottom-left-radius: var(--r-lg);
+  }
+  /* Another account that can be used: the whole row is where a click lands. */
+  @media (hover: hover) and (pointer: fine) {
+    .acc-row[data-usable]:hover {
+      background: var(--fill-1);
+    }
+  }
+  .acc-mark {
+    display: inline-grid;
+    grid-area: mark;
+    width: var(--check);
+    height: var(--check);
+  }
+  /* The account's name leads, in the first ink; so does its address when it has no name. */
+  .acc-row-title {
+    display: flex;
+    grid-area: title;
+    align-items: center;
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-ui-line);
+    & > .acc-address {
+      color: var(--text);
+    }
+  }
+  .acc-row-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Under a name, its address in the second ink, on a line of its own. */
+  .acc-row-address {
+    display: flex;
+    grid-area: address;
+    min-width: 0;
+  }
+  .acc-row-end {
+    display: inline-flex;
+    grid-area: end;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-8);
+  }
+  .acc-row-more {
+    display: flex;
+    grid-area: more;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-width: 0;
+    margin-top: var(--space-8);
+  }
+  /* "In use" on the account in use; "Use" on another while the pointer or the keys are on it. */
+  .acc-use-word {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    &[data-use-word] {
+      visibility: hidden;
+    }
+  }
+  .acc-row[data-usable]:is(:hover, :has(.ui-radio:focus-visible)) .acc-use-word[data-use-word] {
+    visibility: visible;
+  }
+  /* What follows a row (a sign-in under way, a line about it, Add account) is parted by a hairline. */
+  :is(.acc-row, .acc-rows) + .settings-block {
+    border-top: var(--hair) solid var(--line);
+  }
+
   .acc-name-field {
     width: calc(var(--space-24) * 7);
   }
@@ -182,21 +277,10 @@
 
   /* ── Added accounts ───────────────────────────────────────────────────── */
 
-  /* An added account's row end: what it needs, then its name, plan and menu, as the own row. */
-  .acc-home {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-  }
   .acc-checking {
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
-  }
-  /* The mark on a tool's account in use: the badge, kept with the account it marks. */
-  .acc-in-use {
-    display: inline-flex;
   }
   /* Add account, and why adding one failed when it did. */
   .acc-add {
