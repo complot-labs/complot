@@ -169,6 +169,8 @@ function serviceOf(engine: SessionEngine): SessionsService {
     ask: (threadId, request, signal) => engine.ask(threadId, request, signal),
     subscribe: (listener, filter) => engine.subscribe(listener, filter),
     isReady: (providerId) => engine.isReady(providerId),
+    setSignedInElsewhere: (providerId, signedIn) =>
+      engine.setSignedInElsewhere(providerId, signedIn),
     readAccount: (providerId, env) => engine.readAccount(providerId, env),
     readAccountLimits: (providerId, env) => engine.readAccountLimits(providerId, env),
     addLimitsRoute: (route) => engine.addLimitsRoute(route),

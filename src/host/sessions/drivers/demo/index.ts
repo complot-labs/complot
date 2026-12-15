@@ -774,13 +774,14 @@ export class DemoDriver implements ProviderDriver {
     }
     const account = standIn?.accountFile === undefined ? undefined : accountIn(standIn.accountFile);
     if (account === null) {
+      // As Claude Code: what the tool can do is said with nobody signed in in its own home.
       return {
         state: 'signedOut',
         reason: standIn?.reason ?? null,
         version: '1.0.0',
         path: null,
         account: null,
-        capabilities: [],
+        capabilities: this.#readyProbe().capabilities.filter((c) => c !== 'limits'),
         missing: {},
       };
     }
