@@ -45,8 +45,6 @@ export type TimelineRow =
       /** The item that carries the working indicator, when it is in this group. */
       readonly activeId: string | null;
       readonly durationMs: number;
-      /** When the group's first step started: a folded live group counts its seconds from here. */
-      readonly startedAt: number;
       /** The running turn's newest row: nothing came after these steps yet. */
       readonly tail: boolean;
     }
@@ -219,7 +217,6 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       live: liveTurn !== null && first.turnId === liveTurn,
       activeId: activeId !== null && nodes.some(within) ? activeId : null,
       durationMs: Math.max(0, end - startOf(first)),
-      startedAt: startOf(first),
       tail: false,
     });
     group = [];
