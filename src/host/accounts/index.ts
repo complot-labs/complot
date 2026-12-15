@@ -8,6 +8,7 @@
  */
 import { type AccountHome, canAddAccount, OWN_HOME, type SignIn } from '../../shared/accounts';
 import { RpcError } from '../../shared/rpc/errors';
+import { ownStatusOf, type ProviderStatus } from '../../shared/sessions';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { HomeStore } from './homes';
@@ -252,10 +253,11 @@ export default defineDomain('accounts', {
       },
       refresh: async (providerId, homeId) => {
         if (homeId === OWN_HOME) {
-          return (
-            (await sessions.refreshProviders()).find((provider) => provider.id === providerId) ??
-            null
+          // The tool's own account, even while another account of it makes the tool signed in.
+          const status = (await sessions.refreshProviders()).find(
+            (provider) => provider.id === providerId,
           );
+          return status === undefined ? null : ownStatusOf(status);
         }
         return readHome(homeId);
       },
@@ -276,10 +278,10 @@ export default defineDomain('accounts', {
     /** Each tool's name as its maker writes it, and whether its own account is signed in. */
     const names = new Map<string, string>();
     const ownStates = new Map<string, string>();
-    const learn = (list: readonly { id: string; name: string; state: string }[]) => {
+    const learn = (list: readonly ProviderStatus[]) => {
       for (const provider of list) {
         names.set(provider.id, provider.name);
-        ownStates.set(provider.id, provider.state);
+        ownStates.set(provider.id, ownStatusOf(provider).state);
       }
     };
     void sessions
@@ -317,10 +319,21 @@ export default defineDomain('accounts', {
       restartOthers(providerId, homeId);
     };
     /**
-     * The account in use for a tool, never one signed out while another is signed in: that other
-     * becomes the one in use by itself.
+     * Is any account of this tool signed in, and which one runs: the account in use, never one
+     * signed out while another is signed in (that other becomes the one in use by itself). The
+     * sessions are told when it is an added account that is signed in: the tool then counts as
+     * signed in everywhere (the composer, the welcome, its models, opening a session), also while
+     * its own account is signed out.
      */
     const settle = (providerId: string): string => {
+      const homeId = pick(providerId);
+      sessions.setSignedInElsewhere?.(
+        providerId,
+        homeId !== OWN_HOME && signedIn(providerId, homeId) === true,
+      );
+      return homeId;
+    };
+    const pick = (providerId: string): string => {
       const current = homes.defaultOf(providerId);
       if (!canAddAccount(providerId) || signedIn(providerId, current) !== false) return current;
       const others = [
@@ -532,6 +545,7 @@ export default defineDomain('accounts', {
         const homeId = homeIdOf(params);
         if (homeId !== OWN_HOME) liveHome(providerId, homeId);
         if (homes.defaultOf(providerId) !== homeId) use(providerId, homeId);
+        settle(providerId);
         return homes.defaults();
       },
     };

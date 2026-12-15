@@ -81,6 +81,8 @@ export class ProviderRegistry {
   #probedAt = 0;
   /** Set by `dispose`: nothing is probed or reported afterwards. */
   #disposed: Promise<void> | null = null;
+  /** Tools whose account in use is another than their own, and signed in (`signedInElsewhere`). */
+  readonly #elsewhere = new Set<ProviderId>();
   /** Tools kept quiet while they update (`quiet`), each with what wakes it. */
   readonly #quiet = new Map<
     ProviderId,
@@ -195,11 +197,33 @@ export class ProviderRegistry {
   }
 
   statuses(): readonly ProviderStatus[] {
-    return [...this.#entries.values()].map((entry) => entry.status);
+    return [...this.#entries.values()].map((entry) => this.#published(entry));
   }
 
   status(id: ProviderId): ProviderStatus | undefined {
-    return this.#entries.get(id)?.status;
+    const entry = this.#entries.get(id);
+    return entry === undefined ? undefined : this.#published(entry);
+  }
+
+  /**
+   * Says whether the account in use for a tool is another than its own, and signed in (an added
+   * account). While it is, a tool whose own account is signed out counts as signed in everywhere:
+   * it is ready, and `own` keeps what its own account's probe said.
+   */
+  signedInElsewhere(id: ProviderId, signedIn: boolean): void {
+    const entry = this.#entries.get(id);
+    if (entry === undefined || this.#elsewhere.has(id) === signedIn) return;
+    if (signedIn) this.#elsewhere.add(id);
+    else this.#elsewhere.delete(id);
+    if (entry.status.state === 'signedOut' && this.#disposed === null) {
+      this.#options.onChange(this.statuses());
+    }
+  }
+
+  #published(entry: Entry): ProviderStatus {
+    const own = entry.status;
+    if (own.state !== 'signedOut' || !this.#elsewhere.has(entry.id)) return own;
+    return { ...own, state: 'ready', reason: null, own: { state: own.state, reason: own.reason } };
   }
 
   driver(id: ProviderId): ProviderDriver | undefined {
@@ -261,10 +285,11 @@ export class ProviderRegistry {
   /** Probes one tool now, also while it is quiet: its update asks it again before waking it. */
   async probeOne(id: ProviderId): Promise<ProviderStatus | undefined> {
     const entry = this.#entries.get(id);
-    if (entry === undefined || this.#disposed !== null) return entry?.status;
+    if (entry === undefined || this.#disposed !== null)
+      return entry === undefined ? undefined : this.#published(entry);
     await this.#probeOne(entry, true);
     if (this.#disposed === null) this.#options.onChange(this.statuses());
-    return entry.status;
+    return this.#published(entry);
   }
 
   async #probeOne(entry: Entry, evenQuiet = false): Promise<void> {

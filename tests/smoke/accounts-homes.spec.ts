@@ -358,3 +358,68 @@ test('an added account is the same tool with another sign-in, switched where usa
     removeDir(root);
   }
 });
+
+test('own account signed out, an added one signed in: the tool is signed in everywhere, and a new conversation sends its turn', async () => {
+  const { root, dataDir, folder, env } = setUp();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({
+      dataDir,
+      settings: { 'workspace.section': 'code', 'code.lastProvider': 'claude' },
+      env,
+    }));
+    await openAccounts(page);
+    writeFileSync(join(folder('claude'), 'next-address'), ADDED);
+    const claudeHome = await addAccount(page, 'claude', folder('claude'));
+    await app.close();
+    app = undefined;
+
+    // The tool's own account signs out (its stand-in keeps nobody in its own home).
+    removeDir(join(folder('claude'), 'account.json'));
+    ({ app, page } = await launchApp({
+      dataDir,
+      settings: {
+        'onboarding.done': false,
+        'workspace.section': 'code',
+        'code.lastProvider': 'claude',
+      },
+      env,
+    }));
+
+    // The welcome: ready, nobody asked to sign in.
+    const welcome = page.getByRole('dialog', { name: 'Welcome to Complot' });
+    await expect(welcome).toBeVisible();
+    const tool = welcome.locator('[data-tool="claude"]');
+    await expect(tool.getByText('Ready', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(tool.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+    await expect(tool.getByText('Claude Code is not signed in')).toHaveCount(0);
+    await welcome.getByRole('button', { name: 'Continue' }).click();
+    await expect(welcome).toHaveCount(0);
+
+    // Settings › Accounts still says the tool's own account is signed out, with its Sign in; the
+    // added one is in use.
+    await openAccounts(page);
+    const claude = card(page, 'claude');
+    await expect(claude.locator('[data-sign-in="claude"]')).toBeVisible();
+    await expect(claude.getByText('Claude Code is not signed in')).toBeVisible();
+    await expect(claude.locator(`[data-in-use="${claudeHome}"]`)).toHaveText('In use');
+    await expect(claude.locator('[data-in-use="own"]')).toHaveCount(0);
+    await closeSettings(page);
+
+    // The composer: no blocked line, its models, and a new conversation sends its turn.
+    const composer = page.locator('.code-main');
+    await expect(composer.getByText('Claude Code is not signed in')).toHaveCount(0);
+    await expect(composer.locator('[data-control="model"]')).toBeVisible();
+    await expect(composer.locator('[role="textbox"]')).toBeVisible();
+    await send(page, 'whichaccount');
+    await expect(
+      page.getByText(
+        'Signed in as bru…@example.com in an added home. Turn 1 of this conversation. My settings say model own-model.',
+      ),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await app?.close();
+    removeDir(root);
+  }
+});

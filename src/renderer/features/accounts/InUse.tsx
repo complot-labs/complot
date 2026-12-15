@@ -6,7 +6,7 @@
  * half hidden, never by the whole address.
  */
 import { type AccountHome, maskAddress, OWN_HOME } from '../../../shared/accounts';
-import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
+import { ownStatusOf, type ProviderLimits, type ProviderStatus } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Badge, Button } from '../../ui';
 import { nameOf } from './model';
@@ -41,6 +41,8 @@ export function useToolAccounts(provider: ProviderStatus | undefined): readonly 
     (entry): entry is string => entry !== null,
   );
   const inUse = inUseOf(state, provider.id);
+  // The tool's own account as it stands, also while an added one makes the tool signed in.
+  const ownReady = ownStatusOf(provider).state === 'ready';
   const title = (homeId: string, address: string | null, fallback: string): string =>
     nameOf(state.labels, provider.id, address ?? '', homeId) ??
     (address === null ? fallback : maskAddress(address, addresses));
@@ -56,8 +58,8 @@ export function useToolAccounts(provider: ProviderStatus | undefined): readonly 
     {
       homeId: OWN_HOME,
       title: title(OWN_HOME, own, s.ownAccount),
-      plan: provider.state === 'ready' ? (provider.account?.plan ?? null) : null,
-      ready: provider.state === 'ready',
+      plan: ownReady ? (provider.account?.plan ?? null) : null,
+      ready: ownReady,
       inUse: inUse === OWN_HOME,
       limits: null,
     },
