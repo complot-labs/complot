@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
-import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
 import { type StandInNpm, writeStandInNpm } from '../../scripts/lib/standin-npm.ts';
 import {
   type Feed,
@@ -651,11 +651,25 @@ test('a move cut short by quitting, the tool gone, is finished by the next start
   npm.hold({ install: true });
   await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
   await row('Demo').getByRole('button', { name: 'Update', exact: true }).click();
-  // The old package is out and the new one's install hangs: the app quits right there.
+  // The old package is out and the new one's install hangs: the app quits right there, the way
+  // a person quits it (its question answered Quit), so the host stops what runs.
   await expect.poll(() => npm.calls().length, { timeout: 20_000 }).toBe(2);
   expect(versionOf()).toBe('');
-  await app?.close();
+  const quitting = app as ElectronApplication;
+  const host = await hostPid(quitting);
+  await quitting.evaluate(({ app: electronApp, dialog }) => {
+    dialog.showMessageBox = (async () => ({
+      response: 0,
+      checkboxChecked: false,
+    })) as unknown as typeof dialog.showMessageBox;
+    electronApp.quit();
+  });
+  await untilGone(host);
+  await quitting.close().catch(() => undefined);
   app = undefined;
+  // Stopped between the steps: nothing was put back, the tool is gone.
+  expect(npm.calls()).toEqual(moveSteps());
+  expect(versionOf()).toBe('');
 
   // The next start, same data: the noted move's install runs by itself, at the version noted.
   npm.hold({});
