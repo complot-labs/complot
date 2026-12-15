@@ -185,6 +185,12 @@ export interface SessionsService {
     providerId: ProviderId,
     env: Readonly<Record<string, string>>,
   ): Promise<HomeAccount | null>;
+  /**
+   * The account in use for a tool is another than its own (an added one), and signed in: the tool
+   * then counts as signed in everywhere, also while its own account is signed out. Optional: test
+   * doubles of the service leave it out.
+   */
+  setSignedInElsewhere?(providerId: ProviderId, signedIn: boolean): void;
   /** Plan usage of the account in the home `env` moves the tool to; `null` when it cannot say. */
   readAccountLimits?(
     providerId: ProviderId,

@@ -452,6 +452,11 @@ export class SessionEngine {
     return this.#o.providers.status(providerId)?.state === 'ready';
   }
 
+  /** The account in use for a tool is another than its own, and signed in (or no longer). */
+  setSignedInElsewhere(providerId: ProviderId, signedIn: boolean): void {
+    this.#o.providers.signedInElsewhere(providerId, signedIn);
+  }
+
   /** Who is signed in to the tool with its home moved by `env`; `null` when it cannot say. */
   async readAccount(
     providerId: ProviderId,

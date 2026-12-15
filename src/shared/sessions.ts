@@ -48,6 +48,21 @@ export interface ProviderStatus {
   readonly capabilities: readonly Capability[];
   /** Reason for each capability that is absent, keyed by capability. */
   readonly missing: Readonly<Record<string, string>>;
+  /**
+   * Present while another account of the tool (an added one, the account in use) is what makes
+   * it signed in: its own account's state, for where that account itself is shown.
+   */
+  readonly own?: { readonly state: ProviderState; readonly reason: string | null };
+}
+
+/**
+ * The tool as its own account stands: `status` itself, unless another account of the tool is
+ * what makes it signed in.
+ */
+export function ownStatusOf(status: ProviderStatus): ProviderStatus {
+  if (status.own === undefined) return status;
+  const { own, ...rest } = status;
+  return { ...rest, state: own.state, reason: own.reason };
 }
 
 /**

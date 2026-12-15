@@ -1,5 +1,10 @@
 import type { Logger } from '../../../node/log';
-import type { GenerateRequest, GenerateResult, ProviderId } from '../../../shared/sessions';
+import {
+  type GenerateRequest,
+  type GenerateResult,
+  ownStatusOf,
+  type ProviderId,
+} from '../../../shared/sessions';
 import type { SessionStrings } from '../strings';
 import { errorText, type ProviderRegistry, withTimeout } from './providers';
 
@@ -41,11 +46,17 @@ export class Writer {
 
   /** The provider that would write right now, or null for the plain fallback. */
   writerId(): ProviderId | null {
-    const usable = (id: ProviderId): boolean =>
-      this.#providers.status(id)?.state === 'ready' &&
-      // A tool that is updating is left alone (`ProviderRegistry.quiet`).
-      !this.#providers.isQuiet(id) &&
-      this.#providers.driver(id)?.generate !== undefined;
+    const usable = (id: ProviderId): boolean => {
+      const status = this.#providers.status(id);
+      // It writes in the tool's own home: its own account must be the one signed in.
+      return (
+        status !== undefined &&
+        ownStatusOf(status).state === 'ready' &&
+        // A tool that is updating is left alone (`ProviderRegistry.quiet`).
+        !this.#providers.isQuiet(id) &&
+        this.#providers.driver(id)?.generate !== undefined
+      );
+    };
     const chosen = this.#choice();
     if (chosen !== '' && usable(chosen)) return chosen;
     return this.#providers.ids().find(usable) ?? null;

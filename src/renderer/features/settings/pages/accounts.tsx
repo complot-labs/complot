@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { maskAddress, OWN_HOME } from '../../../../shared/accounts';
-import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
+import {
+  type LimitWindow,
+  ownStatusOf,
+  type ProviderLimits,
+  type ProviderStatus,
+} from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { useSetting } from '../../../lib/settings';
@@ -452,7 +457,8 @@ export function AccountsPage() {
       {present.map((provider) => (
         <ToolCard
           key={provider.id}
-          provider={provider}
+          // Each card speaks for the tool's own account; its added accounts are listed under it.
+          provider={ownStatusOf(provider)}
           others={addressesOf(list)}
           usage={usage.value?.find((entry) => entry.providerId === provider.id)}
           usageError={usage.error}

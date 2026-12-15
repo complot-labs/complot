@@ -273,7 +273,16 @@ export class ClaudeDriver implements ProviderDriver {
 
     const auth = await this.#authStatus(path);
     if (auth?.loggedIn === false) {
-      return { state: 'signedOut', reason: strings.signedOut, version, path, ...empty };
+      // What the tool can do is said all the same: another account of it may be the one in use.
+      return {
+        state: 'signedOut',
+        reason: strings.signedOut,
+        version,
+        path,
+        account: null,
+        capabilities: [...CAPABILITIES],
+        missing: {},
+      };
     }
 
     const catalog = await this.#ensureCatalog();
