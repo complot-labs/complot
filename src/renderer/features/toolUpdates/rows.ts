@@ -24,7 +24,12 @@ export type RowState =
   /** It went well: the version the tool reports now. */
   | { readonly kind: 'done'; readonly version: string }
   /** It went wrong: why, when known. */
-  | { readonly kind: 'failed'; readonly failure: UpdateFailure | null };
+  | { readonly kind: 'failed'; readonly failure: UpdateFailure | null }
+  /**
+   * A newer major than Complot was checked with: told, with Show (its card holds the maker's
+   * command). Where Update would stand once that major is checked.
+   */
+  | { readonly kind: 'major'; readonly version: string };
 
 export interface UpdateRow {
   readonly providerId: string;
@@ -47,7 +52,8 @@ export function doneKey(tool: Pick<ToolUpdate, 'providerId' | 'updatedTo'>): str
 function stateOf(tool: ToolUpdate, nameOf: (providerId: string | null) => string): RowState | null {
   switch (tool.phase) {
     case null:
-      return tool.available && tool.updatable && tool.latest !== null ? { kind: 'offer' } : null;
+      if (tool.available && tool.updatable && tool.latest !== null) return { kind: 'offer' };
+      return tool.major === null ? null : { kind: 'major', version: tool.major.version };
     case 'waiting':
       return { kind: 'waiting', hold: tool.hold };
     case 'queued':
@@ -76,15 +82,17 @@ export function rowsOf(
     state.tools.find((tool) => tool.providerId === providerId)?.name ?? '';
   for (const tool of state.tools) {
     if (!state.enabled && tool.phase === null) continue;
-    if (closed.has(closeKey(tool))) continue;
     if (tool.phase === 'done' && gone.has(doneKey(tool))) continue;
     const row = stateOf(tool, nameOf);
     if (row === null) continue;
+    // A major's row is put away by its own version: a later update in the line is told again.
+    const latest = row.kind === 'major' ? row.version : tool.latest;
+    if (closed.has(closeKey({ providerId: tool.providerId, latest }))) continue;
     rows.push({
       providerId: tool.providerId,
       name: tool.name,
       installed: tool.installed,
-      latest: tool.latest,
+      latest,
       state: row,
     });
   }

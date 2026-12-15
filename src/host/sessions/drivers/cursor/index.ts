@@ -41,6 +41,7 @@ import {
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
+import { accountOfStatus } from './account.ts';
 import {
   buildControls,
   CONFIG_IDS,
@@ -215,6 +216,21 @@ export class CursorDriver implements ProviderDriver {
     return parseModels(result.stdout, result.stderr, result.code ?? 1);
   }
 
+  /** Who is signed in, from `agent status --format json`; nothing when it cannot say. */
+  async #account(entry: { node: string; script: string }) {
+    const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
+    const result = await run(
+      {
+        path: entry.node,
+        args: [entry.script, NO_UPDATE, 'status', '--format', 'json'],
+        cwd: this.#context.cacheDir,
+        env: agentEnv(),
+      },
+      30_000,
+    );
+    return result.code === 0 ? accountOfStatus(result.stdout) : null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
     this.#looking ??= this.#probe().finally(() => {
@@ -272,6 +288,7 @@ export class CursorDriver implements ProviderDriver {
       this.#catalog = { models: listing.models, modeLabels: this.#catalog?.modeLabels ?? {} };
       this.#catalogAt = this.#now();
     }
+    const account = await this.#account({ node, script }).catch(() => null);
     const caps = result.agentCapabilities ?? {};
     const capabilities: Capability[] = ['approvals', 'interrupt'];
     if (caps.promptCapabilities?.image) capabilities.push('images');
@@ -282,7 +299,7 @@ export class CursorDriver implements ProviderDriver {
       reason: null,
       version: result.agentInfo?.version ?? version,
       path: node,
-      account: null,
+      account: account === null ? null : { label: account.label, plan: null },
       capabilities,
       missing: {
         questions: words.questions,

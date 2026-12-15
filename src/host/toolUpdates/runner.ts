@@ -11,7 +11,9 @@
  * console itself still waits; a line that asks, then silence, ends it as a question.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { toolEnvironment } from '../sessions/drivers/claude/process';
 import { killProcessTree } from '../sessions/drivers/lifecycle';
 import type { Launch } from './plans';
@@ -110,22 +112,50 @@ export function asksSomething(line: string): boolean {
 }
 
 /**
+ * A program named without its folder (`npm.cmd`), found the way Windows finds it on PATH: the
+ * first folder that holds it. Never the working folder. A name with its folder is returned as it
+ * is; null when no folder on PATH holds it.
+ */
+export function onPath(
+  name: string,
+  path: string = process.env.PATH ?? process.env.Path ?? '',
+  exists: (file: string) => boolean = existsSync,
+): string | null {
+  if (/[\\/]/.test(name)) return name;
+  for (const raw of path.split(';')) {
+    const dir = raw.trim().replace(/^"|"$/g, '');
+    if (dir === '') continue;
+    const file = join(dir, name);
+    if (exists(file)) return file;
+  }
+  return null;
+}
+
+/**
  * How a launch starts on Windows: an executable as it is, with its arguments quoted by Node;
  * a `.cmd` or `.bat` launcher through `cmd.exe`, the whole line quoted once more for `/s`.
+ *
+ * A launcher named without its folder is looked up on PATH first: `cmd.exe` given a quoted bare
+ * name runs it, but tells the script (`%~dp0`) that it lives in the working folder, so npm's
+ * own `npm.cmd` looks for npm there and fails (seen on 2026-12-14 with npm 11.9.0: "Cannot find
+ * module 'C:\Users\…\node_modules\npm\bin\npm-cli.js'", exit code 1). One that is not on PATH
+ * stays bare, and `cmd.exe` says it is not recognised (`classify`: missing).
  */
 export function startLine(
   launch: Launch,
   comspec: string = process.env.ComSpec ?? 'cmd.exe',
+  find: (name: string) => string | null = (name) => onPath(name),
 ): { file: string; args: string[]; verbatim: boolean } {
   if (!/\.(cmd|bat)$/i.test(launch.file)) {
     return { file: launch.file, args: [...launch.args], verbatim: false };
   }
-  for (const part of [launch.file, ...launch.args]) {
+  const file = find(launch.file) ?? launch.file;
+  for (const part of [file, ...launch.args]) {
     // cmd.exe cannot be handed these safely inside quotes.
     if (/["%\r\n]/.test(part)) throw new Error(`cannot pass ${JSON.stringify(part)} to cmd.exe`);
   }
   const quote = (text: string) => (/^[\w@./:=\\-]+$/.test(text) ? text : `"${text}"`);
-  const line = [`"${launch.file}"`, ...launch.args.map(quote)].join(' ');
+  const line = [`"${file}"`, ...launch.args.map(quote)].join(' ');
   return { file: comspec, args: ['/d', '/s', '/c', `"${line}"`], verbatim: true };
 }
 
@@ -148,10 +178,14 @@ export function startUpdate(launch: Launch, options: RunOptions = {}): UpdatePro
   let lastPercent: number | null = null;
   let child: ChildProcess;
   try {
-    const line = startLine(launch);
+    const env = options.env ?? updateEnvironment();
+    // The PATH the update runs with, whatever case its name has in this environment.
+    const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH');
+    const path = pathKey === undefined ? '' : (env[pathKey] ?? '');
+    const line = startLine(launch, undefined, (name) => onPath(name, path));
     child = spawn(line.file, line.args, {
       cwd: options.cwd ?? homedir(),
-      env: options.env ?? updateEnvironment(),
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       windowsVerbatimArguments: line.verbatim,

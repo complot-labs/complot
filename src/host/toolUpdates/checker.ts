@@ -6,9 +6,12 @@
  * window is hidden waits until it is shown again: nothing runs for a window nobody sees. One
  * timer at a time, never a loop; with the switch off there is no timer and nothing is read.
  *
- * Updates run one at a time, in the order they were asked for, in the background (`runner.ts`).
- * One whose tool is working (a thread's turn, an agent's) waits until the tool has finished, and
- * another that can run goes first. Before it runs, the tool is made quiet: its idle sessions and
+ * Updates run together, in the background (`runner.ts`, `unpack.ts`): each one asked for starts at
+ * once, and none waits for another tool's update. Only one whose own tool is working (a thread's
+ * turn, an agent's) waits, until the tool has finished. npm updates into one prefix at the same
+ * moment were proven whole (`npm-together.test.ts`: stand-in packages, 20 rounds of two and three
+ * at once, npm 11.9.0, 2026-12-14; and `live.test.ts`: Grok's and OpenCode's real updates at
+ * once into one scratch prefix), so they take no turns either. Before it runs, the tool is made quiet: its idle sessions and
  * shared processes close and nothing new of it starts; after, the tool is asked again (version,
  * models, abilities) and what waited for it goes on, on the new version. A failure ends only its
  * own update.
@@ -16,6 +19,8 @@
 import type { ProviderStatus } from '../../shared/sessions';
 import {
   isNewerVersion,
+  majorOf,
+  type NewMajor,
   pending,
   type ToolUpdate,
   type ToolUpdatesState,
@@ -24,6 +29,7 @@ import {
   type UpdatePhase,
 } from '../../shared/toolUpdates';
 import { type Classified, classify } from './classify';
+import { outputForLog, saidOf } from './mask';
 import { type Launch, type Plan, typedCommand } from './plans';
 import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
@@ -77,6 +83,8 @@ interface Entry {
   latest: string | null;
   plan: Plan;
   error: string | null;
+  /** A newer major than the one Complot was checked with; never offered as Update. */
+  major: NewMajor | null;
 }
 
 /** An update the person asked for, until it is dismissed. */
@@ -114,8 +122,8 @@ export class ToolUpdatesChecker {
   #order = 0;
   /** What the waiting updates last said, to tell only a change. */
   #told = '';
-  /** The update running now: its tool and its process (null while the tool is made quiet). */
-  #current: { providerId: string; process: UpdateProcess | null } | null = null;
+  /** The updates running now, by tool: each one's process (null while the tool is made quiet). */
+  readonly #running = new Map<string, { process: UpdateProcess | null }>();
   #checkedAt: number | null = null;
   #checking: Promise<void> | null = null;
   #abort: AbortController | null = null;
@@ -154,6 +162,8 @@ export class ToolUpdatesChecker {
         updatedTo: asked?.updatedTo ?? null,
         failure: asked?.failure ?? null,
         error: enabled ? entry.error : null,
+        major: enabled ? entry.major : null,
+        said: asked?.phase === 'failed' ? saidOf(this.#output.get(entry.providerId) ?? '') : null,
       });
     }
     return {
@@ -245,18 +255,47 @@ export class ToolUpdatesChecker {
     if ([...this.#asked.values()].some((asked) => asked.phase === 'waiting')) this.#next();
   }
 
-  /** The app stops: nothing starts, and the running update is stopped with its whole tree. */
+  /** The app stops: nothing starts, and every running update is stopped with its whole tree. */
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#clearTimer();
     this.#abort?.abort();
-    await this.#current?.process?.stop();
+    await Promise.all([...this.#running.values()].map((running) => running.process?.stop()));
   }
 
   // ---------------------------------------------------------------- inside
 
+  /** An update the app may run: newer, and inside a major Complot was checked with. */
   #available(entry: Entry): boolean {
-    return entry.latest !== null && isNewerVersion(entry.latest, entry.installed);
+    if (entry.latest === null || !isNewerVersion(entry.latest, entry.installed)) return false;
+    const ceiling = this.#ceiling(entry.plan, entry.installed);
+    return ceiling === null || (majorOf(entry.latest) ?? 0) <= ceiling;
+  }
+
+  /** The highest major updates may reach: the one checked with, or the one installed if higher. */
+  #ceiling(plan: Plan, installed: string): number | null {
+    if (plan.major === undefined) return null;
+    return Math.max(plan.major.checked, majorOf(installed) ?? plan.major.checked);
+  }
+
+  /** A newer major: from the install's own feed when it moved there, else from the maker's next. */
+  async #newMajor(plan: Plan, installed: string, own: string | null, signal: AbortSignal) {
+    const ceiling = this.#ceiling(plan, installed);
+    if (ceiling === null || plan.major === undefined) return null;
+    if (own !== null && (majorOf(own) ?? 0) > ceiling) {
+      const command = plan.command === null ? null : typedCommand(plan.command);
+      return { version: own, command, convertsData: false };
+    }
+    const next = plan.major.successor;
+    if (next === null) return null;
+    try {
+      const version = await this.#o.latest({ ...plan, feed: next.feed }, signal);
+      if ((majorOf(version) ?? 0) <= ceiling) return null;
+      return { version, command: next.command, convertsData: next.convertsData };
+    } catch {
+      // The maker's other feed did not answer: nothing is claimed about it.
+      return null;
+    }
   }
 
   #emit(): void {
@@ -278,38 +317,28 @@ export class ToolUpdatesChecker {
     });
   }
 
-  /**
-   * Starts the earliest update whose tool is not working, unless one runs, and says of every
-   * other what it waits for.
-   */
+  /** Starts every asked update whose tool is not working, and says of the rest whom they wait for. */
   #next(): void {
     if (this.#stopped) return;
     const waiting = [...this.#asked.entries()]
       .filter(([, asked]) => asked.phase === 'waiting' || asked.phase === 'queued')
       .sort(([, a], [, b]) => a.order - b.order);
-    let first = this.#current?.providerId ?? null;
-    let start: string | null = null;
+    const start: string[] = [];
     for (const [providerId, asked] of waiting) {
       const hold = this.#o.working(providerId);
+      asked.after = null;
       if (hold !== null) {
         asked.phase = 'waiting';
         asked.hold = hold;
-        asked.after = null;
-      } else if (first === null) {
-        first = providerId;
-        start = providerId;
+      } else {
+        start.push(providerId);
         asked.phase = 'running';
         asked.hold = null;
-        asked.after = null;
-      } else {
-        asked.phase = 'queued';
-        asked.hold = null;
-        asked.after = first;
       }
     }
     // Every change is told, also a hold that only changed its count.
     this.#emitIfChanged();
-    if (start !== null) void this.#runOne(start);
+    for (const providerId of start) void this.#runOne(providerId);
   }
 
   #emitIfChanged(): void {
@@ -325,11 +354,8 @@ export class ToolUpdatesChecker {
     const asked = this.#asked.get(providerId);
     const launch = asked?.plan.launch ?? null;
     if (asked === undefined || launch === null) return;
-    const current: { providerId: string; process: UpdateProcess | null } = {
-      providerId,
-      process: null,
-    };
-    this.#current = current;
+    const current: { process: UpdateProcess | null } = { process: null };
+    this.#running.set(providerId, current);
     asked.progress = null;
     asked.failure = null;
     asked.updatedTo = null;
@@ -352,7 +378,7 @@ export class ToolUpdatesChecker {
         asked.phase = 'waiting';
         asked.hold = hold;
       }
-      this.#current = null;
+      this.#running.delete(providerId);
       this.#emit();
       this.#next();
       return;
@@ -390,6 +416,13 @@ export class ToolUpdatesChecker {
     if (failure !== null) {
       asked.phase = 'failed';
       asked.failure = failure;
+      // The whole of what it printed, bounded and masked, for whoever reads the host log.
+      this.#o.log.warn('tool update failed', {
+        provider: providerId,
+        kind: failure.kind,
+        code: 'code' in failure ? failure.code : null,
+        output: outputForLog(output),
+      });
     }
     asked.progress = null;
     this.#o.log.info('tool update ended', {
@@ -397,7 +430,7 @@ export class ToolUpdatesChecker {
       ms: this.#now() - started,
       outcome: failure?.kind ?? 'done',
     });
-    this.#current = null;
+    this.#running.delete(providerId);
     this.#emit();
     this.#next();
   }
@@ -488,12 +521,14 @@ export class ToolUpdatesChecker {
       latest: before?.latest ?? null,
       plan,
       error: null,
+      major: before?.major ?? null,
     };
     try {
       entry.latest = await this.#o.latest(plan, abort.signal);
     } catch (error) {
       if (!abort.signal.aborted) entry.error = message(error);
     }
+    entry.major = await this.#newMajor(plan, installed, entry.latest, abort.signal);
     return entry;
   }
 }

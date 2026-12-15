@@ -1,0 +1,172 @@
+/**
+ * A stand-in for a coding tool's sign-in command: it prints what a tool's sign-in prints (the
+ * shapes in `src/host/accounts/plans.ts`, written by hand from the tools' help, their makers'
+ * pages and their installed files), waits the way one waits, and "signs in" by writing an
+ * account file that the demo tool's stand-in reads. Nothing real is signed in to and nothing
+ * leaves this computer: its pages are `auth.example.com`, a name that resolves nowhere.
+ *
+ *   node standin-signin.mjs <kind> <folder> [address] [plan]
+ *
+ * The browser's part is played by the test: it writes `<folder>/approve` when the person would
+ * have finished on the page. `<folder>/calls.txt` gets one line per start and per answer read.
+ *
+ * Kinds: `page` (an address, then waits), `code` (an address and a one-time code), `choice`
+ * (numbered choices, then the page), `list` (a list moved with the arrows), `paste` (asks for
+ * the code the page shows), `enter` (waits for Enter, then the page), `fail` (an error and exit
+ * 1), `nobody` (ends well with nobody signed in), `hang` (never ends), `tty` (says it needs a
+ * terminal), `deaf` (asks, then never reads an answer).
+ */
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const [kind = 'page', folder = '.', address = 'ana.lopez@example.com', plan = 'Plus'] =
+  process.argv.slice(2);
+mkdirSync(folder, { recursive: true });
+const note = (line) => appendFileSync(join(folder, 'calls.txt'), `${line}\n`);
+note(`start ${kind}`);
+
+const say = (text) => process.stdout.write(`${text}\n`);
+const PAGE = 'https://auth.example.com/authorize?client=standin&state=7f3a';
+
+/** One line from the input, the way a tool reads an answer. */
+function ask() {
+  return new Promise((resolve) => {
+    const lines = createInterface({ input: process.stdin });
+    lines.once('line', (line) => {
+      lines.close();
+      note(
+        `answer ${line.length === 0 ? '(enter)' : line.startsWith('\u001b') ? '(arrows)' : 'text'}`,
+      );
+      resolve(line);
+    });
+  });
+}
+
+/** Waits until the test plays the browser's part. */
+function approved() {
+  return new Promise((resolve) => {
+    const look = setInterval(() => {
+      if (existsSync(join(folder, 'approve'))) {
+        clearInterval(look);
+        resolve();
+      }
+    }, 150);
+  });
+}
+
+/** Never ends: the tool waits on something that never comes. */
+function forever() {
+  setInterval(() => undefined, 1_000);
+  return new Promise(() => undefined);
+}
+
+function signedIn(chosenPlan = plan) {
+  writeFileSync(join(folder, 'account.json'), JSON.stringify({ label: address, plan: chosenPlan }));
+}
+
+async function main() {
+  switch (kind) {
+    case 'page':
+      say('Starting local login server on http://localhost:1455.');
+      say('If your browser did not open, navigate to this URL to authenticate:');
+      say('');
+      say(`  ${PAGE}`);
+      await approved();
+      signedIn();
+      say('Successfully logged in');
+      return 0;
+    case 'code':
+      say('Follow these steps to sign in with device code authorization:');
+      say('');
+      say('1. Open this link in your browser and sign in to your account');
+      say('   https://auth.example.com/device');
+      say('');
+      say('2. Enter this one-time code (expires in 15 minutes)');
+      say('   WDJB-MJHT');
+      await approved();
+      signedIn();
+      say(`Signed in as ${address}`);
+      return 0;
+    case 'choice': {
+      say('How do you want to sign in?');
+      say('1. Subscription account');
+      say('2. Console account');
+      process.stdout.write('Choose a method (1-2): ');
+      const answer = (await ask()).trim();
+      say(`Opening browser to sign in: ${PAGE}`);
+      await approved();
+      signedIn(answer === '2' ? 'Console' : plan);
+      say('Login successful.');
+      return 0;
+    }
+    case 'list': {
+      say('Select login method:');
+      say('> Google');
+      say('  Other sign-in options');
+      const answer = await ask();
+      note(`picked ${answer.includes('[B') ? 'second' : 'first'}`);
+      say(`Opening browser for Google sign-in: ${PAGE}`);
+      await approved();
+      signedIn();
+      say('Signed in.');
+      return 0;
+    }
+    case 'paste': {
+      say(`Browser didn't open? Use the URL below to sign in`);
+      say(PAGE);
+      say('');
+      process.stdout.write('Paste code here if prompted > ');
+      const code = (await ask()).trim();
+      if (code === '') {
+        say('Error: no code was given');
+        return 1;
+      }
+      signedIn();
+      say('Login successful.');
+      return 0;
+    }
+    case 'enter':
+      say('Sign in to continue. (press Enter to open in browser)');
+      await ask();
+      say(`Open this URL in your browser to approve: ${PAGE}`);
+      await approved();
+      signedIn();
+      say(`Signed in as ${address}`);
+      return 0;
+    case 'fail':
+      say('Starting login process...');
+      process.stderr.write('Error: the sign-in service did not answer (503)\n');
+      return 1;
+    case 'nobody':
+      say('Login was not completed.');
+      return 0;
+    case 'hang':
+      say('Waiting for authentication...');
+      await forever();
+      return 0;
+    case 'tty':
+      say('Error: setRawMode failed because it was called on something that is not a TTY');
+      await forever();
+      return 0;
+    case 'deaf':
+      say('Select login method:');
+      say('> Google');
+      say('  Other sign-in options');
+      // Reads a terminal of its own: what is typed to it never arrives.
+      process.stdin.pause();
+      await forever();
+      return 0;
+    default:
+      say(`unknown stand-in kind ${kind}`);
+      return 2;
+  }
+}
+
+main().then(
+  (code) => process.exit(code),
+  (error) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(3);
+  },
+);

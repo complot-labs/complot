@@ -43,9 +43,14 @@ async function card(): Promise<{ line: string; tone: string | null; note: string
 
 /** The popover's 5-hour row, read while the pointer is on the ring. */
 async function popoverRow(): Promise<string> {
-  await ring().hover();
   const row = page.locator('.usage-popover .usage-row').filter({ hasText: '5-hour' });
-  await expect(row).toBeVisible();
+  // The ring opens under the pointer, and the real pointer of whoever sits at this computer can
+  // take the hover away: ask again until the row is drawn.
+  await expect(async () => {
+    await page.mouse.move(4, 4);
+    await ring().hover();
+    await expect(row).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   const text = (await row.locator('.usage-row-percent').textContent()) ?? '';
   await page.mouse.move(4, 4);
   await expect(page.locator('.usage-popover')).toHaveCount(0);

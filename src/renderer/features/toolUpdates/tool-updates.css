@@ -243,6 +243,14 @@
     gap: var(--space-8);
   }
   /* After a failure: the one thing to do, in words, then its buttons. */
+  /* The tool’s own last line and its exit code: in its words, in the second ink. */
+  .tu-said {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
   .tu-fix {
     margin: 0;
     color: var(--text);

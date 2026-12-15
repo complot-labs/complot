@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import type {
   GenerateRequest,
@@ -649,6 +649,19 @@ class DemoSession implements DriverSession {
   }
 }
 
+/** The account a stand-in's sign-in left (`{ label, plan }`), or `null` while there is none. */
+function accountIn(file: string): { label: string | null; plan: string | null } | null {
+  try {
+    const read = JSON.parse(readFileSync(file, 'utf8')) as { label?: unknown; plan?: unknown };
+    return {
+      label: typeof read.label === 'string' ? read.label : null,
+      plan: typeof read.plan === 'string' ? read.plan : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class DemoDriver implements ProviderDriver {
   readonly id: string;
   readonly name: string;
@@ -710,7 +723,20 @@ export class DemoDriver implements ProviderDriver {
         missing: {},
       };
     }
-    const probe = this.#readyProbe();
+    const account = standIn?.accountFile === undefined ? undefined : accountIn(standIn.accountFile);
+    if (account === null) {
+      return {
+        state: 'signedOut',
+        reason: standIn?.reason ?? null,
+        version: '1.0.0',
+        path: null,
+        account: null,
+        capabilities: [],
+        missing: {},
+      };
+    }
+    const ready = this.#readyProbe();
+    const probe = account === undefined ? ready : { ...ready, account };
     return standIn?.usage === false
       ? { ...probe, capabilities: probe.capabilities.filter((c) => c !== 'limits') }
       : probe;

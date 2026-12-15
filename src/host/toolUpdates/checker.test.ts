@@ -504,51 +504,204 @@ describe('a tool that is working', () => {
 });
 
 describe('several updates', () => {
-  it('run one after another, each with its own line, and a failure stops only its own', async () => {
+  /** Claude, Grok and OpenCode each have a newer version; Codex has one the app cannot run. */
+  async function three() {
     const t = setup();
     t.latest.codex = '0.174.0';
     t.latest.grok = '1.0.106';
-    t.setInstalled([...t.installed(), tool('grok', '1.0.96')]);
+    t.latest.opencode = '1.19.6';
+    t.setInstalled([...t.installed(), tool('grok', '1.0.96'), tool('opencode', '1.19.5')]);
     await t.checker.check();
+    return t;
+  }
+
+  it('run together, each with its own line and progress; a failure ends only its own', async () => {
+    const t = await three();
     t.checker.updateAll();
-    // Codex has one, but the app cannot run it: it is not asked for.
     expect(t.of('claude')?.phase).toBe('running');
-    expect(t.of('grok')).toMatchObject({ phase: 'queued', after: 'claude' });
-    expect(t.of('codex')?.phase).toBeNull();
-    await settle();
-    expect(t.runs).toHaveLength(1);
-    t.runs[0]?.exit(1, 'npm error code EBUSY');
-    await settle();
-    expect(t.of('claude')).toMatchObject({ phase: 'failed', failure: { kind: 'inUse' } });
     expect(t.of('grok')?.phase).toBe('running');
+    expect(t.of('opencode')?.phase).toBe('running');
+    expect(t.of('codex')?.phase).toBeNull();
     await settle();
     expect(t.runs.map((run) => run.launch.file)).toEqual([
       'C:/tools/claude.exe',
       'C:/tools/grok.exe',
+      'C:/tools/opencode.exe',
     ]);
+    // The quit prompt counts every one of them.
+    expect([...t.busy].sort()).toEqual([
+      'toolUpdate:claude',
+      'toolUpdate:grok',
+      'toolUpdate:opencode',
+    ]);
+    t.runs[1]?.progress(40);
+    expect(t.of('grok')?.progress).toBe(40);
+    expect(t.of('claude')?.progress).toBeNull();
+    t.runs[0]?.exit(1, 'npm error code EBUSY');
+    await settle();
+    expect(t.of('claude')).toMatchObject({ phase: 'failed', failure: { kind: 'inUse' } });
+    expect(t.of('grok')).toMatchObject({ phase: 'running', progress: 40 });
+    expect(t.of('opencode')?.phase).toBe('running');
     t.bump('grok', '1.0.106');
     t.runs[1]?.exit(0);
     await settle();
     expect(t.of('grok')).toMatchObject({ phase: 'done', updatedTo: '1.0.106' });
+    expect(t.of('opencode')?.phase).toBe('running');
+    expect(t.busy).toEqual(['toolUpdate:opencode']);
+    expect(t.runs).toHaveLength(3);
   });
 
-  it('lets a tool that is free go before one that waits', async () => {
-    const t = setup();
-    t.latest.grok = '1.0.106';
-    t.setInstalled([...t.installed(), tool('grok', '1.0.96')]);
-    await t.checker.check();
+  it('each Update pressed starts at once, whatever else runs', async () => {
+    const t = await three();
+    t.checker.update('grok');
+    await settle();
+    t.checker.update('opencode');
+    expect(t.of('opencode')?.phase).toBe('running');
+    await settle();
+    expect(t.runs).toHaveLength(2);
+    expect(t.of('grok')?.phase).toBe('running');
+  });
+
+  it('only a tool whose own turn is working waits, and it can be taken back alone', async () => {
+    const t = await three();
     t.holds.set('claude', { threads: ['Fix the login'], agents: [] });
     t.checker.updateAll();
     expect(t.of('claude')?.phase).toBe('waiting');
     expect(t.of('grok')?.phase).toBe('running');
+    expect(t.of('opencode')?.phase).toBe('running');
     await settle();
-    // Claude finishes its turn while Grok updates: it waits its turn, after Grok.
+    // Claude finishes its turn while the others update: it starts at once.
     t.holds.delete('claude');
     t.checker.workChanged();
-    expect(t.of('claude')).toMatchObject({ phase: 'queued', after: 'grok' });
-    t.bump('grok', '1.0.106');
-    t.runs[0]?.exit(0);
+    expect(t.of('claude')).toMatchObject({ phase: 'running', after: null });
     await settle();
-    expect(t.of('claude')?.phase).toBe('running');
+    expect(t.runs).toHaveLength(3);
+
+    const u = await three();
+    u.holds.set('claude', { threads: ['Fix the login'], agents: [] });
+    u.checker.updateAll();
+    await settle();
+    u.checker.cancel('claude');
+    expect(u.of('claude')?.phase).toBeNull();
+    expect(u.of('grok')?.phase).toBe('running');
+    expect(u.of('opencode')?.phase).toBe('running');
+  });
+
+  it('the app stops every running update when it stops', async () => {
+    const t = await three();
+    t.checker.updateAll();
+    await settle();
+    await t.checker.stop();
+    expect(t.runs.map((run) => run.stopped)).toEqual([true, true, true]);
+  });
+});
+
+describe('a newer major', () => {
+  /** Claude's plan, checked with major 2, with a next major published elsewhere. */
+  function withMajor(successor: boolean) {
+    const warned: { message: string; data?: Record<string, unknown> }[] = [];
+    const t = setup({
+      plan: (provider) => {
+        const launch: Launch | null =
+            provider.id === 'codex'
+              ? null
+              : { file: `C:/tools/${provider.id}.exe`, args: ['update'] },
+          base: Plan = {
+            install: 'native',
+            feed: { kind: 'text', url: `http://127.0.0.1:9/${provider.id}` },
+            launch,
+            command: launch === null ? null : commandLine(launch),
+            folder: launch === null ? null : 'C:/tools',
+          };
+        if (provider.id !== 'claude') return base;
+        return {
+          ...base,
+          major: {
+            checked: 2,
+            successor: successor
+              ? {
+                  feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
+                  command: 'claude upgrade --major',
+                  convertsData: true,
+                }
+              : null,
+          },
+        };
+      },
+      log: {
+        info: () => undefined,
+        warn: (message, data) => {
+          warned.push({ message, ...(data === undefined ? {} : { data }) });
+        },
+      },
+    });
+    return { ...t, warned };
+  }
+
+  it('is told when only the maker’s other feed carries it, and never offered as Update', async () => {
+    const t = withMajor(true);
+    t.latest.claude = '2.3.2';
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: false,
+      major: { version: '3.1.0', command: 'claude upgrade --major', convertsData: true },
+    });
+    t.checker.updateAll();
+    expect(t.of('claude')?.phase).toBeNull();
+    expect(t.reads).toContain('claude-next');
+  });
+
+  it('is told when the install’s own feed moved to it, with no Update', async () => {
+    const t = withMajor(false);
+    t.latest.claude = '3.0.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: false,
+      major: { version: '3.0.0', convertsData: false },
+    });
+    expect(() => t.checker.updateAll()).not.toThrow();
+    expect(t.of('claude')?.phase).toBeNull();
+  });
+
+  it('leaves an update inside the checked major offered beside it', async () => {
+    const t = withMajor(true);
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: true,
+      latest: '2.4.5',
+      major: { version: '3.1.0' },
+    });
+  });
+
+  it('is not told to someone who already runs that major', async () => {
+    const t = withMajor(true);
+    t.setInstalled([tool('claude', '3.0.1'), tool('codex', '0.172.0')]);
+    t.latest.claude = '3.0.2';
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({ available: true, major: null });
+  });
+
+  it('a failure keeps the tool’s own last line, masked, and logs its output masked', async () => {
+    const t = withMajor(false);
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.exit(
+      1,
+      'Checking...\nSigned in as someone@example.org\nError: token=abcdef0123456789',
+    );
+    await settle();
+    expect(t.of('claude')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'exit', code: 1 },
+      said: 'Error: token=***',
+    });
+    const logged = t.warned.find((entry) => entry.message === 'tool update failed');
+    expect(logged?.data).toMatchObject({ provider: 'claude', kind: 'exit', code: 1 });
+    expect(String(logged?.data?.output)).toContain('Error: token=***');
+    expect(String(logged?.data?.output)).not.toContain('someone@example.org');
   });
 });

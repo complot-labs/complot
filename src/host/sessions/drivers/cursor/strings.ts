@@ -11,7 +11,7 @@ export const cursorStrings = defineStrings({
     notInstalled: "Cursor's terminal agent is not installed. Install it, then check again.",
     overrideMissing: (path: string) =>
       `No Cursor agent at ${path}. Fix the path in Settings, then check again.`,
-    signedOut: 'Cursor is not signed in. Run agent login in a terminal, then check again.',
+    signedOut: 'Cursor is not signed in',
     probeFailed: (detail: string) => `Cursor did not answer: ${detail}`,
     questions: 'Cursor asks for approvals over its agent protocol, but not open questions',
     steer: 'Cursor takes a new message only between turns over its agent protocol',
@@ -32,8 +32,7 @@ export const cursorStrings = defineStrings({
       'El agente de terminal de Cursor no está instalado. Instalarlo y volver a verificar.',
     overrideMissing: (path: string) =>
       `No hay un agente de Cursor en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
-    signedOut:
-      'Cursor no tiene la sesión iniciada. Ejecutar agent login en una terminal y volver a verificar.',
+    signedOut: 'Cursor no tiene la sesión iniciada',
     probeFailed: (detail: string) => `Cursor no respondió: ${detail}`,
     questions:
       'Cursor pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas',

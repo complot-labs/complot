@@ -13,7 +13,7 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ProviderStatus } from '../../../shared/sessions';
-import type { ToolUpdate } from '../../../shared/toolUpdates';
+import { majorOf, type NewMajor, type ToolUpdate } from '../../../shared/toolUpdates';
 import { useStrings } from '../../lib/i18n';
 import { MOTION } from '../../styles/motion';
 import { Button, Collapsible, copyText, Icon, IconButton, Tooltip } from '../../ui';
@@ -171,7 +171,10 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   const s = useStrings(toolUpdatesStrings);
   const update = useToolUpdate(provider.id);
   const afterName = useToolName(update?.after ?? null);
-  if (update === null || update.phase === null) return null;
+  if (update === null) return null;
+  if (update.phase === null) {
+    return update.major === null ? null : <MajorBlock provider={provider} major={update.major} />;
+  }
   const { phase, failure } = update;
 
   let glyph: ReactNode = null;
@@ -244,6 +247,16 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
       {phase === 'running' && (
         <UpdateBar progress={update.progress} label={s.block(provider.name)} />
       )}
+      {failed !== null && (update.said !== null || exitCodeOf(failed) !== null) && (
+        <p className="tu-said">
+          {[
+            update.said === null ? null : s.quoted(update.said),
+            exitCodeOf(failed) === null ? null : s.exitCode(exitCodeOf(failed) ?? 0),
+          ]
+            .filter((part) => part !== null)
+            .join(' · ')}
+        </p>
+      )}
       {failed !== null && <p className="tu-fix">{fixLine(failed, provider.name, s)}</p>}
       {(retry || command !== null) && (
         <div className="tu-actions">
@@ -261,6 +274,41 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
       )}
       {failed !== null && (
         <Details providerId={provider.id} command={update.command} code={exitCodeOf(failed)} />
+      )}
+    </section>
+  );
+}
+
+/**
+ * A newer major than Complot was checked with: that it is out, that Complot has not been checked
+ * with it, what its first start does to the tool's data, and the maker's command to copy. The
+ * actions hold Copy command only; Update stands there once that major is checked.
+ */
+function MajorBlock({
+  provider,
+  major,
+}: {
+  readonly provider: ProviderStatus;
+  readonly major: NewMajor;
+}) {
+  const s = useStrings(toolUpdatesStrings);
+  const number = String(majorOf(major.version) ?? major.version);
+  return (
+    <section
+      className="settings-block tu-block"
+      aria-label={s.majorBlock(provider.name)}
+      data-phase="major"
+    >
+      <div className="tu-line">
+        <span className="tu-text" role="status">
+          {s.majorOut(provider.name, number)}
+        </span>
+      </div>
+      {major.convertsData && <p className="tu-fix">{s.majorData(provider.name, number)}</p>}
+      {major.command !== null && (
+        <div className="tu-actions">
+          <CopyCommand command={major.command} />
+        </div>
       )}
     </section>
   );
