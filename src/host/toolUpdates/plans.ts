@@ -3,18 +3,18 @@
  * it was installed. Read from the executable the driver found (`ProviderStatus.path`) and the
  * package's own place on disk, nothing else.
  *
- * Verified on this computer on 2026-12-06, with each tool's top-level `--help` (and
+ * Verified on this computer on 2026-12-06 and again on 2026-12-14 (Codex, Grok, OpenCode, Cursor), with each tool's top-level `--help` (and
  * `help <command>` where the tool offers it), in the environment its driver uses. No update
  * command was run to see what it does, and none is run by a test.
  *
  * | Tool | Installed here | Checked against | Update command | Verified on |
  * |---|---|---|---|---|
  * | Claude Code | native installer, `%USERPROFILE%\.local\bin\claude.exe` | `https://downloads.claude.ai/claude-code-releases/latest` (the address the maker's own install script reads) | `claude update` ("Check for updates and install if available"; its help says package-manager installs update through the package manager, so an npm install runs `npm install -g @anthropic-ai/claude-code@latest`) | 2.1.337 |
- * | Codex | npm, `@openai/codex` | the npm registry | `codex update` through its npm launcher ("Update Codex to the latest version"; `codex help update` offers no check-only option) | 0.172.0 |
- * | Grok | npm, `@xai-official/grok` (its launcher copies the binary to `%USERPROFILE%\.grok\bin`) | the npm registry. Its own check-only way, `grok update --check` ("Check for updates without installing"), is not used: it was not run, so what it prints is unverified | `npm install -g @xai-official/grok@latest`, as its package README says for an npm install; with its own installer, `grok update` | 1.0.96 |
- * | OpenCode | npm, `opencode-ai` | the npm registry | `opencode upgrade` ("upgrade opencode to the latest or a specific version") | 1.19.0 |
+ * | Codex | npm, `@openai/codex` (also the maker's standalone installer, checked only) | the npm registry | `npm install -g --prefix <its prefix> @openai/codex@latest` (its own `codex update` runs npm with no prefix) | 0.177.4 (2026-12-14) |
+ * | Grok | npm, `@xai-official/grok` (its install script copies the binary to `%GROK_HOME%\bin`, else `%USERPROFILE%\.grok\bin`) | the npm registry; its next major, the maker's unified build, at `https://x.ai/cli/unified/latest-windows` | `npm install -g --prefix <its prefix> @xai-official/grok@latest` (README: "npm i -g @xai-official/grok@latest"); with its own installer, `grok update` | 1.0.112 (2026-12-14) |
+ * | OpenCode | npm, `opencode-ai` | the npm registry; OpenCode 2 is `@opencode/cli` | `npm install -g --prefix <its prefix> opencode-ai@latest` (its own `opencode upgrade` runs npm with no prefix and was seen installing into npm's default prefix) | 1.19.6 (2026-12-14) |
  * | Antigravity | its own installer, `%LOCALAPPDATA%\agy\bin\agy.exe` | `…run.app/manifests/windows_<arch>.json` (the address the maker's own install script reads) | `agy update` ("Update CLI"; `agy help update` lists no option) | 1.4.4 |
- * | Cursor | its own installer, `%LOCALAPPDATA%\cursor-agent\versions\<date>-<commit>` | the version in the maker's own install script, `https://cursor.com/install?win32=true` | `agent update` through the launcher beside `versions` ("Update Cursor Agent to the latest version") | 2026.09.02-c22c1a3 |
+ * | Cursor | its own installer, `%LOCALAPPDATA%\cursor-agent\versions\<date>-<commit>` | the version in the maker's own install script, `https://cursor.com/install?win32=true` | the app's own steps (`unpack.ts`): the package from `downloads.cursor.com`, unpacked beside the installed version; `agent update` is the command a person types | 2026.09.02-c22c1a3, updated for real on a scratch copy to 2026.12.14-b001b4d (2026-12-14) |
  *
  * The probes ran with the drivers' environment plus each tool's documented switch for its own
  * self-updater (`AGY_CLI_DISABLE_AUTO_UPDATE=true`, `--disable-auto-update`,
