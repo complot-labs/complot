@@ -141,7 +141,8 @@ export interface AgentPatch {
   readonly instructions: string | null;
   /**
    * Another tool starts a new main conversation on it (conversations stay on
-   * the tool they began with); memory and files are kept.
+   * the tool they began with), opened with the brief of the one before;
+   * memory and files are kept.
    */
   readonly providerId: ProviderId | null;
   readonly controls: Readonly<Record<string, string>> | null;

@@ -25,8 +25,13 @@ export interface ToolControlsProps {
   /** How much the controls say: 0 everything, 3 only their glyphs. */
   readonly level?: RowLevel;
   readonly onControlChange: (controlId: string, value: string) => void;
-  /** A model of another tool was picked. Without it the tool cannot be changed here. */
+  /** A model of another tool was picked in the rail (an agent being made). */
   readonly onProviderChange?: (pick: ProviderPick) => void;
+  /**
+   * An agent that exists: every other ready tool's models are listed under its
+   * name, and picking one moves the agent there (its next turn opens with a brief).
+   */
+  readonly onHandOff?: (pick: ProviderPick) => void;
   /** Which parts to draw. Default: the model. */
   readonly show?: 'model' | 'access';
   /** With `access`: only the control of this id (a row of its own in the details). */
@@ -53,6 +58,7 @@ export function ToolControls({
   level = 0,
   onControlChange,
   onProviderChange,
+  onHandOff,
   show = 'model',
   only,
   field,
@@ -84,6 +90,7 @@ export function ToolControls({
       providers={forAgents(providers)}
       canSwitchProvider={onProviderChange !== undefined}
       onProviderChange={onProviderChange}
+      onHandOff={onHandOff}
       loadControls={fromDefaults}
       onOpenProviderSettings={undefined}
       {...(field === undefined ? {} : { anchor: field, align: 'start' as const })}

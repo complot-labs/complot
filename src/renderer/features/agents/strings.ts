@@ -148,10 +148,6 @@ export const agentsStrings = defineStrings({
     showBrowser: 'Browser',
     showDetails: 'Details',
     panelLabel: (name: string) => `${name}: browser and details`,
-    switchToolTitle: (name: string, tool: string) => `Move ${name} to ${tool}?`,
-    switchToolBody:
-      'A new main conversation starts on that tool. What it remembers and its files stay.',
-    switchToolConfirm: 'Move',
     nextTurn: 'Applies from the next turn',
 
     // Conversation
@@ -743,10 +739,6 @@ export const agentsStrings = defineStrings({
     showBrowser: 'Navegador',
     showDetails: 'Detalles',
     panelLabel: (name: string) => `${name}: navegador y detalles`,
-    switchToolTitle: (name: string, tool: string) => `¿Pasar a ${name} a ${tool}?`,
-    switchToolBody:
-      'Empieza una nueva conversación principal con esa herramienta. Lo que recuerda y sus archivos se conservan.',
-    switchToolConfirm: 'Pasar',
     nextTurn: 'Se aplica desde el siguiente turno',
 
     messageTo: (name: string) => `Mensaje para ${name}`,

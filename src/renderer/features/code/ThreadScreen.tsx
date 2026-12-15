@@ -31,6 +31,7 @@ import {
   type ComposerProps,
   type ContextStripProps,
   type FileSearch,
+  type ProviderPick,
 } from '../composer';
 import { ContinuingLine, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
@@ -992,6 +993,21 @@ function Screen() {
                   }, report);
                 }}
                 loadControls={loadControls}
+                {...(thread === undefined
+                  ? {}
+                  : {
+                      // Another company's model: the conversation goes on there, with its brief.
+                      onHandOff: ({ providerId, modelId }: ProviderPick) => {
+                        host
+                          .call('limits.handOff', {
+                            threadId: thread.id,
+                            providerId,
+                            model: modelId,
+                            reason: 'switch',
+                          })
+                          .then((result) => openThread(result.threadId), report);
+                      },
+                    })}
                 onOpenProviderSettings={() => openSettings('accounts')}
                 state={preparing ? 'running' : state}
                 started={thread !== undefined && items.length > 0}

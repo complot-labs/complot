@@ -191,6 +191,42 @@ export function flattenGroups(groups: readonly OptionGroup[]): readonly ControlO
   return groups.flatMap((group) => group.options);
 }
 
+// ------------------------------------------------- other tools' models
+
+/**
+ * The tools a begun conversation may move to from its model picker: ready,
+ * and not its own. Picking one of their models hands the conversation over.
+ */
+export function otherTools(
+  providers: readonly ProviderStatus[],
+  ownId: string,
+): readonly ProviderStatus[] {
+  return providers.filter((entry) => entry.state === 'ready' && entry.id !== ownId);
+}
+
+/** Another tool's list starts folded to its name when it is long. */
+export function foldedAtStart(count: number): boolean {
+  return count > LONG_LIST;
+}
+
+/** One row of the picker the keyboard walks: a model, or the name of a tool that folds. */
+export type PickerEntry =
+  | { readonly kind: 'model'; readonly providerId: string; readonly option: ControlOption }
+  | { readonly kind: 'tool'; readonly providerId: string };
+
+/** The next row at or after `from`, walking by `step`, that can be acted on; -1 when none. */
+export function nextEntry(entries: readonly PickerEntry[], from: number, step: 1 | -1): number {
+  const count = entries.length;
+  for (let n = 0; n < count; n++) {
+    const index = (((from + step * n) % count) + count) % count;
+    const entry = entries[index];
+    if (entry !== undefined && (entry.kind === 'tool' || entry.option.unavailable === null)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
 // ------------------------------------------------------------------- the row
 
 /**

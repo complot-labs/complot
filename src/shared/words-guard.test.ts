@@ -210,6 +210,7 @@ const SENT: ReadonlySet<string> = new Set<string>([
   'host/agents/strings.ts:greeting',
   'host/ship/strings.ts:wakeReview',
   'host/limits/strings.ts:briefNothing',
+  'host/limits/strings.ts:briefWait',
   ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
     'syncRequest',
