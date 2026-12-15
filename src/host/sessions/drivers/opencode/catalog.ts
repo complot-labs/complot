@@ -1,9 +1,11 @@
 /**
  * What OpenCode can run, read from its own commands before any session
- * exists: `opencode models --verbose` (each model as its id line followed by
- * its JSON, with its variants and cost) and `opencode agent list` (each agent
- * as `name (primary|subagent)` followed by its permission rules, in the
- * order OpenCode applies them: the last matching rule wins).
+ * exists. OpenCode 1: `opencode models --verbose` (each model as its id line
+ * followed by its JSON, with its variants and cost) and `opencode agent list`
+ * (each agent as `name (primary|subagent)` followed by its permission rules,
+ * in the order OpenCode applies them: the last matching rule wins).
+ * OpenCode 2 (2.5.1 checked) has neither: `opencode models` prints the ids
+ * alone and `opencode debug agents` prints the agents as JSON, rules included.
  */
 
 import { isRecord } from '../acp/protocol.ts';
@@ -18,6 +20,11 @@ export interface OpenCodeModel {
   /** Zero input and output cost, as OpenCode reports it. */
   readonly free: boolean;
   readonly contextTokens: number | null;
+  /**
+   * Read from a list of ids alone (OpenCode 2): its name and variants are the ones a
+   * session showed, once one has; until then the name is the id's model part.
+   */
+  readonly idOnly?: boolean;
 }
 
 export interface PermissionRule {
@@ -30,6 +37,11 @@ export interface OpenCodeAgent {
   readonly name: string;
   readonly kind: 'primary' | 'subagent';
   readonly rules: readonly PermissionRule[];
+  /** OpenCode 2's own name for it ("Build"); OpenCode 1 shows the id itself. */
+  readonly label?: string;
+  readonly description?: string;
+  /** OpenCode 2 marks the agents it keeps out of every picker. */
+  readonly hidden?: boolean;
 }
 
 function number(value: unknown): number | null {
@@ -103,6 +115,77 @@ export function parseAgents(output: string): OpenCodeAgent[] {
       // An agent whose rules cannot be read is still listed.
     }
     agents.push({ name, kind, rules });
+  }
+  return agents;
+}
+
+/** Parses OpenCode 2's `opencode models`: one `provider/model` per line, nothing else. */
+export function parseModelList(output: string): OpenCodeModel[] {
+  const models: OpenCodeModel[] = [];
+  for (const raw of output.replace(/\r/g, '').split('\n')) {
+    const id = raw.trim();
+    if (!/^[^\s{}[\]]+\/\S+$/.test(id)) continue;
+    const slash = id.indexOf('/');
+    models.push({
+      id,
+      providerId: id.slice(0, slash),
+      name: id.slice(slash + 1),
+      variants: [],
+      free: false,
+      contextTokens: null,
+      idOnly: true,
+    });
+  }
+  return models;
+}
+
+/**
+ * OpenCode 2 calls the permission to run commands `shell`; its configuration still
+ * takes it as `bash` (2.5.1: `{"permission":{"bash":"ask"}}` became the rule
+ * `shell * ask`). Rules read from OpenCode 2 are kept under the configuration's name.
+ */
+const CONFIG_NAME: Readonly<Record<string, string>> = { shell: 'bash' };
+
+/** Parses `opencode debug agents` (OpenCode 2): a JSON list of agents with their rules. */
+export function parseDebugAgents(output: string): OpenCodeAgent[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output.trim());
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const agents: OpenCodeAgent[] = [];
+  for (const entry of parsed) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '') continue;
+    // An agent of mode `all` is offered as a primary agent too.
+    const kind = entry.mode === 'subagent' ? 'subagent' : 'primary';
+    const rules = Array.isArray(entry.permissions)
+      ? entry.permissions.flatMap((rule): PermissionRule[] =>
+          isRecord(rule) &&
+          typeof rule.action === 'string' &&
+          typeof rule.resource === 'string' &&
+          typeof rule.effect === 'string'
+            ? [
+                {
+                  permission: CONFIG_NAME[rule.action] ?? rule.action,
+                  pattern: rule.resource,
+                  action: rule.effect,
+                },
+              ]
+            : [],
+        )
+      : [];
+    agents.push({
+      name: entry.id,
+      kind,
+      rules,
+      ...(typeof entry.name === 'string' && entry.name !== '' ? { label: entry.name } : {}),
+      ...(typeof entry.description === 'string' && entry.description !== ''
+        ? { description: entry.description }
+        : {}),
+      hidden: entry.hidden === true,
+    });
   }
   return agents;
 }
