@@ -194,6 +194,10 @@
     align-items: center;
     gap: var(--space-6);
   }
+  /* The mark on a tool's account in use: the badge, kept with the account it marks. */
+  .acc-in-use {
+    display: inline-flex;
+  }
   /* Add account, and why adding one failed when it did. */
   .acc-add {
     display: flex;

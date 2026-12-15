@@ -80,7 +80,11 @@ export function UseControl({
   const account = useToolAccounts(provider).find((entry) => entry.homeId === homeId);
   if (account === undefined) return null;
   if (account.inUse) {
-    return <Badge data-in-use={homeId}>{s.inUse}</Badge>;
+    return (
+      <span className="acc-in-use" data-in-use={homeId}>
+        <Badge>{s.inUse}</Badge>
+      </span>
+    );
   }
   if (!account.ready) return null;
   return (
