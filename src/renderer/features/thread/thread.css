@@ -150,6 +150,17 @@
     --th-veil: linear-gradient(to bottom, transparent, var(--bg-surface) var(--space-32));
   }
   /*
+   * Over the background the shell draws (the translucent window), the fade under the dock is as
+   * wide as the column's veil and eased out at its sides by the same mask: the background stays
+   * as open beside the message box as above it, with no rectangle across the main area.
+   */
+  :root[data-backdrop] .th-root::after {
+    width: calc(var(--column-w) + 2 * var(--th-gutter) + 2 * var(--veil-fade));
+    max-width: calc(100% - 2 * var(--scrollbar));
+    margin-inline: auto;
+    mask-image: var(--veil-mask);
+  }
+  /*
    * The app's regions keep their scroll to themselves. Inside the thread it is the other way
    * round: a wheel over a code block, a table or a well that has nowhere left to go (or nowhere
    * to go at all) moves the thread.

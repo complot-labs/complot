@@ -312,7 +312,8 @@ const appearanceRows: readonly RowSpec[] = [
     setting: 'appearance.backdropDotSize',
     control: {
       kind: 'choice',
-      options: [3, 4, 5].map((value) => ({ value, label: pxWords(value) })),
+      // The stored 3, 4 or 5 draws a grain of 2, 3 or 4 px: the label says what is drawn.
+      options: [3, 4, 5].map((value) => ({ value, label: pxWords(value - 1) })),
     },
     visible: glowShown,
   },
