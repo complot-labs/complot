@@ -178,14 +178,13 @@ const appearanceRows: readonly RowSpec[] = [
     control: {
       kind: 'choice',
       options: [
-        { value: 'none', label: t('materialSolid') },
-        { value: 'mica', label: t('materialTranslucent') },
+        { value: 'solid', label: t('materialSolid') },
+        { value: 'translucent', label: t('materialTranslucent') },
       ],
     },
-    visible: (context) => context.has('window-material'),
     keywords: {
-      en: ['material', 'transparency', 'glass', 'blur', 'mica'],
-      es: ['material', 'transparencia', 'cristal', 'mica'],
+      en: ['material', 'transparency', 'frosted', 'blur', 'sidebar', 'depth'],
+      es: ['material', 'transparencia', 'esmerilado', 'desenfoque', 'barra lateral', 'profundidad'],
     },
   },
   {
@@ -242,21 +241,25 @@ const appearanceRows: readonly RowSpec[] = [
     card: 'backdrop',
     label: t('backdrop'),
     setting: 'appearance.backdrop',
-    control: { kind: 'custom', component: 'appearance.backdrop', layout: 'stack' },
+    control: { kind: 'toggle' },
     keywords: {
-      en: ['dots', 'field', 'matrix', 'picture', 'still', 'none', 'wallpaper'],
-      es: ['puntos', 'campo', 'matriz', 'imagen', 'quieto', 'ninguno'],
+      en: ['dots', 'grid', 'wallpaper', 'living', 'animated'],
+      es: ['puntos', 'cuadrícula', 'vivo', 'animado'],
     },
   },
   {
-    id: 'backdrop-picture',
+    id: 'backdrop-interactive',
     page: 'appearance',
     card: 'backdrop',
-    label: t('backdropPicture'),
-    setting: 'appearance.backdropPicture',
-    control: { kind: 'custom', component: 'appearance.backdropPicture', layout: 'stack' },
-    visible: (context) => context.get('appearance.backdrop') === 'picture',
-    keywords: { en: ['image', 'photo', 'choose'], es: ['foto', 'elegir'] },
+    label: t('backdropInteractive'),
+    setting: 'appearance.backdropInteractive',
+    tooltip: t('backdropInteractiveTip'),
+    control: { kind: 'toggle' },
+    visible: (context) => context.get('appearance.backdrop') === true,
+    keywords: {
+      en: ['wave', 'click', 'ripple', 'press'],
+      es: ['onda', 'clic', 'presionar'],
+    },
   },
   {
     id: 'backdrop-intensity',
@@ -265,7 +268,7 @@ const appearanceRows: readonly RowSpec[] = [
     label: t('backdropIntensity'),
     setting: 'appearance.backdropIntensity',
     control: { kind: 'slider', min: 10, max: 100, step: 5, readout: 'percent' },
-    visible: (context) => context.get('appearance.backdrop') !== 'none',
+    visible: (context) => context.get('appearance.backdrop') === true,
   },
   {
     id: 'backdrop-dot-size',
@@ -277,7 +280,7 @@ const appearanceRows: readonly RowSpec[] = [
       kind: 'choice',
       options: [3, 4, 5].map((value) => ({ value, label: pxWords(value) })),
     },
-    visible: (context) => context.get('appearance.backdrop') !== 'none',
+    visible: (context) => context.get('appearance.backdrop') === true,
   },
   {
     id: 'backdrop-color',
@@ -294,7 +297,7 @@ const appearanceRows: readonly RowSpec[] = [
     },
     // In Mono the accent is the ink: there is nothing to choose.
     visible: (context) =>
-      context.get('appearance.backdrop') !== 'none' && context.get('appearance.accent') !== 'mono',
+      context.get('appearance.backdrop') === true && context.get('appearance.accent') !== 'mono',
   },
 ];
 

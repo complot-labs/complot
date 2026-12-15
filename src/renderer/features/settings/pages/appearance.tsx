@@ -1,20 +1,12 @@
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  AccentPreference,
-  BackdropPicture,
-  BackdropVariant,
-  ThemePreference,
-} from '../../../../shared/appearance';
-import { ACCENTS, BACKDROPS, THEMES } from '../../../../shared/appearance';
+import { type ChangeEvent, useMemo } from 'react';
+import type { AccentPreference, ThemePreference } from '../../../../shared/appearance';
+import { ACCENTS, THEMES } from '../../../../shared/appearance';
 import { schemaStrings } from '../../../../shared/settings-schema';
 import { useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
 import { onAccent } from '../../../styles/appearance-model';
 import { isFontInstalled } from '../../../styles/theme';
 import { Icon } from '../../../ui';
-import { BackdropThumb } from '../../motif/backdrop/BackdropThumb';
-import { decodePicture, PICTURES } from '../../motif/backdrop/pictures';
-import { chooseOwnPicture } from '../../motif/backdrop/settings';
 import { motifStrings } from '../../motif/strings';
 import { TextControl } from '../RowView';
 import { Picker } from './Picker';
@@ -158,121 +150,6 @@ export function TextSample() {
     <div className="settings-block settings-sample" aria-hidden="true">
       <p className="settings-sample-prose">{s.sampleProse}</p>
       <p className="settings-sample-code font-code">{s.sampleCode}</p>
-    </div>
-  );
-}
-
-/** The background of an empty thread: each choice is a still picture of itself. */
-export function BackdropControl({ labelId }: RowProps) {
-  const m = useStrings(motifStrings);
-  const value = useSetting('appearance.backdrop');
-  const color = useSetting('appearance.backdropColor');
-  const chosen = useSetting('appearance.backdropPicture');
-  const own = useSetting('appearance.backdropOwnPicture');
-  const picture = useMemo(
-    () => (chosen === 'own' ? (decodePicture(own) ?? 'peaks') : chosen),
-    [chosen, own],
-  );
-  const names: Record<BackdropVariant, string> = {
-    field: m.backdropField,
-    matrix: m.backdropMatrix,
-    picture: m.backdropPicture,
-    still: m.backdropStill,
-    none: m.backdropNone,
-  };
-  return (
-    <Picker
-      labelledBy={labelId}
-      value={value}
-      onChange={(next) => void setSetting('appearance.backdrop', next)}
-      options={BACKDROPS.map((variant) => ({
-        value: variant,
-        label: names[variant],
-        preview:
-          variant === 'none' ? (
-            <span className="settings-thumb-none" />
-          ) : (
-            <BackdropThumb variant={variant} picture={picture} color={color} width={104} />
-          ),
-      }))}
-    />
-  );
-}
-
-/** Which picture the dots draw: three that come with the app, or one of the person's own. */
-export function BackdropPictureControl({ labelId }: RowProps) {
-  const m = useStrings(motifStrings);
-  const s = useStrings(strings);
-  const value = useSetting('appearance.backdropPicture');
-  const color = useSetting('appearance.backdropColor');
-  const own = useSetting('appearance.backdropOwnPicture');
-  const ownMap = useMemo(() => decodePicture(own), [own]);
-  const file = useRef<HTMLInputElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!failed) return;
-    const timer = setTimeout(() => setFailed(false), 6000);
-    return () => clearTimeout(timer);
-  }, [failed]);
-
-  const names: Record<BackdropPicture, string> = {
-    peaks: m.picturePeaks,
-    tide: m.pictureTide,
-    orbit: m.pictureOrbit,
-    own: m.pictureOwn,
-  };
-  const choose = (event: ChangeEvent<HTMLInputElement>): void => {
-    const picked = event.target.files?.[0];
-    event.target.value = '';
-    if (picked === undefined) return;
-    setFailed(false);
-    chooseOwnPicture(picked).catch(() => setFailed(true));
-  };
-  const options = [
-    ...PICTURES.map((id) => ({
-      value: id as BackdropPicture,
-      label: names[id],
-      preview: <BackdropThumb variant="picture" picture={id} color={color} width={104} />,
-    })),
-    ...(ownMap === undefined
-      ? []
-      : [
-          {
-            value: 'own' as BackdropPicture,
-            label: names.own,
-            preview: <BackdropThumb variant="picture" picture={ownMap} color={color} width={104} />,
-          },
-        ]),
-  ];
-  return (
-    <div className="settings-stack">
-      <Picker
-        labelledBy={labelId}
-        value={value}
-        onChange={(next) => void setSetting('appearance.backdropPicture', next)}
-        options={options}
-      >
-        <button type="button" className="settings-pick" onClick={() => file.current?.click()}>
-          <span className="settings-pick-frame settings-pick-add">
-            <Icon name="plus" />
-          </span>
-          <span className="settings-pick-name">
-            {ownMap === undefined ? m.pictureChoose : s.pictureReplace}
-          </span>
-        </button>
-      </Picker>
-      <input
-        ref={file}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        hidden
-        onChange={choose}
-      />
-      {failed && (
-        <span className="settings-note" data-tone="bad" role="alert">
-          {m.pictureUnreadable}
-        </span>
-      )}
     </div>
   );
 }

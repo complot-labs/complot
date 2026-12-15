@@ -125,12 +125,7 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await expect(page.locator('canvas.motif-backdrop-canvas')).toHaveCount(0);
     await expect(page.locator('[data-readout]')).toContainText('sessions 0');
 
-    // The still variant has no canvas and no script; a lost context falls back to software.
-    await page.click('[data-choice="variant:still"]');
-    await page.click('[data-action="reset"]');
-    await expect(backdrop(page)).toHaveAttribute('data-phase', 'shown');
-    await expect(page.locator('[data-stage] canvas')).toHaveCount(0);
-    await page.click('[data-choice="variant:matrix"]');
+    // A lost context falls back to software.
     await page.click('[data-action="reset"]');
     await expect(backdrop(page)).toHaveAttribute('data-phase', 'settled', { timeout: 15_000 });
     await page.click('[data-action="lose"]');

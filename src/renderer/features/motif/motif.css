@@ -125,15 +125,15 @@
 }
 
 /*
- * The backdrop of the empty thread. The canvas holds one pixel per dot cell
- * and is scaled up without smoothing; a static mask cuts a round dot out of
- * every cell. How strong it is (theme, intensity, calm, the fades) is one
+ * The background: a grid of round dots. The canvas holds one pixel per dot
+ * cell and is scaled up without smoothing; a static mask cuts a round dot out
+ * of every cell. How strong it is (intensity, calm, quiet, the fades) is one
  * opacity on the layer, so none of that ever redraws the canvas.
  */
 @layer components {
   .motif-backdrop {
-    --motif-backdrop-alpha: 0.26;
-    --motif-grain: url("./backdrop/grain-4.png");
+    /* A grid has few dots, far apart: each one carries much. */
+    --motif-backdrop-alpha: 0.8;
     position: absolute;
     inset: 0;
     z-index: -1;
@@ -144,40 +144,18 @@
     /* Any change of the color, from any cause, ends a transition the script can hear. */
     transition: color 1ms; /* design-guard: allow a probe the script listens to, not motion */
   }
-  html[data-theme="light"] .motif-backdrop {
-    --motif-backdrop-alpha: 0.3;
-  }
-  /* A grid has few dots, far apart: each one carries more. */
-  .motif-backdrop[data-variant="matrix"],
-  html[data-theme="light"] .motif-backdrop[data-variant="matrix"] {
-    --motif-backdrop-alpha: 0.8;
-  }
-  /* A picture is made of fewer dots than a field: each one carries more. */
-  .motif-backdrop[data-variant="picture"] {
-    --motif-backdrop-alpha: 0.5;
-  }
-  html[data-theme="light"] .motif-backdrop[data-variant="picture"] {
-    --motif-backdrop-alpha: 0.56;
-  }
   /* The accent is a color, not a contrast: it needs more of itself to show as much. */
   .motif-backdrop[data-color="accent"] {
-    --motif-backdrop-boost: 1.8;
+    --motif-backdrop-boost: 1.2;
     color: var(--accent);
-  }
-  .motif-backdrop[data-dot="3"] {
-    --motif-grain: url("./backdrop/grain-3.png");
-  }
-  .motif-backdrop[data-dot="5"] {
-    --motif-grain: url("./backdrop/grain-5.png");
   }
 
   .motif-backdrop-layer {
     position: absolute;
     inset: 0;
-    opacity: calc(
-      var(--motif-backdrop-alpha) *
-      var(--motif-backdrop-boost, 1) *
-      var(--motif-level, 0)
+    opacity: min(
+      1,
+      calc(var(--motif-backdrop-alpha) * var(--motif-backdrop-boost, 1) * var(--motif-level, 0))
     );
     transition: opacity var(--dur-4) var(--ease-out);
     mask-image: radial-gradient(
@@ -199,46 +177,5 @@
     width: calc(var(--motif-cols) * var(--motif-cell));
     height: calc(var(--motif-rows) * var(--motif-cell));
     image-rendering: pixelated;
-  }
-
-  /* Still: the grain tile, faded at the edges of the box, taken out under the clear zones. */
-  .motif-backdrop-layer.motif-backdrop-still {
-    background: currentColor;
-    mask-image:
-      linear-gradient(90deg, transparent, black 180px, black calc(100% - 180px), transparent),
-      linear-gradient(transparent, black 130px, black calc(100% - 130px), transparent),
-      var(--motif-grain), var(--motif-zone-1, none), var(--motif-zone-2, none);
-    mask-composite: intersect, intersect, subtract, add;
-    mask-size:
-      100% 100%,
-      100% 100%,
-      auto,
-      100% 100%,
-      100% 100%;
-    mask-repeat: no-repeat, no-repeat, repeat, no-repeat, no-repeat;
-  }
-}
-
-/* A still miniature of a backdrop variant. */
-@layer components {
-  .motif-thumb {
-    display: inline-block;
-    flex: none;
-    overflow: clip;
-    border-radius: var(--r-md);
-    background: var(--bg-surface);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-  }
-  .motif-thumb > canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-    opacity: 0.55;
-    color: var(--text);
-    transition: color 1ms; /* design-guard: allow a probe the script listens to, not motion */
-  }
-  .motif-thumb[data-color="accent"] > canvas {
-    opacity: 0.8;
-    color: var(--accent);
   }
 }

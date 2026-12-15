@@ -4,8 +4,7 @@
  * frame (a pixel per dot cell) at most twenty-four times a second, and nothing
  * at all while stopped. WebGL when there is one, software otherwise.
  */
-import { featherOf, makeStipple, matrixReach, STIPPLE_SIZE } from './math.ts';
-import { makePicture } from './pictures.ts';
+import { reachOf } from './math.ts';
 import {
   type BackdropConfig,
   FRAME_RATE,
@@ -16,11 +15,11 @@ import {
   SOFTWARE_REST_FRAME_RATE,
   type ToWorker,
 } from './protocol.ts';
-import { type LuminanceMap, MAX_ZONES, type Moment, type Scene, TUNING } from './scene.ts';
-import { FRAGMENT_SHADERS, VERTEX_SHADER } from './shaders.ts';
+import { MAX_WAVES, MAX_ZONES, type Moment, type Scene, TUNING, type Wave } from './scene.ts';
+import { FRAGMENT_SHADER, VERTEX_SHADER } from './shaders.ts';
 import { SoftwareRenderer } from './software.ts';
 
-/** How long after the pointer last moved the picture keeps its full rate. */
+/** How long after the pointer last moved the dots keep the full rate. */
 const POINTER_LINGER_MS = 700;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -28,17 +27,10 @@ const send = (message: FromWorker): void => scope.postMessage(message);
 
 let canvas: OffscreenCanvas | undefined;
 let config: BackdropConfig | undefined;
-let picture: LuminanceMap | undefined;
-let pictureOf: BackdropConfig['picture'];
-let stipple: Uint8Array | undefined;
 
 let gl: WebGLRenderingContext | null = null;
 let program: WebGLProgram | null = null;
-let programOf: BackdropConfig['variant'] | undefined;
 let uniforms = new Map<string, WebGLUniformLocation | null>();
-let pictureTexture: WebGLTexture | null = null;
-let stippleTexture: WebGLTexture | null = null;
-let pictureUploaded: LuminanceMap | undefined;
 let context2d: OffscreenCanvasRenderingContext2D | null = null;
 let pixels: ImageData | undefined;
 /** What the software path keeps of the current configuration. */
@@ -47,7 +39,7 @@ let lost = false;
 
 let running = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
-/** The clock of the picture: it only advances while frames are drawn. */
+/** The clock of the dots: it only advances while frames are drawn. */
 let clock = 0;
 let lastFrame = 0;
 let pointer: readonly [number, number] | undefined;
@@ -56,9 +48,8 @@ let pointerAt = Number.NEGATIVE_INFINITY;
 let pointerX = 0;
 let pointerY = 0;
 let light = 0;
-let rippleX = 0;
-let rippleY = 0;
-let rippleAt = -1;
+/** The waves still crossing: where each started, in cells, and when (performance time). */
+let waves: { readonly x: number; readonly y: number; readonly at: number }[] = [];
 let dissolveAt = -1;
 let dissolveMs = 0;
 let originX = 0;
@@ -72,14 +63,10 @@ function renderer(): Renderer {
 
 function sceneOf(current: BackdropConfig): Scene {
   return {
-    variant: current.variant,
     cols: current.cols,
     rows: current.rows,
     cell: current.cell,
     zones: current.zones.slice(0, MAX_ZONES),
-    invert: current.invert,
-    ...(picture === undefined ? {} : { picture }),
-    ...(stipple === undefined ? {} : { stipple }),
   };
 }
 
@@ -90,23 +77,11 @@ function momentAt(now: number): Moment {
     pointerX,
     pointerY,
     light,
-    rippleX,
-    rippleY,
-    rippleAge: rippleAt < 0 ? -1 : (now - rippleAt) / 1000,
+    waves: waves.map((wave): Wave => ({ x: wave.x, y: wave.y, age: (now - wave.at) / 1000 })),
     dissolve,
     originX,
     originY,
   };
-}
-
-/** The picture and the stipple tile, computed the first time a picture is shown. */
-function prepare(current: BackdropConfig): void {
-  if (current.variant !== 'picture') return;
-  stipple ??= makeStipple(STIPPLE_SIZE);
-  if (current.picture === pictureOf && picture !== undefined) return;
-  pictureOf = current.picture;
-  picture =
-    typeof current.picture === 'object' ? current.picture : makePicture(current.picture ?? 'peaks');
 }
 
 function compile(context: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
@@ -121,11 +96,11 @@ function compile(context: WebGLRenderingContext, type: number, source: string): 
   return shader;
 }
 
-/** Builds the program of a variant. Returns false when the driver refuses it. */
-function build(context: WebGLRenderingContext, variant: BackdropConfig['variant']): boolean {
-  if (program !== null && programOf === variant) return true;
+/** Builds the program once. Returns false when the driver refuses it. */
+function build(context: WebGLRenderingContext): boolean {
+  if (program !== null) return true;
   const vertex = compile(context, context.VERTEX_SHADER, VERTEX_SHADER);
-  const fragment = compile(context, context.FRAGMENT_SHADER, FRAGMENT_SHADERS[variant]);
+  const fragment = compile(context, context.FRAGMENT_SHADER, FRAGMENT_SHADER);
   if (vertex === null || fragment === null) return false;
   const next = context.createProgram();
   context.attachShader(next, vertex);
@@ -138,9 +113,7 @@ function build(context: WebGLRenderingContext, variant: BackdropConfig['variant'
     context.deleteProgram(next);
     return false;
   }
-  if (program !== null) context.deleteProgram(program);
   program = next;
-  programOf = variant;
   uniforms = new Map();
   // biome-ignore lint/correctness/useHookAtTopLevel: a WebGL call, not a React hook
   context.useProgram(next);
@@ -154,35 +127,6 @@ function uniform(context: WebGLRenderingContext, name: string): WebGLUniformLoca
     uniforms.set(name, location);
   }
   return location ?? null;
-}
-
-function luminanceTexture(
-  context: WebGLRenderingContext,
-  width: number,
-  height: number,
-  data: Uint8Array,
-  smooth: boolean,
-): WebGLTexture | null {
-  const texture = context.createTexture();
-  context.bindTexture(context.TEXTURE_2D, texture);
-  context.pixelStorei(context.UNPACK_ALIGNMENT, 1);
-  context.texImage2D(
-    context.TEXTURE_2D,
-    0,
-    context.LUMINANCE,
-    width,
-    height,
-    0,
-    context.LUMINANCE,
-    context.UNSIGNED_BYTE,
-    data,
-  );
-  const filter = smooth ? context.LINEAR : context.NEAREST;
-  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, filter);
-  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, filter);
-  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE);
-  context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE);
-  return texture;
 }
 
 function startWebgl(target: OffscreenCanvas): boolean {
@@ -220,7 +164,7 @@ function startWebgl(target: OffscreenCanvas): boolean {
 }
 
 function drawWebgl(context: WebGLRenderingContext, current: BackdropConfig, moment: Moment): void {
-  if (!build(context, current.variant)) {
+  if (!build(context)) {
     // The driver refused the shader: there is nothing to show with it.
     context.clear(context.COLOR_BUFFER_BIT);
     return;
@@ -228,11 +172,16 @@ function drawWebgl(context: WebGLRenderingContext, current: BackdropConfig, mome
   context.viewport(0, 0, current.cols, current.rows);
   context.uniform2f(uniform(context, 'uSize'), current.cols, current.rows);
   context.uniform1f(uniform(context, 'uCell'), current.cell);
-  context.uniform1f(uniform(context, 'uFeather'), featherOf(current.variant));
   context.uniform1f(uniform(context, 'uTime'), moment.time);
   context.uniform3f(uniform(context, 'uPointer'), moment.pointerX, moment.pointerY, moment.light);
-  context.uniform3f(uniform(context, 'uRipple'), moment.rippleX, moment.rippleY, moment.rippleAge);
+  // An unused slot is a wave of negative age: the shader skips it.
+  const slots = new Float32Array(MAX_WAVES * 3).fill(-1);
+  moment.waves.slice(-MAX_WAVES).forEach((wave, index) => {
+    slots.set([wave.x, wave.y, wave.age], index * 3);
+  });
+  context.uniform3fv(uniform(context, 'uWaves[0]'), slots);
   context.uniform3f(uniform(context, 'uDissolve'), moment.dissolve, moment.originX, moment.originY);
+  context.uniform1f(uniform(context, 'uReach'), reachOf(sceneOf(current), moment));
   const zones = new Float32Array(MAX_ZONES * 4);
   current.zones.slice(0, MAX_ZONES).forEach((zone, index) => {
     zones.set([zone.x, zone.y, zone.width, zone.height], index * 4);
@@ -240,31 +189,6 @@ function drawWebgl(context: WebGLRenderingContext, current: BackdropConfig, mome
   context.uniform4fv(uniform(context, 'uZones[0]'), zones);
   const [red, green, blue] = current.color;
   context.uniform3f(uniform(context, 'uColor'), red / 255, green / 255, blue / 255);
-  if (current.variant === 'matrix') {
-    context.uniform1f(uniform(context, 'uReach'), matrixReach(sceneOf(current), moment));
-  }
-  if (current.variant === 'picture' && picture !== undefined && stipple !== undefined) {
-    if (pictureUploaded !== picture) {
-      if (pictureTexture !== null) context.deleteTexture(pictureTexture);
-      pictureTexture = luminanceTexture(context, picture.width, picture.height, picture.data, true);
-      pictureUploaded = picture;
-    }
-    stippleTexture ??= luminanceTexture(context, STIPPLE_SIZE, STIPPLE_SIZE, stipple, false);
-    context.activeTexture(context.TEXTURE0);
-    context.bindTexture(context.TEXTURE_2D, pictureTexture);
-    context.activeTexture(context.TEXTURE1);
-    context.bindTexture(context.TEXTURE_2D, stippleTexture);
-    context.uniform1i(uniform(context, 'uPicture'), 0);
-    context.uniform1i(uniform(context, 'uStipple'), 1);
-    context.uniform1f(uniform(context, 'uStippleSize'), STIPPLE_SIZE);
-    context.uniform1f(uniform(context, 'uInvert'), current.invert ? 1 : 0);
-    // The picture covers the canvas: the longer side is cropped.
-    const sceneRatio = current.cols / current.rows;
-    const mapRatio = picture.width / picture.height;
-    const fitX = sceneRatio > mapRatio ? 1 : sceneRatio / mapRatio;
-    const fitY = sceneRatio > mapRatio ? mapRatio / sceneRatio : 1;
-    context.uniform2f(uniform(context, 'uFit'), fitX, fitY);
-  }
   context.clear(context.COLOR_BUFFER_BIT);
   context.drawArrays(context.TRIANGLES, 0, 3);
 }
@@ -305,10 +229,10 @@ function schedule(): void {
   if (timer !== undefined || lost) return;
   if (!moving()) return;
   const now = performance.now();
-  // The full rate while something answers the person, half of it while the pattern only drifts.
+  // The full rate while something answers the person, a third of it while the dots only breathe.
   const lively =
     dissolveAt >= 0 ||
-    rippleAt >= 0 ||
+    waves.length > 0 ||
     now - pointerAt < POINTER_LINGER_MS ||
     (pointer === undefined && light > 0.02);
   let rate = lively ? FRAME_RATE : REST_FRAME_RATE;
@@ -334,7 +258,7 @@ function tick(): void {
       pointerX += (pointer[0] - pointerX) * pull;
       pointerY += (pointer[1] - pointerY) * pull;
     }
-    if (rippleAt >= 0 && (now - rippleAt) / 1000 >= TUNING.rippleLife) rippleAt = -1;
+    waves = waves.filter((wave) => (now - wave.at) / 1000 < TUNING.waveLife);
   }
   draw(now);
   if (dissolveAt >= 0 && now - dissolveAt >= dissolveMs) {
@@ -353,30 +277,24 @@ function tick(): void {
 
 /** One frame now, outside the loop: for the first frame and for a change while stopped. */
 function still(): void {
-  const now = performance.now();
-  draw(now);
+  draw(performance.now());
 }
 
 function release(): void {
   stop();
   if (gl !== null) {
-    if (pictureTexture !== null) gl.deleteTexture(pictureTexture);
-    if (stippleTexture !== null) gl.deleteTexture(stippleTexture);
     if (program !== null) gl.deleteProgram(program);
     // Hand the context back at once, without waiting for the collector.
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
   gl = null;
   program = null;
-  pictureTexture = null;
-  stippleTexture = null;
   context2d = null;
   pixels = undefined;
   software = undefined;
   canvas = undefined;
   config = undefined;
-  picture = undefined;
-  stipple = undefined;
+  waves = [];
 }
 
 scope.onmessage = (event: MessageEvent<ToWorker>) => {
@@ -385,7 +303,6 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     case 'init': {
       canvas = message.canvas;
       config = message.config;
-      prepare(config);
       if (message.software || !startWebgl(canvas)) {
         gl = null;
         context2d = canvas.getContext('2d');
@@ -399,7 +316,6 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     case 'config':
       config = message.config;
       software = undefined;
-      prepare(config);
       if (timer === undefined) still();
       break;
     case 'run':
@@ -409,6 +325,8 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
         schedule();
       } else if (dissolveAt < 0) {
         stop();
+        // A wave that was crossing when it stopped does not wait to finish later.
+        waves = [];
       }
       break;
     case 'pointer':
@@ -417,10 +335,13 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
       pointer = message.at;
       pointerAt = performance.now();
       break;
-    case 'ripple':
+    case 'wave':
       if (running) {
-        [rippleX, rippleY] = message.at;
-        rippleAt = performance.now();
+        const [x, y] = message.at;
+        waves = [...waves, { x, y, at: performance.now() }].slice(-MAX_WAVES);
+        // A press while the dots rest: the next frame comes at the full rate, not a rest frame later.
+        stop();
+        schedule();
       }
       break;
     case 'dissolve':

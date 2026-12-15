@@ -246,6 +246,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Earlier sessions (a tool's own sessions in a project, under `/`, continued as a thread); one without a name: Untitled session | Sesiones anteriores; Sesión sin título | Sesiones previas; Historial |
 | tool / coding tool | herramienta / herramienta de código | |
 | terminal | la terminal | el terminal |
+| Solid / Translucent (the material; of the window) | Sólido / Translúcido; Sólida / Translúcida | Transparente |
+| Background (the living dots); Interactive background | Fondo; Fondo interactivo | Fondo de pantalla |
+| a wave (sent by a click on the background) | una onda | una ola |
 | a limit resets | se restablece | se reinicia |
 | an app restarts | se reinicia | |
 | Something failed | Algo falló | Algo ha fallado |

@@ -8,9 +8,8 @@ export const appearanceStrings = defineStrings({
     dark: 'Dark',
     light: 'Light',
     material: 'Window',
-    none: 'Solid',
-    mica: 'Translucent',
-    acrylic: 'Acrylic',
+    solid: 'Solid',
+    translucent: 'Translucent',
   },
   es: {
     section: 'Apariencia',
@@ -19,8 +18,7 @@ export const appearanceStrings = defineStrings({
     dark: 'Oscuro',
     light: 'Claro',
     material: 'Ventana',
-    none: 'Sólida',
-    mica: 'Translúcida',
-    acrylic: 'Acrílico',
+    solid: 'Sólida',
+    translucent: 'Translúcida',
   },
 });

@@ -6,7 +6,7 @@
  * (theme.ts) only flips attributes and a few custom properties on <html>:
  *
  *   data-theme     dark | light          data-accent    mono | blue | … | custom
- *   data-material  none | mica | acrylic  data-glass     on | off
+ *   data-material  solid | translucent    data-glass     on | off
  *   data-font      default | inter | system | custom
  *   data-motion    full | reduce         data-input     pointer | key
  *   data-active    true | false          data-diff      standard | colorblind
@@ -347,7 +347,8 @@
   --agent-ink: 0%;
   --scrim: rgb(0 0 0 / 0.5);
   --scrim-k: 50%; /* the scrim's share, for what the system draws over the page (the caption buttons) */
-  --material-tint: 72%;
+  /* The frosted sidebar of the translucent window: how much of the window color is in its body. */
+  --frost-tint: 62%;
   /* Depth: one soft shadow under a floating surface, by how far it floats. */
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.5);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.5);
@@ -421,7 +422,7 @@
   --agent-pink-text: color-mix(in srgb, var(--agent-pink), var(--seed-ink) 35%);
   --scrim: rgb(0 0 0 / 0.28);
   --scrim-k: 28%;
-  --material-tint: 65%;
+  --frost-tint: 64%;
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.16);
   --drop-pop: 0 14px 36px -12px rgb(0 0 0 / 0.2);
@@ -552,6 +553,20 @@
   /* The thread passes under the dock: with the material off it fades into the surface first. */
   --dock-veil: var(--bg-surface);
 
+  /*
+   * The window (Appearance → Window, docs/design.md §7.2). Solid: the content card paints the
+   * surface with a hairline and the sidebar is the window layer itself, so the frost is nothing.
+   * The translucent window swaps them below.
+   */
+  --card-body: var(--bg-surface);
+  --card-line: var(--line);
+  --frost-blur: 10px;
+  --frost-filter: none;
+  --frost-body: var(--bg-window-solid);
+  --frost-sheen: none;
+  --frost-rim: 0 0 0 var(--hair) var(--line);
+  --frost-drop: var(--drop-none);
+
   /* Native colors, resolved and sent to main (caption buttons, window background). */
   --native-caption-bg: var(--bg-window);
   --native-caption-fg: var(--text-2);
@@ -640,19 +655,26 @@
 }
 
 /*
- * Window material: the system backdrop shows through the window layer only;
- * the card and every text-heavy surface stay solid. While the window is
- * inactive the system swaps the backdrop for a flat color, so the token goes
- * back to its solid value and the app still looks intended.
+ * The translucent window (docs/design.md §7.2). The window itself stays opaque: nothing
+ * behind it ever shows through. The material lives inside: the content card no longer
+ * paints, so the chat area is the base (the surface, with the living background behind the
+ * whole shell), and the sidebar floats over that base as a pane of frosted material, one
+ * gap from the window edges. Depth between the sidebar and the chat, not a hole to the
+ * desktop. With Glass off (or the system asking for less transparency) the pane stays, solid.
  */
-:root[data-material="mica"],
-:root[data-material="acrylic"] {
-  --native-window-bg: transparent;
-  --native-caption-bg: transparent;
+:root[data-material="translucent"] {
+  --bg-window: var(--bg-surface);
+  --native-window-bg: var(--bg-surface);
+  --card-body: transparent;
+  --card-line: transparent;
+  --frost-body: var(--bg-window-solid);
+  --frost-rim: var(--glass-rim);
+  --frost-drop: var(--drop-pill);
 }
-:root[data-material="mica"][data-active="true"],
-:root[data-material="acrylic"][data-active="true"] {
-  --bg-window: color-mix(in srgb, var(--bg-window-solid) var(--material-tint), transparent);
+:root[data-material="translucent"][data-glass="on"] {
+  --frost-filter: blur(var(--frost-blur)) saturate(var(--glass-saturate)) var(--glass-clamp);
+  --frost-body: color-mix(in srgb, var(--bg-window-solid) var(--frost-tint), transparent);
+  --frost-sheen: linear-gradient(to bottom, var(--glass-sheen-top), transparent var(--space-48));
 }
 
 /* Nothing moves when the keyboard triggered it: surfaces appear at once and leave with a short fade. */
@@ -681,4 +703,10 @@
 :root[data-window="hidden"],
 :root[data-active="false"] {
   --loop-state: paused;
+}
+
+/* Nothing is blurred while the window is hidden: there is nobody to see it. */
+:root[data-window="hidden"][data-glass] {
+  --glass-filter: none;
+  --frost-filter: none;
 }

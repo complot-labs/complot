@@ -9,7 +9,6 @@ import type {
   Thread,
 } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
-import { getSetting } from '../../../lib/settings';
 import { createStore } from '../../../lib/store';
 import { usageStore } from '../../usage/store';
 import { liveChanged, setFact } from '../runtime';
@@ -137,31 +136,6 @@ onSettingsOpen(() => {
   return () => {
     for (const stop of watch) stop();
   };
-});
-
-// Whether the window can take a material: the system has them from Windows 11 22H2 on.
-onSettingsOpen(() => {
-  const data = (
-    navigator as Navigator & {
-      userAgentData?: {
-        platform?: string;
-        getHighEntropyValues?: (hints: string[]) => Promise<{ platformVersion?: string }>;
-      };
-    }
-  ).userAgentData;
-  // A material already chosen keeps its row, whatever the system says.
-  if (getSetting('appearance.material') !== 'none') setFact('window-material', true);
-  if (data?.platform === 'Windows' && data.getHighEntropyValues !== undefined) {
-    data
-      .getHighEntropyValues(['platformVersion'])
-      .then((values) => {
-        // Windows 11 reports 13 and up; 22H2 is 15.
-        const major = Number.parseInt(values.platformVersion?.split('.')[0] ?? '', 10);
-        if (Number.isFinite(major) && major >= 15) setFact('window-material', true);
-      })
-      .catch(() => undefined);
-  }
-  return () => {};
 });
 
 // ----------------------------------------------------- what new threads start with

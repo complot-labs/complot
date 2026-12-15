@@ -78,11 +78,12 @@ export class BackdropSession {
     this.post(at === undefined ? { type: 'pointer' } : { type: 'pointer', at });
   }
 
-  ripple(at: readonly [number, number]): void {
-    this.post({ type: 'ripple', at });
+  /** A press on the background, in cells: a wave leaves from there. */
+  wave(at: readonly [number, number]): void {
+    this.post({ type: 'wave', at });
   }
 
-  /** Lets the picture fall apart from `origin` (in cells). Resolves when nothing is left. */
+  /** Lets the dots fall away from `origin` (in cells). Resolves when nothing is left. */
   dissolve(origin: readonly [number, number], ms: number): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
     // The worker says when it is done; the timer is for a worker that cannot.

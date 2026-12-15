@@ -186,7 +186,7 @@ describe('search', () => {
 
   it('finds options, keywords, a tool’s own words and live entries', () => {
     expect(keys('squash')).toContain('git/merge-method');
-    expect(keys('mica')).toContain('appearance/window');
+    expect(keys('frosted')).toContain('appearance/window');
     expect(keys('extra high')).toContain('models/demo/opus');
     expect(keys('bypass')).toContain('models/demo/opus');
     expect(keys('opus 4.1')[0]).toBe('models/demo/opus');

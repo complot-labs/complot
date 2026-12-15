@@ -1,4 +1,4 @@
-import { OFFERED_MATERIALS, THEMES } from '../../../shared/appearance';
+import { MATERIALS, THEMES } from '../../../shared/appearance';
 import { choiceRow } from '../settings/controls';
 import type { SettingsSection } from '../settings/section';
 import { appearanceStrings } from './strings';
@@ -17,7 +17,7 @@ export const appearanceSection: SettingsSection = {
     choiceRow({
       id: 'material',
       setting: 'appearance.material',
-      choices: OFFERED_MATERIALS,
+      choices: MATERIALS,
       label: (language) => appearanceStrings[language].material,
       choiceLabel: (choice, language) => appearanceStrings[language][choice],
     }),

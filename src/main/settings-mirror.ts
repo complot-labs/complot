@@ -9,9 +9,9 @@ import {
 } from '../shared/settings';
 
 /**
- * Main's read-only view of the settings it acts on (language, theme, window
- * material). The host owns the values; this follows `settings.changed` and
- * reloads the snapshot whenever the connection to the host is re-established.
+ * Main's read-only view of the settings it acts on (language, theme). The
+ * host owns the values; this follows `settings.changed` and reloads the
+ * snapshot whenever the connection to the host is re-established.
  */
 export class SettingsMirror {
   #values: SettingsSnapshot = defaultSettings();

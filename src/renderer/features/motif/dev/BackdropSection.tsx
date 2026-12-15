@@ -1,16 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  BACKDROP_COLORS,
-  BACKDROPS,
-  type BackdropColor,
-  type BackdropVariant,
-} from '../../../../shared/appearance';
+import { BACKDROP_COLORS, type BackdropColor } from '../../../../shared/appearance';
 import { Backdrop, type BackdropZone } from '../backdrop/Backdrop';
-import { BackdropThumb } from '../backdrop/BackdropThumb';
-import { PICTURES, type PictureId } from '../backdrop/pictures';
-import type { LuminanceMap } from '../backdrop/scene';
 import { loseContext, openSessions } from '../backdrop/session';
-import { reducePicture } from '../backdrop/settings';
 
 const BUTTON =
   'h-(--control-h) rounded-md px-8 text-ui text-ink-2 hover:bg-fill-1 aria-pressed:bg-fill-2 aria-pressed:text-ink';
@@ -168,12 +159,10 @@ function Readout({ generation }: { generation: number }) {
 }
 
 export function BackdropSection() {
-  const [variant, setVariant] = useState<BackdropVariant>('field');
+  const [interactive, setInteractive] = useState(true);
   const [intensity, setIntensity] = useState(60);
   const [dotSize, setDotSize] = useState(4);
   const [color, setColor] = useState<BackdropColor>('ink');
-  const [pictureId, setPictureId] = useState<PictureId | 'own'>('peaks');
-  const [own, setOwn] = useState<LuminanceMap | undefined>(undefined);
   const [zones, setZones] = useState<readonly BackdropZone[]>([]);
   const [text, setText] = useState('');
   const [leaving, setLeaving] = useState(false);
@@ -184,7 +173,6 @@ export function BackdropSection() {
   const [slow, setSlow] = useState(false);
   const [covered, setCovered] = useState(false);
   const [full, setFull] = useState(false);
-  const [failed, setFailed] = useState<string | undefined>(undefined);
 
   const remount = (): void => {
     setLeaving(false);
@@ -192,20 +180,12 @@ export function BackdropSection() {
     setMounted(true);
     setGeneration((count) => count + 1);
   };
-  const picture = pictureId === 'own' ? (own ?? 'peaks') : pictureId;
 
   return (
     <div className="flex flex-col gap-24">
       <section className="flex flex-col gap-12" data-block="backdrop">
-        <h2 className="text-title font-semibold">Empty-thread backdrop</h2>
+        <h2 className="text-title font-semibold">Background</h2>
         <div className="flex flex-wrap items-center gap-x-24 gap-y-8">
-          <Choice
-            label="variant"
-            name="variant"
-            options={BACKDROPS}
-            value={variant}
-            onChange={setVariant}
-          />
           <Choice
             label="dot"
             name="dot"
@@ -232,37 +212,6 @@ export function BackdropSection() {
             />
             <span className="w-(--space-24) text-ink-2 tabular-nums">{intensity}</span>
           </label>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-24 gap-y-8">
-          <Choice
-            label="picture"
-            name="picture"
-            options={[...PICTURES, 'own'] as const}
-            value={pictureId}
-            onChange={setPictureId}
-          />
-          <label className={`${BUTTON} flex items-center`}>
-            choose an image
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              data-control="own-picture"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file === undefined) return;
-                reducePicture(file)
-                  .then((map) => {
-                    setOwn(map);
-                    setPictureId('own');
-                    setVariant('picture');
-                    setFailed(undefined);
-                  })
-                  .catch(() => setFailed('That file is not an image this app can read.'));
-              }}
-            />
-          </label>
-          {failed !== undefined && <span className="text-meta text-bad">{failed}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-8">
           <button
@@ -293,6 +242,15 @@ export function BackdropSection() {
             className={BUTTON}
           >
             slow dissolve
+          </button>
+          <button
+            type="button"
+            data-action="interactive"
+            aria-pressed={interactive}
+            onClick={() => setInteractive((now) => !now)}
+            className={BUTTON}
+          >
+            interactive
           </button>
           <span className="w-(--space-12)" />
           <button
@@ -347,11 +305,10 @@ export function BackdropSection() {
             {mounted && (
               <Backdrop
                 key={generation}
-                variant={variant}
                 intensity={intensity}
                 dotSize={dotSize}
                 color={color}
-                picture={picture}
+                interactive={interactive}
                 clearZones={zones}
                 calm={text !== ''}
                 leaving={leaving}
@@ -385,28 +342,6 @@ export function BackdropSection() {
             </div>
           )}
         </div>
-      </section>
-
-      <section className="flex flex-col gap-12" data-block="thumbs">
-        <h2 className="text-title font-semibold">Thumbs for the Appearance page</h2>
-        <ul className="flex flex-wrap gap-16">
-          {BACKDROPS.map((entry) => (
-            <li key={entry} className="flex flex-col gap-6 text-meta text-ink-3">
-              <BackdropThumb variant={entry} />
-              {entry}
-            </li>
-          ))}
-          {PICTURES.map((entry) => (
-            <li key={entry} className="flex flex-col gap-6 text-meta text-ink-3">
-              <BackdropThumb variant="picture" picture={entry} />
-              {entry}
-            </li>
-          ))}
-          <li className="flex flex-col gap-6 text-meta text-accent">
-            <BackdropThumb variant="field" color="accent" />
-            accent
-          </li>
-        </ul>
       </section>
     </div>
   );

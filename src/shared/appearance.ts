@@ -1,17 +1,28 @@
-import { choice, flag, integer, type SettingSpec, text } from './setting';
+import { type ChoiceSpec, choice, flag, integer, type SettingSpec } from './setting';
 
 export const THEMES = ['system', 'dark', 'light'] as const;
 export type ThemePreference = (typeof THEMES)[number];
 
 /**
- * Windows 11 system backdrops. `none` paints the app's own background
- * (Appearance → Window: Solid); `mica` is what the interface offers as
- * Translucent. `acrylic` stays a valid value for experiments and is not offered.
+ * What the window is made of (Appearance → Window). Both are opaque: the
+ * desktop never shows through the app. `translucent` is a material inside it:
+ * the background reaches under the sidebar, which is frosted over it.
  */
-export const MATERIALS = ['none', 'mica', 'acrylic'] as const;
+export const MATERIALS = ['solid', 'translucent'] as const;
 export type WindowMaterial = (typeof MATERIALS)[number];
-/** What Appearance → Window offers: Solid and Translucent. */
-export const OFFERED_MATERIALS = ['none', 'mica'] as const satisfies readonly WindowMaterial[];
+
+/** The window material, reading the values of the system backdrops it replaced as their nearest. */
+function windowMaterial(fallback: WindowMaterial): ChoiceSpec<WindowMaterial> {
+  const spec = choice(MATERIALS, fallback);
+  return {
+    ...spec,
+    parse: (value) => {
+      if (value === 'none') return 'solid';
+      if (value === 'mica' || value === 'acrylic') return 'translucent';
+      return spec.parse(value);
+    },
+  };
+}
 
 /** `mono` is the ink itself; `custom` reads `appearance.accentColor`. */
 export const ACCENTS = [
@@ -63,24 +74,31 @@ function familyName(fallback: string): SettingSpec<string> {
   };
 }
 
-/** The dotted background of the empty thread. `still` has no script; `none` is nothing. */
-export const BACKDROPS = ['field', 'matrix', 'picture', 'still', 'none'] as const;
-export type BackdropVariant = (typeof BACKDROPS)[number];
+/**
+ * The background: one living grid of dots, on or off. It was once a choice of
+ * kinds; every kind stored then reads as on, and the stored `none` as off.
+ */
+function backgroundSwitch(fallback: boolean): SettingSpec<boolean> {
+  return {
+    default: fallback,
+    parse: (value) => {
+      if (typeof value === 'boolean') return value;
+      if (typeof value === 'string') return value !== 'none';
+      return undefined;
+    },
+  };
+}
 
 /** What the dots of the backdrop are drawn in: the text color, or the accent. */
 export const BACKDROP_COLORS = ['ink', 'accent'] as const;
 export type BackdropColor = (typeof BACKDROP_COLORS)[number];
-
-/** The picture of the `picture` backdrop: one that ships with the app, or the person's own. */
-export const BACKDROP_PICTURES = ['peaks', 'tide', 'orbit', 'own'] as const;
-export type BackdropPicture = (typeof BACKDROP_PICTURES)[number];
 
 export const BACKDROP_INTENSITY = { min: 10, max: 100 } as const;
 export const BACKDROP_DOT_SIZE = { min: 3, max: 5 } as const;
 
 export const appearanceSettings = {
   theme: choice(THEMES, 'system'),
-  material: choice(MATERIALS, 'none'),
+  material: windowMaterial('solid'),
   accent: choice(ACCENTS, 'mono'),
   accentColor: hexColor(DEFAULT_CUSTOM_ACCENT),
   contrast: integer(0, CONTRAST_RANGE),
@@ -91,11 +109,10 @@ export const appearanceSettings = {
   /** The material of everything that floats. Off is the solid look; the system can also turn it off. */
   glass: flag(true),
   diffPalette: choice(DIFF_PALETTES, 'standard'),
-  backdrop: choice(BACKDROPS, 'field'),
+  backdrop: backgroundSwitch(true),
+  /** A press on the background sends a wave through it. */
+  backdropInteractive: flag(true),
   backdropIntensity: integer(60, BACKDROP_INTENSITY),
   backdropDotSize: integer(4, BACKDROP_DOT_SIZE),
   backdropColor: choice(BACKDROP_COLORS, 'ink'),
-  backdropPicture: choice(BACKDROP_PICTURES, 'peaks'),
-  /** The person's own picture, already reduced to a small brightness map (never the file itself). */
-  backdropOwnPicture: text('', 80_000),
 };

@@ -269,6 +269,38 @@ describe('ink over glass', () => {
       // The caption buttons are told the same veil the page draws.
       expect(Number.parseFloat(tokens.get('--scrim-k') ?? '') / 100).toBeCloseTo(scrim.a, 5);
     });
+
+    /**
+     * The translucent window: the sidebar is frosted over the base, the surface with the
+     * living background on it. Blurred, the dots reach the pane as a faint haze of ink, a few
+     * percent at their brightest (a dot covers about 6 % of its cell); 15 % is held here. On
+     * the pane, every ink level keeps the floor it keeps on the solid sidebar.
+     */
+    it(`${theme}: the frosted sidebar reads as the solid one over the living background`, () => {
+      for (const step of CONTRAST_STEPS) {
+        const tokens = tokensFor(css, theme, 'mono', step);
+        const base = tokenColor(tokens, '--bg-surface');
+        const haze = over({ ...tokenColor(tokens, '--text'), a: 0.15 }, base);
+        const on = [base, haze].flatMap((behind, index) =>
+          glassSurfaces(tokens, 'frost', behind).map((surface) => ({
+            ...surface,
+            name: `${surface.name} over the ${index === 0 ? 'base' : 'haze'}, contrast ${step}`,
+          })),
+        );
+        const low = (ink: string) => worst(measure(tokens, ink, on));
+        expect(low('--text').ratio, `--text on ${low('--text').surface}`).toBeGreaterThanOrEqual(
+          FLOOR.text,
+        );
+        expect(
+          low('--text-2').ratio,
+          `--text-2 on ${low('--text-2').surface}`,
+        ).toBeGreaterThanOrEqual(FLOOR.text2);
+        expect(
+          low('--text-3').ratio,
+          `--text-3 on ${low('--text-3').surface}`,
+        ).toBeGreaterThanOrEqual(FLOOR.text3);
+      }
+    });
   }
 
   it('reads a body as the browser paints it', () => {

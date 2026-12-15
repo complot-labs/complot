@@ -250,7 +250,6 @@ function freeze(w: SettingsDevWords): void {
   freezeToolUpdates(list);
   setFact('projects', true);
   setFact('repositories', true);
-  setFact('window-material', true);
 }
 
 export function SettingsDev() {
