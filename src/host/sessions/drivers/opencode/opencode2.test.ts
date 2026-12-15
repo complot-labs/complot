@@ -14,6 +14,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { presentControls } from '../../../../shared/wording.ts';
 import type { DriverContext } from '../../driver.ts';
 import type { CommandRunner, ProcessSpec } from '../acp/process.ts';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { carefulRules, parseAgents, parseDebugAgents, parseModelList } from './catalog.ts';
+import { buildControls } from './controls.ts';
 import {
   inlineRules,
   listsSwitch,
@@ -35,6 +37,7 @@ import {
   shapeOf,
 } from './index.ts';
 import { promptRefusal } from './refusal.ts';
+import { openCodeWords } from './strings.ts';
 
 const here = (name: string) => join(import.meta.dirname, 'fixtures', name);
 const text = (name: string) => readFileSync(here(name), 'utf8');
@@ -155,6 +158,38 @@ describe('OpenCode 2 catalog', () => {
       ['title', 'Title', 'primary', true],
     ]);
     expect(parseDebugAgents('Unexpected positional argument')).toEqual([]);
+  });
+
+  it('writes each listed id properly until a session names it', () => {
+    const catalog = {
+      models: parseModelList(V2.models),
+      agents: [],
+      currentModel: null,
+      providers: {},
+      agentHints: {},
+      offeredAgents: null,
+    };
+    const shown = presentControls('opencode', buildControls(catalog, {}, openCodeWords('en')));
+    const labels = shown.find((control) => control.role === 'model')?.options;
+    expect(labels?.map((option) => [option.id, option.label])).toEqual([
+      ['opencode/big-pickle', 'Big Pickle'],
+      ['opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash Free'],
+      ['opencode/flint-v1.1-free', 'Flint V1.1 Free'],
+      ['opencode/hy4-flash-free', 'Hy4 Flash Free'],
+      ['opencode/iceman-free', 'Iceman Free'],
+      ['opencode/mimo-v2.6-flash-free', 'MiMo V2.6 Flash Free'],
+      ['opencode/muse-ember-1.1-free', 'Muse Ember 1.1 Free'],
+      ['opencode/nemotron-3.5-lightning-free', 'Nemotron 3.5 Lightning Free'],
+      ['opencode/nemotron-3.5-super-vl-free', 'Nemotron 3.5 Super VL Free'],
+      ['opencode/subq-savant-1.4-free', 'SubQ Savant 1.4 Free'],
+      ['opencode/tidepool-alpha-free', 'Tidepool Alpha Free'],
+    ]);
+    // The names a session showed win (2.5.1 wrote these for the same ids).
+    const named = { ...catalog, names: { 'opencode/hy4-flash-free': 'Hy4 flash Free' } };
+    const after = presentControls('opencode', buildControls(named, {}, openCodeWords('en')));
+    expect(after.find((control) => control.role === 'model')?.options[3]?.label).toBe(
+      'Hy4 flash Free',
+    );
   });
 
   it('asks before edits, commands and outside work, and never widens plan’s refusal', () => {

@@ -203,9 +203,7 @@ describe('model names', () => {
       'Muse Ember 1.1 Free',
     );
     expect(modelLabel('opencode/big-pickle', 'big-pickle')).toBe('Big Pickle');
-    expect(modelLabel('opencode/deepseek-v4.1-flash-free', null)).toBe(
-      'DeepSeek V4.1 Flash Free',
-    );
+    expect(modelLabel('opencode/deepseek-v4.1-flash-free', null)).toBe('DeepSeek V4.1 Flash Free');
     expect(modelLabel('opencode/nemotron-3.5-super-vl-free', 'nemotron-3.5-super-vl-free')).toBe(
       'Nemotron 3.5 Super VL Free',
     );
