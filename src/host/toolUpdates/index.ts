@@ -138,6 +138,15 @@ export default defineDomain('toolUpdates', {
           throw new RpcError('toolUpdates.cannot_update', String((error as Error).message));
         }
       },
+      updateMajor: (params) => {
+        const providerId = providerIdOf(params);
+        watchWork();
+        try {
+          return checker.updateMajor(providerId);
+        } catch (error) {
+          throw new RpcError('toolUpdates.cannot_update', String((error as Error).message));
+        }
+      },
       updateAll: () => {
         watchWork();
         return checker.updateAll();

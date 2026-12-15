@@ -10,7 +10,7 @@
  *        [--answer <role or choice id>,…] [--interrupt-on-text] [--interrupt-after <ms>]
  *        [--next <prompt>] [--again <prompt>] [--resume <id>] [--fork] [--image <path>]
  *        [--instructions <text>] [--record <file.jsonl>] [--tool-arg <arg>]…
- *   session --cwd <dir> [--hold <ms>]
+ *   session --cwd <dir> [--hold <ms>] [--resume <id> [--fork]]   (no prompt: opens, holds, closes)
  *   limits [--record <file.jsonl>]   (plan usage, through the tool's own way; never a turn)
  *
  * `--next` closes the session after the first turn and resumes it in a new
@@ -170,7 +170,7 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
       print({ controls: await driver.controls(controls) });
     } else if (command === 'session') {
       await driver.probe();
-      const session = await driver.open(options(null, false));
+      const session = await driver.open(options(values.resume ?? null, values.fork));
       await new Promise((done) => setTimeout(done, Number(values.hold)));
       await session.close();
     } else if (command === 'turn') {

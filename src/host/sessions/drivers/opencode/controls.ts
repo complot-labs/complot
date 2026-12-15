@@ -44,6 +44,20 @@ export interface OpenCodeCatalog {
   readonly agentHints: Readonly<Record<string, string>>;
   /** Agents a session offered; the agents OpenCode hides are not among them. */
   readonly offeredAgents: readonly string[] | null;
+  /** Model names a session showed, for models read from a list of ids alone (OpenCode 2). */
+  readonly names?: Readonly<Record<string, string>>;
+  /** Each such model's variants, once a session showed them (none: an empty list). */
+  readonly variants?: Readonly<Record<string, readonly string[]>>;
+}
+
+/** A model's name as OpenCode writes it: its own record's, else what a session showed. */
+export function modelName(catalog: OpenCodeCatalog, model: OpenCodeModel): string {
+  return model.idOnly ? (catalog.names?.[model.id] ?? model.name) : model.name;
+}
+
+/** A model's variants: its own record's, else what a session showed (none until then). */
+export function modelVariants(catalog: OpenCodeCatalog, model: OpenCodeModel): readonly string[] {
+  return model.idOnly ? (catalog.variants?.[model.id] ?? []) : model.variants;
 }
 
 /**
@@ -86,7 +100,9 @@ function option(
 /** The agents a person picks from: what a session offered, else the primary agents OpenCode lists. */
 export function primaryAgents(catalog: OpenCodeCatalog): string[] {
   if (catalog.offeredAgents && catalog.offeredAgents.length > 0) return [...catalog.offeredAgents];
-  const primary = catalog.agents.filter((agent) => agent.kind === 'primary').map((a) => a.name);
+  const primary = catalog.agents
+    .filter((agent) => agent.kind === 'primary' && agent.hidden !== true)
+    .map((a) => a.name);
   // OpenCode keeps its internal agents out of every picker.
   return primary.filter((name) => !['compaction', 'summary', 'title'].includes(name));
 }
@@ -117,9 +133,10 @@ export function resolveValues(
     catalog.models.find((entry) => entry.id === values[CONTROL.model]) ?? defaultModel(catalog);
   if (!model) return out;
   out[CONTROL.model] = model.id;
-  if (model.variants.length > 0) {
+  const variants = modelVariants(catalog, model);
+  if (variants.length > 0) {
     const wanted = values[CONTROL.effort];
-    out[CONTROL.effort] = wanted && model.variants.includes(wanted) ? wanted : NO_VARIANT;
+    out[CONTROL.effort] = wanted && variants.includes(wanted) ? wanted : NO_VARIANT;
   }
   return out;
 }
@@ -158,7 +175,7 @@ export function buildControls(
         options: catalog.models.map((model) =>
           option(
             model.id,
-            model.name,
+            modelName(catalog, model),
             model.free && !/\bfree\b/i.test(model.name) ? words.free : null,
             {
               group: providerName(catalog, model.providerId),
@@ -170,12 +187,13 @@ export function buildControls(
         applies: 'now',
       });
       const model = catalog.models.find((entry) => entry.id === resolved.model);
-      if (model && model.variants.length > 0 && resolved.effort) {
+      const variants = model ? modelVariants(catalog, model) : [];
+      if (variants.length > 0 && resolved.effort) {
         controls.push({
           id: CONTROL.effort,
           role: 'effort',
           label: words.variant,
-          options: [...model.variants, NO_VARIANT].map((variant) =>
+          options: [...variants, NO_VARIANT].map((variant) =>
             option(variant, variantLabel(variant), null),
           ),
           value: resolved.effort,
@@ -190,7 +208,14 @@ export function buildControls(
         id: CONTROL.agent,
         role: 'other',
         label: words.agent,
-        options: agents.map((name) => option(name, name, catalog.agentHints[name] ?? null)),
+        options: agents.map((name) => {
+          const agent = catalog.agents.find((entry) => entry.name === name);
+          return option(
+            name,
+            agent?.label ?? name,
+            catalog.agentHints[name] ?? agent?.description ?? null,
+          );
+        }),
         value: resolved.agent,
         defaultValue: agents.includes(DEFAULT_AGENT) ? DEFAULT_AGENT : (agents[0] ?? DEFAULT_AGENT),
         applies: 'nextTurn',
@@ -229,7 +254,8 @@ export function learnFromOptions(
       if (typeof config.currentValue === 'string') currentModel = config.currentValue;
       for (const entry of optionValues(config)) {
         const [providerId] = entry.value.split('/');
-        const [providerName] = entry.name.split('/');
+        // OpenCode 1 writes "OpenCode/Big Pickle", OpenCode 2 "OpenCode / Big Pickle".
+        const providerName = entry.name.split('/')[0]?.trim();
         if (providerId && providerName) providers[providerId] = providerName;
       }
     }
@@ -244,4 +270,37 @@ export function learnFromOptions(
     }
   }
   return { ...catalog, providers, agentHints, offeredAgents, currentModel };
+}
+
+/**
+ * What a session's options say about models read from a list of ids alone: their
+ * names ("OpenCode / Big Pickle" names `big-pickle` "Big Pickle") and the variants of
+ * the model the session runs (its `effort` option; none when it has no such option).
+ * Read after the session's own choices were applied.
+ */
+export function learnModels(
+  catalog: OpenCodeCatalog,
+  options: readonly ConfigOption[],
+): OpenCodeCatalog {
+  const listed = new Set(catalog.models.filter((model) => model.idOnly).map((model) => model.id));
+  if (listed.size === 0) return catalog;
+  const names: Record<string, string> = { ...catalog.names };
+  const variants: Record<string, readonly string[]> = { ...catalog.variants };
+  const modelOption = options.find((config) => config.id === CONFIG_IDS.model);
+  for (const entry of modelOption ? optionValues(modelOption) : []) {
+    if (!listed.has(entry.value)) continue;
+    const slash = entry.name.indexOf('/');
+    const name = (slash === -1 ? entry.name : entry.name.slice(slash + 1)).trim();
+    if (name !== '') names[entry.value] = name;
+  }
+  const current = modelOption?.currentValue;
+  if (typeof current === 'string' && listed.has(current)) {
+    const effort = options.find((config) => config.id === CONFIG_IDS.effort);
+    variants[current] = effort
+      ? optionValues(effort)
+          .map((entry) => entry.value)
+          .filter((value) => value !== NO_VARIANT)
+      : [];
+  }
+  return { ...catalog, names, variants };
 }

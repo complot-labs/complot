@@ -30,7 +30,7 @@ import {
 } from '../../shared/toolUpdates';
 import { type Classified, classify } from './classify';
 import { outputForLog, saidOf } from './mask';
-import { type Launch, type Plan, typedCommand } from './plans';
+import { type Launch, launchLine, moveLaunch, type Plan, typedCommand } from './plans';
 import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
 /** After the window is first shown, or shown again with a check due. */
@@ -83,7 +83,10 @@ interface Entry {
   latest: string | null;
   plan: Plan;
   error: string | null;
-  /** A newer major than the one Complot was checked with; never offered as Update. */
+  /**
+   * A newer major than the one installed: told; never part of Update. When Complot was checked
+   * with it and knows the steps, it moves there with `updateMajor`, after a confirmation.
+   */
   major: NewMajor | null;
 }
 
@@ -215,6 +218,22 @@ export class ToolUpdatesChecker {
     return this.state();
   }
 
+  /**
+   * Asks for the move to the tool's newer major, which the person confirmed: the app's own steps
+   * (`moveLaunch`), at the version the check read. Never part of `updateAll`.
+   */
+  updateMajor(providerId: string): ToolUpdatesState {
+    const entry = this.#entries.get(providerId);
+    const move = entry?.plan.move;
+    if (entry === undefined || entry.major === null || !entry.major.updatable || !move) {
+      throw new Error('The app cannot move this tool to its newer version');
+    }
+    const launch = moveLaunch(move, entry.major.version, entry.installed);
+    this.#ask(entry, { ...entry.plan, launch, command: launchLine(launch), folder: move.prefix });
+    this.#next();
+    return this.state();
+  }
+
   /** Asks for every update the app can run, in the order the tools are listed. */
   updateAll(): ToolUpdatesState {
     for (const entry of this.#entries.values()) {
@@ -284,14 +303,22 @@ export class ToolUpdatesChecker {
     if (ceiling === null || plan.major === undefined) return null;
     if (own !== null && (majorOf(own) ?? 0) > ceiling) {
       const command = plan.command === null ? null : typedCommand(plan.command);
-      return { version: own, command, convertsData: false };
+      return { version: own, command, convertsData: false, checked: false, updatable: false };
     }
     const next = plan.major.successor;
     if (next === null) return null;
     try {
       const version = await this.#o.latest({ ...plan, feed: next.feed }, signal);
-      if ((majorOf(version) ?? 0) <= ceiling) return null;
-      return { version, command: next.command, convertsData: next.convertsData };
+      const major = majorOf(version) ?? 0;
+      if (major <= (majorOf(installed) ?? 0)) return null;
+      const checked = major <= plan.major.checked;
+      return {
+        version,
+        command: next.command,
+        convertsData: next.convertsData,
+        checked,
+        updatable: checked && plan.move !== undefined,
+      };
     } catch {
       // The maker's other feed did not answer: nothing is claimed about it.
       return null;
@@ -302,12 +329,12 @@ export class ToolUpdatesChecker {
     if (!this.#stopped) this.#o.emit(this.state());
   }
 
-  #ask(entry: Entry): void {
+  #ask(entry: Entry, plan: Plan = entry.plan): void {
     const before = this.#asked.get(entry.providerId);
     if (before !== undefined && pending(before)) return;
     this.#asked.set(entry.providerId, {
       order: this.#order++,
-      plan: entry.plan,
+      plan,
       phase: 'queued',
       hold: null,
       after: null,
@@ -409,6 +436,10 @@ export class ToolUpdatesChecker {
       if (installed !== null && (before === null || isNewerVersion(installed, before))) {
         asked.phase = 'done';
         asked.updatedTo = installed;
+        // Moved to the newer major: it is not told any more.
+        const entry = this.#entries.get(providerId);
+        const reached = entry?.major ? majorOf(entry.major.version) : null;
+        if (entry && reached !== null && (majorOf(installed) ?? 0) >= reached) entry.major = null;
       } else {
         failure = { kind: 'unchanged' };
       }

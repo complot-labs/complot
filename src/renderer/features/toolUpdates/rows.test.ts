@@ -135,7 +135,13 @@ describe('every start', () => {
 });
 
 describe('a newer major', () => {
-  const major = { version: '2.5.1', command: 'tool upgrade --major', convertsData: true };
+  const major = {
+    version: '2.5.1',
+    command: 'tool upgrade --major',
+    convertsData: true,
+    checked: false,
+    updatable: false,
+  };
 
   it('has its own row, with no Update, when there is nothing else to offer', () => {
     const rows = rowsOf(
@@ -149,9 +155,22 @@ describe('a newer major', () => {
         name: 'Atlas',
         installed: '1.19.6',
         latest: '2.5.1',
-        state: { kind: 'major', version: '2.5.1' },
+        state: { kind: 'major', version: '2.5.1', checked: false },
       },
     ]);
+    expect(offered(rows)).toEqual([]);
+  });
+
+  it('says a checked one is out, and leaves its Update to the card, never to Update all', () => {
+    const ready = { ...major, checked: true, updatable: true };
+    const rows = rowsOf(
+      state([
+        tool('atlas', { installed: '1.19.6', latest: '1.19.6', available: false, major: ready }),
+      ]),
+      none,
+      none,
+    );
+    expect(rows[0]?.state).toEqual({ kind: 'major', version: '2.5.1', checked: true });
     expect(offered(rows)).toEqual([]);
   });
 

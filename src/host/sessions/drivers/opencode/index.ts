@@ -5,8 +5,14 @@
  * OpenCode's agents allow edits and commands unless its settings say
  * otherwise, so the careful default adds rules that ask, through
  * `OPENCODE_PERMISSION` (merged over the person's settings, last rule wins:
- * checked with `opencode agent list`). A permission the chosen agent already
+ * checked with `opencode agent list`); OpenCode 2 no longer reads that variable
+ * and takes the same rules in its inline configuration (checked with
+ * `opencode debug agents`). A permission the chosen agent already
  * refuses is left alone. "As configured" runs OpenCode's settings untouched.
+ *
+ * Which OpenCode is installed is read, never assumed: the version its agent
+ * protocol reports picks the commands (see `shapeOf`), and each command's help
+ * picks the switches (`--standalone`, the log level's spelling).
  * In every mode the app's own tool servers are let through (`<server>_*`):
  * they ask the person themselves.
  * Because the rules are fixed for a process, a change of agent or of
@@ -53,17 +59,24 @@ import { isRecord } from '../acp/protocol.ts';
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
-import { carefulRules, parseAgents, parseModels } from './catalog.ts';
+import {
+  carefulRules,
+  parseAgents,
+  parseDebugAgents,
+  parseModelList,
+  parseModels,
+} from './catalog.ts';
 import {
   buildControls,
   CONFIG_IDS,
   CONTROL,
   isPermissionMode,
   learnFromOptions,
+  learnModels,
   type OpenCodeCatalog,
   resolveValues,
 } from './controls.ts';
-import { describeLogLine, streamRefusal } from './refusal.ts';
+import { describeLogLine, promptRefusal, streamRefusal } from './refusal.ts';
 import { openCodeWords } from './strings.ts';
 import { openCodeToolHooks } from './tools.ts';
 
@@ -72,6 +85,62 @@ export const OPENCODE_ARGS = ['acp'] as const;
 export const LOG_SWITCH = '--print-logs';
 /** Keeps that log to its error lines, where it lists the level among its choices. */
 export const LOG_LEVEL = ['--log-level', 'ERROR'] as const;
+/**
+ * OpenCode 2 runs every command but `acp` against a background service it starts
+ * and leaves running (`serve --service`, recorded in its state folder); this switch
+ * gives the command a private server that ends with it. Passed where the command's
+ * help lists it.
+ */
+export const STANDALONE = '--standalone';
+/**
+ * OpenCode 2's `acp` runs a private server whose log level is not its `--log-level`: the
+ * server reads this variable (2.5.1, its program text and a recorded session: with it
+ * the error stream holds error lines alone, without it every file watched is a line).
+ */
+export const OPENCODE2_QUIET: Readonly<Record<string, string>> = { OPENCODE_LOG_LEVEL: 'ERROR' };
+
+/**
+ * The two ways of OpenCode this driver knows, by its major version:
+ * - 1 (1.19 checked): `models --verbose`, `agent list`, rules in `OPENCODE_PERMISSION`;
+ * - 2 (2.5.1 checked): `models` (ids alone), `debug agents` (JSON), no service left with
+ *   `--standalone`, rules in the inline configuration (`OPENCODE_PERMISSION` is not read).
+ */
+export type OpenCodeShape = 1 | 2;
+
+/**
+ * The shape of a version OpenCode reported. A version not probed yet keeps OpenCode 1's
+ * (what this driver always did); one it does not know (a 3, or an unreadable one) is read
+ * as the newest it knows, and `known` says so.
+ */
+export function shapeOf(version: string | null): { shape: OpenCodeShape; known: boolean } {
+  if (version === null) return { shape: 1, known: true };
+  const major = /^v?(\d+)\.\d+/.exec(version.trim());
+  if (!major) return { shape: 2, known: false };
+  const number = Number(major[1]);
+  if (number <= 1) return { shape: 1, known: true };
+  return { shape: 2, known: number === 2 };
+}
+
+/**
+ * The log switches an `acp --help` lists: `--print-logs`, and `--log-level` set to the
+ * error level spelled as the help spells it (OpenCode 1 lists `"ERROR"` among its
+ * choices, OpenCode 2 `error`).
+ */
+export function logSwitches(help: string): readonly string[] {
+  if (!/(^|\s)--print-logs(\s|$)/m.test(help)) return [];
+  const [flag, upper] = LOG_LEVEL;
+  const line = help.split(/\r?\n/).find((entry) => entry.includes(flag));
+  if (line === undefined) return [LOG_SWITCH];
+  if (line.includes(`"${upper}"`)) return [LOG_SWITCH, flag, upper];
+  const lower = upper.toLowerCase();
+  if (new RegExp(`[<|(,\\s]${lower}[|>),\\s]`).test(line)) return [LOG_SWITCH, flag, lower];
+  return [LOG_SWITCH];
+}
+
+/** Whether a command's help lists a switch (as its own word, not inside another). */
+export function listsSwitch(help: string, name: string): boolean {
+  return help.split(/\s+/).includes(name);
+}
 
 /**
  * OpenCode's own switch for its updater (`OPENCODE_DISABLE_AUTOUPDATE`, read as "true" or
@@ -95,15 +164,19 @@ export interface OpenCodeDeps {
   readonly now?: () => number;
 }
 
+/** The program inside an npm prefix: OpenCode 1's package, then OpenCode 2's (`@opencode/cli`). */
+export function npmPrograms(prefix: string): string[] {
+  return [
+    join(prefix, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    join(prefix, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe'),
+  ];
+}
+
 export function openCodeCandidates(): string[] {
   const appData = process.env.APPDATA;
-  const npm = appData
-    ? [join(appData, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')]
-    : [];
+  const npm = appData ? npmPrograms(join(appData, 'npm')) : [];
   // An npm install elsewhere leaves its shim on PATH, beside node_modules.
-  const shims = npmShimDirs('opencode').map((dir) =>
-    join(dir, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
-  );
+  const shims = npmShimDirs('opencode').flatMap(npmPrograms);
   return [...npm, ...onPath('opencode'), ...shims];
 }
 
@@ -123,6 +196,17 @@ export function permissionEnv(
   agentName: string | undefined,
   ownServers: readonly string[] = [],
 ): Record<string, string> {
+  const rules = permissionRules(catalog, mode, agentName, ownServers);
+  return Object.keys(rules).length === 0 ? {} : { OPENCODE_PERMISSION: JSON.stringify(rules) };
+}
+
+/** The rules themselves, in OpenCode's configuration names, for either way of passing them. */
+export function permissionRules(
+  catalog: OpenCodeCatalog | null,
+  mode: string | undefined,
+  agentName: string | undefined,
+  ownServers: readonly string[] = [],
+): Record<string, string> {
   const trusted = Object.fromEntries(
     ownServers.map((name) => [`${name.replace(/[^A-Za-z0-9_-]/g, '_')}_*`, 'allow' as const]),
   );
@@ -130,8 +214,48 @@ export function permissionEnv(
     isPermissionMode(mode) && mode === 'config'
       ? {}
       : carefulRules(catalog?.agents.find((entry) => entry.name === agentName) ?? null);
-  const rules = { ...careful, ...trusted };
-  return Object.keys(rules).length === 0 ? {} : { OPENCODE_PERMISSION: JSON.stringify(rules) };
+  return { ...careful, ...trusted };
+}
+
+/**
+ * OpenCode 2 reads no `OPENCODE_PERMISSION`: the same rules go in the inline
+ * configuration's `permission` (2.5.1 merges it last, after the person's own files,
+ * and the last matching rule wins), beside whatever that configuration already held.
+ */
+export function inlineRules(
+  content: string | undefined,
+  rules: Readonly<Record<string, string>>,
+): Record<string, string> {
+  if (Object.keys(rules).length === 0) {
+    return content === undefined || content.trim() === ''
+      ? {}
+      : { OPENCODE_CONFIG_CONTENT: content };
+  }
+  let config: Record<string, unknown> = {};
+  if (content !== undefined && content.trim() !== '') {
+    try {
+      const parsed: unknown = JSON.parse(content);
+      if (isRecord(parsed)) config = parsed;
+    } catch {
+      // Not JSON: OpenCode would refuse it too; ours replaces it.
+    }
+  }
+  // A rule for everything stays first, so the asking rules after it still win.
+  const own: Record<string, unknown> = isRecord(config.permission)
+    ? config.permission
+    : typeof config.permission === 'string'
+      ? { '*': config.permission }
+      : {};
+  // What that configuration refuses stays refused: a rule of ours never widens it.
+  const kept = Object.entries(rules).filter(
+    ([key]) => own[key] !== 'deny' && !(own['*'] === 'deny' && !(key in own)),
+  );
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...config,
+      permission: { ...own, ...Object.fromEntries(kept) },
+    }),
+  };
 }
 
 /** The first OpenCode version checked to read instructions from `OPENCODE_CONFIG_CONTENT`. */
@@ -201,6 +325,10 @@ export class OpenCodeDriver implements ProviderDriver {
   #version: string | null = null;
   /** The log switches `acp --help` of the executable lists, asked once per path. */
   readonly #logSwitch = new Map<string, Promise<readonly string[]>>();
+  /** A command's help (OpenCode 2), asked once per path and command. */
+  readonly #helps = new Map<string, Promise<string>>();
+  /** Said once: the version is not one this driver knows. */
+  #toldUnknown = false;
   /** Every process and command this driver started, until it ends; refuses work after dispose. */
   readonly #life = new DriverLife('OpenCode');
 
@@ -236,6 +364,42 @@ export class OpenCodeDriver implements ProviderDriver {
     );
   }
 
+  /** The way of OpenCode the version the last probe saw takes (see `shapeOf`). */
+  #shape(): OpenCodeShape {
+    const { shape, known } = shapeOf(this.#version);
+    if (!known && !this.#toldUnknown) {
+      this.#toldUnknown = true;
+      this.#context.log.info('OpenCode version not known to this driver: read as OpenCode 2', {
+        version: this.#version,
+      });
+    }
+    return shape;
+  }
+
+  /** A command's help, both streams (OpenCode 2 writes it to its output); empty when it fails. */
+  #help(path: string, command: readonly string[]): Promise<string> {
+    const key = `${path}\u0000${command.join(' ')}`;
+    let asked = this.#helps.get(key);
+    if (asked === undefined) {
+      const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
+      asked = run(
+        { path, args: [...command, '--help'], cwd: this.#context.cacheDir, env: OPENCODE_ENV },
+        30_000,
+      ).then(
+        (result) => (result.code === 0 ? `${result.stdout}\n${result.stderr}` : ''),
+        () => '',
+      );
+      this.#helps.set(key, asked);
+    }
+    return asked;
+  }
+
+  /** The command, with `--standalone` where its help lists it: no service stays behind. */
+  async #private(path: string, command: readonly string[]): Promise<string[]> {
+    const help = await this.#help(path, command);
+    return listsSwitch(help, STANDALONE) ? [...command, STANDALONE] : [...command];
+  }
+
   /** Models and agents from OpenCode's own commands, at most every ten minutes. */
   #load(path: string): Promise<OpenCodeCatalog | null> {
     if (this.#catalog && this.#now() - this.#catalogAt < CATALOG_TTL_MS) {
@@ -245,21 +409,40 @@ export class OpenCodeDriver implements ProviderDriver {
       const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
       const cwd = this.#context.cacheDir;
       mkdirSync(cwd, { recursive: true });
+      const shape = this.#shape();
+      const [modelArgs, agentArgs] =
+        shape === 1
+          ? [
+              ['models', '--verbose'],
+              ['agent', 'list'],
+            ]
+          : await Promise.all([
+              this.#private(path, ['models']),
+              this.#private(path, ['debug', 'agents']),
+            ]);
       const [models, agents] = await Promise.all([
-        run({ path, args: ['models', '--verbose'], cwd, env: OPENCODE_ENV }, 60_000),
-        run({ path, args: ['agent', 'list'], cwd, env: OPENCODE_ENV }, 60_000),
+        run({ path, args: modelArgs, cwd, env: OPENCODE_ENV }, 60_000),
+        run({ path, args: agentArgs, cwd, env: OPENCODE_ENV }, 60_000),
       ]);
       // A stopped or failed listing may be partial: it never replaces a whole one.
-      const parsed = models.code === 0 && agents.code === 0 ? parseModels(models.stdout) : [];
+      const ok = models.code === 0 && agents.code === 0;
+      const parsed = !ok
+        ? []
+        : shape === 1
+          ? parseModels(models.stdout)
+          : parseModelList(models.stdout);
       if (parsed.length === 0) return this.#catalog;
       const previous = this.#catalog;
+      const learned = previous ?? this.#savedModels();
       this.#catalog = {
         models: parsed,
-        agents: parseAgents(agents.stdout),
+        agents: shape === 1 ? parseAgents(agents.stdout) : parseDebugAgents(agents.stdout),
         currentModel: previous?.currentModel ?? null,
         providers: previous?.providers ?? this.#savedProviders(),
         agentHints: previous?.agentHints ?? {},
         offeredAgents: previous?.offeredAgents ?? null,
+        ...(learned?.names ? { names: learned.names } : {}),
+        ...(learned?.variants ? { variants: learned.variants } : {}),
       };
       this.#catalogAt = this.#now();
       return this.#catalog;
@@ -284,13 +467,7 @@ export class OpenCodeDriver implements ProviderDriver {
         },
         30_000,
       ).then(
-        (result) => {
-          const help = `${result.stdout}\n${result.stderr}`;
-          if (result.code !== 0 || !help.includes(LOG_SWITCH)) return [];
-          const [flag, level] = LOG_LEVEL;
-          const levels = help.split(/\r?\n/).find((line) => line.includes(flag));
-          return levels?.includes(`"${level}"`) ? [LOG_SWITCH, ...LOG_LEVEL] : [LOG_SWITCH];
-        },
+        (result) => (result.code === 0 ? logSwitches(`${result.stdout}\n${result.stderr}`) : []),
         () => [],
       );
       this.#logSwitch.set(path, asked);
@@ -314,6 +491,45 @@ export class OpenCodeDriver implements ProviderDriver {
       );
     } catch {
       return {};
+    }
+  }
+
+  /** Model names and variants sessions showed (OpenCode 2), kept for the next start. */
+  #modelsFile(): string {
+    return join(this.#context.cacheDir, 'models.json');
+  }
+
+  #savedModels(): Pick<OpenCodeCatalog, 'names' | 'variants'> | null {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(this.#modelsFile(), 'utf8'));
+      if (!isRecord(parsed) || !isRecord(parsed.names) || !isRecord(parsed.variants)) return null;
+      const names = Object.fromEntries(
+        Object.entries(parsed.names).filter(
+          (entry): entry is [string, string] => typeof entry[1] === 'string',
+        ),
+      );
+      const variants = Object.fromEntries(
+        Object.entries(parsed.variants).filter(
+          (entry): entry is [string, string[]] =>
+            Array.isArray(entry[1]) && entry[1].every((value) => typeof value === 'string'),
+        ),
+      );
+      return { names, variants };
+    } catch {
+      return null;
+    }
+  }
+
+  #saveModels(catalog: OpenCodeCatalog): void {
+    try {
+      mkdirSync(this.#context.cacheDir, { recursive: true });
+      writeFileSync(
+        this.#modelsFile(),
+        JSON.stringify({ names: catalog.names ?? {}, variants: catalog.variants ?? {} }),
+        'utf8',
+      );
+    } catch (error) {
+      this.#context.log.warn('model names not saved', { error });
     }
   }
 
@@ -415,19 +631,19 @@ export class OpenCodeDriver implements ProviderDriver {
     return buildControls(this.#catalog, values, this.#words());
   }
 
-  #hooks(env: Readonly<Record<string, string>>, mode: string, own: readonly string[]): AcpHooks {
+  #hooks(rules: Readonly<Record<string, string>>, mode: string, own: readonly string[]): AcpHooks {
     return {
       ...openCodeToolHooks,
       configIds: CONFIG_IDS,
       localControls: [CONTROL.permissionMode],
       // The rules are part of the process: new ones need a new process.
       setLocalControl: async (session, _id, value) => {
-        const next = permissionEnv(this.#catalog, value, session.values[CONTROL.agent], own);
-        return JSON.stringify(next) === JSON.stringify(env) ? 'applied' : 'restartNeeded';
+        const next = permissionRules(this.#catalog, value, session.values[CONTROL.agent], own);
+        return JSON.stringify(next) === JSON.stringify(rules) ? 'applied' : 'restartNeeded';
       },
       needsRestart: (id, value) =>
         id === CONTROL.agent &&
-        JSON.stringify(permissionEnv(this.#catalog, mode, value, own)) !== JSON.stringify(env),
+        JSON.stringify(permissionRules(this.#catalog, mode, value, own)) !== JSON.stringify(rules),
       describeStartError: (error) => (isAuthError(error) ? this.#words().signedOut : null),
       // A refusal is said only in OpenCode's log: unless OpenCode goes on, it ends the
       // turn, in OpenCode's words.
@@ -440,6 +656,15 @@ export class OpenCodeDriver implements ProviderDriver {
         );
       },
       describeStderr: describeLogLine,
+      // OpenCode 2 answers a refused prompt with an error instead: the same words.
+      describePromptError: (error) => {
+        const refused = promptRefusal(error.message, error.data);
+        if (refused === null) return null;
+        return {
+          error: refused.reason,
+          notice: refused.limit ? { code: 'limitReached', text: refused.reason } : null,
+        };
+      },
     };
   }
 
@@ -456,23 +681,32 @@ export class OpenCodeDriver implements ProviderDriver {
     const controls = resolveValues(catalog, options.controls);
     const mode = controls[CONTROL.permissionMode] ?? 'ask';
     const own = ownServerNames(options);
-    const env = permissionEnv(catalog, mode, controls[CONTROL.agent], own);
+    const rules = permissionRules(catalog, mode, controls[CONTROL.agent], own);
+    const inherited = options.env.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT;
     const told = versionAtLeast(this.#version, INSTRUCTIONS_SINCE)
-      ? instructionsEnv(
-          this.#context.cacheDir,
-          options.instructions,
-          options.env.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT,
-        )
+      ? instructionsEnv(this.#context.cacheDir, options.instructions, inherited)
       : {};
+    // OpenCode 1 takes the rules in their own variable, OpenCode 2 only in its configuration.
+    const shape = this.#shape();
+    const env =
+      shape === 1
+        ? permissionEnv(catalog, mode, controls[CONTROL.agent], own)
+        : inlineRules(told.OPENCODE_CONFIG_CONTENT ?? inherited, rules);
     const session = await AcpSession.open({
       launch: {
         path: located.path,
         args: [...OPENCODE_ARGS, ...logs],
         cwd: options.cwd,
-        env: { ...options.env, ...env, ...told, ...OPENCODE_ENV },
+        env: {
+          ...options.env,
+          ...told,
+          ...env,
+          ...OPENCODE_ENV,
+          ...(shape === 2 && logs.includes(LOG_LEVEL[0]) ? OPENCODE2_QUIET : {}),
+        },
       },
       start: this.#start(),
-      hooks: this.#hooks(env, mode, own),
+      hooks: this.#hooks(rules, mode, own),
       words: () => acpWords('OpenCode', this.#context.language),
       session: { ...options, controls },
       clientVersion: this.#deps.clientVersion ?? '0.0.0',
@@ -487,6 +721,14 @@ export class OpenCodeDriver implements ProviderDriver {
         this.#saveProviders(this.#catalog.providers);
       }
     }
+    if (this.#catalog) {
+      // With the session's own choices applied: the names and the chosen model's variants.
+      const before = JSON.stringify([this.#catalog.names, this.#catalog.variants]);
+      this.#catalog = learnModels(this.#catalog, session.config);
+      if (before !== JSON.stringify([this.#catalog.names, this.#catalog.variants])) {
+        this.#saveModels(this.#catalog);
+      }
+    }
     return session;
   }
 
@@ -494,6 +736,7 @@ export class OpenCodeDriver implements ProviderDriver {
   release(): Promise<void> {
     this.#catalogAt = Number.NEGATIVE_INFINITY;
     this.#logSwitch.clear();
+    this.#helps.clear();
     return Promise.resolve();
   }
 

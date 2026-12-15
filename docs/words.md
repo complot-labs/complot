@@ -117,13 +117,14 @@ No session was started to read them.
 | | `dangerously-skip-permissions` | Dangerously skip permissions | the flag of that name in `--help` |
 | Effort | as listed | Low, Medium, High, Extra high, Max | the level in each model's name in `agy models`; a level is offered only for a model that lists it (none lists Max on 1.4.4) |
 
-### OpenCode (checked on 1.19.0)
+### OpenCode (checked on 1.19.0, 1.19.6 and 2.5.1)
 
 | Control | Id | Label | Checked against |
 |---|---|---|---|
-| Agent | `build`, `plan` | Build, Plan | the agents it lists |
-| Variant | as reported | as reported, in sentence case | the model's own variants |
-| Permissions | — | Ask first, As configured, Free | the app's words over the tool's `edit`, `bash` and `external_directory` permissions |
+| Agent | `build`, `plan` | Build, Plan | the agents it lists (`agent list` on 1, `debug agents` on 2, which names them itself) |
+| Model | the id it lists | the name its session gives; on 2 the id's own words (Big Pickle) until a session named it | `models --verbose` on 1; `models` on 2 lists ids alone |
+| Variant | as reported | as reported, in sentence case | the model's own variants (on 2 only from a session, after the model is chosen) |
+| Permissions | — | Ask first, As configured, Free | the app's words over the tool's `edit`, `bash` (2 calls it `shell`) and `external_directory` permissions |
 | Model group | the provider id | OpenCode, Anthropic, OpenAI… | the provider names it lists |
 
 ### Cursor (checked on 2026.09.02-c22c1a3)

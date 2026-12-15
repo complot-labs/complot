@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
 import { TOOL_UPDATE_HOSTS } from '../../shared/toolUpdates';
 import { feedUrl } from './feeds';
-import { commandLine, npmInstall, type PlanContext, planFor, quoted, typedCommand } from './plans';
+import {
+  commandLine,
+  launchLine,
+  moveLaunch,
+  npmInstall,
+  type PlanContext,
+  planFor,
+  quoted,
+  typedCommand,
+} from './plans';
 
 const HOME = join('C:', 'Users', 'someone');
 const APPDATA = join(HOME, 'AppData', 'Roaming');
@@ -316,7 +325,7 @@ describe('how a tool is checked and updated', () => {
       context(),
     );
     expect(opencode?.major).toEqual({
-      checked: 1,
+      checked: 2,
       successor: {
         feed: { kind: 'npm', package: '@opencode/cli' },
         command: 'opencode upgrade --major',
@@ -339,5 +348,54 @@ describe('how a tool is checked and updated', () => {
       context([join(cursorRoot, 'agent.cmd')]),
     );
     expect(cursor?.major).toBeUndefined();
+  });
+});
+
+describe('OpenCode 1 to OpenCode 2', () => {
+  const oldExe = join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
+  const newExe = join(NPM, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe');
+
+  it('moves an npm install to OpenCode 2’s package in its own prefix, the old one out first', () => {
+    const plan = planFor(provider('opencode', oldExe, '1.19.6'), context());
+    // Its updates inside OpenCode 1 stay as they were.
+    expect(plan?.launch).toEqual({
+      file: 'npm.cmd',
+      args: ['install', '-g', '--prefix', NPM, 'opencode-ai@latest'],
+    });
+    expect(plan?.move).toEqual({ prefix: NPM, from: 'opencode-ai', to: '@opencode/cli' });
+    const launch = moveLaunch(
+      { prefix: NPM, from: 'opencode-ai', to: '@opencode/cli' },
+      '2.5.1',
+      '1.19.6',
+    );
+    expect(launch.steps).toEqual({
+      remove: { file: 'npm.cmd', args: ['uninstall', '-g', '--prefix', NPM, 'opencode-ai'] },
+      install: { file: 'npm.cmd', args: ['install', '-g', '--prefix', NPM, '@opencode/cli@2.5.1'] },
+      restore: {
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '--prefer-offline', 'opencode-ai@1.19.6'],
+      },
+    });
+    expect(typedCommand(launchLine(launch))).toBe(
+      `npm uninstall -g --prefix '${NPM}' opencode-ai; npm install -g --prefix '${NPM}' @opencode/cli@2.5.1`,
+    );
+  });
+
+  it('updates OpenCode 2’s npm install within its own package, with nothing to move', () => {
+    const plan = planFor(provider('opencode', newExe, '2.5.1'), context());
+    expect(plan?.feed).toEqual({ kind: 'npm', package: '@opencode/cli' });
+    expect(plan?.launch).toEqual({
+      file: 'npm.cmd',
+      args: ['install', '-g', '--prefix', NPM, '@opencode/cli@latest'],
+    });
+    expect(plan?.move).toBeUndefined();
+    expect(plan?.major?.checked).toBe(2);
+  });
+
+  it('moves nothing of a tool whose next major ships in the same package or elsewhere', () => {
+    const grok = planFor(provider('grok', join(HOME, '.grok', 'bin', 'grok.exe')), context());
+    expect(grok?.move).toBeUndefined();
+    const codex = join(NPM, 'node_modules', '@openai', 'codex', 'bin', 'codex.exe');
+    expect(planFor(provider('codex', codex), context())?.move).toBeUndefined();
   });
 });

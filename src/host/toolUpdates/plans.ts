@@ -75,6 +75,26 @@ export interface Launch {
    * tool's own command, the one a person types when the app's way fails.
    */
   readonly unpack?: Unpack;
+  /**
+   * Steps the app runs one after another instead (`steps.ts`): an npm install moved to the
+   * package of the tool's next major. `file` and `args` stay its install step.
+   */
+  readonly steps?: Steps;
+}
+
+/**
+ * The move of an npm install to the package of the tool's next major, in its own prefix: what
+ * the maker's own `opencode upgrade --major` does for npm (read from OpenCode 1.19.6's program,
+ * 2026-12-14: `npm uninstall -g opencode-ai`, then `npm install -g @opencode/cli`, and when that
+ * fails `npm install -g opencode-ai@<its version>`), with the prefix named. The old package goes
+ * first because npm refuses the new one beside it: both own the `opencode` command (tried in a
+ * scratch prefix: `EEXIST`, and the old install left as it was).
+ */
+export interface Steps {
+  readonly remove: Launch;
+  readonly install: Launch;
+  /** Only when `install` failed: the version that was installed, back from npm's cache first. */
+  readonly restore: Launch;
 }
 
 export interface Plan {
@@ -91,6 +111,15 @@ export interface Plan {
   readonly folder: string | null;
   /** The major Complot was checked with, and its next one; absent for a dated version. */
   readonly major?: MajorCheck;
+  /** An npm install whose next major ships as another package: what moves it there. */
+  readonly move?: NpmMove;
+}
+
+/** An npm install, its package, and the package the tool's next major ships as. */
+export interface NpmMove {
+  readonly prefix: string;
+  readonly from: string;
+  readonly to: string;
 }
 
 /**
@@ -131,11 +160,14 @@ export const MAJORS: Readonly<Record<string, MajorCheck>> = {
     },
   },
   opencode: {
-    checked: 1,
+    // The driver works with OpenCode 1 and 2 (2.5.1 run with it in scratch homes on 2026-12-14).
+    checked: 2,
     // OpenCode 2 is `@opencode/cli` on npm (2.5.1 on 2026-12-09), not `opencode-ai`. OpenCode 1.19
     // itself says "OpenCode 2 is available. Upgrade with `opencode upgrade --major`". Its first
     // start migrates OpenCode 1's database in place (seen in a scratch home on 2026-12-14: 20
-    // tables became 37, three of OpenCode 1's gone).
+    // tables became 37, three of OpenCode 1's gone). Every conversation stayed: listed, read and
+    // resumed by OpenCode 2 with its id; OpenCode 1 still reads its own afterwards, never one
+    // OpenCode 2 wrote or a turn OpenCode 2 added.
     successor: {
       feed: { kind: 'npm', package: '@opencode/cli' },
       command: 'opencode upgrade --major',
@@ -145,7 +177,7 @@ export const MAJORS: Readonly<Record<string, MajorCheck>> = {
   antigravity: { checked: 1, successor: null },
 };
 
-/** The npm package of each tool that ships as one. */
+/** The npm package of each tool that ships as one (its next major's: `nextPackage`). */
 const PACKAGES: Readonly<Record<string, string>> = {
   claude: '@anthropic-ai/claude-code',
   codex: '@openai/codex',
@@ -266,7 +298,45 @@ function npmUpdate(prefix: string, name: string): Launch {
  * PowerShell's script policy cannot stop it.
  */
 export function typedCommand(command: string): string {
-  return command.replace(/^npm\.cmd /, 'npm ');
+  return command.replace(/(^|; )npm\.cmd /g, '$1npm ');
+}
+
+/** The npm package a tool's next major ships as, when it is another one. */
+function nextPackage(id: string): string | null {
+  const feed = MAJORS[id]?.successor?.feed;
+  return feed?.kind === 'npm' && feed.package !== PACKAGES[id] ? feed.package : null;
+}
+
+/**
+ * The steps that move an npm install to its next major's package, at the version the check read
+ * (never `latest`, which could be a major nobody checked by the time it runs).
+ */
+export function moveLaunch(move: NpmMove, version: string, installed: string): Launch {
+  const npm = (args: string[]): Launch => ({ file: 'npm.cmd', args });
+  const install = npm(['install', '-g', '--prefix', move.prefix, `${move.to}@${version}`]);
+  return {
+    ...install,
+    steps: {
+      remove: npm(['uninstall', '-g', '--prefix', move.prefix, move.from]),
+      install,
+      restore: npm([
+        'install',
+        '-g',
+        '--prefix',
+        move.prefix,
+        '--prefer-offline',
+        `${move.from}@${installed}`,
+      ]),
+    },
+  };
+}
+
+/** A launch as PowerShell command lines: its steps one after another, else the program. */
+export function launchLine(launch: Launch): string {
+  const steps = launch.steps;
+  return steps === undefined
+    ? commandLine(launch)
+    : [steps.remove, steps.install].map(commandLine).join('; ');
 }
 
 function updating(install: Plan['install'], feed: Feed, launch: Launch, folder: string): Plan {
@@ -291,15 +361,17 @@ function installPlan(provider: ProviderStatus, context: PlanContext): Plan | nul
   const path = provider.path;
   if (path === null || provider.version === null) return null;
   const id = provider.id;
-  const npmName = PACKAGES[id];
   const npm = npmInstall(path) ?? (id === 'grok' ? grokFromNpm(path, context) : null);
+  const next = nextPackage(id);
+  // An install of the next major's package (OpenCode 2's `@opencode/cli`) updates within it.
+  const npmName = next !== null && npm !== null && same(npm.name, next) ? next : PACKAGES[id];
   if (npmName !== undefined && npm !== null && same(npm.name, npmName)) {
     const feed: Feed = { kind: 'npm', package: npmName };
     switch (id) {
       case 'claude':
       case 'grok':
       case 'codex':
-      case 'opencode':
+      case 'opencode': {
         // Every npm install is updated by npm itself, into the prefix the tool lives in, named in
         // full. Claude's help: package-manager installs update through the package manager.
         // Grok's README: "if installed via npm: npm i -g @xai-official/grok@latest". Codex's own
@@ -309,7 +381,13 @@ function installPlan(provider: ProviderStatus, context: PlanContext): Plan | nul
         // default prefix from another one, whatever `npm_config_prefix` said. Neither does more
         // than that install for an npm install (OpenCode adds a line about OpenCode 2, which the
         // row says itself). Proven for real into a scratch prefix (`live.test.ts`).
-        return updating('npm', feed, npmUpdate(npm.prefix, npmName), npm.prefix);
+        // OpenCode 1's install moves to OpenCode 2's package with the app's own steps
+        // (`moveLaunch`), asked for apart from its updates.
+        const plan = updating('npm', feed, npmUpdate(npm.prefix, npmName), npm.prefix);
+        return next === null || npmName === next
+          ? plan
+          : { ...plan, move: { prefix: npm.prefix, from: npmName, to: next } };
+      }
     }
   }
   const home = context.env.USERPROFILE ?? '';

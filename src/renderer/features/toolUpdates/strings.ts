@@ -43,6 +43,11 @@ export const toolUpdatesStrings = defineStrings({
     majorData: (tool: string, major: string) =>
       `Its first start converts ${tool}’s saved data for ${tool} ${major}`,
     majorBlock: (tool: string) => `New version of ${tool}`,
+    majorReadyRow: (major: string) => `Version ${major} is out`,
+    majorReady: (tool: string, major: string) => `${tool} ${major} is out`,
+    majorAsk: (tool: string, version: string) => `Update ${tool} to ${version}?`,
+    majorAskBody: (tool: string, from: string, to: string) =>
+      `Its first start converts ${tool}’s saved data, and your conversations are kept. This cannot be undone: ${tool} ${from} does not open what ${tool} ${to} saves.`,
     cancel: 'Cancel',
     doneOne: (tool: string, version: string) => `${tool} updated to ${version}`,
     doneMany: (count: number) => `${count} tools updated`,
@@ -105,6 +110,11 @@ export const toolUpdatesStrings = defineStrings({
     majorData: (tool: string, major: string) =>
       `Al abrirse por primera vez convierte los datos guardados de ${tool} para ${tool} ${major}`,
     majorBlock: (tool: string) => `Versión nueva de ${tool}`,
+    majorReadyRow: (major: string) => `Salió la versión ${major}`,
+    majorReady: (tool: string, major: string) => `Salió ${tool} ${major}`,
+    majorAsk: (tool: string, version: string) => `¿Actualizar ${tool} a ${version}?`,
+    majorAskBody: (tool: string, from: string, to: string) =>
+      `Al abrirse por primera vez convierte los datos guardados de ${tool}, y las conversaciones se conservan. No se puede deshacer: ${tool} ${from} no abre lo que guarda ${tool} ${to}.`,
     cancel: 'Cancelar',
     doneOne: (tool: string, version: string) => `${tool} se actualizó a ${version}`,
     doneMany: (count: number) => `${count} herramientas actualizadas`,

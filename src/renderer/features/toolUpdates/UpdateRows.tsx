@@ -160,7 +160,13 @@ function RowView({ row }: { readonly row: UpdateRow }) {
       end = <span className="tu-row-amount">{state.version}</span>;
       break;
     case 'major':
-      line = <Cut text={s.majorRow(String(majorOf(state.version) ?? state.version))} />;
+      line = (
+        <Cut
+          text={(state.checked ? s.majorReadyRow : s.majorRow)(
+            String(majorOf(state.version) ?? state.version),
+          )}
+        />
+      );
       end = (
         <Button
           size={ACTION}

@@ -249,6 +249,14 @@ export function updateTool(providerId: string): Promise<void> {
   return host.call('toolUpdates.update', { providerId }).then(apply);
 }
 
+/** Asks for the move to the tool's newer major, which the person confirmed on its card. */
+export function updateMajor(providerId: string): Promise<void> {
+  asked.add(providerId);
+  kept.set((previous) => ({ ...previous, gone: askedAgain(previous.gone, providerId) }));
+  dismissToast(NOTICE);
+  return host.call('toolUpdates.updateMajor', { providerId }).then(apply);
+}
+
 /** Asks for these updates at once: they run together, none waits for another. */
 export async function updateEach(providerIds: readonly string[]): Promise<void> {
   await Promise.all(providerIds.map((providerId) => updateTool(providerId).catch(() => undefined)));
