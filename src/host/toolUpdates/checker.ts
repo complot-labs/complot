@@ -132,6 +132,8 @@ export class ToolUpdatesChecker {
   #told = '';
   /** The updates running now, by tool: each one's process (null while the tool is made quiet). */
   readonly #running = new Map<string, { process: UpdateProcess | null }>();
+  /** A failed update's tool being woken and read again, after its failure was told. */
+  readonly #reading = new Map<string, Promise<void>>();
   #checkedAt: number | null = null;
   #checking: Promise<void> | null = null;
   #abort: AbortController | null = null;
@@ -400,6 +402,12 @@ export class ToolUpdatesChecker {
     asked.putBack = null;
     asked.said = null;
     this.#emit();
+    // The tool's last update may still be waking it: this one starts once that ended.
+    const waking = this.#reading.get(providerId);
+    if (waking !== undefined) {
+      await waking;
+      this.#reading.delete(providerId);
+    }
     const before = this.#entries.get(providerId)?.installed ?? null;
     let wake: () => Promise<void> = () => Promise.resolve();
     try {
@@ -453,7 +461,19 @@ export class ToolUpdatesChecker {
       failure = { kind: 'start', message: message(error) };
     }
     this.#output.set(providerId, output);
-    const installed = await this.#readAgain(providerId, wake);
+    const reading = this.#readAgain(providerId, wake);
+    if (failure !== null) {
+      // A failure does not depend on the version: it is told at once, and the tool is read again
+      // after (waking it can take long); the version and the tool's state follow when it ends.
+      const after = reading.then(() => {
+        done();
+        this.#emit();
+      });
+      this.#reading.set(providerId, after);
+      this.#end(providerId, asked, failure, output, started);
+      return;
+    }
+    const installed = await reading;
     done();
     if (failure === null) {
       if (installed !== null && (before === null || isNewerVersion(installed, before))) {
@@ -467,6 +487,17 @@ export class ToolUpdatesChecker {
         failure = { kind: 'unchanged' };
       }
     }
+    this.#end(providerId, asked, failure, output, started);
+  }
+
+  /** Says how an update ended: done, or failed with why. */
+  #end(
+    providerId: string,
+    asked: Asked,
+    failure: UpdateFailure | null,
+    output: string,
+    started: number,
+  ): void {
     if (failure !== null) {
       asked.phase = 'failed';
       asked.failure = failure;
