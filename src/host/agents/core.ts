@@ -71,6 +71,8 @@ import type {
 import { argumentLines, withoutFinalPeriod } from '../../shared/wording';
 import type { BrowserService } from '../browser/service';
 import type { Database } from '../kernel/database';
+import { threadBrief, toolName } from '../limits/brief';
+import { limitsStrings } from '../limits/strings';
 import type {
   SendRefusal,
   SessionContribution,
@@ -1040,15 +1042,27 @@ export class AgentsCore {
     const level = await this.#levelOf(updated);
     const moved = level !== (await this.#levelOf(agent));
     // "Without asking" counts only where nothing else asks: anywhere else it is "Ask every time".
-    const kept: Agent =
+    let kept: Agent =
       updated.spending === 'without' && level !== 'free'
         ? { ...updated, spending: 'ask' }
         : updated;
     this.store.save(kept);
     const threads = this.#threads(id, false);
     if (providerChanged && agent.mainThreadId !== null) {
-      // Conversations stay on the tool they began with: a new main one starts on the new tool.
-      await this.#archive(agent.mainThreadId, true).catch(() => undefined);
+      // Conversations stay on the tool they began with: a new main one starts on the new tool,
+      // and its first session opens with the brief of the one before (the hand-off's brief).
+      const before = agent.mainThreadId;
+      const words = limitsStrings[this.#o.settings.language()];
+      const brief = await threadBrief(this.#o.sessions, before, words, 'agent').catch(() => null);
+      await this.#archive(before, true).catch(() => undefined);
+      if (brief !== null) {
+        const thread = await this.#createThread(kept, kept.name, brief).catch(() => null);
+        if (thread !== null) {
+          kept = { ...kept, mainThreadId: thread.id };
+          this.store.save(kept);
+          await this.#noteMoved(before, thread.id, providerId, words);
+        }
+      }
     } else if (patch.controls !== null) {
       for (const thread of threads) {
         if (thread.providerId !== providerId) continue;
@@ -4001,7 +4015,11 @@ export class AgentsCore {
     return threadId;
   }
 
-  async #createThread(agent: Agent, title: string | null): Promise<Thread> {
+  async #createThread(
+    agent: Agent,
+    title: string | null,
+    instructions: string | null = null,
+  ): Promise<Thread> {
     mkdirSync(agent.workspace, { recursive: true });
     const thread = await this.#o.sessions.createThread({
       scope: { kind: 'agent', agentId: agent.id },
@@ -4009,10 +4027,30 @@ export class AgentsCore {
       providerId: agent.providerId,
       controls: agent.controls,
       title,
-      instructions: null,
+      instructions,
     });
     this.#threadAgent.set(thread.id, agent.id);
     return thread;
+  }
+
+  /** The conversation an agent left for another tool says where it went on, with a link. */
+  async #noteMoved(
+    threadId: string,
+    nextId: string,
+    providerId: string,
+    words: (typeof limitsStrings)['en'],
+  ): Promise<void> {
+    try {
+      this.#o.sessions.note(threadId, {
+        level: 'info',
+        code: 'handedOff',
+        text: words.agentMoved(await toolName(this.#o.sessions, providerId, words)),
+        resetsAt: null,
+        subject: { kind: 'thread', id: nextId },
+      });
+    } catch {
+      // The new conversation exists either way.
+    }
   }
 
   async #ensureMain(agent: Agent): Promise<Thread> {

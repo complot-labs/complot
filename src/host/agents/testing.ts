@@ -77,6 +77,7 @@ import type { SpeaksFirst } from '../../shared/presence';
 import type { Item } from '../../shared/sessions';
 import type { BrowserService } from '../browser/service';
 import { runMigrations } from '../kernel/migrations';
+import type { DriverContext } from '../sessions/driver';
 import { createDemoDriver } from '../sessions/drivers/demo/index';
 import type { SessionEngine } from '../sessions/engine/engine';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
@@ -144,10 +145,23 @@ export async function makeCore(
     code?: CodeReader | null;
     /** How an address watch reads with no browser (a stand-in). */
     watchFetch?: CoreOptions['watchFetch'];
+    /** Other tools beside the demo tool: demo stand-ins under these ids and names. */
+    standIns?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const harness = await makeHarness({
-    drivers: { demo: async () => ({ default: (ctx) => createDemoDriver(ctx, { delayMs: 1 }) }) },
+    drivers: {
+      demo: async () => ({ default: (ctx) => createDemoDriver(ctx, { delayMs: 1 }) }),
+      ...Object.fromEntries(
+        Object.entries(options.standIns ?? {}).map(([id, name]) => [
+          id,
+          async () => ({
+            default: (ctx: DriverContext) =>
+              createDemoDriver(ctx, { delayMs: 1, standIn: { id, name } }),
+          }),
+        ]),
+      ),
+    },
     ...(options.dir === undefined ? {} : { dir: options.dir }),
   });
   runMigrations(harness.db, [{ domain: 'agents', migrations: agentsMigrations }], silent);

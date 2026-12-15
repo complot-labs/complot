@@ -25,6 +25,9 @@ export interface Continuation {
   readonly createdAt: number;
 }
 
+/** Why work moves to another tool: its limit stopped it, or the person picked another tool's model. */
+export type HandOffReason = 'limit' | 'switch';
+
 /** How a continuation ended, for the thread and the notification. */
 export interface ContinuationRun {
   readonly threadId: string;
@@ -52,9 +55,19 @@ export interface LimitsDomain {
     /**
      * Starts a new thread in the same folder on another installed tool, with
      * the brief as its first message. Only when the person asks for it.
+     * `model` / `effort` are option ids of that tool's own model and
+     * effort-like controls (left out or `null`: what the tool would start
+     * with). `reason` says why the work moves: `limit` (the default, the
+     * limit's offer) or `switch` (the person picked that tool's model).
      */
     handOff: {
-      params: { readonly threadId: string; readonly providerId: ProviderId };
+      params: {
+        readonly threadId: string;
+        readonly providerId: ProviderId;
+        readonly model?: string | null;
+        readonly effort?: string | null;
+        readonly reason?: HandOffReason | null;
+      };
       result: { readonly threadId: string };
     };
   };
