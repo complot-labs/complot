@@ -249,9 +249,9 @@ export function updateTool(providerId: string): Promise<void> {
   return host.call('toolUpdates.update', { providerId }).then(apply);
 }
 
-/** Asks for these updates, in this order: they run one after another. */
+/** Asks for these updates at once: they run together, none waits for another. */
 export async function updateEach(providerIds: readonly string[]): Promise<void> {
-  for (const providerId of providerIds) await updateTool(providerId).catch(() => undefined);
+  await Promise.all(providerIds.map((providerId) => updateTool(providerId).catch(() => undefined)));
 }
 
 /** Takes back an update that has not started. */

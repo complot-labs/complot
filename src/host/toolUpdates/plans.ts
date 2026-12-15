@@ -203,10 +203,8 @@ function grokFromNpm(path: string, context: PlanContext): { prefix: string; name
  * `npm.cmd`, not `npm`: in PowerShell a bare `npm` is npm's script, which the script policy can
  * stop; outside it, `npm.cmd` is what runs anyway.
  */
-function npmUpdate(prefix: string, name: string, context: PlanContext): Launch {
-  const own = context.env.APPDATA ? join(context.env.APPDATA, 'npm') : '';
-  const where = same(prefix, own) ? [] : ['--prefix', prefix];
-  return { file: 'npm.cmd', args: ['install', '-g', ...where, `${name}@latest`] };
+function npmUpdate(prefix: string, name: string): Launch {
+  return { file: 'npm.cmd', args: ['install', '-g', '--prefix', prefix, `${name}@latest`] };
 }
 
 /**
@@ -240,18 +238,18 @@ export function planFor(provider: ProviderStatus, context: PlanContext = here): 
     switch (id) {
       case 'claude':
       case 'grok':
-        // Claude's help: package-manager installs update through the package manager. Grok's
-        // README: "if installed via npm: npm i -g @xai-official/grok@latest".
-        return updating('npm', feed, npmUpdate(npm.prefix, npmName, context), npm.prefix);
-      case 'codex': {
-        // Through its npm launcher, which tells Codex it is managed by npm.
-        const shim = join(npm.prefix, 'codex.cmd');
-        return context.exists(shim)
-          ? updating('npm', feed, { file: shim, args: ['update'] }, npm.prefix)
-          : checkedOnly('npm', feed);
-      }
+      case 'codex':
       case 'opencode':
-        return updating('npm', feed, { file: path, args: ['upgrade'] }, npm.prefix);
+        // Every npm install is updated by npm itself, into the prefix the tool lives in, named in
+        // full. Claude's help: package-manager installs update through the package manager.
+        // Grok's README: "if installed via npm: npm i -g @xai-official/grok@latest". Codex's own
+        // `codex update` and OpenCode's own `opencode upgrade` run the same npm install with no
+        // prefix (read from their programs, 2026-12-14: `npm install -g @openai/codex`,
+        // `npm install -g opencode-ai@<version>`), and OpenCode's was seen installing into npm's
+        // default prefix from another one, whatever `npm_config_prefix` said. Neither does more
+        // than that install for an npm install (OpenCode adds a line about OpenCode 2, which the
+        // row says itself). Proven for real into a scratch prefix (`live.test.ts`).
+        return updating('npm', feed, npmUpdate(npm.prefix, npmName), npm.prefix);
     }
   }
   const home = context.env.USERPROFILE ?? '';

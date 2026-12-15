@@ -6,9 +6,12 @@
  * window is hidden waits until it is shown again: nothing runs for a window nobody sees. One
  * timer at a time, never a loop; with the switch off there is no timer and nothing is read.
  *
- * Updates run one at a time, in the order they were asked for, in the background (`runner.ts`).
- * One whose tool is working (a thread's turn, an agent's) waits until the tool has finished, and
- * another that can run goes first. Before it runs, the tool is made quiet: its idle sessions and
+ * Updates run together, in the background (`runner.ts`, `unpack.ts`): each one asked for starts at
+ * once, and none waits for another tool's update. Only one whose own tool is working (a thread's
+ * turn, an agent's) waits, until the tool has finished. npm updates into one prefix at the same
+ * moment were proven whole (`npm-together.test.ts`: stand-in packages, 20 rounds of two and three
+ * at once, npm 11.9.0, 2026-12-14; and `live.test.ts`: Grok's and OpenCode's real updates at
+ * once into one scratch prefix), so they take no turns either. Before it runs, the tool is made quiet: its idle sessions and
  * shared processes close and nothing new of it starts; after, the tool is asked again (version,
  * models, abilities) and what waited for it goes on, on the new version. A failure ends only its
  * own update.
@@ -114,8 +117,8 @@ export class ToolUpdatesChecker {
   #order = 0;
   /** What the waiting updates last said, to tell only a change. */
   #told = '';
-  /** The update running now: its tool and its process (null while the tool is made quiet). */
-  #current: { providerId: string; process: UpdateProcess | null } | null = null;
+  /** The updates running now, by tool: each one's process (null while the tool is made quiet). */
+  readonly #running = new Map<string, { process: UpdateProcess | null }>();
   #checkedAt: number | null = null;
   #checking: Promise<void> | null = null;
   #abort: AbortController | null = null;
@@ -245,12 +248,12 @@ export class ToolUpdatesChecker {
     if ([...this.#asked.values()].some((asked) => asked.phase === 'waiting')) this.#next();
   }
 
-  /** The app stops: nothing starts, and the running update is stopped with its whole tree. */
+  /** The app stops: nothing starts, and every running update is stopped with its whole tree. */
   async stop(): Promise<void> {
     this.#stopped = true;
     this.#clearTimer();
     this.#abort?.abort();
-    await this.#current?.process?.stop();
+    await Promise.all([...this.#running.values()].map((running) => running.process?.stop()));
   }
 
   // ---------------------------------------------------------------- inside
@@ -278,38 +281,28 @@ export class ToolUpdatesChecker {
     });
   }
 
-  /**
-   * Starts the earliest update whose tool is not working, unless one runs, and says of every
-   * other what it waits for.
-   */
+  /** Starts every asked update whose tool is not working, and says of the rest whom they wait for. */
   #next(): void {
     if (this.#stopped) return;
     const waiting = [...this.#asked.entries()]
       .filter(([, asked]) => asked.phase === 'waiting' || asked.phase === 'queued')
       .sort(([, a], [, b]) => a.order - b.order);
-    let first = this.#current?.providerId ?? null;
-    let start: string | null = null;
+    const start: string[] = [];
     for (const [providerId, asked] of waiting) {
       const hold = this.#o.working(providerId);
+      asked.after = null;
       if (hold !== null) {
         asked.phase = 'waiting';
         asked.hold = hold;
-        asked.after = null;
-      } else if (first === null) {
-        first = providerId;
-        start = providerId;
+      } else {
+        start.push(providerId);
         asked.phase = 'running';
         asked.hold = null;
-        asked.after = null;
-      } else {
-        asked.phase = 'queued';
-        asked.hold = null;
-        asked.after = first;
       }
     }
     // Every change is told, also a hold that only changed its count.
     this.#emitIfChanged();
-    if (start !== null) void this.#runOne(start);
+    for (const providerId of start) void this.#runOne(providerId);
   }
 
   #emitIfChanged(): void {
@@ -325,11 +318,8 @@ export class ToolUpdatesChecker {
     const asked = this.#asked.get(providerId);
     const launch = asked?.plan.launch ?? null;
     if (asked === undefined || launch === null) return;
-    const current: { providerId: string; process: UpdateProcess | null } = {
-      providerId,
-      process: null,
-    };
-    this.#current = current;
+    const current: { process: UpdateProcess | null } = { process: null };
+    this.#running.set(providerId, current);
     asked.progress = null;
     asked.failure = null;
     asked.updatedTo = null;
@@ -352,7 +342,7 @@ export class ToolUpdatesChecker {
         asked.phase = 'waiting';
         asked.hold = hold;
       }
-      this.#current = null;
+      this.#running.delete(providerId);
       this.#emit();
       this.#next();
       return;
@@ -397,7 +387,7 @@ export class ToolUpdatesChecker {
       ms: this.#now() - started,
       outcome: failure?.kind ?? 'done',
     });
-    this.#current = null;
+    this.#running.delete(providerId);
     this.#emit();
     this.#next();
   }

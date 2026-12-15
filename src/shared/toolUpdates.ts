@@ -47,7 +47,8 @@ export type UpdateFailure =
  * Where an update the person asked for stands.
  *
  * - `waiting`: threads or agents are working with the tool; it starts when they finish.
- * - `queued`: another tool updates first; updates run one at a time.
+ * - `queued`: asked for, not yet started (for an instant: updates run together, none waits for
+ *   another tool's).
  * - `running`: the tool's own command runs in the background.
  * - `done`: the tool reports the new version (`updatedTo`).
  * - `failed`: see `failure`.

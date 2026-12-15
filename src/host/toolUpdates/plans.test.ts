@@ -77,14 +77,20 @@ describe('how a tool is checked and updated', () => {
     expect(codex).toEqual({
       install: 'npm',
       feed: { kind: 'npm', package: '@openai/codex' },
-      launch: { file: join(NPM, 'codex.cmd'), args: ['update'] },
-      command: `& ${quoted(join(NPM, 'codex.cmd'))} update`,
+      launch: { file: 'npm.cmd', args: ['install', '-g', '--prefix', NPM, '@openai/codex@latest'] },
+      command: commandLine({
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@openai/codex@latest'],
+      }),
       folder: NPM,
     });
 
     const opencodeExe = join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
     expect(planFor(provider('opencode', opencodeExe), context())?.command).toBe(
-      `& ${quoted(opencodeExe)} upgrade`,
+      commandLine({
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, 'opencode-ai@latest'],
+      }),
     );
 
     const agy = join(LOCAL, 'agy', 'bin', 'agy.exe');
@@ -115,6 +121,58 @@ describe('how a tool is checked and updated', () => {
     expect(arm?.launch?.unpack?.arch).toBe('arm64');
   });
 
+  it('updates every npm install with npm into its own prefix, never with the tool’s own command', () => {
+    // `codex update` runs `npm install -g @openai/codex` and `opencode upgrade` runs
+    // `npm install -g opencode-ai@<version>`, both without a prefix (read from their programs,
+    // 2026-12-14; OpenCode's was seen installing into npm's default prefix from another one).
+    const other = join('D:', 'tools', 'npm');
+    for (const prefix of [NPM, other]) {
+      const installs: [string, string, string, string[]][] = [
+        [
+          'claude',
+          join(prefix, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+          '@anthropic-ai/claude-code',
+          [],
+        ],
+        [
+          'codex',
+          join(prefix, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe'),
+          '@openai/codex',
+          [join(prefix, 'codex.cmd')],
+        ],
+        [
+          'opencode',
+          join(prefix, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+          'opencode-ai',
+          [],
+        ],
+        [
+          'grok',
+          join(HOME, '.grok', 'bin', 'grok.exe'),
+          '@xai-official/grok',
+          [
+            join(prefix, 'grok.cmd'),
+            join(prefix, 'node_modules', '@xai-official', 'grok', 'package.json'),
+          ],
+        ],
+      ];
+      for (const [id, path, name, files] of installs) {
+        const plan = planFor(provider(id, path), {
+          ...context(files),
+          env: { ...context().env, PATH: prefix },
+        });
+        expect(plan?.install, `${id} in ${prefix}`).toBe('npm');
+        expect(plan?.launch, `${id} in ${prefix}`).toEqual({
+          file: 'npm.cmd',
+          args: ['install', '-g', '--prefix', prefix, `${name}@latest`],
+        });
+        expect(plan?.folder).toBe(prefix);
+        expect(plan?.launch?.args).not.toContain('update');
+        expect(plan?.launch?.args).not.toContain('upgrade');
+      }
+    }
+  });
+
   it('updates an npm install of Grok with npm, and its own install with its own command', () => {
     const grok = join(HOME, '.grok', 'bin', 'grok.exe');
     const npmGrok = planFor(
@@ -127,8 +185,14 @@ describe('how a tool is checked and updated', () => {
     expect(npmGrok).toEqual({
       install: 'npm',
       feed: { kind: 'npm', package: '@xai-official/grok' },
-      launch: { file: 'npm.cmd', args: ['install', '-g', '@xai-official/grok@latest'] },
-      command: 'npm.cmd install -g @xai-official/grok@latest',
+      launch: {
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
+      },
+      command: commandLine({
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
+      }),
       folder: NPM,
     });
     expect(planFor(provider('grok', grok), context())?.command).toBe(`& ${quoted(grok)} update`);
@@ -207,9 +271,6 @@ describe('how a tool is checked and updated', () => {
       command: null,
       folder: null,
     });
-    // An npm install without its launcher: Codex would not know npm manages it.
-    const codexExe = join(NPM, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe');
-    expect(planFor(provider('codex', codexExe), context())?.command).toBeNull();
     const scoop = join(HOME, 'scoop', 'apps', 'opencode', 'current', 'opencode.exe');
     expect(planFor(provider('opencode', scoop), context())?.command).toBeNull();
   });
