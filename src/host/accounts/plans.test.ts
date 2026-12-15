@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '../../shared/sessions';
-import { homeEnvironment, homeSignInPlan, homeSignOut, runsInHome, signInPlan } from './plans';
+import {
+  agyGeminiDir,
+  homeEnvironment,
+  homeSignInPlan,
+  homeSignOut,
+  removeStoreSignIn,
+  runsInHome,
+  signInPlan,
+} from './plans';
 import { signInStandInsOf, standInSignIn } from './test-hooks';
 
 function tool(id: string, path: string | null, state: ProviderStatus['state'] = 'signedOut') {
@@ -129,18 +149,18 @@ describe('an added account’s sign-in and sign-out', () => {
     expect(own?.env.CLAUDE_CONFIG_DIR).toBeUndefined();
   });
 
-  it('moves Antigravity with both of its variables, never its folder alone', () => {
-    // Its folder alone still reads the person's own sign-in from the credential store (seen on
-    // 1.5.31); the file variable keeps the added account's in a file instead.
+  it('signs an added Antigravity account in to its second store, in the same home', () => {
+    // The file storage changes whose sign-in is read (seen on 1.5.31); nothing moves its home.
     const agyPath = 'C:\\Users\\a\\AppData\\Local\\agy\\bin\\agy.exe';
     const agy = homeSignInPlan(tool('antigravity', agyPath), HOME);
     expect(agy?.launch).toEqual({ file: agyPath, args: ['login'] });
     expect(agy?.way.command).toBe('agy login');
-    expect(agy?.env.ANTIGRAVITY_GEMINI_DIR).toBe(HOME);
     expect(agy?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
     expect(agy?.env.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
+    for (const name of ['ANTIGRAVITY_GEMINI_DIR', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) {
+      expect(agy?.env[name]).toBe(process.env[name]);
+    }
     const own = signInPlan(tool('antigravity', agyPath));
-    expect(own?.env.ANTIGRAVITY_GEMINI_DIR).toBeUndefined();
     expect(own?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
     // Its `logout` clears the credential store, where the person's own sign-in is.
     expect(homeSignOut(tool('antigravity', agyPath), HOME)).toBeNull();
@@ -160,9 +180,8 @@ describe('an added account’s sign-in and sign-out', () => {
     });
     // Grok stays in its own home; only its sign-in file is the added folder's.
     expect(homeEnvironment('grok', HOME, own)).toEqual({ GROK_AUTH_PATH: `${HOME}\\auth.json` });
-    // Antigravity's folder is the account's own gemini folder, its sign-in kept in a file there.
+    // Antigravity runs in the person's own home, its sign-in read from the second store.
     expect(homeEnvironment('antigravity', HOME, own)).toEqual({
-      ANTIGRAVITY_GEMINI_DIR: HOME,
       AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
     });
     expect(homeEnvironment('cursor', HOME, own)).toBeNull();
@@ -196,5 +215,76 @@ describe('an added account’s sign-in and sign-out', () => {
     const grok = homeSignOut(tool('grok', 'C:\\g\\grok.exe'), HOME);
     expect(grok?.launch.args).toEqual(['logout']);
     expect(grok?.env.GROK_HOME).toBe(HOME);
+  });
+});
+
+describe('removing an added Antigravity account', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  /** A scratch gemini folder like the person's: settings, conversations, the first store's flag. */
+  function gemini(): string {
+    const root = mkdtempSync(join(tmpdir(), 'complot-agy-store-'));
+    made.push(root);
+    const dir = join(root, '.gemini');
+    const put = (path: string, text: string) => {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    put('settings.json', '{}');
+    put('antigravity-unified-session', '');
+    put('antigravity-cli/settings.json', '{"model":"own"}');
+    put('antigravity-cli/conversations/c1.pb', 'own conversation');
+    put('config/mcp_config.json', '{}');
+    return dir;
+  }
+  function files(dir: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    const walk = (at: string) => {
+      for (const entry of readdirSync(at, { withFileTypes: true })) {
+        const path = join(at, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else out[relative(dir, path)] = readFileSync(path, 'utf8');
+      }
+    };
+    walk(dir);
+    return out;
+  }
+
+  it('finds the gemini folder in the person’s profile', () => {
+    expect(agyGeminiDir({ USERPROFILE: 'C:\\Users\\a' })).toBe('C:\\Users\\a\\.gemini');
+  });
+
+  it('deletes exactly the second store’s file, and the rest of the home stays whole', () => {
+    const dir = gemini();
+    const before = files(dir);
+    const store = join(dir, 'antigravity-cli', 'antigravity-oauth-token');
+    writeFileSync(store, '{"label":"bruno.diaz@example.com"}');
+    removeStoreSignIn(dir);
+    expect(existsSync(store)).toBe(false);
+    expect(files(dir)).toEqual(before);
+    // Already gone: nothing to do.
+    expect(() => removeStoreSignIn(dir)).not.toThrow();
+    expect(files(dir)).toEqual(before);
+  });
+
+  it('keeps what is not a plain file there, or leads outside the gemini folder', () => {
+    const dir = gemini();
+    const store = join(dir, 'antigravity-cli', 'antigravity-oauth-token');
+    mkdirSync(store);
+    writeFileSync(join(store, 'inside'), 'kept');
+    expect(() => removeStoreSignIn(dir)).toThrow();
+    expect(readFileSync(join(store, 'inside'), 'utf8')).toBe('kept');
+
+    // Its folder a link to another place: the file there is not this store's.
+    const other = gemini();
+    const elsewhere = join(other, '..', 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'antigravity-oauth-token'), 'not this one');
+    rmSync(join(other, 'antigravity-cli'), { recursive: true });
+    symlinkSync(elsewhere, join(other, 'antigravity-cli'), 'junction');
+    expect(() => removeStoreSignIn(other)).toThrow();
+    expect(readFileSync(join(elsewhere, 'antigravity-oauth-token'), 'utf8')).toBe('not this one');
   });
 });

@@ -23,11 +23,14 @@
  * terminal), `deaf` (asks, then never reads an answer), `logout` (an added account's sign-out).
  *
  * Started in an added account's home (the variable its tool's maker documents for moving it:
- * `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`; Antigravity's `ANTIGRAVITY_GEMINI_DIR` only
- * with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` beside it, as the real program keeps its sign-in in
- * the person's credential store otherwise), it signs in there instead: the account file
+ * `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`), it signs in there instead: the account file
  * goes into that home, the address is the one in `<folder>/next-address` when the test left one,
  * and the browser's part is `<folder>/approve-home`. `logout` takes the account file out of it.
+ *
+ * Antigravity has two stores in one home, as the real program does: the person's own sign-in
+ * (`<folder>/account.json`, its credential store) and, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`
+ * (named as the variable, the home given), a file in its own home:
+ * `<home>/antigravity-cli/antigravity-oauth-token`, where an added account signs in.
  */
 import {
   appendFileSync,
@@ -52,27 +55,26 @@ const [
   ownHome = '',
 ] = process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
-// Antigravity's folder keeps a sign-in apart only with its file storage on (the real program
-// keeps it in the person's credential store otherwise).
-const agyHome = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE
-  ? process.env.ANTIGRAVITY_GEMINI_DIR || ''
-  : '';
-const moved =
-  variable === ''
-    ? ''
-    : variable === 'ANTIGRAVITY_GEMINI_DIR'
-      ? agyHome
-      : process.env[variable] || '';
+// Antigravity's second store: the same home, the sign-in in a file there.
+const STORE = 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE';
+const moved = variable === '' ? '' : process.env[variable] || '';
 const home =
-  variable !== ''
-    ? moved !== '' && moved.toLowerCase() !== ownHome.toLowerCase()
-      ? moved
+  variable === STORE
+    ? moved !== '' && ownHome !== ''
+      ? ownHome
       : null
-    : process.env.CLAUDE_CONFIG_DIR ||
-      process.env.CODEX_HOME ||
-      process.env.GROK_HOME ||
-      agyHome ||
-      null;
+    : variable !== ''
+      ? moved !== '' && moved.toLowerCase() !== ownHome.toLowerCase()
+        ? moved
+        : null
+      : process.env.CLAUDE_CONFIG_DIR || process.env.CODEX_HOME || process.env.GROK_HOME || null;
+/** Where the account this run signs in to is kept. */
+const accountFile =
+  home === null
+    ? join(folder, 'account.json')
+    : variable === STORE
+      ? join(home, 'antigravity-cli', 'antigravity-oauth-token')
+      : join(home, 'account.json');
 const nextAddress = join(folder, 'next-address');
 const address =
   home !== null && existsSync(nextAddress) ? readFileSync(nextAddress, 'utf8').trim() : given;
@@ -129,10 +131,8 @@ function forever() {
 }
 
 function signedIn(chosenPlan = plan) {
-  writeFileSync(
-    join(home ?? folder, 'account.json'),
-    JSON.stringify({ label: address, plan: chosenPlan }),
-  );
+  mkdirSync(dirname(accountFile), { recursive: true });
+  writeFileSync(accountFile, JSON.stringify({ label: address, plan: chosenPlan }));
 }
 
 async function main() {
@@ -256,7 +256,7 @@ async function main() {
         say('Error: the stand-in signs out of added accounts only');
         return 1;
       }
-      rmSync(join(home, 'account.json'), { force: true });
+      rmSync(accountFile, { force: true });
       say('Successfully logged out');
       return 0;
     default:

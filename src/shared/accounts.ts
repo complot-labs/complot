@@ -109,14 +109,30 @@ export interface AccountLabel {
 export const OWN_HOME = 'own';
 
 /**
- * The tools whose makers document a way to keep a second account apart: a home of its own, moved
- * with one variable (Claude Code's `CLAUDE_CONFIG_DIR`, Codex's `CODEX_HOME`, Grok's
- * `GROK_HOME`), the sign-in kept inside it. The search behind this list is in the lane's report.
+ * The tools that can keep a second account apart: a home of its own, moved with one variable
+ * (Claude Code's `CLAUDE_CONFIG_DIR`, Codex's `CODEX_HOME`, Grok's `GROK_HOME`), the sign-in
+ * kept inside it; or, for the tools in `STORE_TOOLS`, the same home with the sign-in in another
+ * store. The search behind this list is in the lanes' reports.
  */
-export const HOME_TOOLS: readonly string[] = ['claude', 'codex', 'grok'];
+export const HOME_TOOLS: readonly string[] = ['claude', 'codex', 'grok', 'antigravity'];
+
+/**
+ * Tools whose added account is the tool's own home, settings and conversations, with its sign-in
+ * in a second store: Antigravity keeps the person's own in the credential store and, with
+ * `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, another in a file. Two stores, so one added account; it is
+ * removed by deleting that file, never with the tool's sign-out (which clears the credential store).
+ */
+export const STORE_TOOLS: readonly string[] = ['antigravity'];
 
 export function canAddAccount(providerId: string): boolean {
   return HOME_TOOLS.includes(providerId);
+}
+
+/** Whether another account of the tool can be added, beside the ones already added. */
+export function canAddAnother(providerId: string, homes: readonly AccountHome[]): boolean {
+  if (!canAddAccount(providerId)) return false;
+  if (!STORE_TOOLS.includes(providerId)) return true;
+  return !homes.some((home) => home.providerId === providerId && !home.removed);
 }
 
 /** An account the person added: a home of its own inside the app's data folder. */

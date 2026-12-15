@@ -47,7 +47,9 @@
  * How long a sign-in may wait for the person: fifteen minutes, the life of Codex's one-time code
  * (the only one a maker states); the browser flows state none. A choice of the app.
  */
-import { dirname, join } from 'node:path';
+import { lstatSync, realpathSync, unlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { SignInWay } from '../../shared/accounts';
 import type { ProviderStatus } from '../../shared/sessions';
 import { toolEnvironment } from '../sessions/drivers/claude/process';
@@ -180,9 +182,6 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
  *    folder must exist first and never changes once made.
  *  - Grok: `GROK_HOME`, "Home for config, auth, sessions, skills, plugins, and logs". Its own
  *    program file runs there, never its npm launcher (which would unpack a copy into it).
- *  - Antigravity: `ANTIGRAVITY_GEMINI_DIR`, its `.gemini` folder. Its maker documents none: this
- *    one is in its program's text, and holds an account apart only with its file storage on
- *    (`AGY_FILE_STORAGE`), found by experiment.
  *
  * Everything but the sign-in is the tool's own home, linked (`links.ts`). Codex's state databases
  * follow `CODEX_SQLITE_HOME`, set to its own home so there is one. Grok 1.0.112 reads its sign-in
@@ -192,30 +191,40 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
  * Grok account runs in Grok's own home with only that variable; its sign-in and sign-out also move
  * `GROK_HOME` into the added folder, so they can only ever write there.
  *
- * Antigravity's added folder is the account's own gemini folder: only the settings,
- * instructions and conversations listed in `links.ts` are linked into it from the person's own,
- * one by one; everything else the program makes there stays the account's.
+ * Antigravity has no home of a second account (`STORE_TOOLS`): its added account is the person's
+ * own home with the sign-in in its second store (`AGY_FILE_STORAGE`).
  */
 export const HOME_VARIABLE: Readonly<Record<string, string>> = {
   claude: 'CLAUDE_CONFIG_DIR',
   codex: 'CODEX_HOME',
   grok: 'GROK_HOME',
-  antigravity: 'ANTIGRAVITY_GEMINI_DIR',
 };
 
 /**
- * What Antigravity's home needs beside its folder. It keeps its sign-in in Windows Credential
- * Manager under one fixed name whatever its folder (`gemini:antigravity-unified`), so its folder
- * alone keeps nothing apart: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` ("Using file-based token storage
- * because %s is set", its program's own line) makes it keep the sign-in in a file instead. Seen
- * on 1.5.31 (2026-12-15): with both on an empty folder `agy login --status` says nobody is in,
- * while with the folder alone it names the person's own account; a sign-in started and stopped
- * there leaves nothing outside the folder. Where the file goes once a sign-in completes was not
- * seen (none is finished here); the maker documents neither variable.
+ * Antigravity's second store. It keeps the person's sign-in in Windows Credential Manager (one
+ * entry, `gemini:antigravity-unified`); `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` ("Using file-based
+ * token storage because %s is set", its program's own line) makes it read and write a file
+ * instead, in the same home: `<profile>/.gemini/antigravity-cli/antigravity-oauth-token`
+ * (`AGY_STORE_FILE`). Seen on 1.5.31 (2026-12-15), in a profile made of scratch folders: a forced
+ * `agy login --status` opened that file and no other (its access time; a file that is not a
+ * sign-in there turns "not signed in" into "failed to load saved credentials"); with no file it
+ * says nobody is in, while unforced it names the person's own account. Its whole home (settings,
+ * conversations, logs) follows `USERPROFILE`; no variable moves it alone, and the app never moves
+ * `USERPROFILE` (an agent's own commands would lose their homes).
  */
 const AGY_FILE_STORAGE: Readonly<Record<string, string>> = {
   AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
 };
+
+/** Where Antigravity's second store keeps a sign-in, inside its gemini folder. */
+export const AGY_STORE_FILE = ['antigravity-cli', 'antigravity-oauth-token'] as const;
+
+/** Antigravity's gemini folder: `.gemini` in the person's profile (`USERPROFILE`). */
+export function agyGeminiDir(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return join(env.USERPROFILE?.trim() || homedir(), '.gemini');
+}
 
 /** Where an added Grok account keeps its sign-in. */
 export function grokAuthFile(folder: string): string {
@@ -241,8 +250,8 @@ export function homeEnvironment(
     case 'grok':
       return { GROK_AUTH_PATH: grokAuthFile(folder) };
     case 'antigravity':
-      // Its folder alone keeps nothing apart: see `AGY_FILE_STORAGE`.
-      return { ...AGY_FILE_STORAGE, ANTIGRAVITY_GEMINI_DIR: folder };
+      // The person's own home, the sign-in in its second store (`AGY_FILE_STORAGE`).
+      return { ...AGY_FILE_STORAGE };
     default:
       return null;
   }
@@ -325,10 +334,35 @@ export function homeSignOut(
   if (home === null || path === null || provider.state === 'notInstalled') return null;
   if (!runsInHome(provider.id, path)) return null;
   // Antigravity's `logout` "clear[s] saved credentials from the keyring", where the person's own
-  // sign-in is: never run in an added home until it is proven to touch only the file there.
+  // sign-in is: never run. Its added account is removed by deleting its store's file.
   if (provider.id === 'antigravity') return null;
   const own = signInPlan(provider);
   if (own === null) return null;
   const args = provider.id === 'claude' ? ['auth', 'logout'] : ['logout'];
   return { launch: { file: path, args }, env: { ...own.env, ...home } };
+}
+
+/**
+ * Removes the sign-in of a tool's second store (`STORE_TOOLS`): exactly the one file the store
+ * keeps it in (`AGY_STORE_FILE`), inside `gemini` (the tool's gemini folder), never anything
+ * else and never by the tool's sign-out. A file that is not there is already removed. Refused when
+ * the file, by its real path, is not inside the real gemini folder, or is not a plain file.
+ */
+export function removeStoreSignIn(gemini: string): void {
+  const file = join(gemini, ...AGY_STORE_FILE);
+  let stat: ReturnType<typeof lstatSync>;
+  try {
+    stat = lstatSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  if (!stat.isFile()) throw new Error('The sign-in to remove is not a plain file, so it was kept');
+  const root = realpathSync.native(gemini);
+  const real = realpathSync.native(file);
+  const path = relative(root, real);
+  if (path.toLowerCase() !== join(...AGY_STORE_FILE).toLowerCase() || isAbsolute(path)) {
+    throw new Error('The sign-in to remove is not where the tool keeps it, so it was kept');
+  }
+  unlinkSync(file);
 }

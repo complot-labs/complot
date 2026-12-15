@@ -28,6 +28,12 @@ export interface StandIn {
    * it is missing the tool is signed out, with `reason`. Only test folders are named here.
    */
   readonly accountFile?: string;
+  /**
+   * A tool whose added account is its own home with the sign-in in a second store (Antigravity):
+   * that home. The added account is the file the stand-in sign-in writes there, where the real
+   * program's file storage keeps it (`antigravity-cli/antigravity-oauth-token`).
+   */
+  readonly storeHome?: string;
 }
 
 export function standInsOf(raw: string | undefined): Readonly<Record<string, StandIn>> {

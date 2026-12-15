@@ -192,39 +192,37 @@ describe('startSignIn', () => {
     );
   }, 20_000);
 
-  it('an added Antigravity account signs in inside its home only with both variables', async () => {
+  it('an added Antigravity account signs in to the second store of the same home', async () => {
+    const own = folder();
     const start = (home: Record<string, string>) => {
       const dir = folder();
       const env: Record<string, string> = { ...process.env, ELECTRON_RUN_AS_NODE: '1' } as Record<
         string,
         string
       >;
-      for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'ANTIGRAVITY_GEMINI_DIR'])
-        delete env[name];
+      for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME']) delete env[name];
       delete env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE;
       const views: SignInView[] = [];
+      const args = [STAND_IN, 'antigravity', dir, 'ana@example.com', 'Pro'];
       const signIn = startSignIn(
-        { file: process.execPath, args: [STAND_IN, 'antigravity', dir] },
+        { file: process.execPath, args: [...args, 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE', own] },
         { env: { ...env, ...home }, limitMs: 30_000, quietMs: 150, onView: (v) => views.push(v) },
       );
       return { dir, signIn, views };
     };
-    // The app's environment for the home: the account lands in it.
-    const home = folder();
-    const added = start({ ...(homeEnvironment('antigravity', home) ?? {}) });
+    // The app's environment for the added account: its file in the person's own home.
+    const added = start({ ...(homeEnvironment('antigravity', folder()) ?? {}) });
     await until(() => added.views.find((entry) => entry.url !== null));
     writeFileSync(join(added.dir, 'approve-home'), '');
     expect((await added.signIn.ended).code).toBe(0);
-    expect(existsSync(join(home, 'account.json'))).toBe(true);
+    expect(existsSync(join(own, 'antigravity-cli', 'antigravity-oauth-token'))).toBe(true);
     expect(existsSync(join(added.dir, 'account.json'))).toBe(false);
-    // The folder alone: where the person's own sign-in is (the stand-in's own folder).
-    const other = folder();
-    const alone = start({ ANTIGRAVITY_GEMINI_DIR: other });
-    await until(() => alone.views.find((entry) => entry.url !== null));
-    writeFileSync(join(alone.dir, 'approve'), '');
-    expect((await alone.signIn.ended).code).toBe(0);
-    expect(existsSync(join(other, 'account.json'))).toBe(false);
-    expect(existsSync(join(alone.dir, 'account.json'))).toBe(true);
+    // Without it: the person's own store (the stand-in's own folder), never the file.
+    const mine = start({});
+    await until(() => mine.views.find((entry) => entry.url !== null));
+    writeFileSync(join(mine.dir, 'approve'), '');
+    expect((await mine.signIn.ended).code).toBe(0);
+    expect(existsSync(join(mine.dir, 'account.json'))).toBe(true);
   }, 20_000);
 
   it('ends at once as not started when the program is missing', async () => {

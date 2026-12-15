@@ -604,9 +604,9 @@ class DemoSession implements DriverSession {
         return;
       }
       case 'whichAccount': {
-        const home = homeIn(this.#options.env);
-        const account =
-          home === null ? this.#driver.ownAccount() : accountIn(join(home, 'account.json'));
+        const added = this.#driver.addedIn(this.#options.env);
+        const home = added?.home ?? null;
+        const account = added === null ? this.#driver.ownAccount() : accountIn(added.accountFile);
         // What a real tool reads in the home it runs in: its settings file, and this
         // conversation as far as it has gone (turns counted across every account).
         const settings = settingsModel(home ?? process.env.CLAUDE_CONFIG_DIR ?? null);
@@ -792,6 +792,24 @@ export class DemoDriver implements ProviderDriver {
       : probe;
   }
 
+  /**
+   * Where an added account's sign-in is, and the home whose settings it runs with; `null` for
+   * the tool's own account. A stand-in with a second store runs an added account in its own home.
+   */
+  addedIn(
+    env: Readonly<Record<string, string>>,
+  ): { readonly accountFile: string; readonly home: string } | null {
+    const store = this.#standIn?.storeHome;
+    if (store !== undefined && env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === '1') {
+      return {
+        accountFile: join(store, 'antigravity-cli', 'antigravity-oauth-token'),
+        home: store,
+      };
+    }
+    const home = homeIn(env);
+    return home === null ? null : { accountFile: join(home, 'account.json'), home };
+  }
+
   /** The account in the stand-in's own home, as its probe reads it. */
   ownAccount(): { label: string | null; plan: string | null } | null {
     const file = this.#standIn?.accountFile;
@@ -804,11 +822,11 @@ export class DemoDriver implements ProviderDriver {
    */
   async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
     this.#life.check();
-    const home = homeIn(env);
-    if (this.#standIn?.accountFile === undefined || home === null) {
+    const added = this.addedIn(env);
+    if (this.#standIn?.accountFile === undefined || added === null) {
       return { state: 'error', reason: 'This tool keeps one account', account: null };
     }
-    const account = accountIn(join(home, 'account.json'));
+    const account = accountIn(added.accountFile);
     return account === null
       ? { state: 'signedOut', reason: this.#standIn.reason ?? null, account: null }
       : { state: 'ready', reason: null, account };
@@ -820,9 +838,9 @@ export class DemoDriver implements ProviderDriver {
    */
   async homeLimits(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null> {
     this.#life.check();
-    const home = homeIn(env);
-    if (this.#standIn?.accountFile === undefined || home === null) return null;
-    if (accountIn(join(home, 'account.json')) === null) return null;
+    const added = this.addedIn(env);
+    if (this.#standIn?.accountFile === undefined || added === null) return null;
+    if (accountIn(added.accountFile) === null) return null;
     const figure = this.snapshot('ok');
     return {
       ...figure,
