@@ -142,7 +142,7 @@ test('the welcome: Sign in beside a signed-out tool, its page shown, an install 
   }
 });
 
-test('Settings › Accounts: Sign in to who is in, the tool’s question, Cancel, a failure, the terminal way, the address and the name', async () => {
+test('Settings › Accounts: Sign in to who is in, each tool’s real page, Cancel, a failure, the terminal way, the address and the name', async () => {
   const { root, dataDir, folder, env } = setUp(
     'accounts-signin',
     {
