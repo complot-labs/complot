@@ -1,4 +1,9 @@
-import { HOLD_MS, isCloudModel, isLocalModel, type SpeechErrorCode } from '../../../shared/voice';
+import {
+  HOLD_MS,
+  type InstallState,
+  type SpeechErrorCode,
+  VOICE_MODEL,
+} from '../../../shared/voice';
 import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
 import { getSetting } from '../../lib/settings';
@@ -11,24 +16,26 @@ import { type SpeechEvent, speech } from './speech';
  * One dictation at a time, for the whole window. Composers register as
  * targets; the one that starts a take gets its text. The microphone may stay
  * open between takes (the person's choice) so the first word is never lost;
- * the speech process starts only when a take does.
+ * the speech process starts only when a take does. The first take fetches
+ * the model; while the person speaks, the words show in the composer they
+ * will land in, in the second ink, until the take's final text replaces them.
  */
 
-export type DictationPhase = 'idle' | 'starting' | 'recording' | 'finishing' | 'error';
+export type DictationPhase =
+  | 'idle'
+  /** The model is on its way: the take starts when it is here. */
+  | 'fetching'
+  | 'starting'
+  | 'recording'
+  | 'finishing'
+  | 'error';
 
 export type DictationErrorCode =
   | 'no_microphone'
   | 'mic_blocked'
   | 'engine_stopped'
   | 'model_missing'
-  | 'no_model'
-  | 'no_language'
-  | 'language_unsupported'
-  | 'no_key'
-  | 'bad_key'
-  | 'cloud_limit'
-  | 'cloud_failed'
-  | 'offline'
+  | 'fetch_failed'
   | 'failed';
 
 /** Shown in the strip while recording; the take goes on. */
@@ -53,6 +60,8 @@ export interface DictationState {
   readonly levels: readonly number[];
   /** Words so far: what will not change, then what may. */
   readonly partial: string;
+  /** Bytes of the model fetched so far, while the phase is `fetching`. */
+  readonly fetch: { readonly received: number; readonly total: number } | null;
   readonly notice: DictationNotice | null;
   readonly error: DictationError | null;
 }
@@ -63,6 +72,16 @@ export interface DictationTarget {
   onPartial?(text: string): void;
 }
 
+/** Where a take's words show while they are being heard: the composer's editor. */
+export interface LiveWriter {
+  /** The words so far, in the second ink, where the take began. */
+  show(words: string): void;
+  /** The take's final text takes their place, in the normal ink. */
+  commit(text: string): void;
+  /** They go, and the box is as it was. */
+  drop(): void;
+}
+
 const IDLE: DictationState = {
   phase: 'idle',
   target: null,
@@ -70,6 +89,7 @@ const IDLE: DictationState = {
   stoppedAt: null,
   levels: [],
   partial: '',
+  fetch: null,
   notice: null,
   error: null,
 };
@@ -88,13 +108,9 @@ const FINISH_GRACE_MS = 30_000;
 
 const SPEECH_ERRORS: Readonly<Record<SpeechErrorCode, DictationErrorCode>> = {
   model_missing: 'model_missing',
-  no_language: 'no_language',
-  language_unsupported: 'language_unsupported',
-  no_key: 'no_key',
-  bad_key: 'bad_key',
-  cloud_limit: 'cloud_limit',
-  cloud_failed: 'cloud_failed',
-  offline: 'offline',
+  // The model finds the language itself: these cannot happen with it.
+  no_language: 'failed',
+  language_unsupported: 'failed',
   engine_failed: 'engine_stopped',
   invalid: 'failed',
 };
@@ -121,6 +137,10 @@ class DictationController {
   #pressedAt = 0;
   #tapped = false;
   #installed = false;
+  readonly #live = new Map<string, LiveWriter>();
+  /** The model is on this computer: a press starts the take at once. */
+  #modelReady = false;
+  #progress: Array<(install: InstallState) => void> = [];
 
   get state(): DictationState {
     return this.store.get();
@@ -143,6 +163,16 @@ class DictationController {
 
   claim(id: string): void {
     if (this.#targets.has(id)) this.#claimed = id;
+  }
+
+  /** The target's editor shows the words being heard. Returns what detaches it. */
+  attachLive(id: string, writer: LiveWriter): () => void {
+    this.#live.set(id, writer);
+    return () => {
+      if (this.#live.get(id) !== writer) return;
+      writer.drop();
+      this.#live.delete(id);
+    };
   }
 
   // -------------------------------------------------------------- gestures
@@ -188,15 +218,16 @@ class DictationController {
   async start(target: string): Promise<void> {
     if (!this.#targets.has(target) || !getSetting('voice.enabled')) return;
     const { phase } = this.state;
-    if (phase === 'starting' || phase === 'recording' || phase === 'finishing') return;
+    if (phase !== 'idle' && phase !== 'error') return;
     this.#claimed = target;
-    const model = getSetting('voice.model');
-    if (model === '' || !(isLocalModel(model) || isCloudModel(model))) {
-      this.#fail(target, 'no_model', 'No model is chosen', false);
-      return;
-    }
     const take = `t${nextTake++}`;
     this.#take = take;
+    if (!this.#modelReady) {
+      this.store.set({ ...IDLE, phase: 'fetching', target, startedAt: Date.now() });
+      if (!(await this.#fetchModel(take))) return;
+      // Pressed a while ago: the take now runs until the next press.
+      this.#tapped = true;
+    }
     this.#sent = false;
     this.#kept = this.#preroll;
     this.#preroll = [];
@@ -230,6 +261,10 @@ class DictationController {
 
   stop(): void {
     const { phase } = this.state;
+    if (phase === 'fetching') {
+      this.cancel();
+      return;
+    }
     if (phase === 'starting' && this.#take !== null && this.#mic === null) {
       // Stopped before the microphone opened: nothing was said.
       this.cancel();
@@ -243,6 +278,7 @@ class DictationController {
 
   cancel(): void {
     if (this.#take !== null && this.#sent) speech.send({ type: 'cancel', take: this.#take });
+    this.#liveOf(this.state.target)?.drop();
     this.#take = null;
     this.#sent = false;
     this.#kept = [];
@@ -278,19 +314,59 @@ class DictationController {
     this.#evaluateMic();
   }
 
+  /** Waits for the model, showing how much of it came. `false` when the take is over. */
+  async #fetchModel(take: string): Promise<boolean> {
+    let install: InstallState;
+    try {
+      install = await host.call('voice.prepare');
+    } catch (error) {
+      if (this.#take === take) {
+        this.#fail(this.state.target, 'fetch_failed', messageOf(error), false);
+      }
+      return false;
+    }
+    for (;;) {
+      if (this.#take !== take) return false;
+      switch (install.kind) {
+        case 'installed':
+          this.#modelReady = true;
+          return true;
+        case 'failed':
+        case 'absent':
+          this.#fail(
+            this.state.target,
+            'fetch_failed',
+            install.kind === 'failed' ? install.message : 'Cancelled',
+            false,
+          );
+          return false;
+        case 'downloading': {
+          const fetch = { received: install.received, total: install.total };
+          this.store.set((s) => ({ ...s, fetch }));
+          break;
+        }
+        case 'verifying':
+          this.store.set((s) => ({
+            ...s,
+            fetch: s.fetch && { ...s.fetch, received: s.fetch.total },
+          }));
+          break;
+      }
+      install = await new Promise<InstallState>((resolve) => this.#progress.push(resolve));
+    }
+  }
+
+  #liveOf(target: string | null): LiveWriter | undefined {
+    return target === null ? undefined : this.#live.get(target);
+  }
+
   #sendStart(take: string): void {
-    const model = getSetting('voice.model');
-    const engine = isLocalModel(model)
-      ? ({ kind: 'local', modelId: model } as const)
-      : isCloudModel(model)
-        ? ({ kind: 'cloud', modelId: model } as const)
-        : null;
-    if (engine === null) return;
     speech.send({
       type: 'start',
       take,
-      engine,
-      languages: getSetting('voice.languages'),
+      engine: { kind: 'local', modelId: VOICE_MODEL },
+      // Only a model that cannot find the language itself is told this one.
+      languages: [getSetting('general.language')],
       keepLoaded: getSetting('voice.keepLoaded'),
     });
     for (const chunk of this.#kept) speech.send({ type: 'audio', take, pcm: chunk.buffer });
@@ -315,9 +391,11 @@ class DictationController {
 
   #fail(target: string | null, code: DictationErrorCode, detail: string, canRetry: boolean): void {
     clearTimeout(this.#watchdog);
+    this.#liveOf(this.state.target)?.drop();
     this.#take = null;
     this.#sent = false;
     if (!canRetry) this.#kept = [];
+    if (code === 'model_missing') this.#modelReady = false;
     this.store.set((s) => ({
       ...s,
       phase: 'error',
@@ -344,6 +422,7 @@ class DictationController {
         const partial = [event.committed, event.tentative].filter((t) => t !== '').join(' ');
         this.store.set((s) => ({ ...s, partial }));
         const target = this.state.target;
+        this.#liveOf(target)?.show(partial);
         if (target !== null) this.#targets.get(target)?.onPartial?.(partial);
         return;
       }
@@ -354,9 +433,14 @@ class DictationController {
         this.#take = null;
         this.#sent = false;
         this.#kept = [];
-        this.store.set(IDLE);
         const text = event.text.trim();
-        if (target !== null && text !== '') this.#targets.get(target)?.onText(text);
+        const live = this.#liveOf(target);
+        // Before the store moves on, so the strip (and its editor link) is still there.
+        if (live !== undefined) live.commit(text);
+        this.store.set(IDLE);
+        if (live === undefined && target !== null && text !== '') {
+          this.#targets.get(target)?.onText(text);
+        }
         this.#evaluateMic();
         return;
       }
@@ -487,7 +571,7 @@ class DictationController {
     const policy = getSetting('voice.micReady');
     const ready =
       getSetting('voice.enabled') &&
-      getSetting('voice.model') !== '' &&
+      this.#modelReady &&
       this.#targets.size > 0 &&
       phase !== 'finishing' &&
       (policy === 'always' ||
@@ -503,6 +587,21 @@ class DictationController {
     if (this.#installed) return;
     this.#installed = true;
     speech.on((event) => this.#onSpeech(event));
+    host.on('voice.progress', ({ install }) => {
+      if (install.kind === 'installed') this.#modelReady = true;
+      const waiting = this.#progress;
+      this.#progress = [];
+      for (const resolve of waiting) resolve(install);
+    });
+    // Whether the model is here decides if the ready microphone may open.
+    void host
+      .call('voice.state')
+      .then((state) => {
+        if (state.model.install.kind !== 'installed') return;
+        this.#modelReady = true;
+        this.#evaluateMic();
+      })
+      .catch(() => undefined);
     window.addEventListener('focus', () => this.#evaluateMic());
     window.addEventListener('blur', () => this.#evaluateMic());
     onWindowVisibility((visibility) => {

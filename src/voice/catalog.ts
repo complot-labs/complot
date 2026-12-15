@@ -1,8 +1,4 @@
 import {
-  CLOUD_MODEL_IDS,
-  type CloudModelId,
-  type CloudProvider,
-  isCloudModel,
   isLocalModel,
   LOCAL_MODEL_IDS,
   type LocalModelId,
@@ -42,19 +38,6 @@ export interface LocalModel extends PinnedFile {
   readonly secondsPer30s: { readonly cpu: number; readonly gpu: number };
 }
 
-export interface CloudModel {
-  readonly id: CloudModelId;
-  readonly provider: CloudProvider;
-  readonly name: string;
-  /** The provider's own model id, sent with each request. */
-  readonly model: string;
-  readonly endpoint: string;
-  readonly languages: readonly string[] | null;
-  readonly wordErrorRate: Readonly<Record<string, number>>;
-  /** The local run of the same model the figures come from, if any. */
-  readonly figuresFrom: string | null;
-}
-
 export interface Catalog {
   readonly version: number;
   readonly benchmark: {
@@ -66,7 +49,6 @@ export interface Catalog {
   /** The voice-activity detector every local model uses. */
   readonly vad: PinnedFile & { readonly id: string };
   readonly local: readonly LocalModel[];
-  readonly cloud: readonly CloudModel[];
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -113,13 +95,6 @@ export function validateCatalog(value: unknown): Catalog {
     const { cpu, gpu } = model.secondsPer30s;
     if (!(cpu > 0) || !(gpu > 0)) fail(`${model.id} has no speed figures`);
   }
-  const cloudIds = catalog.cloud.map((model) => model.id);
-  if (cloudIds.join() !== CLOUD_MODEL_IDS.join()) fail('cloud models differ from CLOUD_MODEL_IDS');
-  for (const model of catalog.cloud) {
-    if (!isCloudModel(model.id)) fail(`unknown cloud model ${model.id}`);
-    if (!model.endpoint.startsWith('https://')) fail(`${model.id} has no https endpoint`);
-    if (model.languages !== null) checkLanguages(model.languages, model.wordErrorRate, model.id);
-  }
   return catalog;
 }
 
@@ -128,11 +103,5 @@ export const catalog: Catalog = validateCatalog(raw);
 export function localModel(id: LocalModelId): LocalModel {
   const model = catalog.local.find((entry) => entry.id === id);
   if (model === undefined) fail(`no local model ${id}`);
-  return model;
-}
-
-export function cloudModel(id: CloudModelId): CloudModel {
-  const model = catalog.cloud.find((entry) => entry.id === id);
-  if (model === undefined) fail(`no cloud model ${id}`);
   return model;
 }

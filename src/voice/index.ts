@@ -1,7 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { createBridge } from '../host/git/os-bridge';
 import {
-  type CloudModelId,
   type FromSpeech,
   type KeepLoaded,
   keepLoadedMinutes,
@@ -10,10 +7,9 @@ import {
   type ToSpeech,
 } from '../shared/voice';
 import { measure, recordSpeed } from './bench';
-import { cloudModel, localModel } from './catalog';
-import { transcribeCloud } from './cloud';
+import { localModel } from './catalog';
 import { checkHeard, Engine, messageOf, SpeechError } from './engine';
-import { keyFile, voicePaths } from './paths';
+import { voicePaths } from './paths';
 import { type MainToSpeech, parseToSpeech, SPEECH_ENV, type SpeechToMain } from './protocol';
 import { LocalTake, type TakeResult } from './take';
 
@@ -24,7 +20,7 @@ import { LocalTake, type TakeResult } from './take';
  * over; audio arrives there and text leaves there. When it has been idle
  * for as long as the person allows, it exits, and memory goes with it.
  *
- * Nothing here logs audio, text or keys.
+ * Nothing here logs audio or text.
  */
 
 interface PortEvent {
@@ -48,9 +44,7 @@ interface ParentPort {
 const parent = (process as unknown as { parentPort: ParentPort }).parentPort;
 const dataDir = process.env.COMPLOT_DATA_DIR ?? '';
 const paths = voicePaths(dataDir);
-const cloudOrigin = process.env[SPEECH_ENV.cloudOrigin] ?? null;
 const toMain = (message: SpeechToMain): void => parent.postMessage(message);
-const os = createBridge(parent);
 
 const engine = new Engine({
   paths,
@@ -158,67 +152,6 @@ function startLocal(
   };
 }
 
-function startCloud(
-  port: WindowPort,
-  take: string,
-  modelId: CloudModelId,
-  spoken: readonly string[],
-): Running {
-  const model = cloudModel(modelId);
-  const chunks: Int16Array[] = [];
-  let length = 0;
-  const controller = new AbortController();
-  return {
-    id: take,
-    port,
-    push: (pcm) => {
-      chunks.push(pcm);
-      length += pcm.length;
-    },
-    cancel: () => controller.abort(),
-    finish: async () => {
-      const samples = new Int16Array(length);
-      let at = 0;
-      for (const chunk of chunks) {
-        samples.set(chunk, at);
-        at += chunk.length;
-      }
-      const key = await readKey(model.provider);
-      const started = performance.now();
-      const text = await transcribeCloud({
-        model,
-        key,
-        samples,
-        languages: spoken,
-        origin: cloudOrigin,
-        signal: controller.signal,
-        onPiece: (soFar) => send(port, { type: 'partial', take, committed: soFar, tentative: '' }),
-      });
-      return {
-        text,
-        audioSeconds: length / 16_000,
-        decodeMs: Math.round(performance.now() - started),
-      };
-    },
-  };
-}
-
-async function readKey(provider: string): Promise<string> {
-  let cipher: string;
-  try {
-    cipher = readFileSync(keyFile(paths, provider), 'utf8').trim();
-  } catch {
-    throw new SpeechError('no_key', `No key is saved for ${provider}`);
-  }
-  try {
-    const key = await os.decrypt(cipher);
-    if (key === '') throw new Error('empty');
-    return key;
-  } catch {
-    throw new SpeechError('no_key', `The saved key for ${provider} could not be read`);
-  }
-}
-
 async function stopTake(current: Running): Promise<void> {
   try {
     const result = await current.finish();
@@ -268,10 +201,7 @@ function handle(port: WindowPort, message: ToSpeech): void {
       running?.cancel();
       running = null;
       try {
-        running =
-          message.engine.kind === 'local'
-            ? startLocal(port, message.take, message.engine.modelId, message.languages)
-            : startCloud(port, message.take, message.engine.modelId, message.languages);
+        running = startLocal(port, message.take, message.engine.modelId, message.languages);
       } catch (error) {
         fail(port, message.take, error);
         scheduleIdle();

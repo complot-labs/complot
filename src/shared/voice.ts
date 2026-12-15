@@ -2,14 +2,11 @@
  * Voice dictation: speaking instead of typing, into any composer.
  *
  * Three channels meet here:
- *  - renderer ↔ host, the `voice` RPC domain ({@link VoiceDomain}): the model
- *    catalog with honest indicators, downloads, cloud keys;
+ *  - renderer ↔ host, the `voice` RPC domain ({@link VoiceDomain}): whether
+ *    the one model is here, and fetching it;
  *  - renderer ↔ speech process, a MessagePort main hands over
  *    ({@link ToSpeech}, {@link FromSpeech}): audio in, text out. Audio never
- *    passes through main or the host;
- *  - the indicators ({@link rateAccuracy}, {@link speedBars},
- *    {@link recommendModel}): computed from measured figures, never written
- *    by hand.
+ *    passes through main or the host.
  *
  * Payloads are plain JSON (audio travels as transferred ArrayBuffers);
  * optional values are `null`; times are epoch ms.
@@ -20,39 +17,22 @@ import { isBinding } from './shortcuts';
 
 // -------------------------------------------------------------------- models
 
-/** Local models, in the order the list shows them. Must match `src/voice/catalog.json`. */
-export const LOCAL_MODEL_IDS = [
-  'parakeet-ultra',
-  'canary-1b-v2',
-  'nemotron-3.5-streaming',
-  'parakeet-unified-en',
-  'whisper-large-v3-turbo',
-  'canary-180m-flash',
-] as const;
+/**
+ * The one model dictation uses; the person never picks one. Parakeet Ultra has
+ * the lowest measured error of every local model in Spanish (3.1 %) and
+ * English (4.3 %), finds the language by itself across 25 languages, and
+ * decodes 30 s of speech in 2.3 s on a 2020 laptop processor, so the words
+ * being said can be decoded again every second. Must match `src/voice/catalog.json`.
+ */
+export const VOICE_MODEL = 'parakeet-ultra';
+export const LOCAL_MODEL_IDS = [VOICE_MODEL] as const;
 export type LocalModelId = (typeof LOCAL_MODEL_IDS)[number];
-
-/** Cloud models used with the person's own key. Must match `src/voice/catalog.json`. */
-export const CLOUD_MODEL_IDS = [
-  'groq-whisper-large-v3-turbo',
-  'groq-whisper-large-v3',
-  'openai-gpt-transcribe',
-] as const;
-export type CloudModelId = (typeof CLOUD_MODEL_IDS)[number];
-
-export type VoiceModelId = LocalModelId | CloudModelId;
-
-export const CLOUD_PROVIDERS = ['groq', 'openai'] as const;
-export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
 
 /** The speech engine's version: a measurement taken with another version is measured again. */
 export const ENGINE_VERSION = '0.5.2';
 
 export function isLocalModel(id: string): id is LocalModelId {
   return (LOCAL_MODEL_IDS as readonly string[]).includes(id);
-}
-
-export function isCloudModel(id: string): id is CloudModelId {
-  return (CLOUD_MODEL_IDS as readonly string[]).includes(id);
 }
 
 // ------------------------------------------------------------------ settings
@@ -144,26 +124,6 @@ export interface MicrophoneChoice {
   readonly label: string;
 }
 
-const LANGUAGE_CODE = /^[a-z]{2,3}$/;
-const MAX_LANGUAGES = 24;
-
-function languageList(): SettingSpec<readonly string[]> {
-  return {
-    default: [],
-    parse: (value) => {
-      if (!Array.isArray(value) || value.length > MAX_LANGUAGES) return undefined;
-      const out: string[] = [];
-      for (const item of value) {
-        if (typeof item !== 'string' || !LANGUAGE_CODE.test(item) || out.includes(item)) {
-          return undefined;
-        }
-        out.push(item);
-      }
-      return out;
-    },
-  };
-}
-
 function microphone(): SettingSpec<MicrophoneChoice | null> {
   return {
     default: null,
@@ -185,10 +145,6 @@ export const voiceSettings = {
   globalShortcut: flag(false),
   /** The keys of the system-wide shortcut, as bindings are written (`Ctrl+Alt+Space`). */
   globalKeys: globalKeys(),
-  /** The languages the person speaks, the main one first. Never guessed. */
-  languages: languageList(),
-  /** The model in use; empty until the person picks one. */
-  model: choice(['', ...LOCAL_MODEL_IDS, ...CLOUD_MODEL_IDS], ''),
   microphone: microphone(),
   micReady: choice(MIC_READY, 'focused'),
   echoCancellation: flag(false),
@@ -203,148 +159,7 @@ export function keepLoadedMinutes(value: KeepLoaded): number | null {
   return Number(value);
 }
 
-// ---------------------------------------------------------------- languages
-
-/** Codes a few models spell their own way, mapped to the one the app uses. */
-const LANGUAGE_ALIASES: Readonly<Record<string, string>> = { jw: 'jv', no: 'nb', fil: 'tl' };
-
-export function canonicalLanguage(code: string): string {
-  return LANGUAGE_ALIASES[code] ?? code;
-}
-
-// --------------------------------------------------------------- indicators
-
-/** Accuracy in words: the share of words a model got wrong, at most. */
-export const ACCURACY_TIERS = [
-  { tier: 'excellent', max: 3 },
-  { tier: 'very-good', max: 6 },
-  { tier: 'good', max: 10 },
-  { tier: 'fair', max: 20 },
-] as const;
-export type AccuracyTier = (typeof ACCURACY_TIERS)[number]['tier'] | 'poor';
-
-export function accuracyTier(percentWrong: number): AccuracyTier {
-  for (const { tier, max } of ACCURACY_TIERS) if (percentWrong <= max) return tier;
-  return 'poor';
-}
-
-/** How well one of the person's languages is heard. */
-export interface LanguageRate {
-  readonly language: string;
-  /** Percent of words wrong; `null` when the model hears it but nobody measured it. */
-  readonly percent: number | null;
-  readonly heard: boolean;
-}
-
-/** One word for the person's languages: the worse of them decides. */
-export type Accuracy =
-  | {
-      readonly kind: 'rated';
-      readonly tier: AccuracyTier;
-      readonly percent: number;
-      /** The language that decided the word. */
-      readonly language: string;
-    }
-  /** The model does not hear this language at all. */
-  | { readonly kind: 'unheard'; readonly language: string }
-  /** No figure for at least one language. */
-  | { readonly kind: 'unmeasured'; readonly language: string | null }
-  /** The person has not said which languages they speak. */
-  | { readonly kind: 'no-languages' };
-
-export interface RateSource {
-  /** `null` when the model's language list is not published. */
-  readonly languages: readonly string[] | null;
-  readonly wordErrorRate: Readonly<Record<string, number>>;
-}
-
-export function languageRates(model: RateSource, spoken: readonly string[]): LanguageRate[] {
-  return spoken.map((language) => {
-    const heard = model.languages === null || model.languages.includes(language);
-    const percent = model.wordErrorRate[language];
-    return { language, heard, percent: heard && percent !== undefined ? percent : null };
-  });
-}
-
-export function rateAccuracy(model: RateSource, spoken: readonly string[]): Accuracy {
-  if (spoken.length === 0) return { kind: 'no-languages' };
-  const rates = languageRates(model, spoken);
-  const unheard = rates.find((rate) => !rate.heard);
-  if (unheard !== undefined) return { kind: 'unheard', language: unheard.language };
-  const missing = rates.find((rate) => rate.percent === null);
-  if (missing !== undefined) return { kind: 'unmeasured', language: missing.language };
-  let worst = rates[0];
-  for (const rate of rates) {
-    if (worst === undefined || (rate.percent ?? 0) > (worst.percent ?? 0)) worst = rate;
-  }
-  if (worst === undefined || worst.percent === null) return { kind: 'unmeasured', language: null };
-  return {
-    kind: 'rated',
-    tier: accuracyTier(worst.percent),
-    percent: worst.percent,
-    language: worst.language,
-  };
-}
-
-/** Seconds to transcribe 30 s of speech below which a model earns each bar. */
-export const SPEED_BAR_LIMITS = [20, 7.5, 3.5, 2] as const;
-export type SpeedBars = 0 | 1 | 2 | 3 | 4;
-
-export function speedBars(secondsPer30: number): SpeedBars {
-  let bars = 0;
-  for (const limit of SPEED_BAR_LIMITS) if (secondsPer30 < limit) bars++;
-  return bars as SpeedBars;
-}
-
-export interface RecommendCandidate extends RateSource {
-  readonly id: string;
-  /** The speed that applies: this PC's measurement, else the reference figure. */
-  readonly secondsPer30: number;
-}
-
-/** A model slower than this keeps the person waiting too long for a default. */
-export const RECOMMEND_MAX_SECONDS = 7.5;
-/** A model this wrong in one of the person's languages is never the default. */
-export const RECOMMEND_MAX_PERCENT = 20;
-
-/**
- * The model to suggest for these languages: among those that hear all of them
- * with measured figures and answer within {@link RECOMMEND_MAX_SECONDS}, the
- * one whose worst language is best; ties go to the faster. `null` when there
- * are no languages or no model qualifies.
- */
-export function recommendModel(
-  candidates: readonly RecommendCandidate[],
-  spoken: readonly string[],
-): string | null {
-  if (spoken.length === 0) return null;
-  let best: { id: string; worst: number; seconds: number } | null = null;
-  for (const candidate of candidates) {
-    if (candidate.secondsPer30 >= RECOMMEND_MAX_SECONDS) continue;
-    const accuracy = rateAccuracy(candidate, spoken);
-    if (accuracy.kind !== 'rated' || accuracy.percent > RECOMMEND_MAX_PERCENT) continue;
-    const better =
-      best === null ||
-      accuracy.percent < best.worst ||
-      (accuracy.percent === best.worst && candidate.secondsPer30 < best.seconds);
-    if (better) {
-      best = { id: candidate.id, worst: accuracy.percent, seconds: candidate.secondsPer30 };
-    }
-  }
-  return best?.id ?? null;
-}
-
 // --------------------------------------------------------------- RPC domain
-
-export interface Speed {
-  readonly secondsPer30: number;
-  readonly bars: SpeedBars;
-  /** `this-pc`: measured here after the download. `reference`: the reference laptop. */
-  readonly source: 'this-pc' | 'reference';
-  readonly backend: 'cpu' | 'gpu';
-  /** Resident memory of the speech engine with this model loaded, measured here. */
-  readonly memoryMB: number | null;
-}
 
 export type DownloadErrorCode =
   | 'disk_full'
@@ -371,50 +186,20 @@ export type InstallState =
       readonly message: string;
     };
 
-export interface LocalModelView {
-  readonly id: LocalModelId;
-  readonly name: string;
-  readonly bytes: number;
-  readonly license: string;
-  readonly languages: readonly string[];
-  readonly streams: boolean;
-  readonly detectsLanguage: boolean;
-  readonly accuracy: Accuracy;
-  readonly rates: readonly LanguageRate[];
-  readonly speed: Speed;
-  /** The reference figure, kept for the tooltip once this PC measured its own. */
-  readonly referenceSecondsPer30: number;
-  readonly recommended: boolean;
-  readonly install: InstallState;
-  readonly selected: boolean;
-  /** This PC's speed is missing or stale (another engine or processor): measure it. */
-  readonly needsMeasure: boolean;
-}
-
-export interface CloudModelView {
-  readonly id: CloudModelId;
-  readonly provider: CloudProvider;
-  readonly name: string;
-  readonly languages: readonly string[] | null;
-  readonly accuracy: Accuracy;
-  readonly rates: readonly LanguageRate[];
-  /** The figures were measured with the same model run on a computer, not at the provider. */
-  readonly figuresFromLocalRun: boolean;
-  readonly hasKey: boolean;
-  readonly selected: boolean;
-}
-
+/** The one model as the host sees it. */
 export interface VoiceState {
-  readonly local: readonly LocalModelView[];
-  readonly cloud: readonly CloudModelView[];
-  /** Every language some model hears, for "I speak". */
-  readonly languages: readonly string[];
-  readonly benchmark: { readonly testSet: string; readonly referenceCpu: string };
+  readonly model: {
+    readonly id: LocalModelId;
+    readonly name: string;
+    readonly bytes: number;
+    readonly install: InstallState;
+    /** This PC's speed is missing or stale (another engine or processor): measure it. */
+    readonly needsMeasure: boolean;
+  };
   /** The graphics processor stopped the engine before; it runs on the processor since. */
   readonly gpuFailure: { readonly at: number; readonly reason: string } | null;
   /** Where the speech engine ran last: `null` before its first use. */
   readonly engine: { readonly backend: 'cpu' | 'gpu'; readonly device: string } | null;
-  readonly modelsFolder: string;
 }
 
 export interface DownloadProgress {
@@ -424,18 +209,13 @@ export interface DownloadProgress {
 
 export interface VoiceDomain {
   methods: {
-    /** The catalog with install state and indicators for the person's languages. */
+    /** The model's install state and where the engine ran. */
     state: { params: undefined; result: VoiceState };
-    /** Starts (or resumes) a model's download; progress arrives as `progress` events. */
-    download: { params: { readonly modelId: LocalModelId }; result: void };
-    cancelDownload: { params: { readonly modelId: LocalModelId }; result: void };
-    /** Deletes a model's files and says how much space came back. */
-    remove: { params: { readonly modelId: LocalModelId }; result: { readonly freedBytes: number } };
-    /** Stores a cloud key in the OS-protected store; `null` forgets it. */
-    setKey: {
-      params: { readonly provider: CloudProvider; readonly key: string | null };
-      result: void;
-    };
+    /**
+     * What dictation needs before its first take: the model's install state,
+     * starting its download when it is not here. Progress arrives as `progress` events.
+     */
+    prepare: { params: undefined; result: InstallState };
     /** Forgets that the graphics processor failed, so the next start tries it again. */
     retryGpu: { params: undefined; result: void };
   };
@@ -451,19 +231,12 @@ export interface VoiceDomain {
 /** Audio crosses the port as 16-bit mono PCM at this rate. */
 export const SPEECH_SAMPLE_RATE = 16_000;
 
-export type TakeEngine =
-  | { readonly kind: 'local'; readonly modelId: LocalModelId }
-  | { readonly kind: 'cloud'; readonly modelId: CloudModelId };
+export type TakeEngine = { readonly kind: 'local'; readonly modelId: LocalModelId };
 
 export type SpeechErrorCode =
   | 'model_missing'
   | 'no_language'
   | 'language_unsupported'
-  | 'no_key'
-  | 'bad_key'
-  | 'cloud_limit'
-  | 'cloud_failed'
-  | 'offline'
   | 'engine_failed'
   | 'invalid';
 
@@ -473,7 +246,7 @@ export type ToSpeech =
       readonly type: 'start';
       readonly take: string;
       readonly engine: TakeEngine;
-      /** The person's languages, the main one first. */
+      /** A hint for a model that cannot find the language itself: the app's language. */
       readonly languages: readonly string[];
       readonly keepLoaded: KeepLoaded;
     }

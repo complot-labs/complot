@@ -1,6 +1,7 @@
 /*
  * Voice dictation: the recorder strip that stands in for the composer's
- * right-hand controls, and the small indicators of the voice settings.
+ * right-hand controls, the microphone row of the settings, and the second
+ * ink of the words being heard.
  * Every value is a token.
  */
 
@@ -74,133 +75,29 @@
     color: var(--text-2);
   }
 
-  /* ── Speed bars: four steps, filled up to the model's ──────────────────── */
-  .voice-speed {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-    height: var(--space-12);
+  /* ── Fetching the model: a quiet line of progress where the level goes ─── */
+  .voice-fetch {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-4);
   }
 
-  .voice-speed > span {
-    width: 3px;
+  .voice-fetch-bar {
+    appearance: none;
+    width: var(--space-48);
+    height: var(--space-2);
+    border: 0;
     background: var(--fill-3);
-  }
-
-  .voice-speed > span[data-on] {
-    background: var(--text-2);
-  }
-
-  .voice-speed > span:nth-child(1) {
-    height: 25%;
-  }
-  .voice-speed > span:nth-child(2) {
-    height: 50%;
-  }
-  .voice-speed > span:nth-child(3) {
-    height: 75%;
-  }
-  .voice-speed > span:nth-child(4) {
-    height: 100%;
-  }
-
-  /* ── Model list ───────────────────────────────────────────────────────── */
-  /* One grid for the whole list: every row's facts and its action stand on the same edges. */
-  .voice-models {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(5, auto);
-    container: voice-models / inline-size;
-
-    & > * {
-      grid-column: 1 / -1;
-    }
-  }
-
-  .voice-model {
-    display: grid;
-    grid-template-columns: subgrid;
-    align-items: center;
-    min-height: var(--settings-row-h);
-    /* The inset of a settings row. */
-    padding-inline: var(--space-16) var(--space-12);
-
-    & + & {
-      border-top: var(--hair) solid var(--line);
-    }
-  }
-
-  .voice-model-name {
-    display: flex;
-    grid-area: 1 / 1;
-    align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-  }
-
-  /*
-   * Each fact stands in its own column of the row. The space before it is its own margin, not a
-   * gap, so a column no row fills takes no room.
-   */
-  .voice-model-facts {
-    display: contents;
     color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    font-variant-numeric: tabular-nums;
+    overflow: hidden;
 
-    & > * {
-      grid-row: 1;
-      margin-inline-start: var(--space-12);
-      white-space: nowrap;
+    &::-webkit-progress-bar {
+      background: var(--fill-3);
     }
-    & > .voice-fact-accuracy {
-      grid-column: 2;
-      justify-self: end;
+    &::-webkit-progress-value {
+      background: var(--text-2);
     }
-    & > .voice-speed {
-      grid-column: 3;
-    }
-    & > .voice-fact-languages {
-      grid-column: 4;
-    }
-    & > .voice-fact-size {
-      grid-column: 5;
-      justify-self: end;
-    }
-  }
-
-  .voice-model-action {
-    display: flex;
-    grid-area: 1 / 6;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-4);
-    min-width: 96px;
-    margin-inline-start: var(--space-12);
-  }
-
-  /* Delete shows itself on hover and focus only. */
-  .voice-model-delete {
-    visibility: hidden;
-  }
-  .voice-model:hover .voice-model-delete,
-  .voice-model:focus-within .voice-model-delete {
-    visibility: visible;
-  }
-
-  /* Narrow: the size and language count give way first. */
-  @container voice-models (inline-size < 560px) {
-    .voice-model-optional {
-      display: none;
-    }
-  }
-
-  .voice-languages {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-4);
   }
 
   .voice-mic {
@@ -212,4 +109,12 @@
   .voice-mic .ui-meter {
     width: 80px;
   }
+}
+
+/*
+ * Words still being heard, in the composer's editor: the second ink until the
+ * take's final text replaces them. Named by the editor (LIVE_HIGHLIGHT).
+ */
+::highlight(composer-live) {
+  color: var(--text-2);
 }

@@ -82,6 +82,11 @@ export class PauseSegmenter {
     return this.#start;
   }
 
+  /** The phrase being heard holds enough speech to decode. */
+  get speaking(): boolean {
+    return this.#speechMs() >= this.#o.minSpeechMs;
+  }
+
   /** Samples consumed so far. */
   get position(): number {
     return this.#seen * this.#o.frameSamples;

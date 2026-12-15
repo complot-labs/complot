@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CLOUD_MODEL_IDS, LOCAL_MODEL_IDS } from '../shared/voice';
+import { LOCAL_MODEL_IDS, VOICE_MODEL } from '../shared/voice';
 import { catalog, validateCatalog } from './catalog';
 import raw from './catalog.json';
 
@@ -12,9 +12,10 @@ function copy(): typeof raw {
 }
 
 describe('speech model catalog', () => {
-  it('lists the six local models and the cloud ones, in order', () => {
+  it('holds the one model dictation uses', () => {
     expect(catalog.local.map((m) => m.id)).toEqual([...LOCAL_MODEL_IDS]);
-    expect(catalog.cloud.map((m) => m.id)).toEqual([...CLOUD_MODEL_IDS]);
+    expect(LOCAL_MODEL_IDS).toEqual([VOICE_MODEL]);
+    expect(catalog.local[0]?.detectsLanguage).toBe(true);
   });
 
   it('pins every file to a revision, a size and a SHA-256', () => {
@@ -40,21 +41,16 @@ describe('speech model catalog', () => {
 
   it('ships a license text for every license it names', () => {
     const shipped = readdirSync(LICENSES);
-    const expected: Record<string, string> = {
-      'CC-BY-4.0': 'CC-BY-4.0.txt',
-      'OpenMDW-1.1': 'OpenMDW-1.1.txt',
-      'NVIDIA-Open-Model-License': 'NVIDIA-Open-Model-License.txt',
-    };
+    const expected: Record<string, string> = { 'CC-BY-4.0': 'CC-BY-4.0.txt' };
     for (const model of [...catalog.local, catalog.vad]) {
-      const mit = model.id === catalog.vad.id ? 'silero-vad-MIT.txt' : 'whisper-MIT.txt';
-      const text = model.license === 'MIT' ? mit : expected[model.license];
+      const text = model.license === 'MIT' ? 'silero-vad-MIT.txt' : expected[model.license];
       expect(text, model.license).toBeDefined();
       expect(shipped).toContain(text);
     }
     for (const notice of shipped.filter((name) => name.endsWith('.NOTICE.txt'))) {
       expect(existsSync(join(LICENSES, notice))).toBe(true);
     }
-    expect(shipped.filter((name) => name.endsWith('.NOTICE.txt'))).toHaveLength(7);
+    expect(shipped.filter((name) => name.endsWith('.NOTICE.txt'))).toHaveLength(2);
   });
 
   it('refuses a file that is not pinned', () => {
@@ -73,9 +69,9 @@ describe('speech model catalog', () => {
 
   it('refuses a rate for a language the model does not hear', () => {
     const bad = copy();
-    const model = bad.local[3];
+    const model = bad.local[0];
     if (model === undefined) throw new Error('empty catalog');
-    (model.wordErrorRate as Record<string, number>).fr = 5;
+    (model.wordErrorRate as Record<string, number>).ja = 5;
     expect(() => validateCatalog(bad)).toThrow(/does not hear/);
   });
 });

@@ -41,7 +41,7 @@ const { values } = parseArgs({
   },
 });
 
-const MODEL = 'canary-180m-flash';
+const MODEL = 'parakeet-ultra';
 const models = values.models === undefined ? '' : resolve(values.models);
 const wavSource = values.wav === undefined ? '' : resolve(values.wav);
 if (!existsSync(join(models, MODEL)) || !existsSync(join(models, 'vad'))) {
@@ -94,8 +94,6 @@ async function start(): Promise<void> {
       'voice.globalShortcut': true,
       // Every run starts from the default keys, whatever an earlier run chose.
       'voice.globalKeys': 'Ctrl+Alt+Space',
-      'voice.model': MODEL,
-      'voice.languages': ['en'],
       // The stand-in file plays once per opened stream: open it only for a take.
       'voice.micReady': 'dictating',
       'voice.mouseButton': 'mouse4',

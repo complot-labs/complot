@@ -222,6 +222,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | Merge (a pull request) | Fusionar | Mezclar |
 | Update (a tool, the app) | Actualizar | |
 | Press | Presionar | Pulsar |
+| the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
+| Getting voice ready (its first download, on the microphone's strip) | Preparando la voz | Descargando el modelo |
 | computer / this computer | computadora / este equipo | ordenador |
 | Manage | Administrar | Gestionar |
 | Allow / Deny / Block | Permitir / Denegar / Bloquear | |
