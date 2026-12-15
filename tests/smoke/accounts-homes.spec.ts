@@ -394,7 +394,7 @@ test('own account signed out, an added one signed in: the tool is signed in ever
     await expect(tool.getByText('Ready', { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(tool.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
     await expect(tool.getByText('Claude Code is not signed in')).toHaveCount(0);
-    await welcome.getByRole('button', { name: 'Continue' }).click();
+    await welcome.getByRole('button', { name: 'Skip' }).click();
     await expect(welcome).toHaveCount(0);
 
     // Settings › Accounts still says the tool's own account is signed out, with its Sign in; the
