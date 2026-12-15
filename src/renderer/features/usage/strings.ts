@@ -21,6 +21,9 @@ export const usageStrings = defineStrings({
     asOf: (ago: string) => `As of ${ago} ago`,
     asOfFailed: (ago: string) => `As of ${ago} ago · could not be read again`,
     reading: 'Reading usage…',
+    // An account of a tool with several whose figure is not here: its one line in the popover.
+    notKnown: 'Usage not known yet',
+    signedOut: 'Signed out',
     // A tool with no figure that refused a turn on its limit: its own sentence, untouched.
     refused: (tool: string, text: string) => `${tool} said: ${text}`,
     seen: (clock: string) => `Seen ${clock}`,
@@ -56,6 +59,8 @@ export const usageStrings = defineStrings({
     asOf: (ago: string) => `Leído hace ${ago}`,
     asOfFailed: (ago: string) => `Leído hace ${ago} · no se pudo actualizar`,
     reading: 'Leyendo el uso…',
+    notKnown: 'Uso aún desconocido',
+    signedOut: 'Sin sesión',
     refused: (tool: string, text: string) => `${tool} dijo: ${text}`,
     seen: (clock: string) => `Visto ${aLaHora(clock)}`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,

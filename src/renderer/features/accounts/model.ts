@@ -29,6 +29,26 @@ export function nameOf(
   );
 }
 
+/**
+ * The name an account of a tool reads by, or `null`: the name the person gave an added account.
+ * The tool's own account is never named by the person: it reads as the account it is (its
+ * address). A name stored for it before Rename left it stays stored and is not shown.
+ */
+export function accountName(
+  labels: readonly AccountLabel[],
+  providerId: string,
+  homeId: string,
+  address: string | null,
+): string | null {
+  if (!canRename(homeId)) return null;
+  return nameOf(labels, providerId, address ?? '', homeId);
+}
+
+/** Only an account the person added can be renamed: never a tool, never a tool's own account. */
+export function canRename(homeId: string): boolean {
+  return homeId !== OWN_HOME;
+}
+
 /** Every address the tools are signed in with: a half-hidden one shows enough to tell them apart. */
 export function addressesOf(providers: readonly ProviderStatus[]): string[] {
   return providers

@@ -84,22 +84,58 @@ export type RingForm =
 /**
  * The ring of one tool: its fullest window, or "being read". No ring for a
  * tool with nothing to show, and none while no tool has a figure: then it
- * would open on nothing to see.
+ * would open on nothing to see. A tool with more than one account (`several`)
+ * always has something to show, its accounts: its ring speaks for the account
+ * in use, and reads "not known" while that account's figure is not here,
+ * whatever the other tools have, as long as the tool reports usage at all.
  */
 export function ringOf(
   home: string | null,
   providers: readonly ProviderStatus[] | undefined,
   limits: readonly ProviderLimits[] | undefined,
   warnAt: number,
+  several = false,
 ): RingForm | null {
-  if (home === null || limits === undefined || !limits.some(reported)) return null;
-  if (!hasUsage(home, providers, limits)) return null;
+  if (home === null || limits === undefined) return null;
+  if (several) {
+    const provider = providers?.find((entry) => entry.id === home);
+    if (provider === undefined || provider.state !== 'ready') return null;
+    if (!provider.capabilities.includes('limits')) return null;
+  } else if (!limits.some(reported) || !hasUsage(home, providers, limits)) {
+    return null;
+  }
   const top = mostConstrained(limits.filter((entry) => entry.providerId === home));
   if (top === null) return { kind: 'reading' };
   return {
     kind: 'figure',
     percent: clampPercent(top.window.usedPercent),
     tone: toneOf(top.window.usedPercent, warnAt),
+  };
+}
+
+/** What Base UI hands the ring's popover with a change it asks for. */
+export interface RingChange {
+  readonly reason: string;
+  cancel(): void;
+}
+
+/**
+ * The ring's answer to a change of its popover: hovering and the keyboard show it, a press goes
+ * to Settings and is refused outright. Refused, not merely ignored: a press that is let through
+ * is kept by the popover as the way it was opened, and a popover opened by a press never opens
+ * on hover after it. One click on the ring left its hover dead until the window was reloaded.
+ */
+export function ringOpenChange(
+  show: () => void,
+  hide: () => void,
+): (next: boolean, change: RingChange) => void {
+  return (next, change) => {
+    if (next && change.reason === 'trigger-press') {
+      change.cancel();
+      return;
+    }
+    if (next) show();
+    else hide();
   };
 }
 

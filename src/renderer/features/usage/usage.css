@@ -46,44 +46,88 @@
     font-weight: var(--weight-semibold);
   }
 
-  /* One account of a tool with more than one: a hairline above each, never a box. */
-  .usage-account {
+  /*
+   * The accounts of a tool with more than one, as its rows in Settings read: the round mark, the
+   * name, the plan and "In use", the windows under them from the name's column. A hairline parts
+   * them, never a box; another account that can be used takes the hover over its whole block,
+   * which reaches into the popover's inset so its fill has air round the text.
+   */
+  .usage-accounts {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
-    padding-top: var(--space-8);
-    border-top: var(--hair) solid var(--line);
   }
-
-  .usage-account-head {
-    display: flex;
+  .usage-account {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--check) minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--h-control-xs), auto);
+    grid-template-areas:
+      "mark name end"
+      ". more more";
     align-items: center;
-    gap: var(--space-8);
-    min-width: 0;
-    min-height: var(--space-24);
+    column-gap: var(--space-8);
+    margin-inline: calc(var(--space-8) * -1);
+    padding: var(--space-8);
+    border-radius: var(--r-md);
+    & + &::before {
+      position: absolute;
+      top: 0;
+      inset-inline: var(--space-8);
+      height: var(--hair);
+      background: var(--line);
+      content: "";
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .usage-account[data-usable]:hover {
+      background: var(--fill-1);
+      &::before,
+      & + .usage-account::before {
+        visibility: hidden;
+      }
+    }
+  }
+  .usage-account[data-usable]:is(:hover, :has(.ui-radio:focus-visible))
+    .acc-use-word
+    > [data-word="use"] {
+    visibility: visible;
   }
 
   .usage-account-name {
+    grid-area: name;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text);
     font-size: var(--type-ui);
+    font-weight: var(--weight-medium);
     line-height: var(--type-ui-line);
   }
 
+  .usage-account-end {
+    display: inline-flex;
+    grid-area: end;
+    align-items: baseline;
+    gap: var(--space-8);
+  }
+
   .usage-account-plan {
-    flex: none;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    white-space: nowrap;
   }
 
-  .usage-account-use {
-    display: inline-flex;
-    flex: none;
-    margin-left: auto;
+  .usage-account-more {
+    display: flex;
+    grid-area: more;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+    &:not(:empty) {
+      margin-top: var(--space-6);
+    }
   }
 
   .usage-row {

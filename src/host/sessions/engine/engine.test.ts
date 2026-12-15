@@ -67,6 +67,24 @@ function tool(name: string, overrides: Partial<ToolCall> = {}): ToolCall {
 }
 
 describe('session engine: turns and items', () => {
+  it("names a turn's model as the tool's model list wrote it", async () => {
+    const { harness, driver, engine } = await setup();
+    await engine.controls({ providerId: driver.id, values: {} });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'Hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({ type: 'turnStarted', model: 'large' });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: 'large', error: null });
+    const ends = () => items(harness, thread.id).filter((item) => item.kind === 'turnEnd');
+    expect(ends().at(-1)).toMatchObject({ summary: { model: 'large', modelName: 'Large' } });
+    await engine.send({ threadId: thread.id, text: 'Again', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({ type: 'turnStarted', model: 'unlisted-1' });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: 'unlisted-1', error: null });
+    const last = ends().at(-1);
+    expect(last?.kind === 'turnEnd' && last.summary.modelName).toBeUndefined();
+  });
+
   it('turns driver events into items and one turn summary', async () => {
     const { harness, driver, engine } = await setup();
     const thread = await engine.createThread(threadParams());

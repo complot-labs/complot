@@ -307,44 +307,81 @@ export function modeLabel(
 
 // ------------------------------------------------------------------- models
 
-const DATE_STAMP = /^\d{6,8}$/;
 const SMALL_NUMBER = /^\d{1,2}$/;
+/** A size: `30b`, `1.5b`, `8x7b`, `400m`; and the active part of a mixture, `a3b`. */
+const SIZE = /^(?:a|\d+(?:\.\d+)?x)?\d+(?:\.\d+)?[bkmt]$/i;
+/** A version with its letter: `v4.1`, `v2`. */
+const LETTERED_VERSION = /^v\d/i;
+/** OpenAI's reasoning series is written in a small letter: `o3`, `o4`. */
+const SMALL_SERIES = /^o\d/;
+
+/** Words of a model's name that its makers write with capitals inside. */
+const MODEL_WORDS: Readonly<Record<string, string>> = {
+  deepseek: 'DeepSeek',
+  mimo: 'MiMo',
+  minimax: 'MiniMax',
+  openai: 'OpenAI',
+  subq: 'SubQ',
+  vl: 'VL',
+  xai: 'xAI',
+};
+
+function modelWord(token: string): string {
+  const lower = token.toLowerCase();
+  const known = ACRONYMS[lower] ?? MODEL_WORDS[lower];
+  if (known !== undefined) return known;
+  // A number stays exactly as written; only the letter of a size takes its capital.
+  if (SIZE.test(token)) {
+    return token.replace(/^a/i, 'A').replace(/[bkmt]$/i, (unit) => unit.toUpperCase());
+  }
+  if (LETTERED_VERSION.test(token)) return `V${token.slice(1)}`;
+  if (SMALL_SERIES.test(token) || !/^\p{Ll}/u.test(token)) return token;
+  return capitalize(token);
+}
 
 /**
- * A model's name from its id, for the rare case a tool gives no display
- * name: the date stamp goes, version parts join with a dot, words take a
- * capital. `claude-haiku-4-5-20251001` → "Claude Haiku 4.5",
+ * A model's name written properly from what a tool gave when it gave no
+ * display name (its id, or its name in small letters): words take a capital,
+ * known acronyms and makers' words their own capitals, every number and
+ * date stays exactly as written; only two small numbers in a row join with a
+ * dot, the way their makers write a version. The provider in front of a slash
+ * goes (the menus group by it).
+ * `opencode/muse-ember-1.1-free` → "Muse Ember 1.1 Free",
+ * `claude-haiku-4-5-20251001` → "Claude Haiku 4.5 20251001",
  * `gpt-5.3-codex` → "GPT-5.3-Codex" (its maker joins with hyphens).
  */
 export function modelNameFromId(id: string): string {
   const bracket = /\[[^\]]*\]$/.exec(id)?.[0] ?? '';
-  const bare = id.slice(0, id.length - bracket.length);
+  const bare = id.slice(0, id.length - bracket.length).trim();
   const tail = bare.slice(bare.lastIndexOf('/') + 1);
   const parts: string[] = [];
-  for (const token of tail.split(/[-_]+/)) {
-    if (token === '' || DATE_STAMP.test(token)) continue;
+  for (const token of tail.split(/[\s_-]+/)) {
+    if (token === '') continue;
     const previous = parts[parts.length - 1];
-    if (SMALL_NUMBER.test(token) && previous !== undefined && /^\d{1,2}$/.test(previous)) {
+    if (SMALL_NUMBER.test(token) && previous !== undefined && SMALL_NUMBER.test(previous)) {
       parts[parts.length - 1] = `${previous}.${token}`;
       continue;
     }
-    const lower = token.toLowerCase();
-    parts.push(
-      ACRONYMS[lower] ?? (/^[a-z]/.test(token) && !/^o\d/.test(token) ? capitalize(token) : token),
-    );
+    parts.push(modelWord(token));
   }
   const name = parts.join(parts[0] === 'GPT' ? '-' : ' ');
   return bracket === '' ? name : `${name} ${bracket}`;
 }
 
+/** A name the tool wrote for people: it has a capital, and it is not its id. */
+function writtenName(id: string, given: string): boolean {
+  return given !== id && /\p{Lu}/u.test(given) && !isIdentifier(given);
+}
+
 /**
  * A model as a person reads it: the tool's display name, untouched, when it
- * gave one; a name made from the id only when all it gave was the id.
+ * gave one; when all it gave was the id, or a name in small letters, that
+ * text written properly by `modelNameFromId`.
  */
 export function modelLabel(id: string, label?: string | null): string {
   const given = label?.trim() ?? '';
-  if (given !== '' && given !== id && !isIdentifier(given)) return given;
-  return modelNameFromId(id !== '' ? id : given);
+  if (given !== '' && writtenName(id, given)) return given;
+  return modelNameFromId(given !== '' ? given : id);
 }
 
 // ----------------------------------------------------------------- controls

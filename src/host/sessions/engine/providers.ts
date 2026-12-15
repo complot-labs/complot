@@ -88,6 +88,8 @@ export class ProviderRegistry {
     ProviderId,
     { count: number; awake: Promise<void>; wake: () => void }
   >();
+  /** Each tool's model names by id, as its last model list gave them (see `modelName`). */
+  readonly #modelNames = new Map<ProviderId, ReadonlyMap<string, string>>();
 
   constructor(options: ProviderRegistryOptions) {
     this.#options = options;
@@ -250,7 +252,17 @@ export class ProviderRegistry {
     if (driver === undefined) return [];
     await this.whenAwake(id);
     // Every list a tool gives leaves the host written for reading: no raw id as a label.
-    return presentControls(id, await driver.controls(values));
+    const controls = presentControls(id, await driver.controls(values));
+    const model = controls.find((control) => control.role === 'model');
+    if (model !== undefined) {
+      this.#modelNames.set(id, new Map(model.options.map((option) => [option.id, option.label])));
+    }
+    return controls;
+  }
+
+  /** The name a tool's model list gave this model id, once its controls were read. */
+  modelName(id: ProviderId, modelId: string): string | null {
+    return this.#modelNames.get(id)?.get(modelId) ?? null;
   }
 
   /** Disposes every driver (each stops what it started). Idempotent; nothing is probed after. */

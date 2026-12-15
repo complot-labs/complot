@@ -22,6 +22,8 @@ import type {
   TurnSummary,
 } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
+import { buildBrief } from '../../limits/brief';
+import { limitsStrings } from '../../limits/strings';
 import type {
   DriverEvent,
   DriverRequest,
@@ -45,6 +47,7 @@ import { ANSWER_AUDIT, type AnswerAudit, answeredByOf, answerShape } from './aud
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
+import { saysSessionLost } from './lost';
 import { type Ended, turnPreview } from './preview';
 import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry, withTimeout } from './providers';
 import type {
@@ -119,6 +122,10 @@ interface ActiveTurn {
   /** The routines and watches this turn ended, as their lines say it (`Notice.life`). */
   readonly ends: Ended[];
   readonly waiters: ((outcome: TurnOutcome) => void)[];
+  /** What was handed to the tool, kept so a lost session can be replaced and the message sent. */
+  delivered: TurnInput | null;
+  /** A new session replaced a lost one in this turn: never twice (see `#renewLost`). */
+  renewed: boolean;
 }
 
 interface Runtime {
@@ -135,6 +142,8 @@ interface Runtime {
   sendNow: string | null;
   /** Requests the tool closed itself, unanswered: it hears so with the next message. */
   untold: string[];
+  /** The tool's conversation the current session was opened to resume (or fork); null for a new one. */
+  resumed: string | null;
 }
 
 type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
@@ -144,6 +153,11 @@ const STOP_TIMEOUT_MS = 5_000;
 const ACCOUNT_LIMITS_TIMEOUT_MS = 25_000;
 const CLOSE_TIMEOUT_MS = 2_000;
 const PREVIEW_LENGTH = 160;
+
+/** Nothing of the turn came from the tool yet: no text, no reasoning, no tool call. */
+function quietSoFar(turn: ActiveTurn): boolean {
+  return turn.texts.size === 0 && turn.reasonings.size === 0 && turn.tools.size === 0;
+}
 
 function abortError(): Error {
   return new DOMException('The turn was interrupted', 'AbortError');
@@ -1164,6 +1178,8 @@ export class SessionEngine {
       lastText: '',
       ends: [],
       waiters,
+      delivered: null,
+      renewed: false,
     };
     runtime.turn = turn;
     this.#store.insertTurn({
@@ -1206,11 +1222,13 @@ export class SessionEngine {
 
   async #deliver(runtime: Runtime, turn: ActiveTurn, input: TurnInput): Promise<void> {
     const strings = this.#o.strings();
+    turn.delivered = input;
     let session: DriverSession;
     try {
       session = await this.#ensureSession(runtime);
     } catch (error) {
       if (turn.ended) return;
+      if (this.#renewLost(runtime, turn, errorText(error))) return;
       this.#o.log.warn('session did not open', {
         thread: runtime.threadId,
         error: errorText(error),
@@ -1244,6 +1262,7 @@ export class SessionEngine {
     if (runtime.session !== null) return Promise.resolve(runtime.session);
     if (runtime.opening !== null) return runtime.opening;
     const generation = ++runtime.generation;
+    runtime.resumed = null;
     const opening = (async () => {
       const record = this.#requireThread(runtime.threadId);
       const driver = this.#o.providers.driver(record.providerId);
@@ -1266,6 +1285,7 @@ export class SessionEngine {
         throw new Error('The session was closed while it opened');
       }
       const resume = record.forkOf ?? record.providerSessionId;
+      runtime.resumed = resume;
       const session = await driver.open({
         cwd: record.cwd,
         env: extras.env,
@@ -1547,6 +1567,15 @@ export class SessionEngine {
       }
       case 'turnEnded': {
         if (turn === null) return;
+        // A tool that resumes only when the message goes says here that the conversation is gone.
+        if (
+          event.status === 'failed' &&
+          event.error !== null &&
+          quietSoFar(turn) &&
+          this.#renewLost(runtime, turn, event.error, true)
+        ) {
+          return;
+        }
         const status =
           turn.interrupting && event.status === 'failed' ? 'interrupted' : event.status;
         if (status === 'interrupted' && !this.#hasInterruptNotice(runtime, turn)) {
@@ -1558,6 +1587,14 @@ export class SessionEngine {
       case 'closed': {
         runtime.session = null;
         runtime.generation++;
+        if (
+          turn !== null &&
+          event.error !== null &&
+          quietSoFar(turn) &&
+          this.#renewLost(runtime, turn, event.error)
+        ) {
+          return;
+        }
         if (turn !== null) {
           const strings = this.#o.strings();
           if (turn.interrupting) {
@@ -1585,6 +1622,76 @@ export class SessionEngine {
       default:
         return;
     }
+  }
+
+  /**
+   * The tool says the conversation it was asked to resume does not exist (its saved data
+   * was converted, moved or removed): a new session starts at once, opened with a brief of
+   * the thread so far, and this turn's message goes to it; one quiet line says so. Once per
+   * turn, so a tool that loses the new session too ends the turn as it always did.
+   * `closeCurrent`: the session is still open (the failure came as a turn's end).
+   */
+  #renewLost(runtime: Runtime, turn: ActiveTurn, text: string, closeCurrent = false): boolean {
+    const lost = runtime.resumed;
+    const input = turn.delivered;
+    if (turn.ended || turn.renewed || turn.interrupting || lost === null || input === null) {
+      return false;
+    }
+    if (!saysSessionLost(text, lost)) return false;
+    const record = this.#store.getThread(runtime.threadId);
+    if (record === undefined) return false;
+    turn.renewed = true;
+    runtime.resumed = null;
+    if (closeCurrent) {
+      const current = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      if (current !== null) void this.#closeSession(current);
+    }
+    record.providerSessionId = null;
+    record.forkOf = null;
+    this.#store.saveThread(record);
+    this.#o.log.warn('the tool lost the conversation; a new session starts with a brief', {
+      thread: runtime.threadId,
+      provider: record.providerId,
+      error: text,
+    });
+    const strings = this.#o.strings();
+    const brief = this.#lostBrief(runtime, turn, record);
+    this.#addNotice(runtime, turn, 'info', 'sessionRenewed', strings.sessionRenewed);
+    runtime.log.emit();
+    void this.#deliver(runtime, turn, {
+      ...input,
+      text: `${brief}\n\n## ${strings.renewedMessage}\n\n${input.text}`,
+    });
+    return true;
+  }
+
+  /** The brief of the thread before this turn, in the words a hand-off uses (`buildBrief`). */
+  #lostBrief(runtime: Runtime, turn: ActiveTurn, record: ThreadRecord): string {
+    runtime.log.write();
+    const pages: Item[][] = [];
+    let before: number | null = null;
+    for (let page = 0; page < 5; page++) {
+      const { items, hasMore } = this.#store.readItems(runtime.threadId, before, 200);
+      pages.unshift(items);
+      const first = items[0];
+      if (!hasMore || first === undefined) break;
+      before = first.seq;
+    }
+    const strings = this.#o.strings();
+    const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
+    return buildBrief({
+      // What waits in the queue goes on by itself after this turn: not in the brief.
+      thread: { ...this.#toThread(record), queued: [] },
+      items: pages.flat().filter((item) => item.turnId !== turn.id),
+      from: this.#o.providers.status(record.providerId)?.name ?? record.providerId,
+      words: {
+        ...limitsStrings[language],
+        briefIntro: strings.renewedIntro,
+        briefLeft: strings.renewedLeft,
+      },
+    });
   }
 
   #hasInterruptNotice(runtime: Runtime, turn: ActiveTurn): boolean {
@@ -1751,6 +1858,15 @@ export class SessionEngine {
     }
   }
 
+  /** A turn's summary with its model's name as the tool's model list gives it, once read. */
+  #named(threadId: string, summary: TurnSummary): TurnSummary {
+    if (summary.model === null) return summary;
+    const providerId = this.#store.getThread(threadId)?.providerId;
+    if (providerId === undefined) return summary;
+    const name = this.#o.providers.modelName(providerId, summary.model);
+    return name === null ? summary : { ...summary, modelName: name };
+  }
+
   #endTurn(
     runtime: Runtime,
     status: TurnSummary['status'],
@@ -1790,7 +1906,10 @@ export class SessionEngine {
     // turn's end, on a line of its own: the end says why it stopped, this what still waits.
     const waiting =
       status !== 'completed' && runtime.sendNow === null ? this.#dropFires(runtime.threadId) : 0;
-    const summary = summarize(toolItems, status, turn.startedAt, now, turnModel, error);
+    const summary = this.#named(
+      runtime.threadId,
+      summarize(toolItems, status, turn.startedAt, now, turnModel, error),
+    );
     runtime.log.add({ kind: 'turnEnd', turnId: turn.id, summary });
     if (waiting > 0) {
       this.#addNotice(runtime, turn, 'info', 'queueHeld', this.#o.strings().queueHeld(waiting));
@@ -2070,6 +2189,7 @@ export class SessionEngine {
         restartAfterTurn: false,
         sendNow: null,
         untold: [],
+        resumed: null,
       };
       this.#runtimes.set(threadId, runtime);
     }

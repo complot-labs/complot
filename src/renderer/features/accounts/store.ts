@@ -18,7 +18,7 @@ import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
 import { providers, refreshAccounts } from '../settings/data/stores';
-import { nameOf } from './model';
+import { accountName } from './model';
 
 interface State {
   readonly ways: readonly SignInWay[];
@@ -91,19 +91,37 @@ function load(): void {
     .catch(() => undefined);
   host
     .call('accounts.labels')
-    .then((labels) => store.set((state) => ({ ...state, labels })))
+    .then((labels) => hostSays({ labels }))
     .catch(() => undefined);
   host
     .call('accounts.homes')
-    .then((homes) => store.set((state) => ({ ...state, homes })))
+    .then((homes) => hostSays({ homes }))
     .catch(() => undefined);
   host
     .call('accounts.defaults')
-    .then((defaults) => store.set((state) => ({ ...state, defaults })))
+    .then((defaults) => hostSays({ defaults }))
     .catch(() => undefined);
 }
 
 let started = false;
+
+/** Development pages only: the accounts come from fixtures, and the host's word on them waits. */
+let frozen = false;
+
+type Accounts = Pick<State, 'labels' | 'homes' | 'defaults'>;
+
+function hostSays(patch: Partial<Accounts>): void {
+  if (frozen) return;
+  store.set((state) => ({ ...state, ...patch }));
+}
+
+/** Development pages: draw these accounts instead of the host's, until `null` gives them back. */
+export function freezeAccounts(fixture: Accounts | null): void {
+  start();
+  frozen = fixture !== null;
+  if (fixture !== null) store.set((state) => ({ ...state, ...fixture }));
+  else if (host.status === 'connected') load();
+}
 
 /** Follows the host from the first part that needs it, for as long as the window lives. */
 function start(): void {
@@ -116,9 +134,9 @@ function start(): void {
     if (signedIn && home === OWN_HOME) void refreshAccounts();
     for (const listener of [...ended]) listener(providerId, signedIn, home);
   });
-  host.on('accounts.labelsChanged', (labels) => store.set((state) => ({ ...state, labels })));
-  host.on('accounts.homesChanged', (homes) => store.set((state) => ({ ...state, homes })));
-  host.on('accounts.defaultsChanged', (defaults) => store.set((state) => ({ ...state, defaults })));
+  host.on('accounts.labelsChanged', (labels) => hostSays({ labels }));
+  host.on('accounts.homesChanged', (homes) => hostSays({ homes }));
+  host.on('accounts.defaultsChanged', (defaults) => hostSays({ defaults }));
   host.onStatus((status) => {
     if (status === 'connected') load();
   });
@@ -201,6 +219,10 @@ export async function removeAccount(homeId: string): Promise<void> {
 
 /** Uses this account of the tool for every new turn, everywhere. */
 export async function switchAccount(providerId: string, homeId: string): Promise<void> {
+  if (frozen) {
+    store.set((state) => ({ ...state, defaults: { ...state.defaults, [providerId]: homeId } }));
+    return;
+  }
   const defaults = await host.call('accounts.setDefault', { providerId, homeId });
   store.set((state) => ({ ...state, defaults }));
 }
@@ -234,7 +256,7 @@ export function useInUseLimits(
     .map((home) => home.id)
     .join(',');
   useEffect(() => {
-    if (asked === '' || !windowShows()) return;
+    if (asked === '' || frozen || !windowShows()) return;
     for (const homeId of asked.split(',')) {
       host
         .call('accounts.refreshUsage', { homeId, maxAgeMs: ACCOUNT_USAGE_AGE_MS })
@@ -300,9 +322,17 @@ export function closeTerminalWay(providerId: string): void {
   });
 }
 
-/** The name given to this tool's account, as a list for the search of Settings (no hook there). */
+/**
+ * The names given to the accounts added to this tool, as a list for the search of Settings (no
+ * hook there). The tool's own account has no name of the person's.
+ */
 export function accountNamesNow(provider: ProviderStatus): string[] {
   start();
-  const name = nameOf(store.get().labels, provider.id, provider.account?.label ?? '');
-  return name === null ? [] : [name];
+  const { labels, homes } = store.get();
+  return homes
+    .filter((home) => home.providerId === provider.id && !home.removed)
+    .flatMap((home) => {
+      const name = accountName(labels, provider.id, home.id, home.account);
+      return name === null ? [] : [name];
+    });
 }
