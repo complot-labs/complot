@@ -139,19 +139,13 @@
     }
   }
 
-  /* A tool with no figure: its one line, and for one that is not ready, what mends it. */
+  /* A tool whose figure is being read: its one line. */
   .usage-note {
     color: var(--text-2);
   }
-  .usage-blocked {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-8);
-  }
 
-  /* The ring of a tool with no figure: dots, in the quiet ink. */
-  .ui-ring.usage-ring-none {
+  /* The ring of a tool whose figure is being read: dots, in the quiet ink. */
+  .ui-ring.usage-ring-reading {
     color: var(--text-3);
     & > circle:only-child {
       stroke: currentColor;

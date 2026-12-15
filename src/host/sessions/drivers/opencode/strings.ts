@@ -16,7 +16,8 @@ export const openCodeStrings = defineStrings({
     probeFailed: (detail: string) => `OpenCode did not answer: ${detail}`,
     questions: 'OpenCode asks for approvals over its agent protocol, but not open questions',
     steer: 'OpenCode takes a new message only between turns over its agent protocol',
-    limits: 'OpenCode does not report its usage',
+    // It reports what a session costs and its context, with no ceiling (1.19.6): no plan figure.
+    limits: 'OpenCode reports cost, not plan usage',
     instructions:
       'OpenCode takes extra instructions only from its own rule files, not per session over its agent protocol',
     sandbox:
@@ -42,7 +43,7 @@ export const openCodeStrings = defineStrings({
     questions:
       'OpenCode pide aprobaciones por su protocolo de agentes, pero no hace preguntas abiertas',
     steer: 'OpenCode acepta un mensaje nuevo solo entre turnos por su protocolo de agentes',
-    limits: 'OpenCode no informa de su uso',
+    limits: 'OpenCode informa del costo, no del uso del plan',
     instructions:
       'OpenCode toma instrucciones extra solo de sus propios archivos de reglas, no por sesión en su protocolo de agentes',
     sandbox:

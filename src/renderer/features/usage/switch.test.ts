@@ -57,12 +57,14 @@ const TOOLS = [
   tool('codex'),
   tool('grok', { state: 'signedOut', reason: 'Grok is signed out', capabilities: [] }),
   tool('cursor', { capabilities: [] }),
+  tool('antigravity'),
 ];
 const LIMITS = [
   figure('claude', [30, 12]),
   figure('codex', [70]),
   nothing('grok', 'Grok does not report its usage'),
-  nothing('cursor', 'Cursor does not report its usage. See it in Cursor.'),
+  nothing('cursor', 'Cursor shows its usage only inside Cursor'),
+  unread('antigravity'),
 ];
 
 describe('the tool the popover opens on', () => {
@@ -86,13 +88,21 @@ describe('the tool the popover opens on', () => {
 });
 
 describe('the row of tools', () => {
-  it('is every tool in the order the selector lists them, ready or not', () => {
-    expect(toolRow(TOOLS).map((entry) => entry.id)).toEqual(['claude', 'codex', 'grok', 'cursor']);
+  it('is the tools with something to show, in the order the selector lists them', () => {
+    // Grok is signed out and Cursor reports nothing: neither is in the row.
+    expect(toolRow(TOOLS, LIMITS).map((entry) => entry.id)).toEqual([
+      'claude',
+      'codex',
+      'antigravity',
+    ]);
   });
 
-  it('is not drawn for one tool: there is nothing to choose', () => {
-    expect(toolRow([tool('claude')])).toEqual([]);
-    expect(toolRow([])).toEqual([]);
+  it('is not drawn for one tool with something, or none: there is nothing to choose', () => {
+    expect(toolRow([tool('claude')], [figure('claude', [1])])).toEqual([]);
+    expect(
+      toolRow(TOOLS, [figure('claude', [1]), nothing('codex', 'x'), nothing('antigravity', 'x')]),
+    ).toEqual([]);
+    expect(toolRow([], [])).toEqual([]);
   });
 });
 
@@ -103,19 +113,21 @@ describe('what one tool reads as', () => {
     expect(read.kind === 'figure' && read.limits.windows.map((w) => w.usedPercent)).toEqual([70]);
   });
 
-  it('a tool that reports nothing says its own line, never a bar at zero', () => {
-    expect(toolUsage('cursor', TOOLS, LIMITS)).toEqual({
-      kind: 'none',
-      line: 'Cursor does not report its usage. See it in Cursor.',
-    });
+  it('a tool that reports nothing has nothing to show, never a bar at zero', () => {
+    expect(toolUsage('cursor', TOOLS, LIMITS)).toEqual({ kind: 'nothing' });
+    // Known not to report before the host has said anything about usage: nothing, not "reading".
+    expect(toolUsage('cursor', TOOLS, undefined)).toEqual({ kind: 'nothing' });
   });
 
-  it('a tool that is not ready reads as the selector reads it, before anything about usage', () => {
-    expect(toolUsage('grok', TOOLS, LIMITS)).toEqual({ kind: 'notReady' });
+  it('a tool that is not ready has nothing to show either: the composer says why', () => {
+    expect(toolUsage('grok', TOOLS, LIMITS)).toEqual({ kind: 'nothing' });
     const missing = [tool('opencode', { state: 'notInstalled', capabilities: [] })];
     expect(toolUsage('opencode', missing, [nothing('opencode', 'x')])).toEqual({
-      kind: 'notReady',
+      kind: 'nothing',
     });
+    // Signed out, with its last figure still held: not shown either.
+    const out = [tool('codex', { state: 'signedOut', reason: 'Codex is signed out' })];
+    expect(toolUsage('codex', out, LIMITS)).toEqual({ kind: 'nothing' });
   });
 
   it('a tool that reports but has no figure yet is being read, or says why it was not', () => {
@@ -133,42 +145,46 @@ describe('what one tool reads as', () => {
 
 describe('the ring', () => {
   it('is filled to the fullest window of its own tool, not of every tool', () => {
-    expect(ringOf('claude', LIMITS, 90)).toEqual({ kind: 'figure', percent: 30, tone: 'neutral' });
-    expect(ringOf('codex', [figure('codex', [95])], 90)).toEqual({
+    expect(ringOf('claude', TOOLS, LIMITS, 90)).toEqual({
+      kind: 'figure',
+      percent: 30,
+      tone: 'neutral',
+    });
+    expect(ringOf('codex', TOOLS, [figure('codex', [95])], 90)).toEqual({
       kind: 'figure',
       percent: 95,
       tone: 'warn',
     });
-    expect(ringOf('codex', [figure('codex', [100, 40])], 90)).toEqual({
+    expect(ringOf('codex', TOOLS, [figure('codex', [100, 40])], 90)).toEqual({
       kind: 'figure',
       percent: 100,
       tone: 'bad',
     });
   });
 
-  it('says "no figure" when its tool has none but another tool reports one', () => {
-    expect(ringOf('cursor', LIMITS, 90)).toEqual({ kind: 'none' });
-    expect(ringOf('grok', LIMITS, 90)).toEqual({ kind: 'none' });
-    expect(ringOf('claude', [unread('claude'), figure('codex', [10])], 90)).toEqual({
-      kind: 'none',
+  it('says its tool is being read when it reports but has no figure yet, and another has one', () => {
+    expect(ringOf('antigravity', TOOLS, LIMITS, 90)).toEqual({ kind: 'reading' });
+    expect(ringOf('claude', TOOLS, [unread('claude'), figure('codex', [10])], 90)).toEqual({
+      kind: 'reading',
     });
   });
 
+  it('is not there in a conversation of a tool with nothing to show, whatever the others hold', () => {
+    expect(ringOf('cursor', TOOLS, LIMITS, 90)).toBeNull();
+    expect(ringOf('grok', TOOLS, LIMITS, 90)).toBeNull();
+  });
+
   it('is not there when no tool reports a figure', () => {
-    expect(ringOf('cursor', [nothing('cursor', 'x'), unread('claude')], 90)).toBeNull();
-    expect(ringOf(null, LIMITS, 90)).toBeNull();
-    expect(ringOf('claude', undefined, 90)).toBeNull();
+    expect(ringOf('claude', TOOLS, [nothing('cursor', 'x'), unread('claude')], 90)).toBeNull();
+    expect(ringOf(null, TOOLS, LIMITS, 90)).toBeNull();
+    expect(ringOf('claude', TOOLS, undefined, 90)).toBeNull();
   });
 });
 
-describe('a tool with no figure, under its name', () => {
+describe('a tool being read, under its name', () => {
   it('says the rest of its line once, not its name again', () => {
-    expect(underName('Cursor does not report its usage. See it in Cursor.', 'Cursor')).toBe(
-      'Does not report its usage. See it in Cursor.',
-    );
-    expect(underName('Cursor no informa de su uso. Se puede ver en Cursor.', 'Cursor')).toBe(
-      'No informa de su uso. Se puede ver en Cursor.',
-    );
+    expect(underName('Claude did not answer in time', 'Claude')).toBe('Did not answer in time');
+    expect(underName('Claude no respondió a tiempo', 'Claude')).toBe('No respondió a tiempo');
     // "Grok is signed out" under Grok: Signed out.
     expect(underName('Grok is signed out', 'Grok')).toBe('Signed out');
     expect(underName('Grok is not signed in. Run grok login.', 'Grok')).toBe(

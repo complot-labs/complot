@@ -15,8 +15,10 @@ import { type UsageDevWords, usageDevStrings } from './strings';
  * Plan usage in every state it can be in, over fixtures (`#/dev/usage`): two
  * windows and one kept for a model (Claude Code), a window near its limit
  * (Claude Code's 5-hour), one at its limit (Grok), a figure that could not be
- * read again (Codex), and the tools that report nothing. Settings › Accounts,
- * the ring, its popover and the composer's warning read the same records.
+ * read again (Codex), windows per model group (Antigravity), and the tools
+ * that report nothing, one of them holding the sentence it refused a turn
+ * with (OpenCode). Settings › Accounts, the ring, its popover and the
+ * composer's warning read the same records.
  */
 
 const MINUTE = 60_000;
@@ -32,13 +34,13 @@ function tools(): ProviderStatus[] {
     antigravity: '',
     cursor: '',
   };
-  // The tools with a figure first, then the three that report none, side by side.
-  const order = ['claude', 'codex', 'grok', 'opencode', 'antigravity', 'cursor'];
+  // The tools with a figure first, then the two that report none, side by side.
+  const order = ['claude', 'codex', 'grok', 'antigravity', 'opencode', 'cursor'];
   const rank = (id: string): number => (order.includes(id) ? order.indexOf(id) : order.length);
   return [...PROVIDERS]
     .sort((a, b) => rank(a.id) - rank(b.id))
     .map((provider) => {
-      const reports = ['claude', 'codex', 'grok'].includes(provider.id);
+      const reports = ['claude', 'codex', 'grok', 'antigravity'].includes(provider.id);
       return {
         ...provider,
         state: 'ready',
@@ -130,8 +132,44 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
         },
       ],
     },
-    nothing('opencode', w.opencode),
-    nothing('antigravity', w.antigravity),
+    {
+      providerId: 'antigravity',
+      account: null,
+      state: 'ok',
+      updatedAt: now - 3 * MINUTE,
+      checkedAt: now - 3 * MINUTE,
+      error: null,
+      unavailable: null,
+      // As its own usage command names them (`agy usage --json`): a window per model group.
+      windows: [
+        {
+          id: 'gemini-pro-weekly',
+          label: 'Weekly Gemini Pro',
+          usedPercent: 38,
+          resetsAt: now + 6 * DAY,
+          durationMs: 7 * DAY,
+        },
+        {
+          id: 'gemini-pro-5h',
+          label: '5h Gemini Pro',
+          usedPercent: 9.6,
+          resetsAt: now + 3 * HOUR,
+          durationMs: 5 * HOUR,
+        },
+        {
+          id: 'gemini-flash-weekly',
+          label: 'Weekly Gemini Flash',
+          usedPercent: 0,
+          resetsAt: now + 6 * DAY,
+          durationMs: 7 * DAY,
+        },
+      ],
+    },
+    {
+      ...nothing('opencode', w.opencode),
+      // Its own sentence when it refused a turn on its limit (OpenCode 1.19.6).
+      refusal: { text: 'Free usage limit reached.', at: now - 12 * MINUTE },
+    },
     nothing('cursor', w.cursor),
   ];
 }
@@ -172,6 +210,7 @@ export function UsageDev() {
         <UsageIndicator providerId="claude" />
         <UsageIndicator providerId="codex" />
         <UsageIndicator providerId="grok" />
+        <UsageIndicator providerId="antigravity" />
       </section>
       <section data-shot="warning" className="flex flex-col gap-8">
         <UsageWarning providerId="claude" />
