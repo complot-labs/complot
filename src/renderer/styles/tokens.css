@@ -584,7 +584,29 @@
    * the surface at --veil-tint, blurred with the glass on, faded out at the column's edges.
    */
   --veil-blur: 28px;
-  --veil-fade: calc(var(--space-48) * 2);
+  --veil-fade: calc(var(--space-48) * 4);
+  /* Eased at both ends (a smoothstep in eight steps), so no line shows where the veil starts or ends. */
+  --veil-mask: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 0.04) calc(var(--veil-fade) * 0.125),
+    rgb(0 0 0 / 0.16) calc(var(--veil-fade) * 0.25),
+    rgb(0 0 0 / 0.32) calc(var(--veil-fade) * 0.375),
+    rgb(0 0 0 / 0.5) calc(var(--veil-fade) * 0.5),
+    rgb(0 0 0 / 0.68) calc(var(--veil-fade) * 0.625),
+    rgb(0 0 0 / 0.84) calc(var(--veil-fade) * 0.75),
+    rgb(0 0 0 / 0.96) calc(var(--veil-fade) * 0.875),
+    black var(--veil-fade),
+    black calc(100% - var(--veil-fade)),
+    rgb(0 0 0 / 0.96) calc(100% - var(--veil-fade) * 0.875),
+    rgb(0 0 0 / 0.84) calc(100% - var(--veil-fade) * 0.75),
+    rgb(0 0 0 / 0.68) calc(100% - var(--veil-fade) * 0.625),
+    rgb(0 0 0 / 0.5) calc(100% - var(--veil-fade) * 0.5),
+    rgb(0 0 0 / 0.32) calc(100% - var(--veil-fade) * 0.375),
+    rgb(0 0 0 / 0.16) calc(100% - var(--veil-fade) * 0.25),
+    rgb(0 0 0 / 0.04) calc(100% - var(--veil-fade) * 0.125),
+    transparent
+  );
   --veil-filter: none;
   --veil-body: color-mix(in srgb, var(--bg-surface) var(--veil-tint), transparent);
   /* One's own picture, dimmed toward the surface so the sidebar and the start screen read on it. */

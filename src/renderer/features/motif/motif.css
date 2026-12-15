@@ -187,35 +187,38 @@
 
   /*
    * The veil behind the chat column (in the thread's stage, under its timeline): the background
-   * the shell draws stays whole at the sides and is blurred and dimmed toward the surface behind
-   * the column, the dock and the message box, fading out past the column's edges. No edge, no
-   * box. Only where the shell draws a background (the translucent window); nothing otherwise.
+   * the shell draws stays whole at the sides and is dimmed toward the surface behind the column,
+   * the dock and the message box, eased out past the column's edges, and blurred behind the
+   * column itself. A blur cannot be faded (a mask does not reach it), so it stands only where the
+   * veil is whole and its edge lies under the veil's full body. No edge, no box. Only where the
+   * shell draws a background (the translucent window); nothing otherwise.
    */
-  .motif-veil {
+  .motif-veil,
+  .motif-veil-blur {
     display: none;
   }
-  :root[data-backdrop] .motif-veil {
+  :root[data-backdrop] :is(.motif-veil, .motif-veil-blur) {
     position: absolute;
     inset-block: 0;
     inset-inline: var(--scrollbar);
     z-index: 0;
     display: block;
-    width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)) + 2 * var(--veil-fade));
-    max-width: calc(100% - 2 * var(--scrollbar));
     margin-inline: auto;
-    background: var(--veil-body);
-    backdrop-filter: var(--veil-filter);
-    mask-image: linear-gradient(
-      to right,
-      transparent,
-      black var(--veil-fade),
-      black calc(100% - var(--veil-fade)),
-      transparent
-    );
     pointer-events: none;
   }
+  :root[data-backdrop] .motif-veil {
+    width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)) + 2 * var(--veil-fade));
+    max-width: calc(100% - 2 * var(--scrollbar));
+    background: var(--veil-body);
+    mask-image: var(--veil-mask);
+  }
+  :root[data-backdrop] .motif-veil-blur {
+    width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)));
+    max-width: calc(100% - 2 * var(--scrollbar) - 2 * var(--veil-fade));
+    backdrop-filter: var(--veil-filter);
+  }
   /* A new thread keeps the glow whole around its greeting (it stays clear of it by itself); one's own picture is veiled there too. */
-  :root[data-backdrop="glow"] [data-empty] > .motif-veil {
+  :root[data-backdrop="glow"] [data-empty] > :is(.motif-veil, .motif-veil-blur) {
     display: none;
   }
 }

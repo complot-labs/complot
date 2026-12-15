@@ -230,6 +230,13 @@ function tick(): void {
     send({ type: 'gone' });
     return;
   }
+  if (!moving()) {
+    // At rest again: nothing is drawn until the next press.
+    send({ type: 'frames', count: 0 });
+    drawn = 0;
+    reported = now;
+    return;
+  }
   if (now - reported >= 1000) {
     send({ type: 'frames', count: drawn });
     drawn = 0;

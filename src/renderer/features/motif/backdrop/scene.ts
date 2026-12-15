@@ -65,12 +65,13 @@ export const TUNING = {
   /** The size of the clouds that break its edge, large and small. */
   cloud: 460,
   cloudFine: 170,
-  /** How far outside a zone the light comes back in full. */
-  feather: 120,
+  /** How far outside a zone the light comes back in full, and how much of it stays inside one. */
+  feather: 200,
+  zoneKeep: 0.15,
   /** How many steps of brightness the grain has. */
   levels: 4,
   /** How much of a cell is the grain, and how much a smooth wash under it. */
-  grain: 0.72,
+  grain: 0.55,
   /**
    * A swell: the radius it starts at and the one it grows to, how long it lives (seconds), how
    * long it takes to come up, and how much light it adds at its heart.
@@ -79,7 +80,7 @@ export const TUNING = {
   swellTo: 380,
   swellLife: 2.6,
   swellRise: 0.18,
-  swellGain: 0.5,
+  swellGain: 0.9,
 } as const;
 
 /** The size of a grain cell on screen for a grain size, in CSS pixels. */

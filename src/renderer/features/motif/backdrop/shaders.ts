@@ -63,7 +63,7 @@ float openness(vec2 cell) {
     vec2 away = max(max(zone.xy - at, vec2(0.0)), at - (zone.xy + zone.zw));
     open *= smoothstep(0.0, ${number(TUNING.feather)}, length(away) * uCell);
   }
-  return open;
+  return ${number(TUNING.zoneKeep)} + ${number(1 - TUNING.zoneKeep)} * open;
 }
 
 float threshold(vec2 cell) {

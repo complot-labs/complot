@@ -314,7 +314,10 @@ describe('ink over glass', () => {
         const tokens = tokensFor(css, theme, 'mono', step);
         const base = tokenColor(tokens, '--bg-surface');
         const share = (name: string): number => Number.parseFloat(tokens.get(name) ?? '') / 100;
-        const strongest = Math.min(1, Number.parseFloat(tokens.get('--backdrop-alpha') ?? '') * 1.2);
+        const strongest = Math.min(
+          1,
+          Number.parseFloat(tokens.get('--backdrop-alpha') ?? '') * 1.2,
+        );
         const glow = over({ ...tokenColor(tokens, '--text'), a: strongest }, base);
         const picture = over({ ...base, a: share('--picture-dim') }, harshestBackdrop(theme));
         const column = [

@@ -3,9 +3,9 @@ import type { BackdropColor, BackdropKind } from '../../../../shared/appearance'
 import { watchOnScreen } from '../../../lib/on-screen';
 import { onWindowVisibility } from '../../../lib/visibility';
 import { type Rgb, sameRgb, toRgb } from '../rgb';
+import { usePictureUrl } from './picture';
 import type { BackdropConfig, Renderer } from './protocol';
 import { cellSize, cellsFor, MAX_ZONES } from './scene';
-import { usePictureUrl } from './picture';
 import { BackdropSession } from './session';
 import { type BackdropZone, stageNote } from './shared';
 import { type Conditions, shouldRun, stopReasons } from './stop';
@@ -133,7 +133,8 @@ export function onBackground(event: PointerEvent): boolean {
 export function Backdrop(props: BackdropProps) {
   if (props.on === false) return <NoBackdrop {...props} />;
   if (props.shared === true) return <StageNoteBackdrop {...props} />;
-  if (props.kind === 'picture' && (props.picture ?? '') !== '') return <PictureBackdrop {...props} />;
+  if (props.kind === 'picture' && (props.picture ?? '') !== '')
+    return <PictureBackdrop {...props} />;
   return <DrawnBackdrop {...props} />;
 }
 
@@ -210,12 +211,7 @@ function levelOf(phase: Phase, intensity: number, calm: boolean, quiet: boolean)
  * screen to read (`--picture-cover`), a little more behind a screen with no veil. It fades in once
  * decoded and out on the first message; nothing else ever moves on it.
  */
-function PictureBackdrop({
-  picture = '',
-  quiet = false,
-  leaving = false,
-  onGone,
-}: BackdropProps) {
+function PictureBackdrop({ picture = '', quiet = false, leaving = false, onGone }: BackdropProps) {
   const url = usePictureUrl(picture);
   const gone = useLatest(onGone);
   const [phase, setPhase] = useState<Phase>('waiting');

@@ -56,13 +56,13 @@ export function fieldAt(scene: Scene, x: number, y: number): number {
   return Math.min(1, base * (0.55 + 0.9 * cloudAt(px, py)));
 }
 
-/** How much of the light a cell keeps: 0 inside a zone, 1 a feather away from every zone. */
+/** How much of the light a cell keeps: a trace inside a zone, all of it a feather away from every zone. */
 export function openness(scene: Scene, x: number, y: number): number {
   let open = 1;
   for (const zone of scene.zones) {
     open *= 1 - zoneCover(zone, x + 0.5, y + 0.5, scene.cell, TUNING.feather);
   }
-  return open;
+  return TUNING.zoneKeep + (1 - TUNING.zoneKeep) * open;
 }
 
 /** 1 inside a zone, fading to 0 a feather away from it. */

@@ -223,12 +223,7 @@ export function BackdropKindControl({ labelId }: RowProps) {
       />
       {stamp !== '' && (
         <div className="settings-inline">
-          <Button
-            size={24}
-            variant="outline"
-            loading={busy}
-            onClick={() => file.current?.click()}
-          >
+          <Button size={24} variant="outline" loading={busy} onClick={() => file.current?.click()}>
             {s.pictureAnother}
           </Button>
           <Button size={24} variant="quiet" onClick={() => void forgetPicture()}>

@@ -50,11 +50,11 @@ describe('the glow', SLOW, () => {
     expect(across).toBeLessThan(0.02);
   });
 
-  it('leaves the clear zones empty', () => {
+  it('keeps only a trace of its light in the clear zones', () => {
     for (const zone of scene.zones) {
       for (let y = Math.ceil(zone.y); y < zone.y + zone.height - 1; y++) {
         for (let x = Math.ceil(zone.x); x < zone.x + zone.width - 1; x++) {
-          expect(cellAlpha(scene, moment, x, y)).toBe(0);
+          expect(cellAlpha(scene, moment, x, y)).toBeLessThanOrEqual(TUNING.zoneKeep);
         }
       }
     }
