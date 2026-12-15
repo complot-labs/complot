@@ -244,7 +244,7 @@ export const WorkRow = memo(function WorkRow({
   titled = false,
 }: WorkRowProps) {
   const s = useStrings(threadStrings);
-  const { showReasoning, actions, cwd = null } = useThread();
+  const { showReasoning, actions, cwd = null, foldSteps = false } = useThread();
   const { item } = node;
   const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
   const active = item.id === activeId && words?.waits !== true;
@@ -417,11 +417,10 @@ export const WorkRow = memo(function WorkRow({
       {active && activity !== null && activity !== '' && (
         <span className="th-row-text">{activity}</span>
       )}
-      {active ? (
-        <Elapsed since={item.kind === 'tool' ? item.tool.startedAt : item.at} />
-      ) : (
-        view.result !== null && <span className="th-row-result">{view.result}</span>
-      )}
+      {active
+        ? // Folded, the turn's seconds are the status chip's: they are not said twice.
+          !foldSteps && <Elapsed since={item.kind === 'tool' ? item.tool.startedAt : item.at} />
+        : view.result !== null && <span className="th-row-result">{view.result}</span>}
     </>
   );
 
@@ -474,19 +473,11 @@ export interface WorkGroupProps {
   readonly activeId?: string | null;
   /** The time from the group's first action to its last. */
   readonly durationMs?: number;
-  /** When the group's first action started. */
-  readonly startedAt?: number;
   /** The running turn's newest row: nothing came after these steps yet. */
   readonly tail?: boolean;
   readonly activity?: string | null;
   /** Remembers whether the person opened the group, across unmounts. */
   readonly groupKey?: string;
-}
-
-function firstStart(nodes: readonly WorkNode[]): number {
-  const first = nodes[0]?.item;
-  if (first === undefined) return Date.now();
-  return first.kind === 'tool' ? first.tool.startedAt : first.at;
 }
 
 /** The top-level step that holds the one under way, and that step itself. */
@@ -512,19 +503,17 @@ function activeIn(
 
 /**
  * The steps of the turn under way, in one line: what happens now in the step's own words (or
- * "Working" between two steps), how many steps so far, the seconds since the first. The steps
+ * "Working" between two steps) and how many steps so far; the seconds are the status chip's. The steps
  * already done open above it on a press.
  */
 function LiveSteps({
   nodes,
   activeId,
-  startedAt,
   activity,
   groupKey,
 }: {
   readonly nodes: readonly WorkNode[];
   readonly activeId: string | null;
-  readonly startedAt: number;
   readonly activity: string | null;
   readonly groupKey: string | undefined;
 }) {
@@ -559,7 +548,6 @@ function LiveSteps({
       <span className="th-row-note">{s.steps(stepCount(nodes))}</span>
       <span className="th-row-fill" />
       {active !== null && said !== null && <span className="th-row-text">{said}</span>}
-      <Elapsed since={startedAt} />
     </>
   );
   return (
@@ -598,7 +586,6 @@ export const WorkGroup = memo(function WorkGroup({
   live = false,
   activeId = null,
   durationMs = 0,
-  startedAt,
   tail = false,
   activity = null,
   groupKey,
@@ -608,15 +595,7 @@ export const WorkGroup = memo(function WorkGroup({
   const [chosen, setChosen] = useToggle(groupKey);
   // What needs the person is never in here: a question or an ask that waits is a card of its own.
   if (foldSteps && live && (tail || activeId !== null) && (nodes.length > 1 || activeId === null)) {
-    return (
-      <LiveSteps
-        nodes={nodes}
-        activeId={activeId}
-        startedAt={startedAt ?? firstStart(nodes)}
-        activity={activity}
-        groupKey={groupKey}
-      />
-    );
+    return <LiveSteps nodes={nodes} activeId={activeId} activity={activity} groupKey={groupKey} />;
   }
   const listed = live && !foldSteps;
   const rows = nodes.map((node) => (
@@ -664,6 +643,7 @@ export interface WorkingRowProps {
 /** The turn runs and nothing else shows it: the indicator, a word, the seconds. */
 export function WorkingRow({ since, activity = null }: WorkingRowProps) {
   const s = useStrings(threadStrings);
+  const { foldSteps = false } = useThread();
   return (
     <div className="th-row" role="status">
       <span className="th-row-lead">
@@ -672,7 +652,7 @@ export function WorkingRow({ since, activity = null }: WorkingRowProps) {
       <span className="th-row-name">
         {activity !== null && activity !== '' ? activity : s.working}
       </span>
-      <Elapsed since={since} />
+      {!foldSteps && <Elapsed since={since} />}
     </div>
   );
 }

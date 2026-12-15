@@ -233,7 +233,6 @@ const RowView = memo(function RowView({
           live={row.live}
           activeId={row.activeId}
           durationMs={row.durationMs}
-          startedAt={row.startedAt}
           tail={row.tail}
           activity={activity}
           groupKey={row.key}
@@ -989,7 +988,7 @@ function TimelineView({
           {ticks.map((tick) => {
             const words = tick.words === '' ? s.yourMessage : tick.words;
             return (
-              <Tooltip key={tick.key} label={words} side="left">
+              <Tooltip key={tick.key} label={words} side="right" align="center" offset={12}>
                 <button
                   type="button"
                   className="th-map-tick"

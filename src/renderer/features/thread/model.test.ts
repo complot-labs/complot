@@ -233,7 +233,6 @@ describe('buildRows', () => {
     expect(kinds(folded)).toEqual(['user', 'work']);
     const group = folded[1] as Extract<TimelineRow, { kind: 'work' }>;
     expect(group.tail).toBe(true);
-    expect(group.startedAt).toBe(1000);
     // Text after the steps: they are no longer the newest, and the text shows the turn's life.
     const answered = buildRows([...items, text('x', 't', 'So far', true)], {
       running: true,
