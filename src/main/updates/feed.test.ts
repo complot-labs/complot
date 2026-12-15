@@ -47,6 +47,39 @@ describe('the update feed', () => {
     expect(feedUrl(undefined, true)).toBeNull();
   });
 
+  it('takes the folder or the address of its latest.yml, without a query or a fragment', () => {
+    const folder = 'https://files.example.test/complot/';
+    expect(feedUrl(folder, true)?.href).toBe(folder);
+    expect(feedUrl('https://files.example.test/complot/latest.yml', true)?.href).toBe(folder);
+    expect(feedUrl('https://files.example.test/complot/latest.yml?x=1#top', true)?.href).toBe(
+      folder,
+    );
+  });
+
+  it('turns a repository on the code host into its newest release’s download folder', () => {
+    const latest = 'https://github.com/someone/complot-releases/releases/latest/download/';
+    for (const given of [
+      'https://github.com/someone/complot-releases',
+      'https://github.com/someone/complot-releases/',
+      'https://github.com/someone/complot-releases.git',
+      'https://www.github.com/someone/complot-releases/releases',
+      'https://github.com/someone/complot-releases/releases/latest',
+      'https://github.com/someone/complot-releases/releases/latest/download',
+      'https://github.com/someone/complot-releases/releases/latest/download/latest.yml',
+    ]) {
+      expect(feedUrl(given, true)?.href, given).toBe(latest);
+    }
+    const feed = feedUrl(latest, true);
+    if (feed === null) throw new Error('the feed was refused');
+    // Both files come through the same "newest release" folder, which redirects to them.
+    expect(new URL('latest.yml', feed).href).toBe(`${latest}latest.yml`);
+    const release = { version: '0.4.0', file: 'ComplotDesktop-Setup-0.4.0.exe', sha512: SHA, size: null };
+    expect(installerUrl(feed, release)).toBe(`${latest}ComplotDesktop-Setup-0.4.0.exe`);
+    // One fixed release's folder stays as it was given.
+    const fixed = 'https://github.com/someone/complot-releases/releases/download/v0.4.0/';
+    expect(feedUrl(fixed, true)?.href).toBe(fixed);
+  });
+
   it('names where a release’s installer is, so a failed update can point at it', () => {
     const feed = feedUrl('https://updates.example.test/win', true);
     if (feed === null) throw new Error('the feed was refused');

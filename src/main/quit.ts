@@ -27,8 +27,11 @@ export interface QuitFlow {
    * `app.quit()` is asked about with the system's box.
    */
   request(from?: { readonly inWindow?: boolean }): Promise<void>;
-  /** Quit without asking (the OS is ending the session). */
-  force(): Promise<void>;
+  /**
+   * Quit without asking (the OS is ending the session, an update restarts the app); `then` runs
+   * once the host has stopped, before the app exits.
+   */
+  force(then?: () => Promise<void>): Promise<void>;
   readonly quitting: boolean;
 }
 
@@ -53,13 +56,18 @@ export function createQuitFlow(options: QuitFlowOptions): QuitFlow {
     }
   };
 
-  const finish = async (): Promise<void> => {
+  const finish = async (then?: () => Promise<void>): Promise<void> => {
     phase = 'quitting';
     // The app is gone for the person at once; the stopping happens behind it.
     options.window()?.hide();
     const started = performance.now();
     await options.supervisor.stop();
     options.log.info('host stopped for quit', { ms: Math.round(performance.now() - started) });
+    try {
+      await then?.();
+    } catch (error) {
+      options.log.error('the last step before quitting failed', { error });
+    }
     app.quit();
   };
 
@@ -107,9 +115,9 @@ export function createQuitFlow(options: QuitFlowOptions): QuitFlow {
 
   return {
     request,
-    force: async () => {
+    force: async (then) => {
       if (phase === 'quitting') return;
-      await finish();
+      await finish(then);
     },
     get quitting() {
       return phase === 'quitting';

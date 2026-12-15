@@ -1,18 +1,21 @@
 /**
  * The app's update state as main reports it through the host. Followed from
- * the start (one event subscription, no polling): the Settings gear shows a
- * quiet dot once an update is ready, and Settings › About shows the state,
- * or says that updates are not set up when the build has no feed.
+ * the start (one event subscription, no polling): the title bar shows the
+ * download and then Update, and Settings › About shows the state. A build
+ * with no feed shows none of it: Settings keeps only the version.
  */
 import type { UpdateState } from '../../../shared/updates';
 import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
+import { setFact } from '../settings/runtime';
 
 const store = createStore<UpdateState>({ kind: 'none' });
 
 function apply(state: UpdateState): void {
   store.set(state);
   document.documentElement.dataset.update = state.kind;
+  // The updates row of Settings › About exists only in a build that has them.
+  setFact('updates', state.kind !== 'none');
 }
 
 let started = false;
