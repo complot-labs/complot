@@ -25,6 +25,7 @@ import {
   durationText,
   forecast,
   maskEmail,
+  refusalLine,
   usageLine,
   valueText,
 } from '../data/usage-model';
@@ -216,6 +217,7 @@ function ToolCard({
 }) {
   const s = useStrings(strings);
   const usageWords = useStrings(usageStrings);
+  const language = useLanguage();
   const now = useNow();
   const account = provider.account;
   const note = toolNote(provider);
@@ -292,12 +294,19 @@ function ToolCard({
             />
           </div>
         ))}
+      {/* A tool with no figure: its one reason, said here and nowhere else in the app; and,
+          while it holds, the sentence it refused a turn with on its limit. */}
       {provider.state === 'ready' &&
         usage !== undefined &&
         usage.windows.length === 0 &&
         usage.unavailable !== null && (
-          <p className="settings-block settings-note">{usage.unavailable}</p>
+          <p className="settings-block settings-note" data-usage-reason="">
+            {usage.unavailable}
+          </p>
         )}
+      {provider.state === 'ready' && usage?.refusal != null && (
+        <RefusalLine line={refusalLine(provider.name, usage.refusal, now, language)} />
+      )}
       {provider.state === 'ready' && usage === undefined && usageError !== null && (
         <div className="settings-block">
           <ErrorLine
@@ -308,6 +317,19 @@ function ToolCard({
         </div>
       )}
     </div>
+  );
+}
+
+/** What a tool with no figure said when it refused a turn on its limit, and when. */
+function RefusalLine({
+  line,
+}: {
+  readonly line: { readonly said: string; readonly seen: string };
+}) {
+  return (
+    <p className="settings-block settings-note" data-usage-refusal="">
+      {line.said} <span className="settings-quiet">{line.seen}</span>
+    </p>
   );
 }
 

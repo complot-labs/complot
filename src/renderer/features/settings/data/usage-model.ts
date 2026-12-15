@@ -150,6 +150,26 @@ export function usageLine(window: LimitWindow, now: number, language: Language):
   return parts.join(' · ');
 }
 
+/**
+ * What a tool with no figure said when it refused a turn on its limit, on its
+ * card in Settings › Accounts while it holds: its sentence as it wrote it, and
+ * when it was seen.
+ */
+export function refusalLine(
+  tool: string,
+  refusal: { readonly text: string; readonly at: number },
+  now: number,
+  language: Language,
+  /** The person's own zone when left out (the machine's); tests name one. */
+  timeZone?: string,
+): { readonly said: string; readonly seen: string } {
+  const words = usageStrings[language];
+  return {
+    said: words.refused(tool, refusal.text),
+    seen: words.seen(clockText(refusal.at, now, language, timeZone)),
+  };
+}
+
 // -------------------------------------------------------------------- emails
 
 const EMAIL = /^([^\s@])[^\s@]*@([^\s@]+\.[^\s@]+)$/;
