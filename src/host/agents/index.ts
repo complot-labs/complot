@@ -932,8 +932,10 @@ export default defineDomain('agents', {
         return guard(() => {
           const quiet = quietOf(p.quiet);
           const every = intOrUndefined(p.everyMinutes, 'everyMinutes', 1, 1440);
-          const seconds = intOrUndefined(p.everySeconds, 'everySeconds', 10, 86400);
-          const perHour = intOrUndefined(p.perHour, 'perHour', 1, 60);
+          const seconds = intOrUndefined(p.everySeconds, 'everySeconds', 1, 86400);
+          // null: no limit (the default); a number: at most that many wakes an hour.
+          const perHour =
+            p.perHour === null ? null : intOrUndefined(p.perHour, 'perHour', 1, 1_000_000);
           const kind = p.kind === undefined || p.kind === null ? 'app' : watchKindOf(p.kind);
           const target = checkedWatch(() => parseWatchTarget(p.target));
           return core.createWatch({
@@ -960,8 +962,9 @@ export default defineDomain('agents', {
         return guard(() => {
           const quiet = quietOf(patch.quiet);
           const every = intOrUndefined(patch.everyMinutes, 'everyMinutes', 1, 1440);
-          const seconds = intOrUndefined(patch.everySeconds, 'everySeconds', 10, 86400);
-          const perHour = intOrUndefined(patch.perHour, 'perHour', 1, 60);
+          const seconds = intOrUndefined(patch.everySeconds, 'everySeconds', 1, 86400);
+          const perHour =
+            patch.perHour === null ? null : intOrUndefined(patch.perHour, 'perHour', 1, 1_000_000);
           return core.updateWatch(id(p.id), {
             ...(patch.name === undefined ? {} : { name: str(patch.name, 'name', 80) }),
             ...(patch.instruction === undefined

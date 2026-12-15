@@ -1,7 +1,7 @@
 /**
  * Settings › About: the welcome screen again, and the app's updates: their
- * state and controls when the build has an update feed, and plainly that they
- * are not set up when it has none.
+ * state and controls when the build has an update feed; with none the row
+ * does not exist and the page shows the version alone.
  */
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
@@ -22,12 +22,8 @@ function UpdateControl() {
   let line: string;
   switch (state.kind) {
     case 'none':
-      // No feed in this build: said plainly, with nothing to press.
-      return (
-        <span className="settings-value" title={s.notSetUpTip}>
-          {s.notSetUp}
-        </span>
-      );
+      // No feed in this build: the row is not shown (`visible` below).
+      return null;
     case 'idle':
       line =
         state.checkedAt === null
@@ -45,6 +41,9 @@ function UpdateControl() {
       break;
     case 'ready':
       line = s.ready(state.version);
+      break;
+    case 'restarting':
+      line = s.restarting;
       break;
     case 'error':
       return <FailedUpdate message={state.message} installer={state.installer} onRetry={check} />;
@@ -142,6 +141,7 @@ export const aboutServicesSection: SettingsSection = {
       label: (l) => updateStrings[l].updates,
       keywords: (l) => [updateStrings[l].restart, updateStrings[l].check],
       control: { kind: 'custom', Component: UpdateControl },
+      visible: (context) => context.has('updates'),
     },
     {
       id: 'welcome',

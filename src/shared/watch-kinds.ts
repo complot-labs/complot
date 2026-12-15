@@ -92,13 +92,13 @@ export interface WatchStop {
 export type { Ending };
 
 /**
- * The shortest time between two looks, by what a look costs: a page that
- * updates itself is one small read of one part (10 s, the floor for anything
- * live); a page reloaded on every look loads it whole (30 s); an address is
- * one small request (10 s); an app's tool is a call to its server (60 s, as
- * mail always was). The longest is a day.
+ * The shortest time between two looks: one second for every kind. The person
+ * chooses; nothing is forced. A look is the app's own work (one small read of a
+ * part, one request, one call to an app's server) and never a model turn, so a
+ * fast watch stays cheap: the agent is woken only when something changed. A look
+ * that has not finished is never started again on top of itself. The longest is a day.
  */
-export const WATCH_FLOOR = { live: 10, reload: 30, address: 10, app: 60 } as const;
+export const WATCH_FLOOR = { live: 1, reload: 1, address: 1, app: 1 } as const;
 export const WATCH_LONGEST = 24 * 60 * 60;
 
 export type WatchPace = keyof typeof WATCH_FLOOR;
@@ -133,14 +133,15 @@ export function paceOf(target: WatchTarget | null): WatchPace {
   return target.reload ? 'reload' : 'live';
 }
 
-/** Changes seen within this long of a wake-up are told together, in the next one. */
-export const WAKE_WINDOW_SECONDS = 60;
+/**
+ * A burst is one wake: changes seen within this long of a wake-up are told
+ * together, in the next one. Changes that come while the agent still works on
+ * the last wake wait for it too, and are told together after.
+ */
+export const WAKE_WINDOW_SECONDS = 5;
 
 /** Looks in a row that fail before a watch stops and says so (an unreachable network only waits). */
 export const STOP_AFTER_TRIES = 3;
-
-/** At most this many page watches per agent: each keeps a page of its own (see the report). */
-export const PAGE_WATCHES_PER_AGENT = 3;
 
 /** The longest reading kept and shown (characters). */
 export const READING_LIMIT = 2000;

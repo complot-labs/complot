@@ -40,7 +40,6 @@ import { IconButton } from '../../../ui/IconButton';
 import { Input } from '../../../ui/Input';
 import { Menu, MenuItem } from '../../../ui/Menu';
 import { Select } from '../../../ui/Select';
-import { SettingsCard } from '../../../ui/Settings';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
@@ -90,16 +89,13 @@ function undocumentedFeed(app: ConnectedApp | undefined): boolean {
   return site !== null && site.feed !== null && !site.feedDocumented;
 }
 
-/** How often a watch may look: from its kind's floor up to once a day. */
-const PACES = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600, 43200, 86400] as const;
+/** How often a watch may look: from every second up to once a day, for every kind. */
+const PACES = [
+  1, 5, 10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600, 43200, 86400,
+] as const;
 
-function pacesFor(watch: Pick<Watch, 'target'> | null, shape: WatchShape): readonly number[] {
-  const floor =
-    shape === 'mail'
-      ? 60
-      : shape === 'address'
-        ? WATCH_FLOOR.address
-        : WATCH_FLOOR[paceOf(watch?.target ?? null)];
+function pacesFor(watch: Pick<Watch, 'target'> | null): readonly number[] {
+  const floor = WATCH_FLOOR[paceOf(watch?.target ?? null)];
   return PACES.filter((seconds) => seconds >= floor);
 }
 
@@ -119,6 +115,8 @@ interface Draft {
   readonly quietOn: boolean;
   readonly from: string;
   readonly to: string;
+  /** A limit on how often it wakes the agent; off by default (every change is told). */
+  readonly limitOn: boolean;
   readonly perHour: number;
   readonly actsFreely: boolean;
   readonly reason: string;
@@ -165,6 +163,7 @@ function draftOf(watch: Watch | null, shape: WatchShape, apps: readonly Connecte
     quietOn: watch?.quiet != null,
     from: watch?.quiet?.from ?? '22:00',
     to: watch?.quiet?.to ?? '07:00',
+    limitOn: watch?.perHour != null,
     perHour: watch?.perHour ?? 6,
     actsFreely: watch?.actsFreely ?? false,
     reason: watch?.reason ?? '',
@@ -265,7 +264,6 @@ function WatchForm({
   readonly onDone: () => void;
 }) {
   const s = useStrings(appsStrings);
-  const a = useStrings(agentsStrings);
   const ids = useId();
   const [draft, setDraft] = useState<Draft>(() =>
     draftOf(
@@ -286,7 +284,7 @@ function WatchForm({
   const chosen = apps.find((app) => app.id === draft.appId);
   // In an agent's browser, sending and deleting always ask: there is no switch to say otherwise.
   const onSite = chosen !== undefined && siteOf(chosen) !== null;
-  const paces = pacesFor(watch, shape);
+  const paces = pacesFor(watch);
   // At the level that asks nothing, a wake acts without asking whatever the watch says.
   const free = useLevel(agent) === 'free';
 
@@ -350,7 +348,7 @@ function WatchForm({
         ? host.call('agents.createWatch', {
             agentId: agent.id,
             ...(mail
-              ? { appId: draft.appId, everyMinutes: Math.round(draft.everySeconds / 60) }
+              ? { appId: draft.appId, everySeconds: draft.everySeconds }
               : {
                   kind: 'address' as const,
                   target: {
@@ -364,7 +362,7 @@ function WatchForm({
                 }),
             instruction,
             quiet,
-            perHour: draft.perHour,
+            perHour: draft.limitOn ? draft.perHour : null,
             actsFreely,
             reason: reason === '' ? null : reason,
             life,
@@ -378,7 +376,7 @@ function WatchForm({
               ...(test === null ? {} : { test }),
               ...(shape === 'address' && url !== '' ? { url } : {}),
               quiet,
-              perHour: draft.perHour,
+              perHour: draft.limitOn ? draft.perHour : null,
               actsFreely,
               reason: reason === '' ? null : reason,
               life,
@@ -553,43 +551,49 @@ function WatchForm({
             onChange={(event) => change({ instruction: event.currentTarget.value })}
           />
         </label>
-        {/* How often it checks, and the most it may wake the agent in an hour. */}
-        <div className="ag-watch-pair">
-          <div className="ag-field">
-            <span id={`${ids}every`}>{s.watchEvery}</span>
-            {mail ? (
-              <Stepper
-                value={Math.max(1, Math.round(draft.everySeconds / 60))}
-                min={1}
-                max={60}
-                unit={a.settingsMinutes}
-                labelledBy={`${ids}every`}
-                onValueChange={(minutes) => change({ everySeconds: minutes * 60 })}
-              />
-            ) : (
-              <Select
-                size={28}
-                labelledBy={`${ids}every`}
-                value={String(draft.everySeconds)}
-                onValueChange={(value) => change({ everySeconds: Number(value) })}
-                options={(paces.includes(draft.everySeconds)
-                  ? paces
-                  : [...paces, draft.everySeconds].sort((x, y) => x - y)
-                ).map((seconds) => ({ value: String(seconds), label: s.watchPace(seconds) }))}
-              />
-            )}
-          </div>
-          <div className="ag-field">
-            <span id={`${ids}hour`}>{s.watchPerHour(agent.name)}</span>
-            <Stepper
-              value={draft.perHour}
-              min={1}
-              max={60}
-              unit={s.watchPerHourUnit}
-              labelledBy={`${ids}hour`}
-              onValueChange={(perHour) => change({ perHour })}
+        {/* How often the app looks, said plainly; a limit only when the person wants one. */}
+        <div className="ag-field">
+          <span id={`${ids}every`}>{s.watchEvery}</span>
+          <Select
+            size={28}
+            labelledBy={`${ids}every`}
+            value={String(draft.everySeconds)}
+            onValueChange={(value) => change({ everySeconds: Number(value) })}
+            options={(paces.includes(draft.everySeconds)
+              ? paces
+              : [...paces, draft.everySeconds].sort((x, y) => x - y)
+            ).map((seconds) => ({ value: String(seconds), label: s.watchPace(seconds) }))}
+          />
+          <span className="ag-watch-hint" data-note="pace" role="status">
+            {mail
+              ? s.watchLooksMail(draft.everySeconds, agent.name)
+              : s.watchLooksLine(draft.everySeconds, agent.name)}
+          </span>
+        </div>
+        <div className="ag-field">
+          <div className="ag-watch-switch">
+            <span id={`${ids}limit`}>{s.watchLimit}</span>
+            <Switch
+              labelledBy={`${ids}limit`}
+              checked={draft.limitOn}
+              onCheckedChange={(limitOn) => change({ limitOn })}
             />
           </div>
+          {draft.limitOn ? (
+            <span className="ag-routine-every">
+              <span id={`${ids}hour`}>{s.watchPerHour(agent.name)}</span>
+              <Stepper
+                value={draft.perHour}
+                min={1}
+                max={3600}
+                unit={s.watchPerHourUnit}
+                labelledBy={`${ids}hour`}
+                onValueChange={(perHour) => change({ perHour })}
+              />
+            </span>
+          ) : (
+            <span className="ag-watch-hint">{s.watchNoLimit}</span>
+          )}
         </div>
         {/* Why, and until when. */}
         <label className="ag-field" htmlFor={`${ids}reason`}>
@@ -733,7 +737,7 @@ function WatchForm({
  * The form in a dialog of the kit's: it keeps to the window at any size, clear of the title bar,
  * its fields scroll and Cancel and Save stay in sight.
  */
-function WatchEditor({
+export function WatchEditor({
   agent,
   watch,
   apps,
@@ -746,18 +750,20 @@ function WatchEditor({
   readonly watch: Watch | null;
   readonly apps: readonly ConnectedApp[];
   readonly canAddress: boolean;
-  readonly trigger: ReactElement<Record<string, unknown>>;
+  /** Left out: something else opens it (the card's one Add). */
+  readonly trigger?: ReactElement<Record<string, unknown>>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const s = useStrings(appsStrings);
+  const a = useStrings(agentsStrings);
   return (
     <>
-      {cloneElement(trigger, { onClick: () => onOpenChange(true) })}
+      {trigger !== undefined && cloneElement(trigger, { onClick: () => onOpenChange(true) })}
       <Dialog
         open={open}
         onOpenChange={onOpenChange}
-        title={watch === null ? s.watchAdd : s.watchEdit}
+        title={watch === null ? a.addWhenHappens : s.watchEdit}
         size="md"
         className="ag-watch-dialog"
       >
@@ -819,8 +825,28 @@ function lifeWords(
   return untilWords(life.at, now, language, s, a);
 }
 
+/** When it wakes the agent, as the person would say it: "When it changes", "When mail arrives". */
+function wakeWords(watch: Watch, s: AppsStrings): string {
+  if (watchShape(watch) === 'mail') return s.watchWhenMail;
+  const test = watch.test;
+  switch (test.kind) {
+    case 'appears':
+      return s.watchWhenAppears(test.text);
+    case 'disappears':
+      return s.watchWhenDisappears(test.text);
+    case 'above':
+      return s.watchWhenAbove(String(test.value));
+    case 'below':
+      return s.watchWhenBelow(String(test.value));
+    case 'gains':
+      return s.watchWhenGains;
+    default:
+      return s.watchWhenChanges;
+  }
+}
+
 /**
- * Its one grey line, in the same order in every row and state: how often it checks, when it
+ * Its one grey line, in the same order in every row and state: when it wakes the agent, how often it checks, when it
  * last checked (to the second while the row is on screen), and how long it lasts (or why it
  * ended). Whether it is on is the switch's to say; why it failed is the warning line's.
  */
@@ -831,7 +857,11 @@ function howWords(
   s: AppsStrings,
   a: AgentsStrings,
 ): string[] {
-  const parts: string[] = [s.watchPace(watch.everySeconds)];
+  const parts: string[] = [
+    wakeWords(watch, s),
+    s.watchPace(watch.everySeconds),
+    ...(watch.perHour === null ? [] : [s.watchAtMost(watch.perHour)]),
+  ];
   const checked = watch.lastLookAt;
   if (checked === null) parts.push(s.watchNotLooked);
   else {
@@ -1224,7 +1254,7 @@ function WatchRow({
 }
 
 /** The empty state's one line: its quoted example is never broken across two lines. */
-function EmptyLine({ text }: { readonly text: string }) {
+export function EmptyLine({ text }: { readonly text: string }) {
   const at = text.search(/[“«]/u);
   if (at < 0) return text;
   return (
@@ -1235,68 +1265,55 @@ function EmptyLine({ text }: { readonly text: string }) {
   );
 }
 
-export function WatchesSection({ agent }: { readonly agent: Agent }) {
-  const s = useStrings(appsStrings);
-  const watches = useWatches(agent.id);
+/** What a new watch of this agent may follow: its apps that can be watched, and addresses. */
+export function useWatchMaking(agent: Agent): {
+  readonly usable: readonly ConnectedApp[];
+  readonly canAddress: boolean;
+  readonly canMake: boolean;
+} {
   const apps = useApps();
-  const [creating, setCreating] = useState(false);
   const usable = agent.tools.apps ? apps.apps.filter((app) => watchable(app, agent.id)) : [];
   // An address is read with the agent's own browser profile (its sign-ins): only while it may
   // use its browser.
   const canAddress = agent.tools.browser;
-  const canMake = usable.length > 0 || canAddress;
-  const none = watches.phase === 'ready' && watches.list.length === 0;
+  return { usable, canAddress, canMake: usable.length > 0 || canAddress };
+}
+
+/**
+ * The agent's watches (what it does when something happens), as rows of the "On its own"
+ * card, which holds the one Add. With nothing it can watch yet, the one thing to do.
+ */
+export function WatchRows({ agent }: { readonly agent: Agent }) {
+  const s = useStrings(appsStrings);
+  const watches = useWatches(agent.id);
+  const apps = useApps();
+  const { usable, canAddress, canMake } = useWatchMaking(agent);
   return (
-    <SettingsCard label={s.watches}>
-      <div className="ag-detail-block">
-        {watches.phase === 'error' && <p className="ag-detail-note">{watches.error}</p>}
-        {watches.list.length > 0 && (
-          <ul className="ag-routines">
-            {watches.list.map((watch) => (
-              <WatchRow
-                key={watch.id}
-                agent={agent}
-                watch={watch}
-                apps={usable}
-                canAddress={canAddress}
-              />
-            ))}
-          </ul>
-        )}
-        {none && (
-          <p className="ag-detail-note" data-empty="watches">
-            {agent.tools.browser ? <EmptyLine text={s.watchEmpty(agent.name)} /> : s.watchNone}
-          </p>
-        )}
-        {canMake ? (
-          <div className="ag-detail-start">
-            <WatchEditor
+    <>
+      {watches.phase === 'error' && <p className="ag-detail-note">{watches.error}</p>}
+      {watches.list.length > 0 && (
+        <ul className="ag-routines" data-list="watches">
+          {watches.list.map((watch) => (
+            <WatchRow
+              key={watch.id}
               agent={agent}
-              watch={null}
+              watch={watch}
               apps={usable}
               canAddress={canAddress}
-              open={creating}
-              onOpenChange={setCreating}
-              trigger={
-                <Button size={28} icon="plus" className="ag-slot-action" data-action="new-watch">
-                  {s.watchAdd}
-                </Button>
-              }
             />
+          ))}
+        </ul>
+      )}
+      {!canMake && apps.phase === 'ready' && (
+        <>
+          <p className="ag-detail-note">{s.watchNeedsApp}</p>
+          <div className="ag-detail-start">
+            <Button size={28} icon="settings" onClick={() => openSettings('apps')}>
+              {s.watchOpenApps}
+            </Button>
           </div>
-        ) : (
-          apps.phase === 'ready' && (
-            <>
-              <p className="ag-detail-note">{s.watchNeedsApp}</p>
-              <div className="ag-detail-start">
-                <Button size={28} icon="settings" onClick={() => openSettings('apps')}>
-                  {s.watchOpenApps}
-                </Button>
-              </div>
-            </>
-          )
-        )}
-      </div>
-    </SettingsCard>
+        </>
+      )}
+    </>
   );
 }

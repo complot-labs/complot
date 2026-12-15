@@ -212,12 +212,12 @@ export function composeInstructions(input: InstructionInput): string {
   }
   if (tools.routines) {
     how.push(
-      `- Routines (${appServerName('routines')}): you can schedule recurring work of your own. Each routine runs a turn in a conversation at its time, only while Complot is running.`,
+      `- Routines (${appServerName('routines')}): for work at a time ("every day at 9", "every 15 minutes", "tomorrow at 8"), create a routine. Each run is one turn of yours, at its time, only while Complot is running.`,
     );
   }
   if (tools.watches === true) {
     how.push(
-      `- Watches (${appServerName('watches')}): for "tell me when", "let me know if" or "keep an eye on", start a watch, not a routine that checks often. The app looks for you and wakes you only when it changes.`,
+      `- Watches (${appServerName('watches')}): for "tell me when", "let me know if" or "keep an eye on", start a watch, not a routine that checks often. The app looks for you as often as asked (even every second) and wakes you only when something changed: looking costs no turns, and there is no limit on wakes unless the person asks for one. When you set one up, say in one plain sentence what you watch, how often, and what you will do.`,
     );
   }
   if (tools.agents) {

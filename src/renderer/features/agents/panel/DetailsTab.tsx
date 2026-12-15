@@ -31,9 +31,8 @@ import { RiskNotes, ToolControls } from '../ToolControls';
 import { AgentAppsCard } from './AgentApps';
 import { ComputerSection } from './ComputerSection';
 import { MemorySection } from './MemorySection';
+import { OnItsOwnSection } from './OnItsOwnSection';
 import { PermissionSection } from './PermissionSection';
-import { RoutinesSection } from './RoutinesSection';
-import { WatchesSection } from './WatchesSection';
 
 /** A text field that saves when the person leaves it or presses Enter. */
 function SavedInput({
@@ -480,8 +479,8 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
             {id === 'model' && <ModelSection agent={agent} busy={busy} />}
             {id === 'permission' && <PermissionSection agent={agent} />}
             {id === 'memory' && <MemorySection agent={agent} />}
-            {id === 'routines' && <RoutinesSection agent={agent} />}
-            {id === 'watches' && <WatchesSection agent={agent} />}
+            {/* At a time and when something happens: one card (its watches answer 'watches'). */}
+            {id === 'routines' && <OnItsOwnSection agent={agent} />}
             {id === 'computer' && <ComputerSection agent={agent} />}
             {id === 'tools' && <ToolsSection agent={agent} status={status} />}
             {id === 'team' && (

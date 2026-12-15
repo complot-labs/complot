@@ -56,11 +56,7 @@ export function GithubControl({ labelId }: RowProps) {
 
   if (connection.value === undefined) {
     return connection.error === null ? null : (
-      <ErrorLine
-        text={s.readFailed}
-        reason={connection.error}
-        onRetry={() => void hosting.refresh()}
-      />
+      <ErrorLine text={s.readFailed} reason={connection.error} onRetry={() => hosting.refresh()} />
     );
   }
   if (connection.value.state === 'connected') {
@@ -75,7 +71,7 @@ export function GithubControl({ labelId }: RowProps) {
           size={28}
           variant="outline"
           aria-describedby={labelId}
-          onClick={() => void host.call('hosting.disconnect').then(() => hosting.refresh())}
+          onClick={() => host.call('hosting.disconnect').then(() => hosting.refresh())}
         >
           {s.disconnect}
         </Button>
@@ -175,7 +171,7 @@ function IdentityField({ labelId, field }: RowProps & { readonly field: 'name' |
       <ErrorLine
         text={s.readFailed}
         reason={identity.error}
-        onRetry={() => void gitIdentity.refresh()}
+        onRetry={() => gitIdentity.refresh()}
       />
     );
   }

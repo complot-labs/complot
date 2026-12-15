@@ -19,5 +19,6 @@ export {
   onSignInEnded,
   switchAccount,
   useAccounts,
+  useInToolOrder,
   useInUseLimits,
 } from './store';

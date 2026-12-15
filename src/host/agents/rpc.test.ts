@@ -102,11 +102,11 @@ describe('agents domain over RPC', () => {
     expect(preview.times).toHaveLength(3);
     await expect(
       client.call('agents.previewSchedule', {
-        schedule: { kind: 'interval', every: 1, unit: 'minutes', from: null, to: null, days: null },
+        schedule: { kind: 'interval', every: 0, unit: 'minutes', from: null, to: null, days: null },
         timeZone: null,
         count: 3,
       }),
-    ).rejects.toThrow('every must be 5 minutes');
+    ).rejects.toThrow('every must be 1 minute');
     expect(await client.call('agents.scheduler')).toMatchObject({
       nextRun: null,
       activeRoutines: 0,
