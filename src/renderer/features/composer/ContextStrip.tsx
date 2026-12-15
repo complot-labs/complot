@@ -62,7 +62,7 @@ function Pending<T>({ listed, empty }: { readonly listed: Listed<T>; readonly em
  * thread starts its caller stops passing the strip. The menus open under the
  * strip, off the pill; with no room there the positioner turns them upward.
  */
-export function ContextStrip({ project, reading, workspace, branch }: ContextStripProps) {
+export function ContextStrip({ project, reading, workspace, branch, account }: ContextStripProps) {
   const s = useStrings(composerStrings);
   const [projects, loadProjects] = useList<ProjectOption>(project.options);
   const [branches, loadBranches] = useList<BranchOption>(branch?.options ?? []);
@@ -180,6 +180,7 @@ export function ContextStrip({ project, reading, workspace, branch }: ContextStr
           </MenuRadioGroup>
         </Menu>
       )}
+      {account}
     </div>
   );
 }

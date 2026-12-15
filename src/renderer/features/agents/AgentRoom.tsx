@@ -16,6 +16,7 @@ import { confirm } from '../../ui/ConfirmDialog';
 import { EmptyState } from '../../ui/EmptyState';
 import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
+import { AgentAccountPick } from '../accounts';
 import { PageThumb } from '../browser/PageThumb';
 import {
   Composer,
@@ -408,7 +409,10 @@ function RoomHeader({
             />
           </span>
         )}
-      {provider !== null && <UsageIndicator providerId={provider.id} />}
+      {provider !== null && <AgentAccountPick agentId={agent.id} provider={provider} />}
+      {provider !== null && (
+        <UsageIndicator providerId={provider.id} threadId={agent.mainThreadId} />
+      )}
       <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
       <IconButton
         label={s.showBrowser}

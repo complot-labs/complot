@@ -20,6 +20,7 @@ import { Chip } from '../../ui/Badge';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
+import { AccountMark, AccountPick } from '../accounts';
 import {
   type AttachSource,
   type BranchOption,
@@ -862,8 +863,9 @@ function Screen() {
             },
           }
         : {}),
+      ...(provider === null ? {} : { account: <AccountPick provider={provider} /> }),
     };
-  }, [empty, project, resolved, data.projects]);
+  }, [empty, project, resolved, data.projects, provider]);
 
   // -------------------------------------------------------------- render
 
@@ -896,7 +898,7 @@ function Screen() {
             suggestions={suggestions}
             // The tool chosen for the new thread near or at its plan's limit: said before the
             // first message, in the words of the line a thread shows above its pill.
-            note={<UsageWarning providerId={provider?.id ?? null} />}
+            note={<UsageWarning providerId={provider?.id ?? null} threadId={thread?.id ?? null} />}
             onSuggestion={onSuggestion}
             background={
               <Backdrop
@@ -945,6 +947,7 @@ function Screen() {
                     />
                   )}
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
+                  {provider !== null && <AccountMark provider={provider} threadId={thread.id} />}
                   {attached.length > 0 && (
                     <div className="code-extras">
                       {attached.map((attachment, index) =>
@@ -1051,7 +1054,9 @@ function LimitChips({
   return (
     <>
       <ContinuingLine threadId={threadId} />
-      {continuing === null && <UsageWarning providerId={providerId} said={said} />}
+      {continuing === null && (
+        <UsageWarning providerId={providerId} said={said} threadId={threadId} />
+      )}
     </>
   );
 }

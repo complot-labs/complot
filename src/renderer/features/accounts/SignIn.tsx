@@ -9,7 +9,7 @@
  * way that works: Sign in shows its command, to run in a terminal the app opens.
  */
 import { type FormEvent, type ReactNode, useState } from 'react';
-import type { SignIn, SignInWay } from '../../../shared/accounts';
+import { OWN_HOME, type SignIn, type SignInWay } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
@@ -158,10 +158,16 @@ function Block({
   );
 }
 
-function CancelButton({ providerId }: { readonly providerId: string }) {
+function CancelButton({
+  providerId,
+  homeId = OWN_HOME,
+}: {
+  readonly providerId: string;
+  readonly homeId?: string;
+}) {
   const s = useStrings(accountsStrings);
   return (
-    <Button size={ACTION} variant="outline" onClick={() => cancelSignIn(providerId)}>
+    <Button size={ACTION} variant="outline" onClick={() => cancelSignIn(providerId, homeId)}>
       {s.cancel}
     </Button>
   );
@@ -187,7 +193,7 @@ function Shown({
             size={ACTION}
             variant="outline"
             icon="external-link"
-            onClick={() => openPage(provider.id)}
+            onClick={() => openPage(provider.id, current.homeId ?? OWN_HOME)}
           >
             {s.openPage}
           </Button>
@@ -224,9 +230,10 @@ function Question({
 }) {
   const s = useStrings(accountsStrings);
   const [text, setText] = useState('');
+  const home = current.homeId ?? OWN_HOME;
   const send = (event: FormEvent): void => {
     event.preventDefault();
-    answer(provider.id, text);
+    answer(provider.id, text, home);
     setText('');
   };
   return (
@@ -236,7 +243,7 @@ function Question({
       phase="question"
       glyph={<Icon name="circle-help" size={14} />}
       line={question.text}
-      end={<CancelButton providerId={provider.id} />}
+      end={<CancelButton providerId={provider.id} homeId={home} />}
     >
       <Shown provider={provider} signIn={current} />
       {question.choices.length > 0 ? (
@@ -247,7 +254,7 @@ function Question({
               size={ACTION}
               variant="outline"
               autoFocus={index === 0}
-              onClick={() => answer(provider.id, choice.answer)}
+              onClick={() => answer(provider.id, choice.answer, home)}
             >
               {choice.label}
             </Button>
@@ -255,7 +262,12 @@ function Question({
         </div>
       ) : question.enter ? (
         <div className="acc-actions">
-          <Button size={ACTION} variant="outline" autoFocus onClick={() => answer(provider.id, '')}>
+          <Button
+            size={ACTION}
+            variant="outline"
+            autoFocus
+            onClick={() => answer(provider.id, '', home)}
+          >
             {s.continue}
           </Button>
         </div>
@@ -305,14 +317,17 @@ function Details({ signIn, command }: { readonly signIn: SignIn; readonly comman
 export function SignInFlow({
   provider,
   place = 'card',
+  homeId = OWN_HOME,
 }: {
   readonly provider: ProviderStatus;
   readonly place?: Place;
+  /** An added account's sign-in, in the home the app made for it; the tool's own otherwise. */
+  readonly homeId?: string;
 }) {
   const s = useStrings(accountsStrings);
-  const current = useSignIn(provider.id);
+  const current = useSignIn(provider.id, homeId);
   const way = useSignInWay(provider.id);
-  const terminal = useTerminalWay(provider.id);
+  const terminal = useTerminalWay(provider.id) && homeId === OWN_HOME;
   const command = way?.command ?? '';
 
   if (current === null) {
@@ -352,7 +367,7 @@ export function SignInFlow({
           glyph={<Spinner size={14} />}
           line={current.phase === 'starting' ? s.starting : s.checking}
           {...(current.phase === 'starting'
-            ? { end: <CancelButton providerId={provider.id} /> }
+            ? { end: <CancelButton providerId={provider.id} homeId={homeId} /> }
             : {})}
         />
       );
@@ -368,7 +383,7 @@ export function SignInFlow({
           phase="waiting"
           glyph={<Spinner size={14} />}
           line={current.url === null ? s.waiting(provider.name) : s.browser}
-          end={<CancelButton providerId={provider.id} />}
+          end={<CancelButton providerId={provider.id} homeId={homeId} />}
         >
           <Shown provider={provider} signIn={current} />
         </Block>
@@ -388,7 +403,7 @@ export function SignInFlow({
               size={ACTION}
               label={s.close}
               tooltipSide="top"
-              onClick={() => dismissSignIn(provider.id)}
+              onClick={() => dismissSignIn(provider.id, homeId)}
             />
           }
         >
@@ -398,7 +413,7 @@ export function SignInFlow({
               <Button
                 size={ACTION}
                 variant="outline"
-                onClick={() => void signIn(provider.id).catch(() => undefined)}
+                onClick={() => void signIn(provider.id, homeId).catch(() => undefined)}
               >
                 {s.retry}
               </Button>

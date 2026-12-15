@@ -6,6 +6,7 @@ import {
   type AccountLabel,
   accountKey,
   isAddress,
+  OWN_HOME,
   type SignIn,
   type SignInWay,
 } from '../../../shared/accounts';
@@ -19,9 +20,10 @@ export function nameOf(
   labels: readonly AccountLabel[],
   providerId: string,
   account: string | null,
+  homeId: string = OWN_HOME,
 ): string | null {
   if (account === null) return null;
-  const key = accountKey(providerId, account);
+  const key = accountKey(providerId, account === '' ? null : account, homeId);
   return (
     labels.find((entry) => entry.providerId === providerId && entry.key === key)?.label ?? null
   );
