@@ -212,7 +212,7 @@ export function composeInstructions(input: InstructionInput): string {
   }
   if (tools.routines) {
     how.push(
-      `- Routines (${appServerName('routines')}): for work at a time ("every day at 9", "every 15 minutes", "tomorrow at 8"), create a routine. Each run is one turn of yours, at its time, only while Complot is running.`,
+      `- Routines (${appServerName('routines')}): for work at a time ("every day at 9", "every 15 minutes", "tomorrow at 8"), create a routine. Each run is one turn of yours, only while Complot is running.`,
     );
   }
   if (tools.watches === true) {
