@@ -56,7 +56,17 @@ function AccountName({
         spellCheck={false}
         fieldClassName="acc-name-field"
         data-account-name-field=""
-        onBlur={(event) => keep(event.currentTarget.value)}
+        onBlur={(event) => {
+          // The menu that opened the field hands the focus back to its trigger as it closes,
+          // sometimes after the field took it: the field keeps it then.
+          const to = event.relatedTarget;
+          if (to instanceof HTMLElement && to.dataset.accountMenu === provider.id) {
+            const input = event.currentTarget;
+            requestAnimationFrame(() => input.focus());
+            return;
+          }
+          keep(event.currentTarget.value);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault();

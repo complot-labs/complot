@@ -101,6 +101,8 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
   let view: SignInView = { url: null, code: null, question: null };
   let stoppedAs: SignInEnd['how'] | null = null;
   let quietTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The output rested once: the tool is waiting on something, even with nothing to show. */
+  let rested = false;
   let deafTimer: ReturnType<typeof setTimeout> | undefined;
   const limitTimer = setTimeout(() => void stopAs('timeout'), options.limitMs);
 
@@ -132,7 +134,15 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
     show({ url: pageIn(text) ?? view.url, code: codeIn(text) ?? view.code, question: null });
     clearTimeout(quietTimer);
     quietTimer = setTimeout(() => {
-      show({ ...view, question: questionIn(text) });
+      const next = { ...view, question: questionIn(text) };
+      if (rested) {
+        show(next);
+        return;
+      }
+      // The first rest is told even when it shows nothing new: the tool started, and waits.
+      rested = true;
+      view = next;
+      options.onView(view);
     }, quietMs);
   };
   child.stdout?.on('data', take);

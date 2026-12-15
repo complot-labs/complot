@@ -167,14 +167,59 @@ function CancelButton({ providerId }: { readonly providerId: string }) {
   );
 }
 
-/** The tool's question, in its words, with its own choices or a field for the answer. */
+/** The page the tool named, to open or copy, and the code it printed, to copy. */
+function Shown({
+  provider,
+  signIn: current,
+}: {
+  readonly provider: ProviderStatus;
+  readonly signIn: SignIn;
+}) {
+  const s = useStrings(accountsStrings);
+  return (
+    <>
+      {current.url !== null && (
+        <span className="acc-step">
+          <span className="acc-link" data-sign-in-page="">
+            {current.url}
+          </span>
+          <Button
+            size={ACTION}
+            variant="outline"
+            icon="external-link"
+            onClick={() => openPage(provider.id)}
+          >
+            {s.openPage}
+          </Button>
+          <CopyButton text={current.url} label={s.copyLink} size={ACTION} tooltipSide="top" />
+        </span>
+      )}
+      {current.code !== null && (
+        <span className="acc-step">
+          <span className="acc-step-label">{s.code}</span>
+          <code className="acc-code" data-sign-in-code="">
+            {current.code}
+          </code>
+          <CopyButton text={current.code} label={s.copyCode} size={ACTION} tooltipSide="top" />
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * The tool's question, in its words, with its own choices or a field for the answer; the page
+ * and the code it showed before asking stay above it (the code to paste comes from that page).
+ */
 function Question({
   provider,
   place,
+  signIn: current,
   question,
 }: {
   readonly provider: ProviderStatus;
   readonly place: Place;
+  readonly signIn: SignIn;
   readonly question: NonNullable<SignIn['question']>;
 }) {
   const s = useStrings(accountsStrings);
@@ -193,6 +238,7 @@ function Question({
       line={question.text}
       end={<CancelButton providerId={provider.id} />}
     >
+      <Shown provider={provider} signIn={current} />
       {question.choices.length > 0 ? (
         <div className="acc-actions" data-sign-in-choices="">
           {question.choices.map((choice, index) => (
@@ -312,7 +358,7 @@ export function SignInFlow({
       );
     case 'question':
       return current.question === null ? null : (
-        <Question provider={provider} place={place} question={current.question} />
+        <Question provider={provider} place={place} signIn={current} question={current.question} />
       );
     case 'waiting':
       return (
@@ -324,31 +370,7 @@ export function SignInFlow({
           line={current.url === null ? s.waiting(provider.name) : s.browser}
           end={<CancelButton providerId={provider.id} />}
         >
-          {current.url !== null && (
-            <span className="acc-step">
-              <span className="acc-link" data-sign-in-page="">
-                {current.url}
-              </span>
-              <Button
-                size={ACTION}
-                variant="outline"
-                icon="external-link"
-                onClick={() => openPage(provider.id)}
-              >
-                {s.openPage}
-              </Button>
-              <CopyButton text={current.url} label={s.copyLink} size={ACTION} tooltipSide="top" />
-            </span>
-          )}
-          {current.code !== null && (
-            <span className="acc-step">
-              <span className="acc-step-label">{s.code}</span>
-              <code className="acc-code" data-sign-in-code="">
-                {current.code}
-              </code>
-              <CopyButton text={current.code} label={s.copyCode} size={ACTION} tooltipSide="top" />
-            </span>
-          )}
+          <Shown provider={provider} signIn={current} />
         </Block>
       );
     case 'failed':

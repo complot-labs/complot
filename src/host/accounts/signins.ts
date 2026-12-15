@@ -158,8 +158,9 @@ export class SignIns {
     this.#entries.delete(providerId);
     const run = entry.run;
     entry.run = null;
-    if (run !== null) await run.stop();
+    // Said at once: stopping the program and everything it started can take a moment.
     if (!this.#stopped) this.#options.ended(providerId, false);
+    if (run !== null) await run.stop();
   }
 
   /** Puts a failed sign-in away. */

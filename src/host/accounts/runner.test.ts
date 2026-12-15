@@ -127,7 +127,10 @@ describe('startSignIn', () => {
     const limited = run('hang', folder(), { limitMs: 500 });
     expect((await limited.process.ended).how).toBe('timeout');
     const cancelled = run('hang', folder());
-    await until(() => (cancelled.process.output().includes('Waiting') ? true : null));
+    // Once its output rests, the tool is told to be waiting, with nothing to show.
+    await until(() => cancelled.views[0]);
+    expect(cancelled.views).toEqual([{ url: null, code: null, question: null }]);
+    expect(cancelled.process.output()).toContain('Waiting');
     await cancelled.process.stop();
     expect((await cancelled.process.ended).how).toBe('stopped');
   }, 20_000);
