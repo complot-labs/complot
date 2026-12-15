@@ -16,9 +16,10 @@ import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
  * Signing in to a tool from the app, in the real built app, with nothing real signed in to: the
  * demo tool stands in for the tools (`stand-ins.ts`), signed out until a sign-in leaves an
  * account file, and the stand-in sign-in program (`scripts/lib/standin-signin.mjs`) stands in
- * for each tool's own sign-in command, in the shapes the tools print (written by hand from their
- * help and installed files). The test plays the browser's part by writing the program's
- * `approve` file. Every address is invented.
+ * for each tool's own sign-in command: for Claude Code, Codex, Grok and Antigravity it prints what
+ * their real sign-ins printed (recorded 2026-12-15, random values replaced). The test plays the
+ * browser's part by writing the program's `approve` file, and Open page is caught before it
+ * reaches the system browser. Every account address is invented.
  */
 
 const STAND_IN = join(ROOT, 'scripts', 'lib', 'standin-signin.mjs');
@@ -60,6 +61,15 @@ function setUp(name: string, tools: Readonly<Record<string, Tool>>, more: object
   return { root, dataDir, folder, env };
 }
 
+/** The page each recorded sign-in names, with its random values replaced. */
+const SHAPES = JSON.parse(
+  readFileSync(join(ROOT, 'scripts', 'lib', 'signin-shapes.json'), 'utf8'),
+) as Record<string, { chunks: [number, string, string][] }>;
+const pageOf = (tool: string): string =>
+  /https:\/\/(?!localhost)[^\s]+/.exec(
+    (SHAPES[tool]?.chunks ?? []).map((chunk) => chunk[2]).join(''),
+  )?.[0] ?? '';
+
 /** The browser's part: the person finished on the page. */
 function approve(folder: string): void {
   writeFileSync(join(folder, 'approve'), '');
@@ -79,9 +89,9 @@ function everyText(dir: string): string {
 const block = (scope: Page | Locator, id: string): Locator =>
   scope.locator(`[data-sign-in-block="${id}"]`);
 
-test('the welcome: Sign in beside a signed-out tool, its code shown, an install command kept, nobody made to sign in', async () => {
+test('the welcome: Sign in beside a signed-out tool, its page shown, an install command kept, nobody made to sign in', async () => {
   const { root, dataDir, folder, env } = setUp('accounts-welcome', {
-    codex: { name: 'Codex', kind: 'code', address: 'ana.lopez@example.com', plan: 'Plus' },
+    codex: { name: 'Codex', kind: 'codex', address: 'ana.lopez@example.com', plan: 'Plus' },
   });
   const cursor = {
     cursor: { name: 'Cursor', state: 'notInstalled', reason: 'Cursor is not installed' },
@@ -115,14 +125,15 @@ test('the welcome: Sign in beside a signed-out tool, its code shown, an install 
     await codex.getByRole('button', { name: 'Sign in' }).click();
     const flow = block(codex, 'codex');
     await expect(flow).toHaveAttribute('data-sign-in-phase', 'waiting', { timeout: 20_000 });
-    await expect(flow.locator('[data-sign-in-code]')).toHaveText('WDJB-MJHT');
-    await expect(flow.locator('[data-sign-in-page]')).toHaveText('https://auth.example.com/device');
-    await expect(flow.getByRole('button', { name: 'Copy code' })).toBeVisible();
+    // The whole address its real sign-in prints, on one line.
+    await expect(flow.locator('[data-sign-in-page]')).toHaveText(pageOf('codex'));
+    await expect(flow.getByRole('button', { name: 'Copy link' })).toBeVisible();
+    await expect(flow.locator('[data-sign-in-code]')).toHaveCount(0);
     await expect(codex.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
     approve(folder('codex'));
     await expect(codex.getByText('Ready', { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(flow).toHaveCount(0);
-    expect(readFileSync(join(folder('codex'), 'calls.txt'), 'utf8')).toBe('start code\n');
+    expect(readFileSync(join(folder('codex'), 'calls.txt'), 'utf8')).toBe('start codex\n');
     await welcome.getByRole('button', { name: 'Continue' }).click();
     await expect(welcome.getByText('Threads start in the folder of a project')).toBeVisible();
   } finally {
@@ -131,14 +142,14 @@ test('the welcome: Sign in beside a signed-out tool, its code shown, an install 
   }
 });
 
-test('Settings › Accounts: Sign in to who is in, the tool’s question, Cancel, a failure, the terminal way, the address and the name', async () => {
+test('Settings › Accounts: Sign in to who is in, each tool’s real page, Cancel, a failure, the terminal way, the address and the name', async () => {
   const { root, dataDir, folder, env } = setUp(
     'accounts-signin',
     {
-      codex: { name: 'Codex', kind: 'page', address: 'julian.work@example.com', plan: 'Plus' },
-      grok: { name: 'Grok', kind: 'choice', address: 'julian.home@example.com', plan: 'SuperGrok' },
+      codex: { name: 'Codex', kind: 'codex', address: 'julian.work@example.com', plan: 'Plus' },
+      grok: { name: 'Grok', kind: 'grok', address: 'julian.home@example.com', plan: 'SuperGrok' },
       cursor: { name: 'Cursor', kind: 'fail' },
-      antigravity: { name: 'Antigravity', kind: 'hang' },
+      antigravity: { name: 'Antigravity', kind: 'antigravity' },
     },
     {
       opencode: {
@@ -181,26 +192,21 @@ test('Settings › Accounts: Sign in to who is in, the tool’s question, Cancel
     await codex.getByRole('button', { name: 'Open page' }).click();
     await expect
       .poll(() => app?.evaluate(() => (globalThis as { __opened?: string[] }).__opened ?? []))
-      .toEqual(['https://auth.example.com/authorize?client=standin&state=7f3a']);
+      .toEqual([pageOf('codex')]);
     approve(folder('codex'));
     await expect(codex.getByText('Plus', { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(block(codex, 'codex')).toHaveCount(0);
     await expect(codex.locator('.acc-address-text')).toHaveText('jul…@example.com');
 
-    // ── Grok: its own question and choices, the answer typed to it ──
+    // ── Grok: its page, as its real sign-in prints it (it asks nothing) ──
     const grok = card('grok');
     await grok.getByRole('button', { name: 'Sign in' }).click();
-    await expect(block(grok, 'grok')).toHaveAttribute('data-sign-in-phase', 'question', {
-      timeout: 20_000,
-    });
-    await expect(grok.getByText('Choose a method (1-2):')).toBeVisible();
-    await grok.getByRole('button', { name: 'Console account' }).click();
     await expect(block(grok, 'grok')).toHaveAttribute('data-sign-in-phase', 'waiting', {
       timeout: 20_000,
     });
+    await expect(block(grok, 'grok').locator('[data-sign-in-page]')).toHaveText(pageOf('grok'));
     approve(folder('grok'));
-    // The stand-in signs in to the plan of the choice it was given: the answer reached it.
-    await expect(grok.getByText('Console', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(grok.getByText('SuperGrok', { exact: true })).toBeVisible({ timeout: 20_000 });
     // Two addresses that begin alike: each shows enough to tell it from the other.
     await expect(codex.locator('.acc-address-text')).toHaveText('julian.w…@example.com');
     await expect(grok.locator('.acc-address-text')).toHaveText('julian.h…@example.com');
@@ -265,10 +271,13 @@ test('Settings › Accounts: Sign in to who is in, the tool’s question, Cancel
     await expect(block(cursor, 'cursor')).toHaveCount(0);
     await expect(cursor.getByRole('button', { name: 'Sign in' })).toBeVisible();
 
-    // ── Antigravity: a sign-in that never ends is stopped by Cancel ──
+    // ── Antigravity: its page, then Cancel stops it ──
     const agy = card('antigravity');
     await agy.getByRole('button', { name: 'Sign in' }).click();
-    await expect(agy.getByText('Waiting for Antigravity…')).toBeVisible({ timeout: 20_000 });
+    await expect(agy.getByText('Finish in the browser')).toBeVisible({ timeout: 20_000 });
+    await expect(block(agy, 'antigravity').locator('[data-sign-in-page]')).toHaveText(
+      pageOf('antigravity'),
+    );
     await agy.getByRole('button', { name: 'Cancel' }).click();
     await expect(block(agy, 'antigravity')).toHaveCount(0);
     await expect(agy.getByRole('button', { name: 'Sign in' })).toBeVisible();
@@ -294,37 +303,45 @@ test('Settings › Accounts: Sign in to who is in, the tool’s question, Cancel
   }
 });
 
-test('the composer: Sign in on its line, the tool’s question answered in place, then the field', async () => {
+test('the composer: Sign in on its line, the code pasted in place, again after the tool refuses one', async () => {
   const { root, dataDir, folder, env } = setUp('accounts-composer', {
-    codex: { name: 'Codex', kind: 'paste' },
+    claude: { name: 'Claude Code', kind: 'claude' },
   });
   let app: ElectronApplication | undefined;
   try {
     let page: Page;
     ({ app, page } = await launchApp({
       dataDir,
-      settings: { 'workspace.section': 'code', 'code.lastProvider': 'codex' },
-      env: { ...env, COMPLOT_PROVIDERS: 'codex' },
+      settings: { 'workspace.section': 'code', 'code.lastProvider': 'claude' },
+      env: { ...env, COMPLOT_PROVIDERS: 'claude' },
     }));
     const composer = page.locator('.composer[data-state="blocked"]');
-    await expect(composer.getByText('Codex is not signed in')).toBeVisible({ timeout: 20_000 });
+    await expect(composer.getByText('Claude Code is not signed in')).toBeVisible({
+      timeout: 20_000,
+    });
     await composer.getByRole('button', { name: 'Sign in' }).click();
-    const flow = block(composer, 'codex');
+    const flow = block(composer, 'claude');
     await expect(flow).toHaveAttribute('data-sign-in-phase', 'question', { timeout: 20_000 });
     await expect(flow.getByText('Paste code here if prompted >')).toBeVisible();
     // The page the code comes from stays shown above the field.
-    await expect(flow.locator('[data-sign-in-page]')).toHaveText(
-      'https://auth.example.com/authorize?client=standin&state=7f3a',
-    );
+    await expect(flow.locator('[data-sign-in-page]')).toHaveText(pageOf('claude'));
     const answer = flow.getByRole('textbox', { name: 'Answer' });
     await expect(answer).toBeFocused();
-    await answer.fill('K7M2-PQ9X');
+    // A code it does not take: it says why and reads the next line, so the field comes back.
+    await answer.fill('K7M2PQ9X');
+    await flow.getByRole('button', { name: 'Send' }).click();
+    await expect(
+      flow.getByText(
+        "That doesn't look like the full code. Copy all of it, including the # in the middle.",
+      ),
+    ).toBeVisible({ timeout: 20_000 });
+    await answer.fill('K7M2#PQ9X');
     await flow.getByRole('button', { name: 'Send' }).click();
     await expect(page.locator('.composer[data-state="blocked"]')).toHaveCount(0, {
       timeout: 20_000,
     });
-    expect(readFileSync(join(folder('codex'), 'calls.txt'), 'utf8')).toBe(
-      'start paste\nanswer text\n',
+    expect(readFileSync(join(folder('claude'), 'calls.txt'), 'utf8')).toBe(
+      'start claude\nanswer text\nanswer text\n',
     );
   } finally {
     await app?.close();

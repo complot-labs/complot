@@ -11,7 +11,7 @@ import { homedir } from 'node:os';
 import type { SignInQuestion } from '../../shared/accounts';
 import { killProcessTree } from '../sessions/drivers/lifecycle';
 import type { Launch } from '../toolUpdates/plans';
-import { plainText, startLine } from '../toolUpdates/runner';
+import { lastLine, plainText, startLine } from '../toolUpdates/runner';
 import { codeIn, needsTerminal, pageIn, questionIn } from './parse';
 
 /** What is kept of what it printed: the end, in characters. */
@@ -103,6 +103,14 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
   let quietTimer: ReturnType<typeof setTimeout> | undefined;
   /** The output rested once: the tool is waiting on something, even with nothing to show. */
   let rested = false;
+  /**
+   * The last question answered in a field: a tool that refuses the answer says why on its error
+   * stream and reads the next line without asking again (Claude Code after a code it does not
+   * take), so what it says there comes back with the field. What it prints on its output (a
+   * success, on its way out) does not. `from`: how much it had printed when answered (the
+   * answer is not echoed, so what it says next may share the line its question was on).
+   */
+  let field: { question: SignInQuestion; refused: boolean; from: number } | null = null;
   let deafTimer: ReturnType<typeof setTimeout> | undefined;
   const limitTimer = setTimeout(() => void stopAs('timeout'), options.limitMs);
 
@@ -122,8 +130,9 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
     options.onView(view);
   };
 
-  const take = (chunk: Buffer): void => {
+  const take = (chunk: Buffer, fromErr = false): void => {
     clearTimeout(deafTimer);
+    if (field !== null) field.refused = fromErr;
     text = plainText(text + chunk.toString('utf8'));
     if (text.length > OUTPUT_LIMIT) text = text.slice(text.length - OUTPUT_LIMIT);
     if (needsTerminal(text)) {
@@ -134,7 +143,12 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
     show({ url: pageIn(text) ?? view.url, code: codeIn(text) ?? view.code, question: null });
     clearTimeout(quietTimer);
     quietTimer = setTimeout(() => {
-      const next = { ...view, question: questionIn(text) };
+      let question = questionIn(text);
+      if (question === null && field?.refused === true) {
+        const said = lastLine(text.slice(field.from));
+        question = { ...field.question, text: said === '' ? field.question.text : said };
+      }
+      const next = { ...view, question };
       if (rested) {
         show(next);
         return;
@@ -145,8 +159,8 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
       options.onView(view);
     }, quietMs);
   };
-  child.stdout?.on('data', take);
-  child.stderr?.on('data', take);
+  child.stdout?.on('data', (chunk: Buffer) => take(chunk));
+  child.stderr?.on('data', (chunk: Buffer) => take(chunk, true));
   // A pipe the tool closed before an answer was typed is not an error of the sign-in.
   child.stdin?.on('error', () => undefined);
 
@@ -183,6 +197,10 @@ export function startSignIn(launch: Launch, options: SignInRunOptions): SignInPr
       if (child.stdin === null || child.stdin.destroyed) return;
       const line = answer.endsWith('\r') ? answer : `${answer}\n`;
       const onlyEnter = view.question?.enter === true;
+      const asked = view.question;
+      if (asked !== null && asked.choices.length === 0 && !asked.enter) {
+        field = { question: asked, refused: false, from: text.length };
+      }
       child.stdin.write(line);
       // Answered: the question is gone until the tool asks again.
       show({ ...view, question: null });

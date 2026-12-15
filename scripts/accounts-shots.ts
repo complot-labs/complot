@@ -22,7 +22,8 @@ import { launchApp, ROOT, removeDir } from './lib/app.ts';
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
   args: argv[0] === '--' ? argv.slice(1) : argv,
-  options: { out: { type: 'string' } },
+  // `--only composer`: the composer's scenes alone.
+  options: { out: { type: 'string' }, only: { type: 'string' } },
 });
 if (values.out === undefined) {
   process.stderr.write('Missing --out <folder>\n');
@@ -34,7 +35,7 @@ const log = (text: string): void => void process.stdout.write(`${text}\n`);
 // The shared machine has two heavy-work slots, taken by their queue (`heavy.queue`): this script
 // runs only inside one this lane already holds, and never takes one itself.
 const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
-const LANE = 'accounts-in';
+const LANES = ['accounts-in', 'signin-real'];
 const slotText = (file: string): string => {
   try {
     return readFileSync(file, 'utf8');
@@ -42,7 +43,7 @@ const slotText = (file: string): string => {
     return '';
   }
 };
-if (!SLOTS.some((file) => slotText(file).startsWith(LANE))) {
+if (!SLOTS.some((file) => LANES.some((lane) => slotText(file).startsWith(lane)))) {
   log('Run inside a heavy-work slot this lane holds (heavy.lock or heavy-b.lock).');
   process.exit(3);
 }
@@ -136,7 +137,7 @@ for (const variant of VARIANTS) {
   };
 
   // ── The welcome, then Settings › Accounts ──
-  {
+  if (values.only !== 'composer') {
     const root = mkdtempSync(join(ROOT, '.tmp', 'accounts-shots-'));
     const { folder, env } = setUp(
       root,
@@ -267,7 +268,8 @@ for (const variant of VARIANTS) {
   // ── The composer's line ──
   {
     const root = mkdtempSync(join(ROOT, '.tmp', 'accounts-shots-'));
-    const { env } = setUp(root, { claude: { name: 'Claude Code', kind: 'paste' } });
+    // What Claude Code's real sign-in prints (`signin-shapes.json`).
+    const { env } = setUp(root, { claude: { name: 'Claude Code', kind: 'claude' } });
     const { app, page } = await launchApp({
       dataDir: join(root, 'data'),
       settings: { ...settings, 'workspace.section': 'code', 'code.lastProvider': 'claude' },
@@ -288,7 +290,18 @@ for (const variant of VARIANTS) {
       await shot(
         page,
         `composer-question-${tag}`,
-        'The stand-in asks for the code its page shows ("Paste code here if prompted >"): a field and Send, in the composer’s card',
+        'Claude Code asks for the code its page shows ("Paste code here if prompted >", its real words): its page, a field and Send, in the composer’s card',
+      );
+      const field = flow(composer, 'claude').locator('.acc-answer input');
+      await field.fill('K7M2PQ9X');
+      await field.press('Enter');
+      await flow(composer, 'claude')
+        .getByText("That doesn't look like the full code", { exact: false })
+        .waitFor();
+      await shot(
+        page,
+        `composer-refused-${tag}`,
+        'A code Claude Code does not take: its own line, with the field again to paste the whole code',
       );
     } finally {
       await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);

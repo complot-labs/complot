@@ -5,8 +5,30 @@
  * updates a tool).
  *
  * Read on this computer on 2026-12-14 from each tool's help at its installed version, the text
- * in its installed files, and its maker's pages. No sign-in or sign-out was run: every flow the
- * app drives is proven against the stand-ins of `test-hooks.ts`, which print these shapes.
+ * in its installed files, and its maker's pages (the table below).
+ *
+ * Then run, on 2026-12-15: each sign-in below was started as the app starts it (this plan, the
+ * runner's start line and pipes; `scripts/signin-real.ts`) in a scratch home, recorded up to the
+ * address it prints, and stopped by its process id with its children; no sign-in was finished,
+ * so what a tool prints once signed in is still the documented line. What they printed is in
+ * `scripts/lib/signin-shapes.json`, and the stand-ins print it. Seen:
+ *  - Claude Code 2.1.347: opens the browser itself (a loopback port), prints "If the browser
+ *    didn't open, visit:" and a claude.ai address whose page ends on a code to paste back, then
+ *    "Paste code here if prompted > ". It reads that code from its input a line at a time; a
+ *    line it does not take gets "That doesn't look like the full code…" on its error stream, and
+ *    it reads the next. `--claudeai` prints the same.
+ *  - Codex 0.177.4: opens the browser itself, all on its error stream; listens on
+ *    `localhost:1455`; a second `codex login` while one runs cancels the first ("Error logging
+ *    in: Login cancelled", exit 1), so one runs at a time (`alone`).
+ *  - Grok 1.0.112: "Open this URL to sign in:" and an auth.x.ai address on its error stream,
+ *    opens the browser itself, a loopback port of its choice; asks nothing.
+ *  - Cursor 2026.09.02: "Open a browser and navigate to this link: …" (with `NO_OPEN_BROWSER`,
+ *    its own switch; without it the address follows "If your browser didn't open, use this
+ *    link:"), then polls; no port.
+ *  - Antigravity 1.5.31: "Opening your browser to sign in with Google…", the address, "Waiting
+ *    for sign-in to complete…", a loopback port of its choice; asks nothing through a pipe (its
+ *    "Select login method" belongs to its full-screen interface).
+ * Every address answered its maker's sign-in page (HTTP 200). Every port was free after the stop.
  *
  * | Tool | Version | Sign-in | What it does, as documented | Sign-out |
  * |---|---|---|---|---|
@@ -39,6 +61,11 @@ export interface SignInPlan {
   readonly launch: Launch | null;
   readonly env: Readonly<Record<string, string>>;
   readonly limitMs: number;
+  /**
+   * Its sign-in listens on a fixed port, so one runs at a time across the tool's accounts:
+   * Codex on `localhost:1455`, where a second start cancels the first (seen 2026-12-15).
+   */
+  readonly alone?: boolean;
 }
 
 /** Each tool's own switch for its updater, as its driver sets it. */
@@ -97,13 +124,16 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
         { command: 'claude auth login', signOut: 'claude auth logout' },
       );
     case 'codex':
-      return app(
-        id,
-        { file: path, args: ['login'] },
-        { command: 'codex login', signOut: 'codex logout' },
-        // What its npm launcher tells the native program.
-        underNodeModules(path) ? { CODEX_MANAGED_BY_NPM: '1' } : {},
-      );
+      return {
+        ...app(
+          id,
+          { file: path, args: ['login'] },
+          { command: 'codex login', signOut: 'codex logout' },
+          // What its npm launcher tells the native program.
+          underNodeModules(path) ? { CODEX_MANAGED_BY_NPM: '1' } : {},
+        ),
+        alone: true,
+      };
     case 'grok':
       return app(
         id,
