@@ -1,6 +1,7 @@
 /*
- * The quiet dot on the Settings gear once an update is ready. Every value is
- * a token.
+ * The app's update in the title bar (TitleUpdate.tsx): the download's ring and
+ * Update take the accent on their glyph only, so they are seen without
+ * standing out more than the bar's other tools. Every value is a token.
  */
 
 /*
@@ -10,27 +11,8 @@
 @layer properties, theme, base, components, utilities;
 
 @layer components {
-  html[data-update="ready"] .ui-btn.shell-gear,
-  html[data-update="ready"] .ui-row.shell-gear .ui-row-lead {
-    position: relative;
-  }
-
-  html[data-update="ready"] .ui-btn.shell-gear::after,
-  html[data-update="ready"] .ui-row.shell-gear .ui-row-lead::after {
-    content: "";
-    position: absolute;
-    top: var(--space-4);
-    right: var(--space-4);
-    width: var(--space-6);
-    height: var(--space-6);
-    border-radius: var(--r-full);
-    background: var(--accent);
-    box-shadow: 0 0 0 var(--hair) var(--bg-surface);
-    pointer-events: none;
-  }
-
-  html[data-update="ready"] .ui-row.shell-gear .ui-row-lead::after {
-    top: calc(-1 * var(--space-2));
-    right: calc(-1 * var(--space-2));
+  .upd-title .ui-ring,
+  .upd-title[data-state="ready"]:not([data-loading]) .ui-icon {
+    color: var(--accent);
   }
 }

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { accountKey, OWN_HOME, type SignIn } from '../../../shared/accounts';
+import { type AccountHome, accountKey, OWN_HOME, type SignIn } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import {
   accountName,
   addressesOf,
-  canRename,
   failureLine,
+  hasSignedIn,
+  inToolOrder,
   nameOf,
   offersTerminal,
+  TOOL_ORDER,
   wayOf,
 } from './model';
 import { accountsStrings } from './strings';
@@ -58,24 +60,76 @@ describe('account names', () => {
     expect(nameOf(labels, 'codex', null)).toBeNull();
   });
 
-  it('are given to added accounts only: a tool’s own account reads as the account it is', () => {
+  it('are given to every account, the tool’s own as much as an added one', () => {
     const labels = [
-      // Kept from 0.2.1 / 0.2.2, when the own account could be renamed: stored, never shown.
       { providerId: 'codex', key: accountKey('codex', 'own@example.com'), label: 'a' },
       { providerId: 'opencode', key: 'home', label: 'Mine' },
       { providerId: 'codex', key: accountKey('codex', 'two@example.com', 'h2'), label: 'a2' },
       { providerId: 'grok', key: accountKey('grok', null, 'h3'), label: 'Side' },
     ];
-    expect(accountName(labels, 'codex', OWN_HOME, 'own@example.com')).toBeNull();
-    expect(accountName(labels, 'opencode', OWN_HOME, null)).toBeNull();
+    expect(accountName(labels, 'codex', OWN_HOME, 'own@example.com')).toBe('a');
+    // A tool that names no address keeps the name by its own home.
+    expect(accountName(labels, 'opencode', OWN_HOME, null)).toBe('Mine');
     expect(accountName(labels, 'codex', 'h2', 'two@example.com')).toBe('a2');
     // An added account the tool names no address for is named by its home.
     expect(accountName(labels, 'grok', 'h3', null)).toBe('Side');
     expect(accountName(labels, 'codex', 'h9', 'nine@example.com')).toBeNull();
-    expect(canRename(OWN_HOME)).toBe(false);
-    expect(canRename('h2')).toBe(true);
+    expect(accountName(labels, 'claude', OWN_HOME, 'own@example.com')).toBeNull();
+  });
+});
+
+describe('the order of the tools', () => {
+  const all = ['opencode', 'cursor', 'grok', 'antigravity', 'codex', 'claude'].map((id) => ({
+    id,
+  }));
+  const ids = (list: readonly { readonly id: string }[]) => list.map((tool) => tool.id);
+
+  it('is Claude Code, Codex, Antigravity, Grok, Cursor, OpenCode', () => {
+    expect(ids(inToolOrder(all, () => true))).toEqual(TOOL_ORDER);
+    expect(ids(inToolOrder(all, () => false))).toEqual(TOOL_ORDER);
   });
 
+  it('puts the tools signed in first, each part in that order', () => {
+    expect(ids(inToolOrder(all, (tool) => tool.id === 'codex'))).toEqual([
+      'codex',
+      'claude',
+      'antigravity',
+      'grok',
+      'cursor',
+      'opencode',
+    ]);
+    expect(
+      ids(inToolOrder(all, (tool) => tool.id === 'opencode' || tool.id === 'grok')).slice(0, 3),
+    ).toEqual(['grok', 'opencode', 'claude']);
+  });
+
+  it('keeps a tool it does not know after the ones it knows', () => {
+    expect(ids(inToolOrder([{ id: 'other' }, { id: 'codex' }], () => true))).toEqual([
+      'codex',
+      'other',
+    ]);
+    expect(ids(inToolOrder([{ id: 'other' }, { id: 'codex' }], (t) => t.id === 'other'))).toEqual([
+      'other',
+      'codex',
+    ]);
+  });
+
+  it('counts an added account signed in as the tool signed in', () => {
+    const signedOut = { ...tool('codex', null), state: 'signedOut' as const };
+    const home = {
+      id: 'h1',
+      providerId: 'codex',
+      state: 'ready',
+      removed: false,
+    } as unknown as AccountHome;
+    expect(hasSignedIn(tool('claude', null), [])).toBe(true);
+    expect(hasSignedIn(signedOut, [])).toBe(false);
+    expect(hasSignedIn(signedOut, [home])).toBe(true);
+    expect(hasSignedIn(signedOut, [{ ...home, removed: true }])).toBe(false);
+  });
+});
+
+describe('addresses', () => {
   it('half hide an address apart from the person’s other ones', () => {
     expect(
       addressesOf([

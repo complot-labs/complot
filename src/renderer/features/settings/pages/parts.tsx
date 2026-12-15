@@ -18,7 +18,8 @@ export interface ErrorLineProps {
   readonly text: string;
   /** Why, as the host or the tool said it: on hover. */
   readonly reason?: string | null;
-  readonly onRetry?: () => void;
+  /** Try again. A promise it returns keeps the button busy until it settles. */
+  readonly onRetry?: () => unknown;
 }
 
 /** A failure, in one line: what, a way to try again, and the reason on hover. */

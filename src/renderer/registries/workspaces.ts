@@ -5,6 +5,7 @@ import { AgentsSidebar } from '../features/agents/AgentsSidebar';
 import { ChiefPresence } from '../features/agents/chief/ChiefPresence';
 import { CodeMain } from '../features/code/CodeMain';
 import { CodeSidebar } from '../features/code/CodeSidebar';
+import { UpdatePresence } from '../features/updates/TitleUpdate';
 
 export interface Workspace {
   readonly Sidebar: ComponentType;
@@ -25,4 +26,4 @@ export const workspaces: Readonly<Record<Section, Workspace>> = {
  * What the title bar shows whatever the section is: small, live, and gone
  * when it has nothing to say. Each draws itself or nothing.
  */
-export const titlePresence: readonly ComponentType[] = [ChiefPresence];
+export const titlePresence: readonly ComponentType[] = [UpdatePresence, ChiefPresence];

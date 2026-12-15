@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { mediaKindOf } from '../../../shared/media';
 import type { Attachment } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Chip } from '../../ui/Badge';
@@ -9,6 +10,7 @@ import { MiddleTruncate } from '../../ui/Row';
 import { useThread } from './context';
 import { formatClock } from './format';
 import { thumbPixels } from './media/source';
+import { MediaThumb } from './media/Thumb';
 import { useOpenInViewer } from './media/viewer-context';
 import { ImageViewer, useImageSrc } from './ProseImage';
 import { threadStrings } from './strings';
@@ -91,7 +93,12 @@ function SelectionChip({ attachment }: { readonly attachment: SelectionAttachmen
 
 function FileChip({ attachment }: { readonly attachment: Extract<Attachment, { kind: 'file' }> }) {
   const { actions } = useThread();
+  const view = useOpenInViewer();
   const open = actions.onOpenFile;
+  // A clip the person sent: a frame of it, played in the thread's viewer.
+  if (view !== null && mediaKindOf(attachment.path) === 'video') {
+    return <MediaThumb path={attachment.path} name={attachment.name} kind="video" size="strip" />;
+  }
   if (open === undefined) return <Chip icon="file">{attachment.name}</Chip>;
   return (
     <Chip icon="file" onClick={() => open({ path: attachment.path, line: null, column: null })}>
