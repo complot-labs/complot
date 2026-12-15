@@ -46,6 +46,15 @@ interface Active {
   state: InstallState;
 }
 
+/** The folders of the models this app offered before it kept one. */
+const RETIRED_MODELS: ReadonlySet<string> = new Set([
+  'canary-1b-v2',
+  'nemotron-3.5-streaming',
+  'parakeet-unified-en',
+  'whisper-large-v3-turbo',
+  'canary-180m-flash',
+]);
+
 /**
  * The host side of voice: whether the one model is on this computer, and
  * fetching it the first time dictation needs it. It never touches audio.
@@ -121,16 +130,17 @@ export class VoiceService {
 
   /**
    * Models the app no longer offers, and keys for services it no longer
-   * calls, are deleted once: they only took space.
+   * calls, are deleted once: they only took space. The models go by name
+   * ({@link RETIRED_MODELS}), so nothing else in the folder is ever touched.
    */
   #tidy(): void {
     if (this.#tidied) return;
     this.#tidied = true;
     const { paths, log } = this.#o;
-    const keep = new Set([this.#model.id, basename(dirname(vadFile(paths)))]);
     void (async () => {
       const folders = await readdir(paths.models).catch(() => [] as string[]);
-      const gone = folders.filter((name) => !keep.has(name));
+      // Only the folders this app made for those models: never anything else found there.
+      const gone = folders.filter((name) => RETIRED_MODELS.has(name));
       for (const name of gone) {
         await rm(join(paths.models, name), { recursive: true, force: true }).catch(() => undefined);
       }
