@@ -92,6 +92,7 @@ import {
   activeThread,
   panel,
   registerMessageTarget,
+  registerSubagentView,
   type ThreadContext,
   usePanelHost,
 } from './workbench';
@@ -357,6 +358,12 @@ function Screen() {
   const agentOpen = agentView !== null && agentView.key === key ? agentView.id : null;
   const openAgent = useCallback((id: string) => setAgentView({ key, id }), [key]);
   const closeAgent = useCallback(() => setAgentView(null), []);
+  // The side panel's Environment opens a sub-agent the same way the chip does.
+  const agentThread = thread?.id ?? null;
+  useEffect(
+    () => (agentThread === null ? undefined : registerSubagentView(agentThread, openAgent)),
+    [agentThread, openAgent],
+  );
 
   const onSend = async (message: ComposerMessage): Promise<void> => {
     // What is sent goes to the main chat: it is shown there.

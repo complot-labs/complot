@@ -63,6 +63,29 @@ export function messageTarget(threadId: string): MessageTarget | null {
   return targets.get(threadId) ?? null;
 }
 
+// ------------------------------------------------------- a sub-agent's view
+
+const subagentViews = new Map<string, (id: string) => void>();
+
+/**
+ * Called by the thread screen: how it shows one of its sub-agents, by the id of the call that
+ * started it. Returns the undo.
+ */
+export function registerSubagentView(threadId: string, open: (id: string) => void): () => void {
+  subagentViews.set(threadId, open);
+  return () => {
+    if (subagentViews.get(threadId) === open) subagentViews.delete(threadId);
+  };
+}
+
+/** Shows a sub-agent of a thread. False when that thread is not on screen to show it. */
+export function openSubagent(threadId: string, id: string): boolean {
+  const open = subagentViews.get(threadId);
+  if (open === undefined) return false;
+  open(id);
+  return true;
+}
+
 // --------------------------------------------------------------- the header
 
 /** Something mounted in the thread header, right of the title. */
