@@ -236,8 +236,8 @@ import {
 } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { AskAllowed, AskWaits } from './ask-glyphs';
-import { SubagentGlyph } from './subagent-glyph';
 import { cx } from './cx';
+import { SubagentGlyph } from './subagent-glyph';
 
 /**
  * The one icon set (docs/design.md §3). Only this file imports the icon

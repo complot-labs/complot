@@ -51,7 +51,7 @@ import { useStage } from './stage';
 import { threadStrings } from './strings';
 import { TurnFooter } from './TurnFooter';
 import { taskProgress } from './tasks';
-import { messageRows, type ScrollTick, scrollTicks, seenMessages } from './ticks';
+import { messageRows, type ScrollTick, scrollTicks, seenMessages, tickStep } from './ticks';
 import { UserMessage } from './UserMessage';
 import { WorkGroup, WorkingRow } from './Work';
 
@@ -119,6 +119,8 @@ const PRESS_MS = 2 * MOTION.slide;
 const REFLOW_MS = 2 * MOTION.slide;
 /** Threads whose scroll position and row heights are remembered. */
 const REMEMBERED = 24;
+/** The band at the thread's right edge, in pixels, where the pointer brings the scrollbar out. */
+const EDGE_PX = 24;
 /** The share of the view's height the map of the scroll may take. */
 const MAP_ROOM = 0.6;
 
@@ -774,8 +776,22 @@ function TimelineView({
       const isFooter = next instanceof HTMLElement && next.dataset.kind === 'footer';
       markNear(isFooter ? next.firstElementChild : null);
     };
-    const onLeave = (): void => markNear(null);
+    // The scrollbar is no second map: it shows only while the pointer is at the thread's right
+    // edge, where it can be taken and dragged (a drag in progress keeps it, see the sheet).
+    let atEdge = false;
+    const onMove = (event: PointerEvent): void => {
+      const edge = event.clientX >= view.getBoundingClientRect().right - EDGE_PX;
+      if (edge === atEdge) return;
+      atEdge = edge;
+      view.toggleAttribute('data-edge', edge);
+    };
+    const onLeave = (): void => {
+      markNear(null);
+      atEdge = false;
+      view.removeAttribute('data-edge');
+    };
     view.addEventListener('pointerover', onOver, { passive: true });
+    view.addEventListener('pointermove', onMove, { passive: true });
     view.addEventListener('pointerleave', onLeave);
     view.addEventListener('scroll', onScroll, { passive: true });
     view.addEventListener('wheel', onWheel, { passive: true });
@@ -787,6 +803,7 @@ function TimelineView({
     return () => {
       clearTimeout(yielding);
       view.removeEventListener('pointerover', onOver);
+      view.removeEventListener('pointermove', onMove);
       view.removeEventListener('pointerleave', onLeave);
       view.removeEventListener('scroll', onScroll);
       view.removeEventListener('wheel', onWheel);
@@ -933,6 +950,7 @@ function TimelineView({
         ref={scroller}
         className="th-scroll"
         data-running={running ? '' : undefined}
+        data-quiet-bar={mapped ? '' : undefined}
         role="log"
         aria-label={s.conversation}
         aria-relevant="additions"
@@ -959,7 +977,15 @@ function TimelineView({
         </div>
       </div>
       {ticks.length > 0 && (
-        <nav className="th-map" aria-label={s.messagesMap}>
+        <nav
+          className="th-map"
+          aria-label={s.messagesMap}
+          style={
+            {
+              '--th-tick-step': `${tickStep(ticks.length, viewport * MAP_ROOM)}px`,
+            } as CSSProperties
+          }
+        >
           {ticks.map((tick) => {
             const words = tick.words === '' ? s.yourMessage : tick.words;
             return (

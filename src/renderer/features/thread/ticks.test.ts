@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from './model';
 import { layoutRows } from './pinning';
-import { firstWords, MAP_FROM, messageRows, scrollTicks, seenMessages } from './ticks';
+import {
+  firstWords,
+  MAP_FROM,
+  messageRows,
+  scrollTicks,
+  seenMessages,
+  TICK_STEP,
+  TICK_STEP_MOST,
+  tickStep,
+} from './ticks';
 
 const userRow = (id: string, text: string): TimelineRow =>
   ({
@@ -48,7 +57,7 @@ describe('the map of the scroll', () => {
   it('lets one tick stand for several messages when they do not fit', () => {
     const { rows, heights } = thread(Array.from({ length: 10 }, () => 300));
     // Room for four ticks.
-    const ticks = scrollTicks(rows, messageRows(rows), layoutRows(heights), 600, 24);
+    const ticks = scrollTicks(rows, messageRows(rows), layoutRows(heights), 600, 28);
     expect(ticks.map((tick) => [tick.from, tick.to])).toEqual([
       [0, 2],
       [3, 5],
@@ -64,6 +73,12 @@ describe('the map of the scroll', () => {
     expect(seenMessages(messages, { start: 3, end: 6 })).toEqual([1, 2]);
     expect(seenMessages(messages, { start: 0, end: 1 })).toEqual([0, 0]);
     expect(seenMessages([], { start: 0, end: 4 })).toEqual([-1, -1]);
+  });
+
+  it('spreads a few ticks out and packs many close', () => {
+    expect(tickStep(4, 480)).toBe(TICK_STEP_MOST);
+    expect(tickStep(60, 480)).toBe(8);
+    expect(tickStep(200, 480)).toBe(TICK_STEP);
   });
 
   it('says a message by its first words, cut at a word', () => {

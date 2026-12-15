@@ -11,8 +11,10 @@ import type { RowLayout, RowRange } from './pinning';
 
 /** Fewer messages of the person than this: the conversation is short, there is no map. */
 export const MAP_FROM = 3;
-/** Pixels from one tick to the next. */
-export const TICK_STEP = 6;
+/** Pixels from one tick to the next, at the closest. */
+export const TICK_STEP = 7;
+/** At the widest: a few ticks spread out a little, never so far they stop reading as one map. */
+export const TICK_STEP_MOST = 14;
 /** How many characters of a message a tick says on hover. */
 const WORDS = 64;
 
@@ -77,6 +79,12 @@ export function scrollTicks(
     });
   }
   return ticks;
+}
+
+/** The space from one tick to the next for this many ticks in this room. */
+export function tickStep(count: number, room: number): number {
+  if (count <= 0) return TICK_STEP;
+  return Math.min(TICK_STEP_MOST, Math.max(TICK_STEP, Math.floor(room / count)));
 }
 
 /**

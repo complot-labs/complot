@@ -121,8 +121,8 @@ export const threadStrings = defineStrings({
   es: {
     conversation: 'Conversación',
     jumpToLatest: 'Ir a lo último',
-    messagesMap: 'Tus mensajes',
-    yourMessage: 'Tu mensaje',
+    messagesMap: 'Mensajes enviados',
+    yourMessage: 'Mensaje enviado',
     loadingEarlier: 'Cargando mensajes anteriores',
 
     working: 'Trabajando',

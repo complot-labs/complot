@@ -88,6 +88,22 @@
       calc(var(--th-dock-h, 0px) + var(--space-8));
   }
   /*
+   * The map of the scroll says where the person is, so the scrollbar is no second indicator: out
+   * of sight at rest and while scrolling, it shows only with the pointer at the thread's right
+   * edge (`data-edge`, set by the timeline), and stays while it is being dragged. Only the
+   * thread's own scroller (`data-quiet-bar`); an agent's room keeps its bar.
+   */
+  .th-scroll[data-quiet-bar]:hover::-webkit-scrollbar-thumb {
+    background-color: transparent;
+  }
+  .th-scroll[data-quiet-bar][data-edge]::-webkit-scrollbar-thumb {
+    background-color: var(--fill-3);
+  }
+  .th-scroll[data-quiet-bar]::-webkit-scrollbar-thumb:hover,
+  .th-scroll[data-quiet-bar]::-webkit-scrollbar-thumb:active {
+    background-color: var(--line-strong);
+  }
+  /*
    * The thread runs to the edges of its box and scrolls under what floats over its ends: a bar
    * at the top (`--th-head-h`, set by the screen that has one) and the dock at the bottom
    * (`--th-dock-h`, measured by the stage). The column pads itself by both, so the first and
@@ -263,15 +279,17 @@
   }
 
   /*
-   * The map of the scroll: one short tick per message of the person at the left edge of the
-   * column (longer where the exchange runs past a screen), the ones on screen in the first ink.
-   * Thin and out of the way; a tick says the message's first words on hover and goes there.
+   * The map of the scroll: one tick per message of the person, well to the left of the column
+   * with open space between it and the text (never hugging the messages). Longer where the
+   * exchange runs past a screen; the ones on screen in the first ink and a little longer, so the
+   * place reads at a glance; the rest in the third ink. A tick says the message's first words
+   * on hover and goes there on a press. Where the window leaves no room at the left, it goes.
    */
   .th-map {
     position: absolute;
     top: calc(var(--th-head-h, 0px) + var(--space-24));
     bottom: calc(var(--th-dock-h, 0px) + var(--space-24));
-    left: max(0px, calc(50% - var(--column-w) / 2 - var(--space-32)));
+    left: calc(50% - var(--column-w) / 2 - var(--space-48) - var(--space-40));
     z-index: 1;
     display: flex;
     flex-direction: column;
@@ -282,14 +300,14 @@
     display: flex;
     flex: none;
     align-items: center;
-    width: var(--space-20);
-    height: var(--space-6);
+    width: var(--space-24);
+    height: var(--th-tick-step, var(--space-8));
     pointer-events: auto;
     cursor: default;
     &::before {
       content: "";
-      width: var(--space-6);
-      height: var(--space-2);
+      width: var(--space-12);
+      height: calc(var(--space-2) * 1.5);
       border-radius: var(--r-full);
       background: var(--text-3);
       transition:
@@ -297,19 +315,24 @@
         background-color var(--dur-2) var(--ease-out);
     }
     &[data-long]::before {
-      width: var(--space-12);
+      width: var(--space-16);
     }
     &[data-seen]::before {
+      width: var(--space-16);
       background: var(--text);
+    }
+    &[data-seen][data-long]::before {
+      width: var(--space-20);
     }
     &:hover::before,
     &:focus-visible::before {
-      width: var(--space-16);
+      width: var(--space-24);
       background: var(--text);
       transition-duration: var(--dur-0);
     }
   }
-  @container thread (width < 560px) {
+  /* No room at the left of the column: the map goes rather than touch the text. */
+  @container thread (width < 912px) {
     .th-map {
       display: none;
     }
