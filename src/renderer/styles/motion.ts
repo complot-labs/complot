@@ -31,4 +31,6 @@ export const MOTION = {
   wordFade: 150,
   /** One frame of a stepped spinner: 12 frames at 10 fps. */
   spinnerFrame: 100,
+  /** A busy control is busy at least this long, and its turning glyph turns once in it. */
+  busyMin: 800,
 } as const;

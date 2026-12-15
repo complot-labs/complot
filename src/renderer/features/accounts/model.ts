@@ -3,6 +3,7 @@
  * addresses the half-hidden one must stay apart from, and how a sign-in that went wrong reads.
  */
 import {
+  type AccountHome,
   type AccountLabel,
   accountKey,
   isAddress,
@@ -30,9 +31,9 @@ export function nameOf(
 }
 
 /**
- * The name an account of a tool reads by, or `null`: the name the person gave an added account.
- * The tool's own account is never named by the person: it reads as the account it is (its
- * address). A name stored for it before Rename left it stays stored and is not shown.
+ * The name an account of a tool reads by, or `null`: the name the person gave it, the tool's own
+ * account as much as an added one. Kept by account (its address), or by its home when the tool
+ * names no address.
  */
 export function accountName(
   labels: readonly AccountLabel[],
@@ -40,13 +41,43 @@ export function accountName(
   homeId: string,
   address: string | null,
 ): string | null {
-  if (!canRename(homeId)) return null;
   return nameOf(labels, providerId, address ?? '', homeId);
 }
 
-/** Only an account the person added can be renamed: never a tool, never a tool's own account. */
-export function canRename(homeId: string): boolean {
-  return homeId !== OWN_HOME;
+/** The tools in the order every list of their accounts follows. */
+export const TOOL_ORDER: readonly string[] = [
+  'claude',
+  'codex',
+  'antigravity',
+  'grok',
+  'cursor',
+  'opencode',
+];
+
+/**
+ * Tools as their accounts are listed: those with an account signed in first, then the rest, each
+ * part in `TOOL_ORDER`; a tool the order does not know comes after the ones it knows.
+ */
+export function inToolOrder<T extends { readonly id: string }>(
+  tools: readonly T[],
+  signedIn: (tool: T) => boolean,
+): T[] {
+  const place = (tool: T): number => {
+    const at = TOOL_ORDER.indexOf(tool.id);
+    return (signedIn(tool) ? 0 : TOOL_ORDER.length + 1) + (at < 0 ? TOOL_ORDER.length : at);
+  };
+  return tools
+    .map((tool, index) => ({ tool, index, place: place(tool) }))
+    .sort((a, b) => a.place - b.place || a.index - b.index)
+    .map((entry) => entry.tool);
+}
+
+/** A tool has an account signed in: the one in use, or any account added to it. */
+export function hasSignedIn(provider: ProviderStatus, homes: readonly AccountHome[]): boolean {
+  return (
+    provider.state === 'ready' ||
+    homes.some((home) => home.providerId === provider.id && !home.removed && home.state === 'ready')
+  );
 }
 
 /** Every address the tools are signed in with: a half-hidden one shows enough to tell them apart. */

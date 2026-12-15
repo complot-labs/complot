@@ -1,10 +1,12 @@
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 import type { ShortcutId } from '../registries/shortcuts';
+import { BusyGlyph, useBusyPress } from './busy';
 import { cx } from './cx';
-import { Icon, type IconName } from './Icon';
+import type { IconName } from './Icon';
+import { Spinner } from './Spinner';
 import { type Side, Tooltip } from './Tooltip';
 
-export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'children'> {
+export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'children' | 'onClick'> {
   /** The accessible name, and the tooltip. A glyph alone always has both. */
   readonly label: string;
   readonly icon?: IconName;
@@ -18,6 +20,13 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   /** A toggle: `true` or `false` sets aria-pressed and the active look. */
   readonly pressed?: boolean;
   readonly tooltipSide?: Side;
+  /**
+   * What it started is still running: the glyph turns (a turning arrow) or gives way to the
+   * spinner, and presses wait. A press that returns a promise makes it busy by itself.
+   */
+  readonly busy?: boolean;
+  /** The press. A promise it returns keeps the button busy until it settles. */
+  readonly onClick?: (event: MouseEvent<HTMLButtonElement>) => unknown;
 }
 
 /** A square, glyph-only button. The label is its name and its tooltip. */
@@ -31,9 +40,13 @@ export function IconButton({
   variant = 'quiet',
   pressed,
   tooltipSide = 'bottom',
+  busy: owned = false,
+  onClick,
   className,
   ...rest
 }: IconButtonProps) {
+  const { busy, press } = useBusyPress(onClick, owned);
+  const glyph = size === 24 ? 14 : 16;
   return (
     <Tooltip
       label={label}
@@ -45,13 +58,22 @@ export function IconButton({
         type="button"
         aria-label={label}
         aria-pressed={pressed}
+        aria-busy={busy || undefined}
         {...rest}
+        onClick={press}
         className={cx('ui-btn', className)}
         data-variant={variant}
         data-size={size}
         data-icon-only=""
+        data-busy={busy ? '' : undefined}
       >
-        {icon === undefined ? children : <Icon name={icon} size={size === 24 ? 14 : 16} />}
+        {icon !== undefined ? (
+          <BusyGlyph name={icon} size={glyph} busy={busy} />
+        ) : busy ? (
+          <Spinner size={glyph} />
+        ) : (
+          children
+        )}
       </button>
     </Tooltip>
   );
