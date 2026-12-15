@@ -7,9 +7,11 @@ import { recorder } from '../contract.test-suite';
 import { createDemoDriver } from '.';
 import { agentSteps, scriptFor } from './script';
 
-it('demo: `agents` picks the sub-agents turn', () => {
-  expect(scriptFor('agents')).toEqual(agentSteps());
-  expect(scriptFor('Show me some agents at work')).toEqual(agentSteps());
+it('demo: `subagents` picks the sub-agents turn', () => {
+  expect(scriptFor('subagents')).toEqual(agentSteps());
+  expect(scriptFor('Show me some subagents at work')).toEqual(agentSteps());
+  // The plain word is everywhere in the Agents section's own messages: it must not start this turn.
+  expect(scriptFor('Tell the other agents what you found')).not.toEqual(agentSteps());
 });
 
 it('demo: sub-agents run side by side, each with its own steps, and all come back', async () => {
@@ -26,7 +28,7 @@ it('demo: sub-agents run side by side, each with its own steps, and all come bac
   try {
     const rec = recorder(process.cwd());
     const session = await driver.open(rec.options());
-    await session.send({ text: 'agents', attachments: [] });
+    await session.send({ text: 'subagents', attachments: [] });
     await rec.next('turnEnded');
     const calls = new Map<string, ToolCall>();
     let most = 0;

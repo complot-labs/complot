@@ -9,7 +9,7 @@ import { chartPng, clipWebm, dataCsv, reportPdf, screenPng } from './pictures';
  * plays the same turn. A prompt picks its script by keyword:
  *
  *   tools     every tool category, a sub-agent with a child call, a plan
- *   agents    three sub-agents, two of them at once, each with steps of its own
+ *   subagents three sub-agents, two of them at once, each with steps of its own
  *   approve   an approval request for a harmless command
  *   question  a question with options
  *   decide    an approval whose list has no decline (accept, for the session, cancel)
@@ -635,7 +635,7 @@ export function scriptFor(prompt: string): Step[] {
     ];
   }
   if (has('tools')) return [...toolSteps(), { type: 'text', text: 'Done.' }];
-  if (has('agents')) return agentSteps();
+  if (has('subagents')) return agentSteps();
   if (has('pictures')) {
     const salt = ([...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997) * 7;
     return pictureSteps(has('hold'), salt);
