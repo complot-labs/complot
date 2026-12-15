@@ -164,15 +164,19 @@ export interface OpenCodeDeps {
   readonly now?: () => number;
 }
 
+/** The program inside an npm prefix: OpenCode 1's package, then OpenCode 2's (`@opencode/cli`). */
+export function npmPrograms(prefix: string): string[] {
+  return [
+    join(prefix, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    join(prefix, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe'),
+  ];
+}
+
 export function openCodeCandidates(): string[] {
   const appData = process.env.APPDATA;
-  const npm = appData
-    ? [join(appData, 'npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')]
-    : [];
+  const npm = appData ? npmPrograms(join(appData, 'npm')) : [];
   // An npm install elsewhere leaves its shim on PATH, beside node_modules.
-  const shims = npmShimDirs('opencode').map((dir) =>
-    join(dir, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
-  );
+  const shims = npmShimDirs('opencode').flatMap(npmPrograms);
   return [...npm, ...onPath('opencode'), ...shims];
 }
 

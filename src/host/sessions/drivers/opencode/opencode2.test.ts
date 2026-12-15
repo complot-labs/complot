@@ -4,7 +4,8 @@
  * `v2-agents.json` (`opencode debug agents`), and the helps of `acp`, `models` and
  * `debug agents`. `v2-session.jsonl` is a first session on a fresh install that
  * chooses a model with variants; `v2-tiny-resume`, `v2-interrupt`, `v2-turn`
- * (two turns on one process), `v2-approval`, `v2-image` and `v2-fork` are turns
+ * (two turns on one process), `v2-approval`, `v2-image` and `v2-fork` are turns,
+ * and `v2-converted-turn` one in a conversation OpenCode 1.19.6 began, converted by 2.5.1, all
  * with its free models (opencode/big-pickle, opencode/nemotron-3.5-super-vl-free).
  * OpenCode 1's own tests are in `opencode.test.ts`.
  */
@@ -28,6 +29,7 @@ import {
   inlineRules,
   listsSwitch,
   logSwitches,
+  npmPrograms,
   OpenCodeDriver,
   STANDALONE,
   shapeOf,
@@ -511,5 +513,33 @@ describe('opencode driver, OpenCode 2 turns (replayed)', () => {
     expect(id).not.toBe('ses_d88c0ee10ffeTMr3rxRWieVMdW');
     const written = played.processes[1]?.written ?? [];
     expect(written.some((message) => message.method === 'session/fork')).toBe(true);
+  });
+});
+
+describe('opencode driver, after the move from OpenCode 1', () => {
+  it('finds OpenCode 2’s program in an npm prefix, beside where OpenCode 1’s was', () => {
+    expect(npmPrograms('C:\\npm')).toEqual([
+      join('C:\\npm', 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+      join('C:\\npm', 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe'),
+    ]);
+  });
+
+  it('resumes a conversation OpenCode 1 began, and its earlier turns are still known', async () => {
+    const { driver, played } = setup(fixture('v2-converted-turn'));
+    await driver.probe();
+    const rec = recorder(CWD, PICKLE);
+    const session = await driver.open(rec.options({ resume: 'ses_d88bd2cedffevAnnSUZn5TnUkr' }));
+    cleanup.push(() => session.close());
+    await session.send({
+      text: 'Which two single words did you reply with before, in order? Reply with those two words only.',
+      attachments: [],
+    });
+    expect((await rec.next('turnEnded')).status).toBe('completed');
+    expect(rec.events).toContainEqual(
+      expect.objectContaining({ type: 'textDone', text: 'ok yes' }),
+    );
+    expect((await rec.next('session')).providerSessionId).toBe('ses_d88bd2cedffevAnnSUZn5TnUkr');
+    const written = played.processes[1]?.written ?? [];
+    expect(written.some((message) => message.method === 'session/resume')).toBe(true);
   });
 });
