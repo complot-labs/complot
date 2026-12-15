@@ -54,7 +54,7 @@ function stateWord(s: Words, state: ProviderStatus['state']): string {
     case 'error':
       return s.failed;
     case 'checking':
-      return s.checking;
+      return s.toolChecking;
   }
 }
 

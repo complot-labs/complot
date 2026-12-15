@@ -16,6 +16,8 @@ const STATE_DOT: Readonly<Record<ProviderStatus['state'], string | undefined>> =
   notInstalled: 'notInstalled',
   unsupported: 'error',
   error: 'error',
+  // Being looked at: no mark until it answers.
+  checking: undefined,
 };
 
 /** The tool's name, and why it is not ready when it is not; its own reason usually starts with its name. */

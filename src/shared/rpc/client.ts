@@ -135,7 +135,10 @@ export class RpcClient<C extends ContractSpec> {
         call.timer = setTimeout(() => {
           this.#settle(
             id,
-            new RpcError('timeout', `${method}: the host did not start in ${this.#startLimitMs} ms`),
+            new RpcError(
+              'timeout',
+              `${method}: the host did not start in ${this.#startLimitMs} ms`,
+            ),
           );
         }, this.#startLimitMs);
       }

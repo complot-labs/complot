@@ -51,7 +51,12 @@ const PROBE_TIMEOUT_MS = 20_000;
 /** A tool that answers slowly on a cold start (several tools at once on a busy machine) gets two more tries. */
 const RETRY_DELAYS_MS: readonly number[] = [2_000, 8_000];
 /** What a tool said that is still true on the next start; a failure or a look in progress is not kept. */
-const KEPT_STATES: ReadonlySet<string> = new Set(['ready', 'notInstalled', 'signedOut', 'unsupported']);
+const KEPT_STATES: ReadonlySet<string> = new Set([
+  'ready',
+  'notInstalled',
+  'signedOut',
+  'unsupported',
+]);
 /** Focus refreshes at most this often. */
 export const FOCUS_REFRESH_MS = 60_000;
 
