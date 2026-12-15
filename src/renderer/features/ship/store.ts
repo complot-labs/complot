@@ -1,8 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { GitStatus, ShipOptions, ShipPhase, ShipPlan, ShipResult } from '../../../shared/git';
 import type { PullRequestLink, PullRequestSummary } from '../../../shared/hosting';
-import { host } from '../../lib/host';
 import type { ThreadState } from '../../../shared/sessions';
+import { host } from '../../lib/host';
 import { codeData } from '../code/state';
 import { activeThread } from '../code/workbench';
 import { phasesOf, type RunnableAction } from './labels';
@@ -92,6 +92,13 @@ function errorCode(error: unknown): string {
   return typeof code === 'string' ? code : 'unknown';
 }
 
+/** Reads the status alone and draws it, unless a newer one arrived while it was read. */
+async function readStatusNow(folder: string): Promise<GitStatus> {
+  const status = await host.call('git.status', { folder });
+  if (!older(status, folderState(folder).status)) patch(folder, { status });
+  return status;
+}
+
 /** Reads the status and the next step again, one read at a time for a folder. */
 export function refresh(folder: string): Promise<void> {
   const key = folderKey(folder);
@@ -111,9 +118,10 @@ export function refresh(folder: string): Promise<void> {
     return next;
   }
   const work = (async () => {
+    // The status is drawn the moment it arrives: the next step takes longer to read.
     const [plan, status] = await Promise.allSettled([
       host.call('git.nextStep', { folder }),
-      host.call('git.status', { folder }),
+      readStatusNow(folder),
     ]);
     const change: { -readonly [K in keyof FolderState]?: FolderState[K] } = {};
     if (plan.status === 'fulfilled') {
@@ -126,11 +134,7 @@ export function refresh(folder: string): Promise<void> {
         change.plan = null;
       }
     }
-    if (status.status === 'fulfilled') {
-      // A newer status may have arrived while this read ran: it is not put back to an older one.
-      if (!older(status.value, folderState(folder).status)) change.status = status.value;
-    }
-    else if (change.planError !== null) change.status = null;
+    if (status.status === 'rejected' && change.planError !== null) change.status = null;
     patch(folder, change);
   })().finally(() => inFlight.delete(key));
   inFlight.set(key, work);
@@ -216,8 +220,9 @@ function recountSoon(folder: string): void {
   }, RECOUNT_AFTER_MS);
 }
 
-// A turn that ends has just written its last files: its folder is read again at once and once
-// more a moment later, so the counts stand within a second of the end, whatever the watcher saw.
+// A turn that ends has just written its last files: its folder's status is read again at once,
+// and the whole folder a moment later, so the counts stand within a second of the end whatever
+// the watcher saw.
 const AFTER_TURN_MS = 800;
 const BUSY: readonly ThreadState[] = ['running', 'waiting'];
 
@@ -232,7 +237,11 @@ function followTurnEnds(): void {
       if (was === undefined || !BUSY.includes(was) || BUSY.includes(thread.state)) continue;
       const folder = data.workspaces.get(thread.id)?.folder ?? thread.cwd;
       if (!states.has(folderKey(folder))) continue;
-      void refresh(folder);
+      // The count under the message box is the host's own: it is asked again with it.
+      void readStatusNow(folder).then(
+        () => recountSoon(folder),
+        () => undefined,
+      );
       refreshSoon(folder, AFTER_TURN_MS);
     }
     seen = next;
