@@ -201,6 +201,7 @@ for (const variant of VARIANTS) {
     await page.keyboard.press('Enter');
     const mark = page.locator('[data-account-mark]').first();
     await mark.waitFor({ timeout: 30_000 });
+    await page.getByText('in an added home', { exact: false }).waitFor({ timeout: 30_000 });
     await shot(page, `${tag}-06-thread`, 'A thread that has begun says which account it is in');
 
     await openAccounts(page);
