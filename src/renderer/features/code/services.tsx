@@ -46,7 +46,17 @@ export function CodeTimeline(props: ComponentProps<typeof Timeline>) {
   const [drawn, setDrawn] = useState(offered);
   useLayoutEffect(() => setDrawn(offered), [offered]);
   const present = drawn === offered && offered !== '|';
-  return <Timeline {...(present ? { noticeChoices } : {})} {...props} />;
+  // A turn's steps are one line that opens, unless Settings asks for every step.
+  const showReasoning = useSetting('sessions.showReasoning');
+  const everyStep = useSetting('sessions.showSteps');
+  return (
+    <Timeline
+      showReasoning={showReasoning}
+      foldSteps={!everyStep}
+      {...(present ? { noticeChoices } : {})}
+      {...props}
+    />
+  );
 }
 
 /**

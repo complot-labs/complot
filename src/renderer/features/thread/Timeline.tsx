@@ -24,6 +24,7 @@ import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
+import { Tooltip } from '../../ui/Tooltip';
 import {
   type ThreadActions,
   ThreadContext,
@@ -50,6 +51,7 @@ import { useStage } from './stage';
 import { threadStrings } from './strings';
 import { TurnFooter } from './TurnFooter';
 import { taskProgress } from './tasks';
+import { messageRows, type ScrollTick, scrollTicks, seenMessages, tickStep } from './ticks';
 import { UserMessage } from './UserMessage';
 import { WorkGroup, WorkingRow } from './Work';
 
@@ -64,6 +66,11 @@ export interface TimelineProps extends ThreadActions {
   readonly activity?: string | null;
   /** Whether the text of the tool's thinking can be opened. */
   readonly showReasoning?: boolean;
+  /**
+   * A turn's steps are one line while it works and one closed line after it, every step on a
+   * press. Off (the default), a running turn lists its steps.
+   */
+  readonly foldSteps?: boolean;
   /** The thread's working folder: paths under it are written from it, the whole path on hover. */
   readonly cwd?: string | null;
   /** There are earlier items that are not loaded yet. */
@@ -112,6 +119,10 @@ const PRESS_MS = 2 * MOTION.slide;
 const REFLOW_MS = 2 * MOTION.slide;
 /** Threads whose scroll position and row heights are remembered. */
 const REMEMBERED = 24;
+/** The band at the thread's right edge, in pixels, where the pointer brings the scrollbar out. */
+const EDGE_PX = 24;
+/** The share of the view's height the map of the scroll may take. */
+const MAP_ROOM = 0.6;
 
 interface Anchor {
   /** The first row in view… */
@@ -222,6 +233,8 @@ const RowView = memo(function RowView({
           live={row.live}
           activeId={row.activeId}
           durationMs={row.durationMs}
+          startedAt={row.startedAt}
+          tail={row.tail}
           activity={activity}
           groupKey={row.key}
         />
@@ -352,6 +365,7 @@ function TimelineView({
   running,
   activity = null,
   showReasoning = true,
+  foldSteps = false,
   cwd = null,
   hasOlder = false,
   loadingOlder = false,
@@ -363,17 +377,17 @@ function TimelineView({
   const s = useStrings(threadStrings);
   const actions = useStableActions(callbacks);
   const context = useMemo<ThreadContextValue>(
-    () => ({ actions, showReasoning, cwd }),
-    [actions, showReasoning, cwd],
+    () => ({ actions, showReasoning, cwd, foldSteps }),
+    [actions, showReasoning, cwd, foldSteps],
   );
   const memory = useMemo(() => memoryOf(threadId), [threadId]);
 
   const shared = useRef<readonly TimelineRow[]>([]);
   const rows = useMemo(() => {
-    const next = shareRows(shared.current, buildRows(items, { running }));
+    const next = shareRows(shared.current, buildRows(items, { running, foldWork: foldSteps }));
     shared.current = next;
     return next;
-  }, [items, running]);
+  }, [items, running, foldSteps]);
   const indexOf = useMemo(() => {
     const map = new Map<string, number>();
     rows.forEach((row, index) => {
@@ -381,6 +395,8 @@ function TimelineView({
     });
     return map;
   }, [rows]);
+  // Where the person's messages are, for the map of the scroll.
+  const messages = useMemo(() => messageRows(rows), [rows]);
 
   // The plan under way, for the chip the stage keeps above the composer.
   const stage = useStage();
@@ -447,10 +463,12 @@ function TimelineView({
   });
   const [selected, setSelected] = useState<{ from: string; to: string } | null>(null);
   const [away, setAway] = useState(false);
+  /** The person's messages whose exchanges are on screen, first and last (the map marks them). */
+  const [seen, setSeen] = useState<readonly [number, number]>([-1, -1]);
 
   // Latest values for the listeners, which are attached once.
-  const live = useRef({ rows, indexOf, hasOlder, loadingOlder, onLoadOlder, layoutNow });
-  live.current = { rows, indexOf, hasOlder, loadingOlder, onLoadOlder, layoutNow };
+  const live = useRef({ rows, indexOf, messages, hasOlder, loadingOlder, onLoadOlder, layoutNow });
+  live.current = { rows, indexOf, messages, hasOlder, loadingOlder, onLoadOlder, layoutNow };
 
   const captureAnchor = useCallback((): void => {
     const view = scroller.current;
@@ -484,15 +502,21 @@ function TimelineView({
   const syncWindow = useCallback((): void => {
     const view = scroller.current;
     if (view === null) return;
-    const { rows: list, layoutNow: measure } = live.current;
+    const { rows: list, messages: asked, layoutNow: measure } = live.current;
     const base = origin.current?.offsetTop ?? 0;
-    const next = visibleRange(measure(), view.scrollTop - base, view.clientHeight, OVERSCAN);
+    const placed = measure();
+    const next = visibleRange(placed, view.scrollTop - base, view.clientHeight, OVERSCAN);
     const first = list[0]?.key ?? null;
     setRange((current) =>
       current.start === next.start && current.end === next.end && current.origin === first
         ? current
         : { ...next, origin: first },
     );
+    const inView = seenMessages(
+      asked,
+      visibleRange(placed, view.scrollTop - base, view.clientHeight, 0),
+    );
+    setSeen((current) => (current[0] === inView[0] && current[1] === inView[1] ? current : inView));
     const distance = view.scrollHeight - view.clientHeight - view.scrollTop;
     const far = !state.current.pinned && distance > AWAY;
     setAway((current) => (current === far ? current : far));
@@ -752,8 +776,22 @@ function TimelineView({
       const isFooter = next instanceof HTMLElement && next.dataset.kind === 'footer';
       markNear(isFooter ? next.firstElementChild : null);
     };
-    const onLeave = (): void => markNear(null);
+    // The scrollbar is no second map: it shows only while the pointer is at the thread's right
+    // edge, where it can be taken and dragged (a drag in progress keeps it, see the sheet).
+    let atEdge = false;
+    const onMove = (event: PointerEvent): void => {
+      const edge = event.clientX >= view.getBoundingClientRect().right - EDGE_PX;
+      if (edge === atEdge) return;
+      atEdge = edge;
+      view.toggleAttribute('data-edge', edge);
+    };
+    const onLeave = (): void => {
+      markNear(null);
+      atEdge = false;
+      view.removeAttribute('data-edge');
+    };
     view.addEventListener('pointerover', onOver, { passive: true });
+    view.addEventListener('pointermove', onMove, { passive: true });
     view.addEventListener('pointerleave', onLeave);
     view.addEventListener('scroll', onScroll, { passive: true });
     view.addEventListener('wheel', onWheel, { passive: true });
@@ -765,6 +803,7 @@ function TimelineView({
     return () => {
       clearTimeout(yielding);
       view.removeEventListener('pointerover', onOver);
+      view.removeEventListener('pointermove', onMove);
       view.removeEventListener('pointerleave', onLeave);
       view.removeEventListener('scroll', onScroll);
       view.removeEventListener('wheel', onWheel);
@@ -784,6 +823,36 @@ function TimelineView({
     moveTo(view.scrollHeight);
     settle();
   };
+
+  /** A tick of the map was pressed: its message comes to the top of the view. */
+  const goTo = (key: string): void => {
+    const view = scroller.current;
+    const at = indexOf.get(key);
+    if (view === null || at === undefined) return;
+    state.current.pinned = false;
+    state.current.yieldUntil = performance.now() + YIELD_MS;
+    const pad = Number.parseFloat(getComputedStyle(view).scrollPaddingTop) || 0;
+    const base = origin.current?.offsetTop ?? 0;
+    moveTo(base + (layoutNow().tops[at] as number) - pad);
+    settle();
+    // The rows around it are on the page now, with their real heights: it is placed again.
+    requestAnimationFrame(() => {
+      const element = elements.current.get(key);
+      if (element === undefined) return;
+      const drift = element.getBoundingClientRect().top - view.getBoundingClientRect().top - pad;
+      if (Math.abs(drift) > 0.5) moveTo(view.scrollTop + drift);
+      settle();
+    });
+  };
+
+  // The map of the scroll, in the room between what floats over the thread's ends. It is the
+  // thread's own: another presentation of the rows (an agent's bubbles) has none.
+  const viewport = state.current.viewport;
+  const mapped = renderRow === undefined;
+  const ticks = useMemo<readonly ScrollTick[]>(
+    () => (mapped ? scrollTicks(rows, messages, layout, viewport, viewport * MAP_ROOM) : []),
+    [mapped, rows, messages, layout, viewport],
+  );
 
   // ── Which rows are on the page ──────────────────────────────────────────
   const count = rows.length;
@@ -876,11 +945,12 @@ function TimelineView({
   }
 
   return (
-    <div className={cx('th-root', className)}>
+    <div className={cx('th-root', className)} data-away={away ? '' : undefined}>
       <div
         ref={scroller}
         className="th-scroll"
         data-running={running ? '' : undefined}
+        data-quiet-bar={mapped ? '' : undefined}
         role="log"
         aria-label={s.conversation}
         aria-relevant="additions"
@@ -906,11 +976,39 @@ function TimelineView({
           </ThreadContext.Provider>
         </div>
       </div>
-      {/* While the chip shows, the thread is gone before it reaches it: it covers no words. */}
-      <div className="th-jump-band" data-hidden={away ? undefined : ''} aria-hidden="true" />
+      {ticks.length > 0 && (
+        <nav
+          className="th-map"
+          aria-label={s.messagesMap}
+          style={
+            {
+              '--th-tick-step': `${tickStep(ticks.length, viewport * MAP_ROOM)}px`,
+            } as CSSProperties
+          }
+        >
+          {ticks.map((tick) => {
+            const words = tick.words === '' ? s.yourMessage : tick.words;
+            return (
+              <Tooltip key={tick.key} label={words} side="left">
+                <button
+                  type="button"
+                  className="th-map-tick"
+                  data-long={tick.long ? '' : undefined}
+                  data-seen={tick.to >= seen[0] && tick.from <= seen[1] ? '' : undefined}
+                  aria-label={words}
+                  tabIndex={-1}
+                  onClick={() => goTo(tick.key)}
+                />
+              </Tooltip>
+            );
+          })}
+        </nav>
+      )}
+      {/* While the pill shows, the thread fades out before it reaches it (a mask, see the sheet). */}
       <button
         type="button"
         className="th-jump ui-glass"
+        data-weight="thick"
         data-hidden={away ? undefined : ''}
         tabIndex={away ? 0 : -1}
         aria-hidden={!away}

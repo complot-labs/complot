@@ -105,6 +105,11 @@ export interface ThreadContextValue {
   readonly showReasoning: boolean;
   /** The thread's working folder: a path under it is written from it. */
   readonly cwd?: string | null;
+  /**
+   * A turn's steps fold into one line while it works and after: every step opens on demand.
+   * Off, they are listed while the turn runs, as before.
+   */
+  readonly foldSteps?: boolean;
 }
 
 const NOTHING: ThreadContextValue = { actions: {}, showReasoning: true };

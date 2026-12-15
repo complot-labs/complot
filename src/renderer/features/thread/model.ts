@@ -45,6 +45,10 @@ export type TimelineRow =
       /** The item that carries the working indicator, when it is in this group. */
       readonly activeId: string | null;
       readonly durationMs: number;
+      /** When the group's first step started: a folded live group counts its seconds from here. */
+      readonly startedAt: number;
+      /** The running turn's newest row: nothing came after these steps yet. */
+      readonly tail: boolean;
     }
   | { readonly kind: 'request'; readonly key: string; readonly item: RequestItem }
   | { readonly kind: 'notice'; readonly key: string; readonly item: NoticeItem }
@@ -70,6 +74,11 @@ export type RowKind = TimelineRow['kind'];
 export interface BuildOptions {
   /** The thread has a turn in progress (running, or waiting for the person). */
   readonly running: boolean;
+  /**
+   * A turn's steps fold into one line: the newest group's own line says the turn works, so no
+   * separate working row is added under it.
+   */
+  readonly foldWork?: boolean;
 }
 
 /** A notice the person has to act on: it never folds and it carries a state color. */
@@ -210,6 +219,8 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       live: liveTurn !== null && first.turnId === liveTurn,
       activeId: activeId !== null && nodes.some(within) ? activeId : null,
       durationMs: Math.max(0, end - startOf(first)),
+      startedAt: startOf(first),
+      tail: false,
     });
     group = [];
   };
@@ -303,7 +314,15 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
   }
   flush();
 
-  if (liveTurn !== null && activeId === null) {
+  // The running turn's newest row is its work: those steps are still the turn's latest.
+  let tailWork = false;
+  const last = rows.at(-1);
+  if (liveTurn !== null && last?.kind === 'work' && last.live) {
+    rows[rows.length - 1] = { ...last, tail: true };
+    tailWork = true;
+  }
+
+  if (liveTurn !== null && activeId === null && !(tailWork && options.foldWork === true)) {
     const shows =
       tail !== undefined &&
       ((tail.kind === 'text' && tail.streaming) ||
@@ -345,6 +364,7 @@ function sameRow(a: TimelineRow, b: TimelineRow): boolean {
       const other = b as Extract<TimelineRow, { kind: 'work' }>;
       return (
         a.live === other.live &&
+        a.tail === other.tail &&
         a.activeId === other.activeId &&
         a.durationMs === other.durationMs &&
         sameNodes(a.nodes, other.nodes)
