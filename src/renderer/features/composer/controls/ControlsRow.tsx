@@ -38,6 +38,8 @@ export interface ControlsRowProps {
     | ((providerId: ProviderId) => Promise<readonly SessionControl[]>)
     | undefined;
   readonly onOpenProviderSettings: ((providerId: ProviderId) => void) | undefined;
+  /** A begun conversation may move to another ready tool's model (a hand-off). */
+  readonly onHandOff?: ((pick: ProviderPick) => void) | undefined;
   readonly context: ContextUsage | null | undefined;
   readonly plus: PlusMenuProps;
   /** The right group: the microphone slot and Send, or whatever replaces them while recording. */
@@ -67,6 +69,7 @@ export function ControlsRow({
   onProviderChange,
   loadControls,
   onOpenProviderSettings,
+  onHandOff,
   context,
   plus,
   end,
@@ -113,7 +116,7 @@ export function ControlsRow({
   const silent = !can(provider, 'approvals') ? whyNot(provider, 'approvals') : null;
   const inRow = level < 4 ? sets.access : [];
   const shed = level < 4 ? [] : sets.access;
-  const hasModel = sets.model !== null || canSwitchProvider;
+  const hasModel = sets.model !== null || canSwitchProvider || onHandOff !== undefined;
 
   const field = (
     <>
@@ -175,6 +178,7 @@ export function ControlsRow({
               onProviderChange={onProviderChange}
               loadControls={loadControls}
               onOpenProviderSettings={onOpenProviderSettings}
+              onHandOff={onHandOff}
               anchor={plus.anchor}
             />
           ) : (

@@ -115,6 +115,12 @@ export interface ComposerProps {
   readonly canSwitchProvider?: boolean;
   /** A model of another tool was picked in the rail. */
   readonly onProviderChange?: (pick: ProviderPick) => void;
+  /**
+   * A begun conversation: the picker's rail holds its tool first, then the other
+   * ready tools; a model of another tool moves the conversation there (a hand-off
+   * with a brief).
+   */
+  readonly onHandOff?: (pick: ProviderPick) => void;
   /** The controls another tool would start with, to list its models in the picker. */
   readonly loadControls?: (providerId: ProviderId) => Promise<readonly SessionControl[]>;
   /** Opens the account settings of a tool that is signed out or missing (`null`: no tool at all). */
@@ -936,6 +942,7 @@ export function Composer(props: ComposerProps) {
           onProviderChange={props.onProviderChange}
           loadControls={props.loadControls}
           onOpenProviderSettings={onOpenSettings}
+          onHandOff={props.onHandOff}
           context={context}
           recording={isRecording}
           bare={pill}

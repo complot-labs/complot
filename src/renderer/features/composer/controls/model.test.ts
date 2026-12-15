@@ -11,6 +11,7 @@ import {
   needsConfirmation,
   nextLevel,
   optionOf,
+  otherTools,
   readContext,
   riskTone,
   searchOptions,
@@ -257,5 +258,24 @@ describe('what a tool can do', () => {
     expect(can(null, 'images')).toBe(false);
     expect(whyNot(provider, 'images')).toBe('This tool reads text only.');
     expect(whyNot(provider, 'approvals')).toBeNull();
+  });
+});
+
+describe('the other tools of a begun conversation', () => {
+  const tool = (id: string, state: ProviderStatus['state'] = 'ready'): ProviderStatus => ({
+    id,
+    name: id,
+    state,
+    reason: null,
+    version: '1.0.0',
+    path: null,
+    account: null,
+    capabilities: [],
+    missing: {},
+  });
+
+  it("are the ready tools other than its own, in the app's order", () => {
+    const list = [tool('gamma'), tool('alpha'), tool('beta', 'signedOut'), tool('delta')];
+    expect(otherTools(list, 'alpha').map((entry) => entry.id)).toEqual(['gamma', 'delta']);
   });
 });

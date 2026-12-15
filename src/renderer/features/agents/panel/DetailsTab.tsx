@@ -212,7 +212,7 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
             {provider.name}
           </span>
         ) : (
-          <ToolControls {...shared} onProviderChange={move} />
+          <ToolControls {...shared} onHandOff={move} />
         )}
       </SettingsRow>
       {sets.access.map((control) => (

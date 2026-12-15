@@ -282,22 +282,16 @@ function RoomHeader({
     if (!panelOpen) shell.togglePanel();
   };
 
+  // Another tool's model: the agent moves there at once; its next turn opens with a brief.
   const moveTool = (pick: ProviderPick): void => {
-    const next = providers.find((entry) => entry.id === pick.providerId);
-    if (next === undefined) return;
-    void confirm({
-      title: s.switchToolTitle(agent.name, next.name),
-      body: s.switchToolBody,
-      confirmLabel: s.switchToolConfirm,
-    }).then(async (yes) => {
-      if (!yes) return;
+    void (async () => {
       const controls = await loadControls(pick.providerId).catch(() => []);
       const model = controls.find((control) => control.role === 'model');
       await updateAgent(agent.id, {
         providerId: pick.providerId,
         controls: model === undefined ? {} : { [model.id]: pick.modelId },
       });
-    });
+    })();
   };
 
   // What it is doing, beside its name: the role gives way first, then this. While the person
@@ -404,7 +398,7 @@ function RoomHeader({
               onControlChange={(id, value) =>
                 void updateAgent(agent.id, { controls: { [id]: value } })
               }
-              onProviderChange={moveTool}
+              onHandOff={moveTool}
             />
           </span>
         )}

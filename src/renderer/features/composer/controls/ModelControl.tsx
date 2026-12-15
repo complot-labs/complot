@@ -19,6 +19,7 @@ import {
   type ControlSets,
   flattenGroups,
   groupOptions,
+  otherTools,
   type RowLevel,
   splitControls,
   valueLabel,
@@ -38,6 +39,11 @@ export interface ModelControlProps {
     | ((providerId: ProviderId) => Promise<readonly SessionControl[]>)
     | undefined;
   readonly onOpenProviderSettings: ((providerId: ProviderId) => void) | undefined;
+  /**
+   * A begun conversation: the rail holds its own tool first, then every other
+   * ready tool, and picking another tool's model hands the conversation over.
+   */
+  readonly onHandOff?: ((pick: ProviderPick) => void) | undefined;
   /** The pill: the picker opens clear of it, against its end. */
   readonly anchor?: RefObject<Element | null>;
   /** The anchor's edge the picker lines up with, when not its end. */
@@ -129,6 +135,7 @@ function ModelPicker({
   onProviderChange,
   loadControls,
   onOpenProviderSettings,
+  onHandOff,
   search,
   close,
 }: ModelControlProps & {
@@ -185,7 +192,8 @@ function ModelPicker({
   const choose = (option: ControlOption | undefined): void => {
     if (option === undefined || option.unavailable !== null || model === null) return;
     if (own) pick(model, option.id);
-    else onProviderChange?.({ providerId: browsing, modelId: option.id });
+    else if (canSwitchProvider) onProviderChange?.({ providerId: browsing, modelId: option.id });
+    else onHandOff?.({ providerId: browsing, modelId: option.id });
     close();
   };
 
@@ -202,9 +210,14 @@ function ModelPicker({
     }
   };
 
+  // A begun conversation offers the other ready tools beside its own, to hand it over; not while
+  // a turn runs: the conversation stays where it is until the turn ends.
   const rail = canSwitchProvider
     ? providers
-    : providers.filter((entry) => entry.id === provider.id);
+    : [
+        provider,
+        ...(onHandOff === undefined || scope.busy ? [] : otherTools(providers, provider.id)),
+      ];
   const browsingName = rail.find((entry) => entry.id === browsing)?.name ?? null;
   const effort = own ? ownSets.effort : null;
   const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));

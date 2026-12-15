@@ -50,6 +50,8 @@ interface DemoProps {
   readonly draft?: ComposerDraft;
   readonly context?: ContextUsage | null;
   readonly canSwitch?: boolean;
+  /** A begun conversation: the other ready tools' models hand it over. */
+  readonly handOff?: boolean;
   readonly strip?: boolean;
   readonly microphone?: boolean;
   readonly recording?: boolean;
@@ -71,6 +73,7 @@ function Demo({
   draft,
   context,
   canSwitch,
+  handOff,
   strip,
   microphone,
   recording,
@@ -117,6 +120,12 @@ function Demo({
           setControls(withValues(CONTROLS[next], { model: modelId }));
           note?.(`tool = ${providerId}, model = ${modelId}`);
         }}
+        {...(handOff === true
+          ? {
+              onHandOff: ({ providerId, modelId }: { providerId: string; modelId: string }) =>
+                note?.(`hand off to ${providerId}, model = ${modelId}`),
+            }
+          : {})}
         loadControls={(providerId) =>
           new Promise((resolve) => {
             setTimeout(() => resolve(CONTROLS[providerId as ToolId]), 80);
@@ -338,6 +347,9 @@ export function ComposerPage() {
               </Case>
               <Case label="No effort levels; it cannot ask before it acts and takes no pictures">
                 <Demo id="tool-grok" tool="grok" />
+              </Case>
+              <Case label="A begun conversation: the other ready tools' models hand it over">
+                <Demo id="tool-handoff" tool="claude" started handOff context={HALF} />
               </Case>
             </Section>
 

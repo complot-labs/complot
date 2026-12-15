@@ -191,6 +191,17 @@ export function flattenGroups(groups: readonly OptionGroup[]): readonly ControlO
   return groups.flatMap((group) => group.options);
 }
 
+/**
+ * The tools a begun conversation may move to from its model picker: ready,
+ * and not its own. Picking one of their models hands the conversation over.
+ */
+export function otherTools(
+  providers: readonly ProviderStatus[],
+  ownId: string,
+): readonly ProviderStatus[] {
+  return providers.filter((entry) => entry.state === 'ready' && entry.id !== ownId);
+}
+
 // ------------------------------------------------------------------- the row
 
 /**

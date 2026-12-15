@@ -5,14 +5,13 @@
  * tool with a brief assembled from the thread (see `brief.ts`). Neither ever
  * runs unless the person asked for exactly that.
  */
-import type { Continuation } from '../../shared/limits';
+import type { Continuation, HandOffReason } from '../../shared/limits';
 import { RpcError } from '../../shared/rpc/errors';
-import type { Item } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
 import { defineDomain } from '../kernel/domain';
-import type { SessionsService } from '../sessions/engine/service';
-import { buildBrief } from './brief';
+import { buildBrief, readItems, toolName } from './brief';
 import { type ContinuationStore, Continuations } from './continuations';
+import { handOff } from './handoff';
 import { limitsStrings } from './strings';
 
 export const limitsMigrations = [
@@ -75,29 +74,22 @@ export function sqliteStore(db: Database): ContinuationStore {
   };
 }
 
-/** The thread's items, oldest first: up to `pages` pages from the latest backwards. */
-export function readItems(
-  sessions: Pick<SessionsService, 'items'>,
-  threadId: string,
-  pages = 5,
-): Item[] {
-  const out: Item[][] = [];
-  let before: number | null = null;
-  for (let page = 0; page < pages; page++) {
-    const result = sessions.items({ threadId, beforeSeq: before, limit: 200 });
-    out.unshift([...result.items]);
-    const first = result.items[0];
-    if (!result.hasMore || first === undefined) break;
-    before = first.seq;
-  }
-  return out.flat();
-}
-
 function str(value: unknown, name: string): string {
   if (typeof value !== 'string' || value === '' || value.length > 256) {
     throw new RpcError('invalid_params', `${name} must be an id`);
   }
   return value;
+}
+
+/** An option id, or `null` when it is left out. */
+function optional(value: unknown, name: string): string | null {
+  return value === undefined || value === null ? null : str(value, name);
+}
+
+function reasonOf(value: unknown): HandOffReason {
+  if (value === undefined || value === null || value === 'limit') return 'limit';
+  if (value === 'switch') return 'switch';
+  throw new RpcError('invalid_params', 'reason must be limit or switch');
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -151,18 +143,13 @@ export default defineDomain('limits', {
       continuations.stop();
     });
 
-    const providerName = async (providerId: string): Promise<string> => {
-      const list = await sessions.providers();
-      return list.find((provider) => provider.id === providerId)?.name ?? words().unknownTool;
-    };
-
     const brief = async (threadId: string): Promise<string> => {
       const thread = sessions.thread({ id: threadId });
       if (thread === null) throw new RpcError('limits.no_thread', 'That thread does not exist');
       return buildBrief({
         thread,
         items: readItems(sessions, threadId),
-        from: await providerName(thread.providerId),
+        from: await toolName(sessions, thread.providerId, words()),
         words: words(),
       });
     };
@@ -179,44 +166,20 @@ export default defineDomain('limits', {
         continuations.cancel(str(record(params).threadId, 'threadId'));
       },
       brief: (params) => brief(str(record(params).threadId, 'threadId')),
-      handOff: async (params) => {
+      handOff: (params) => {
         const p = record(params);
-        const threadId = str(p.threadId, 'threadId');
-        const providerId = str(p.providerId, 'providerId');
-        const source = sessions.thread({ id: threadId });
-        if (source === null) throw new RpcError('limits.no_thread', 'That thread does not exist');
-        if (source.scope.kind === 'agent') {
-          throw new RpcError('limits.agent', "An agent's conversation stays on its own tool");
-        }
-        if (providerId === source.providerId) {
-          throw new RpcError('limits.same_tool', 'Pick another tool');
-        }
-        if (!sessions.isReady(providerId)) {
-          throw new RpcError('limits.not_ready', 'That tool is not ready');
-        }
-        const text = await brief(threadId);
-        const target = await sessions.createThread({
-          scope: source.scope,
-          cwd: source.cwd,
-          providerId,
-          controls: {},
-          title: source.titleSource === 'placeholder' ? null : source.title,
-          instructions: null,
-        });
-        await sessions.send({ threadId: target.id, text, attachments: [], whenBusy: 'queue' });
-        continuations.cancel(threadId);
-        try {
-          sessions.note(threadId, {
-            level: 'info',
-            code: 'handedOff',
-            text: words().handedOff(await providerName(providerId)),
-            resetsAt: null,
-            subject: { kind: 'thread', id: target.id },
-          });
-        } catch {
-          // The new thread exists either way.
-        }
-        return { threadId: target.id };
+        return handOff(
+          sessions,
+          words(),
+          {
+            threadId: str(p.threadId, 'threadId'),
+            providerId: str(p.providerId, 'providerId'),
+            model: optional(p.model, 'model'),
+            effort: optional(p.effort, 'effort'),
+            reason: reasonOf(p.reason),
+          },
+          (threadId) => continuations.cancel(threadId),
+        );
       },
     };
   },
