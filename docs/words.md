@@ -230,6 +230,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | 2 things need you (the chief's count of what waits) | 2 cosas pendientes | 2 requieren atención |
 | Waiting for you | Espera respuesta | Te espera |
 | Stop / Stopped | Detener / Detenido | Interrumpido |
+| Fold (a panel, to its pill) | Plegar | Minimizar |
+| Unread | Sin leer | No leído |
 | Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
 | Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |

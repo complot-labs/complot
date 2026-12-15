@@ -130,6 +130,17 @@ async function personActs(
  * page's own box in the window, and how much of its height is drawn (`shown`: its frame cuts
  * its foot while something of the app floats there).
  */
+/** The words the conversation layer over the agent's page shows (its own document, in main). */
+async function layerText(app: ElectronApplication): Promise<string> {
+  return app.evaluate(async ({ webContents }) => {
+    const layer = webContents
+      .getAllWebContents()
+      .find((contents) => contents.getURL().endsWith('/layer.html'));
+    if (layer === undefined) return '';
+    return String(await layer.executeJavaScript('document.body.innerText'));
+  });
+}
+
 async function placedAt(
   app: ElectronApplication,
   path: string,
@@ -198,10 +209,6 @@ test('the agent’s computer is one card; it opens large as the real page, with 
     const pill = () => page.locator(`${stage} .ag-cs-pill`);
     const column = () => page.locator(`${stage} .ag-cs-chat`);
     const floating = () => page.locator(`${stage} .ag-cs-dock .composer-editor`);
-    const exchange = () => page.locator(`${stage} .ag-cs-exchange`);
-    // The exchange now shown, not the one fading out where it stood.
-    const shown = (who: string) =>
-      exchange().locator(`.ag-cs-x:not([data-leaving]) [data-who="${who}"]`);
     let forms = '';
 
     await test.step('an agent with no page: its Browser tab says what to do next', async () => {
@@ -365,10 +372,10 @@ test('the agent’s computer is one card; it opens large as the real page, with 
           ]).flat(),
         ].join('\n'),
       );
-      // Sent from the field under the page: the layout stays, the message floats over the page.
+      // Sent from the field under the page: the layout stays, the message is over the page.
       await expect(column()).toHaveCount(0);
       await expect(floating()).toHaveCount(1);
-      await expect(shown('person')).toContainText('navigate');
+      await expect.poll(() => layerText(app as ElectronApplication)).toContain('navigate');
       // The person looks at the table while the agent works on its own page.
       await tabs().nth(1).click();
       await expect(tabs().nth(1)).toHaveAttribute('aria-selected', 'true');
@@ -447,7 +454,7 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await idle(page);
     });
 
-    await test.step('sent from the field under the page, the exchange floats over it and nothing moves', async () => {
+    await test.step('sent from the field under the page, the conversation is over it and nothing moves', async () => {
       const running = app as ElectronApplication;
       // The long page, scrolled: its place is what must not move.
       await tabs().first().click();
@@ -461,13 +468,14 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await floating().click();
       await page.keyboard.insertText('Which row is first?');
       await page.keyboard.press('Enter');
-      // Both sides float over the page's foot; the layout is what it was: no column, the field.
-      await expect(shown('person')).toHaveText(/Which row is first\?/);
-      await expect(shown('agent')).toBeVisible({ timeout: 30_000 });
+      // Main draws the conversation over the page in a view of its own: the message sent and
+      // the answer are there, and stay. The layout is what it was: no column, the field.
+      await expect.poll(() => layerText(running), { timeout: 30_000 }).toContain('Which row is first?');
+      await expect.poll(() => layerText(running), { timeout: 30_000 }).toContain('That is all.');
       await expect(column()).toHaveCount(0);
       await expect(floating()).toHaveCount(1);
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-      // The page did not move, shrink or reflow: main only stops drawing its foot under it.
+      // The page did not move, shrink or reflow, and all of it is drawn.
       const after = await placedAt(running, '/long.html?first');
       expect(after?.visible).toBe(true);
       expect([after?.x, after?.y, after?.width, after?.height]).toEqual([
@@ -476,89 +484,23 @@ test('the agent’s computer is one card; it opens large as the real page, with 
         before?.width,
         before?.height,
       ]);
-      const over = await exchange().boundingBox();
-      expect(after?.shown ?? 0).toBeLessThan(after?.height ?? 0);
-      expect((after?.y ?? 0) + (after?.shown ?? 0)).toBeLessThanOrEqual(Math.round(over?.y ?? 0));
+      expect(after?.shown).toBe(after?.height);
       expect(await inPage<number>(running, '/long.html', 'innerHeight')).toBe(tall);
       expect(await inPage<number>(running, '/long.html', 'scrollY')).toBe(scrolled);
       await idle(page);
-      // A long answer is a few lines, code left out: the whole of it is one press away.
-      await expect(shown('agent')).toContainText('That is all.');
-      await expect(exchange().locator('.ag-cs-x-words')).not.toContainText('export function');
-      await expect(exchange().locator('[data-action="whole-answer"]')).toBeVisible();
-      // The lines the room gives, cut with no mark: the action ends the last one.
-      await expect(exchange().locator('.ag-cs-x-words')).not.toContainText('…');
 
-      // A while after the answer ended it steps back to one quiet line, and the page's foot is
-      // drawn again; under the pointer it is whole again, and steps back once the pointer goes.
-      await expect(exchange()).toHaveAttribute('data-phase', 'quiet', { timeout: 15_000 });
-      await expect(exchange()).toContainText('Here is a short answer');
-      await expect
-        .poll(async () => (await placedAt(running, '/long.html?first'))?.shown ?? 0)
-        .toBeGreaterThan(after?.shown ?? 0);
-      await exchange().hover();
-      await expect(exchange()).toHaveAttribute('data-phase', 'full');
-      await expect(shown('person')).toContainText('Which row is first?');
-      await page.locator(`${stage} .ag-cs-head`).hover();
-      await expect(exchange()).toHaveAttribute('data-phase', 'quiet', { timeout: 10_000 });
-
-      // The whole answer: the conversation comes beside the page, at that answer, as the head's
-      // switch shows it; the large view stays, and the exchange goes (the column says the same).
-      await exchange().hover();
-      await expect(exchange()).toHaveAttribute('data-phase', 'full');
-      await exchange().locator('[data-action="whole-answer"]').click();
-      await expect(column()).toHaveCount(1);
-      await expect(page.locator(stage)).toHaveCount(1);
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-      await expect(exchange()).toHaveCount(0);
-      await expect(
-        column().locator('.th-item[data-kind="user"]', { hasText: 'Which row is first?' }),
-      ).toBeInViewport();
-      await toggle.click();
-      await expect(column()).toHaveCount(0);
-
-      // An ask: the pill carries it, whatever the exchange shows. A second send takes the first
-      // one's place, waiting behind the ask, and says so with Send now beside it.
+      // An ask: the pill carries it. Answered where the ask is: the conversation comes on screen
+      // beside the page.
       await send(page, 'Please approve the status check');
       const review = pill().locator('[data-action="show-ask"]');
       await expect(review).toBeVisible({ timeout: 30_000 });
-      // Sent with the pointer: the first one's words leave, then the new ones come. The two are
-      // never drawn at once, and the card keeps its height through it.
-      const cardHeight = (await exchange().boundingBox())?.height ?? 0;
-      await page.evaluate(() => {
-        const box = document.querySelector('.ag-cs-exchange');
-        const seen = { leaving: 0, both: 0 };
-        Object.assign(window, { exchangeOrder: seen });
-        if (box === null) return;
-        new MutationObserver(() => {
-          const leaving = box.querySelectorAll('.ag-cs-x[data-leaving]').length;
-          const current = box.querySelectorAll('.ag-cs-x:not([data-leaving])').length;
-          if (leaving > 0) seen.leaving += 1;
-          if (leaving > 0 && current > 0) seen.both += 1;
-        }).observe(box, { childList: true, subtree: true, attributes: true });
-      });
       await floating().click();
       await page.keyboard.insertText('Then tell me what changed');
       await page.locator(`${stage} .ag-cs-dock [data-control="send"]`).click();
-      await expect(shown('person')).toHaveText(/Then tell me what changed/);
-      await expect(exchange().locator('.ag-cs-x[data-leaving]')).toHaveCount(0);
-      const order = await page.evaluate(
-        () =>
-          (window as unknown as { exchangeOrder: { leaving: number; both: number } }).exchangeOrder,
-      );
-      expect(order.leaving, 'the first one’s words were seen leaving').toBeGreaterThan(0);
-      expect(order.both, 'never drawn together with the new ones').toBe(0);
-      expect((await exchange().boundingBox())?.height).toBe(cardHeight);
-      await expect(exchange()).not.toContainText('approve the status check');
-      await expect(shown('queue')).toContainText('Queued');
-      await expect(exchange().locator('[data-action="send-now"]')).toBeVisible();
       await expect(review).toBeVisible();
-      // Answered where the ask is: the conversation comes on screen beside the page, and the
-      // exchange goes, the column saying the same.
       await review.click();
       await expect(column()).toHaveCount(1);
       await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-      await expect(exchange()).toHaveCount(0);
       // With the conversation beside it, Review goes to the ask's first answer, past its head's
       // Permission control (which opens the level and answers nothing).
       await expect(column().locator('.th-request [data-action="open-level"]')).toHaveCount(1);
