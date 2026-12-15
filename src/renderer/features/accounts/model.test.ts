@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { accountKey, type SignIn } from '../../../shared/accounts';
+import { accountKey, OWN_HOME, type SignIn } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
-import { addressesOf, failureLine, nameOf, offersTerminal, wayOf } from './model';
+import {
+  accountName,
+  addressesOf,
+  canRename,
+  failureLine,
+  nameOf,
+  offersTerminal,
+  wayOf,
+} from './model';
 import { accountsStrings } from './strings';
 
 const s = accountsStrings.en;
@@ -48,6 +56,24 @@ describe('account names', () => {
     // A tool that names no address keeps one name for its one account.
     expect(nameOf(labels, 'grok', '')).toBe('Main 2');
     expect(nameOf(labels, 'codex', null)).toBeNull();
+  });
+
+  it('are given to added accounts only: a tool’s own account reads as the account it is', () => {
+    const labels = [
+      // Kept from 0.2.1 / 0.2.2, when the own account could be renamed: stored, never shown.
+      { providerId: 'codex', key: accountKey('codex', 'own@example.com'), label: 'a' },
+      { providerId: 'opencode', key: 'home', label: 'Mine' },
+      { providerId: 'codex', key: accountKey('codex', 'two@example.com', 'h2'), label: 'a2' },
+      { providerId: 'grok', key: accountKey('grok', null, 'h3'), label: 'Side' },
+    ];
+    expect(accountName(labels, 'codex', OWN_HOME, 'own@example.com')).toBeNull();
+    expect(accountName(labels, 'opencode', OWN_HOME, null)).toBeNull();
+    expect(accountName(labels, 'codex', 'h2', 'two@example.com')).toBe('a2');
+    // An added account the tool names no address for is named by its home.
+    expect(accountName(labels, 'grok', 'h3', null)).toBe('Side');
+    expect(accountName(labels, 'codex', 'h9', 'nine@example.com')).toBeNull();
+    expect(canRename(OWN_HOME)).toBe(false);
+    expect(canRename('h2')).toBe(true);
   });
 
   it('half hide an address apart from the person’s other ones', () => {

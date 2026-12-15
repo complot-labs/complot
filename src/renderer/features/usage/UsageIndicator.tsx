@@ -19,7 +19,16 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Icon, Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
-import { type ToolAccount, UseControl, useToolAccounts } from '../accounts/InUse';
+import {
+  AccountChoice,
+  chooseAccount,
+  onRowClick,
+  type ToolAccount,
+  tabStop,
+  UseMark,
+  UseWord,
+  useToolAccounts,
+} from '../accounts/InUse';
 import { useInUseLimits } from '../accounts/store';
 import { ToolTab } from '../composer/controls/ToolTab';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
@@ -27,7 +36,7 @@ import { openSettings } from '../settings/dialog-store';
 import { clampPercent, type Staleness, staleness, toneOf, windowName } from './model';
 import { refreshUsage, USAGE_PERIOD_MS, useUsage } from './store';
 import { usageStrings } from './strings';
-import { openOn, ringOf, toolRow, toolUsage, underName } from './switch';
+import { openOn, ringOf, ringOpenChange, toolRow, toolUsage, underName } from './switch';
 
 const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
@@ -94,7 +103,9 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   const [chosen, setChosen] = useState<string | null>(null);
 
   const home = openOn(providerId, providers, limits);
-  const ring = ringOf(home, providers, limits, warnAt);
+  // A tool with more than one account shows them all: its ring is there for the one in use.
+  const several = useToolAccounts(providers?.find((entry) => entry.id === home)).length > 1;
+  const ring = ringOf(home, providers, limits, warnAt, several);
   if (home === null || ring === null) return null;
 
   const nameOf = (id: string) => providers?.find((provider) => provider.id === id)?.name ?? id;
@@ -105,7 +116,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
       ? `${label} ${percentText(ring.percent)}`
       : // Being read: its name once, then the rest of its line ("Claude: Reading usage…").
         `${nameOf(home)}: ${underName(
-          read.kind === 'reading' ? (read.failed ?? s.reading) : s.reading,
+          read.kind === 'reading' ? (read.failed ?? s.reading) : several ? s.notKnown : s.reading,
           nameOf(home),
         )}`;
 
@@ -127,12 +138,8 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   return (
     <Base.Root
       open={open}
-      onOpenChange={(next, details) => {
-        // A click goes to Settings; hovering and the keyboard show the popover.
-        if (next && details.reason === 'trigger-press') return;
-        if (next) show();
-        else setOpen(false);
-      }}
+      // A click goes to Settings; hovering and the keyboard show the popover.
+      onOpenChange={ringOpenChange(show, () => setOpen(false))}
     >
       <Base.Trigger
         openOnHover
@@ -392,25 +399,29 @@ function ToolPanel({
   const name = provider?.name ?? providerId;
   const accounts = useToolAccounts(provider);
   if (provider !== undefined && accounts.length > 1) {
+    const stop = tabStop(accounts);
     return (
       <section className="usage-tool">
         <div className="usage-tool-head">
           <h3 className="usage-tool-name">{name}</h3>
         </div>
-        {accounts.map((account) => (
-          <AccountBlock
-            key={account.homeId}
-            provider={provider}
-            account={account}
-            // The tool's own account's figure is the tool's, as it came; an added one's is its own.
-            limits={
-              account.homeId === OWN_HOME
-                ? ownLimits?.find((entry) => entry.providerId === providerId)
-                : (account.limits ?? undefined)
-            }
-            now={now}
-          />
-        ))}
+        <AccountChoice provider={provider} className="usage-accounts">
+          {accounts.map((account) => (
+            <AccountBlock
+              key={account.homeId}
+              provider={provider}
+              account={account}
+              tabStop={stop === account.homeId}
+              // The tool's own account's figure is the tool's, as it came; an added one's is its own.
+              limits={
+                account.homeId === OWN_HOME
+                  ? ownLimits?.find((entry) => entry.providerId === providerId)
+                  : (account.limits ?? undefined)
+              }
+              now={now}
+            />
+          ))}
+        </AccountChoice>
       </section>
     );
   }
@@ -432,32 +443,57 @@ function ToolPanel({
   );
 }
 
-/** One account of a tool with more than one: its name, plan, In use or Use, and its windows. */
+/**
+ * One account of a tool with more than one, as its row in Settings › Accounts reads: the round
+ * mark, its name or half-hidden address, its plan, "In use", and its windows under them; or, when
+ * its figure is not here, one short line that says so.
+ */
 function AccountBlock({
   provider,
   account,
+  tabStop: stop,
   limits,
   now,
 }: {
   readonly provider: ProviderStatus;
   readonly account: ToolAccount;
+  readonly tabStop: boolean;
   readonly limits: ProviderLimits | undefined;
   readonly now: number;
 }) {
-  const stale = limits === undefined ? null : staleness(limits, now);
+  const s = useStrings(usageStrings);
+  const shown = limits !== undefined && limits.windows.length > 0 ? limits : null;
+  const stale = shown === null ? null : staleness(shown, now);
+  const line = !account.ready
+    ? s.signedOut
+    : shown !== null
+      ? null
+      : (limits?.unavailable ?? limits?.error ?? s.notKnown);
+  const usable = account.ready && !account.inUse;
   return (
-    <div className="usage-account" data-account-block={account.homeId}>
-      <div className="usage-account-head">
-        <span className="usage-account-name">{account.title}</span>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the round mark in it is the control; the block only widens where a click lands
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the keys reach the mark, which is a button
+    <div
+      className="usage-account"
+      data-account-block={account.homeId}
+      data-usable={usable ? '' : undefined}
+      onClick={
+        usable ? (event) => onRowClick(event, () => chooseAccount(provider.id, account)) : undefined
+      }
+    >
+      <UseMark account={account} tabStop={stop} />
+      <span className="usage-account-name">{account.title}</span>
+      <span className="usage-account-end">
         {account.plan !== null && <span className="usage-account-plan">{account.plan}</span>}
-        <span className="usage-account-use">
-          <UseControl provider={provider} homeId={account.homeId} />
-        </span>
+        <UseWord account={account} />
+      </span>
+      <div className="usage-account-more">
+        {stale !== null && <UsageAge stale={stale} className="usage-age" />}
+        {shown?.windows.map((window) => (
+          <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
+        ))}
+        {line !== null && <p className="usage-note">{line}</p>}
       </div>
-      {stale !== null && <UsageAge stale={stale} className="usage-age" />}
-      {limits?.windows.map((window) => (
-        <WindowRow key={window.id} window={window} stale={stale !== null} now={now} />
-      ))}
     </div>
   );
 }

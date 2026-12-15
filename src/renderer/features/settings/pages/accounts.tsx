@@ -14,20 +14,24 @@ import {
   Button,
   Collapsible,
   CopyButton,
+  cx,
   IconButton,
   Meter,
   SettingsRow,
   Tooltip,
 } from '../../../ui';
 import {
-  AccountEnd,
+  AccountChoice,
+  AccountRow,
+  AddAccount,
   AddedAccounts,
   accountNamesNow,
   addressesOf,
   SignInButton,
   SignInFlow,
-  UseControl,
+  tabStop,
   useSignInWay,
+  useToolAccounts,
 } from '../../accounts';
 import { ACTION, ToolVersion, UpdateBlock, useUpdateFailed } from '../../toolUpdates/card';
 import { awaiting, staleness, toneOf, windowName } from '../../usage/model';
@@ -149,11 +153,7 @@ function HomeUsage({
   if (usage.windows.length > 0) {
     const stale = staleness(usage, now);
     return (
-      <section
-        className="settings-block settings-usages"
-        aria-label={s.usage(provider.name)}
-        data-home-usage=""
-      >
+      <section className="settings-usages" aria-label={s.usage(provider.name)} data-home-usage="">
         {usage.windows.map((window) => (
           <WindowUsage
             key={window.id}
@@ -168,7 +168,7 @@ function HomeUsage({
   }
   const line = usage.refusal?.text ?? (usage.unavailable === '' ? null : usage.unavailable);
   return line === null ? null : (
-    <p className="settings-block settings-note" data-home-usage="">
+    <p className="settings-note" data-home-usage="">
       {line}
     </p>
   );
@@ -265,79 +265,35 @@ function CheckAgain() {
   );
 }
 
-function ToolCard({
+/**
+ * The tool's own account's usage: its windows, or that they are being read, or why there are
+ * none. Under the own account's row (`block` false), or as blocks of the card when the tool has
+ * no account row.
+ */
+function OwnUsage({
   provider,
-  others,
   usage,
   usageError,
+  block,
 }: {
   readonly provider: ProviderStatus;
-  /** Every address the tools are signed in with: each half-hidden one shows enough to tell. */
-  readonly others: readonly string[];
   readonly usage: ProviderLimits | undefined;
   readonly usageError: string | null;
+  readonly block: boolean;
 }) {
   const s = useStrings(strings);
   const usageWords = useStrings(usageStrings);
   const language = useLanguage();
   const now = useNow();
-  const account = provider.account;
-  const note = toolNote(provider);
+  if (provider.state !== 'ready') return null;
   const stale = usage === undefined ? null : staleness(usage, now);
-  const waiting = provider.state === 'ready' ? awaiting(usage) : null;
-  // One retry per card: after a failed update, its Try again is the one.
-  const updateFailed = useUpdateFailed(provider.id);
-  // A tool the app can sign in to offers Sign in in place of Check again.
-  const way = useSignInWay(provider.id);
-  // The state is said once: by the tool's own line when it has one, else by the badge.
-  const state =
-    provider.state === 'ready' || note !== null
-      ? null
-      : provider.state === 'signedOut'
-        ? s.signedOut
-        : provider.state === 'unsupported'
-          ? s.unsupported
-          : s.failed;
+  const waiting = awaiting(usage);
+  const blockOf = (name?: string): string | undefined =>
+    cx(block && 'settings-block', name) || undefined;
   return (
-    <div className="ui-settings-card">
-      <SettingsRow
-        id={rowDomId('accounts', provider.id)}
-        leading={<ProviderMark id={provider.id} size={MARK} />}
-        label={provider.name}
-        {...(provider.version === null ? {} : { detail: <ToolVersion provider={provider} /> })}
-        {...(note === null
-          ? {}
-          : {
-              helper:
-                note.kind === 'reason' ? (
-                  note.text
-                ) : (
-                  <FailedCheck name={provider.name} detail={note.detail} />
-                ),
-            })}
-      >
-        {provider.state !== 'ready' ? (
-          <>
-            {provider.state === 'signedOut' && way !== null ? (
-              <SignInButton provider={provider} />
-            ) : (
-              !updateFailed && <CheckAgain />
-            )}
-            {state !== null && (
-              <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
-            )}
-          </>
-        ) : (
-          <AccountEnd provider={provider} others={others}>
-            {account?.plan != null && <Badge>{account.plan}</Badge>}
-            <UseControl provider={provider} homeId={OWN_HOME} />
-          </AccountEnd>
-        )}
-      </SettingsRow>
-      <SignInFlow provider={provider} />
-      <UpdateBlock provider={provider} />
-      {provider.state === 'ready' && usage !== undefined && usage.windows.length > 0 && (
-        <section className="settings-block settings-usages" aria-label={s.usage(provider.name)}>
+    <>
+      {usage !== undefined && usage.windows.length > 0 && (
+        <section className={blockOf('settings-usages')} aria-label={s.usage(provider.name)}>
           {usage.windows.map((window) => (
             <WindowUsage
               key={window.id}
@@ -351,11 +307,11 @@ function ToolCard({
       )}
       {waiting !== null &&
         (waiting.failed === null ? (
-          <p className="settings-block settings-note" data-usage-reading="">
+          <p className={blockOf('settings-note')} data-usage-reading="">
             {usageWords.reading}
           </p>
         ) : (
-          <div className="settings-block">
+          <div className={blockOf()}>
             <ErrorLine
               text={s.usageFailed}
               reason={waiting.failed}
@@ -365,19 +321,18 @@ function ToolCard({
         ))}
       {/* A tool with no figure: its one reason, said here and nowhere else in the app; and,
           while it holds, the sentence it refused a turn with on its limit. */}
-      {provider.state === 'ready' &&
-        usage !== undefined &&
+      {usage !== undefined &&
         usage.windows.length === 0 &&
         (usage.unavailable !== null || usage.refusal != null) && (
-          <div className="settings-block usage-none">
+          <div className={blockOf('usage-none')}>
             {usage.unavailable !== null && <p data-usage-reason="">{usage.unavailable}</p>}
             {usage.refusal != null && (
               <RefusalLine line={refusalLine(provider.name, usage.refusal, now, language)} />
             )}
           </div>
         )}
-      {provider.state === 'ready' && usage === undefined && usageError !== null && (
-        <div className="settings-block">
+      {usage === undefined && usageError !== null && (
+        <div className={blockOf()}>
           <ErrorLine
             text={s.usageFailed}
             reason={usageError}
@@ -385,11 +340,137 @@ function ToolCard({
           />
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * One tool: a head with its mark, name and version (and what the tool itself needs: Sign in,
+ * Check again, an update), then one row per account, its own first. A tool with more than one
+ * account lists them as one choice of the account in use.
+ */
+function ToolCard({
+  provider,
+  others,
+  usage,
+  usageError,
+}: {
+  readonly provider: ProviderStatus;
+  /** Every address the tools are signed in with: each half-hidden one shows enough to tell. */
+  readonly others: readonly string[];
+  readonly usage: ProviderLimits | undefined;
+  readonly usageError: string | null;
+}) {
+  const s = useStrings(strings);
+  const account = provider.account;
+  const note = toolNote(provider);
+  // One retry per card: after a failed update, its Try again is the one.
+  const updateFailed = useUpdateFailed(provider.id);
+  // A tool the app can sign in to offers Sign in in place of Check again.
+  const way = useSignInWay(provider.id);
+  const accounts = useToolAccounts(provider);
+  const several = accounts.length > 1;
+  const stop = tabStop(accounts);
+  const ready = provider.state === 'ready';
+  const signedOut = provider.state === 'signedOut';
+  // The own account has a row when the tool names it (its address or its plan), and in a choice
+  // of accounts, where it is one of them, signed in or not.
+  const ownRow = several
+    ? ready || signedOut
+    : ready && account !== null && (account.label !== null || account.plan !== null);
+  // What the head says is the tool's: a signed-out own account in a row says it there.
+  const headNote = ownRow ? null : note;
+  // The state is said once: by the tool's own line when it has one, else by the badge.
+  const state = (shown: typeof note) =>
+    ready || shown !== null
+      ? null
+      : signedOut
+        ? s.signedOut
+        : provider.state === 'unsupported'
+          ? s.unsupported
+          : s.failed;
+  const headState = ownRow ? null : state(headNote);
+  const rows = (
+    <>
+      {ownRow && (
+        <AccountRow
+          provider={provider}
+          homeId={OWN_HOME}
+          address={account?.label ?? null}
+          others={others}
+          choice={several ? (accounts.find((entry) => entry.homeId === OWN_HOME) ?? null) : null}
+          tabStop={stop === OWN_HOME}
+          data={{ 'data-own-account': provider.id }}
+          end={
+            ready ? (
+              account?.plan != null && <Badge>{account.plan}</Badge>
+            ) : (
+              <>
+                <SignInButton provider={provider} />
+                {state(note) !== null && <Badge tone="warn">{state(note)}</Badge>}
+              </>
+            )
+          }
+        >
+          {ready ? (
+            <OwnUsage provider={provider} usage={usage} usageError={usageError} block={false} />
+          ) : (
+            note?.kind === 'reason' && <p className="settings-note">{note.text}</p>
+          )}
+        </AccountRow>
+      )}
+      {ownRow && <SignInFlow provider={provider} />}
       <AddedAccounts
         provider={provider}
         others={others}
+        accounts={accounts}
+        tabStop={stop}
         usage={(home) => <HomeUsage provider={provider} usage={home.limits} />}
       />
+    </>
+  );
+  return (
+    <div className="ui-settings-card">
+      <SettingsRow
+        id={rowDomId('accounts', provider.id)}
+        leading={<ProviderMark id={provider.id} size={MARK} />}
+        label={provider.name}
+        {...(provider.version === null ? {} : { detail: <ToolVersion provider={provider} /> })}
+        {...(headNote === null
+          ? {}
+          : {
+              helper:
+                headNote.kind === 'reason' ? (
+                  headNote.text
+                ) : (
+                  <FailedCheck name={provider.name} detail={headNote.detail} />
+                ),
+            })}
+      >
+        {!ready && !(ownRow && signedOut) && (
+          <>
+            {signedOut && way !== null ? (
+              <SignInButton provider={provider} />
+            ) : (
+              !updateFailed && <CheckAgain />
+            )}
+            {headState !== null && <Badge tone={signedOut ? 'warn' : 'bad'}>{headState}</Badge>}
+          </>
+        )}
+      </SettingsRow>
+      {!ownRow && <SignInFlow provider={provider} />}
+      <UpdateBlock provider={provider} />
+      {!ownRow && (
+        <OwnUsage provider={provider} usage={usage} usageError={usageError} block={true} />
+      )}
+      {several ? (
+        <AccountChoice provider={provider} className="acc-rows">
+          {rows}
+        </AccountChoice>
+      ) : (
+        <div className="acc-rows">{rows}</div>
+      )}
+      <AddAccount provider={provider} />
     </div>
   );
 }

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import { type AccountHome, accountKey, OWN_HOME } from '../../../../shared/accounts';
 import type { ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { PROVIDERS } from '../../../dev/composer/fixtures';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui';
+import { freezeAccounts } from '../../accounts/store';
 import { limits, providers } from '../../settings/data/stores';
+import { openSettings } from '../../settings/dialog-store';
 import { freezeUsage } from '../store';
 import { UsageIndicator } from '../UsageIndicator';
 import { type UsageDevWords, usageDevStrings } from './strings';
@@ -156,20 +159,84 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
   ];
 }
 
+/**
+ * Codex with three accounts: its own (a long address, a plan, a name kept from when the own
+ * account could be renamed, which is not shown), one added and named, with its figure, and one
+ * added and signed in whose figure is not known yet. The own one is in use.
+ */
+function codexAccounts(now: number): Parameters<typeof freezeAccounts>[0] {
+  const month = (usedPercent: number): ProviderLimits => ({
+    providerId: 'codex',
+    account: null,
+    state: 'ok',
+    updatedAt: now - MINUTE,
+    unavailable: null,
+    windows: [
+      {
+        id: 'primary',
+        label: 'Monthly credits',
+        usedPercent,
+        resetsAt: now + 20 * DAY,
+        durationMs: 30 * DAY,
+      },
+    ],
+  });
+  const home = (id: string, account: string, limits: ProviderLimits | null): AccountHome => ({
+    id,
+    providerId: 'codex',
+    createdAt: now - DAY,
+    removed: false,
+    state: 'ready',
+    account,
+    plan: 'Free',
+    reason: null,
+    limits,
+  });
+  return {
+    labels: [
+      { providerId: 'codex', key: accountKey('codex', OWN_ADDRESS), label: 'a' },
+      {
+        providerId: 'codex',
+        key: accountKey('codex', 'ada.home@example.com', 'dev-2'),
+        label: 'a2',
+      },
+    ],
+    homes: [
+      home('dev-2', 'ada.home@example.com', month(0)),
+      home('dev-3', 'ada.studio@example.com', null),
+    ],
+    defaults: { codex: OWN_HOME },
+  };
+}
+
+const OWN_ADDRESS = 'x5kq7m2p9t@privaterelay.example.com';
+
 export function UsageSwitchDev() {
   const w = useStrings(usageDevStrings);
   const [count, setCount] = useState<'six' | 'two'>('six');
+  const [several, setSeveral] = useState(false);
   const [list, setList] = useState<ProviderStatus[] | null>(null);
   useEffect(() => {
-    const kept = tools(count);
+    const kept = tools(count).map((entry) =>
+      several && entry.id === 'codex'
+        ? { ...entry, account: { label: OWN_ADDRESS, plan: 'Free' } }
+        : entry,
+    );
     const ids = new Set(kept.map((entry) => entry.id));
     const figures = usage(Date.now(), w).filter((entry) => ids.has(entry.providerId));
     providers.freeze(kept);
     limits.freeze(figures);
     freezeUsage({ limits: figures, providers: kept });
+    freezeAccounts(several ? codexAccounts(Date.now()) : null);
     setList(kept);
-  }, [w, count]);
-  useEffect(() => () => freezeUsage(null), []);
+  }, [w, count, several]);
+  useEffect(
+    () => () => {
+      freezeUsage(null);
+      freezeAccounts(null);
+    },
+    [],
+  );
   if (list === null) return null;
   return (
     <div className="flex flex-col gap-16 p-24 text-ui" data-usage-switch="">
@@ -192,6 +259,23 @@ export function UsageSwitchDev() {
           onClick={() => setCount('two')}
         >
           Two tools
+        </Button>
+        <Button
+          size={28}
+          variant={several ? 'primary' : 'outline'}
+          data-several=""
+          aria-pressed={several}
+          onClick={() => setSeveral((on) => !on)}
+        >
+          Codex with three accounts
+        </Button>
+        <Button
+          size={28}
+          variant="outline"
+          data-open-accounts=""
+          onClick={() => openSettings('accounts', 'codex')}
+        >
+          Open Accounts
         </Button>
       </div>
       {/* One ring per tool with something to show, each opening on its own. */}

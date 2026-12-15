@@ -1,11 +1,12 @@
 /**
  * The accounts a person adds to a tool that can keep more than one (`HOME_TOOLS`): one row each
- * under the tool's own, with its name, its half-hidden address, its plan, In use or Use, and a
- * menu (Rename, Remove). Add account makes a folder for it inside the app's data folder that holds
- * only its sign-in (everything else is the tool's own home, linked) and starts the tool's own
- * sign-in there. A tool with a second store in its own home instead (`STORE_TOOLS`, Antigravity)
- * holds one added account there: once it exists, Add account is absent, with no line. A tool that
- * keeps one account says so in one line and has no Add account.
+ * under the tool's own, with its name, its half-hidden address, its plan, its mark in the choice
+ * of the account in use, and a menu (Rename, Remove). Add account makes a folder for it inside
+ * the app's data folder that holds only its sign-in (everything else is the tool's own home,
+ * linked) and starts the tool's own sign-in there. A tool with a second store in its own home
+ * instead (`STORE_TOOLS`, Antigravity) holds one added account there: once it exists, Add account
+ * is absent, with no line. A tool that keeps one account says so in one line and has no Add
+ * account.
  */
 import { type ReactNode, useState } from 'react';
 import {
@@ -16,10 +17,10 @@ import {
 } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
-import { Badge, Button, MenuItem, SettingsRow, Spinner } from '../../ui';
+import { Badge, Button, MenuItem, Spinner } from '../../ui';
 import { confirm } from '../../ui/ConfirmDialog';
-import { AccountEnd } from './AccountName';
-import { UseControl } from './InUse';
+import { AccountRow } from './AccountName';
+import type { ToolAccount } from './InUse';
 import { SignInFlow } from './SignIn';
 import { addAccount, removeAccount, signIn, useHomes, useSignIn } from './store';
 import { accountsStrings } from './strings';
@@ -44,6 +45,8 @@ function HomeRow({
   provider,
   home,
   others,
+  choice,
+  tabStop,
   onRemove,
   removing = false,
   usage,
@@ -51,6 +54,8 @@ function HomeRow({
   readonly provider: ProviderStatus;
   readonly home: AccountHome;
   readonly others: readonly string[];
+  readonly choice: ToolAccount | null;
+  readonly tabStop: boolean;
   readonly onRemove: () => void;
   /** Its tool is signing it out. */
   readonly removing?: boolean;
@@ -59,87 +64,87 @@ function HomeRow({
   const s = useStrings(accountsStrings);
   const current = useSignIn(provider.id, home.id);
   const [starting, setStarting] = useState(false);
-  const menu = (
-    <MenuItem icon="trash" onSelect={onRemove}>
-      {s.remove}
-    </MenuItem>
-  );
   return (
     <>
-      <SettingsRow
-        label={s.addedAccount}
-        {...(home.state === 'error' && home.reason !== null ? { helper: home.reason } : {})}
-      >
-        <span className="acc-home" data-account-home={home.id} data-home-state={home.state}>
-          {removing && <Spinner size={12} />}
-          {home.state === 'checking' && (
-            <span className="settings-quiet acc-checking">
-              <Spinner size={12} />
-              {s.checkingAccount}
-            </span>
-          )}
-          {home.state === 'signedOut' && current === null && (
-            <Button
-              size={ACTION}
-              variant="outline"
-              loading={starting}
-              data-sign-in={`${provider.id}:${home.id}`}
-              onClick={() => {
-                setStarting(true);
-                void signIn(provider.id, home.id)
-                  .catch(() => undefined)
-                  .finally(() => setStarting(false));
-              }}
-            >
-              {s.signIn}
-            </Button>
-          )}
-          {home.state === 'signedOut' && <Badge tone="warn">{s.signedOut}</Badge>}
-          {home.state === 'error' && <Badge tone="bad">{s.failed}</Badge>}
-          <AccountEnd
-            provider={provider}
-            others={others}
-            homeId={home.id}
-            address={home.account}
-            menu={menu}
-          >
+      <AccountRow
+        provider={provider}
+        homeId={home.id}
+        address={home.account}
+        fallback={s.addedAccount}
+        others={others}
+        choice={choice}
+        tabStop={tabStop}
+        data={{ 'data-account-home': home.id, 'data-home-state': home.state }}
+        menu={
+          <MenuItem icon="trash" onSelect={onRemove}>
+            {s.remove}
+          </MenuItem>
+        }
+        end={
+          <>
+            {removing && <Spinner size={12} />}
+            {home.state === 'checking' && (
+              <span className="settings-quiet acc-checking">
+                <Spinner size={12} />
+                {s.checkingAccount}
+              </span>
+            )}
+            {home.state === 'signedOut' && current === null && (
+              <Button
+                size={ACTION}
+                variant="outline"
+                loading={starting}
+                data-sign-in={`${provider.id}:${home.id}`}
+                onClick={() => {
+                  setStarting(true);
+                  void signIn(provider.id, home.id)
+                    .catch(() => undefined)
+                    .finally(() => setStarting(false));
+                }}
+              >
+                {s.signIn}
+              </Button>
+            )}
+            {home.state === 'signedOut' && <Badge tone="warn">{s.signedOut}</Badge>}
+            {home.state === 'error' && <Badge tone="bad">{s.failed}</Badge>}
             {home.state === 'ready' && home.plan !== null && <Badge>{home.plan}</Badge>}
-            <UseControl provider={provider} homeId={home.id} />
-          </AccountEnd>
-        </span>
-      </SettingsRow>
+          </>
+        }
+      >
+        {home.state === 'error' && home.reason !== null ? (
+          <p className="settings-note">{home.reason}</p>
+        ) : home.state === 'ready' ? (
+          usage?.(home)
+        ) : null}
+      </AccountRow>
       <SignInFlow provider={provider} homeId={home.id} />
-      {home.state === 'ready' && usage?.(home)}
     </>
   );
 }
 
-/** Under a tool's own account: the ones the person added, and Add account (or why there is none). */
+/** Under a tool's own account: one row for each account the person added. */
 export function AddedAccounts({
   provider,
   others,
+  accounts,
+  tabStop,
   usage,
 }: {
   readonly provider: ProviderStatus;
   /** Every address the person is signed in with, so each half-hidden one tells itself apart. */
   readonly others: readonly string[];
-  /** An added account's own usage, drawn as the tool's card draws its own. */
+  /** The tool's accounts in the choice (`useToolAccounts`). */
+  readonly accounts: readonly ToolAccount[];
+  /** The account whose mark Tab reaches. */
+  readonly tabStop: string | null;
+  /** An added account's own usage, drawn as the tool's own account draws its own. */
   readonly usage?: (home: AccountHome) => ReactNode;
 }) {
   const s = useStrings(accountsStrings);
   const homes = useHomes(provider.id);
-  const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  if (provider.state === 'notInstalled') return null;
-  if (!canAddAccount(provider.id)) {
-    const why = oneAccountLine(provider, s);
-    return why === null ? null : (
-      <p className="settings-block settings-note" data-one-account={provider.id}>
-        {why}
-      </p>
-    );
-  }
+  if (provider.state === 'notInstalled' || !canAddAccount(provider.id)) return null;
   const all = [
     ...others,
     ...homes.flatMap((home) => (home.account === null ? [] : [home.account])),
@@ -152,6 +157,8 @@ export function AddedAccounts({
           provider={provider}
           home={home}
           others={all}
+          choice={accounts.find((account) => account.homeId === home.id) ?? null}
+          tabStop={tabStop === home.id}
           {...(usage === undefined ? {} : { usage })}
           removing={removing === home.id}
           onRemove={() => {
@@ -179,28 +186,47 @@ export function AddedAccounts({
           }}
         />
       ))}
-      {/* A tool with a second store holds one added account: then there is nothing to add. */}
-      {canAddAnother(provider.id, homes) && (
-        <div className="settings-block acc-add" data-add-account-block={provider.id}>
-          <Button
-            size={ACTION}
-            variant="outline"
-            icon="plus"
-            loading={adding}
-            data-add-account={provider.id}
-            onClick={() => {
-              setAdding(true);
-              setFailure(null);
-              void addAccount(provider.id)
-                .catch(() => setFailure(s.addFailed))
-                .finally(() => setAdding(false));
-            }}
-          >
-            {s.addAccount}
-          </Button>
-          {failure !== null && <span className="settings-note">{failure}</span>}
-        </div>
-      )}
+      {failure !== null && <p className="settings-block settings-note">{failure}</p>}
     </>
+  );
+}
+
+/** At a tool's card's foot: Add account, or why the tool keeps one account. */
+export function AddAccount({ provider }: { readonly provider: ProviderStatus }) {
+  const s = useStrings(accountsStrings);
+  const homes = useHomes(provider.id);
+  const [adding, setAdding] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (provider.state === 'notInstalled') return null;
+  if (!canAddAccount(provider.id)) {
+    const why = oneAccountLine(provider, s);
+    return why === null ? null : (
+      <p className="settings-block settings-note" data-one-account={provider.id}>
+        {why}
+      </p>
+    );
+  }
+  // A tool with a second store holds one added account: then there is nothing to add.
+  if (!canAddAnother(provider.id, homes)) return null;
+  return (
+    <div className="settings-block acc-add" data-add-account-block={provider.id}>
+      <Button
+        size={ACTION}
+        variant="outline"
+        icon="plus"
+        loading={adding}
+        data-add-account={provider.id}
+        onClick={() => {
+          setAdding(true);
+          setFailure(null);
+          void addAccount(provider.id)
+            .catch(() => setFailure(s.addFailed))
+            .finally(() => setAdding(false));
+        }}
+      >
+        {s.addAccount}
+      </Button>
+      {failure !== null && <span className="settings-note">{failure}</span>}
+    </div>
   );
 }
