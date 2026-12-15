@@ -530,6 +530,8 @@ export interface TurnSummary {
   readonly durationMs: number;
   /** The model that answered, as the tool names it. */
   readonly model: string | null;
+  /** That model's name in the tool's model list, when the list was read; absent otherwise. */
+  readonly modelName?: string;
   readonly filesChanged: number;
   readonly added: number;
   readonly removed: number;

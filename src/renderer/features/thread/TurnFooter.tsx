@@ -69,7 +69,7 @@ export const TurnFooter = memo(function TurnFooter({
     ),
     summary.durationMs >= 1000 && <span key="time">{formatDuration(summary.durationMs)}</span>,
     summary.model !== null && summary.model !== '' && (
-      <span key="model">{modelLabel(summary.model)}</span>
+      <span key="model">{modelLabel(summary.model, summary.modelName)}</span>
     ),
     files !== false &&
       (openChanges !== undefined && turnId !== null ? (

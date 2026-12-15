@@ -1751,6 +1751,14 @@ export class SessionEngine {
     }
   }
 
+  /** A turn's summary with its model's name as the tool's model list gives it, once read. */
+  #named(threadId: string, summary: TurnSummary): TurnSummary {
+    const providerId = this.#store.getThread(threadId)?.providerId;
+    if (summary.model === null || providerId === undefined) return summary;
+    const name = this.#o.providers.modelName(providerId, summary.model);
+    return name === null ? summary : { ...summary, modelName: name };
+  }
+
   #endTurn(
     runtime: Runtime,
     status: TurnSummary['status'],
@@ -1790,7 +1798,10 @@ export class SessionEngine {
     // turn's end, on a line of its own: the end says why it stopped, this what still waits.
     const waiting =
       status !== 'completed' && runtime.sendNow === null ? this.#dropFires(runtime.threadId) : 0;
-    const summary = summarize(toolItems, status, turn.startedAt, now, turnModel, error);
+    const summary = this.#named(
+      runtime.threadId,
+      summarize(toolItems, status, turn.startedAt, now, turnModel, error),
+    );
     runtime.log.add({ kind: 'turnEnd', turnId: turn.id, summary });
     if (waiting > 0) {
       this.#addNotice(runtime, turn, 'info', 'queueHeld', this.#o.strings().queueHeld(waiting));
