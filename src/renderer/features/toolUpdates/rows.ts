@@ -24,12 +24,7 @@ export type RowState =
   /** It went well: the version the tool reports now. */
   | { readonly kind: 'done'; readonly version: string }
   /** It went wrong: why, when known. */
-  | { readonly kind: 'failed'; readonly failure: UpdateFailure | null }
-  /**
-   * A newer major: told, with Show. Its card holds the maker's command, or, once Complot was
-   * checked with that major (`checked`), its Update and the confirmation it needs.
-   */
-  | { readonly kind: 'major'; readonly version: string; readonly checked: boolean };
+  | { readonly kind: 'failed'; readonly failure: UpdateFailure | null };
 
 export interface UpdateRow {
   readonly providerId: string;
@@ -52,10 +47,7 @@ export function doneKey(tool: Pick<ToolUpdate, 'providerId' | 'updatedTo'>): str
 function stateOf(tool: ToolUpdate, nameOf: (providerId: string | null) => string): RowState | null {
   switch (tool.phase) {
     case null:
-      if (tool.available && tool.updatable && tool.latest !== null) return { kind: 'offer' };
-      return tool.major === null
-        ? null
-        : { kind: 'major', version: tool.major.version, checked: tool.major.checked };
+      return tool.available && tool.updatable && tool.latest !== null ? { kind: 'offer' } : null;
     case 'waiting':
       return { kind: 'waiting', hold: tool.hold };
     case 'queued':
@@ -87,14 +79,12 @@ export function rowsOf(
     if (tool.phase === 'done' && gone.has(doneKey(tool))) continue;
     const row = stateOf(tool, nameOf);
     if (row === null) continue;
-    // A major's row is put away by its own version: a later update in the line is told again.
-    const latest = row.kind === 'major' ? row.version : tool.latest;
-    if (closed.has(closeKey({ providerId: tool.providerId, latest }))) continue;
+    if (closed.has(closeKey(tool))) continue;
     rows.push({
       providerId: tool.providerId,
       name: tool.name,
       installed: tool.installed,
-      latest,
+      latest: tool.latest,
       state: row,
     });
   }

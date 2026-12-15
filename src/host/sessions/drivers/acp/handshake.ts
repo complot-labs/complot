@@ -15,6 +15,8 @@ export interface HandshakeResult {
   readonly notifications: readonly { readonly method: string; readonly params: unknown }[];
   /** The answer to `ask`, when one was asked. */
   readonly answer?: unknown;
+  /** Why `ask` failed, when it was asked with `keep`. */
+  readonly askError?: unknown;
 }
 
 export interface HandshakeOptions {
@@ -30,9 +32,15 @@ export interface HandshakeOptions {
   readonly signal?: AbortSignal;
   /**
    * One request of the agent's own to make once it is initialized, after the
-   * listening; its failure is the handshake's.
+   * listening, named outright or from the agent's reply (its version); its
+   * failure is the handshake's, or, with `keep`, given back as `askError`.
    */
-  readonly ask?: { readonly method: string; readonly params: unknown; readonly timeoutMs: number };
+  readonly ask?: {
+    readonly method: string | ((result: InitializeResult) => string);
+    readonly params: unknown;
+    readonly timeoutMs: number;
+    readonly keep?: boolean;
+  };
   readonly log: {
     debug(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
@@ -88,13 +96,16 @@ export async function handshake(options: HandshakeOptions): Promise<HandshakeRes
       });
       wake = null;
     }
-    if (options.ask === undefined) return { result, notifications };
-    const answer = await peer.request<unknown>(
-      options.ask.method,
-      options.ask.params,
-      options.ask.timeoutMs,
-    );
-    return { result, notifications, answer };
+    const ask = options.ask;
+    if (ask === undefined) return { result, notifications };
+    const method = typeof ask.method === 'string' ? ask.method : ask.method(result);
+    try {
+      const answer = await peer.request<unknown>(method, ask.params, ask.timeoutMs);
+      return { result, notifications, answer };
+    } catch (error) {
+      if (ask.keep !== true) throw error;
+      return { result, notifications, askError: error };
+    }
   } finally {
     options.signal?.removeEventListener('abort', stop);
     await process.kill();

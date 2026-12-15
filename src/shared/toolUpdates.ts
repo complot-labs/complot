@@ -44,8 +44,8 @@ export type UpdateFailure =
   | { readonly kind: 'timeout'; readonly afterMs: number };
 
 /**
- * A move to a newer major whose install failed (`updateMajor`): the app then puts the version
- * that was installed back.
+ * An update made of steps (an npm install moved to another package, `plans.ts`) whose install
+ * failed: the app then puts the version that was installed back.
  */
 export interface PutBack {
   /** The version that was installed before, and is put back. */
@@ -54,23 +54,6 @@ export interface PutBack {
   readonly done: boolean;
   /** The line that puts it back, as a person types it in PowerShell. */
   readonly command: string;
-}
-
-/** A major version the tool's maker publishes that Complot has not been checked with. */
-export interface NewMajor {
-  /** The newest version of that major, as the maker writes it. */
-  readonly version: string;
-  /** The maker's own command for it, to copy; null when the maker gives none. */
-  readonly command: string | null;
-  /** Its first start converts the tool's saved data for the new major (OpenCode 2 does). */
-  readonly convertsData: boolean;
-  /** Complot was checked with this major (its driver works with it). */
-  readonly checked: boolean;
-  /**
-   * The app can move this install to it (`updateMajor`), behind a confirmation: checked, and the
-   * app knows the steps (OpenCode's npm install: the old package out, the new one in).
-   */
-  readonly updatable: boolean;
 }
 
 /**
@@ -128,12 +111,7 @@ export interface ToolUpdate {
   readonly failure: UpdateFailure | null;
   /** Reading the newest version failed: what went wrong, in the reader's words. */
   readonly error: string | null;
-  /**
-   * A newer major version than the one Complot has been checked with: told, never offered as
-   * Update. Null when there is none, or with the switch off.
-   */
-  readonly major: NewMajor | null;
-  /** Once a move to a newer major `failed`: whether the old version was put back. */
+  /** Once an update made of steps `failed`: whether the old version was put back. */
   readonly putBack: PutBack | null;
   /** Once `failed`: the tool's own last line, masked; null when it printed nothing. */
   readonly said: string | null;
@@ -154,11 +132,6 @@ export interface ToolUpdatesDomain {
     check: { params: undefined; result: ToolUpdatesState };
     /** Asks for the tool's update; it runs in the background as soon as it can. */
     update: { params: { readonly providerId: string }; result: ToolUpdatesState };
-    /**
-     * Asks for the move to the tool's newer major (`ToolUpdate.major.updatable`): never part of
-     * Update all, only after the person confirmed it.
-     */
-    updateMajor: { params: { readonly providerId: string }; result: ToolUpdatesState };
     /** Asks for the update of every tool with one the app can run; they run one after another. */
     updateAll: { params: undefined; result: ToolUpdatesState };
     /** Takes back an update that has not started (`waiting` or `queued`). */
@@ -213,13 +186,6 @@ function parse(text: string): Parsed | null {
  * is ignored; a date-style version compares by its date only, since the build after it has no
  * order. False when either cannot be read: an update is never claimed on a guess.
  */
-/** The major of a version (its first number); null for a dated version or one not read. */
-export function majorOf(version: string): number | null {
-  const parsed = parse(version);
-  if (parsed === null || DATED.test(version.trim())) return null;
-  return parsed.parts[0] ?? null;
-}
-
 export function isNewerVersion(a: string, b: string): boolean {
   const x = parse(a);
   const y = parse(b);

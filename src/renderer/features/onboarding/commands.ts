@@ -15,7 +15,9 @@ import type { ProviderStatus } from '../../../shared/sessions';
 const INSTALL: Readonly<Record<string, string>> = {
   claude: 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
-  opencode: 'npm install -g opencode-ai',
+  // OpenCode 2's package, the one its maker's install page gives for npm (opencode.ai/docs, read
+  // 2026-12-15); `opencode-ai` is OpenCode 1.
+  opencode: 'npm install -g @opencode/cli',
   grok: 'npm install -g @xai-official/grok',
   cursor: "irm 'https://cursor.com/install?win32=true' | iex",
 };

@@ -2,7 +2,7 @@
  * Pictures of the coding tools' updates running together, in the real built app, for review:
  * three updates at the same moment (each with its own bar and percent), one failed beside one
  * done on their Accounts cards (the failed one with the tool's own last line and exit code), and
- * the row of a newer major Complot has not been checked with.
+ * the row of a tool whose newer version is another major (OpenCode 1 to 2): Update, like any other.
  *
  * Stand-ins only: the scripted demo tool and the recorded Claude Code and Codex load (no real tool
  * starts), and two named stand-ins are checked as Grok and OpenCode (nothing else of them exists).
@@ -85,22 +85,21 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
   const w = WORDS[language];
   const folder = join(RUN, tag);
   const tools: Record<string, StandInTool> = {};
-  const standIn = (id: string, kind: StandInKind, from = INSTALLED): void => {
-    tools[id] = writeStandIn(join(folder, 'tools'), kind, { from, to: LATEST, name: id });
+  const standIn = (id: string, kind: StandInKind, from = INSTALLED, to = LATEST): void => {
+    tools[id] = writeStandIn(join(folder, 'tools'), kind, { from, to, name: id });
   };
   standIn('demo', 'steps');
   standIn('codex', 'steps');
   standIn('grok', 'steps');
   standIn('claude', 'network');
-  // OpenCode at 1.19.6, nothing newer on its own feed; its maker's other feed names 2.5.1.
-  standIn('opencode', 'clean', '1.19.6');
+  // OpenCode at 1.19.6, its feed at 2.5.1: a newer major is a plain update.
+  standIn('opencode', 'clean', '1.19.6', '2.5.1');
   const feed = await startFeed({
     demo: LATEST,
     codex: LATEST,
     grok: LATEST,
     claude: LATEST,
-    opencode: '1.19.6',
-    'opencode-next': '2.5.1',
+    opencode: '2.5.1',
   });
   const dataDir = join(folder, 'data');
   mkdirSync(dataDir, { recursive: true });
@@ -121,7 +120,6 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
           tool: tools[id]?.path,
           feed: feed.url(id),
           ...(NAMED[id] === undefined ? {} : { name: NAMED[id] }),
-          ...(id === 'opencode' ? { next: feed.url('opencode-next') } : {}),
         })),
         delayMs: 1500,
         limitMs: 15_000,
@@ -152,7 +150,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     await shot(
       page,
       `three-together-${tag}`,
-      `Demo, Codex and Grok updating at the same moment: each row "Updating…" with its own bar and its own percent; Claude Code still offers Update; OpenCode's row says version 2 is out, not yet checked, with Show (${tag})`,
+      `Demo, Codex and Grok updating at the same moment: each row "Updating…" with its own bar and its own percent; Claude Code and OpenCode (1.19.6 → 2.5.1) still offer Update (${tag})`,
     );
 
     // They end; Claude Code's update fails while Codex's "Up to date" stands on its card.
@@ -179,8 +177,8 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es', width: number
     await page.waitForTimeout(4500);
     await shot(
       page,
-      `newer-major-row-${tag}`,
-      `the rows left: Claude Code failed with Show, and OpenCode "Version 2 is out, not yet checked with Complot" with Show and no Update (${tag})`,
+      `opencode-two-row-${tag}`,
+      `the rows left: Claude Code failed with Show, and OpenCode 1.19.6 → 2.5.1 with Update, like any other row (${tag})`,
     );
   } finally {
     await app.close();

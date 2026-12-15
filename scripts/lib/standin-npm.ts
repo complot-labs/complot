@@ -136,6 +136,8 @@ export interface StandInNpm {
   calls(): string[];
   /** Makes the next installs fail: the new package's, the old one's put back, or neither. */
   fail(steps: { readonly install?: boolean; readonly restore?: boolean }): void;
+  /** Makes the next installs of the new package hang until stopped, or not. */
+  hold(steps: { readonly install?: boolean }): void;
 }
 
 /**
@@ -168,6 +170,11 @@ export function writeStandInNpm(folder: string, versionFile: string): StandInNpm
       '}',
       "if (args[0] === 'install') {",
       "  const back = args.includes('--prefer-offline');",
+      '  if (!back && config.hold) {',
+      "    console.log('npm http fetch GET 200 (held)');",
+      '    setInterval(() => undefined, 60_000);',
+      '    return;',
+      '  }',
       '  if (back ? config.restore : config.install) {',
       "    console.error('npm error code ECONNRESET');",
       "    console.error('npm error network aborted');",
@@ -181,16 +188,19 @@ export function writeStandInNpm(folder: string, versionFile: string): StandInNpm
       '',
     ].join('\n'),
   );
-  const write = (steps: { readonly install?: boolean; readonly restore?: boolean }): void =>
+  let failing: { readonly install?: boolean; readonly restore?: boolean } = {};
+  let holding = false;
+  const write = (): void =>
     writeFileSync(
       config,
       JSON.stringify({
         versionFile,
-        install: steps.install ?? false,
-        restore: steps.restore ?? false,
+        install: failing.install ?? false,
+        restore: failing.restore ?? false,
+        hold: holding,
       }),
     );
-  write({});
+  write();
   writeFileSync(callsFile, '');
   writeFileSync(
     path,
@@ -202,6 +212,13 @@ export function writeStandInNpm(folder: string, versionFile: string): StandInNpm
       readFileSync(callsFile, 'utf8')
         .split(/\r?\n/)
         .filter((line) => line.trim() !== ''),
-    fail: write,
+    fail: (steps) => {
+      failing = steps;
+      write();
+    },
+    hold: (steps) => {
+      holding = steps.install ?? false;
+      write();
+    },
   };
 }

@@ -14,13 +14,13 @@
  * once into one scratch prefix), so they take no turns either. Before it runs, the tool is made quiet: its idle sessions and
  * shared processes close and nothing new of it starts; after, the tool is asked again (version,
  * models, abilities) and what waited for it goes on, on the new version. A failure ends only its
- * own update.
+ * own update. An update ended well is told as done once the tool reports the new version, or
+ * after `READ_LIMIT_MS` with the version it installed. A newer version is an update whatever
+ * its number.
  */
 import type { ProviderStatus } from '../../shared/sessions';
 import {
   isNewerVersion,
-  majorOf,
-  type NewMajor,
   type PutBack,
   pending,
   type ToolUpdate,
@@ -31,12 +31,34 @@ import {
 } from '../../shared/toolUpdates';
 import { type Classified, classify } from './classify';
 import { outputForLog, saidOf } from './mask';
-import { commandLine, type Launch, launchLine, moveLaunch, type Plan, typedCommand } from './plans';
+import {
+  commandLine,
+  type Launch,
+  launchAt,
+  launchLine,
+  type NpmMove,
+  type Plan,
+  typedCommand,
+} from './plans';
 import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
 /** After the window is first shown, or shown again with a check due. */
 export const START_DELAY_MS = 30_000;
 export const EVERY_MS = 6 * 60 * 60 * 1000;
+/**
+ * How long a finished update waits for the tool to be read again before it is told as done with
+ * the version it installed; the read goes on and its version follows.
+ */
+export const READ_LIMIT_MS = 20_000;
+
+/**
+ * Where a move between packages is noted while it runs (`index.ts`: one row in the app's
+ * database), so a start that finds the tool gone after a move that never ended can install it.
+ */
+export interface MoveNote {
+  begin(providerId: string, move: NpmMove, version: string): void;
+  end(providerId: string): void;
+}
 
 export interface Timers {
   set(run: () => void, ms: number): unknown;
@@ -74,6 +96,10 @@ export interface CheckerOptions {
   readonly now?: () => number;
   /** How long after the window is shown the first check runs (`START_DELAY_MS`). */
   readonly startDelayMs?: number;
+  /** How long a finished update waits for the tool's new version (`READ_LIMIT_MS`). */
+  readonly readLimitMs?: number;
+  /** Notes a move between packages while it runs. */
+  readonly note?: MoveNote;
 }
 
 /** What one check found about one tool. */
@@ -84,30 +110,30 @@ interface Entry {
   latest: string | null;
   plan: Plan;
   error: string | null;
-  /**
-   * A newer major than the one installed: told; never part of Update. When Complot was checked
-   * with it and knows the steps, it moves there with `updateMajor`, after a confirmation.
-   */
-  major: NewMajor | null;
 }
 
 /** An update the person asked for, until it is dismissed. */
 interface Asked {
   /** The order it was asked in: the earliest that can run, runs. */
   readonly order: number;
-  /** What runs: the plan as it was when it was asked. */
+  /** What runs: the plan as it was when it was asked, its launch at the version read. */
   readonly plan: Plan;
+  /** The version the check read when it was asked: what the update installs. */
+  readonly target: string | null;
   phase: UpdatePhase;
   hold: UpdateHold | null;
   after: string | null;
   progress: number | null;
   updatedTo: string | null;
   failure: UpdateFailure | null;
-  /** A failed move to a newer major: the old version put back, or the line that does it. */
+  /** A failed move between packages: the old version put back, or the line that does it. */
   putBack: PutBack | null;
   /** What the failed step printed, when the update had steps: where its last line is read. */
   said: string | null;
 }
+
+/** A read that did not end in time. */
+const LATE = Symbol('late');
 
 const realTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms),
@@ -172,7 +198,6 @@ export class ToolUpdatesChecker {
         updatedTo: asked?.updatedTo ?? null,
         failure: asked?.failure ?? null,
         error: enabled ? entry.error : null,
-        major: enabled ? entry.major : null,
         putBack: asked?.phase === 'failed' ? asked.putBack : null,
         said:
           asked?.phase === 'failed'
@@ -229,22 +254,6 @@ export class ToolUpdatesChecker {
     return this.state();
   }
 
-  /**
-   * Asks for the move to the tool's newer major, which the person confirmed: the app's own steps
-   * (`moveLaunch`), at the version the check read. Never part of `updateAll`.
-   */
-  updateMajor(providerId: string): ToolUpdatesState {
-    const entry = this.#entries.get(providerId);
-    const move = entry?.plan.move;
-    if (entry === undefined || entry.major === null || !entry.major.updatable || !move) {
-      throw new Error('The app cannot move this tool to its newer version');
-    }
-    const launch = moveLaunch(move, entry.major.version, entry.installed);
-    this.#ask(entry, { ...entry.plan, launch, command: launchLine(launch), folder: move.prefix });
-    this.#next();
-    return this.state();
-  }
-
   /** Asks for every update the app can run, in the order the tools are listed. */
   updateAll(): ToolUpdatesState {
     for (const entry of this.#entries.values()) {
@@ -295,57 +304,28 @@ export class ToolUpdatesChecker {
 
   // ---------------------------------------------------------------- inside
 
-  /** An update the app may run: newer, and inside a major Complot was checked with. */
+  /** An update the app may run: the maker publishes a newer version, whatever its number. */
   #available(entry: Entry): boolean {
-    if (entry.latest === null || !isNewerVersion(entry.latest, entry.installed)) return false;
-    const ceiling = this.#ceiling(entry.plan, entry.installed);
-    return ceiling === null || (majorOf(entry.latest) ?? 0) <= ceiling;
-  }
-
-  /** The highest major updates may reach: the one checked with, or the one installed if higher. */
-  #ceiling(plan: Plan, installed: string): number | null {
-    if (plan.major === undefined) return null;
-    return Math.max(plan.major.checked, majorOf(installed) ?? plan.major.checked);
-  }
-
-  /** A newer major: from the install's own feed when it moved there, else from the maker's next. */
-  async #newMajor(plan: Plan, installed: string, own: string | null, signal: AbortSignal) {
-    const ceiling = this.#ceiling(plan, installed);
-    if (ceiling === null || plan.major === undefined) return null;
-    if (own !== null && (majorOf(own) ?? 0) > ceiling) {
-      const command = plan.command === null ? null : typedCommand(plan.command);
-      return { version: own, command, convertsData: false, checked: false, updatable: false };
-    }
-    const next = plan.major.successor;
-    if (next === null) return null;
-    try {
-      const version = await this.#o.latest({ ...plan, feed: next.feed }, signal);
-      const major = majorOf(version) ?? 0;
-      if (major <= (majorOf(installed) ?? 0)) return null;
-      const checked = major <= plan.major.checked;
-      return {
-        version,
-        command: next.command,
-        convertsData: next.convertsData,
-        checked,
-        updatable: checked && plan.move !== undefined,
-      };
-    } catch {
-      // The maker's other feed did not answer: nothing is claimed about it.
-      return null;
-    }
+    return entry.latest !== null && isNewerVersion(entry.latest, entry.installed);
   }
 
   #emit(): void {
     if (!this.#stopped) this.#o.emit(this.state());
   }
 
-  #ask(entry: Entry, plan: Plan = entry.plan): void {
+  #ask(entry: Entry): void {
     const before = this.#asked.get(entry.providerId);
     if (before !== undefined && pending(before)) return;
+    // A move between packages runs at the version the check read (the one the row offered).
+    const launch = launchAt(entry.plan, entry.latest, entry.installed);
+    const plan =
+      launch === entry.plan.launch || launch === null
+        ? entry.plan
+        : { ...entry.plan, launch, command: launchLine(launch) };
     this.#asked.set(entry.providerId, {
       order: this.#order++,
       plan,
+      target: entry.latest,
       phase: 'queued',
       hold: null,
       after: null,
@@ -436,6 +416,13 @@ export class ToolUpdatesChecker {
     const started = this.#now();
     let failure: UpdateFailure | null;
     let output = '';
+    // A move between packages is noted until its steps end: a start after a move cut short
+    // installs the new package when the tool is gone. Steps stopped (the app quitting) did not
+    // end: their note stays for that start.
+    const move = launch.steps !== undefined ? asked.plan.move : undefined;
+    const noted = move !== undefined && asked.target !== null;
+    let stoppedSteps = false;
+    if (noted) this.#note(() => this.#o.note?.begin(providerId, move, asked.target ?? ''));
     try {
       const process = this.#o.start(launch, (percent) => {
         asked.progress = percent;
@@ -443,6 +430,7 @@ export class ToolUpdatesChecker {
       });
       current.process = process;
       const end = await process.ended;
+      stoppedSteps = end.how === 'stopped';
       output = process.output();
       asked.said = process.failedOutput?.() ?? null;
       const restored = process.restored?.() ?? null;
@@ -460,34 +448,59 @@ export class ToolUpdatesChecker {
     } catch (error) {
       failure = { kind: 'start', message: message(error) };
     }
+    if (noted && !stoppedSteps) this.#note(() => this.#o.note?.end(providerId));
     this.#output.set(providerId, output);
+    // The tool is woken and read again after every update; the quit prompt's hold and the tool's
+    // next update wait for that read, which can take long.
     const reading = this.#readAgain(providerId, wake);
+    const after = reading.then(() => {
+      done();
+      this.#emit();
+    });
+    this.#reading.set(providerId, after);
     if (failure !== null) {
-      // A failure does not depend on the version: it is told at once, and the tool is read again
-      // after (waking it can take long); the version and the tool's state follow when it ends.
-      const after = reading.then(() => {
-        done();
-        this.#emit();
-      });
-      this.#reading.set(providerId, after);
+      // A failure does not depend on the version: it is told at once.
       this.#end(providerId, asked, failure, output, started);
       return;
     }
-    const installed = await reading;
-    done();
-    if (failure === null) {
-      if (installed !== null && (before === null || isNewerVersion(installed, before))) {
-        asked.phase = 'done';
-        asked.updatedTo = installed;
-        // Moved to the newer major: it is not told any more.
-        const entry = this.#entries.get(providerId);
-        const reached = entry?.major ? majorOf(entry.major.version) : null;
-        if (entry && reached !== null && (majorOf(installed) ?? 0) >= reached) entry.major = null;
-      } else {
-        failure = { kind: 'unchanged' };
-      }
+    const installed = await this.#within(reading, this.#o.readLimitMs ?? READ_LIMIT_MS);
+    if (installed === LATE) {
+      // The update ended well and the tool is slow to answer: told as done with the version it
+      // installed; the version the tool reports replaces it when the read ends.
+      asked.phase = 'done';
+      asked.updatedTo = asked.target;
+      const entry = this.#entries.get(providerId);
+      if (entry !== undefined && asked.target !== null) entry.installed = asked.target;
+      this.#o.log.info('tool updates: told as done before the tool was read again', {
+        provider: providerId,
+      });
+    } else if (installed !== null && (before === null || isNewerVersion(installed, before))) {
+      asked.phase = 'done';
+      asked.updatedTo = installed;
+    } else {
+      failure = { kind: 'unchanged' };
     }
     this.#end(providerId, asked, failure, output, started);
+  }
+
+  /** What a read gives within `ms`, or `LATE` when it takes longer. */
+  #within<T>(read: Promise<T>, ms: number): Promise<T | typeof LATE> {
+    return new Promise((resolve) => {
+      const handle = this.#timers.set(() => resolve(LATE), ms);
+      void read.then((value) => {
+        this.#timers.clear(handle);
+        resolve(value);
+      });
+    });
+  }
+
+  /** Writes or clears a move's note; a failure to write it never stops the update. */
+  #note(write: () => void): void {
+    try {
+      write();
+    } catch (error) {
+      this.#o.log.warn('tool updates: the move could not be noted', { error: message(error) });
+    }
   }
 
   /** Says how an update ended: done, or failed with why. */
@@ -606,14 +619,12 @@ export class ToolUpdatesChecker {
       latest: before?.latest ?? null,
       plan,
       error: null,
-      major: before?.major ?? null,
     };
     try {
       entry.latest = await this.#o.latest(plan, abort.signal);
     } catch (error) {
       if (!abort.signal.aborted) entry.error = message(error);
     }
-    entry.major = await this.#newMajor(plan, installed, entry.latest, abort.signal);
     return entry;
   }
 }
