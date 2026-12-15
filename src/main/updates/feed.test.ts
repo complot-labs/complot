@@ -73,7 +73,12 @@ describe('the update feed', () => {
     if (feed === null) throw new Error('the feed was refused');
     // Both files come through the same "newest release" folder, which redirects to them.
     expect(new URL('latest.yml', feed).href).toBe(`${latest}latest.yml`);
-    const release = { version: '0.4.0', file: 'ComplotDesktop-Setup-0.4.0.exe', sha512: SHA, size: null };
+    const release = {
+      version: '0.4.0',
+      file: 'ComplotDesktop-Setup-0.4.0.exe',
+      sha512: SHA,
+      size: null,
+    };
     expect(installerUrl(feed, release)).toBe(`${latest}ComplotDesktop-Setup-0.4.0.exe`);
     // One fixed release's folder stays as it was given.
     const fixed = 'https://github.com/someone/complot-releases/releases/download/v0.4.0/';

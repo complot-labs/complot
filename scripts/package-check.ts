@@ -379,9 +379,7 @@ function checkContents(): void {
   const feedText = existsSync(feedFile) ? readFileSync(feedFile, 'utf8') : '';
   const installer = installers.length === 1 ? join(DIST, installers[0] ?? '') : null;
   const installerSha =
-    installer === null
-      ? ''
-      : createHash('sha512').update(readFileSync(installer)).digest('base64');
+    installer === null ? '' : createHash('sha512').update(readFileSync(installer)).digest('base64');
   check(
     S,
     'latest.yml names this installer and its checksum',

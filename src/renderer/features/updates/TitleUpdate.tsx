@@ -8,7 +8,8 @@
  * busy from the press until the app is gone. A failure says so in Settings
  * only: the bar is not where a check that will run again is argued about.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import type { UpdateState } from '../../../shared/updates';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Button, IconButton, Spinner, Tooltip } from '../../ui';
@@ -22,11 +23,9 @@ const LENGTH = 2 * Math.PI * R;
 export function UpdatePresence() {
   const s = useStrings(updateStrings);
   const state = useUpdateState();
-  const [pressed, setPressed] = useState(false);
-  // A press waits for main: any state main reports next is its answer.
-  useEffect(() => {
-    setPressed(false);
-  }, [state]);
+  // A press waits for main: busy while the state is still the one pressed on; whatever main
+  // reports next is its answer.
+  const [pressedOn, setPressedOn] = useState<UpdateState | null>(null);
   if (state.kind === 'downloading') {
     const label =
       state.percent === null
@@ -42,7 +41,13 @@ export function UpdatePresence() {
         {state.percent === null ? (
           <Spinner size={14} />
         ) : (
-          <svg className="ui-ring" viewBox="0 0 14 14" fill="none" strokeWidth="1.75" aria-hidden="true">
+          <svg
+            className="ui-ring"
+            viewBox="0 0 14 14"
+            fill="none"
+            strokeWidth="1.75"
+            aria-hidden="true"
+          >
             <circle cx="7" cy="7" r={R} />
             <circle
               cx="7"
@@ -58,7 +63,7 @@ export function UpdatePresence() {
     );
   }
   if (state.kind !== 'ready' && state.kind !== 'restarting') return null;
-  const restarting = state.kind === 'restarting' || pressed;
+  const restarting = state.kind === 'restarting' || pressedOn === state;
   return (
     <Tooltip label={restarting ? s.restarting : s.updateTip(state.version)} side="bottom">
       <Button
@@ -69,8 +74,8 @@ export function UpdatePresence() {
         data-state="ready"
         loading={restarting}
         onClick={() => {
-          setPressed(true);
-          host.call('updates.install').catch(() => setPressed(false));
+          setPressedOn(state);
+          host.call('updates.install').catch(() => setPressedOn(null));
         }}
       >
         {s.update}
