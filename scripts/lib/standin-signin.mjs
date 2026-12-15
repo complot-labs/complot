@@ -1,16 +1,22 @@
 /**
- * A stand-in for a coding tool's sign-in command: it prints what a tool's sign-in prints (the
- * shapes in `src/host/accounts/plans.ts`, written by hand from the tools' help, their makers'
- * pages and their installed files), waits the way one waits, and "signs in" by writing an
- * account file that the demo tool's stand-in reads. Nothing real is signed in to and nothing
- * leaves this computer: its pages are `auth.example.com`, a name that resolves nowhere.
+ * A stand-in for a coding tool's sign-in command: it prints what a tool's sign-in prints, waits
+ * the way one waits, and "signs in" by writing an account file that the demo tool's stand-in
+ * reads. Nothing real is signed in to and nothing leaves this computer.
+ *
+ * The kinds named after a tool (`claude`, `codex`, `grok`, `cursor`, `antigravity`) print,
+ * byte for byte and with their timing, what that tool's real sign-in printed when it was started
+ * as the app starts it (`signin-shapes.json`, recorded by `scripts/signin-real.ts`; the random
+ * values of its addresses replaced). What a tool prints once signed in was never seen (no sign-in
+ * is finished): the line after the browser's part is the stand-in's own. The other kinds are
+ * shapes the app must also read (a code, choices, a failure…); their pages are
+ * `auth.example.com`, a name that resolves nowhere.
  *
  *   node standin-signin.mjs <kind> <folder> [address] [plan]
  *
  * The browser's part is played by the test: it writes `<folder>/approve` when the person would
  * have finished on the page. `<folder>/calls.txt` gets one line per start and per answer read.
  *
- * Kinds: `page` (an address, then waits), `code` (an address and a one-time code), `choice`
+ * Other kinds: `page` (an address, then waits), `code` (an address and a one-time code), `choice`
  * (numbered choices, then the page), `list` (a list moved with the arrows), `paste` (asks for
  * the code the page shows), `enter` (waits for Enter, then the page), `fail` (an error and exit
  * 1), `nobody` (ends well with nobody signed in), `hang` (never ends), `tty` (says it needs a
@@ -29,14 +35,28 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
-const [kind = 'page', folder = '.', given = 'ana.lopez@example.com', plan = 'Plus'] =
-  process.argv.slice(2);
+const [
+  kind = 'page',
+  folder = '.',
+  given = 'ana.lopez@example.com',
+  plan = 'Plus',
+  // Optional: the one variable of its tool, and that tool's own home (a test that moves the own
+  // homes to scratch folders sets all three variables, so the first one set says nothing).
+  variable = '',
+  ownHome = '',
+] = process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
+const moved = variable === '' ? '' : process.env[variable] || '';
 const home =
-  process.env.CLAUDE_CONFIG_DIR || process.env.CODEX_HOME || process.env.GROK_HOME || null;
+  variable !== ''
+    ? moved !== '' && moved.toLowerCase() !== ownHome.toLowerCase()
+      ? moved
+      : null
+    : process.env.CLAUDE_CONFIG_DIR || process.env.CODEX_HOME || process.env.GROK_HOME || null;
 const nextAddress = join(folder, 'next-address');
 const address =
   home !== null && existsSync(nextAddress) ? readFileSync(nextAddress, 'utf8').trim() : given;
@@ -72,6 +92,20 @@ function approved() {
   });
 }
 
+/** Prints recorded chunks (`[ms, stream, text]`) at their times. */
+async function replay(chunks) {
+  let at = 0;
+  for (const [ms, stream, text] of chunks) {
+    if (ms > at) await new Promise((done) => setTimeout(done, ms - at));
+    at = Math.max(at, ms);
+    (stream === 'err' ? process.stderr : process.stdout).write(text);
+  }
+}
+
+const SHAPES = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'signin-shapes.json'), 'utf8'),
+);
+
 /** Never ends: the tool waits on something that never comes. */
 function forever() {
   setInterval(() => undefined, 1_000);
@@ -87,6 +121,30 @@ function signedIn(chosenPlan = plan) {
 
 async function main() {
   switch (kind) {
+    case 'claude': {
+      // Its own browser start and the address it prints for a person who copies it; that page
+      // ends on a code to paste back, which it reads from its input, a line at a time.
+      await replay(SHAPES.claude.chunks);
+      const browser = approved().then(() => 'browser');
+      for (;;) {
+        const got = await Promise.race([browser, ask()]);
+        if (got === 'browser' || got.includes('#')) break;
+        await replay(SHAPES.claude.refused);
+      }
+      signedIn();
+      say('Login successful.');
+      return 0;
+    }
+    case 'codex':
+    case 'grok':
+    case 'cursor':
+    case 'antigravity': {
+      await replay(SHAPES[kind].chunks);
+      await approved();
+      signedIn();
+      say(kind === 'grok' || kind === 'cursor' ? `Signed in as ${address}` : 'Signed in.');
+      return 0;
+    }
     case 'page':
       say('Starting local login server on http://localhost:1455.');
       say('If your browser did not open, navigate to this URL to authenticate:');

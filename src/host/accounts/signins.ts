@@ -88,6 +88,16 @@ export class SignIns {
     // Asked twice while the plan was read: the first one stands.
     const raced = this.#entries.get(key);
     if (raced !== undefined && raced.state.phase !== 'failed') return raced.state;
+    if (plan.alone === true) {
+      // The tool itself would cancel the other one (Codex: "Login cancelled"); the newer stands.
+      const others = [...this.#entries.values()].filter(
+        (other) => other.state.providerId === providerId && other.state.homeId !== homeId,
+      );
+      await Promise.all(others.map((other) => this.cancel(providerId, other.state.homeId)));
+      if (this.#stopped) throw new SignInError('stopped', 'The app is stopping');
+      const late = this.#entries.get(key);
+      if (late !== undefined && late.state.phase !== 'failed') return late.state;
+    }
     const entry: Entry = {
       state: {
         providerId,

@@ -134,6 +134,36 @@ describe('grok driver, replayed', () => {
     expect(envs).toEqual([{ GROK_HOME: home.GROK_HOME, GROK_DISABLE_AUTOUPDATER: '1' }]);
   });
 
+  it('reads an added account with no sign-in kept as signed out', async () => {
+    // Grok 1.0.112 answers `initialize` with nobody signed in too; it then offers no
+    // `cached_token` sign-in and names no default (read on this computer, 2026-12-15).
+    const recording = fixture('tiny-resume').map((entry) => {
+      const message = entry.msg as { result?: Record<string, unknown> };
+      const result = message.result;
+      if (entry.dir !== 'in' || result === undefined || !Array.isArray(result.authMethods)) {
+        return entry;
+      }
+      const meta = (result._meta ?? {}) as Record<string, unknown>;
+      return {
+        ...entry,
+        msg: {
+          ...message,
+          result: {
+            ...result,
+            authMethods: result.authMethods.filter(
+              (method: { id?: unknown }) => method.id !== 'cached_token',
+            ),
+            _meta: { ...meta, defaultAuthMethodId: null },
+          },
+        },
+      };
+    });
+    const driver = setup(replay(recording, { only: [1, 2] }));
+    expect(
+      await driver.homeAccount({ GROK_AUTH_PATH: 'C:\\data\\accounts\\grok\\a1b2c3d4\\auth.json' }),
+    ).toMatchObject({ state: 'signedOut', account: null });
+  });
+
   it('never reads an added account through Grok’s npm launcher', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'complot-grok-npm-'));
     const launcher = join(dir, 'grok.cmd');

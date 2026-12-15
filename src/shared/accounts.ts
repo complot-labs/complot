@@ -149,7 +149,7 @@ export function usageKey(providerId: string, homeId: string = OWN_HOME): string 
   return homeId === OWN_HOME ? providerId : `${providerId}:${homeId}`;
 }
 
-/** Which home a tool's new conversations use, by tool id; a tool not listed uses its own. */
+/** The account in use of each tool, by tool id; a tool not listed uses its own. */
 export type AccountDefaults = Readonly<Record<string, string>>;
 
 export interface AccountsDomain {
@@ -188,31 +188,18 @@ export interface AccountsDomain {
     removeHome: { params: { homeId: string }; result: void };
     /** Asks the tool again who is signed in to an added account. */
     checkHome: { params: { homeId: string }; result: AccountHome };
+    /** The account in use of each tool with added accounts. */
     defaults: { params: undefined; result: AccountDefaults };
-    /** The account a tool's new conversations use (`OWN_HOME` or an added one). */
-    setDefault: { params: { providerId: string; homeId: string }; result: AccountDefaults };
-    /** Which account each conversation of a tool with an added account uses, by thread id. */
-    threadHomes: { params: undefined; result: Readonly<Record<string, string>> };
     /**
-     * Sets the account of a conversation that has not begun yet (the composer's pick). Refused
-     * once the tool holds its history: a conversation keeps the account it began with.
+     * Uses this account of the tool (`OWN_HOME` or an added one) for every new turn, in every
+     * conversation, agent and routine; a turn already running ends on the one it began with.
      */
-    useHome: { params: { threadId: string; homeId: string }; result: void };
+    setDefault: { params: { providerId: string; homeId: string }; result: AccountDefaults };
     /**
      * Asks the tools again for the usage of the added accounts (one, or every one) whose last ask
      * is older than `maxAgeMs` (a minute when left out), each in its own home and never by a
      * turn. The answer arrives as `homesChanged`. The window asks only while it shows.
      */
-    /** The account each agent's new conversations start in, by agent id (only agents given one). */
-    agentHomes: { params: undefined; result: Readonly<Record<string, string>> };
-    /**
-     * The account an agent's new conversations start in; its conversations that have begun keep
-     * theirs. `OWN_HOME` or an added account of the agent's tool.
-     */
-    setAgentHome: {
-      params: { agentId: string; providerId: string; homeId: string };
-      result: Readonly<Record<string, string>>;
-    };
     refreshUsage: {
       params: { homeId?: string; maxAgeMs?: number } | undefined;
       result: void;
@@ -230,8 +217,6 @@ export interface AccountsDomain {
     labelsChanged: readonly AccountLabel[];
     homesChanged: readonly AccountHome[];
     defaultsChanged: AccountDefaults;
-    threadHomesChanged: Readonly<Record<string, string>>;
-    agentHomesChanged: Readonly<Record<string, string>>;
   };
 }
 
