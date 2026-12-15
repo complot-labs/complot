@@ -152,6 +152,26 @@
     }
   }
 
+  /*
+   * Settings › Accounts, a tool with no figure: its reason, and while it holds the sentence it
+   * refused a turn with, in the first ink (it is the tool's state now), then when it was seen.
+   */
+  .usage-none {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-wrap: pretty;
+  }
+  .usage-none-refusal {
+    color: var(--text);
+  }
+  .usage-none-seen {
+    color: var(--text-2);
+  }
+
   /* ── The composer's warning line ──────────────────────────────────────── */
   .usage-warning {
     display: flex;

@@ -11,9 +11,9 @@ import { type UsageDevWords, usageDevStrings } from './strings';
 /**
  * The usage popover one tool at a time, over fixtures (`#/dev/usage/switch`):
  * six tools in the selector's order, each kind of tool there is (two windows,
- * one window at its limit, a figure that could not be read again, windows per
- * model group, none reported, signed out), one ring per tool, and the same
- * with two tools. The two with nothing to show have no ring and no mark.
+ * a figure that could not be read again, a new week at 0 %, windows per model
+ * group, none reported, signed out), one ring per tool, and the same with two
+ * tools. The two with nothing to show have no ring and no mark.
  */
 
 const MINUTE = 60_000;
@@ -102,17 +102,18 @@ function usage(now: number, w: UsageDevWords): ProviderLimits[] {
     {
       providerId: 'grok',
       account: null,
-      state: 'reached',
+      state: 'ok',
       updatedAt: now - 2 * MINUTE,
       checkedAt: now - 2 * MINUTE,
       error: null,
       unavailable: null,
+      // A week nothing was used in yet: Grok's answer leaves the share out (grok/limits.ts).
       windows: [
         {
           id: 'weekly',
           label: 'Weekly limit',
-          usedPercent: 100,
-          resetsAt: now + DAY + 2 * HOUR,
+          usedPercent: 0,
+          resetsAt: now + 6 * DAY + 19 * HOUR,
           durationMs: 7 * DAY,
         },
       ],

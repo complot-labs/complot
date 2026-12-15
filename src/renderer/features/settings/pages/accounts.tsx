@@ -299,14 +299,14 @@ function ToolCard({
       {provider.state === 'ready' &&
         usage !== undefined &&
         usage.windows.length === 0 &&
-        usage.unavailable !== null && (
-          <p className="settings-block settings-note" data-usage-reason="">
-            {usage.unavailable}
-          </p>
+        (usage.unavailable !== null || usage.refusal != null) && (
+          <div className="settings-block usage-none">
+            {usage.unavailable !== null && <p data-usage-reason="">{usage.unavailable}</p>}
+            {usage.refusal != null && (
+              <RefusalLine line={refusalLine(provider.name, usage.refusal, now, language)} />
+            )}
+          </div>
         )}
-      {provider.state === 'ready' && usage?.refusal != null && (
-        <RefusalLine line={refusalLine(provider.name, usage.refusal, now, language)} />
-      )}
       {provider.state === 'ready' && usage === undefined && usageError !== null && (
         <div className="settings-block">
           <ErrorLine
@@ -327,8 +327,8 @@ function RefusalLine({
   readonly line: { readonly said: string; readonly seen: string };
 }) {
   return (
-    <p className="settings-block settings-note" data-usage-refusal="">
-      {line.said} <span className="settings-quiet">{line.seen}</span>
+    <p className="usage-none-refusal" data-usage-refusal="">
+      {line.said} <span className="usage-none-seen">{line.seen}</span>
     </p>
   );
 }

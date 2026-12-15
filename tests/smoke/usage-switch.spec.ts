@@ -315,7 +315,7 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
     await expect(opencode.locator('[data-usage-refusal]')).toContainText(
       'OpenCode said: Free usage limit reached.',
     );
-    await expect(opencode.locator('[data-usage-refusal] .settings-quiet')).toHaveText(/^Seen \S/);
+    await expect(opencode.locator('[data-usage-refusal] .usage-none-seen')).toHaveText(/^Seen \S/);
     await expect(opencode.locator('.settings-usages')).toHaveCount(0);
     // Cursor: its reason, nothing else. Signed-out Grok: no usage words at all.
     await expect(card(page, 'cursor').locator('[data-usage-reason]')).toHaveCount(1);
