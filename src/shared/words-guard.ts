@@ -110,6 +110,8 @@ export const HYPHENATED: ReadonlySet<string> = new Set([
   'hand-off',
   'in-app',
   'one-shot',
+  'sub-agent',
+  'sub-agents',
   'one-time',
   'open-source',
   'opt-in',

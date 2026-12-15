@@ -37,7 +37,7 @@ const SHORT: Readonly<Record<string, number>> = {
   'light --mark-antigravity-sky': 2.15,
   'light --mark-antigravity-amber': 1.38,
   'light --mark-antigravity-yellow': 1.03,
-  'light --mark-antigravity-lemon': 1.01,
+  'light --mark-antigravity-lemon': 1.0,
 };
 
 describe("the makers' colors on the app's surfaces", () => {
