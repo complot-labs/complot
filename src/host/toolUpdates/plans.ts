@@ -89,7 +89,61 @@ export interface Plan {
    * write is told apart from a file in use; null when the app cannot update.
    */
   readonly folder: string | null;
+  /** The major Complot was checked with, and its next one; absent for a dated version. */
+  readonly major?: MajorCheck;
 }
+
+/**
+ * The newest major a tool's driver was checked with, and where its maker publishes the next
+ * major when the install's own feed does not carry it. A newer major is told on its row and
+ * card and never offered as Update: what the app drives has not been checked with it. The next
+ * major of any tool is found the same way: from the install's own feed when it carries it
+ * (npm's `latest`, a manifest), and from `successor` when the maker moved it elsewhere.
+ */
+export interface MajorCheck {
+  readonly checked: number;
+  readonly successor: {
+    readonly feed: Feed;
+    /** The maker's own command for the new major, to copy. */
+    readonly command: string;
+    /** Its first start converts the tool's saved data. */
+    readonly convertsData: boolean;
+  } | null;
+}
+
+/**
+ * Checked with (the versions installed here on 2026-12-14, the drivers' own tests and harness
+ * runs): Claude Code 2.1, Codex 0.177, Grok 1.0, OpenCode 1.19, Antigravity 1.5. Cursor's
+ * versions are dates, with no major.
+ */
+export const MAJORS: Readonly<Record<string, MajorCheck>> = {
+  claude: { checked: 2, successor: null },
+  codex: { checked: 0, successor: null },
+  grok: {
+    checked: 1,
+    // The maker's "unified build" (`irm https://x.ai/cli/unified/install.ps1 | iex`) reads this
+    // address for its newest version; it answered 2.0.21 on 2026-12-14, when npm's `latest` was
+    // 1.0.112.
+    successor: {
+      feed: { kind: 'text', url: 'https://x.ai/cli/unified/latest-windows' },
+      command: 'irm https://x.ai/cli/unified/install.ps1 | iex',
+      convertsData: false,
+    },
+  },
+  opencode: {
+    checked: 1,
+    // OpenCode 2 is `@opencode/cli` on npm (2.5.1 on 2026-12-09), not `opencode-ai`. OpenCode 1.19
+    // itself says "OpenCode 2 is available. Upgrade with `opencode upgrade --major`". Its first
+    // start migrates OpenCode 1's database in place (seen in a scratch home on 2026-12-14: 20
+    // tables became 37, three of OpenCode 1's gone).
+    successor: {
+      feed: { kind: 'npm', package: '@opencode/cli' },
+      command: 'opencode upgrade --major',
+      convertsData: true,
+    },
+  },
+  antigravity: { checked: 1, successor: null },
+};
 
 /** The npm package of each tool that ships as one. */
 const PACKAGES: Readonly<Record<string, string>> = {
@@ -228,6 +282,12 @@ function checkedOnly(install: Plan['install'], feed: Feed): Plan {
  * known place, a tool the app does not know).
  */
 export function planFor(provider: ProviderStatus, context: PlanContext = here): Plan | null {
+  const plan = installPlan(provider, context);
+  const major = MAJORS[provider.id];
+  return plan === null || major === undefined ? plan : { ...plan, major };
+}
+
+function installPlan(provider: ProviderStatus, context: PlanContext): Plan | null {
   const path = provider.path;
   if (path === null || provider.version === null) return null;
   const id = provider.id;

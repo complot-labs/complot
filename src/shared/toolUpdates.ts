@@ -43,6 +43,16 @@ export type UpdateFailure =
   /** It was stopped after running this long. */
   | { readonly kind: 'timeout'; readonly afterMs: number };
 
+/** A major version the tool's maker publishes that Complot has not been checked with. */
+export interface NewMajor {
+  /** The newest version of that major, as the maker writes it. */
+  readonly version: string;
+  /** The maker's own command for it, to copy; null when the maker gives none. */
+  readonly command: string | null;
+  /** Its first start converts the tool's saved data for the new major (OpenCode 2 does). */
+  readonly convertsData: boolean;
+}
+
 /**
  * Where an update the person asked for stands.
  *
@@ -98,6 +108,13 @@ export interface ToolUpdate {
   readonly failure: UpdateFailure | null;
   /** Reading the newest version failed: what went wrong, in the reader's words. */
   readonly error: string | null;
+  /**
+   * A newer major version than the one Complot has been checked with: told, never offered as
+   * Update. Null when there is none, or with the switch off.
+   */
+  readonly major: NewMajor | null;
+  /** Once `failed`: the tool's own last line, masked; null when it printed nothing. */
+  readonly said: string | null;
 }
 
 export interface ToolUpdatesState {
@@ -169,6 +186,13 @@ function parse(text: string): Parsed | null {
  * is ignored; a date-style version compares by its date only, since the build after it has no
  * order. False when either cannot be read: an update is never claimed on a guess.
  */
+/** The major of a version (its first number); null for a dated version or one not read. */
+export function majorOf(version: string): number | null {
+  const parsed = parse(version);
+  if (parsed === null || DATED.test(version.trim())) return null;
+  return parsed.parts[0] ?? null;
+}
+
 export function isNewerVersion(a: string, b: string): boolean {
   const x = parse(a);
   const y = parse(b);

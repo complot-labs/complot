@@ -19,6 +19,8 @@
 import type { ProviderStatus } from '../../shared/sessions';
 import {
   isNewerVersion,
+  majorOf,
+  type NewMajor,
   pending,
   type ToolUpdate,
   type ToolUpdatesState,
@@ -27,6 +29,7 @@ import {
   type UpdatePhase,
 } from '../../shared/toolUpdates';
 import { type Classified, classify } from './classify';
+import { outputForLog, saidOf } from './mask';
 import { type Launch, type Plan, typedCommand } from './plans';
 import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
@@ -80,6 +83,8 @@ interface Entry {
   latest: string | null;
   plan: Plan;
   error: string | null;
+  /** A newer major than the one Complot was checked with; never offered as Update. */
+  major: NewMajor | null;
 }
 
 /** An update the person asked for, until it is dismissed. */
@@ -157,6 +162,8 @@ export class ToolUpdatesChecker {
         updatedTo: asked?.updatedTo ?? null,
         failure: asked?.failure ?? null,
         error: enabled ? entry.error : null,
+        major: enabled ? entry.major : null,
+        said: asked?.phase === 'failed' ? saidOf(this.#output.get(entry.providerId) ?? '') : null,
       });
     }
     return {
@@ -258,8 +265,37 @@ export class ToolUpdatesChecker {
 
   // ---------------------------------------------------------------- inside
 
+  /** An update the app may run: newer, and inside a major Complot was checked with. */
   #available(entry: Entry): boolean {
-    return entry.latest !== null && isNewerVersion(entry.latest, entry.installed);
+    if (entry.latest === null || !isNewerVersion(entry.latest, entry.installed)) return false;
+    const ceiling = this.#ceiling(entry.plan, entry.installed);
+    return ceiling === null || (majorOf(entry.latest) ?? 0) <= ceiling;
+  }
+
+  /** The highest major updates may reach: the one checked with, or the one installed if higher. */
+  #ceiling(plan: Plan, installed: string): number | null {
+    if (plan.major === undefined) return null;
+    return Math.max(plan.major.checked, majorOf(installed) ?? plan.major.checked);
+  }
+
+  /** A newer major: from the install's own feed when it moved there, else from the maker's next. */
+  async #newMajor(plan: Plan, installed: string, own: string | null, signal: AbortSignal) {
+    const ceiling = this.#ceiling(plan, installed);
+    if (ceiling === null || plan.major === undefined) return null;
+    if (own !== null && (majorOf(own) ?? 0) > ceiling) {
+      const command = plan.command === null ? null : typedCommand(plan.command);
+      return { version: own, command, convertsData: false };
+    }
+    const next = plan.major.successor;
+    if (next === null) return null;
+    try {
+      const version = await this.#o.latest({ ...plan, feed: next.feed }, signal);
+      if ((majorOf(version) ?? 0) <= ceiling) return null;
+      return { version, command: next.command, convertsData: next.convertsData };
+    } catch {
+      // The maker's other feed did not answer: nothing is claimed about it.
+      return null;
+    }
   }
 
   #emit(): void {
@@ -380,6 +416,13 @@ export class ToolUpdatesChecker {
     if (failure !== null) {
       asked.phase = 'failed';
       asked.failure = failure;
+      // The whole of what it printed, bounded and masked, for whoever reads the host log.
+      this.#o.log.warn('tool update failed', {
+        provider: providerId,
+        kind: failure.kind,
+        code: 'code' in failure ? failure.code : null,
+        output: outputForLog(output),
+      });
     }
     asked.progress = null;
     this.#o.log.info('tool update ended', {
@@ -478,12 +521,14 @@ export class ToolUpdatesChecker {
       latest: before?.latest ?? null,
       plan,
       error: null,
+      major: before?.major ?? null,
     };
     try {
       entry.latest = await this.#o.latest(plan, abort.signal);
     } catch (error) {
       if (!abort.signal.aborted) entry.error = message(error);
     }
+    entry.major = await this.#newMajor(plan, installed, entry.latest, abort.signal);
     return entry;
   }
 }

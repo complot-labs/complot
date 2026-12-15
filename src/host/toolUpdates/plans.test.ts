@@ -74,7 +74,7 @@ describe('how a tool is checked and updated', () => {
 
     const codexExe = join(NPM, 'node_modules', '@openai', 'codex', 'vendor', 'codex.exe');
     const codex = planFor(provider('codex', codexExe), context([join(NPM, 'codex.cmd')]));
-    expect(codex).toEqual({
+    expect(codex).toMatchObject({
       install: 'npm',
       feed: { kind: 'npm', package: '@openai/codex' },
       launch: { file: 'npm.cmd', args: ['install', '-g', '--prefix', NPM, '@openai/codex@latest'] },
@@ -182,7 +182,7 @@ describe('how a tool is checked and updated', () => {
         join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
       ]),
     );
-    expect(npmGrok).toEqual({
+    expect(npmGrok).toMatchObject({
       install: 'npm',
       feed: { kind: 'npm', package: '@xai-official/grok' },
       launch: {
@@ -264,7 +264,7 @@ describe('how a tool is checked and updated', () => {
       provider('claude', join('C:', 'Program Files', 'Claude', 'claude.exe')),
       context(),
     );
-    expect(elsewhere).toEqual({
+    expect(elsewhere).toMatchObject({
       install: 'other',
       feed: { kind: 'text', url: 'https://downloads.claude.ai/claude-code-releases/latest' },
       launch: null,
@@ -305,7 +305,39 @@ describe('how a tool is checked and updated', () => {
       const plan = planFor(provider(id, path), context(files));
       expect(plan, id).not.toBeNull();
       if (plan !== null) hosts.add(new URL(feedUrl(plan.feed)).host);
+      const next = plan?.major?.successor;
+      if (next) hosts.add(new URL(feedUrl(next.feed)).host);
     }
     expect([...hosts].sort()).toEqual([...TOOL_UPDATE_HOSTS].sort());
+  });
+  it('knows the major each tool was checked with, and where its next major is published', () => {
+    const opencode = planFor(
+      provider('opencode', join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')),
+      context(),
+    );
+    expect(opencode?.major).toEqual({
+      checked: 1,
+      successor: {
+        feed: { kind: 'npm', package: '@opencode/cli' },
+        command: 'opencode upgrade --major',
+        convertsData: true,
+      },
+    });
+    const grok = planFor(provider('grok', join(HOME, '.grok', 'bin', 'grok.exe')), context());
+    expect(grok?.major?.successor?.feed).toEqual({
+      kind: 'text',
+      url: 'https://x.ai/cli/unified/latest-windows',
+    });
+    const claude = planFor(
+      provider('claude', join(HOME, '.local', 'bin', 'claude.exe')),
+      context(),
+    );
+    expect(claude?.major).toEqual({ checked: 2, successor: null });
+    const cursorRoot = join(LOCAL, 'cursor-agent');
+    const cursor = planFor(
+      provider('cursor', join(cursorRoot, 'versions', '2026.09.02-c22c1a3', 'node.exe')),
+      context([join(cursorRoot, 'agent.cmd')]),
+    );
+    expect(cursor?.major).toBeUndefined();
   });
 });

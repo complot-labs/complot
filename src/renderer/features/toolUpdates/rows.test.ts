@@ -18,6 +18,8 @@ function tool(providerId: string, extra: Partial<ToolUpdate> = {}): ToolUpdate {
     updatedTo: null,
     failure: null,
     error: null,
+    major: null,
+    said: null,
     ...extra,
   };
 }
@@ -129,5 +131,38 @@ describe('every start', () => {
   it('a newer version than the one put away is shown again in the same start', () => {
     const closed = new Set([closeKey(tool('atlas'))]);
     expect(rowsOf(state([tool('atlas', { latest: '2.5.0' })]), closed, none)).toHaveLength(1);
+  });
+});
+
+describe('a newer major', () => {
+  const major = { version: '2.5.1', command: 'tool upgrade --major', convertsData: true };
+
+  it('has its own row, with no Update, when there is nothing else to offer', () => {
+    const rows = rowsOf(
+      state([tool('atlas', { installed: '1.19.6', latest: '1.19.6', available: false, major })]),
+      none,
+      none,
+    );
+    expect(rows).toEqual([
+      {
+        providerId: 'atlas',
+        name: 'Atlas',
+        installed: '1.19.6',
+        latest: '2.5.1',
+        state: { kind: 'major', version: '2.5.1' },
+      },
+    ]);
+    expect(offered(rows)).toEqual([]);
+  });
+
+  it('leaves an update inside the checked major offered on the row', () => {
+    const rows = rowsOf(state([tool('atlas', { major })]), none, none);
+    expect(rows[0]?.state).toEqual({ kind: 'offer' });
+  });
+
+  it('is put away by its close glyph until the next start', () => {
+    const atlas = tool('atlas', { latest: '1.19.6', available: false, major });
+    const closed = new Set([closeKey({ providerId: 'atlas', latest: '2.5.1' })]);
+    expect(rowsOf(state([atlas]), closed, none)).toEqual([]);
   });
 });

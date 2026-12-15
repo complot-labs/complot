@@ -595,3 +595,113 @@ describe('several updates', () => {
     expect(t.runs.map((run) => run.stopped)).toEqual([true, true, true]);
   });
 });
+
+describe('a newer major', () => {
+  /** Claude's plan, checked with major 2, with a next major published elsewhere. */
+  function withMajor(successor: boolean) {
+    const warned: { message: string; data?: Record<string, unknown> }[] = [];
+    const t = setup({
+      plan: (provider) => {
+        const launch: Launch | null =
+            provider.id === 'codex'
+              ? null
+              : { file: `C:/tools/${provider.id}.exe`, args: ['update'] },
+          base: Plan = {
+            install: 'native',
+            feed: { kind: 'text', url: `http://127.0.0.1:9/${provider.id}` },
+            launch,
+            command: launch === null ? null : commandLine(launch),
+            folder: launch === null ? null : 'C:/tools',
+          };
+        if (provider.id !== 'claude') return base;
+        return {
+          ...base,
+          major: {
+            checked: 2,
+            successor: successor
+              ? {
+                  feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
+                  command: 'claude upgrade --major',
+                  convertsData: true,
+                }
+              : null,
+          },
+        };
+      },
+      log: {
+        info: () => undefined,
+        warn: (message, data) => {
+          warned.push({ message, ...(data === undefined ? {} : { data }) });
+        },
+      },
+    });
+    return { ...t, warned };
+  }
+
+  it('is told when only the maker’s other feed carries it, and never offered as Update', async () => {
+    const t = withMajor(true);
+    t.latest.claude = '2.3.2';
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: false,
+      major: { version: '3.1.0', command: 'claude upgrade --major', convertsData: true },
+    });
+    t.checker.updateAll();
+    expect(t.of('claude')?.phase).toBeNull();
+    expect(t.reads).toContain('claude-next');
+  });
+
+  it('is told when the install’s own feed moved to it, with no Update', async () => {
+    const t = withMajor(false);
+    t.latest.claude = '3.0.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: false,
+      major: { version: '3.0.0', convertsData: false },
+    });
+    expect(() => t.checker.updateAll()).not.toThrow();
+    expect(t.of('claude')?.phase).toBeNull();
+  });
+
+  it('leaves an update inside the checked major offered beside it', async () => {
+    const t = withMajor(true);
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: true,
+      latest: '2.4.5',
+      major: { version: '3.1.0' },
+    });
+  });
+
+  it('is not told to someone who already runs that major', async () => {
+    const t = withMajor(true);
+    t.setInstalled([tool('claude', '3.0.1'), tool('codex', '0.172.0')]);
+    t.latest.claude = '3.0.2';
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({ available: true, major: null });
+  });
+
+  it('a failure keeps the tool’s own last line, masked, and logs its output masked', async () => {
+    const t = withMajor(false);
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.exit(
+      1,
+      'Checking...\nSigned in as someone@example.org\nError: token=abcdef0123456789',
+    );
+    await settle();
+    expect(t.of('claude')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'exit', code: 1 },
+      said: 'Error: token=***',
+    });
+    const logged = t.warned.find((entry) => entry.message === 'tool update failed');
+    expect(logged?.data).toMatchObject({ provider: 'claude', kind: 'exit', code: 1 });
+    expect(String(logged?.data?.output)).toContain('Error: token=***');
+    expect(String(logged?.data?.output)).not.toContain('someone@example.org');
+  });
+});
