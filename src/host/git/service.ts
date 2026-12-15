@@ -178,6 +178,8 @@ interface Tracked {
   lastFetch: number;
   release: () => void;
   last: string | null;
+  /** When the read last published began: a read that began before it says less. */
+  publishedAt: number;
 }
 
 interface Operation {
@@ -571,6 +573,7 @@ export class GitService {
             lastFetch: Date.now(),
             release: watcher.watch(paths),
             last: null,
+            publishedAt: 0,
           };
           this.#tracked.set(key, tracked);
         }
@@ -632,6 +635,10 @@ export class GitService {
     this.#invalidate(root);
     try {
       const status = await readStatus(await this.git(), root, tracked.paths);
+      // Reads overlap: one that began before the last published one, and ends after it, would
+      // put the tree back as it was, and nothing would come to correct it.
+      if (status.updatedAt < tracked.publishedAt) return;
+      tracked.publishedAt = status.updatedAt;
       const { updatedAt: _ignored, ...comparable } = status;
       const fingerprint = JSON.stringify(comparable);
       if (fingerprint === tracked.last) return;
