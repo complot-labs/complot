@@ -186,39 +186,58 @@
   }
 
   /*
-   * The veil behind the chat column (in the thread's stage, under its timeline): the background
-   * the shell draws stays whole at the sides and is dimmed toward the surface behind the column,
-   * the dock and the message box, eased out past the column's edges, and blurred behind the
-   * column itself. A blur cannot be faded (a mask does not reach it), so it stands only where the
-   * veil is whole and its edge lies under the veil's full body. No edge, no box. Only where the
-   * shell draws a background (the translucent window); nothing otherwise.
+   * The veil behind the chat column. The thread's stage lays a slot as wide as the column, its
+   * gutters and the veil's eased sides (`.motif-veil-slot`, drawing nothing) and tells the
+   * background the shell draws where it stands. The background draws the veil itself, over the
+   * window's whole height, so it has no top, no bottom and no edge: the surface at --veil-tint
+   * eased out at both sides (`.motif-backdrop-veil`), and over a picture a blurred copy of it
+   * under the same mask (`.motif-backdrop-blur`: a filter, which a mask reaches, where a
+   * backdrop filter is out of a mask's reach). The sides stay whole. Only in the translucent
+   * window, where the shell draws the background; nothing otherwise.
    */
-  .motif-veil,
-  .motif-veil-blur {
+  .motif-veil-slot {
     display: none;
   }
-  :root[data-backdrop] :is(.motif-veil, .motif-veil-blur) {
+  :root[data-backdrop] .motif-veil-slot {
     position: absolute;
     inset-block: 0;
     inset-inline: var(--scrollbar);
-    z-index: 0;
     display: block;
-    margin-inline: auto;
-    pointer-events: none;
-  }
-  :root[data-backdrop] .motif-veil {
     width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)) + 2 * var(--veil-fade));
     max-width: calc(100% - 2 * var(--scrollbar));
+    margin-inline: auto;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  /* A new thread keeps the glow whole around its greeting (it stays clear of it by itself); one's own picture is veiled there too. */
+  :root[data-backdrop="glow"] [data-empty] > .motif-veil-slot {
+    display: none;
+  }
+  .motif-backdrop-veil {
+    position: absolute;
+    inset-block: 0;
+    left: var(--veil-left);
+    width: var(--veil-width);
     background: var(--veil-body);
     mask-image: var(--veil-mask);
   }
-  :root[data-backdrop] .motif-veil-blur {
-    width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)));
-    max-width: calc(100% - 2 * var(--scrollbar) - 2 * var(--veil-fade));
-    backdrop-filter: var(--veil-filter);
+  .motif-backdrop-blur {
+    position: absolute;
+    inset: 0;
+    background-position: center;
+    background-size: cover;
+    filter: var(--veil-filter);
+    mask-image: var(--veil-mask);
+    mask-position: var(--veil-left) 0;
+    mask-size: var(--veil-width) 100%;
+    mask-repeat: no-repeat;
   }
-  /* A new thread keeps the glow whole around its greeting (it stays clear of it by itself); one's own picture is veiled there too. */
-  :root[data-backdrop="glow"] [data-empty] > :is(.motif-veil, .motif-veil-blur) {
-    display: none;
+  /* Over one's own picture the window's top strip is dimmed as the column is, eased out below it: its title reads. */
+  .shell > .motif-backdrop[data-kind="picture"] > .motif-backdrop-layer::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--titlebar-h) + var(--space-24));
+    background: linear-gradient(to bottom, var(--picture-strip) var(--titlebar-h), transparent);
+    content: "";
   }
 }

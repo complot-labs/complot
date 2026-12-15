@@ -73,11 +73,18 @@ export function zoneCover(zone: Zone, x: number, y: number, cell: number, feathe
 }
 
 /**
- * Where a cell's grain steps up, 0 to 1: a gradient noise spread evenly without a visible
- * pattern, so the grain reads as a fine texture and never as a grid.
+ * Where a cell's grain steps up, 0 to 1: white noise, a hash of the cell with no order in it,
+ * so the grain is a random speckle and never rows of dots.
  */
 export function threshold(x: number, y: number): number {
-  return fract(52.9829189 * fract(0.06711056 * x + 0.00583715 * y));
+  let a = fract(x * 0.1031);
+  let b = fract(y * 0.1031);
+  let c = fract(x * 0.1031);
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+  a += d;
+  b += d;
+  c += d;
+  return fract((a + b) * c);
 }
 
 /** True while a swell is alive. */

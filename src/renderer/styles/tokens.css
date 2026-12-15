@@ -611,6 +611,8 @@
   --veil-body: color-mix(in srgb, var(--bg-surface) var(--veil-tint), transparent);
   /* One's own picture, dimmed toward the surface so the sidebar and the start screen read on it. */
   --picture-cover: color-mix(in srgb, var(--bg-surface) var(--picture-dim), transparent);
+  /* The window's top strip over one's own picture: as dimmed as the column behind the chat. */
+  --picture-strip: color-mix(in srgb, var(--bg-surface) var(--veil-tint-picture), transparent);
 
   /* Native colors, resolved and sent to main (caption buttons, window background). */
   --native-caption-bg: var(--bg-window);

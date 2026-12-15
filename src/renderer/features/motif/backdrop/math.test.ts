@@ -158,9 +158,9 @@ describe('a frame', SLOW, () => {
 
 describe('the cells of a box', () => {
   it('cover the whole box, one cell per grain', () => {
-    expect(cellSize(3)).toBe(3);
-    expect(cellSize(4)).toBe(4);
-    expect(cellSize(5)).toBe(5);
+    expect(cellSize(3)).toBe(2);
+    expect(cellSize(4)).toBe(3);
+    expect(cellSize(5)).toBe(4);
     expect(cellsFor(1920, 4)).toBe(480);
     expect(cellsFor(1921, 4)).toBe(481);
     expect(cellsFor(0, 4)).toBe(1);

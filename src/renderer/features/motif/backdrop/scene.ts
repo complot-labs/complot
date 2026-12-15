@@ -71,7 +71,7 @@ export const TUNING = {
   /** How many steps of brightness the grain has. */
   levels: 4,
   /** How much of a cell is the grain, and how much a smooth wash under it. */
-  grain: 0.55,
+  grain: 0.35,
   /**
    * A swell: the radius it starts at and the one it grows to, how long it lives (seconds), how
    * long it takes to come up, and how much light it adds at its heart.
@@ -83,9 +83,9 @@ export const TUNING = {
   swellGain: 0.9,
 } as const;
 
-/** The size of a grain cell on screen for a grain size, in CSS pixels. */
+/** The size of a grain cell on screen for the Grain setting (3, 4 or 5), in CSS pixels: 2, 3 or 4. */
 export function cellSize(grain: number): number {
-  return Math.max(2, Math.round(grain));
+  return Math.max(2, Math.round(grain) - 1);
 }
 
 /** How many cells a box of CSS pixels holds. */

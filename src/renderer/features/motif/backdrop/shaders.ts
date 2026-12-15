@@ -67,7 +67,9 @@ float openness(vec2 cell) {
 }
 
 float threshold(vec2 cell) {
-  return fract(52.9829189 * fract(0.06711056 * cell.x + 0.00583715 * cell.y));
+  vec3 p = fract(vec3(cell.xyx) * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
 }
 
 float swells(vec2 cell) {

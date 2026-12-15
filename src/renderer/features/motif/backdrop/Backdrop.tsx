@@ -7,7 +7,7 @@ import { usePictureUrl } from './picture';
 import type { BackdropConfig, Renderer } from './protocol';
 import { cellSize, cellsFor, MAX_ZONES } from './scene';
 import { BackdropSession } from './session';
-import { type BackdropZone, stageNote } from './shared';
+import { type BackdropZone, stageNote, type VeilBox } from './shared';
 import { type Conditions, shouldRun, stopReasons } from './stop';
 import '../motif.css';
 
@@ -45,6 +45,11 @@ export interface BackdropProps {
   readonly leaving?: boolean;
   /** Called once nothing is left of it; unmount it then. */
   readonly onGone?: () => void;
+  /**
+   * Where a chat column stands across the window (the shell's background only): the background
+   * is dimmed toward the surface there, and a picture blurred, over its whole height.
+   */
+  readonly veil?: VeilBox;
   /** Holds it still on its current frame, for a reason only the host knows. */
   readonly paused?: boolean;
   /** Draws in software even when WebGL is there. For the development page. */
@@ -211,7 +216,21 @@ function levelOf(phase: Phase, intensity: number, calm: boolean, quiet: boolean)
  * screen to read (`--picture-cover`), a little more behind a screen with no veil. It fades in once
  * decoded and out on the first message; nothing else ever moves on it.
  */
-function PictureBackdrop({ picture = '', quiet = false, leaving = false, onGone }: BackdropProps) {
+/** The veil's band across the window: where it stands, for an element or a mask laid over the whole box. */
+function veilStyle(veil: VeilBox): CSSProperties {
+  return {
+    '--veil-left': `${veil.left}px`,
+    '--veil-width': `${Math.max(0, veil.right - veil.left)}px`,
+  } as CSSProperties;
+}
+
+function PictureBackdrop({
+  picture = '',
+  quiet = false,
+  leaving = false,
+  onGone,
+  veil,
+}: BackdropProps) {
   const url = usePictureUrl(picture);
   const gone = useLatest(onGone);
   const [phase, setPhase] = useState<Phase>('waiting');
@@ -265,7 +284,18 @@ function PictureBackdrop({ picture = '', quiet = false, leaving = false, onGone 
       <div
         className="motif-backdrop-layer"
         style={url === undefined ? undefined : { backgroundImage: `url("${url}")` }}
-      />
+      >
+        {veil !== undefined && url !== undefined && (
+          <>
+            {/* The picture blurred, faded in by the same mask as the veil: a filter that a mask reaches. */}
+            <div
+              className="motif-backdrop-blur"
+              style={{ ...veilStyle(veil), backgroundImage: `url("${url}")` }}
+            />
+            <div className="motif-backdrop-veil" style={veilStyle(veil)} />
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -290,6 +320,7 @@ export function DrawnBackdrop({
   paused = false,
   software = false,
   slow = false,
+  veil,
 }: BackdropProps) {
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -594,6 +625,7 @@ export function DrawnBackdrop({
       style={style}
     >
       <div ref={layer} className="motif-backdrop-layer" />
+      {veil !== undefined && <div className="motif-backdrop-veil" style={veilStyle(veil)} />}
     </div>
   );
 }
