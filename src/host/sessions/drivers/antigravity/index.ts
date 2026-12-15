@@ -32,7 +32,7 @@ import {
 } from '../acp/process.ts';
 import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
-import { type AgyFeatures, type AgyModel, parseHelp, parseModels } from './catalog.ts';
+import { type AgyFeatures, type AgyModel, loginStatus, parseHelp, parseModels } from './catalog.ts';
 import { type AgyCatalog, buildControls, launchArgs, modelId, resolveValues } from './controls.ts';
 import { AgyUsage } from './limits.ts';
 import { AGY_ENV, type AgyControlSource, AgySession } from './session.ts';
@@ -247,6 +247,21 @@ export class AgyDriver implements ProviderDriver {
         path,
       };
     }
+    // Who is signed in, as the tool says it (`agy login --status`); no stored sign-in is read.
+    const login = features.login
+      ? await this.#command(path, ['login', '--status'])
+          .then((result) => loginStatus(result.code, `${result.stdout}\n${result.stderr}`))
+          .catch(() => null)
+      : null;
+    if (login?.signedIn === false) {
+      return {
+        ...base,
+        version: features.version,
+        state: 'signedOut',
+        reason: words.signedOut,
+        path,
+      };
+    }
     // Warm the slow model list for the first controls request, once startup is over.
     if (this.#warm === null && this.#models === null) {
       this.#warm = setTimeout(() => {
@@ -273,7 +288,7 @@ export class AgyDriver implements ProviderDriver {
       reason: null,
       version: features.version,
       path,
-      account: null,
+      account: login?.label != null ? { label: login.label, plan: null } : null,
       capabilities,
       missing,
     };

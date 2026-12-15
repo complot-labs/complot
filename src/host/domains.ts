@@ -32,4 +32,5 @@ export const hostDomains: {
   ship: () => import('./ship'),
   media: () => import('./media'),
   toolUpdates: () => import('./toolUpdates'),
+  accounts: () => import('./accounts'),
 };

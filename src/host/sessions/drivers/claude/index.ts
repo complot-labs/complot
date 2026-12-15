@@ -248,6 +248,10 @@ export class ClaudeDriver implements ProviderDriver {
     }
     if (catalog === null) this.#context.log.warn('model list unavailable');
     const org = typeof auth?.orgName === 'string' ? auth.orgName : null;
+    // `claude auth status --json` names the account by its address (`email`, 2.1.347): the
+    // interface draws it half hidden. Without one, the organization's name, unless that name
+    // carries an address of its own (it would be drawn whole).
+    const email = typeof auth?.email === 'string' && auth.email.includes('@') ? auth.email : null;
     return {
       state: 'ready',
       reason: null,
@@ -257,8 +261,7 @@ export class ClaudeDriver implements ProviderDriver {
         auth === null
           ? null
           : {
-              // An organization name can carry the account's email: never shown.
-              label: org === null || maskEmails(org) !== org ? null : org,
+              label: email ?? (org === null || maskEmails(org) !== org ? null : org),
               plan: planName(auth.subscriptionType),
             },
       capabilities,

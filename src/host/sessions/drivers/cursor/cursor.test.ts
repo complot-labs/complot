@@ -19,6 +19,7 @@ import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import type { CommandRunner } from '../acp/process.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
+import { accountOfStatus } from './account.ts';
 import { launchArgs, parseModels } from './controls.ts';
 import { CursorDriver, cursorCandidates, entryOf, NO_UPDATE, newestVersion } from './index.ts';
 import { cursorStrings } from './strings.ts';
@@ -186,6 +187,34 @@ describe('cursor driver', () => {
     const driver = setup(replay(fixture('signed-out')), listing(SIGNED_OUT_LIST, 1));
     const rec = recorder(CWD);
     await expect(driver.open(rec.options())).rejects.toThrow(cursorStrings.en.signedOut);
+  });
+
+  it('names who is signed in as `agent status --format json` says it, and nothing it cannot say', async () => {
+    // The shape is read from the installed agent's files (2026.09.02-c22c1a3); the values are
+    // invented. Signed out it says `isAuthenticated: false` and no `userInfo`.
+    const status = (stdout: string, code = 0): CommandRunner => {
+      const models = listing(MODELS);
+      return async (spec, timeoutMs) =>
+        spec.args.includes('status')
+          ? { code, stdout, stderr: '', timedOut: false }
+          : models(spec, timeoutMs);
+    };
+    const signedIn = JSON.stringify({
+      status: 'authenticated',
+      isAuthenticated: true,
+      hasAccessToken: true,
+      hasRefreshToken: true,
+      userInfo: { email: 'ana.lopez@example.com', userId: 1, firstName: 'Ana' },
+    });
+    const probe = await setup(SCENARIOS.tiny(), status(signedIn)).probe();
+    expect(probe).toMatchObject({
+      state: 'ready',
+      account: { label: 'ana.lopez@example.com', plan: null },
+    });
+    expect(accountOfStatus(JSON.stringify({ isAuthenticated: false }))).toBeNull();
+    expect(accountOfStatus('not json')).toBeNull();
+    const failed = await setup(SCENARIOS.tiny(), status('', 1)).probe();
+    expect(failed).toMatchObject({ state: 'ready', account: null });
   });
 
   it('reports what the installed agent can do, and what it cannot', async () => {

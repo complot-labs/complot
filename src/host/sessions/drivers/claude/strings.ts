@@ -5,7 +5,7 @@ export const claudeStrings = defineStrings({
   en: {
     notInstalled: 'Claude Code is not installed. Install it, then check again.',
     overrideMissing: (path: string) => `The path set in Settings does not exist: ${path}`,
-    signedOut: 'Claude Code is not signed in. Run claude in a terminal and sign in.',
+    signedOut: 'Claude Code is not signed in',
     checkFailed: (detail: string) => `Claude Code did not answer: ${detail}`,
     limitsApiKey: 'Claude Code reports its usage only when signed in with a Claude plan',
     limitsOtherProvider: 'Claude Code does not report its usage for this type of account',
@@ -34,8 +34,7 @@ export const claudeStrings = defineStrings({
   es: {
     notInstalled: 'Claude Code no está instalado. Instalarlo y volver a verificar.',
     overrideMissing: (path: string) => `La ruta indicada en Configuración no existe: ${path}`,
-    signedOut:
-      'Claude Code no tiene la sesión iniciada. Ejecutar claude en una terminal e iniciar sesión.',
+    signedOut: 'Claude Code no tiene la sesión iniciada',
     checkFailed: (detail: string) => `Claude Code no respondió: ${detail}`,
     limitsApiKey: 'Claude Code informa de su uso solo con la sesión iniciada en un plan de Claude',
     limitsOtherProvider: 'Claude Code no informa de su uso con este tipo de cuenta',

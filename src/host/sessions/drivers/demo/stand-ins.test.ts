@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -74,6 +74,28 @@ it('each stand-in is the demo tool under that id and name, ready or not, reporti
 it('stands in only where the demo tool itself is switched on', async () => {
   const module = await standInLoaders(SPEC).codex?.();
   expect(module?.enabled?.()).toBe(false);
+});
+
+it('is signed out until its sign-in leaves an account, then names it', async () => {
+  process.env.COMPLOT_DEMO_DRIVER = '1';
+  const file = join(cacheDir, 'account.json');
+  const spec = JSON.stringify({
+    codex: { name: 'Codex', accountFile: file, reason: 'Codex is not signed in' },
+  });
+  const module = await standInLoaders(spec).codex?.();
+  const driver = await module?.default(context());
+  if (driver === undefined) throw new Error('no codex');
+  expect(await driver.probe()).toMatchObject({
+    state: 'signedOut',
+    reason: 'Codex is not signed in',
+    account: null,
+  });
+  writeFileSync(file, JSON.stringify({ label: 'ana.lopez@example.com', plan: 'Plus' }));
+  expect(await driver.probe()).toMatchObject({
+    state: 'ready',
+    account: { label: 'ana.lopez@example.com', plan: 'Plus' },
+  });
+  await driver.dispose();
 });
 
 it('a stand-in with no figure refuses a turn on its limit in its own sentence, as OpenCode does', async () => {
