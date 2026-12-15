@@ -12,11 +12,12 @@ import { presentControls } from '../../../../shared/wording.ts';
 import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
-import { GrokDriver } from './index.ts';
+import { type GrokDeps, GrokDriver } from './index.ts';
 import {
   ACCOUNT_USAGE_METHOD,
   BILLING_METHOD,
   grokLimits,
+  grokPlan,
   grokWindows,
   usageMethods,
 } from './limits.ts';
@@ -37,7 +38,12 @@ const SESSION_ID = '01a24508-b795-7693-89e0-db8940e06dc1';
 
 function deps(played: Replay) {
   // Any file that exists stands in for the executable; nothing is started.
-  return { start: played.start, candidates: () => [process.execPath], probeListenMs: 0 };
+  return {
+    start: played.start,
+    candidates: () => [process.execPath],
+    probeListenMs: 0,
+    probePlan: false,
+  };
 }
 
 const played = new WeakMap<ProviderDriver, Replay>();
@@ -70,7 +76,7 @@ afterEach(async () => {
   for (const task of cleanup.splice(0).reverse()) await task();
 });
 
-function setup(played: Replay): GrokDriver {
+function setup(played: Replay, extra: Partial<GrokDeps> = {}): GrokDriver {
   const cacheDir = mkdtempSync(join(tmpdir(), 'complot-grok-test-'));
   const context: DriverContext = {
     cacheDir,
@@ -85,7 +91,7 @@ function setup(played: Replay): GrokDriver {
       error: () => undefined,
     },
   };
-  const driver = new GrokDriver(context, deps(played));
+  const driver = new GrokDriver(context, { ...deps(played), ...extra });
   cleanup.push(async () => {
     await driver.dispose();
     rmSync(cacheDir, { recursive: true, force: true });
@@ -328,6 +334,48 @@ it('starts every Grok with its own updater off, as its docs tell an agent host t
   const starts = [...played.processes, ...usage.processes];
   expect(starts.length).toBeGreaterThanOrEqual(3);
   for (const start of starts) expect(start.spec.env.GROK_DISABLE_AUTOUPDATER).toBe('1');
+});
+
+describe('grok plan, as its usage answer names it', () => {
+  // Grok 1.0.112 often announces no settings (so no plan) within 14 s of a start without a
+  // session; its usage answer names the plan (`subscription_tier`) every time.
+  it('the probe asks the usage answer of the Grok that answered and shows its plan as written', async () => {
+    const played = replay(fixture('billing'), { only: [1] });
+    const driver = setup(played, { probePlan: true });
+    const probe = await driver.probe();
+    expect(probe).toMatchObject({ state: 'ready', account: { label: null, plan: 'Premium' } });
+    expect(played.processes[0]?.written.map((message) => message.method)).toEqual([
+      'initialize',
+      '_x.ai/billing',
+    ]);
+    expect(played.processes[0]?.closed).toBe(true);
+  });
+
+  it('an added home’s plan comes from the same answer, in that home', async () => {
+    const played = replay(fixture('billing-new-week'), { only: [1] });
+    const driver = setup(played, { probePlan: true });
+    const home = { GROK_HOME: 'C:\\data\\accounts\\grok\\a1b2c3d4' };
+    expect(await driver.homeAccount(home)).toEqual({
+      state: 'ready',
+      reason: null,
+      account: { label: null, plan: 'X Premium' },
+    });
+  });
+
+  it('a Grok whose usage answer fails is still ready, with no plan made up', async () => {
+    const played = replay(fixture('billing'), { only: [2] });
+    const driver = setup(played, { probePlan: true });
+    const probe = await driver.probe();
+    expect(probe.state).toBe('ready');
+    expect(probe.account).toBeNull();
+  });
+
+  it('reads the plan only where Grok writes it', () => {
+    expect(grokPlan({ subscription_tier: 'SuperGrok Heavy', config: {} })).toBe('SuperGrok Heavy');
+    expect(grokPlan({ subscription_tier: ' ' })).toBeNull();
+    expect(grokPlan({ config: { subscription_tier: 'Premium' } })).toBeNull();
+    expect(grokPlan(null)).toBeNull();
+  });
 });
 
 describe('grok usage, as its own billing request reports it', () => {

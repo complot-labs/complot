@@ -28,7 +28,7 @@ import { onPath, resolveExecutable } from '../acp/executable.ts';
 import { handshake } from '../acp/handshake.ts';
 import { RpcFailure } from '../acp/jsonrpc.ts';
 import { heldStarter, type ProcessStarter, startProcess } from '../acp/process.ts';
-import { type ConfigOption, isRecord } from '../acp/protocol.ts';
+import { type ConfigOption, type InitializeResult, isRecord } from '../acp/protocol.ts';
 import { type AcpHooks, AcpSession } from '../acp/session.ts';
 import { acpWords } from '../acp/strings.ts';
 import { DriverLife } from '../lifecycle.ts';
@@ -42,7 +42,7 @@ import {
   parseModelState,
   resolveValues,
 } from './controls.ts';
-import { grokLimits, usageMethods } from './limits.ts';
+import { grokLimits, grokPlan, usageMethods } from './limits.ts';
 import { grokWords } from './strings.ts';
 import { grokToolHooks } from './tools.ts';
 
@@ -75,6 +75,43 @@ const AUTH_REQUIRED = -32000;
 const METHOD_NOT_FOUND = -32601;
 /** Grok's billing answer took 2.3 s on a fresh start (1.0.106), 0.2 s after. */
 const BILLING_TIMEOUT_MS = 20_000;
+/** How long a look at the tool waits for the usage answer that names the plan. */
+const PLAN_TIMEOUT_MS = 8_000;
+
+/** The version Grok's reply to `initialize` names. */
+function grokVersion(result: InitializeResult): string | null {
+  const meta = isRecord(result._meta) ? result._meta : {};
+  return (
+    (typeof meta.agentVersion === 'string' ? meta.agentVersion : null) ??
+    result.agentInfo?.version ??
+    null
+  );
+}
+
+/** The usage request of the Grok that answered, which also names its plan. */
+const askPlan = {
+  method: (result: InitializeResult) => usageMethods(grokVersion(result))[0] ?? '',
+  params: {},
+  timeoutMs: PLAN_TIMEOUT_MS,
+  keep: true,
+} as const;
+
+/** The plan a look found: its usage answer's, else the one its settings announced. */
+function planOf(
+  answer: unknown,
+  notifications: readonly { readonly method: string; readonly params: unknown }[],
+): string | null {
+  const named = grokPlan(answer);
+  if (named !== null) return named;
+  let plan: string | null = null;
+  for (const note of notifications) {
+    if (note.method === '_x.ai/settings/update' && isRecord(note.params)) {
+      const tier = note.params.subscription_tier_display;
+      if (typeof tier === 'string' && tier.trim() !== '') plan = tier;
+    }
+  }
+  return plan;
+}
 
 export interface GrokDeps {
   /** Starts the agent process; tests replay recordings instead. */
@@ -87,6 +124,8 @@ export interface GrokDeps {
   readonly now?: () => number;
   /** How long a probe listens for the late model list and plan; replays need none. */
   readonly probeListenMs?: number;
+  /** False for replays recorded before a look asked the usage answer for the plan. */
+  readonly probePlan?: boolean;
 }
 
 /**
@@ -204,6 +243,7 @@ export class GrokDriver implements ProviderDriver {
         enough: (notes) =>
           notes.some((note) => note.method === '_x.ai/settings/update') &&
           notes.some((note) => note.method === '_x.ai/models/update'),
+        ...(this.#deps.probePlan === false ? {} : { ask: askPlan }),
         log: this.#context.log,
       });
     } catch (error) {
@@ -220,19 +260,18 @@ export class GrokDriver implements ProviderDriver {
     }
     const { result, notifications } = looked;
     const meta = isRecord(result._meta) ? result._meta : {};
-    const version =
-      (typeof meta.agentVersion === 'string' ? meta.agentVersion : null) ??
-      result.agentInfo?.version ??
-      null;
+    const version = grokVersion(result);
     this.#version = version;
+    if (looked.askError !== undefined) {
+      this.#context.log.debug('grok: no plan from its usage answer', {
+        error: String(looked.askError),
+      });
+    }
+    this.#plan = planOf(looked.answer, notifications) ?? this.#plan;
 
     let state = parseModelState(meta.modelState);
     for (const note of notifications) {
       if (note.method === '_x.ai/models/update') state = parseModelState(note.params) ?? state;
-      if (note.method === '_x.ai/settings/update' && isRecord(note.params)) {
-        const tier = note.params.subscription_tier_display;
-        this.#plan = typeof tier === 'string' && tier.trim() !== '' ? tier : this.#plan;
-      }
     }
     if (state) {
       this.#catalog = { ...state, labels: this.#labels };
@@ -292,15 +331,10 @@ export class GrokDriver implements ProviderDriver {
         listenMs: this.#deps.probeListenMs ?? 2_500,
         signal: this.#life.signal,
         enough: (notes) => notes.some((note) => note.method === '_x.ai/settings/update'),
+        ...(this.#deps.probePlan === false ? {} : { ask: askPlan }),
         log: this.#context.log,
       });
-      let plan: string | null = null;
-      for (const note of looked.notifications) {
-        if (note.method === '_x.ai/settings/update' && isRecord(note.params)) {
-          const tier = note.params.subscription_tier_display;
-          if (typeof tier === 'string' && tier.trim() !== '') plan = tier;
-        }
-      }
+      const plan = planOf(looked.answer, looked.notifications);
       return { state: 'ready', reason: null, account: { label: null, plan } };
     } catch (error) {
       if (isAuthError(error)) return { state: 'signedOut', reason: words.signedOut, account: null };
@@ -526,7 +560,7 @@ export class GrokDriver implements ProviderDriver {
     // An added home is only ever run by the program itself, never through its npm launcher.
     if (home !== null && !isGrokProgram(located.path)) throw new Error(this.#words().notInstalled);
     mkdirSync(this.#context.cacheDir, { recursive: true });
-    // One process, asked the request of the version the probe saw (no second start for the other).
+    // One process, asked the request of the version that answered (no second start for the other).
     const looked = await handshake({
       spec: {
         path: located.path,
@@ -539,7 +573,7 @@ export class GrokDriver implements ProviderDriver {
       timeoutMs: 30_000,
       listenMs: 0,
       signal: this.#life.signal,
-      ask: { method: methods[0] ?? '', params: {}, timeoutMs: BILLING_TIMEOUT_MS },
+      ask: { method: askPlan.method, params: {}, timeoutMs: BILLING_TIMEOUT_MS },
       log: this.#context.log,
     });
     return looked.answer;

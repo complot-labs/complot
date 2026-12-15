@@ -35,6 +35,16 @@ export function usageMethods(version: string | null): readonly string[] {
     : [BILLING_METHOD, ACCOUNT_USAGE_METHOD];
 }
 
+/**
+ * The plan a usage answer names, as Grok writes it (`subscription_tier`, beside the figure), or
+ * null. On 1.0.112 this answer carries it when the settings Grok announces after starting do not
+ * (none came within 14 s of a start without a session, 2026-12-15).
+ */
+export function grokPlan(answer: unknown): string | null {
+  const tier = record(answer)?.subscription_tier;
+  return typeof tier === 'string' && tier.trim() !== '' ? tier : null;
+}
+
 /** Grok's period types, to the name its usage screen gives the row. */
 const PERIODS: Readonly<Record<string, { id: string; label: string }>> = {
   USAGE_PERIOD_TYPE_DAILY: { id: 'daily', label: 'Daily limit' },
