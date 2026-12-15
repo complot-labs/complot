@@ -9,7 +9,7 @@ import './usage.css';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Icon } from '../../ui';
-import { useThreadLimits } from '../accounts/store';
+import { useInUseLimits } from '../accounts/store';
 import { clockText, percentText } from '../settings/data/usage-model';
 import { limitName, resetToWrite, warningWindow } from './model';
 import { useUsage } from './store';
@@ -25,16 +25,12 @@ interface Warning {
   readonly full: boolean;
 }
 
-function useWarning(
-  providerId: string | null,
-  said: number | null,
-  threadId: string | null | undefined,
-): Warning | null {
+function useWarning(providerId: string | null, said: number | null): Warning | null {
   const s = useStrings(usageStrings);
   const language = useLanguage();
   const warnAt = useSetting('limits.warnAt');
-  // Keyed by account: a thread in an added account reads that account's figure.
-  const limits = useThreadLimits(threadId, useUsage().limits);
+  // The figure of the tool's account in use.
+  const limits = useInUseLimits(useUsage().limits);
   if (providerId === null) return null;
   const window = warningWindow(
     limits?.find((entry) => entry.providerId === providerId),
@@ -54,23 +50,18 @@ function useWarning(
 }
 
 /** The line's words, or `null` when nothing is near its limit. */
-export function useUsageWarning(
-  providerId: string | null,
-  threadId?: string | null,
-): string | null {
-  return useWarning(providerId, null, threadId)?.text ?? null;
+export function useUsageWarning(providerId: string | null): string | null {
+  return useWarning(providerId, null)?.text ?? null;
 }
 
 export interface UsageWarningProps {
   readonly providerId: string | null;
   /** A reset the thread already writes in a notice of its last turn (`resetSaid`): not said again. */
   readonly said?: number | null;
-  /** The thread on screen: one in an added account warns of that account's figure. */
-  readonly threadId?: string | null;
 }
 
-export function UsageWarning({ providerId, said = null, threadId }: UsageWarningProps) {
-  const warning = useWarning(providerId, said, threadId);
+export function UsageWarning({ providerId, said = null }: UsageWarningProps) {
+  const warning = useWarning(providerId, said);
   if (warning === null) return null;
   return (
     <p className="usage-warning" role="status" data-tone={warning.full ? 'bad' : 'warn'}>
