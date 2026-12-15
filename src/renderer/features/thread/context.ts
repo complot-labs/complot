@@ -59,6 +59,8 @@ export interface ThreadActions {
    */
   readonly canFork?: (turnId: string) => boolean;
   readonly onEditMessage?: (itemId: string) => void;
+  /** The row of a call that started a sub-agent: opens that sub-agent's own view. */
+  readonly onOpenAgent?: (itemId: string) => void;
   /** The fix a tool names next to its notice. The person runs it; the app never does on its own. */
   readonly onNoticeAction?: (itemId: string, action: NoticeAction) => void;
   /** Extra actions for a notice, decided by the caller (switch model, wait…). */
@@ -123,6 +125,7 @@ const ACTION_NAMES: readonly ActionName[] = [
   'onFork',
   'canFork',
   'onEditMessage',
+  'onOpenAgent',
   'onNoticeAction',
   'noticeChoices',
   'loadOutput',

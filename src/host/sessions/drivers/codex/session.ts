@@ -10,6 +10,7 @@
 import { statSync } from 'node:fs';
 import type { PersonRequest, RequestAnswer } from '../../../../shared/sessions.ts';
 import type { DriverEvent, DriverSession, SessionOptions, TurnInput } from '../../driver.ts';
+import { CodexAgents } from './agents.ts';
 import {
   type ClientIdentity,
   Connection,
@@ -255,6 +256,8 @@ export class CodexSession implements DriverSession {
   private lastError: string | null = null;
   private readonly early: [string, unknown][] = [];
   private readonly tracked = new Map<string, Tracked>();
+  /** Sub-agents the turn started: their starting calls stay open while they work. */
+  private readonly agents = new CodexAgents();
   private readonly texts = new Map<string, OpenText>();
   private readonly reasoning = new Map<string, OpenText>();
   private readonly dirty = new Set<string>();
@@ -996,11 +999,15 @@ export class CodexSession implements DriverSession {
   }
 
   private emitTool(tracked: Tracked): void {
-    const events = toolsFromItem(
+    const own = toolsFromItem(
       tracked.item,
       { startedAt: tracked.startedAt, endedAt: tracked.endedAt },
       tracked.output,
     );
+    const events =
+      tracked.item.type === 'collabAgentToolCall'
+        ? this.agents.events(tracked.item, own, Date.now())
+        : own;
     for (const event of events) {
       this.emit({
         type: 'tool',

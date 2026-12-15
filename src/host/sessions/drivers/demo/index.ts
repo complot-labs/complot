@@ -185,6 +185,9 @@ function demoControls(
   ];
 }
 
+/** The demo's usual time between two pieces of a turn, in ms. */
+const DEMO_PACE = 20;
+
 class Aborted extends Error {}
 
 /**
@@ -252,6 +255,8 @@ class DemoSession implements DriverSession {
   readonly #controls: Record<string, string>;
   #abort: AbortController | null = null;
   #steered: string[] = [];
+  /** Calls a `start` step left running, until their `finish` step. */
+  readonly #started = new Map<string, ToolCall>();
   #closed = false;
   #closing: Promise<void> | null = null;
   readonly #child: ChildProcess | null;
@@ -380,6 +385,7 @@ class DemoSession implements DriverSession {
     } finally {
       this.#abort = null;
       this.#steered = [];
+      this.#started.clear();
     }
   }
 
@@ -414,6 +420,34 @@ class DemoSession implements DriverSession {
           tool: { ...running, detail, status: step.result, endedAt: Date.now() },
           ...(step.media === undefined ? {} : { media: step.media }),
         });
+        return;
+      }
+      case 'start': {
+        const running: ToolCall = {
+          ...step.call,
+          status: 'running',
+          startedAt: Date.now(),
+          endedAt: null,
+        };
+        this.#started.set(step.id, running);
+        this.#emit({ type: 'tool', id: step.id, tool: running });
+        await this.#wait(signal);
+        return;
+      }
+      case 'finish': {
+        const running = this.#started.get(step.id);
+        if (running === undefined) return;
+        this.#started.delete(step.id);
+        const detail =
+          running.detail?.type === 'generic'
+            ? { ...running.detail, output: step.output }
+            : running.detail;
+        this.#emit({
+          type: 'tool',
+          id: step.id,
+          tool: { ...running, detail, status: step.result, endedAt: Date.now() },
+        });
+        await this.#wait(signal);
         return;
       }
       case 'plan':
@@ -592,7 +626,10 @@ class DemoSession implements DriverSession {
         await this.#wait(signal);
         throw new Error(step.error);
       case 'pause':
-        await this.#wait(signal, step.ms);
+        await this.#wait(
+          signal,
+          step.paced === true ? Math.round((step.ms * this.#driver.delayMs) / DEMO_PACE) : step.ms,
+        );
         return;
       case 'whoami': {
         const given = this.#options.instructions;
@@ -731,7 +768,7 @@ export class DemoDriver implements ProviderDriver {
     this.#standIn = options.standIn ?? null;
     this.id = this.#standIn?.id ?? 'demo';
     this.name = this.#standIn?.name ?? 'Demo';
-    this.delayMs = options.delayMs ?? 20;
+    this.delayMs = options.delayMs ?? DEMO_PACE;
     this.#child = options.child === true;
   }
 

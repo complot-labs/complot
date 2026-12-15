@@ -9,6 +9,7 @@ import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
  * plays the same turn. A prompt picks its script by keyword:
  *
  *   tools     every tool category, a sub-agent with a child call, a plan
+ *   agents    three sub-agents, two of them at once, each with steps of its own
  *   approve   an approval request for a harmless command
  *   question  a question with options
  *   decide    an approval whose list has no decline (accept, for the session, cancel)
@@ -54,6 +55,19 @@ export type Step =
       /** A file the call writes into the folder before it finishes. */
       readonly write?: { readonly path: string; readonly bytes: () => Buffer };
     }
+  /** A call that starts and keeps running while the steps after it play (a sub-agent at work). */
+  | {
+      readonly type: 'start';
+      readonly id: string;
+      readonly call: Omit<ToolCall, 'startedAt' | 'endedAt' | 'status'>;
+    }
+  /** The end of a call a `start` step left running, with what it gave back. */
+  | {
+      readonly type: 'finish';
+      readonly id: string;
+      readonly result: 'done' | 'failed';
+      readonly output: string;
+    }
   | { readonly type: 'plan'; readonly steps: readonly PlanStep[] }
   | {
       readonly type: 'approval';
@@ -67,7 +81,8 @@ export type Step =
   | { readonly type: 'setup' }
   | { readonly type: 'limit'; readonly reached?: boolean; readonly liftMs?: number }
   | { readonly type: 'fail'; readonly error: string }
-  | { readonly type: 'pause'; readonly ms: number }
+  /** `paced`: `ms` is at the demo's usual pace and scales with it (a test plays it faster). */
+  | { readonly type: 'pause'; readonly ms: number; readonly paced?: boolean }
   | { readonly type: 'whoami' }
   /** Says which account it runs as: the one in the home it was started in. */
   | { readonly type: 'whichAccount' }
@@ -372,6 +387,109 @@ function toolSteps(): Step[] {
   ];
 }
 
+/** A sub-agent started the way Claude Code starts one: its description, its type, its prompt. */
+function startAgent(id: string, description: string, kind: string, prompt: string): Step {
+  return {
+    type: 'start',
+    id,
+    call: {
+      name: 'Agent',
+      category: 'agent',
+      title: description,
+      detail: {
+        type: 'generic',
+        input: JSON.stringify({ description, subagent_type: kind, prompt }),
+        output: null,
+      },
+      parentItemId: null,
+    },
+  };
+}
+
+/** One step a sub-agent takes. */
+function agentStep(
+  id: string,
+  parent: string,
+  call: Pick<ToolCall, 'name' | 'category' | 'title' | 'detail'>,
+): Step {
+  return { type: 'tool', id, call: { ...call, parentItemId: parent }, result: 'done' };
+}
+
+const AGENT_PAUSE = 2500;
+
+/** Three sub-agents: two at once, a third once the first is back; each with steps of its own. */
+export function agentSteps(): Step[] {
+  const read = (path: string) =>
+    ({ name: 'Read', category: 'read', title: path, detail: { type: 'read', path } }) as const;
+  const grep = (query: string) =>
+    ({
+      name: 'Grep',
+      category: 'search',
+      title: query,
+      detail: { type: 'search', query, matches: 3 },
+    }) as const;
+  return [
+    { type: 'reasoning', text: 'Three parts can run side by side. I will hand them out.' },
+    startAgent(
+      'agent-routes',
+      'Map the routes',
+      'Explore',
+      'List every route in src/ and the file that handles it. Report a short table.',
+    ),
+    startAgent(
+      'agent-tests',
+      'Check the tests',
+      'general-purpose',
+      'Run the test suite and report which tests fail, with the first error of each.',
+    ),
+    agentStep('agent-routes-1', 'agent-routes', grep('router.get')),
+    agentStep('agent-tests-1', 'agent-tests', {
+      name: 'Bash',
+      category: 'command',
+      title: 'npm test',
+      detail: {
+        type: 'command',
+        command: 'npm test',
+        cwd: null,
+        output: '',
+        truncated: false,
+        exitCode: null,
+      },
+    }),
+    { type: 'pause', ms: AGENT_PAUSE, paced: true },
+    agentStep('agent-routes-2', 'agent-routes', read('src/routes.ts')),
+    agentStep('agent-tests-2', 'agent-tests', read('test/routes.test.ts')),
+    { type: 'pause', ms: AGENT_PAUSE, paced: true },
+    {
+      type: 'finish',
+      id: 'agent-routes',
+      result: 'done',
+      output: '| Route | File |\n|---|---|\n| `/` | src/routes.ts |\n| `/notes` | src/notes.ts |',
+    },
+    startAgent(
+      'agent-notes',
+      'Read the changelog',
+      'Explore',
+      'Read CHANGELOG.md and say what changed in the last release.',
+    ),
+    agentStep('agent-notes-1', 'agent-notes', read('CHANGELOG.md')),
+    { type: 'pause', ms: AGENT_PAUSE, paced: true },
+    { type: 'finish', id: 'agent-tests', result: 'done', output: 'All 42 tests pass.' },
+    agentStep('agent-notes-2', 'agent-notes', grep('breaking')),
+    { type: 'pause', ms: AGENT_PAUSE, paced: true },
+    {
+      type: 'finish',
+      id: 'agent-notes',
+      result: 'done',
+      output: 'The last release renamed `/list` to `/notes`. Nothing else changed.',
+    },
+    {
+      type: 'text',
+      text: 'Two routes, all 42 tests pass, and the last release renamed `/list` to `/notes`.',
+    },
+  ];
+}
+
 function screenshot(id: string, seed: number): Step {
   return {
     type: 'tool',
@@ -499,6 +617,7 @@ export function scriptFor(prompt: string): Step[] {
     ];
   }
   if (has('tools')) return [...toolSteps(), { type: 'text', text: 'Done.' }];
+  if (has('agents')) return agentSteps();
   if (has('pictures')) {
     const salt = ([...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997) * 7;
     return pictureSteps(has('hold'), salt);

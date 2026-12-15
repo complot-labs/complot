@@ -232,6 +232,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | Stop / Stopped | Detener / Detenido | Interrumpido |
 | Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
+| sub-agent; Working 3 (the chip of sub-agents at work); Main chat (the way back from one) | subagente; Trabajando 3; Chat principal | sub-agente; Hilo principal |
+| Task / Result (what a sub-agent was asked / gave back) | Encargo / Resultado | Tarea (the plan's steps are tareas) |
 | Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |
 | tool / coding tool | herramienta / herramienta de código | |
 | terminal | la terminal | el terminal |

@@ -229,9 +229,16 @@ export type ThreadItem =
   | {
       readonly type: 'collabAgentToolCall';
       readonly id: string;
+      /** `spawnAgent` starts a sub-agent; the others wait for, write to or close one. */
       readonly tool: string;
       readonly status: 'inProgress' | 'completed' | 'failed' | 'interrupted';
       readonly prompt: string | null;
+      /** The threads of the sub-agents the call is about. */
+      readonly receiverThreadIds?: readonly string[];
+      /** Each sub-agent's state, by its thread, as of this call. */
+      readonly agentsStates?: Readonly<
+        Record<string, { readonly status: string; readonly message: string | null } | undefined>
+      >;
     }
   | {
       readonly type: 'webSearch';
