@@ -31,7 +31,6 @@ import { Menu, MenuItem, MenuSeparator } from '../../../ui/Menu';
 import { Popover } from '../../../ui/Popover';
 import { Segmented } from '../../../ui/Segmented';
 import { Select } from '../../../ui/Select';
-import { SettingsCard } from '../../../ui/Settings';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
@@ -41,9 +40,8 @@ import { fail, messageOf } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { scheduleWords, weekdayName, whenWords } from '../format';
 import { readingStrings } from '../reading/strings';
-import { useRoutines, useScheduler } from '../routines';
+import { useRoutines } from '../routines';
 import { StartAgain } from '../schedule/StartAgain';
-import { openSchedule } from '../schedule/store';
 import { type ScheduleStrings, scheduleStrings } from '../schedule/strings';
 import { fromCapital, heldWords, pastWords, routineLine } from '../schedule/words';
 import { chooseThread, useAgents } from '../store';
@@ -187,13 +185,19 @@ function scheduleOf(draft: Draft): RoutineSchedule | null {
 const WEEK: readonly Weekday[] = [1, 2, 3, 4, 5, 6, 0];
 const PREVIEW_AFTER_MS = 250;
 
-/** When the schedule would first run, or why it is not a schedule, in the engine's words. */
-function usePreview(
-  schedule: RoutineSchedule | null,
-): { when: number | null; problem: string | null } | null {
-  const [preview, setPreview] = useState<{ when: number | null; problem: string | null } | null>(
-    null,
-  );
+/** How many runs ahead the form shows before it is saved: what it will really do. */
+const PREVIEW_COUNT = 3;
+
+interface Preview {
+  readonly when: number | null;
+  /** The runs after the first, up to two. */
+  readonly after: readonly number[];
+  readonly problem: string | null;
+}
+
+/** When the schedule would run next, or why it is not a schedule, in the engine's words. */
+function usePreview(schedule: RoutineSchedule | null): Preview | null {
+  const [preview, setPreview] = useState<Preview | null>(null);
   const key = schedule === null ? null : JSON.stringify(schedule);
   useEffect(() => {
     if (key === null) {
@@ -206,14 +210,20 @@ function usePreview(
         .call('agents.previewSchedule', {
           schedule: JSON.parse(key) as RoutineSchedule,
           timeZone: null,
-          count: 1,
+          count: PREVIEW_COUNT,
         })
         .then(
           (result) => {
-            if (live) setPreview({ when: result.times[0] ?? null, problem: null });
+            if (live) {
+              setPreview({
+                when: result.times[0] ?? null,
+                after: result.times.slice(1),
+                problem: null,
+              });
+            }
           },
           (error: unknown) => {
-            if (live) setPreview({ when: null, problem: messageOf(error) });
+            if (live) setPreview({ when: null, after: [], problem: messageOf(error) });
           },
         );
     }, PREVIEW_AFTER_MS);
@@ -549,9 +559,21 @@ function RoutineForm({
               (preview.when === null
                 ? s.routinePreviewNone
                 : // 'First run' only for a routine that never ran; one that ran says its next.
-                  (routine?.lastRunAt == null ? s.routinePreview : s.routinePreviewNext)(
-                    whenWords(preview.when, Date.now(), language, s),
-                  ))))}
+                  // The two after it say what it will really do over time.
+                  [
+                    (routine?.lastRunAt == null ? s.routinePreview : s.routinePreviewNext)(
+                      whenWords(preview.when, Date.now(), language, s),
+                    ),
+                    ...(preview.after.length === 0
+                      ? []
+                      : [
+                          s.routinePreviewThen(
+                            preview.after
+                              .map((at) => whenWords(at, Date.now(), language, s))
+                              .join(', '),
+                          ),
+                        ]),
+                  ].join(' · '))))}
       </p>
       <div className="ag-form-actions">
         <span className="ag-form-gap" />
@@ -585,18 +607,19 @@ export function RoutineDialog({
 }: {
   readonly agent: Agent;
   readonly routine: Routine | null;
-  readonly trigger: ReactElement<Record<string, unknown>>;
+  /** Left out: something else opens it (the card's one Add). */
+  readonly trigger?: ReactElement<Record<string, unknown>>;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const s = useStrings(agentsStrings);
   return (
     <>
-      {cloneElement(trigger, { onClick: () => onOpenChange(true) })}
+      {trigger !== undefined && cloneElement(trigger, { onClick: () => onOpenChange(true) })}
       <Dialog
         open={open}
         onOpenChange={onOpenChange}
-        title={routine === null ? s.routineNew : s.routineEdit}
+        title={routine === null ? s.addAtTime : s.routineEdit}
         size="md"
         className="ag-routine-dialog"
       >
@@ -938,69 +961,40 @@ function BriefingOffer() {
   );
 }
 
-export function RoutinesSection({ agent }: { readonly agent: Agent }) {
-  const s = useStrings(agentsStrings);
-  const w = useStrings(scheduleStrings);
+/**
+ * The agent's routines (what it does at a time), as rows of the "On its own" card, which holds
+ * the one Add, the note and the way to the schedule.
+ */
+export function RoutineRows({ agent }: { readonly agent: Agent }) {
   const routines = useRoutines(agent.id);
-  const scheduler = useScheduler();
   // Ended routines are kept a while, after the ones that run.
   const listed = [...routines.list].sort(
     (a, b) => Number(a.ended != null) - Number(b.ended != null),
   );
   const { detailsFocus } = useAgents();
-  const [creating, setCreating] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   // A notice named one routine: it is marked until the person looks elsewhere.
   if (detailsFocus?.section === 'routines' && detailsFocus.subject !== focused) {
     setFocused(detailsFocus.subject);
   }
   return (
-    <SettingsCard label={s.routines}>
-      <div className="ag-detail-block">
-        {routines.phase === 'error' && <p className="ag-detail-note">{routines.error}</p>}
-        {routines.phase === 'ready' &&
-          agent.primary &&
-          !routines.list.some((routine) => routine.briefing) && <BriefingOffer />}
-        {routines.phase === 'ready' && routines.list.length === 0 && !agent.primary && (
-          <p className="ag-detail-note">{s.routineEmpty}</p>
-        )}
-        {routines.list.length > 0 && (
-          <ul className="ag-routines">
-            {listed.map((routine) => (
-              <RoutineRow
-                key={routine.id}
-                agent={agent}
-                routine={routine}
-                focused={focused === routine.id}
-              />
-            ))}
-          </ul>
-        )}
-        <div className="ag-detail-start ag-routines-start">
-          <RoutineDialog
-            agent={agent}
-            routine={null}
-            open={creating}
-            onOpenChange={setCreating}
-            trigger={
-              <Button size={28} icon="plus" data-action="new-routine">
-                {s.routineNew}
-              </Button>
-            }
-          />
-          <button
-            type="button"
-            className="ag-link"
-            data-action="to-schedule"
-            onClick={() => openSchedule()}
-          >
-            {w.onSchedule}
-          </button>
-        </div>
-        <p className="ag-detail-quiet">
-          {scheduler?.catchUp === true ? s.routineNoteCatchUp : s.routineNote}
-        </p>
-      </div>
-    </SettingsCard>
+    <>
+      {routines.phase === 'error' && <p className="ag-detail-note">{routines.error}</p>}
+      {routines.phase === 'ready' &&
+        agent.primary &&
+        !routines.list.some((routine) => routine.briefing) && <BriefingOffer />}
+      {routines.list.length > 0 && (
+        <ul className="ag-routines" data-list="routines">
+          {listed.map((routine) => (
+            <RoutineRow
+              key={routine.id}
+              agent={agent}
+              routine={routine}
+              focused={focused === routine.id}
+            />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

@@ -1,6 +1,27 @@
 /** Words of the Apps page, an agent's apps and its watches. Service names stay the services' own. */
 import { defineStrings, laHora } from '../../../../shared/i18n';
 
+/** How often a watch looks, inside a sentence: "every second", "every 5 min", "once a day". */
+function lookPaceEn(seconds: number): string {
+  if (seconds === 1) return 'every second';
+  if (seconds < 60) return `every ${seconds} s`;
+  if (seconds === 60) return 'every minute';
+  if (seconds < 3600) return `every ${Math.round(seconds / 60)} min`;
+  if (seconds === 3600) return 'every hour';
+  if (seconds < 86400) return `every ${Math.round(seconds / 3600)} h`;
+  return 'once a day';
+}
+
+function lookPaceEs(seconds: number): string {
+  if (seconds === 1) return 'cada segundo';
+  if (seconds < 60) return `cada ${seconds} s`;
+  if (seconds === 60) return 'cada minuto';
+  if (seconds < 3600) return `cada ${Math.round(seconds / 60)} min`;
+  if (seconds === 3600) return 'cada hora';
+  if (seconds < 86400) return `cada ${Math.round(seconds / 3600)} h`;
+  return 'una vez al día';
+}
+
 export const appsStrings = defineStrings({
   en: {
     search: 'Search apps',
@@ -78,6 +99,23 @@ export const appsStrings = defineStrings({
     watchInstruction: 'When something new arrives',
     watchInstructionHint: 'Tell me if a client writes about an invoice',
     watchEvery: 'Check every',
+    // What the pace means, said before saving: the app looks, the agent is woken only on a change.
+    watchLooksLine: (seconds: number, agent: string) =>
+      `Looks ${lookPaceEn(seconds)}. Wakes ${agent} only when something changes.`,
+    watchLooksMail: (seconds: number, agent: string) =>
+      `Looks ${lookPaceEn(seconds)}. Wakes ${agent} only when new mail arrives.`,
+    watchLimit: 'Set a limit',
+    watchNoLimit: 'No limit: every change is told',
+    watchAtMost: (count: number) =>
+      count === 1 ? 'At most once an hour' : `At most ${count} an hour`,
+    // When a watch wakes its agent, first on its line.
+    watchWhenChanges: 'When it changes',
+    watchWhenMail: 'When mail arrives',
+    watchWhenAppears: (words: string) => `When “${words}” appears`,
+    watchWhenDisappears: (words: string) => `When “${words}” disappears`,
+    watchWhenAbove: (value: string) => `When it goes above ${value}`,
+    watchWhenBelow: (value: string) => `When it goes below ${value}`,
+    watchWhenGains: 'When a new item arrives',
     watchQuiet: 'Quiet hours',
     watchQuietFrom: 'From',
     watchQuietTo: 'To',
@@ -164,17 +202,19 @@ export const appsStrings = defineStrings({
     watchLastsCondition: 'Until',
     watchLastsConditionHint: 'The match ends',
     watchPace: (seconds: number) =>
-      seconds < 60
-        ? `Every ${seconds} s`
-        : seconds === 60
-          ? 'Every minute'
-          : seconds < 3600
-            ? `Every ${Math.round(seconds / 60)} min`
-            : seconds === 3600
-              ? 'Every hour'
-              : seconds < 86400
-                ? `Every ${Math.round(seconds / 3600)} h`
-                : 'Every day',
+      seconds === 1
+        ? 'Every second'
+        : seconds < 60
+          ? `Every ${seconds} s`
+          : seconds === 60
+            ? 'Every minute'
+            : seconds < 3600
+              ? `Every ${Math.round(seconds / 60)} min`
+              : seconds === 3600
+                ? 'Every hour'
+                : seconds < 86400
+                  ? `Every ${Math.round(seconds / 3600)} h`
+                  : 'Every day',
     watchLookedAgo: (seconds: number) => `Checked ${seconds} s ago`,
     watchLookedAt: (when: string) => `Checked ${when}`,
     watchChangedAt: (when: string) => `Changed ${when}`,
@@ -293,6 +333,21 @@ export const appsStrings = defineStrings({
     watchInstruction: 'Cuando llegue algo nuevo',
     watchInstructionHint: 'Avisar si un cliente escribe sobre una factura',
     watchEvery: 'Revisar cada',
+    watchLooksLine: (seconds: number, agent: string) =>
+      `Mira ${lookPaceEs(seconds)}. Despierta a ${agent} solo cuando algo cambia.`,
+    watchLooksMail: (seconds: number, agent: string) =>
+      `Mira ${lookPaceEs(seconds)}. Despierta a ${agent} solo cuando llega correo nuevo.`,
+    watchLimit: 'Poner un límite',
+    watchNoLimit: 'Sin límite: se avisa cada cambio',
+    watchAtMost: (count: number) =>
+      count === 1 ? 'Como máximo una vez por hora' : `Como máximo ${count} por hora`,
+    watchWhenChanges: 'Cuando cambia',
+    watchWhenMail: 'Cuando llega correo',
+    watchWhenAppears: (words: string) => `Cuando aparece «${words}»`,
+    watchWhenDisappears: (words: string) => `Cuando desaparece «${words}»`,
+    watchWhenAbove: (value: string) => `Cuando pasa de ${value}`,
+    watchWhenBelow: (value: string) => `Cuando baja de ${value}`,
+    watchWhenGains: 'Cuando llega un elemento nuevo',
     watchQuiet: 'Horas de silencio',
     watchQuietFrom: 'Desde',
     watchQuietTo: 'Hasta',
@@ -385,17 +440,19 @@ export const appsStrings = defineStrings({
     watchLastsCondition: 'Hasta que',
     watchLastsConditionHint: 'Termine el partido',
     watchPace: (seconds: number) =>
-      seconds < 60
-        ? `Cada ${seconds} s`
-        : seconds === 60
-          ? 'Cada minuto'
-          : seconds < 3600
-            ? `Cada ${Math.round(seconds / 60)} min`
-            : seconds === 3600
-              ? 'Cada hora'
-              : seconds < 86400
-                ? `Cada ${Math.round(seconds / 3600)} h`
-                : 'Cada día',
+      seconds === 1
+        ? 'Cada segundo'
+        : seconds < 60
+          ? `Cada ${seconds} s`
+          : seconds === 60
+            ? 'Cada minuto'
+            : seconds < 3600
+              ? `Cada ${Math.round(seconds / 60)} min`
+              : seconds === 3600
+                ? 'Cada hora'
+                : seconds < 86400
+                  ? `Cada ${Math.round(seconds / 3600)} h`
+                  : 'Cada día',
     watchLookedAgo: (seconds: number) => `Revisó hace ${seconds} s`,
     watchLookedAt: (when: string) => `Revisó ${when}`,
     watchChangedAt: (when: string) => `Cambió ${when}`,
