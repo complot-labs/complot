@@ -37,7 +37,7 @@ function status(dir: string): ProviderStatus {
   };
 }
 
-function setUp(kind: string, options: { plan?: SignInPlan | null } = {}) {
+function setUp(kind: string, options: { plan?: SignInPlan | null; alone?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'complot-signins-'));
   folders.push(dir);
   const changes: SignIn[] = [];
@@ -56,6 +56,7 @@ function setUp(kind: string, options: { plan?: SignInPlan | null } = {}) {
           launch: { file: process.execPath, args: [STAND_IN, kind, dir] },
           env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } as Record<string, string>,
           limitMs: 30_000,
+          ...(options.alone === true ? { alone: true } : {}),
         }
       : options.plan;
   const signIns = new SignIns({
@@ -173,6 +174,21 @@ describe('SignIns', () => {
     expect(signIns.list().map((signIn) => signIn.homeId)).toEqual(['own']);
     await signIns.cancel('codex');
     expect(signIns.list()).toEqual([]);
+  }, 20_000);
+
+  it('one sign-in at a time for a tool on a fixed port: the newer stops the other, quietly', async () => {
+    // Codex listens on localhost:1455; a second `codex login` cancels the first ("Login
+    // cancelled", exit 1), which the app showed as a failed sign-in.
+    const { signIns, changes, ended } = setUp('hang', { alone: true });
+    await signIns.start('codex');
+    await until(() => changes.find((change) => change.phase === 'waiting'));
+    const added = await signIns.start('codex', 'a1b2c3d4');
+    expect(added.homeId).toBe('a1b2c3d4');
+    expect(signIns.list().map((signIn) => signIn.homeId)).toEqual(['a1b2c3d4']);
+    expect(ended).toEqual([{ providerId: 'codex', signedIn: false }]);
+    await new Promise((done) => setTimeout(done, 400));
+    expect(changes.filter((change) => change.phase === 'failed')).toEqual([]);
+    await signIns.cancel('codex', 'a1b2c3d4');
   }, 20_000);
 
   it('refuses a tool with no way to sign in from the app, and anything after stop', async () => {
