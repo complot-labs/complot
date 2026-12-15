@@ -18,7 +18,7 @@ import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
 import { providers, refreshAccounts } from '../settings/data/stores';
-import { accountName } from './model';
+import { accountName, hasSignedIn, inToolOrder } from './model';
 
 interface State {
   readonly ways: readonly SignInWay[];
@@ -323,16 +323,26 @@ export function closeTerminalWay(providerId: string): void {
 }
 
 /**
- * The names given to the accounts added to this tool, as a list for the search of Settings (no
- * hook there). The tool's own account has no name of the person's.
+ * The names given to this tool's accounts, its own and the added ones, as a list for the search
+ * of Settings (no hook there).
  */
 export function accountNamesNow(provider: ProviderStatus): string[] {
   start();
   const { labels, homes } = store.get();
-  return homes
-    .filter((home) => home.providerId === provider.id && !home.removed)
-    .flatMap((home) => {
-      const name = accountName(labels, provider.id, home.id, home.account);
-      return name === null ? [] : [name];
-    });
+  return [
+    { id: OWN_HOME, account: provider.account?.label ?? null },
+    ...homes.filter((home) => home.providerId === provider.id && !home.removed),
+  ].flatMap((home) => {
+    const name = accountName(labels, provider.id, home.id, home.account);
+    return name === null ? [] : [name];
+  });
+}
+
+/**
+ * Tools as their accounts are listed (`inToolOrder`): those with an account signed in first, the
+ * same on Settings › Accounts and in the usage popover.
+ */
+export function useInToolOrder<T extends ProviderStatus>(tools: readonly T[]): T[] {
+  const { homes } = useAccounts();
+  return inToolOrder(tools, (tool) => hasSignedIn(tool, homes));
 }

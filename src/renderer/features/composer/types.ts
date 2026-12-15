@@ -28,6 +28,11 @@ export interface FileChip {
   readonly path: string;
   readonly name: string;
   readonly folder: boolean;
+  /**
+   * A clip (`makeClipPreview`): a frame of it and its length, for the chip.
+   * Absent for any other file, and after a saved draft is read back.
+   */
+  readonly clip?: { readonly thumb: string | null; readonly seconds: number | null };
 }
 
 /** A pasted, dropped or picked picture. It is sent as an attachment. */

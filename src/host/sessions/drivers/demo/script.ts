@@ -2,7 +2,7 @@ import { ASK_DENIED, ASK_WAITING } from '../../../../shared/asks';
 import type { PlanStep, ToolCall } from '../../../../shared/sessions';
 import type { DriverMedia } from '../../driver';
 import { demoGreeting } from './greeting';
-import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
+import { chartPng, clipWebm, dataCsv, reportPdf, screenPng } from './pictures';
 
 /**
  * The demo driver's scripted turns. Deterministic: the same prompt always
@@ -25,6 +25,8 @@ import { chartPng, dataCsv, reportPdf, screenPng } from './pictures';
  *   all       everything above that does not fail, in one turn
  *   pictures  steps that see pictures (screenshots, pictures in the folder) and
  *             write a chart, a PDF and a CSV; with `hold`, it waits before writing
+ *   media     a turn that makes a picture and a two-second video, and names both
+ *             in its answer (out/chart.png, out/clip.webm)
  *   whoami    an answer that quotes the instructions the session was given
  *   anything  reasoning and an answer with markdown and code
  *
@@ -565,6 +567,22 @@ function pictureSteps(hold: boolean, salt: number): Step[] {
   ];
 }
 
+const MEDIA_ANSWER = `I drew the chart and rendered a short clip of it:
+
+![Revenue by quarter](out/chart.png)
+
+[The clip](out/clip.webm) runs two seconds.`;
+
+/** A turn that makes a picture and a video: a chart, then a clip a script renders. */
+function mediaSteps(): Step[] {
+  return [
+    { type: 'reasoning', text: 'I will draw the chart, then render a short clip of it.' },
+    make('media-1', 'out/chart.png', chartPng),
+    make('media-2', 'out/clip.webm', clipWebm),
+    { type: 'text', text: MEDIA_ANSWER },
+  ];
+}
+
 /**
  * The app's first message to a new agent (the agents engine writes it in the screen's
  * language), and the demo tool's answer to it: one neutral line that fits any role, so a
@@ -622,6 +640,7 @@ export function scriptFor(prompt: string): Step[] {
     const salt = ([...prompt].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 997) * 7;
     return pictureSteps(has('hold'), salt);
   }
+  if (has('media')) return mediaSteps();
   if (has('approve')) {
     return [{ type: 'approval', id: 'approval-1', command: 'git status' }];
   }

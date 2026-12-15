@@ -18,8 +18,10 @@ export type UpdateState =
       /** 0 – 100, or `null` while the size is not known. */
       readonly percent: number | null;
     }
-  /** Downloaded and verified: "Restart to update". */
+  /** Downloaded and verified: "Update" in the title bar restarts into it. */
   | { readonly kind: 'ready'; readonly version: string }
+  /** The person pressed Update: main asks when something runs, then the app restarts into it. */
+  | { readonly kind: 'restarting'; readonly version: string }
   | {
       readonly kind: 'error';
       /** The updater's reason; may be empty when it gave none. */
@@ -73,7 +75,8 @@ export function parseUpdateState(value: unknown): UpdateState | undefined {
         return undefined;
       return { kind: 'downloading', version: v.version, percent: v.percent as number | null };
     case 'ready':
-      return isVersion(v.version) ? { kind: 'ready', version: v.version } : undefined;
+    case 'restarting':
+      return isVersion(v.version) ? { kind: v.kind, version: v.version } : undefined;
     case 'error': {
       const installer = v.installer ?? null;
       if (installer !== null && !isWebAddress(installer)) return undefined;

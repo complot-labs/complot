@@ -139,6 +139,7 @@ function updates(now: number): readonly { readonly id: string; readonly state: U
     { id: 'downloading-unknown', state: { kind: 'downloading', version: '0.9.0', percent: null } },
     { id: 'downloading', state: { kind: 'downloading', version: '0.9.0', percent: 42 } },
     { id: 'ready', state: { kind: 'ready', version: '0.9.0' } },
+    { id: 'restarting', state: { kind: 'restarting', version: '0.9.0' } },
     {
       id: 'error',
       state: {

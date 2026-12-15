@@ -29,7 +29,7 @@ import {
   UseWord,
   useToolAccounts,
 } from '../accounts/InUse';
-import { useInUseLimits } from '../accounts/store';
+import { useInToolOrder, useInUseLimits } from '../accounts/store';
 import { ToolTab } from '../composer/controls/ToolTab';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
@@ -226,7 +226,8 @@ export function UsageSwitch({
   readonly onLeave: () => void;
 }) {
   const base = useId();
-  const row = toolRow(providers, limits);
+  // In the order of Settings › Accounts: a tool signed in before one that is not.
+  const row = useInToolOrder(toolRow(providers, limits));
   const ids = row.map((tool) => tool.id);
   if (!ids.includes(shown)) ids.push(shown);
   const tabbed = row.length > 0;
