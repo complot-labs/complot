@@ -54,15 +54,19 @@ export function stripOf<T>(list: readonly T[], max = STRIP_MAX): { shown: T[]; m
   return { shown: list.slice(0, max), more: list.length - max };
 }
 
-/** Under an answer: the pictures as thumbnails, everything else as cards. */
+/** Under an answer: the pictures as thumbnails, the clips as players, everything else as cards. */
 export function splitMade(media: readonly MediaRef[]): {
   pictures: MediaRef[];
+  clips: MediaRef[];
   files: MediaRef[];
 } {
   const pictures: MediaRef[] = [];
+  const clips: MediaRef[] = [];
   const files: MediaRef[] = [];
-  for (const ref of media) (ref.kind === 'image' ? pictures : files).push(ref);
-  return { pictures, files };
+  for (const ref of media) {
+    (ref.kind === 'image' ? pictures : ref.kind === 'video' ? clips : files).push(ref);
+  }
+  return { pictures, clips, files };
 }
 
 const IMAGE_TARGET = /!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))/g;
@@ -101,15 +105,15 @@ export function imagesIn(texts: readonly string[]): string[] {
 }
 
 /**
- * What a turn made, less the pictures its answer already draws: a chart the
- * answer shows is not shown again under it. A relative target matches the
+ * What a turn made, less the pictures and clips its answer already draws: a
+ * chart the answer shows is not shown again under it. A relative target matches the
  * end of a full path.
  */
 export function unshownMedia(media: readonly MediaRef[], texts: readonly string[]): MediaRef[] {
   const drawn = imagesIn(texts).map((target) => sameKey(target).replace(/^\.[\\]/, ''));
   if (drawn.length === 0) return [...media];
   return media.filter((ref) => {
-    if (ref.kind !== 'image') return true;
+    if (ref.kind !== 'image' && ref.kind !== 'video') return true;
     const key = sameKey(ref.path);
     return !drawn.some((target) => key === target || key.endsWith(`\\${target}`));
   });
@@ -158,6 +162,8 @@ export function threadMedia(items: readonly Item[]): Viewable[] {
         for (const attachment of item.attachments) {
           if (attachment.kind === 'image') {
             add({ path: attachment.path, name: attachment.name, kind: 'image', stored: false });
+          } else if (attachment.kind === 'file' && mediaKindOf(attachment.path) === 'video') {
+            add({ path: attachment.path, name: attachment.name, kind: 'video', stored: false });
           }
         }
         break;

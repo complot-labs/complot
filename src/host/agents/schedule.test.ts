@@ -265,6 +265,17 @@ describe('checking schedules', () => {
         days: null,
       }),
     ).toMatchObject({ kind: 'interval', every: 15 });
+    // How often is the person's choice: every minute is a schedule.
+    expect(
+      parseSchedule({
+        kind: 'interval',
+        every: 1,
+        unit: 'minutes',
+        from: null,
+        to: null,
+        days: null,
+      }),
+    ).toMatchObject({ kind: 'interval', every: 1 });
   });
 
   it('refuses what cannot run, saying which part', () => {
@@ -272,7 +283,7 @@ describe('checking schedules', () => {
       [{ kind: 'daily', time: '24:00' }, 'time'],
       [{ kind: 'once', at: '2026-02-30T10:00' }, 'date'],
       [
-        { kind: 'interval', every: 1, unit: 'minutes', from: null, to: null, days: null },
+        { kind: 'interval', every: 0, unit: 'minutes', from: null, to: null, days: null },
         'interval',
       ],
       [{ kind: 'interval', every: 1, unit: 'hours', from: '09:00', to: null, days: null }, 'time'],

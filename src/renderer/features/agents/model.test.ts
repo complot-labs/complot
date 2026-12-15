@@ -550,15 +550,14 @@ describe("an agent's details", () => {
       tools: { browser, memory: true, routines: true, agents: true, apps },
     } as Partial<Agent>);
 
-  it('hold its browser settings only while it may use its browser', () => {
+  it('hold its browser settings beside its permission, only while it may use its browser', () => {
     expect(detailSections(tools(true))).toEqual([
       'about',
       'model',
       'permission',
+      'computer',
       'memory',
       'routines',
-      'watches',
-      'computer',
       'tools',
       'danger',
     ]);
@@ -568,16 +567,14 @@ describe("an agent's details", () => {
       'permission',
       'memory',
       'routines',
-      'watches',
       'tools',
       'danger',
     ]);
   });
 
-  it('hold its watches only while it may use apps or its browser', () => {
-    expect(detailSections(tools(false, false))).not.toContain('watches');
-    expect(detailSections(tools(true, false))).toContain('watches');
-    expect(detailSections(tools(false, true))).toContain('watches');
+  it('hold what it does by itself in one card: its watches are in the routines card', () => {
+    expect(detailSections(tools(false, false))).toContain('routines');
+    expect(detailSections(tools(true))).not.toContain('watches');
   });
 });
 

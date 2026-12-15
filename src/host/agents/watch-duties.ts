@@ -421,7 +421,8 @@ export class WatchDuties {
     d.note(where.threadId, {
       level: 'info',
       code: 'watchCeiling',
-      text: this.#words().ceiling(watch.name, watch.perHour),
+      // Only a watch with a limit reaches it.
+      text: this.#words().ceiling(watch.name, watch.perHour ?? 0),
       resetsAt: null,
       subject: { kind: 'watch', id: watch.id },
     });
@@ -622,6 +623,7 @@ export function describeWatch(watch: Watch, now: number): string {
     what,
     `every ${pace(watch.everySeconds)}`,
     `wakes on ${test}`,
+    watch.perHour === null ? 'no limit' : `at most ${watch.perHour} wakes an hour`,
     state,
     looked,
   ];

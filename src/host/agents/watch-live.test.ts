@@ -241,27 +241,36 @@ describe('a watch on an address', () => {
     expect(wakes()).toHaveLength(1);
   });
 
-  it('tells changes close together in one wake, after a minute', async () => {
+  it('tells a burst of changes in one wake, a few seconds after the last', async () => {
     const { site, look, wakes, address, log } = await setup();
-    const watch = address();
+    const watch = address({ everySeconds: 1 });
     await look(0);
     site.body = JSON.stringify({ score: '1 – 0' });
-    await look(10 * SECOND);
+    await look(SECOND);
     expect(wakes()).toHaveLength(1);
     site.body = JSON.stringify({ score: '2 – 0' });
-    await look(10 * SECOND);
+    await look(SECOND);
     expect(log(watch)[0]).toMatchObject({
       outcome: 'held',
       held: 'window',
       detail: '1 – 0 → 2 – 0',
     });
     site.body = JSON.stringify({ score: '2 – 1' });
-    await look(10 * SECOND);
+    await look(SECOND);
     expect(wakes()).toHaveLength(1);
-    // The minute after the wake has passed: what changed meanwhile is one wake.
-    for (let i = 0; i < 4; i++) await look(10 * SECOND);
+    // The burst has passed: what changed meanwhile is one wake, seconds later, not a minute.
+    for (let i = 0; i < 4; i++) await look(SECOND);
     expect(wakes()).toHaveLength(2);
     expect(wakes()[1]?.text).toContain('Before:\n> 1 – 0\nNow:\n> 2 – 1');
+  });
+
+  it('looks every second and has no limit on wakes unless one is set', async () => {
+    const { core, address } = await setup();
+    const watch = address({ everySeconds: 1 });
+    expect(watch.everySeconds).toBe(1);
+    expect(watch.perHour).toBeNull();
+    expect(core.updateWatch(watch.id, { perHour: 3 }).perHour).toBe(3);
+    expect(core.updateWatch(watch.id, { perHour: null }).perHour).toBeNull();
   });
 
   it('wakes at most its ceiling an hour, and says so once', async () => {
@@ -528,7 +537,7 @@ describe('a watch on a page', () => {
     expect(wakes()).toHaveLength(1);
   });
 
-  it('keeps at most three pages an agent watches at once', async () => {
+  it('watches as many pages as the person wants, each looking as often as every second', async () => {
     const { core, agent } = await setup();
     const page = (n: number) =>
       core.createWatch({
@@ -542,16 +551,16 @@ describe('a watch on a page', () => {
     page(1);
     page(2);
     page(3);
-    expect(() => page(4)).toThrow('An agent watches at most 3 pages at once');
-    expect(() =>
+    expect(() => page(4)).not.toThrow();
+    expect(
       core.createWatch({
         agentId: agent.id,
         kind: 'page',
         target: { kind: 'page', url: 'https://score.test/5', part: PART, reload: false },
         instruction: 'Tell me.',
-        everySeconds: 5,
-      }),
-    ).toThrow();
+        everySeconds: 1,
+      }).everySeconds,
+    ).toBe(1);
   });
 });
 

@@ -24,6 +24,7 @@
  * folder) and otherwise stops at "the engine asks for a model".
  */
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -182,6 +183,22 @@ function checkNames(identityFile: string): void {
   note(S, 'info', 'app data removed on uninstall', one('deleteAppDataOnUninstall'));
   const appId = one('appId');
   check(S, 'app id (taskbar, notifications)', reservedAppId(appId) === null, appId);
+}
+
+/**
+ * The update feed this build was given, as electron-vite reads it in `--mode package`: the
+ * environment, then `.env.package.local`, `.env.package`, `.env.local`, `.env`.
+ */
+function buildFeed(): string | null {
+  const from = (text: string): string | undefined =>
+    /^\s*MAIN_VITE_UPDATE_FEED\s*=\s*['"]?([^'"\r\n]*)/m.exec(text)?.[1]?.trim();
+  if (process.env.MAIN_VITE_UPDATE_FEED) return process.env.MAIN_VITE_UPDATE_FEED;
+  for (const name of ['.env.package.local', '.env.package', '.env.local', '.env']) {
+    const file = join(ROOT, name);
+    const value = existsSync(file) ? from(readFileSync(file, 'utf8')) : undefined;
+    if (value) return value;
+  }
+  return null;
 }
 
 function mainCode(): string {
@@ -355,8 +372,21 @@ function checkContents(): void {
   check(
     S,
     'no update config written by the builder',
-    !existsSync(join(UNPACKED, 'resources', 'app-update.yml')) &&
-      !existsSync(join(DIST, 'latest.yml')),
+    !existsSync(join(UNPACKED, 'resources', 'app-update.yml')),
+  );
+  // The feed file is ours (scripts/feed-file.ts): it names this installer, its size and checksum.
+  const feedFile = join(DIST, 'latest.yml');
+  const feedText = existsSync(feedFile) ? readFileSync(feedFile, 'utf8') : '';
+  const installer = installers.length === 1 ? join(DIST, installers[0] ?? '') : null;
+  const installerSha =
+    installer === null ? '' : createHash('sha512').update(readFileSync(installer)).digest('base64');
+  check(
+    S,
+    'latest.yml names this installer and its checksum',
+    installer !== null &&
+      feedText.includes(`path: ${installers[0]}`) &&
+      feedText.includes(`sha512: ${installerSha}`) &&
+      feedText.includes(`size: ${statSync(installer).size}`),
   );
   check(S, 'no elevation helper', !existsSync(join(UNPACKED, 'resources', 'elevate.exe')));
 
@@ -959,13 +989,15 @@ async function checkRun(): Promise<void> {
       await page.keyboard.press('Escape');
     });
 
-    await step('About says updates are not set up, and lists the notices', async () => {
+    await step('About has an updates row only with a feed, and lists the notices', async () => {
       await page.evaluate(() => {
         window.location.hash = '#/settings/about';
       });
+      await page.locator('[id="settings-row-about-version"]').waitFor({ timeout: 20_000 });
       const updates = page.locator('[id="settings-row-about-updates"]');
-      await updates.waitFor({ timeout: 20_000 });
-      const said = ((await updates.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+      const rows = await updates.count();
+      const said =
+        rows === 0 ? '' : ((await updates.textContent()) ?? '').replace(/\s+/g, ' ').trim();
       const notices = parseNotices(
         JSON.parse(readFromArchive(ARCHIVE, `out/renderer/${NOTICES_FILE}`).toString('utf8')),
       );
@@ -978,9 +1010,9 @@ async function checkRun(): Promise<void> {
       await shot(page, 'packaged-about');
       check(
         S,
-        'About says updates are not set up, and lists the notices',
-        said.includes('Not set up in this build') && !said.includes('Up to date') && listed > 0,
-        `"${said}"; "Built with ${count} open-source packages"`,
+        'About has an updates row only with a feed, and lists the notices',
+        (rows === 0) === (buildFeed() === null) && listed > 0,
+        `feed: ${buildFeed() ?? 'none'}; "${said}"; "Built with ${count} open-source packages"`,
       );
       await page.keyboard.press('Escape');
     });
