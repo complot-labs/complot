@@ -1615,3 +1615,41 @@ describe('session engine: the tools’ own commands', () => {
     expect(second.engine.commands({ providerId: 'manual', threadId: thread.id })).toEqual(list);
   });
 });
+
+describe('session engine: a fork of a thread in an added account', () => {
+  it('is told to fork listeners before it is announced, so its session opens in the same home', async () => {
+    const { harness, driver, engine } = await setup();
+    // What the accounts domain does: each conversation's home, by thread.
+    const homes = new Map<string, Record<string, string>>();
+    engine.addContributor((thread) => {
+      const env = homes.get(thread.id);
+      return env === undefined ? null : { env };
+    });
+    const source = await engine.createThread(threadParams());
+    homes.set(source.id, { TOOL_HOME: 'C:/data/accounts/demo/added' });
+    await engine.send({ threadId: source.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({ type: 'textDone', id: 't', text: 'Hello' });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await settle();
+
+    const heard: string[] = [];
+    engine.addForkListener((fork, sourceId, carries) => {
+      const announced = harness.events.some(
+        (event) => event.type === 'threadChanged' && event.thread.id === fork.id,
+      );
+      heard.push(`${sourceId === source.id ? 'source' : sourceId} ${carries} ${announced}`);
+      const env = homes.get(sourceId);
+      if (env !== undefined) homes.set(fork.id, env);
+    });
+    const fork = await engine.forkThread({ id: source.id });
+    expect(heard).toEqual(['source true false']);
+    await engine.send({ threadId: fork.id, text: 'branch', attachments: [], whenBusy: 'auto' });
+    await settle();
+    expect(driver.last.options).toMatchObject({
+      resume: 'conv-1',
+      fork: true,
+      env: { TOOL_HOME: 'C:/data/accounts/demo/added' },
+    });
+  });
+});

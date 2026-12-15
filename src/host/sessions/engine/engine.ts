@@ -51,6 +51,7 @@ import type {
   AnswerParams,
   AskAnswer,
   CreateThreadInput,
+  ForkListener,
   LimitsRoute,
   LimitsSink,
   SendGuard,
@@ -204,6 +205,7 @@ export class SessionEngine {
   readonly #contributors = new Set<SessionContributor>();
   readonly #guards = new Set<SendGuard>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
+  readonly #forkListeners = new Set<ForkListener>();
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
@@ -472,6 +474,11 @@ export class SessionEngine {
     return withTimeout(driver.homeLimits(env), ACCOUNT_LIMITS_TIMEOUT_MS);
   }
 
+  addForkListener(listener: ForkListener): () => void {
+    this.#forkListeners.add(listener);
+    return () => this.#forkListeners.delete(listener);
+  }
+
   addLimitsRoute(route: LimitsRoute): () => void {
     this.#limitsRoutes.add(route);
     return () => this.#limitsRoutes.delete(route);
@@ -653,6 +660,14 @@ export class SessionEngine {
       }
     });
     const thread = this.#toThread(record);
+    // Before it is announced: whoever keeps something per conversation has it for the fork first.
+    for (const listener of this.#forkListeners) {
+      try {
+        listener(thread, source.id, branchFrom !== null);
+      } catch (error) {
+        this.#o.log.warn('a fork listener failed', { error });
+      }
+    }
     this.#emit({ type: 'threadChanged', thread });
     return thread;
   }
