@@ -10,6 +10,7 @@ export const mediaStrings = defineStrings({
     video: 'Video',
     audio: 'Audio',
     open: (name: string) => `Open ${name}`,
+    play: (name: string) => `Play ${name}`,
 
     previous: 'Previous',
     next: 'Next',
@@ -45,6 +46,7 @@ export const mediaStrings = defineStrings({
     video: 'Video',
     audio: 'Audio',
     open: (name: string) => `Abrir ${name}`,
+    play: (name: string) => `Reproducir ${name}`,
 
     previous: 'Anterior',
     next: 'Siguiente',

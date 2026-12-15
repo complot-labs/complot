@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
@@ -19,8 +19,10 @@ export interface MediaClipProps {
  * A clip a step or a turn made, playable where it happened: a player in a
  * fixed 16:9 box (the page never moves when it loads), read from the file in
  * ranges through the media scheme and only as far as its first frame until
- * it is played. A button opens it in the viewer, beside the thread's
- * pictures, with save, show in folder and copy.
+ * it is played. At rest the frame shows whole under one play button (the
+ * player's own bar would cover most of a small box); the bar comes with
+ * playing. A button opens it in the viewer, beside the thread's pictures,
+ * with save, show in folder and copy.
  */
 export const MediaClip = memo(function MediaClip({
   path,
@@ -32,6 +34,8 @@ export const MediaClip = memo(function MediaClip({
   const src = useImageSrc(path);
   const [failed, setFailed] = useState<string | null>(null);
   const open = useOpenInViewer();
+  const video = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
 
   if (src === undefined || failed === src) {
     const why = stored ? s.notKept : s.notFound;
@@ -53,13 +57,30 @@ export const MediaClip = memo(function MediaClip({
     <span className="md-clip" data-size={size} title={name}>
       {/* biome-ignore lint/a11y/useMediaCaption: a clip a tool made has no captions to offer */}
       <video
+        ref={video}
         src={src}
-        controls
+        controls={started}
         preload="metadata"
         playsInline
         aria-label={name}
         onError={() => setFailed(src)}
+        onPlay={() => setStarted(true)}
       />
+      {!started && (
+        <button
+          type="button"
+          className="md-clip-play"
+          aria-label={s.play(name)}
+          onClick={() => {
+            setStarted(true);
+            video.current?.play().catch(() => undefined);
+          }}
+        >
+          <span className="md-thumb-play" aria-hidden="true">
+            <Icon name="play" size={14} />
+          </span>
+        </button>
+      )}
       {open !== null && (
         <IconButton
           className="md-clip-open"
