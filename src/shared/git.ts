@@ -177,6 +177,7 @@ export interface GitStatus {
   readonly conflicts: number;
   readonly operation: GitOperation | null;
   readonly stashes: number;
+  /** When the read began: of two statuses of a folder, the later one is the truer. */
   readonly updatedAt: number;
 }
 

@@ -19,6 +19,8 @@ export async function readStatus(
   paths: RepoPaths,
 ): Promise<GitStatus> {
   const { root } = paths;
+  // When the read began: a change after it may be missing, so a newer read always wins.
+  const startedAt = Date.now();
   const [porcelainText, unstagedText, stagedText] = await Promise.all([
     git.text(
       root,
@@ -127,7 +129,7 @@ export async function readStatus(
     conflicts,
     operation: readOperation(paths.gitDir),
     stashes: porcelain.stashes,
-    updatedAt: Date.now(),
+    updatedAt: startedAt,
     truncated,
   };
 }

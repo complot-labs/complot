@@ -2,6 +2,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { GitStatus, ShipOptions, ShipPhase, ShipPlan, ShipResult } from '../../../shared/git';
 import type { PullRequestLink, PullRequestSummary } from '../../../shared/hosting';
 import { host } from '../../lib/host';
+import type { ThreadState } from '../../../shared/sessions';
+import { codeData } from '../code/state';
 import { activeThread } from '../code/workbench';
 import { phasesOf, type RunnableAction } from './labels';
 
@@ -80,6 +82,11 @@ function subscribe(folder: string, listener: () => void): () => void {
   };
 }
 
+/** A status read before the one already held: the files may have changed since it began. */
+function older(next: GitStatus, held: GitStatus | null): boolean {
+  return held !== null && next.updatedAt < held.updatedAt;
+}
+
 function errorCode(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? code : 'unknown';
@@ -119,7 +126,10 @@ export function refresh(folder: string): Promise<void> {
         change.plan = null;
       }
     }
-    if (status.status === 'fulfilled') change.status = status.value;
+    if (status.status === 'fulfilled') {
+      // A newer status may have arrived while this read ran: it is not put back to an older one.
+      if (!older(status.value, folderState(folder).status)) change.status = status.value;
+    }
     else if (change.planError !== null) change.status = null;
     patch(folder, change);
   })().finally(() => inFlight.delete(key));
@@ -206,9 +216,35 @@ function recountSoon(folder: string): void {
   }, RECOUNT_AFTER_MS);
 }
 
+// A turn that ends has just written its last files: its folder is read again at once and once
+// more a moment later, so the counts stand within a second of the end, whatever the watcher saw.
+const AFTER_TURN_MS = 800;
+const BUSY: readonly ThreadState[] = ['running', 'waiting'];
+
+function followTurnEnds(): void {
+  let seen = new Map<string, ThreadState>();
+  const look = (): void => {
+    const data = codeData.get();
+    const next = new Map<string, ThreadState>();
+    for (const thread of data.threads.values()) {
+      next.set(thread.id, thread.state);
+      const was = seen.get(thread.id);
+      if (was === undefined || !BUSY.includes(was) || BUSY.includes(thread.state)) continue;
+      const folder = data.workspaces.get(thread.id)?.folder ?? thread.cwd;
+      if (!states.has(folderKey(folder))) continue;
+      void refresh(folder);
+      refreshSoon(folder, AFTER_TURN_MS);
+    }
+    seen = next;
+  };
+  codeData.subscribe(look);
+  look();
+}
+
 function ensureEvents(): void {
   if (listening) return;
   listening = true;
+  followTurnEnds();
   host.on('git.statusChanged', (status) => {
     const root = folderKey(status.root);
     for (const state of states.values()) {
@@ -216,7 +252,7 @@ function ensureEvents(): void {
         folderKey(state.folder) === folderKey(status.folder) ||
         (state.status !== null && folderKey(state.status.root) === root) ||
         (state.plan?.facts.root != null && folderKey(state.plan.facts.root) === root);
-      if (!mine) continue;
+      if (!mine || (state.status !== null && older(status, state.status))) continue;
       patch(state.folder, { status: { ...status, folder: state.folder } });
       recountSoon(state.folder);
       if (state.run === null) refreshSoon(state.folder);

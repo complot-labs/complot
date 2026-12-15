@@ -178,6 +178,9 @@ interface Tracked {
   lastFetch: number;
   release: () => void;
   last: string | null;
+  /** A read of the tree is under way; `again` asks for one more after it. */
+  reading: boolean;
+  again: boolean;
 }
 
 interface Operation {
@@ -571,6 +574,8 @@ export class GitService {
             lastFetch: Date.now(),
             release: watcher.watch(paths),
             last: null,
+            reading: false,
+            again: false,
           };
           this.#tracked.set(key, tracked);
         }
@@ -629,6 +634,25 @@ export class GitService {
   async #refresh(root: string): Promise<void> {
     const tracked = this.#tracked.get(root.toLowerCase());
     if (tracked === undefined) return;
+    // One read at a time: a read that began before the last change and ends after a newer one
+    // would publish the tree as it was, and nothing would come to correct it.
+    if (tracked.reading) {
+      tracked.again = true;
+      return;
+    }
+    tracked.reading = true;
+    try {
+      await this.#readTracked(root, tracked);
+    } finally {
+      tracked.reading = false;
+    }
+    if (tracked.again) {
+      tracked.again = false;
+      await this.#refresh(root);
+    }
+  }
+
+  async #readTracked(root: string, tracked: Tracked): Promise<void> {
     this.#invalidate(root);
     try {
       const status = await readStatus(await this.git(), root, tracked.paths);
