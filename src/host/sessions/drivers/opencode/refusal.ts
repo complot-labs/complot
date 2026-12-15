@@ -103,3 +103,27 @@ export function describeLogLine(line: string): string | null {
   const said = reasonSentence(fields['error.error'] ?? fields.error ?? '');
   return said !== '' ? said : (fields.message ?? null);
 }
+
+/**
+ * The kinds OpenCode 2 names a refused prompt with that say a limit was reached
+ * (2.5.1, its program text: a free allowance, a rate limit, a quota).
+ */
+const LIMIT_KINDS = new Set(['provider.free-limit', 'provider.rate-limit', 'provider.quota']);
+
+/**
+ * OpenCode 2 does not go quiet when its gateway refuses: it answers the prompt
+ * with an error whose message is its sentence (followed by an offer) and whose
+ * data names the kind (`errorName`, `provider.free-limit` for a spent free
+ * allowance, 2.5.1's program text). The reason in its own first sentence, and
+ * whether it is a limit; `null` for an error that is not the provider's.
+ */
+export function promptRefusal(message: string, data: unknown): StreamRefusal | null {
+  const kind =
+    typeof data === 'object' && data !== null && 'errorName' in data
+      ? (data as { errorName?: unknown }).errorName
+      : undefined;
+  if (typeof kind !== 'string' || !kind.startsWith('provider.')) return null;
+  const reason = reasonSentence(message);
+  if (reason === '') return null;
+  return { reason, limit: LIMIT_KINDS.has(kind) || isUsageLimit(reason) };
+}

@@ -106,6 +106,12 @@ export interface AcpHooks extends ToolHooks {
    * skips the line (its own log chatter). Without this hook a line is shown as is.
    */
   describeStderr?(line: string): string | null;
+  /**
+   * The person's words for a prompt the agent answered with an error (a tool that
+   * says a refusal there, its kind in the error's data): the turn's error, and the
+   * notice said before it. `null` keeps the agent's own message.
+   */
+  describePromptError?(error: RpcFailure): Refusal | null;
 }
 
 /** What hooks may do with a live session. */
@@ -689,6 +695,24 @@ export class AcpSession implements DriverSession {
         },
         (error: unknown) => {
           if (error instanceof RpcClosed) return; // processClosed ends the turn.
+          const described =
+            !turn.cancelRequested && error instanceof RpcFailure
+              ? (this.options.hooks.describePromptError?.(error) ?? null)
+              : null;
+          if (described !== null) {
+            if (turn.ended) return;
+            if (described.notice !== null) {
+              this.emit({
+                type: 'notice',
+                level: 'error',
+                code: described.notice.code,
+                text: described.notice.text,
+                resetsAt: null,
+              });
+            }
+            this.endTurn(turn, 'failed', described.error);
+            return;
+          }
           const message = error instanceof Error ? error.message : String(error);
           this.endTurn(
             turn,

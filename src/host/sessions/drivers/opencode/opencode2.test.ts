@@ -3,7 +3,10 @@
  * harness, sanitized). Its commands' answers: `v2-models.txt` (`opencode models`),
  * `v2-agents.json` (`opencode debug agents`), and the helps of `acp`, `models` and
  * `debug agents`. `v2-session.jsonl` is a first session on a fresh install that
- * chooses a model with variants. OpenCode 1's own tests are in `opencode.test.ts`.
+ * chooses a model with variants; `v2-tiny-resume`, `v2-interrupt`, `v2-turn`
+ * (two turns on one process), `v2-approval`, `v2-image` and `v2-fork` are turns
+ * with its free models (opencode/big-pickle, opencode/nemotron-3.5-super-vl-free).
+ * OpenCode 1's own tests are in `opencode.test.ts`.
  */
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -12,8 +15,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DriverContext } from '../../driver.ts';
 import type { CommandRunner, ProcessSpec } from '../acp/process.ts';
-import { loadRecording, type Recorded, type Replay, replay } from '../acp/replay.ts';
-import { recorder } from '../contract.test-suite.ts';
+import {
+  countProcesses,
+  loadRecording,
+  type Recorded,
+  type Replay,
+  replay,
+} from '../acp/replay.ts';
+import { driverContract, recorder } from '../contract.test-suite.ts';
 import { carefulRules, parseAgents, parseDebugAgents, parseModelList } from './catalog.ts';
 import {
   inlineRules,
@@ -23,6 +32,7 @@ import {
   STANDALONE,
   shapeOf,
 } from './index.ts';
+import { promptRefusal } from './refusal.ts';
 
 const here = (name: string) => join(import.meta.dirname, 'fixtures', name);
 const text = (name: string) => readFileSync(here(name), 'utf8');
@@ -320,5 +330,186 @@ describe('opencode driver, OpenCode 2 (replayed)', () => {
     await driver.controls({});
     expect(commands.map((spec) => spec.args.join(' '))).toContain(`models ${STANDALONE}`);
     expect(said.filter((line) => line.includes('not known'))).toHaveLength(1);
+  });
+});
+
+const fixture = (name: string) => loadRecording(here(`${name}.jsonl`));
+const PICKLE = { model: 'opencode/big-pickle' };
+const V2_SCENARIOS = {
+  tiny: () => replay(fixture('v2-tiny-resume'), { only: [1, 2] }),
+  interrupt: () => replay(fixture('v2-interrupt')),
+  resume: () => replay(fixture('v2-tiny-resume')),
+};
+const contractPlayed = new WeakMap<object, Replay>();
+
+driverContract({
+  name: 'opencode 2 (recorded)',
+  create: (context, scenario) => {
+    const replayed = V2_SCENARIOS[scenario]();
+    const driver = new OpenCodeDriver(context, {
+      start: replayed.start,
+      run: opencode2([]),
+      candidates: () => [process.execPath],
+    });
+    contractPlayed.set(driver, replayed);
+    return driver;
+  },
+  processes: (driver) => {
+    const replayed = contractPlayed.get(driver);
+    return replayed ? countProcesses(replayed) : { started: 0, running: 0 };
+  },
+  cwd: CWD,
+  controls: PICKLE,
+  prompts: {
+    tiny: 'Reply with the single word: ok',
+    long: 'Write the numbers from 1 to 300, one per line, and nothing else.',
+    resume: 'Which single word did you reply with before? Reply with that word only.',
+  },
+});
+
+/** OpenCode 2's sentence when its free allowance is spent (2.5.1, its program text). */
+const FREE_LIMIT =
+  'Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.';
+
+/**
+ * `v2-turn` with its first prompt refused the way 2.5.1's agent protocol answers one
+ * (hand-written from its program text, marked `handWritten`): no update, then an
+ * internal error whose message is the sentence and whose data names the kind.
+ */
+function refusedFirst(): Recorded[] {
+  const entries = fixture('v2-turn');
+  const prompt = entries.find(
+    (entry) => entry.conn === 2 && entry.dir === 'out' && entry.msg.method === 'session/prompt',
+  );
+  const id = prompt?.msg.id;
+  const at = prompt ? entries.indexOf(prompt) : -1;
+  const answer = entries.findIndex(
+    (entry, index) => index > at && entry.dir === 'in' && entry.msg.id === id && !entry.msg.method,
+  );
+  return entries.flatMap((entry, index): Recorded[] => {
+    if (index <= at || index > answer) return [entry];
+    if (index < answer) return [];
+    return [
+      {
+        conn: 2,
+        dir: 'in',
+        msg: {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: -32603,
+            message: FREE_LIMIT,
+            data: { service: 'session', errorName: 'provider.free-limit' },
+          },
+          handWritten: true,
+        },
+      },
+    ];
+  });
+}
+
+describe('opencode driver, OpenCode 2 turns (replayed)', () => {
+  it('ends a refused prompt at once with the sentence alone, says the limit, and goes on', async () => {
+    const { driver, played } = setup(refusedFirst());
+    await driver.probe();
+    const rec = recorder(CWD, PICKLE);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    await session.send({ text: 'Reply with the single word: ok', attachments: [] });
+    expect(await rec.next('turnEnded')).toMatchObject({
+      status: 'failed',
+      error: 'Free usage limit reached.',
+    });
+    expect(rec.events.filter((event) => event.type === 'notice')).toEqual([
+      {
+        type: 'notice',
+        level: 'error',
+        code: 'limitReached',
+        text: 'Free usage limit reached.',
+        resetsAt: null,
+      },
+    ]);
+    // The prompt was answered: nothing to cancel, and never the offer.
+    const written = played.processes[1]?.written ?? [];
+    expect(written.some((message) => message.method === 'session/cancel')).toBe(false);
+    expect(JSON.stringify(rec.events)).not.toMatch(/subscribe|Connect a provider/);
+    const from = rec.events.length;
+    await session.send({ text: 'Reply with the single word: yes', attachments: [] });
+    expect(await rec.next('turnEnded', from)).toMatchObject({ status: 'completed', error: null });
+    expect(rec.events).toContainEqual(expect.objectContaining({ type: 'textDone', text: 'yes' }));
+  });
+
+  it('reads a refusal only from an error that names a provider’s kind', () => {
+    expect(promptRefusal(FREE_LIMIT, { errorName: 'provider.free-limit' })).toEqual({
+      reason: 'Free usage limit reached.',
+      limit: true,
+    });
+    expect(
+      promptRefusal('Workspace usage limit reached. Model use is paused until the limit resets.', {
+        errorName: 'provider.go-limit',
+      }),
+    ).toEqual({ reason: 'Workspace usage limit reached.', limit: true });
+    expect(promptRefusal('Invalid API key.', { errorName: 'provider.auth' })).toEqual({
+      reason: 'Invalid API key.',
+      limit: false,
+    });
+    expect(promptRefusal('Internal service failure', { errorName: 'TypeError' })).toBeNull();
+    expect(promptRefusal('Session already has an active ACP prompt', null)).toBeNull();
+  });
+
+  it('asks before a command, which OpenCode 2 calls shell, with its own choices', async () => {
+    const { driver, played } = setup(fixture('v2-approval'));
+    await driver.probe();
+    const rec = recorder(CWD, PICKLE);
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    await session.send({
+      text: 'Use your bash tool to run exactly this command: echo hi > note.txt',
+      attachments: [],
+    });
+    expect((await rec.next('turnEnded')).status).toBe('completed');
+    expect(rec.requests[0]?.choices).toEqual([
+      { id: 'once', label: 'Allow once', role: 'allow' },
+      { id: 'always', label: 'Always allow', role: 'allowAlways' },
+      { id: 'reject', label: 'Reject', role: 'deny', dismisses: true },
+    ]);
+    const tools = rec.events.flatMap((event) => (event.type === 'tool' ? [event.tool] : []));
+    expect(tools.at(-1)).toMatchObject({
+      name: 'shell',
+      category: 'command',
+      status: 'done',
+      detail: { command: 'echo hi > note.txt', exitCode: 0 },
+    });
+    expect(played.processes[1]?.spec.env.OPENCODE_PERMISSION).toBeUndefined();
+  });
+
+  it('sends a picture and reads the answer', async () => {
+    const { driver } = setup(fixture('v2-image'));
+    const probe = await driver.probe();
+    expect(probe.capabilities).toContain('images');
+    const rec = recorder(CWD, { model: 'opencode/nemotron-3.5-super-vl-free' });
+    const session = await driver.open(rec.options());
+    cleanup.push(() => session.close());
+    await session.send({
+      text: 'What color is this picture? Reply with one word.',
+      attachments: [{ kind: 'image', path: here('v2-red.png'), name: 'red.png' }],
+    });
+    expect((await rec.next('turnEnded')).status).toBe('completed');
+    expect(rec.events).toContainEqual(expect.objectContaining({ type: 'textDone', text: 'Red' }));
+  });
+
+  it('forks a closed conversation into a new one', async () => {
+    const { driver, played } = setup(fixture('v2-fork'));
+    const probe = await driver.probe();
+    expect(probe.capabilities).toContain('fork');
+    const rec = recorder(CWD, PICKLE);
+    const session = await driver.open(
+      rec.options({ resume: 'ses_d88c0ee10ffeTMr3rxRWieVMdW', fork: true }),
+    );
+    cleanup.push(() => session.close());
+    const id = (await rec.next('session')).providerSessionId;
+    expect(id).not.toBe('ses_d88c0ee10ffeTMr3rxRWieVMdW');
+    const written = played.processes[1]?.written ?? [];
+    expect(written.some((message) => message.method === 'session/fork')).toBe(true);
   });
 });

@@ -76,7 +76,7 @@ import {
   type OpenCodeCatalog,
   resolveValues,
 } from './controls.ts';
-import { describeLogLine, streamRefusal } from './refusal.ts';
+import { describeLogLine, promptRefusal, streamRefusal } from './refusal.ts';
 import { openCodeWords } from './strings.ts';
 import { openCodeToolHooks } from './tools.ts';
 
@@ -652,6 +652,15 @@ export class OpenCodeDriver implements ProviderDriver {
         );
       },
       describeStderr: describeLogLine,
+      // OpenCode 2 answers a refused prompt with an error instead: the same words.
+      describePromptError: (error) => {
+        const refused = promptRefusal(error.message, error.data);
+        if (refused === null) return null;
+        return {
+          error: refused.reason,
+          notice: refused.limit ? { code: 'limitReached', text: refused.reason } : null,
+        };
+      },
     };
   }
 
