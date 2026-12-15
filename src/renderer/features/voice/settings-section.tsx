@@ -16,6 +16,7 @@ import {
   MicTest,
   MouseButtonControl,
   ShortcutControl,
+  SoundsControl,
 } from './VoiceSettings';
 import { useVoiceState } from './voice-state';
 
@@ -82,6 +83,12 @@ export const voiceSection: SettingsSection = {
       setting: 'voice.globalKeys',
       defaultText: () => GLOBAL_TOGGLE_ACCELERATOR,
       control: { kind: 'custom', Component: GlobalShortcutControl },
+    },
+    {
+      id: 'sounds',
+      label: (l) => voiceStrings[l].sounds,
+      keywords: (l) => [voiceStrings[l].microphone],
+      control: { kind: 'custom', Component: SoundsControl },
     },
   ],
 };

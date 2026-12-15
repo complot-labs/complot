@@ -12,6 +12,8 @@ export interface MachineInfo {
   /** The operating system as it names itself: "Windows 11 Pro 10.0.26100". */
   readonly system: string;
   readonly arch: string;
+  /** The computer's own name, as the system calls it on the network. */
+  readonly computer?: string;
   /** Where the app keeps everything. */
   readonly dataDir: string;
   readonly logsDir: string;

@@ -148,6 +148,8 @@ export const voiceSettings = {
   microphone: microphone(),
   micReady: choice(MIC_READY, 'focused'),
   echoCancellation: flag(false),
+  /** A short sound when the microphone starts listening and another when it stops. */
+  sounds: flag(true),
   gpu: choice(GPU_MODES, 'auto'),
   keepLoaded: choice(KEEP_LOADED, '15'),
 };
