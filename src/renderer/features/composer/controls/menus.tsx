@@ -9,9 +9,7 @@ import { accessGlyph } from './model';
 import { type ControlScope, OptionRows, usePick } from './parts';
 
 export interface PlusMenuProps {
-  /** Each action exists only where it applies: no attach source, no "Attach files". */
-  readonly onAttachFiles: (() => void) | undefined;
-  readonly onAttachImage: (() => void) | undefined;
+  /** Each action exists only where it applies: no file list, no "Mention a file". Attach is its own button. */
   readonly onMention: (() => void) | undefined;
   readonly onCommands: (() => void) | undefined;
   /** The editor: the focus returns to it, not to the button, so what was added can be typed after. */
@@ -20,25 +18,11 @@ export interface PlusMenuProps {
   readonly anchor: RefObject<Element | null>;
 }
 
-/** `+`: the ways to add something to the message, for the pointer. The keyboard has `@` and `/`. */
-export function PlusMenu({
-  onAttachFiles,
-  onAttachImage,
-  onMention,
-  onCommands,
-  editor,
-  anchor,
-}: PlusMenuProps) {
+/** `+`: the ways to point at something for the message, for the pointer. The keyboard has `@` and `/`. */
+export function PlusMenu({ onMention, onCommands, editor, anchor }: PlusMenuProps) {
   const s = useStrings(composerStrings);
   const side = useOpenSide('top');
-  if (
-    onAttachFiles === undefined &&
-    onAttachImage === undefined &&
-    onMention === undefined &&
-    onCommands === undefined
-  ) {
-    return null;
-  }
+  if (onMention === undefined && onCommands === undefined) return null;
   return (
     <Menu
       side={side}
@@ -48,16 +32,6 @@ export function PlusMenu({
       finalFocus={editor}
       trigger={<IconButton label={s.add} icon="plus" tooltipSide="top" data-control="add" />}
     >
-      {onAttachFiles !== undefined && (
-        <MenuItem icon="paperclip" onSelect={onAttachFiles}>
-          {s.attachFiles}
-        </MenuItem>
-      )}
-      {onAttachImage !== undefined && (
-        <MenuItem icon="image" onSelect={onAttachImage}>
-          {s.attachImage}
-        </MenuItem>
-      )}
       {onMention !== undefined && (
         <MenuItem icon="file" onSelect={onMention} keys="@">
           {s.mentionFile}

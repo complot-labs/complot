@@ -77,23 +77,24 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
     await palette.getByRole('option', { name: 'New thread, no project' }).click();
     await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
 
-    await test.step('the pill: one field row, and in Code a foot inside the same surface', async () => {
+    await test.step('the pill: in Code the text on its own line, every control in one row under it', async () => {
       const pill = page.locator(PILL);
       await expect(pill).toHaveClass(/ui-glass/);
-      // The field row, in reading order: add, the text, the microphone, Send.
-      const add = await edges(page, `${PILL} [data-control="add"]`);
+      // The row, in reading order: attach and add, the access mode, the model, then Send.
       const text = await edges(page, `${PILL} .composer-editor`);
-      const sendButton = await edges(page, `${PILL} .composer-send`);
-      expect(add.right).toBeLessThanOrEqual(text.left + 1);
-      expect(text.right).toBeLessThanOrEqual(sendButton.left + 1);
-      // The foot is inside the pill, under the field: the access mode at the left, the model at the right.
+      const add = await edges(page, `${PILL} [data-control="add"]`);
       const foot = await edges(page, `${PILL} .composer-foot`);
+      const sendButton = await edges(page, `${PILL} .composer-send`);
       const whole = await edges(page, PILL);
-      expect(foot.top).toBeGreaterThanOrEqual(text.bottom - 1);
-      expect(foot.bottom).toBeLessThanOrEqual(whole.bottom);
+      for (const piece of [add, foot, sendButton]) {
+        expect(piece.top).toBeGreaterThanOrEqual(text.bottom - 1);
+        expect(piece.bottom).toBeLessThanOrEqual(whole.bottom);
+      }
+      expect(add.right).toBeLessThanOrEqual(foot.left + 1);
       const model = await edges(page, `${PILL} .composer-foot [data-control="model"]`);
       const access = await edges(page, `${PILL} .composer-foot .composer-left`);
       expect(access.right).toBeLessThanOrEqual(model.left);
+      expect(model.right).toBeLessThanOrEqual(sendButton.left + 1);
       // Before the first message the pill has nothing moving to blur: the field behind it is still.
       expect(await behind(page, PILL)).toBe('none');
     });

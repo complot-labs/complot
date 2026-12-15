@@ -872,6 +872,7 @@ export function Composer(props: ComposerProps) {
                   onProviderChange={props.onProviderChange}
                   loadControls={props.loadControls}
                   onOpenProviderSettings={onOpenSettings}
+                  text="ui"
                 />
               </div>
             </div>
@@ -946,11 +947,10 @@ export function Composer(props: ComposerProps) {
           context={context}
           recording={isRecording}
           bare={pill}
+          onAttach={hasAttach ? () => openPicker(fileInput) : undefined}
           plus={{
             editor: editorRoot,
             anchor: card,
-            onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
-            onAttachImage: images ? () => openPicker(imageInput) : undefined,
             onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
             onCommands:
               allCommands.length === 0

@@ -17,6 +17,7 @@ import { composerStrings } from '../strings';
 import type { ProviderPick } from '../types';
 import {
   type ControlSets,
+  chipName,
   flattenGroups,
   groupOptions,
   otherTools,
@@ -48,6 +49,8 @@ export interface ModelControlProps {
   readonly anchor?: RefObject<Element | null>;
   /** The anchor's edge the picker lines up with, when not its end. */
   readonly align?: 'start' | 'end';
+  /** The type of the chip: the message box's row reads it in the type of names; a foot in `meta`. */
+  readonly text?: 'ui' | 'meta';
 }
 
 /**
@@ -61,7 +64,8 @@ export function ModelControl(props: ModelControlProps) {
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const { provider } = scope;
-  const model = sets.model === null ? provider.name : valueLabel(sets.model);
+  // The chip names the model without its context window's size: the picker keeps the whole label.
+  const model = sets.model === null ? provider.name : chipName(valueLabel(sets.model));
   const effort = sets.effort === null ? null : valueLabel(sets.effort);
   const said = [provider.name, sets.model === null ? null : model, effort]
     .filter((part) => part !== null)
@@ -89,7 +93,7 @@ export function ModelControl(props: ModelControlProps) {
       initialFocus={search}
       trigger={
         <TipControl
-          text="meta"
+          text={props.text ?? 'meta'}
           className="composer-model"
           tip={unsaid}
           tipSide="left"

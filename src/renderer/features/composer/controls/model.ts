@@ -51,6 +51,31 @@ export function valueLabel(control: SessionControl): string {
   return optionOf(control)?.label ?? control.value;
 }
 
+/** A context window's size as a model's name carries it: "1M", "200K", "1m", "128k". */
+const WINDOW_SIZE = String.raw`\d+(?:\.\d+)?\s?[KkMm]`;
+/** The size in a bracket or parentheses: "[1m]", "(1M context)", "[context=1m,effort=high]". */
+const WINDOW_IN_BRACKETS = new RegExp(
+  String.raw`\s*[[(][^\])]*\b${WINDOW_SIZE}\b[^\])]*[\])]`,
+  'g',
+);
+/** The size on its own, with its word or a separator before it: "1M", "· 200K context". */
+const WINDOW_ALONE = new RegExp(
+  String.raw`\s*(?:[·|]\s*)?\b${WINDOW_SIZE}\b(?:\s*(?:context|ctx|tokens)\b)?`,
+  'gi',
+);
+
+/**
+ * A model's name for the model chip: the name without the size of its context
+ * window ("Opus 5.5 1M" → "Opus 5.5"). The chip says which model; how much it
+ * holds is not its business. The picker keeps the whole label, where the size
+ * may be what tells two entries apart. Parameter counts ("70B") are part of a
+ * name and stay.
+ */
+export function chipName(label: string): string {
+  const bare = label.replace(WINDOW_IN_BRACKETS, '').replace(WINDOW_ALONE, '').trim();
+  return bare === '' ? label : bare;
+}
+
 export type RiskTone = 'warn';
 
 /**

@@ -2017,6 +2017,8 @@
     margin-inline: auto;
     padding: 0 var(--th-gutter) var(--space-12);
     pointer-events: none;
+    /* A new thread's wider pill narrows to the column on its way down (the composer's own size follows it). */
+    transition: max-width var(--th-dock-dur) var(--ease-move);
   }
   .th-dock-pill,
   .th-furniture > *,
@@ -2028,9 +2030,13 @@
     flex-direction: column;
     min-width: 0;
   }
-  /* Empty: the composer's middle sits at 38 % of the height, the greeting above it, suggestions below. */
+  /*
+   * Empty: the bigger pill's middle sits a little below the middle of the height (56 %), wider
+   * than the column; the greeting above it, suggestions below.
+   */
   .th-stage[data-empty] > .th-dock {
-    top: max(38%, calc(var(--type-hero-line) * 2 + var(--space-48) * 2));
+    top: max(56%, calc(var(--type-hero-line) * 2 + var(--space-48) * 2));
+    max-width: calc(var(--column-w) + 2 * var(--space-32) + 2 * var(--th-gutter));
     bottom: auto;
     padding-bottom: 0;
     translate: 0 -50%;
@@ -2043,7 +2049,9 @@
     backdrop-filter: none;
   }
   .th-dock[data-travel] {
-    transition: transform var(--th-dock-dur) var(--ease-move);
+    transition:
+      transform var(--th-dock-dur) var(--ease-move),
+      max-width var(--th-dock-dur) var(--ease-move);
     will-change: transform;
   }
   /* What floats above the pill: chips of the material, from the left, wrapping when they must. */

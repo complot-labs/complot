@@ -1,10 +1,11 @@
 /*
- * The composer: docs/design.md §5.5. One pill of glass. The field row is the
- * same wherever a message is written: add, the text, the microphone, Send. A
- * thread that drives a coding tool adds a quiet foot under it, inside the same
- * glass: the access mode on the left, the model and the context on the right.
- * Every value is a token; widths respond to the composer's own container,
- * never to the window.
+ * The composer: docs/design.md §5.5. One pill of glass. A bare pill is one
+ * line wherever a message is written: attach and add, the text, the
+ * microphone, Send. A thread that drives a coding tool writes on a line of its
+ * own and keeps every control in one row under it, inside the same glass:
+ * attach, add and the access mode on the left; the model, the context, the
+ * microphone and Send on the right. Every value is a token; widths respond to
+ * the composer's own container, never to the window.
  */
 
 /* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
@@ -31,6 +32,13 @@
    */
   .composer-card {
     --glass-drop: var(--drop-pill);
+    /*
+     * The pill is read, wherever it floats: over the thread, over a moving background, with or
+     * without the blur. Its body is the dense one of the material, nearly its own layer, so the
+     * text, the placeholder and every control carry their contrast themselves; the rim, the sheen
+     * and the drop still say glass. The floor is pinned in src/shared/composer-contrast.test.ts.
+     */
+    --glass-paint: var(--glass-body-dialog);
     position: relative;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -57,6 +65,7 @@
   .composer-add {
     display: flex;
     grid-area: 1 / 1;
+    gap: var(--space-2);
     padding: var(--pill-inset) 0 var(--pill-inset) var(--pill-inset);
     /* Nothing to add in this thread: the text starts where the glyph would. */
     &:empty {
@@ -87,11 +96,12 @@
     cursor: text;
     caret-color: var(--text);
 
+    /* The placeholder in the second ink: quieter than the text, and still read at a glance. */
     &[data-empty]::before {
       position: absolute;
       inset-inline: var(--space-6);
       overflow: hidden;
-      color: var(--text-3);
+      color: var(--text-2);
       content: attr(data-placeholder);
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -237,10 +247,9 @@
   }
 
   /*
-   * ── The foot: 28 px, meta type, words and glyphs, no line above it ──────
+   * ── The foot: 28 px, words and glyphs, no line above it ────────────────
    * Left: the access controls in the tool's own words. Right: the model — mark,
-   * exact name, the effort in the quiet color — and the context ring. Their
-   * glyphs stand under the centers of add and Send.
+   * exact name, the effort in the quiet color — and the context ring.
    */
   .composer-foot {
     display: flex;
@@ -251,6 +260,80 @@
     min-width: 0;
     padding: 0 var(--pill-inset) var(--space-8);
   }
+
+  /*
+   * ── A pill with a foot: the text on a line of its own, one row of controls under it ──
+   * Attach and add take the row's start, the microphone and Send its end, and the foot's
+   * controls stand between them: the row is one line of 28 px controls, its edges concentric
+   * with the pill's corners.
+   */
+  .composer[data-presentation="card"] > .composer-card {
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      "text text text"
+      "note note note"
+      "add foot end";
+    align-items: center;
+
+    & .composer-editor {
+      grid-area: text;
+      padding: var(--space-16) var(--space-16) var(--space-4);
+      &[data-empty]::before {
+        inset-inline: var(--space-16);
+      }
+    }
+    & .composer-note {
+      grid-area: note;
+      padding-inline: var(--space-16);
+    }
+    & .composer-add {
+      grid-area: add;
+      padding: 0 0 var(--pill-inset) var(--pill-inset);
+      &:empty {
+        padding: 0 0 0 var(--space-6);
+      }
+    }
+    & .composer-foot {
+      grid-area: foot;
+      padding: 0 var(--space-4) var(--pill-inset);
+    }
+    & .composer-right {
+      grid-area: end;
+      padding: 0 var(--pill-inset) var(--pill-inset) 0;
+    }
+  }
+  /*
+   * A new thread's pill is the bigger one (docs/design.md §5.6): wider (the stage widens its
+   * dock), room for three lines before a word is written, and the text a step larger. On the
+   * first send it takes the docked size on the same curve, over the same time, as its travel
+   * down, so it arrives at its place and size together.
+   */
+  .composer[data-presentation="card"] .composer-editor {
+    transition:
+      min-height var(--th-dock-dur) var(--ease-move),
+      font-size var(--th-dock-dur) var(--ease-move),
+      line-height var(--th-dock-dur) var(--ease-move),
+      padding var(--th-dock-dur) var(--ease-move);
+  }
+  /* On a thread's stage the dock gives the pill its width, the column's or a new thread's wider one. */
+  .th-dock .composer {
+    max-width: none;
+  }
+  .th-stage[data-empty] .composer[data-presentation="card"] .composer-editor {
+    --composer-big-line: calc(var(--type-prose-line) * 12 / 11);
+    min-height: calc(var(--composer-big-line) * 3 + var(--space-20) + var(--space-8));
+    padding: var(--space-20) var(--space-20) var(--space-8);
+    font-size: calc(var(--type-prose) * 8 / 7);
+    line-height: var(--composer-big-line);
+    &[data-empty]::before {
+      inset-inline: var(--space-20);
+    }
+  }
+  /* The model reads first in the row: its name in the medium weight, its effort in the second ink. */
+  .composer-model .ui-chev-label {
+    font-weight: var(--weight-medium);
+  }
+
   .composer-left,
   .composer-foot-end {
     display: flex;
@@ -285,9 +368,9 @@
     height: var(--h-control-sm);
     min-width: 0;
     padding-inline: var(--space-6);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
     white-space: nowrap;
     user-select: none;
   }
@@ -413,7 +496,12 @@
     color: var(--text-2);
   }
 
-  /* ── The model picker: a rail of tools, the models, the effort ────────── */
+  /*
+   * ── The model picker: a rail of tools, the models, the effort ──────────
+   * With a rail it keeps one size whichever tool is pressed: a press in the rail never moves
+   * the rail, or anything else, from under the pointer. A long list scrolls inside, a short
+   * one leaves quiet room, and the effort keeps its place at the foot.
+   */
   .ui-popover.composer-picker {
     display: flex;
     width: var(--popover-max-w);
@@ -421,6 +509,10 @@
     padding: 0;
     user-select: none;
     cursor: default;
+
+    &:has(.composer-rail) {
+      height: min(var(--available-height, 100vh), 23rem);
+    }
   }
   .composer-rail {
     display: flex;
