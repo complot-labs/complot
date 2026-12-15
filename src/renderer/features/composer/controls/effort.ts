@@ -63,4 +63,4 @@ export function lifeOf(index: number, count: number): EffortLife {
 }
 
 /** Pixels the streaks travel per picture of the pace, by life. */
-export const DRIFT_PER_FRAME: Readonly<Record<EffortLife, number>> = { 0: 0, 1: 1.5, 2: 3.5 };
+export const DRIFT_PER_FRAME: Readonly<Record<EffortLife, number>> = { 0: 0, 1: 1.2, 2: 2.6 };
