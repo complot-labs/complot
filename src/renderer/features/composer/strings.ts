@@ -97,6 +97,11 @@ export const composerStrings = defineStrings({
     noProjects: 'No projects yet',
     noBranches: 'No branches',
     listFailed: (reason: string) => `The list could not be read · ${reason}`,
+    /** Under the box of a begun conversation: the project opens the folder the thread works in. */
+    openFolder: (project: string) => `Open ${project}`,
+    /** …and the branch opens the side panel, where its changes are. */
+    openPanel: 'Open the side panel',
+    closePanel: 'Close the side panel',
 
     settingsSection: 'Composer',
     sendKey: 'Send with',
@@ -191,6 +196,9 @@ export const composerStrings = defineStrings({
     noProjects: 'Todavía no hay proyectos',
     noBranches: 'No hay ramas',
     listFailed: (reason: string) => `No se pudo leer la lista · ${reason}`,
+    openFolder: (project: string) => `Abrir ${project}`,
+    openPanel: 'Abrir el panel lateral',
+    closePanel: 'Cerrar el panel lateral',
 
     settingsSection: 'Editor de mensajes',
     sendKey: 'Enviar con',

@@ -116,6 +116,10 @@ export const threadStrings = defineStrings({
     cancelEdit: 'Cancel',
 
     greeting: 'What are we building?',
+    /** A new thread's question, naming the project its first message goes to. */
+    greetingIn: (project: string) => `What are we building in ${project}?`,
+    /** A new thread without a project: a conversation without a folder. */
+    greetingFree: 'Where do we start?',
     suggestions: 'Suggestions',
   },
   es: {
@@ -226,6 +230,8 @@ export const threadStrings = defineStrings({
     cancelEdit: 'Cancelar',
 
     greeting: '¿Qué construimos?',
+    greetingIn: (project: string) => `¿Qué construimos en ${project}?`,
+    greetingFree: '¿Por dónde empezamos?',
     suggestions: 'Sugerencias',
   },
 });

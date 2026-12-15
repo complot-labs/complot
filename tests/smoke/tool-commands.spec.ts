@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
+/** A new thread's question: it names the chosen project, or asks where to start without one. */
+const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
+
 /**
  * The tool's own commands in the slash menu of a Code thread, with the scripted
  * tool, which reports three when a session starts (one without a description).
@@ -45,7 +48,7 @@ async function newThread(page: Page): Promise<void> {
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   await palette.getByRole('combobox').fill('no project');
   await palette.getByRole('option', { name: 'New thread, no project' }).click();
-  await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 }
 
 test('the slash menu offers the tool’s own commands once it reported them, and a fork has a name of its own', async () => {
@@ -55,7 +58,7 @@ test('the slash menu offers the tool’s own commands once it reported them, and
   try {
     let page: Page;
     ({ app, page } = await launchApp({ dataDir }));
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 
     // The tool never reported a list: none of its commands, only the app's.
     const before = await slashRows(page);

@@ -1,6 +1,9 @@
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 
+/** A new thread's question: it names the chosen project, or asks where to start without one. */
+const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
+
 /**
  * The material and the dock in the real built app, with the scripted tool:
  * one switch turns the blur on and off without moving anything; the thread
@@ -75,7 +78,7 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await palette.getByRole('combobox').fill('no project');
     await palette.getByRole('option', { name: 'New thread, no project' }).click();
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 
     await test.step('the pill: in Code the text on its own line, every control in one row under it', async () => {
       const pill = page.locator(PILL);

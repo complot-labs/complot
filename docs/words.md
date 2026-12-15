@@ -261,6 +261,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | video | video | vídeo |
 | quotes | «…» | "…" |
 | On its own (what an agent does by itself) | Por su cuenta | Automatizaciones |
+| What are we building in Morfy? (a new thread's question, naming the chosen project) | ¿Qué construimos en Morfy? | ¿Qué estamos construyendo en Morfy? |
+| Where do we start? (the question of a new thread without a project) | ¿Por dónde empezamos? | ¿En qué te ayudo? |
 | At a time / When something happens | A una hora / Cuando pase algo | |
 | No limit | Sin límite | Ilimitado |
 | at 1:44, at 2:10 | a la 1:44, a las 2:10 (`laHora()` gives the article) | a las 1:44 |

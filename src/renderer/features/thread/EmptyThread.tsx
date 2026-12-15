@@ -22,6 +22,7 @@ import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { Icon, type IconName } from '../../ui/Icon';
 import { OpenSideProvider } from '../../ui/open-side';
+import { AppMark } from '../motif/mark/AppMark';
 import { TasksChip } from './Plan';
 import { StageContext, type StageLink } from './stage';
 import { threadStrings } from './strings';
@@ -47,6 +48,12 @@ export interface ThreadStageProps {
   /** The words above the composer of an empty thread. */
   readonly greeting?: ReactNode;
   /**
+   * The project the first message goes to, as the box under the question has it chosen: the
+   * question names it and the app's mark stands above it. `null`: a conversation without a
+   * folder, asked its own question. Left out, the greeting is the caller's (or the plain one).
+   */
+  readonly project?: string | null;
+  /**
    * One quiet line just above the composer of an empty thread: what the first
    * message would meet (the tool near its plan's limit). It paints nothing and
    * leaves with the first message; nothing is drawn while it renders nothing.
@@ -63,6 +70,8 @@ export interface ThreadStageProps {
 }
 
 const MOST_SUGGESTIONS = 3;
+/** The app's mark above a new thread's question: the screen's centre, not a logo wall (`--space-40`). */
+const MARK_SIZE = 40;
 
 /** The pieces of a status: a fragment's children, one by one. */
 function piecesOf(status: ReactNode): ReactNode[] {
@@ -77,6 +86,7 @@ export function ThreadStage({
   composer,
   status,
   greeting,
+  project,
   note,
   suggestions = [],
   onSuggestion,
@@ -187,7 +197,20 @@ export function ThreadStage({
         )}
         <div className="th-stage-body">{children}</div>
         <div ref={dock} className="th-dock">
-          {empty && <h1 className="th-greeting">{greeting ?? s.greeting}</h1>}
+          {empty &&
+            (project === undefined ? (
+              <h1 className="th-greeting">{greeting ?? s.greeting}</h1>
+            ) : (
+              <h1 className="th-greeting" data-marked="">
+                {/* Both take their place again when the project changes: the mark settles once, the words fade in. */}
+                <span key={`mark:${project ?? ''}`} className="th-greeting-mark">
+                  <AppMark size={MARK_SIZE} />
+                </span>
+                <span key={`words:${project ?? ''}`} className="th-greeting-words">
+                  {project === null ? s.greetingFree : s.greetingIn(project)}
+                </span>
+              </h1>
+            ))}
           {furnished && (
             <div className="th-furniture">
               {tasks !== null && <TasksChip progress={tasks} />}
