@@ -672,6 +672,18 @@
       color: var(--text);
     }
   }
+  /* The context ring with its percent beside it, in the second ink. */
+  .composer-under-meter {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-4) var(--space-6);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   /* A piece with nothing to open: the same glyph and words, not a control. */
   .composer-under-word {
     display: inline-flex;
