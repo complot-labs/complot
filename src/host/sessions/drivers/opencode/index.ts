@@ -35,11 +35,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type {
-  Capability,
-  EarlierSession,
-  SessionControl,
-} from '../../../../shared/sessions.ts';
+import type { Capability, EarlierSession, SessionControl } from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,

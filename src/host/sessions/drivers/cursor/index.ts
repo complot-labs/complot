@@ -18,11 +18,7 @@
 
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
-import type {
-  Capability,
-  EarlierSession,
-  SessionControl,
-} from '../../../../shared/sessions.ts';
+import type { Capability, EarlierSession, SessionControl } from '../../../../shared/sessions.ts';
 import type {
   DriverContext,
   DriverFactory,
@@ -324,7 +320,12 @@ export class CursorDriver implements ProviderDriver {
     if (located.kind !== 'found') return [];
     return listEarlierSessions(
       {
-        spec: { path: located.node, args: [located.script, NO_UPDATE, 'acp'], cwd, env: agentEnv() },
+        spec: {
+          path: located.node,
+          args: [located.script, NO_UPDATE, 'acp'],
+          cwd,
+          env: agentEnv(),
+        },
         start: this.#start(),
         clientVersion: this.#deps.clientVersion ?? '0.0.0',
         timeoutMs: 30_000,

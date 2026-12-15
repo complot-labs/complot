@@ -135,7 +135,12 @@ export async function readEarlierSessions(
     try {
       const facts = await stat(path);
       if (!facts.isFile() || facts.size === 0) continue;
-      files.push({ id: name.slice(0, -'.jsonl'.length), path, size: facts.size, at: facts.mtimeMs });
+      files.push({
+        id: name.slice(0, -'.jsonl'.length),
+        path,
+        size: facts.size,
+        at: facts.mtimeMs,
+      });
     } catch {
       // Gone while it was read.
     }

@@ -48,14 +48,16 @@ export function EarlierSessions() {
     if (request === null) return;
     let live = true;
     setReading({ kind: 'reading' });
-    host.call('sessions.earlierSessions', { providerId: request.providerId, cwd: request.cwd }).then(
-      (sessions) => {
-        if (live) setReading({ kind: 'read', sessions });
-      },
-      () => {
-        if (live) setReading({ kind: 'failed' });
-      },
-    );
+    host
+      .call('sessions.earlierSessions', { providerId: request.providerId, cwd: request.cwd })
+      .then(
+        (sessions) => {
+          if (live) setReading({ kind: 'read', sessions });
+        },
+        () => {
+          if (live) setReading({ kind: 'failed' });
+        },
+      );
     return () => {
       live = false;
     };

@@ -521,9 +521,15 @@ export class CodexDriver implements ProviderDriver {
     const rows = Array.isArray(page?.data) ? page.data : [];
     const out: EarlierSession[] = [];
     for (const row of rows) {
-      const thread = row as { id?: unknown; name?: unknown; preview?: unknown; updatedAt?: unknown };
+      const thread = row as {
+        id?: unknown;
+        name?: unknown;
+        preview?: unknown;
+        updatedAt?: unknown;
+      };
       if (typeof thread?.id !== 'string') continue;
-      const name = typeof thread.name === 'string' && thread.name.trim() !== '' ? thread.name : null;
+      const name =
+        typeof thread.name === 'string' && thread.name.trim() !== '' ? thread.name : null;
       out.push({
         id: thread.id,
         title: name ?? (typeof thread.preview === 'string' ? thread.preview : null),

@@ -21,7 +21,10 @@ export function listsSessions(caps: AgentCapabilities | undefined): boolean {
 
 /** One folder written one way: case and separators do not make two folders on Windows. */
 function folderKey(path: string): string {
-  return path.replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+  return path
+    .replace(/[\\/]+$/, '')
+    .replace(/\//g, '\\')
+    .toLowerCase();
 }
 
 /** `session/list`'s answer, read: the sessions of `cwd` only, as the agent names them. */

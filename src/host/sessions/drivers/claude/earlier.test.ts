@@ -19,7 +19,9 @@ afterEach(() => {
 
 describe('Claude Code earlier sessions', () => {
   it('finds a folder the way the tool names it', () => {
-    expect(projectFolder('C:\\cfg', 'C:\\dev\\complot')).toBe(join('C:\\cfg', 'projects', 'C--dev-complot'));
+    expect(projectFolder('C:\\cfg', 'C:\\dev\\complot')).toBe(
+      join('C:\\cfg', 'projects', 'C--dev-complot'),
+    );
   });
 
   it('names a session by its rename, else its first message, never by the tool’s own lines', () => {
@@ -46,11 +48,21 @@ describe('Claude Code earlier sessions', () => {
       utimesSync(path, at, at);
     };
     write('11111111-aaaa-4aaa-8aaa-000000000001.jsonl', lines(user('Older work')), 1_700_000_000);
-    write('11111111-aaaa-4aaa-8aaa-000000000002.jsonl', lines(user('x', { isMeta: true })), 1_700_000_500);
+    write(
+      '11111111-aaaa-4aaa-8aaa-000000000002.jsonl',
+      lines(user('x', { isMeta: true })),
+      1_700_000_500,
+    );
     // A long session: its first message at the start, its rename at the end.
     const long =
       lines(user('Long start')) +
-      lines(...Array.from({ length: 2_000 }, (_, index) => ({ type: 'assistant', n: index, pad: 'y'.repeat(40) }))) +
+      lines(
+        ...Array.from({ length: 2_000 }, (_, index) => ({
+          type: 'assistant',
+          n: index,
+          pad: 'y'.repeat(40),
+        })),
+      ) +
       lines({ type: 'custom-title', customTitle: 'Renamed late' });
     write('11111111-aaaa-4aaa-8aaa-000000000003.jsonl', long, 1_700_001_000);
     write('notes.txt', 'not a session', 1_700_002_000);
