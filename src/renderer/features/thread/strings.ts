@@ -9,6 +9,9 @@ export const threadStrings = defineStrings({
   en: {
     conversation: 'Conversation',
     jumpToLatest: 'Jump to latest',
+    // The map of the scroll at the column's left edge, and a tick of a message without words.
+    messagesMap: 'Your messages',
+    yourMessage: 'Your message',
     loadingEarlier: 'Loading earlier messages',
 
     working: 'Working',
@@ -113,11 +116,17 @@ export const threadStrings = defineStrings({
     cancelEdit: 'Cancel',
 
     greeting: 'What are we building?',
+    /** A new thread's question, naming the project its first message goes to. */
+    greetingIn: (project: string) => `What are we building in ${project}?`,
+    /** A new thread without a project: a conversation without a folder. */
+    greetingFree: 'Where do we start?',
     suggestions: 'Suggestions',
   },
   es: {
     conversation: 'Conversación',
     jumpToLatest: 'Ir a lo último',
+    messagesMap: 'Mensajes enviados',
+    yourMessage: 'Mensaje enviado',
     loadingEarlier: 'Cargando mensajes anteriores',
 
     working: 'Trabajando',
@@ -221,6 +230,8 @@ export const threadStrings = defineStrings({
     cancelEdit: 'Cancelar',
 
     greeting: '¿Qué construimos?',
+    greetingIn: (project: string) => `¿Qué construimos en ${project}?`,
+    greetingFree: '¿Por dónde empezamos?',
     suggestions: 'Sugerencias',
   },
 });

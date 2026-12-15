@@ -43,6 +43,8 @@ export const schemaStrings = defineStrings({
     cardThreads: 'Threads',
     showReasoning: 'Show reasoning',
     showReasoningTip: 'The thinking a tool reports, as a quiet row that opens',
+    showSteps: 'Show every step',
+    showStepsTip: 'Each step on its own line while a turn works',
 
     // Appearance
     cardTheme: 'Theme',
@@ -199,6 +201,8 @@ export const schemaStrings = defineStrings({
     cardThreads: 'Hilos',
     showReasoning: 'Mostrar el razonamiento',
     showReasoningTip: 'Lo que la herramienta informa que piensa, en una fila discreta que se abre',
+    showSteps: 'Mostrar cada paso',
+    showStepsTip: 'Cada paso en su propia fila mientras un turno trabaja',
 
     cardTheme: 'Tema',
     theme: 'Tema',

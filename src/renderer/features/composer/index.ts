@@ -18,6 +18,7 @@ export {
 export type { ControlScope } from './controls/parts';
 export { editorIn } from './editor/core';
 export { parseDraft } from './editor/draft';
+export type { ComposerPlace } from './PlaceRow';
 export type {
   AttachSource,
   BranchOption,

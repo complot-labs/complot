@@ -227,6 +227,29 @@ describe('buildRows', () => {
     expect(kinds(buildRows([user('u', 't')], { running: false }))).toEqual(['user']);
   });
 
+  it('lets the newest folded group say the turn works, with no line of its own under it', () => {
+    const items = [user('u', 't'), tool('a', 't'), tool('b', 't')];
+    const folded = buildRows(items, { running: true, foldWork: true });
+    expect(kinds(folded)).toEqual(['user', 'work']);
+    const group = folded[1] as Extract<TimelineRow, { kind: 'work' }>;
+    expect(group.tail).toBe(true);
+    expect(group.startedAt).toBe(1000);
+    // Text after the steps: they are no longer the newest, and the text shows the turn's life.
+    const answered = buildRows([...items, text('x', 't', 'So far', true)], {
+      running: true,
+      foldWork: true,
+    });
+    expect((answered[1] as Extract<TimelineRow, { kind: 'work' }>).tail).toBe(false);
+    // A turn that ended has no newest group.
+    const done = buildRows(items, { running: false, foldWork: true });
+    expect((done[1] as Extract<TimelineRow, { kind: 'work' }>).tail).toBe(false);
+    // With nothing at all on screen yet, the working line is still there.
+    expect(kinds(buildRows([user('u', 't')], { running: true, foldWork: true }))).toEqual([
+      'user',
+      'working',
+    ]);
+  });
+
   it('folds a run of notices into one row and never folds one the person must act on', () => {
     const rows = buildRows(
       [

@@ -93,7 +93,7 @@ export function SubagentsChip({ items, running, onOpen }: SubagentsChipProps) {
           data-control="subagents"
           aria-label={s.subagentsWorking(working)}
         >
-          <Icon name="bot" size={14} />
+          <Icon name="sub-agent" size={14} />
           <span className="ui-label">{s.working}</span>
           <span className="ui-label th-agents-n" data-numeric="">
             {working}
@@ -209,10 +209,11 @@ function SubagentView({ items, agent, cwd, onBack }: SubagentViewProps) {
               <span>{s.mainChat}</span>
             </button>
             <header className="th-sub-head">
-              <StateMark agent={agent} s={s} />
+              <Icon name="sub-agent" size={16} className="th-sub-glyph" />
               <h2 className="th-sub-name">{agent.name}</h2>
               {agent.kind !== null && <span className="th-agent-kind">{agent.kind}</span>}
               <span className="th-row-fill" />
+              <StateMark agent={agent} s={s} />
               <RunTime agent={agent} />
             </header>
             {agent.prompt !== null && (

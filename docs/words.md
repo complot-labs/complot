@@ -245,6 +245,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | thread | hilo | |
 | sub-agent; Working 3 (the chip of sub-agents at work); Main chat (the way back from one) | subagente; Trabajando 3; Chat principal | sub-agente; Hilo principal |
 | Task / Result (what a sub-agent was asked / gave back) | Encargo / Resultado | Tarea (the plan's steps are tareas) |
+| 12 steps (a turn's work folded into one line that opens); Show every step (Settings) | 12 pasos; Mostrar cada paso | acciones; Mostrar todos los pasos |
+| Your messages (the map of the scroll at the column's left edge) | Mensajes enviados | Tus mensajes (no tú); Historial |
 | Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |
 | Earlier sessions (a tool's own sessions in a project, under `/`, continued as a thread); one without a name: Untitled session | Sesiones anteriores; Sesión sin título | Sesiones previas; Historial |
 | tool / coding tool | herramienta / herramienta de código | |
@@ -259,6 +261,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | video | video | vídeo |
 | quotes | «…» | "…" |
 | On its own (what an agent does by itself) | Por su cuenta | Automatizaciones |
+| What are we building in Morfy? (a new thread's question, naming the chosen project) | ¿Qué construimos en Morfy? | ¿Qué estamos construyendo en Morfy? |
+| Where do we start? (the question of a new thread without a project) | ¿Por dónde empezamos? | ¿En qué te ayudo? |
 | At a time / When something happens | A una hora / Cuando pase algo | |
 | No limit | Sin límite | Ilimitado |
 | at 1:44, at 2:10 | a la 1:44, a las 2:10 (`laHora()` gives the article) | a las 1:44 |

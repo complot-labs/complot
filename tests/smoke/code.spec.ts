@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 
+/** A new thread's question: it names the chosen project, or asks where to start without one. */
+const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
+
 /**
  * The Code section in the real built app, with the scripted tool: a project
  * is added, a thread works in a worktree of its own, a request is answered, a
@@ -119,7 +122,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
 
     // With no project the sidebar says what to do, and the empty thread is ready to type in.
     await expect(sidebar(page).getByText('No projects yet')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 
     // A project is a folder: one press, one dialog.
     const repo = box.repo('storefront');
@@ -204,7 +207,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await editor(page).click();
     await page.keyboard.type('half a thought');
     await page.keyboard.press('Control+n');
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
     await expect(editor(page)).toHaveText('');
     await threadRow(page, 'Status check').click();
     await expect(editor(page)).toContainText('half a thought');
@@ -245,7 +248,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     // Ctrl+Enter starts a thread and stays here for the next one, with the same choices.
     await send(page, 'Explain the retry policy', 'Control+Enter');
     await expect(threadRow(page, /retry policy/)).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
     await expect(editor(page)).toHaveText('');
     await send(page, 'Write the invoice export', 'Control+Enter');
@@ -392,7 +395,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await removal.getByRole('button', { name: 'Remove' }).click();
     await expect(projectBlock(page, 'notes')).toHaveCount(0);
     expect(existsSync(join(plain, 'notes.txt'))).toBe(true);
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
   } finally {
     await app?.close();
     removeDir(dataDir);
@@ -433,7 +436,7 @@ test('the side panel comes with a started thread, and each thread keeps its own'
 
     // The empty thread has no folder to show: the panel and its toggle are gone with it.
     await page.keyboard.press('Control+n');
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
     await expect(panel).toHaveCount(0);
     await expect(toggle).toHaveCount(0);
 
@@ -507,7 +510,7 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     const threads = page.locator('[data-project] [data-thread]');
 
     // A clean project has nothing real to suggest.
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
     await expect(main.getByText('Review the changes in ledger')).toHaveCount(0);
 
     // This thread works in the project folder itself: the choice is one menu away and is kept.
@@ -734,7 +737,7 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await palette.getByRole('combobox').fill('no project');
     await palette.getByRole('option', { name: 'New thread, no project' }).click();
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Workspace:/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Base branch:/ })).toHaveCount(0);
     await send(page, 'Just say hello');

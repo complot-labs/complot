@@ -3,6 +3,9 @@ import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
+/** A new thread's question: it names the chosen project, or asks where to start without one. */
+const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
+
 /**
  * The usage popover shows one tool at a time, in the real built app with
  * stand-in tools (the demo tool in place of five others, `stand-ins.ts`): the
@@ -226,7 +229,7 @@ test('in Code: the ring follows the tool on screen, and a tool with no figure ha
       settings: { 'appearance.theme': 'dark', 'code.lastProvider': 'cursor' },
     }));
     const ring = page.locator('.usage-indicator');
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 
     // Another tool chosen in the composer: the ring follows it.
     const pick = async (id: string): Promise<void> => {
@@ -294,7 +297,7 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
       env: ENV,
       settings: { 'appearance.theme': 'dark', 'code.lastProvider': 'opencode' },
     }));
-    await expect(page.getByRole('heading', { name: 'What are we building?' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
     // A thread with OpenCode, refused on its limit: its own sentence in the thread.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Command palette' });
