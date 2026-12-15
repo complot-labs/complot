@@ -42,6 +42,8 @@ export class RpcServer {
     };
     transport.onClose(drop);
     transport.receive((raw) => this.#receive(connection, raw));
+    // The client holds its calls, and their time limits, until it hears this.
+    transport.send({ kind: 'ready' });
     return () => {
       drop();
       transport.close();

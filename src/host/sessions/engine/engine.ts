@@ -353,6 +353,11 @@ export class SessionEngine {
     return this.#o.providers.ready();
   }
 
+  /** What is known of every tool now, without waiting for any of them. */
+  knownProviders(): readonly ProviderStatus[] {
+    return this.#o.providers.statuses();
+  }
+
   refreshProviders(): Promise<readonly ProviderStatus[]> {
     if (this.#stopping) return Promise.resolve(this.#o.providers.statuses());
     const probing = this.#o.providers.probe();

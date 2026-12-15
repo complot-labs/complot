@@ -87,6 +87,7 @@ async function setup(options: { dir?: string } = {}) {
     log: silent,
     strings: () => sessionStrings.en,
     onChange: () => book?.providersChanged(),
+    retryDelaysMs: [],
   });
   await providers.load();
   await providers.probe();

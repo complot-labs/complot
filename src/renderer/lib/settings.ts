@@ -17,14 +17,64 @@ import { createStore } from './store';
  */
 const store = createStore<SettingsSnapshot>(defaultSettings());
 
+/** Where the window keeps the last settings it saw, for its next first frame. */
+const KEPT_KEY = 'complot.settings';
+
 /**
- * Starts following the host (call before connecting). Resolves after the
- * first snapshot arrived, or after `timeoutMs` with the defaults.
+ * The settings this window saw last time, over the defaults: only known keys, each with the
+ * default's kind of value. `null` on a first run (or anything unreadable).
+ */
+export function keptSettings(raw: string | null): SettingsSnapshot | null {
+  if (raw === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const defaults = defaultSettings();
+  const merged: Record<string, unknown> = { ...defaults };
+  for (const [key, kept] of Object.entries(value as Record<string, unknown>)) {
+    if (!Object.hasOwn(defaults, key)) continue;
+    const fallback = (defaults as Record<string, unknown>)[key];
+    const sameKind =
+      Array.isArray(fallback) === Array.isArray(kept) &&
+      (fallback === null || kept === null || typeof fallback === typeof kept);
+    if (sameKind) merged[key] = kept;
+  }
+  return merged as SettingsSnapshot;
+}
+
+function readKept(): SettingsSnapshot | null {
+  try {
+    return keptSettings(window.localStorage.getItem(KEPT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function keep(): void {
+  try {
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify(store.get()));
+  } catch {
+    // Only the next first frame loses: it waits for the host as on a first run.
+  }
+}
+
+/**
+ * Starts following the host (call before connecting). With the settings this window saw last
+ * time it resolves at once (the first frame draws with them; the host's copy follows within the
+ * second). On a first run it resolves after the first snapshot arrived, or after `timeoutMs`
+ * with the defaults.
  */
 export function initSettings(timeoutMs: number): Promise<void> {
   const { promise: firstLoad, resolve: loaded } = Promise.withResolvers<void>();
+  const kept = readKept();
+  if (kept !== null) store.set(kept);
   host.on('settings.changed', (change) => {
     store.set((previous) => ({ ...previous, [change.key]: change.value }));
+    keep();
   });
   host.onStatus((status) => {
     if (status !== 'connected') return;
@@ -32,10 +82,12 @@ export function initSettings(timeoutMs: number): Promise<void> {
       .call('settings.getAll')
       .then((snapshot) => {
         store.set(snapshot);
+        keep();
         loaded();
       })
       .catch((error: unknown) => reportError('error', error));
   });
+  if (kept !== null) return Promise.resolve();
   return Promise.race([firstLoad, new Promise<void>((done) => setTimeout(done, timeoutMs))]);
 }
 

@@ -698,6 +698,10 @@ export class AgentsCore {
       // A host that stopped without closing them left watch pages behind: they go.
       this.watchReaders.sweep();
     }
+    // What the last run knew of each tool, at once; each look then arrives as `providersChanged`.
+    for (const provider of sessions.knownProviders?.() ?? []) {
+      if (provider.state !== 'checking') this.#providers.set(provider.id, provider);
+    }
     // Not awaited: the first look at the installed tools can take many seconds, and the
     // app must not wait for it to start. What it finds also arrives as `providersChanged`.
     void sessions.providers().then(

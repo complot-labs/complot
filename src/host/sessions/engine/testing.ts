@@ -264,6 +264,8 @@ export async function makeHarness(options: {
     log: silent,
     strings,
     onChange: (statuses) => engine?.notify({ type: 'providersChanged', providers: statuses }),
+    // A failed look is final in tests: they set what the tool says.
+    retryDelaysMs: [],
   });
   await providers.load();
   await providers.probe();

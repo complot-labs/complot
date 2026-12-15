@@ -15,6 +15,7 @@ import type {
 import type { PolicyMode } from '../../../shared/browser';
 import type { ProviderStatus, Thread } from '../../../shared/sessions';
 import { host } from '../../lib/host';
+import { quietly } from '../../lib/retry';
 import { createStore, useStore } from '../../lib/store';
 
 /** What the create dialog starts from. */
@@ -194,12 +195,15 @@ async function load(): Promise<void> {
   const heard = new Map<string, AgentStatus>();
   announced = heard;
   try {
-    const [agents, statuses, providers, questions] = await Promise.all([
-      host.call('agents.list'),
-      host.call('agents.statuses'),
-      host.call('sessions.providers'),
-      host.call('agents.questions', { agentId: null }),
-    ]);
+    // A slow or restarting host is waited for quietly: the card with Try again is for the rest.
+    const [agents, statuses, providers, questions] = await quietly(() =>
+      Promise.all([
+        host.call('agents.list'),
+        host.call('agents.statuses'),
+        host.call('sessions.providers'),
+        host.call('agents.questions', { agentId: null }),
+      ]),
+    );
     const lists = await Promise.all(agents.map((agent) => conversationsOf(agent.id)));
     const conversations: Record<string, readonly AgentConversation[]> = {};
     agents.forEach((agent, index) => {
