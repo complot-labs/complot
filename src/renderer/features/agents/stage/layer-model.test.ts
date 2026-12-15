@@ -30,9 +30,8 @@ function ended(turnId: string): Item {
   } as unknown as Item;
 }
 
-const LONG = 'This is a long answer that tells the person what the agent found on the page. '.repeat(
-  3,
-);
+const LONG =
+  'This is a long answer that tells the person what the agent found on the page. '.repeat(3);
 
 describe('layerMessages', () => {
   it('keeps the person’s messages and the agent’s words, an aside only as the turn’s last', () => {

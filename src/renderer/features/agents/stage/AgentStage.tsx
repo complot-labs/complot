@@ -66,6 +66,7 @@ import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
 import { useWatches } from '../watches';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
+import { openLayer, StageLayer } from './StageLayer';
 import {
   closeStage,
   followedPage,
@@ -77,7 +78,6 @@ import {
   tabsInRow,
   useStageOpen,
 } from './stage';
-import { openLayer, StageLayer } from './StageLayer';
 import { computerStrings } from './strings';
 
 // ---------------------------------------------------------------- title row

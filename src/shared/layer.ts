@@ -124,9 +124,10 @@ export function parseLayerModel(raw: unknown): LayerModel | null {
     unknown
   >;
   const style = isWords(look.style, LOOK_MAX) ? look.style : '';
-  const rawData = (
-    typeof look.data === 'object' && look.data !== null ? look.data : {}
-  ) as Record<string, unknown>;
+  const rawData = (typeof look.data === 'object' && look.data !== null ? look.data : {}) as Record<
+    string,
+    unknown
+  >;
   const data: Record<string, string> = {};
   for (const [key, value] of Object.entries(rawData).slice(0, 16)) {
     if (DATA_KEY.test(key) && isWords(value)) data[key] = value;
@@ -155,7 +156,12 @@ export type LayerAct =
   /** The person moves it to the page's other corner. */
   | { readonly type: 'side'; readonly side: LayerSide }
   /** The size its pill takes, and the radius its surface is drawn with (CSS pixels). */
-  | { readonly type: 'size'; readonly width: number; readonly height: number; readonly radius: number };
+  | {
+      readonly type: 'size';
+      readonly width: number;
+      readonly height: number;
+      readonly radius: number;
+    };
 
 function isPx(value: unknown, max: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
@@ -189,6 +195,8 @@ export const LAYER = {
   width: 360,
   /** Between it and the page's edges. */
   margin: 12,
+  /** Kept clear at the page's right edge, where a page draws its scrollbar. */
+  scrollbar: 16,
   /** Open, the share of the page's height it takes, between these heights. */
   share: 0.45,
   minHeight: 180,
@@ -216,7 +224,7 @@ export function layerPlace(
   pill: { readonly width: number; readonly height: number } | null,
 ): LayerBox | null {
   const m = LAYER.margin;
-  const roomW = page.width - 2 * m;
+  const roomW = page.width - 2 * m - LAYER.scrollbar;
   const roomH = page.height - 2 * m;
   const shape = folded ? (pill ?? LAYER.pill) : null;
   const least = shape === null ? { width: 240, height: 120 } : shape;
@@ -231,6 +239,6 @@ export function layerPlace(
     const wanted = Math.round(page.height * LAYER.share);
     height = Math.min(roomH, LAYER.maxHeight, Math.max(LAYER.minHeight, wanted));
   }
-  const x = side === 'end' ? page.width - m - width : m;
+  const x = side === 'end' ? page.width - m - LAYER.scrollbar - width : m;
   return { x: Math.round(x), y: Math.round(page.height - m - height), width, height };
 }

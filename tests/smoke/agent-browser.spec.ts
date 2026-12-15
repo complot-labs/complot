@@ -470,7 +470,9 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       await page.keyboard.press('Enter');
       // Main draws the conversation over the page in a view of its own: the message sent and
       // the answer are there, and stay. The layout is what it was: no column, the field.
-      await expect.poll(() => layerText(running), { timeout: 30_000 }).toContain('Which row is first?');
+      await expect
+        .poll(() => layerText(running), { timeout: 30_000 })
+        .toContain('Which row is first?');
       await expect.poll(() => layerText(running), { timeout: 30_000 }).toContain('That is all.');
       await expect(column()).toHaveCount(0);
       await expect(floating()).toHaveCount(1);

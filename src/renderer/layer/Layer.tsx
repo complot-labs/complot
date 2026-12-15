@@ -5,7 +5,14 @@
  * draws what main hands it and says what the person does; the place of the
  * view it is drawn in is main's (`layerPlace`).
  */
-import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   type LayerAct,
   type LayerMessage,
@@ -87,11 +94,7 @@ export function Layer() {
       data-side={model.side}
       style={{ '--ly-color': `var(--agent-${model.color})` } as CSSProperties}
     >
-      {model.folded ? (
-        <Pill model={model} shape={shape} />
-      ) : (
-        <Panel model={model} shape={shape} />
-      )}
+      {model.folded ? <Pill model={model} shape={shape} /> : <Panel model={model} shape={shape} />}
     </div>
   );
 }

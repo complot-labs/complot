@@ -276,10 +276,13 @@ export class Tab {
   setOverlay(view: View | null, place?: (size: Size) => Rect | null): void {
     const before = this.#overlay?.view ?? null;
     if (before !== null && before !== view) this.#frame?.removeChildView(before);
-    this.#overlay = view === null || place === undefined ? null : { view, place };
-    if (this.#overlay === null) return;
+    if (view === null || place === undefined) {
+      this.#overlay = null;
+      return;
+    }
+    this.#overlay = { view, place };
     const frame = this.#frame;
-    // Added after the page, it is drawn over it; added again, it comes back on top.
+    // Added after the page, it is drawn over it.
     if (frame !== null && !frame.children.includes(view)) frame.addChildView(view);
     this.#fitOverlay();
   }

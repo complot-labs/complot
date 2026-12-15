@@ -34,7 +34,9 @@ describe('parseLayerModel', () => {
     expect(parseLayerModel({ ...model, side: 'top' })).toBeNull();
     expect(parseLayerModel({ ...model, color: 'url(x)' })).toBeNull();
     expect(parseLayerModel({ ...model, state: { tone: 'loud', words: 'x' } })).toBeNull();
-    expect(parseLayerModel({ ...model, messages: [{ id: 'x', who: 'system', text: '' }] })).toBeNull();
+    expect(
+      parseLayerModel({ ...model, messages: [{ id: 'x', who: 'system', text: '' }] }),
+    ).toBeNull();
     expect(parseLayerModel({ ...model, words: { ...model.words, fold: 3 } })).toBeNull();
     expect(parseLayerModel(null)).toBeNull();
   });
@@ -73,7 +75,7 @@ describe('layerPlace', () => {
   it('opens as a column in the page’s lower corner, the page keeping its size', () => {
     const at = layerPlace(page, false, 'end', null);
     expect(at).toEqual({
-      x: 1200 - LAYER.margin - LAYER.width,
+      x: 1200 - LAYER.margin - LAYER.scrollbar - LAYER.width,
       y: 800 - LAYER.margin - 360,
       width: LAYER.width,
       height: 360,
@@ -92,7 +94,12 @@ describe('layerPlace', () => {
 
   it('folds to its pill, at the size its document drew it', () => {
     const at = layerPlace(page, true, 'end', { width: 150.4, height: 36 });
-    expect(at).toEqual({ x: 1200 - LAYER.margin - 151, y: 800 - LAYER.margin - 36, width: 151, height: 36 });
+    expect(at).toEqual({
+      x: 1200 - LAYER.margin - LAYER.scrollbar - 151,
+      y: 800 - LAYER.margin - 36,
+      width: 151,
+      height: 36,
+    });
   });
 
   it('is not drawn where the page has no room for it', () => {

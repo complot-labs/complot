@@ -2,12 +2,7 @@ import { join } from 'node:path';
 import { WebContentsView } from 'electron';
 import type { Logger } from '../../node/log';
 import type { MainToViews } from '../../shared/browser';
-import {
-  LAYER_IPC,
-  type LayerModel,
-  layerPlace,
-  parseLayerAct,
-} from '../../shared/layer';
+import { LAYER_IPC, type LayerModel, layerPlace, parseLayerAct } from '../../shared/layer';
 import type { BrowserEngine } from './engine';
 import type { Tab } from './tab';
 
@@ -184,9 +179,7 @@ export class StageLayer {
     if (view === null || tab === null || model === null) return;
     const folded = this.#folded;
     const pill = this.#pill;
-    view.setBorderRadius(
-      folded ? Math.ceil((pill?.height ?? 0) / 2) : Math.round(this.#radius),
-    );
+    view.setBorderRadius(folded ? Math.ceil((pill?.height ?? 0) / 2) : Math.round(this.#radius));
     tab.setOverlay(view, (size) => layerPlace(size, folded, model.side, pill));
   }
 
