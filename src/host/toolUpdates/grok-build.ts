@@ -371,7 +371,11 @@ export function startGrokBuild(build: GrokBuild, options: GrokBuildOptions = {})
     for (const step of ['unpack', 'warm']) {
       if (stoppedAs !== null) return;
       const prepared = await run(build.exe, ['agent-host', step], abort.signal, PREPARE_MS);
-      if (prepared.code !== 0) say(`agent-host ${step} ended with ${prepared.code ?? 'no code'}`);
+      if (prepared.code === 0) continue;
+      const last = prepared.output.trim().split(/\r?\n/).at(-1) ?? '';
+      say(
+        `agent-host ${step} ended with ${prepared.code ?? 'no code'}${last === '' ? '' : `: ${last}`}`,
+      );
     }
   };
 
