@@ -17,7 +17,7 @@ import type {
   Thread,
   TurnSummary,
 } from '../../../shared/sessions';
-import type { ToolServerRef } from '../driver';
+import type { HomeAccount, ToolServerRef } from '../driver';
 
 type Methods = SessionsDomain['methods'];
 type Params<M extends keyof Methods> = Methods[M]['params'];
@@ -60,6 +60,18 @@ export interface SendRefusal {
 
 /** Return `null` to let the message through (and for threads that are not yours). */
 export type SendGuard = (thread: Thread) => SendRefusal | null;
+
+/**
+ * Where the usage a thread's tool reports goes when the thread runs in an added account: never
+ * into the tool's own figure. `null` from a route: the tool's own account.
+ */
+export interface LimitsSink {
+  record(limits: ProviderLimits): void;
+  /** The tool refused a turn on its limit, in its own sentence. */
+  refused(text: string): void;
+  turnCompleted(): void;
+}
+export type LimitsRoute = (threadId: string, providerId: ProviderId) => LimitsSink | null;
 
 export type CreateThreadInput = Params<'createThread'> & {
   /**
@@ -158,6 +170,21 @@ export interface SessionsService {
   subscribe(listener: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void;
   /** Whether a provider is registered and ready. */
   isReady(providerId: ProviderId): boolean;
+  /**
+   * Who is signed in to the tool with its home moved by `env` (an added account); `null` when
+   * its driver cannot say. Optional: test doubles of the service leave it out.
+   */
+  readAccount?(
+    providerId: ProviderId,
+    env: Readonly<Record<string, string>>,
+  ): Promise<HomeAccount | null>;
+  /** Plan usage of the account in the home `env` moves the tool to; `null` when it cannot say. */
+  readAccountLimits?(
+    providerId: ProviderId,
+    env: Readonly<Record<string, string>>,
+  ): Promise<ProviderLimits | null>;
+  /** Sends the usage of threads in added accounts elsewhere. Returns the remover. */
+  addLimitsRoute?(route: LimitsRoute): () => void;
   /**
    * Adds a notice to a thread's timeline, inside the running turn when there is
    * one (an agent's "Remembered: …"). With `replace`, rewrites that notice

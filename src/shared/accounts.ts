@@ -14,6 +14,7 @@
  * Payload rule (see rpc/spec.ts): plain JSON only. Optional values are `null`.
  */
 
+import type { ProviderLimits } from './sessions';
 /** The longest name a person can give an account. */
 export const ACCOUNT_LABEL_MAX = 32;
 
@@ -61,6 +62,8 @@ export type SignInFailure =
 
 export interface SignIn {
   readonly providerId: string;
+  /** Where it signs in: `OWN_HOME`, or an account the person added (`AccountHome.id`). */
+  readonly homeId: string;
   readonly phase: SignInPhase;
   readonly startedAt: number;
   /** The page the tool opened or named for the person, `https` only. */
@@ -99,35 +102,136 @@ export interface AccountLabel {
   readonly label: string;
 }
 
+/**
+ * The tool's own home: where the person's terminal signs in and keeps its settings and history.
+ * The app never moves, copies or changes it.
+ */
+export const OWN_HOME = 'own';
+
+/**
+ * The tools whose makers document a way to keep a second account apart: a home of its own, moved
+ * with one variable (Claude Code's `CLAUDE_CONFIG_DIR`, Codex's `CODEX_HOME`, Grok's
+ * `GROK_HOME`), the sign-in kept inside it. The search behind this list is in the lane's report.
+ */
+export const HOME_TOOLS: readonly string[] = ['claude', 'codex', 'grok'];
+
+export function canAddAccount(providerId: string): boolean {
+  return HOME_TOOLS.includes(providerId);
+}
+
+/** An account the person added: a home of its own inside the app's data folder. */
+export interface AccountHome {
+  readonly id: string;
+  readonly providerId: string;
+  readonly createdAt: number;
+  /**
+   * Removed: signed out and its folder deleted. Kept so its conversations can say why they cannot
+   * go on.
+   */
+  readonly removed: boolean;
+  /** Who is signed in there, as the tool said when last asked. */
+  readonly state: 'checking' | 'ready' | 'signedOut' | 'error';
+  /** The account as the tool names it (an address is drawn half hidden). */
+  readonly account: string | null;
+  /** The plan, in the tool's own words. */
+  readonly plan: string | null;
+  /** Why it is not ready, in the tool's or the app's words. */
+  readonly reason: string | null;
+  /**
+   * Its plan usage, as the tool reports it for this account alone (never the tool's own
+   * account's figure); `null` until it is read. Its usage key is `${providerId}:${id}`.
+   */
+  readonly limits: ProviderLimits | null;
+}
+
+/** The key an account's usage is kept under: the tool's id for its own, `tool:home` for one added. */
+export function usageKey(providerId: string, homeId: string = OWN_HOME): string {
+  return homeId === OWN_HOME ? providerId : `${providerId}:${homeId}`;
+}
+
+/** Which home a tool's new conversations use, by tool id; a tool not listed uses its own. */
+export type AccountDefaults = Readonly<Record<string, string>>;
+
 export interface AccountsDomain {
   methods: {
     /** How each loaded tool signs in from the app. */
     ways: { params: undefined; result: readonly SignInWay[] };
     /** The sign-ins under way. */
     signIns: { params: undefined; result: readonly SignIn[] };
-    /** Starts the tool's sign-in; the one already under way when there is one. */
-    signIn: { params: { providerId: string }; result: SignIn };
+    /**
+     * Starts the tool's sign-in, in its own home or in an added account's (`homeId`, own when
+     * left out); the one already under way there when there is one.
+     */
+    signIn: { params: { providerId: string; homeId?: string }; result: SignIn };
     /** Types the person's answer to the tool's question (never logged). */
-    answer: { params: { providerId: string; answer: string }; result: void };
+    answer: { params: { providerId: string; homeId?: string; answer: string }; result: void };
     /** Stops the sign-in with everything it started. */
-    cancel: { params: { providerId: string }; result: void };
+    cancel: { params: { providerId: string; homeId?: string }; result: void };
     /** Opens the page the tool named in the system's browser. */
-    openPage: { params: { providerId: string }; result: void };
+    openPage: { params: { providerId: string; homeId?: string }; result: void };
     /** Puts a failed sign-in away. */
-    dismiss: { params: { providerId: string }; result: void };
+    dismiss: { params: { providerId: string; homeId?: string }; result: void };
     labels: { params: undefined; result: readonly AccountLabel[] };
     /** Names an account; an empty name takes the name away. */
     setLabel: {
       params: { providerId: string; key: string; label: string };
       result: readonly AccountLabel[];
     };
+    /** The accounts the person added, removed ones too. */
+    homes: { params: undefined; result: readonly AccountHome[] };
+    /** Makes a home for another account of a tool in `HOME_TOOLS` and starts its sign-in there. */
+    addHome: { params: { providerId: string }; result: AccountHome };
+    /**
+     * Signs an added account out with the tool's own command in its home, then deletes that home:
+     * only the folder the app made. Its conversations stay readable.
+     */
+    removeHome: { params: { homeId: string }; result: void };
+    /** Asks the tool again who is signed in to an added account. */
+    checkHome: { params: { homeId: string }; result: AccountHome };
+    defaults: { params: undefined; result: AccountDefaults };
+    /** The account a tool's new conversations use (`OWN_HOME` or an added one). */
+    setDefault: { params: { providerId: string; homeId: string }; result: AccountDefaults };
+    /** Which account each conversation of a tool with an added account uses, by thread id. */
+    threadHomes: { params: undefined; result: Readonly<Record<string, string>> };
+    /**
+     * Sets the account of a conversation that has not begun yet (the composer's pick). Refused
+     * once the tool holds its history: a conversation keeps the account it began with.
+     */
+    useHome: { params: { threadId: string; homeId: string }; result: void };
+    /**
+     * Asks the tools again for the usage of the added accounts (one, or every one) whose last ask
+     * is older than `maxAgeMs` (a minute when left out), each in its own home and never by a
+     * turn. The answer arrives as `homesChanged`. The window asks only while it shows.
+     */
+    /** The account each agent's new conversations start in, by agent id (only agents given one). */
+    agentHomes: { params: undefined; result: Readonly<Record<string, string>> };
+    /**
+     * The account an agent's new conversations start in; its conversations that have begun keep
+     * theirs. `OWN_HOME` or an added account of the agent's tool.
+     */
+    setAgentHome: {
+      params: { agentId: string; providerId: string; homeId: string };
+      result: Readonly<Record<string, string>>;
+    };
+    refreshUsage: {
+      params: { homeId?: string; maxAgeMs?: number } | undefined;
+      result: void;
+    };
   };
   events: {
     /** A sign-in moved on. */
     signInChanged: SignIn;
     /** A sign-in is over: someone is signed in, or it was cancelled or put away. */
-    signInEnded: { readonly providerId: string; readonly signedIn: boolean };
+    signInEnded: {
+      readonly providerId: string;
+      readonly homeId: string;
+      readonly signedIn: boolean;
+    };
     labelsChanged: readonly AccountLabel[];
+    homesChanged: readonly AccountHome[];
+    defaultsChanged: AccountDefaults;
+    threadHomesChanged: Readonly<Record<string, string>>;
+    agentHomesChanged: Readonly<Record<string, string>>;
   };
 }
 
@@ -188,11 +292,16 @@ function fnv(text: string, seed: number): string {
  * The key an account's name is kept under: the same for the same account after a restart and
  * after it signs out and in again. An account the tool names by its address is keyed by a hash
  * of the tool and the address (the address itself is never stored); an account the tool does
- * not name is the one in the tool's own home.
+ * not name is keyed by its home: the tool's own, or the one the app made for it.
  */
-export function accountKey(providerId: string, label: string | null): string {
+export function accountKey(
+  providerId: string,
+  label: string | null,
+  homeId: string = OWN_HOME,
+): string {
   const own = label === null ? null : parts(label);
-  if (own === null) return 'home';
+  // An added account the tool does not name is that home's own.
+  if (own === null) return homeId === OWN_HOME ? 'home' : `home:${homeId}`;
   const text = `${providerId}\n${own.local.toLowerCase()}@${own.domain.toLowerCase()}`;
   return `mail:${fnv(text, 0x811c9dc5)}${fnv(text, 0x050c5d1f)}`;
 }

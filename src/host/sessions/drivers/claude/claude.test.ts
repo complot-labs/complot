@@ -289,6 +289,38 @@ describe('claude driver', () => {
     expect(await absent.probe()).toMatchObject({ state: 'notInstalled', path: null });
   });
 
+  it('reads an added account in its own configuration folder, and only there', async () => {
+    const seen: (Readonly<Record<string, string>> | undefined)[] = [];
+    const home = { CLAUDE_CONFIG_DIR: 'C:/data/accounts/claude/a1b2c3d4' };
+    const deps = fakeDeps([], undefined, {
+      auth: {
+        loggedIn: true,
+        authMethod: 'claude.ai',
+        subscriptionType: 'pro',
+        email: 'ana.lopez@example.com',
+      },
+    });
+    const driver = new ClaudeDriver(context(), {
+      ...deps,
+      run: async (exe, args, options) => {
+        if (args[0] === 'auth') seen.push(options.env);
+        return deps.run(exe, args, options);
+      },
+    });
+    expect(await driver.homeAccount(home)).toEqual({
+      state: 'ready',
+      reason: null,
+      account: { label: 'ana.lopez@example.com', plan: 'Claude Pro' },
+    });
+    expect(seen).toEqual([home]);
+    // The tool's own probe asks in the tool's own home.
+    await driver.probe();
+    expect(seen[1]).toBeUndefined();
+
+    const out = new ClaudeDriver(context(), fakeDeps([], undefined, { auth: { loggedIn: false } }));
+    expect(await out.homeAccount(home)).toMatchObject({ state: 'signedOut', account: null });
+  });
+
   it('offers the tool models, exact names, no default row, and the careful mode first', async () => {
     const driver = new ClaudeDriver(context(), fakeDeps([]));
     await driver.probe();
@@ -1468,6 +1500,37 @@ describe('claude usage, as its own /usage reports it', () => {
     await driver.limits();
     expect(count.started).toBe(started);
     expect(log.usageAsks).toBe(1);
+    await session.close();
+  });
+
+  it("asks an added account's usage in its own folder, never on the own account's session", async () => {
+    const { deps, count } = countedDeps([]);
+    const log = replayLog();
+    const tool = fakeDeps([], log, { usage: () => usageFixture() });
+    const driver = new ClaudeDriver(context(), {
+      ...deps,
+      loadSdk: async () => {
+        const sdk = await tool.loadSdk();
+        return {
+          ...sdk,
+          query: (params) => {
+            count.started++;
+            return sdk.query(params);
+          },
+        };
+      },
+    });
+    cleanup.push(() => driver.dispose());
+    await driver.probe();
+    const rec = recorder('C:/work');
+    // A session of the tool's own account is running: it must not answer for the added one.
+    const session = await driver.open(rec.options());
+    const started = count.started;
+    const folder = 'C:/data/accounts/claude/a1b2c3d4';
+    const limits = await driver.homeLimits({ CLAUDE_CONFIG_DIR: folder });
+    expect(limits?.windows.length).toBeGreaterThan(0);
+    expect(count.started).toBe(started + 1);
+    expect(log.options.at(-1)?.env?.CLAUDE_CONFIG_DIR).toBe(folder);
     await session.close();
   });
 

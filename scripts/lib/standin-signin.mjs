@@ -14,17 +14,34 @@
  * (numbered choices, then the page), `list` (a list moved with the arrows), `paste` (asks for
  * the code the page shows), `enter` (waits for Enter, then the page), `fail` (an error and exit
  * 1), `nobody` (ends well with nobody signed in), `hang` (never ends), `tty` (says it needs a
- * terminal), `deaf` (asks, then never reads an answer).
+ * terminal), `deaf` (asks, then never reads an answer), `logout` (an added account's sign-out).
+ *
+ * Started in an added account's home (the variable its tool's maker documents for moving it:
+ * `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`), it signs in there instead: the account file
+ * goes into that home, the address is the one in `<folder>/next-address` when the test left one,
+ * and the browser's part is `<folder>/approve-home`. `logout` takes the account file out of it.
  */
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const [kind = 'page', folder = '.', address = 'ana.lopez@example.com', plan = 'Plus'] =
+const [kind = 'page', folder = '.', given = 'ana.lopez@example.com', plan = 'Plus'] =
   process.argv.slice(2);
 mkdirSync(folder, { recursive: true });
+const home =
+  process.env.CLAUDE_CONFIG_DIR || process.env.CODEX_HOME || process.env.GROK_HOME || null;
+const nextAddress = join(folder, 'next-address');
+const address =
+  home !== null && existsSync(nextAddress) ? readFileSync(nextAddress, 'utf8').trim() : given;
 const note = (line) => appendFileSync(join(folder, 'calls.txt'), `${line}\n`);
-note(`start ${kind}`);
+note(`start ${kind}${home === null ? '' : ' in an added home'}`);
 
 const say = (text) => process.stdout.write(`${text}\n`);
 const PAGE = 'https://auth.example.com/authorize?client=standin&state=7f3a';
@@ -47,7 +64,7 @@ function ask() {
 function approved() {
   return new Promise((resolve) => {
     const look = setInterval(() => {
-      if (existsSync(join(folder, 'approve'))) {
+      if (existsSync(join(folder, home === null ? 'approve' : 'approve-home'))) {
         clearInterval(look);
         resolve();
       }
@@ -62,7 +79,10 @@ function forever() {
 }
 
 function signedIn(chosenPlan = plan) {
-  writeFileSync(join(folder, 'account.json'), JSON.stringify({ label: address, plan: chosenPlan }));
+  writeFileSync(
+    join(home ?? folder, 'account.json'),
+    JSON.stringify({ label: address, plan: chosenPlan }),
+  );
 }
 
 async function main() {
@@ -156,6 +176,14 @@ async function main() {
       // Reads a terminal of its own: what is typed to it never arrives.
       process.stdin.pause();
       await forever();
+      return 0;
+    case 'logout':
+      if (home === null) {
+        say('Error: the stand-in signs out of added accounts only');
+        return 1;
+      }
+      rmSync(join(home, 'account.json'), { force: true });
+      say('Successfully logged out');
       return 0;
     default:
       say(`unknown stand-in kind ${kind}`);

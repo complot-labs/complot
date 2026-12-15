@@ -1,25 +1,28 @@
 /**
- * The sign-ins under way, one per tool at most. Each runs its tool's own command (`runner.ts`),
+ * The sign-ins under way, one per tool and home at most (the tool's own, or an account the person
+ * added). Each runs its tool's own command (`runner.ts`),
  * shows the person what the tool needs (its page, a code, a question), and when the command ends
  * well asks the tool again who is signed in: only a tool that then says someone is in ends the
  * sign-in as done. Anything else stays on screen as a failure, in the app's words, until the
  * person tries again or puts it away. After stop nothing is started or published.
  */
-import type { SignIn, SignInFailure } from '../../shared/accounts';
-import type { ProviderStatus } from '../../shared/sessions';
+import { OWN_HOME, type SignIn, type SignInFailure } from '../../shared/accounts';
 import { shownDetail } from './parse';
 import type { SignInPlan } from './plans';
 import type { SignInEnd, SignInProcess, SignInView } from './runner';
 
 export interface SignInsOptions {
-  /** How this tool signs in from the app now; `null` when it cannot. */
-  readonly plan: (providerId: string) => Promise<SignInPlan | null>;
+  /** How this tool signs in from the app now, in that home; `null` when it cannot. */
+  readonly plan: (providerId: string, homeId: string) => Promise<SignInPlan | null>;
   readonly start: (plan: SignInPlan, onView: (view: SignInView) => void) => SignInProcess;
-  /** Asks every tool again and gives this one's status. */
-  readonly refresh: (providerId: string) => Promise<ProviderStatus | null>;
+  /** Asks the tool again who is signed in, in that home. */
+  readonly refresh: (
+    providerId: string,
+    homeId: string,
+  ) => Promise<{ readonly state: string } | null>;
   readonly openUrl: (url: string) => Promise<void>;
   readonly emit: (signIn: SignIn) => void;
-  readonly ended: (providerId: string, signedIn: boolean) => void;
+  readonly ended: (providerId: string, homeId: string, signedIn: boolean) => void;
   readonly log: { warn(message: string, data?: Record<string, unknown>): void };
   readonly now?: () => number;
 }
@@ -51,6 +54,10 @@ function failureOf(end: SignInEnd): SignInFailure {
   }
 }
 
+function keyOf(providerId: string, homeId: string): string {
+  return `${providerId}\n${homeId}`;
+}
+
 export class SignIns {
   readonly #options: SignInsOptions;
   readonly #entries = new Map<string, Entry>();
@@ -69,20 +76,22 @@ export class SignIns {
     if (!this.#stopped) this.#options.emit(entry.state);
   }
 
-  async start(providerId: string): Promise<SignIn> {
+  async start(providerId: string, homeId: string = OWN_HOME): Promise<SignIn> {
     if (this.#stopped) throw new SignInError('stopped', 'The app is stopping');
-    const current = this.#entries.get(providerId);
+    const key = keyOf(providerId, homeId);
+    const current = this.#entries.get(key);
     if (current !== undefined && current.state.phase !== 'failed') return current.state;
-    const plan = await this.#options.plan(providerId);
+    const plan = await this.#options.plan(providerId, homeId);
     if (plan === null || plan.launch === null) {
       throw new SignInError('noWay', `${providerId} does not sign in from the app`);
     }
     // Asked twice while the plan was read: the first one stands.
-    const raced = this.#entries.get(providerId);
+    const raced = this.#entries.get(key);
     if (raced !== undefined && raced.state.phase !== 'failed') return raced.state;
     const entry: Entry = {
       state: {
         providerId,
+        homeId,
         phase: 'starting',
         startedAt: (this.#options.now ?? Date.now)(),
         url: null,
@@ -94,10 +103,10 @@ export class SignIns {
       },
       run: null,
     };
-    this.#entries.set(providerId, entry);
+    this.#entries.set(key, entry);
     if (!this.#stopped) this.#options.emit(entry.state);
     const run = this.#options.start(plan, (view) => {
-      if (this.#entries.get(providerId) !== entry || entry.state.phase === 'checking') return;
+      if (this.#entries.get(key) !== entry || entry.state.phase === 'checking') return;
       this.#set(entry, {
         phase: view.question !== null ? 'question' : 'waiting',
         url: view.url,
@@ -106,27 +115,28 @@ export class SignIns {
       });
     });
     entry.run = run;
-    void run.ended.then((end) => this.#end(providerId, entry, end));
+    void run.ended.then((end) => this.#end(key, entry, end));
     return entry.state;
   }
 
-  async #end(providerId: string, entry: Entry, end: SignInEnd): Promise<void> {
-    if (this.#stopped || this.#entries.get(providerId) !== entry) return;
+  async #end(key: string, entry: Entry, end: SignInEnd): Promise<void> {
+    const { providerId, homeId } = entry.state;
+    if (this.#stopped || this.#entries.get(key) !== entry) return;
     const output = entry.run?.output() ?? '';
     entry.run = null;
     if (end.how === 'stopped') return;
     if (end.how === 'exit' && end.code === 0) {
       this.#set(entry, { phase: 'checking', question: null });
-      let status: ProviderStatus | null = null;
+      let status: { readonly state: string } | null = null;
       try {
-        status = await this.#options.refresh(providerId);
+        status = await this.#options.refresh(providerId, homeId);
       } catch (error) {
         this.#options.log.warn('sign-in: the tools could not be read again', { error });
       }
-      if (this.#stopped || this.#entries.get(providerId) !== entry) return;
+      if (this.#stopped || this.#entries.get(key) !== entry) return;
       if (status?.state === 'ready') {
-        this.#entries.delete(providerId);
-        this.#options.ended(providerId, true);
+        this.#entries.delete(key);
+        this.#options.ended(providerId, homeId, true);
         return;
       }
       this.#set(entry, {
@@ -146,33 +156,40 @@ export class SignIns {
     });
   }
 
-  answer(providerId: string, answer: string): void {
-    const entry = this.#entries.get(providerId);
+  answer(providerId: string, answer: string, homeId: string = OWN_HOME): void {
+    const entry = this.#entries.get(keyOf(providerId, homeId));
     if (entry?.run == null || entry.state.phase !== 'question') return;
     entry.run.answer(answer);
   }
 
-  async cancel(providerId: string): Promise<void> {
-    const entry = this.#entries.get(providerId);
+  async cancel(providerId: string, homeId: string = OWN_HOME): Promise<void> {
+    const key = keyOf(providerId, homeId);
+    const entry = this.#entries.get(key);
     if (entry === undefined) return;
-    this.#entries.delete(providerId);
+    this.#entries.delete(key);
     const run = entry.run;
     entry.run = null;
     // Said at once: stopping the program and everything it started can take a moment.
-    if (!this.#stopped) this.#options.ended(providerId, false);
+    if (!this.#stopped) this.#options.ended(providerId, homeId, false);
     if (run !== null) await run.stop();
   }
 
   /** Puts a failed sign-in away. */
-  dismiss(providerId: string): void {
-    const entry = this.#entries.get(providerId);
+  dismiss(providerId: string, homeId: string = OWN_HOME): void {
+    const key = keyOf(providerId, homeId);
+    const entry = this.#entries.get(key);
     if (entry === undefined || entry.state.phase !== 'failed') return;
-    this.#entries.delete(providerId);
-    if (!this.#stopped) this.#options.ended(providerId, false);
+    this.#entries.delete(key);
+    if (!this.#stopped) this.#options.ended(providerId, homeId, false);
   }
 
-  async openPage(providerId: string): Promise<void> {
-    const url = this.#entries.get(providerId)?.state.url ?? null;
+  /** Whether a sign-in is under way in that home (an added account cannot go while it is). */
+  busy(providerId: string, homeId: string): boolean {
+    return this.#entries.has(keyOf(providerId, homeId));
+  }
+
+  async openPage(providerId: string, homeId: string = OWN_HOME): Promise<void> {
+    const url = this.#entries.get(keyOf(providerId, homeId))?.state.url ?? null;
     if (url === null) return;
     await this.#options.openUrl(url);
   }

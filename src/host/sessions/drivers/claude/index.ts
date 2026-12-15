@@ -12,6 +12,7 @@ import type {
 import type {
   DriverContext,
   DriverSession,
+  HomeAccount,
   ProviderDriver,
   ProviderProbe,
   SessionOptions,
@@ -53,7 +54,11 @@ export interface ClaudeDeps {
   readonly run: (
     executable: string,
     args: readonly string[],
-    options: { timeoutMs: number; signal?: AbortSignal },
+    options: {
+      timeoutMs: number;
+      signal?: AbortSignal;
+      env?: Readonly<Record<string, string>>;
+    },
   ) => Promise<RunResult>;
   readonly loadSdk: () => Promise<ClaudeSdk>;
 }
@@ -146,6 +151,12 @@ function firstLine(text: string): string {
   );
 }
 
+/** The configuration folder an added account moves the tool to; `null` for the tool's own. */
+function homeOf(env: Readonly<Record<string, string>> | undefined): string | null {
+  const folder = env?.CLAUDE_CONFIG_DIR;
+  return folder === undefined || folder === '' ? null : folder;
+}
+
 export class ClaudeDriver implements ProviderDriver {
   readonly id = 'claude';
   readonly name = 'Claude Code';
@@ -154,6 +165,10 @@ export class ClaudeDriver implements ProviderDriver {
   readonly #limits = new ClaudeLimits();
   /** Sessions still running: a usage report is asked on one of them before a process is started for it. */
   readonly #sessions = new Set<ClaudeSession>();
+  /** The configuration folder each session runs in: `null` for the tool's own. */
+  readonly #sessionHomes = new WeakMap<ClaudeSession, string | null>();
+  /** An added account's usage, apart from the tool's own (keyed by its configuration folder). */
+  readonly #homeLimits = new Map<string, ClaudeLimits>();
   /** Every process and session this driver started, until it is gone; refuses work after dispose. */
   readonly #life = new DriverLife('Claude Code');
   #executable: string | null = null;
@@ -178,9 +193,17 @@ export class ClaudeDriver implements ProviderDriver {
   }
 
   /** Runs the tool once under the driver's lifeline: dispose stops it by PID. */
-  #run(path: string, args: readonly string[]): Promise<RunResult> {
+  #run(
+    path: string,
+    args: readonly string[],
+    env?: Readonly<Record<string, string>>,
+  ): Promise<RunResult> {
     return this.#life.command((signal) =>
-      this.#deps.run(path, args, { timeoutMs: RUN_TIMEOUT_MS, signal }),
+      this.#deps.run(path, args, {
+        timeoutMs: RUN_TIMEOUT_MS,
+        signal,
+        ...(env === undefined ? {} : { env }),
+      }),
     );
   }
 
@@ -269,10 +292,38 @@ export class ClaudeDriver implements ProviderDriver {
     };
   }
 
+  /**
+   * Who is signed in with the configuration folder moved (`CLAUDE_CONFIG_DIR` in `env`): the
+   * same `auth status` as `probe`, in that folder. Only a claude.ai sign-in counts there: the
+   * maker keeps a Console sign-in without a key outside the folder.
+   */
+  async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
+    this.#life.check();
+    const strings = this.#strings();
+    const located = this.#deps.locate(this.#context.executableOverride);
+    if (!located.found) return { state: 'error', reason: strings.notInstalled, account: null };
+    const auth = await this.#authStatus(located.path, env);
+    this.#life.check();
+    if (auth === null) {
+      return { state: 'error', reason: strings.checkFailed('auth status'), account: null };
+    }
+    if (auth.loggedIn !== true)
+      return { state: 'signedOut', reason: strings.signedOut, account: null };
+    const email = typeof auth.email === 'string' && auth.email.includes('@') ? auth.email : null;
+    return {
+      state: 'ready',
+      reason: null,
+      account: { label: email, plan: planName(auth.subscriptionType) },
+    };
+  }
+
   /** `claude auth status --json`: who is signed in, without reading any credential file. */
-  async #authStatus(path: string): Promise<Record<string, unknown> | null> {
+  async #authStatus(
+    path: string,
+    env?: Readonly<Record<string, string>>,
+  ): Promise<Record<string, unknown> | null> {
     try {
-      const result = await this.#run(path, ['auth', 'status', '--json']);
+      const result = await this.#run(path, ['auth', 'status', '--json'], env);
       const parsed: unknown = JSON.parse(result.stdout);
       return typeof parsed === 'object' && parsed !== null
         ? (parsed as Record<string, unknown>)
@@ -391,11 +442,12 @@ export class ClaudeDriver implements ProviderDriver {
     // Stopped while it prepared: the tool is not started.
     this.#life.check();
     let release: () => void = () => undefined;
+    const home = homeOf(options.env);
     const session = new ClaudeSession(options, {
       query: sdk.query,
       executable,
       catalog,
-      limits: this.#limits,
+      limits: home === null ? this.#limits : this.#limitsOf(home),
       strings: () => this.#strings(),
       log: this.#context.log,
       onGone: () => {
@@ -405,7 +457,17 @@ export class ClaudeDriver implements ProviderDriver {
     });
     release = this.#life.hold({ stop: () => session.close(), kill: () => session.kill() });
     this.#sessions.add(session);
+    this.#sessionHomes.set(session, home);
     return session;
+  }
+
+  #limitsOf(home: string): ClaudeLimits {
+    let limits = this.#homeLimits.get(home);
+    if (limits === undefined) {
+      limits = new ClaudeLimits();
+      this.#homeLimits.set(home, limits);
+    }
+    return limits;
   }
 
   #relocate(): string {
@@ -422,17 +484,38 @@ export class ClaudeDriver implements ProviderDriver {
    */
   async limits(): Promise<ProviderLimits | null> {
     this.#life.check();
-    const reading = readUsage(await this.#usageReport());
+    return this.#limitsIn(null, undefined);
+  }
+
+  async homeLimits(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null> {
+    this.#life.check();
+    const home = homeOf(env);
+    if (home === null) return null;
+    return this.#limitsIn(home, env);
+  }
+
+  /** The usage of the account in `home` (`null`: the tool's own), from that home only. */
+  async #limitsIn(
+    home: string | null,
+    env: Readonly<Record<string, string>> | undefined,
+  ): Promise<ProviderLimits | null> {
+    const reading = readUsage(await this.#usageReport(home, env));
     if (reading === null) throw new Error(this.#strings().usageUnread);
-    const snapshot = this.#limits.fromReport(reading);
+    const mapper = home === null ? this.#limits : this.#limitsOf(home);
+    const snapshot = mapper.fromReport(reading);
     // A report that names no window says, as much as one that says so, that there is no limit to show.
     return reading.kind === 'none' || reading.windows.length === 0
       ? { ...snapshot, unavailable: this.#strings().limitsNone }
       : snapshot;
   }
 
-  async #usageReport(): Promise<unknown> {
+  async #usageReport(
+    home: string | null,
+    env: Readonly<Record<string, string>> | undefined,
+  ): Promise<unknown> {
     for (const session of this.#sessions) {
+      // Another account's session would answer for that account.
+      if ((this.#sessionHomes.get(session) ?? null) !== home) continue;
       const asked = session.usage();
       if (asked === null) continue;
       try {
@@ -443,11 +526,11 @@ export class ClaudeDriver implements ProviderDriver {
         });
       }
     }
-    return this.#usageAlone();
+    return this.#usageAlone(env);
   }
 
   /** Starts the tool without a prompt, asks its usage report and stops it; no turn is made. */
-  async #usageAlone(): Promise<unknown> {
+  async #usageAlone(env?: Readonly<Record<string, string>>): Promise<unknown> {
     const executable = this.#executable ?? this.#relocate();
     const sdk = await this.#loadSdk();
     await mkdir(this.#context.cacheDir, { recursive: true });
@@ -461,7 +544,7 @@ export class ClaudeDriver implements ProviderDriver {
       options: {
         pathToClaudeCodeExecutable: executable,
         cwd: this.#context.cacheDir,
-        env: toolEnvironment(),
+        env: toolEnvironment(env),
         persistSession: false,
         settingSources: [],
         permissionMode: 'default',

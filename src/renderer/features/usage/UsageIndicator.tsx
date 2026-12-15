@@ -16,6 +16,7 @@ import { useLanguage, useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Icon, Meter, Tooltip } from '../../ui';
 import { cx } from '../../ui/cx';
+import { useThreadLimits } from '../accounts/store';
 import { ToolTab } from '../composer/controls/ToolTab';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
 import { openSettings } from '../settings/dialog-store';
@@ -35,6 +36,8 @@ export const REST_MS = 200;
 export interface UsageIndicatorProps {
   /** The tool of the chat it sits in; the most constrained tool when left out. */
   readonly providerId?: string;
+  /** The thread on screen: one in an added account shows that account's figure. */
+  readonly threadId?: string | null;
   readonly className?: string;
 }
 
@@ -76,10 +79,13 @@ function ReadingRing() {
   );
 }
 
-export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
+export function UsageIndicator({ providerId, threadId, className }: UsageIndicatorProps) {
   const s = useStrings(usageStrings);
   const warnAt = useSetting('limits.warnAt');
-  const { limits, providers } = useUsage();
+  const usage = useUsage();
+  const providers = usage.providers;
+  // Keyed by account: a thread in an added account reads that account's figure.
+  const limits = useThreadLimits(threadId, usage.limits);
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // The tool chosen in the row: it lasts while the popover is open and is stored nowhere.

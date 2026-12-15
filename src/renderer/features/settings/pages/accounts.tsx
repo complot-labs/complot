@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { maskAddress } from '../../../../shared/accounts';
+import { maskAddress, OWN_HOME } from '../../../../shared/accounts';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -16,8 +16,11 @@ import {
 } from '../../../ui';
 import {
   AccountEnd,
+  AddedAccounts,
   accountNamesNow,
   addressesOf,
+  NewThreadsBadge,
+  NewThreadsItem,
   SignInButton,
   SignInFlow,
   useSignInWay,
@@ -122,6 +125,48 @@ export function AccountsTools() {
       at={old ? null : (state.updatedAt ?? tools.updatedAt)}
       busy={state.loading || tools.loading}
     />
+  );
+}
+
+/**
+ * An added account's usage under its own row: its windows as the tool's card draws its own, or
+ * its one reason, or the sentence it refused a turn with. Never the tool's own account's figure.
+ */
+function HomeUsage({
+  provider,
+  usage,
+}: {
+  readonly provider: ProviderStatus;
+  readonly usage: ProviderLimits | null;
+}) {
+  const s = useStrings(strings);
+  const now = useNow();
+  if (usage === null) return null;
+  if (usage.windows.length > 0) {
+    const stale = staleness(usage, now);
+    return (
+      <section
+        className="settings-block settings-usages"
+        aria-label={s.usage(provider.name)}
+        data-home-usage=""
+      >
+        {usage.windows.map((window) => (
+          <WindowUsage
+            key={window.id}
+            providerId={provider.id}
+            window={window}
+            stale={stale !== null}
+          />
+        ))}
+        {stale !== null && <UsageAge stale={stale} className="settings-quiet" />}
+      </section>
+    );
+  }
+  const line = usage.refusal?.text ?? (usage.unavailable === '' ? null : usage.unavailable);
+  return line === null ? null : (
+    <p className="settings-block settings-note" data-home-usage="">
+      {line}
+    </p>
   );
 }
 
@@ -279,8 +324,13 @@ function ToolCard({
             )}
           </>
         ) : (
-          <AccountEnd provider={provider} others={others}>
+          <AccountEnd
+            provider={provider}
+            others={others}
+            menu={<NewThreadsItem providerId={provider.id} homeId={OWN_HOME} />}
+          >
             {account?.plan != null && <Badge>{account.plan}</Badge>}
+            <NewThreadsBadge providerId={provider.id} homeId={OWN_HOME} />
           </AccountEnd>
         )}
       </SettingsRow>
@@ -335,6 +385,11 @@ function ToolCard({
           />
         </div>
       )}
+      <AddedAccounts
+        provider={provider}
+        others={others}
+        usage={(home) => <HomeUsage provider={provider} usage={home.limits} />}
+      />
     </div>
   );
 }

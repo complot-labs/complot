@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { useStrings } from '../../../lib/i18n';
 import { Button, Tooltip } from '../../../ui';
-import { isEmail, maskEmail } from '../data/usage-model';
 import { settingsStrings } from '../strings';
 
 /** The time now, refreshed while something on screen counts from it. */
@@ -40,22 +39,6 @@ export function ErrorLine({ text, reason, onRetry }: ErrorLineProps) {
           {s.retry}
         </Button>
       )}
-    </span>
-  );
-}
-
-/**
- * An account label. An email shows as `a…@example.com` until the pointer or
- * the focus is on it, so it is never read over a shoulder or caught in a
- * screenshot.
- */
-export function Masked({ text }: { readonly text: string }) {
-  if (!isEmail(text)) return <span className="settings-value">{text}</span>;
-  return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: focus reveals the address, as hover does
-    <span className="settings-masked settings-value" tabIndex={0}>
-      <span data-part="mask">{maskEmail(text)}</span>
-      <span data-part="full">{text}</span>
     </span>
   );
 }

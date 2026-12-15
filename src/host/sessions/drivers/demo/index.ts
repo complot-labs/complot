@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
+import { maskAddress } from '../../../../shared/accounts';
 import type {
   GenerateRequest,
   GenerateResult,
@@ -14,6 +15,7 @@ import type {
   DriverMedia,
   DriverRequest,
   DriverSession,
+  HomeAccount,
   ProviderDriver,
   ProviderProbe,
   SessionOptions,
@@ -601,6 +603,18 @@ class DemoSession implements DriverSession {
         await this.#step({ type: 'text', text }, block, signal);
         return;
       }
+      case 'whichAccount': {
+        const home = homeIn(this.#options.env);
+        const account =
+          home === null ? this.#driver.ownAccount() : accountIn(join(home, 'account.json'));
+        const text =
+          account === null
+            ? 'Nobody is signed in here.'
+            : // Half hidden, as the app draws an address: the thread is kept on disk.
+              `Signed in as ${account.label === null ? 'an account with no name' : maskAddress(account.label)}${home === null ? ' in my own home' : ' in an added home'}.`;
+        await this.#step({ type: 'text', text }, block, signal);
+        return;
+      }
       case 'call': {
         const startedAt = Date.now();
         const input = JSON.stringify(step.args);
@@ -647,6 +661,21 @@ class DemoSession implements DriverSession {
       throw error;
     }
   }
+}
+
+/**
+ * The home a stand-in was started in, by the variable its tool's maker documents for moving it
+ * (an account the person added); `null` in the tool's own home.
+ */
+/** What an added account of a stand-in has used of its 5-hour window: never the own figure. */
+const ADDED_HOME_USED = 33;
+
+function homeIn(env: Readonly<Record<string, string>>): string | null {
+  for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME']) {
+    const value = env[name];
+    if (typeof value === 'string' && value !== '') return value;
+  }
+  return null;
 }
 
 /** The account a stand-in's sign-in left (`{ label, plan }`), or `null` while there is none. */
@@ -740,6 +769,46 @@ export class DemoDriver implements ProviderDriver {
     return standIn?.usage === false
       ? { ...probe, capabilities: probe.capabilities.filter((c) => c !== 'limits') }
       : probe;
+  }
+
+  /** The account in the stand-in's own home, as its probe reads it. */
+  ownAccount(): { label: string | null; plan: string | null } | null {
+    const file = this.#standIn?.accountFile;
+    return file === undefined ? { label: 'demo@example.com', plan: 'Demo' } : accountIn(file);
+  }
+
+  /**
+   * Who is signed in to an added account: the file the stand-in sign-in left in that home. Only a
+   * stand-in that reads its account from a file has added accounts.
+   */
+  async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
+    this.#life.check();
+    const home = homeIn(env);
+    if (this.#standIn?.accountFile === undefined || home === null) {
+      return { state: 'error', reason: 'This tool keeps one account', account: null };
+    }
+    const account = accountIn(join(home, 'account.json'));
+    return account === null
+      ? { state: 'signedOut', reason: this.#standIn.reason ?? null, account: null }
+      : { state: 'ready', reason: null, account };
+  }
+
+  /**
+   * An added account's usage: its own figure (a third of its 5-hour window), apart from the tool's
+   * own, while the stand-in sign-in's file says someone is signed in there.
+   */
+  async homeLimits(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null> {
+    this.#life.check();
+    const home = homeIn(env);
+    if (this.#standIn?.accountFile === undefined || home === null) return null;
+    if (accountIn(join(home, 'account.json')) === null) return null;
+    const figure = this.snapshot('ok');
+    return {
+      ...figure,
+      windows: figure.windows.map((window) =>
+        window.id === 'five_hour' ? { ...window, usedPercent: ADDED_HOME_USED } : window,
+      ),
+    };
   }
 
   #readyProbe(): ProviderProbe {

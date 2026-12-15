@@ -5,7 +5,7 @@
  * takes it away. The name is kept by the app, for this tool and this account.
  */
 import { type ReactNode, type RefObject, useRef, useState } from 'react';
-import { ACCOUNT_LABEL_MAX } from '../../../shared/accounts';
+import { ACCOUNT_LABEL_MAX, OWN_HOME } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { IconButton, Input, Menu, MenuItem } from '../../ui';
@@ -21,27 +21,45 @@ export function useAccountName(provider: ProviderStatus): string | null {
   return nameOf(labels, provider.id, provider.account?.label ?? '');
 }
 
+/** The name a person gave an added account of a tool, or `null`. */
+export function useHomeName(
+  providerId: string,
+  homeId: string,
+  address: string | null,
+): string | null {
+  const { labels } = useAccounts();
+  return nameOf(labels, providerId, address ?? '', homeId);
+}
+
+/** Which account the row is about: the tool's own, or an added one (its home and address). */
+interface Which {
+  readonly homeId: string;
+  readonly address: string | null;
+}
+
 function AccountName({
   provider,
+  which,
   others,
   editing,
   onEditingChange,
   field,
 }: {
   readonly provider: ProviderStatus;
+  readonly which: Which;
   readonly others: readonly string[];
   readonly editing: boolean;
   readonly onEditingChange: (editing: boolean) => void;
   readonly field: RefObject<HTMLInputElement | null>;
 }) {
   const s = useStrings(accountsStrings);
-  const name = useAccountName(provider);
-  const address = provider.account?.label ?? null;
+  const name = useHomeName(provider.id, which.homeId, which.address);
+  const address = which.address;
   if (editing) {
     const keep = (text: string): void => {
       onEditingChange(false);
       if (text.trim() !== (name ?? '')) {
-        void rename(provider.id, address ?? '', text).catch(() => undefined);
+        void rename(provider.id, address ?? '', text, which.homeId).catch(() => undefined);
       }
     };
     return (
@@ -60,7 +78,10 @@ function AccountName({
           // The menu that opened the field hands the focus back to its trigger as it closes,
           // sometimes after the field took it: the field keeps it then.
           const to = event.relatedTarget;
-          if (to instanceof HTMLElement && to.dataset.accountMenu === provider.id) {
+          if (
+            to instanceof HTMLElement &&
+            to.dataset.accountMenu === menuId(provider.id, which.homeId)
+          ) {
             const input = event.currentTarget;
             requestAnimationFrame(() => input.focus());
             return;
@@ -92,15 +113,23 @@ function AccountName({
   );
 }
 
+function menuId(providerId: string, homeId: string): string {
+  return homeId === OWN_HOME ? providerId : `${providerId}:${homeId}`;
+}
+
 /** At the row's end: what can be done with the account, one icon and a short label each. */
 function AccountMenu({
   provider,
+  homeId,
   onRename,
   field,
+  items,
 }: {
   readonly provider: ProviderStatus;
+  readonly homeId: string;
   readonly onRename: () => void;
   readonly field: RefObject<HTMLInputElement | null>;
+  readonly items?: ReactNode;
 }) {
   const s = useStrings(accountsStrings);
   return (
@@ -114,13 +143,14 @@ function AccountMenu({
           label={s.more}
           size={24}
           tooltipSide="top"
-          data-account-menu={provider.id}
+          data-account-menu={menuId(provider.id, homeId)}
         />
       }
     >
       <MenuItem icon="pencil" onSelect={onRename}>
         {s.rename}
       </MenuItem>
+      {items}
     </Menu>
   );
 }
@@ -133,24 +163,43 @@ export function AccountEnd({
   provider,
   others,
   children,
+  homeId = OWN_HOME,
+  address,
+  menu,
 }: {
   readonly provider: ProviderStatus;
   readonly others: readonly string[];
   readonly children?: ReactNode;
+  /** An added account: its home, and its address as the tool gave it. */
+  readonly homeId?: string;
+  readonly address?: string | null;
+  /** More of the menu, after Rename. */
+  readonly menu?: ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const which: Which = {
+    homeId,
+    address: address !== undefined ? address : (provider.account?.label ?? null),
+  };
   return (
     <>
       <AccountName
         provider={provider}
+        which={which}
         others={others}
         editing={editing}
         onEditingChange={setEditing}
         field={field}
       />
       {children}
-      <AccountMenu provider={provider} onRename={() => setEditing(true)} field={field} />
+      <AccountMenu
+        provider={provider}
+        homeId={homeId}
+        onRename={() => setEditing(true)}
+        field={field}
+        items={menu}
+      />
     </>
   );
 }

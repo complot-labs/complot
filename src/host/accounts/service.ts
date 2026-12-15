@@ -1,0 +1,13 @@
+/**
+ * What the accounts domain offers the other host domains: the account a new thread starts with,
+ * set by whoever creates it, before its first message (the code screen's account pick).
+ */
+export interface AccountsService {
+  /**
+   * Throws when the account cannot start a thread of the tool: an added account that was
+   * removed, or one of another tool. Asked before the thread is made, so none is left behind.
+   */
+  check(providerId: string, homeId: string): void;
+  /** The thread starts with this account. Throws once the thread has begun. */
+  choose(threadId: string, homeId: string): void;
+}

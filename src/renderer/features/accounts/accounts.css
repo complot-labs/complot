@@ -179,4 +179,35 @@
       display: none;
     }
   }
+
+  /* ── Added accounts ───────────────────────────────────────────────────── */
+
+  /* An added account's row end: what it needs, then its name, plan and menu, as the own row. */
+  .acc-home {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .acc-checking {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  /* Above a begun thread of a tool with more than one account: which one it uses. */
+  .acc-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  /* Add account, with the one line on what the new home starts without. */
+  .acc-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6) var(--space-12);
+  }
 }

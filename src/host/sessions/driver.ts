@@ -230,6 +230,13 @@ export type DriverEvent =
   /** The tool's process is gone. `error` is null for a clean exit. */
   | { readonly type: 'closed'; readonly error: string | null };
 
+/** Who is signed in to a tool whose home is moved (an account the person added). */
+export interface HomeAccount {
+  readonly state: 'ready' | 'signedOut' | 'error';
+  readonly reason: string | null;
+  readonly account: { readonly label: string | null; readonly plan: string | null } | null;
+}
+
 export interface ProviderDriver {
   readonly id: ProviderId;
   /** The tool's product name, as its maker writes it. */
@@ -241,6 +248,17 @@ export interface ProviderDriver {
   open(options: SessionOptions): Promise<DriverSession>;
   /** Plan usage, when the tool reports it outside a session. */
   limits?(): Promise<ProviderLimits | null>;
+  /**
+   * Who is signed in when the tool's home is moved by `env` (an account the person added in
+   * Settings → Accounts), asked as `probe` asks it, with the same program. Present only on drivers
+   * of tools whose makers document a home of its own for a second account.
+   */
+  homeAccount?(env: Readonly<Record<string, string>>): Promise<HomeAccount>;
+  /**
+   * Plan usage of the account in the home that `env` moves the tool to, read as `limits()`
+   * reads the tool's own: never a turn, never another home's figure.
+   */
+  homeLimits?(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null>;
   /** One-shot, tool-less writing with the tool's cheapest suitable model. */
   generate?(request: GenerateRequest): Promise<GenerateResult>;
   /**

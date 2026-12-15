@@ -24,6 +24,7 @@ export default defineDomain('code', {
     const projects = ctx.service('projects');
     const hosting = ctx.service('hosting');
     const files = ctx.service('files');
+    const accounts = ctx.service('accounts');
     const service = new CodeService({
       dataDir: ctx.dataDir,
       store: new CodeStore(ctx.db),
@@ -33,6 +34,7 @@ export default defineDomain('code', {
       sessions: () => sessions,
       git: () => git,
       projects: () => projects,
+      accounts: () => accounts,
       hosting: () => {
         try {
           return { links: hosting.links.bind(hosting), summary: hosting.summary.bind(hosting) };
@@ -72,6 +74,9 @@ export default defineDomain('code', {
           controls: v.stringMap(p.controls ?? {}, 'controls'),
           firstMessage: text,
           attachments: v.attachments(p.attachments ?? []),
+          ...(p.accountHome === undefined || p.accountHome === null
+            ? {}
+            : { accountHome: idSegment(p.accountHome, 'accountHome') }),
         });
       },
       prepareSpare: (params) => {

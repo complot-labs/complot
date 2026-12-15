@@ -23,6 +23,7 @@ function tool(id: string, label: string | null): ProviderStatus {
 function failed(failure: SignIn['failure']): SignIn {
   return {
     providerId: 'codex',
+    homeId: 'own',
     phase: 'failed',
     startedAt: 1,
     url: null,

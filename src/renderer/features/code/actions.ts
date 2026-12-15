@@ -14,6 +14,7 @@ import { getSetting, setSetting } from '../../lib/settings';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
+import { pickedHomeNow } from '../accounts';
 import { shell } from '../shell';
 import { titleOf } from './derive';
 import {
@@ -120,7 +121,10 @@ export async function startThread(
   if (resolved.provider === null || resolved.provider.state !== 'ready') {
     throw new Error(words().noTool);
   }
+  // A tool with more than one account: the one picked in the composer (null: it has one).
+  const home = pickedHomeNow(resolved.provider.id);
   const started = await host.call('code.startThread', {
+    ...(home === null ? {} : { accountHome: home }),
     projectId: resolved.project?.id ?? null,
     // Still being read: the host decides once the folder is known.
     workspace: resolved.reading ? 'default' : resolved.workspace,

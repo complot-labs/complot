@@ -72,7 +72,13 @@ export interface RunResult {
 export function runOnce(
   executable: string,
   args: readonly string[],
-  options: { timeoutMs: number; cwd?: string; signal?: AbortSignal },
+  options: {
+    timeoutMs: number;
+    cwd?: string;
+    signal?: AbortSignal;
+    /** Over the inherited environment: an added account's home. */
+    env?: Readonly<Record<string, string>>;
+  },
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     if (options.signal?.aborted) {
@@ -81,7 +87,7 @@ export function runOnce(
     }
     const child = spawn(executable, args, {
       cwd: options.cwd,
-      env: toolEnvironment(),
+      env: toolEnvironment(options.env),
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

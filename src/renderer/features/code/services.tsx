@@ -64,7 +64,9 @@ export function CodeFoot() {
     [data, chosen, lastProject, lastProvider],
   );
   const tool = toolOnScreen(data, current, forNew);
-  return <UsageIndicator {...(tool === null ? {} : { providerId: tool })} />;
+  // A thread on screen: its account's figure (the tool's first account while none is open).
+  const threadId = current.kind === 'thread' ? current.threadId : null;
+  return <UsageIndicator {...(tool === null ? {} : { providerId: tool })} threadId={threadId} />;
 }
 
 /** Registered from the section and not when this file loads: the notifications feature and this one import each other. */

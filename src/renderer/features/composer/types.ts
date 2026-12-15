@@ -158,6 +158,8 @@ export interface ContextStripProps {
     readonly options: ListSource<BranchOption>;
     readonly onChange: (name: string) => void;
   };
+  /** Which of the tool's accounts the thread starts in; the accounts feature draws it. */
+  readonly account?: ReactNode;
 }
 
 // ------------------------------------------------------------------- handle
