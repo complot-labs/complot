@@ -23,6 +23,12 @@ export const threadStrings = defineStrings({
       `${done} of ${total} ${total === 1 ? 'task' : 'tasks'}`,
     tasksShort: (done: number, total: number) =>
       `${done}/${total} ${total === 1 ? 'task' : 'tasks'}`,
+    subagents: 'Sub-agents',
+    subagentsWorking: (count: number) =>
+      count === 1 ? '1 sub-agent working' : `${count} sub-agents working`,
+    mainChat: 'Main chat',
+    subagentTask: 'Task',
+    subagentResult: 'Result',
     stepDone: 'Done',
     stepActive: 'In progress',
     stepPending: 'Not started',
@@ -126,6 +132,12 @@ export const threadStrings = defineStrings({
       `${done} de ${total} ${total === 1 ? 'tarea' : 'tareas'}`,
     tasksShort: (done: number, total: number) =>
       `${done}/${total} ${total === 1 ? 'tarea' : 'tareas'}`,
+    subagents: 'Subagentes',
+    subagentsWorking: (count: number) =>
+      count === 1 ? '1 subagente trabajando' : `${count} subagentes trabajando`,
+    mainChat: 'Chat principal',
+    subagentTask: 'Encargo',
+    subagentResult: 'Resultado',
     stepDone: 'Hecho',
     stepActive: 'En curso',
     stepPending: 'Sin empezar',
