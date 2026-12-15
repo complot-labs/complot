@@ -253,7 +253,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Environment (the side panel's first tab: where a thread runs, its changes, who works, what runs) | Entorno | Ambiente |
 | terminal | la terminal | el terminal |
 | Solid / Translucent (the material; of the window) | Sólido / Translúcido; Sólida / Translúcida | Transparente |
-| Background (a still glow, or one's own picture); Style: Glow / Your picture; Grain (of the glow); Interactive background | Fondo; Estilo: Resplandor / Imagen propia; Grano; Fondo interactivo | Fondo de pantalla; Tu imagen |
+| Background (a still glow, or one's own picture); Style: Glow / Your picture; Grain (of the glow); Show, Interactive (its two switches) | Fondo; Estilo: Resplandor / Imagen propia; Grano; Mostrar, Interactivo | Fondo de pantalla; Tu imagen |
 | its light swells (a click on the background) | aviva su luz | una onda; una ola |
 | a limit resets | se restablece | se reinicia |
 | an app restarts | se reinicia | |

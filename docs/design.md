@@ -390,7 +390,7 @@ On by default, two styles (Appearance › Background › **Style**).
 
 **Your picture**: an image the person chooses (PNG, JPEG, WebP, GIF, BMP, AVIF). The page decodes it, scales it to fit 3840 px and keeps a JPEG copy in the data folder (`backdrop/picture.jpg`); **Remove** goes back to the glow and deletes the copy. It fills the box, is covered by the surface at `--picture-dim` (56 % dark, 72 % light) so the sidebar and the start screen read on any picture, and nothing else is drawn on it.
 
-Controls: **Background** (on/off), **Style** (Glow or Your picture), then for the glow only: **Interactive background**, **Intensity** (10 – 100), **Grain**, **Color** (ink or accent, only with a chromatic accent). A control that does not apply to a picture is not there.
+Controls: **Show** (on/off), **Style** (Glow or Your picture), then for the glow only: **Interactive**, **Intensity** (10 – 100), **Grain**, **Color** (ink or accent, only with a chromatic accent). A control that does not apply to a picture is not there.
 
 Where it lives: in the solid window, behind the empty thread only, with a clear zone around the greeting and the composer (15 % of the light stays there); the first message dissolves it and releases everything. In the translucent window (§7.2) it lies behind the whole shell: full on an empty thread (which hands it its clear zones) and behind a conversation, quieter behind other screens.
 
