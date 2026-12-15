@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo } from 'react';
-import { OWN_HOME, maskAddress } from '../../../../shared/accounts';
+import { maskAddress, OWN_HOME } from '../../../../shared/accounts';
 import type { ProviderStatus, Thread } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { host } from '../../../lib/host';
