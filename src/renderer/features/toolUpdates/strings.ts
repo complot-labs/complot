@@ -41,7 +41,7 @@ export const toolUpdatesStrings = defineStrings({
     majorOut: (tool: string, major: string) =>
       `${tool} ${major} is out. Complot has not been checked with it yet.`,
     majorData: (tool: string, major: string) =>
-      `Its first start converts ${tool}’s saved data for ${tool} ${major}.`,
+      `Its first start converts ${tool}’s saved data for ${tool} ${major}`,
     majorBlock: (tool: string) => `New version of ${tool}`,
     cancel: 'Cancel',
     doneOne: (tool: string, version: string) => `${tool} updated to ${version}`,
@@ -103,7 +103,7 @@ export const toolUpdatesStrings = defineStrings({
     majorOut: (tool: string, major: string) =>
       `Salió ${tool} ${major}. Complot aún no se probó con esa versión.`,
     majorData: (tool: string, major: string) =>
-      `Al abrirse por primera vez convierte los datos guardados de ${tool} para ${tool} ${major}.`,
+      `Al abrirse por primera vez convierte los datos guardados de ${tool} para ${tool} ${major}`,
     majorBlock: (tool: string) => `Versión nueva de ${tool}`,
     cancel: 'Cancelar',
     doneOne: (tool: string, version: string) => `${tool} se actualizó a ${version}`,

@@ -518,7 +518,7 @@ test('a newer major is told on its row and its card, with no Update and the make
     'Demo 3 is out. Complot has not been checked with it yet.',
   );
   await expect(block.locator('.tu-fix')).toHaveText(
-    'Its first start converts Demo’s saved data for Demo 3.',
+    'Its first start converts Demo’s saved data for Demo 3',
   );
   await expect(block.getByRole('button', { name: 'Copy command' })).toBeVisible();
   await expect(card('demo').getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
