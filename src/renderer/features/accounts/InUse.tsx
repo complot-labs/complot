@@ -136,21 +136,25 @@ export function UseMark({
 
 /**
  * The end of an account's row in the choice: "In use" on the one in use; "Use" on each other
- * that can be, shown while the pointer is on its row or the keys are on its mark.
+ * that can be, shown while the pointer is on its row or the keys are on its mark. Both words
+ * stand in one place on every row, so it is as wide as the wider one everywhere and the plans
+ * before it keep one column.
  */
 export function UseWord({ account }: { readonly account: ToolAccount }) {
   const s = useStrings(accountsStrings);
-  if (account.inUse) {
-    return (
-      <span className="acc-use-word" data-in-use={account.homeId}>
+  const state = account.inUse ? 'inUse' : account.ready ? 'use' : 'none';
+  return (
+    <span className="acc-use-word" data-state={state}>
+      <span
+        data-word="inUse"
+        data-in-use={account.inUse ? account.homeId : undefined}
+        aria-hidden={account.inUse ? undefined : 'true'}
+      >
         {s.inUse}
       </span>
-    );
-  }
-  if (!account.ready) return null;
-  return (
-    <span className="acc-use-word" data-use-word="" aria-hidden="true">
-      {s.use}
+      <span data-word="use" aria-hidden="true">
+        {s.use}
+      </span>
     </span>
   );
 }

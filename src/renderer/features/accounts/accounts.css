@@ -243,18 +243,33 @@
     min-width: 0;
     margin-top: var(--space-8);
   }
-  /* "In use" on the account in use; "Use" on another while the pointer or the keys are on it. */
+  /*
+   * "In use" on the account in use; "Use" on another while the pointer or the keys are on it.
+   * Both words stand in one cell on every row: the end is as wide everywhere.
+   */
   .acc-use-word {
+    display: inline-grid;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     white-space: nowrap;
-    &[data-use-word] {
+    & > span {
+      grid-area: 1 / 1;
+      justify-self: end;
       visibility: hidden;
     }
+    &[data-state="inUse"] > [data-word="inUse"] {
+      visibility: visible;
+    }
   }
-  .acc-row[data-usable]:is(:hover, :has(.ui-radio:focus-visible)) .acc-use-word[data-use-word] {
+  .acc-row[data-usable]:is(:hover, :has(.ui-radio:focus-visible))
+    .acc-use-word
+    > [data-word="use"] {
     visibility: visible;
+  }
+  /* The tool's own account has no menu: in a choice its place stays, so the ends line up. */
+  .acc-menu-place {
+    width: var(--hit-min);
   }
   /* What follows a row (a sign-in under way, a line about it, Add account) is parted by a hairline. */
   :is(.acc-row, .acc-rows) + .settings-block {

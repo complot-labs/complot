@@ -210,6 +210,7 @@ export function AccountRow({
       <div className="acc-row-end">
         {end}
         {choice !== null && <UseWord account={choice} />}
+        {!renameable && choice !== null && <span className="acc-menu-place" aria-hidden="true" />}
         {renameable && (
           <AccountMenu
             provider={provider}
