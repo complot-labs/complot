@@ -19,6 +19,7 @@ import type {
   DriverContext,
   DriverFactory,
   DriverSession,
+  HomeAccount,
   ProviderDriver,
   ProviderProbe,
   SessionOptions,
@@ -88,6 +89,21 @@ export interface GrokDeps {
   readonly probeListenMs?: number;
 }
 
+/**
+ * Grok's own program file, which runs in a moved home as it is: not its npm launcher (a script,
+ * or anything under `node_modules`), which unpacks a copy of the program into the home it
+ * starts with (its `grok-bootstrap.js`, 1.0.112).
+ */
+/** The home an added account moves Grok to; `null` for the tool's own. */
+function grokHomeOf(env: Readonly<Record<string, string>> | undefined): string | null {
+  const home = env?.GROK_HOME;
+  return home === undefined || home === '' ? null : home;
+}
+
+export function isGrokProgram(path: string): boolean {
+  return /\.exe$/i.test(path) && !/[\\/]node_modules[\\/]/i.test(path);
+}
+
 export function grokCandidates(): string[] {
   return [join(homedir(), '.grok', 'bin', 'grok.exe'), ...onPath('grok')];
 }
@@ -115,6 +131,8 @@ export class GrokDriver implements ProviderDriver {
   readonly #life = new DriverLife('Grok');
   /** Sessions opened, so usage is asked on one that runs before a process is started for it. */
   readonly #sessions = new Set<AcpSession>();
+  /** The home each session runs in: `null` for the tool's own. */
+  readonly #sessionHomes = new WeakMap<AcpSession, string | null>();
 
   constructor(context: DriverContext, deps: GrokDeps = {}) {
     this.#context = context;
@@ -244,6 +262,51 @@ export class GrokDriver implements ProviderDriver {
       capabilities,
       missing,
     };
+  }
+
+  /**
+   * Who is signed in with Grok's home moved (`GROK_HOME` in `env`): the probe's handshake, with
+   * the one program the app already runs and its updater off, in that home. Grok names no
+   * account; its plan is what it reports. Only Grok's own program file is started: never its npm
+   * launcher, which would copy the program into the new home.
+   */
+  async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
+    this.#life.check();
+    const words = this.#words();
+    const located = this.#locate();
+    if (located.kind !== 'found' || !isGrokProgram(located.path)) {
+      return { state: 'error', reason: words.notInstalled, account: null };
+    }
+    mkdirSync(this.#context.cacheDir, { recursive: true });
+    try {
+      const looked = await handshake({
+        spec: {
+          path: located.path,
+          args: GROK_ARGS,
+          cwd: this.#context.cacheDir,
+          env: { ...env, ...GROK_ENV },
+        },
+        start: this.#start(),
+        clientVersion: this.#deps.clientVersion ?? '0.0.0',
+        timeoutMs: 30_000,
+        listenMs: this.#deps.probeListenMs ?? 2_500,
+        signal: this.#life.signal,
+        enough: (notes) => notes.some((note) => note.method === '_x.ai/settings/update'),
+        log: this.#context.log,
+      });
+      let plan: string | null = null;
+      for (const note of looked.notifications) {
+        if (note.method === '_x.ai/settings/update' && isRecord(note.params)) {
+          const tier = note.params.subscription_tier_display;
+          if (typeof tier === 'string' && tier.trim() !== '') plan = tier;
+        }
+      }
+      return { state: 'ready', reason: null, account: { label: null, plan } };
+    } catch (error) {
+      if (isAuthError(error)) return { state: 'signedOut', reason: words.signedOut, account: null };
+      const detail = error instanceof Error ? error.message : String(error);
+      return { state: 'error', reason: words.probeFailed(detail), account: null };
+    }
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
@@ -389,6 +452,7 @@ export class GrokDriver implements ProviderDriver {
     this.#learn(session.config, session.setup.models);
     for (const old of this.#sessions) if (!old.running) this.#sessions.delete(old);
     this.#sessions.add(session);
+    this.#sessionHomes.set(session, grokHomeOf(options.env));
     return session;
   }
 
@@ -402,7 +466,7 @@ export class GrokDriver implements ProviderDriver {
     const words = this.#words();
     let answer: unknown;
     try {
-      answer = await this.#billing();
+      answer = await this.#billing(undefined);
     } catch (error) {
       if (error instanceof RpcFailure && error.code === METHOD_NOT_FOUND) {
         return grokLimits(null, words.limits, this.#now());
@@ -412,12 +476,35 @@ export class GrokDriver implements ProviderDriver {
     return grokLimits(answer, words.limitsNone, this.#now());
   }
 
-  async #billing(): Promise<unknown> {
+  /**
+   * The plan usage of the account in an added home, from the one program the app runs, started
+   * in that home with its updater off, never another account's session.
+   */
+  async homeLimits(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null> {
+    this.#life.check();
+    if (grokHomeOf(env) === null) return null;
+    const words = this.#words();
+    let answer: unknown;
+    try {
+      answer = await this.#billing(env);
+    } catch (error) {
+      if (error instanceof RpcFailure && error.code === METHOD_NOT_FOUND) {
+        return grokLimits(null, words.limits, this.#now());
+      }
+      throw error;
+    }
+    return grokLimits(answer, words.limitsNone, this.#now());
+  }
+
+  async #billing(env: Readonly<Record<string, string>> | undefined): Promise<unknown> {
+    const home = grokHomeOf(env);
     for (const session of this.#sessions) {
       if (!session.running) {
         this.#sessions.delete(session);
         continue;
       }
+      // Another account's session would answer for that account.
+      if ((this.#sessionHomes.get(session) ?? null) !== home) continue;
       try {
         return await session.handle.request(BILLING_METHOD, {}, BILLING_TIMEOUT_MS);
       } catch (error) {
@@ -427,9 +514,16 @@ export class GrokDriver implements ProviderDriver {
     }
     const located = this.#locate();
     if (located.kind !== 'found') throw new Error(this.#words().notInstalled);
+    // An added home is only ever run by the program itself, never through its npm launcher.
+    if (home !== null && !isGrokProgram(located.path)) throw new Error(this.#words().notInstalled);
     mkdirSync(this.#context.cacheDir, { recursive: true });
     const looked = await handshake({
-      spec: { path: located.path, args: GROK_ARGS, cwd: this.#context.cacheDir, env: GROK_ENV },
+      spec: {
+        path: located.path,
+        args: GROK_ARGS,
+        cwd: this.#context.cacheDir,
+        env: home === null ? GROK_ENV : { ...env, ...GROK_ENV },
+      },
       start: this.#start(),
       clientVersion: this.#deps.clientVersion ?? '0.0.0',
       timeoutMs: 30_000,

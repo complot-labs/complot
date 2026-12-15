@@ -4,7 +4,7 @@
  * must match the recording, and what it reports must be what the run showed.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -107,6 +107,45 @@ describe('grok driver, replayed', () => {
     });
     expect(probe.missing.limits).toBeUndefined();
     expect(JSON.stringify(probe)).not.toContain('@');
+  });
+
+  it('reads an added account with its own program in that home, the updater off', async () => {
+    const replayed = SCENARIOS.tiny();
+    const envs: Readonly<Record<string, string>>[] = [];
+    const start: typeof replayed.start = (spec) => {
+      envs.push(spec.env);
+      return replayed.start(spec);
+    };
+    const driver = setup({ ...replayed, start });
+    const home = { GROK_HOME: 'C:\\data\\accounts\\grok\\a1b2c3d4' };
+    expect(await driver.homeAccount(home)).toMatchObject({ state: 'ready', reason: null });
+    expect(envs).toEqual([{ GROK_HOME: home.GROK_HOME, GROK_DISABLE_AUTOUPDATER: '1' }]);
+  });
+
+  it('never reads an added account through Grok’s npm launcher', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'complot-grok-npm-'));
+    const launcher = join(dir, 'grok.cmd');
+    writeFileSync(launcher, '@echo off\r\n');
+    const replayed = SCENARIOS.tiny();
+    const context: DriverContext = {
+      cacheDir: dir,
+      executableOverride: launcher,
+      log: {
+        debug: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => undefined,
+      },
+    };
+    const driver = new GrokDriver(context, deps(replayed));
+    cleanup.push(async () => {
+      await driver.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    expect(await driver.homeAccount({ GROK_HOME: join(dir, 'home') })).toMatchObject({
+      state: 'error',
+    });
+    expect(replayed.processes).toEqual([]);
   });
 
   it('offers models, efforts and permission modes with the names Grok uses', async () => {
@@ -313,6 +352,33 @@ describe('grok usage, as its own billing request reports it', () => {
       '_x.ai/billing',
     ]);
     expect(played.processes[0]?.closed).toBe(true);
+  });
+
+  it("reads an added account's usage in its own home, with the program itself, the updater off", async () => {
+    const played = replay(fixture('billing'), { only: [1] });
+    const driver = setup(played);
+    const home = { GROK_HOME: 'C:\\data\\accounts\\grok\\a1b2c3d4' };
+    const limits = await driver.homeLimits(home);
+    expect(limits?.windows.map((window) => window.usedPercent)).toEqual([37]);
+    expect(played.processes).toHaveLength(1);
+    expect(played.processes[0]?.spec.env).toEqual({
+      GROK_HOME: home.GROK_HOME,
+      GROK_DISABLE_AUTOUPDATER: '1',
+    });
+    expect(played.processes[0]?.written.map((message) => message.method)).toEqual([
+      'initialize',
+      '_x.ai/billing',
+    ]);
+  });
+
+  it("never asks the tool's own home for an added account, nor an added home for its own", async () => {
+    const played = replay(fixture('billing'), { only: [1] });
+    const driver = setup(played);
+    // No home named: nothing is started for an added account.
+    expect(await driver.homeLimits({})).toBeNull();
+    expect(played.processes).toEqual([]);
+    await driver.limits();
+    expect(played.processes[0]?.spec.env).toEqual({ GROK_DISABLE_AUTOUPDATER: '1' });
   });
 
   it('a new week before Grok is used: its answer leaves the zero out, and that is 0 %', async () => {

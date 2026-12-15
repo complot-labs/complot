@@ -69,6 +69,8 @@ export type Step =
   | { readonly type: 'fail'; readonly error: string }
   | { readonly type: 'pause'; readonly ms: number }
   | { readonly type: 'whoami' }
+  /** Says which account it runs as: the one in the home it was started in. */
+  | { readonly type: 'whichAccount' }
   | {
       readonly type: 'call';
       readonly id: string;
@@ -471,6 +473,7 @@ export function scriptFor(prompt: string): Step[] {
   const words = new Set(own.toLowerCase().split(/[^a-z_]+/));
   const has = (word: string): boolean => words.has(word);
   if (has('whoami')) return [{ type: 'whoami' }];
+  if (has('whichaccount')) return [{ type: 'whichAccount' }];
   if (has('fail')) {
     return [
       // What a tool says before it fails stays above the failure: a sentence, not a line that

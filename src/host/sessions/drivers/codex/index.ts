@@ -20,6 +20,7 @@ import type {
   DriverContext,
   DriverFactory,
   DriverSession,
+  HomeAccount,
   ProviderDriver,
   ProviderProbe,
 } from '../../driver.ts';
@@ -100,12 +101,18 @@ function errorText(error: unknown): string {
   return maskSecrets(error instanceof Error ? error.message : String(error));
 }
 
+/** Codex runs in a home the app made for an added account. */
+function isAddedHome(env: Readonly<Record<string, string>> | undefined): boolean {
+  return env?.CODEX_HOME !== undefined && env.CODEX_HOME !== '';
+}
+
 export class CodexDriver implements ProviderDriver {
   readonly id = CODEX_ID;
   readonly name = CODEX_NAME;
 
   private readonly context: CodexDriverContext;
   private readonly limitsStore = new LimitsStore();
+  private readonly homeStores = new Map<string, LimitsStore>();
   private readonly sessions = new Set<CodexSession>();
   private executable: Executable | null = null;
   private started: { readonly path: string; readonly starter: ServerStarter } | null = null;
@@ -312,6 +319,132 @@ export class CodexDriver implements ProviderDriver {
     }
   }
 
+  /**
+   * Who is signed in with Codex's home moved (`CODEX_HOME` in `env`): the same `account/read`
+   * as `probe`, on a server of its own started in that home and closed after. The shared
+   * connection is never used for it: it runs in the person's own home.
+   */
+  /** Starts Codex once in the home `env` moves it to, for `ask`, and stops it. */
+  private async inHome<T>(
+    executable: Executable,
+    env: Readonly<Record<string, string>>,
+    ask: (connection: Connection) => Promise<T>,
+  ): Promise<T> {
+    mkdirSync(this.context.cacheDir, { recursive: true });
+    let connection: Connection | null = null;
+    try {
+      connection = await Connection.open(this.starter(executable), {
+        cwd: this.context.cacheDir,
+        env,
+        client: this.client,
+        log: this.context.log,
+        handlers: {
+          onNotification: () => undefined,
+          onRequest: async (method) => {
+            throw new RpcFailure(method, -32601, `${method} is not handled here.`);
+          },
+        },
+      });
+      return await ask(connection);
+    } finally {
+      await connection?.close().catch(() => undefined);
+    }
+  }
+
+  /**
+   * The plan usage of the account in an added home, from Codex started in that home alone: its
+   * own `account/rateLimits/read`, never the tool's own account's figure.
+   */
+  async homeLimits(env: Readonly<Record<string, string>>): Promise<ProviderLimits | null> {
+    this.life.check();
+    const executable = this.executable ?? this.resolve();
+    if (!executable) throw new Error(this.strings.notInstalled);
+    if (this.missing.has('account/rateLimits/read')) {
+      return {
+        providerId: CODEX_ID,
+        account: null,
+        state: 'unknown',
+        windows: [],
+        updatedAt: null,
+        unavailable: this.strings.missingMethod('account/rateLimits/read'),
+      };
+    }
+    return this.inHome(executable, env, async (connection) => {
+      const who: { account?: { email?: unknown; type?: unknown } | null } =
+        await connection.rpc.request('account/read', { refreshToken: false });
+      const label = typeof who.account?.email === 'string' ? who.account.email : null;
+      if (who.account?.type !== 'chatgpt') {
+        return {
+          providerId: CODEX_ID,
+          account: label,
+          state: 'unknown',
+          windows: [],
+          updatedAt: null,
+          unavailable: this.strings.limitsNeedPlan,
+        } satisfies ProviderLimits;
+      }
+      const read = await connection.rpc.request<RateLimitsRead>('account/rateLimits/read', null);
+      const store = this.homeLimitsStore(env);
+      if (read?.rateLimits) store.applyRead(read);
+      return store.toLimits(label);
+    });
+  }
+
+  /** An added account's usage, apart from the tool's own (keyed by its home). */
+  private homeLimitsStore(env: Readonly<Record<string, string>> | undefined): LimitsStore {
+    const home = env?.CODEX_HOME;
+    if (home === undefined || home === '') return this.limitsStore;
+    let store = this.homeStores.get(home);
+    if (store === undefined) {
+      store = new LimitsStore();
+      this.homeStores.set(home, store);
+    }
+    return store;
+  }
+
+  async homeAccount(env: Readonly<Record<string, string>>): Promise<HomeAccount> {
+    this.life.check();
+    const strings = this.strings;
+    const executable = this.executable ?? this.resolve();
+    if (!executable) return { state: 'error', reason: strings.notInstalled, account: null };
+    try {
+      return await this.inHome(executable, env, (connection) => this.accountIn(connection));
+    } catch (error) {
+      return { state: 'error', reason: strings.startFailed(errorText(error)), account: null };
+    }
+  }
+
+  private async accountIn(connection: Connection): Promise<HomeAccount> {
+    const strings = this.strings;
+    {
+      const read: { account?: unknown; requiresOpenaiAuth?: unknown } =
+        await connection.rpc.request('account/read', { refreshToken: false });
+      const account = read.account as {
+        email?: unknown;
+        planType?: unknown;
+        type?: unknown;
+      } | null;
+      if (!account) {
+        return read.requiresOpenaiAuth === false
+          ? { state: 'ready', reason: null, account: null }
+          : { state: 'signedOut', reason: strings.signedOut, account: null };
+      }
+      return {
+        state: 'ready',
+        reason: null,
+        account: {
+          label:
+            typeof account.email === 'string'
+              ? account.email
+              : typeof account.type === 'string'
+                ? account.type
+                : null,
+          plan: typeof account.planType === 'string' ? planNameOf(account.planType) : null,
+        },
+      };
+    }
+  }
+
   /** Which methods this version lacks: from the tool's own list of methods when it gives one. */
   private async detectMethods(connection: Connection): Promise<Set<string>> {
     const all = [...REQUIRED, ...OPTIONAL];
@@ -398,8 +531,9 @@ export class CodexDriver implements ProviderDriver {
         client: this.client,
         strings: this.strings,
         log: this.context.log,
-        limits: this.limitsStore,
-        account: () => this.account?.label ?? null,
+        // A session in an added account keeps that account's usage, apart from the tool's own.
+        limits: this.homeLimitsStore(options.env),
+        account: () => (isAddedHome(options.env) ? null : (this.account?.label ?? null)),
         missing: this.missing,
         platform: this.context.platform ?? process.platform,
       },

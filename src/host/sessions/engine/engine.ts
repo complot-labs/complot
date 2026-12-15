@@ -26,6 +26,7 @@ import type {
   DriverEvent,
   DriverRequest,
   DriverSession,
+  HomeAccount,
   ToolServerRef,
   TurnInput,
 } from '../driver';
@@ -45,11 +46,13 @@ import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { type Ended, turnPreview } from './preview';
-import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry } from './providers';
+import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry, withTimeout } from './providers';
 import type {
   AnswerParams,
   AskAnswer,
   CreateThreadInput,
+  LimitsRoute,
+  LimitsSink,
   SendGuard,
   SendRefusal,
   SessionContribution,
@@ -136,6 +139,8 @@ interface Runtime {
 type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
 
 const STOP_TIMEOUT_MS = 5_000;
+/** An added account's usage, read by starting the tool in its home, answers within this. */
+const ACCOUNT_LIMITS_TIMEOUT_MS = 25_000;
 const CLOSE_TIMEOUT_MS = 2_000;
 const PREVIEW_LENGTH = 160;
 
@@ -198,6 +203,7 @@ export class SessionEngine {
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
   readonly #guards = new Set<SendGuard>();
+  readonly #limitsRoutes = new Set<LimitsRoute>();
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
@@ -442,6 +448,42 @@ export class SessionEngine {
 
   isReady(providerId: ProviderId): boolean {
     return this.#o.providers.status(providerId)?.state === 'ready';
+  }
+
+  /** Who is signed in to the tool with its home moved by `env`; `null` when it cannot say. */
+  async readAccount(
+    providerId: ProviderId,
+    env: Readonly<Record<string, string>>,
+  ): Promise<HomeAccount | null> {
+    const driver = this.#o.providers.driver(providerId);
+    if (driver?.homeAccount === undefined) return null;
+    await this.#o.providers.whenAwake(providerId);
+    return driver.homeAccount(env);
+  }
+
+  /** Plan usage of the account in the home `env` moves the tool to; `null` when it cannot say. */
+  async readAccountLimits(
+    providerId: ProviderId,
+    env: Readonly<Record<string, string>>,
+  ): Promise<ProviderLimits | null> {
+    const driver = this.#o.providers.driver(providerId);
+    if (driver?.homeLimits === undefined) return null;
+    await this.#o.providers.whenAwake(providerId);
+    return withTimeout(driver.homeLimits(env), ACCOUNT_LIMITS_TIMEOUT_MS);
+  }
+
+  addLimitsRoute(route: LimitsRoute): () => void {
+    this.#limitsRoutes.add(route);
+    return () => this.#limitsRoutes.delete(route);
+  }
+
+  /** Where a thread's usage goes: an added account's sink, or `null` for the tool's own. */
+  #limitsSink(threadId: string, providerId: ProviderId): LimitsSink | null {
+    for (const route of this.#limitsRoutes) {
+      const sink = route(threadId, providerId);
+      if (sink !== null) return sink;
+    }
+    return null;
   }
 
   // -------------------------------------------------------------- threads
@@ -1455,7 +1497,9 @@ export class SessionEngine {
       case 'limits': {
         const providerId = this.#store.getThread(runtime.threadId)?.providerId;
         if (providerId === undefined) return;
-        this.#o.limits.record({ ...event.limits, providerId });
+        const sink = this.#limitsSink(runtime.threadId, providerId);
+        if (sink !== null) sink.record({ ...event.limits, providerId });
+        else this.#o.limits.record({ ...event.limits, providerId });
         return;
       }
       case 'notice': {
@@ -1474,7 +1518,10 @@ export class SessionEngine {
         if (event.code === 'limitReached') {
           // For a tool with no figure, its own sentence is what its usage can say.
           const providerId = this.#store.getThread(runtime.threadId)?.providerId;
-          if (providerId !== undefined) this.#o.limits.refused(providerId, event.text);
+          const sink =
+            providerId === undefined ? null : this.#limitsSink(runtime.threadId, providerId);
+          if (sink !== null) sink.refused(event.text);
+          else if (providerId !== undefined) this.#o.limits.refused(providerId, event.text);
         }
         return;
       }
@@ -1749,7 +1796,11 @@ export class SessionEngine {
       record.updatedAt = now;
       this.#store.saveThread(record);
       this.#emitThread(runtime.threadId, record);
-      if (status === 'completed') this.#o.limits.turnCompleted(record.providerId);
+      if (status === 'completed') {
+        const sink = this.#limitsSink(runtime.threadId, record.providerId);
+        if (sink !== null) sink.turnCompleted();
+        else this.#o.limits.turnCompleted(record.providerId);
+      }
     }
     const outcome: TurnOutcome = {
       threadId: runtime.threadId,

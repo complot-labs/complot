@@ -1250,6 +1250,53 @@ describe('session engine: a refusal on the plan limit', () => {
   });
 });
 
+describe('session engine: usage of a thread in an added account', () => {
+  it("goes to that account, never into the tool's own figure or refusal", async () => {
+    const { driver, engine } = await setup();
+    const of = () => engine.limits().find((entry) => entry.providerId === driver.id);
+    const before = of();
+    const seen: string[] = [];
+    const added = await engine.createThread(threadParams());
+    engine.addLimitsRoute((threadId) =>
+      threadId === added.id
+        ? {
+            record: (limits) => seen.push(`record ${limits.windows[0]?.usedPercent}`),
+            refused: (text) => seen.push(`refused ${text}`),
+            turnCompleted: () => seen.push('completed'),
+          }
+        : null,
+    );
+    await engine.send({ threadId: added.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    driver.last.emit({
+      type: 'limits',
+      limits: {
+        providerId: driver.id,
+        account: null,
+        state: 'ok',
+        windows: [
+          { id: 'five_hour', label: '5-hour', usedPercent: 61, resetsAt: null, durationMs: null },
+        ],
+        updatedAt: 1,
+        unavailable: null,
+      },
+    });
+    driver.last.emit({
+      type: 'notice',
+      level: 'error',
+      code: 'limitReached',
+      text: 'Usage limit reached.',
+      resetsAt: null,
+    });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    await settle();
+    expect(seen).toEqual(['record 61', 'refused Usage limit reached.', 'completed']);
+    // The tool's own account saw none of it.
+    expect(of()?.windows).toEqual(before?.windows);
+    expect(of()?.refusal ?? null).toBeNull();
+  });
+});
+
 describe('session engine: a setup the person left for later', () => {
   it("asks the tool's live session to offer it again, and opens one when none is open", async () => {
     const { driver, engine } = await setup({ settings: { 'sessions.idleCloseMinutes': 0.002 } });
