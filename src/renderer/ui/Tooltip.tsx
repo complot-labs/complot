@@ -39,7 +39,14 @@ export function Tooltip({
   children,
 }: TooltipProps) {
   return (
-    <Base.Root disabled={disabled}>
+    <Base.Root
+      disabled={disabled}
+      // An explanation never holds Escape: it goes, and the key goes on to what is under it (a
+      // dialog closes on the first Escape whatever has the focus).
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === 'escape-key') details.allowPropagation();
+      }}
+    >
       <Base.Trigger render={children} />
       <Base.Portal>
         <Base.Positioner

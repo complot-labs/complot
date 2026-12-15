@@ -39,14 +39,18 @@ const EDITABLE = 'input, textarea, select, [contenteditable="true"], [data-recor
 const FOCUSABLE =
   'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [role="switch"], [role="slider"], [tabindex]:not([tabindex="-1"])';
 
+/** What a row is landed on with: a control, never a button that is only an icon. */
+const LANDING = `:is(${FOCUSABLE}):not([data-icon-only])`;
+
 /** Scrolls to a row, gives its control the focus and pulses it twice. */
 function landOn(scope: HTMLElement, page: PageId, row: string): boolean {
   const element = scope.ownerDocument.getElementById(rowDomId(page, row));
   if (element === null || !scope.contains(element)) return false;
   element.scrollIntoView({ block: 'center' });
+  // Never an icon of the row (an account's address, its menu): the focus would draw its tooltip.
   const control =
-    element.querySelector<HTMLElement>(`.ui-settings-control :is(${FOCUSABLE})`) ??
-    element.querySelector<HTMLElement>(FOCUSABLE);
+    element.querySelector<HTMLElement>(`.ui-settings-control :is(${LANDING})`) ??
+    element.querySelector<HTMLElement>(LANDING);
   control?.focus({ preventScroll: true });
   element.removeAttribute('data-pulse');
   // Reading the box restarts the animation when the same row is asked for again.
