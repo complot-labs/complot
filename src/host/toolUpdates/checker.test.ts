@@ -873,3 +873,55 @@ describe('a move to a newer major that fails', () => {
     });
   });
 });
+
+describe('a failed update whose tool takes long to wake', () => {
+  it('is told as failed at once, and the tool is read again after', async () => {
+    let woken = false;
+    let release: () => void = () => undefined;
+    const t = setup({
+      // Waking the tool (its probe, the providers' refresh) does not settle until released.
+      quiet: async () => async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        woken = true;
+      },
+    });
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.exit(1, 'npm error code E500');
+    await settle();
+    expect(woken).toBe(false);
+    expect(t.of('claude')).toMatchObject({ phase: 'failed', failure: { kind: 'exit', code: 1 } });
+    // Asked again meanwhile: it starts once the tool was woken.
+    t.checker.update('claude');
+    await settle();
+    expect(t.runs).toHaveLength(1);
+    release();
+    await settle();
+    expect(woken).toBe(true);
+    expect(t.runs).toHaveLength(2);
+  });
+
+  it('waits for the tool’s version before saying it is done, as before', async () => {
+    let release: () => void = () => undefined;
+    const t = setup({
+      quiet: async () => async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    });
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.bump('claude', '2.4.5');
+    t.runs[0]?.exit(0);
+    await settle();
+    expect(t.of('claude')?.phase).toBe('running');
+    release();
+    await settle();
+    expect(t.of('claude')).toMatchObject({ phase: 'done', updatedTo: '2.4.5' });
+  });
+});
