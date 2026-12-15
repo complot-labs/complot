@@ -26,10 +26,10 @@ export type RowState =
   /** It went wrong: why, when known. */
   | { readonly kind: 'failed'; readonly failure: UpdateFailure | null }
   /**
-   * A newer major than Complot was checked with: told, with Show (its card holds the maker's
-   * command). Where Update would stand once that major is checked.
+   * A newer major: told, with Show. Its card holds the maker's command, or, once Complot was
+   * checked with that major (`checked`), its Update and the confirmation it needs.
    */
-  | { readonly kind: 'major'; readonly version: string };
+  | { readonly kind: 'major'; readonly version: string; readonly checked: boolean };
 
 export interface UpdateRow {
   readonly providerId: string;
@@ -53,7 +53,9 @@ function stateOf(tool: ToolUpdate, nameOf: (providerId: string | null) => string
   switch (tool.phase) {
     case null:
       if (tool.available && tool.updatable && tool.latest !== null) return { kind: 'offer' };
-      return tool.major === null ? null : { kind: 'major', version: tool.major.version };
+      return tool.major === null
+        ? null
+        : { kind: 'major', version: tool.major.version, checked: tool.major.checked };
     case 'waiting':
       return { kind: 'waiting', hold: tool.hold };
     case 'queued':

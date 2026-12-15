@@ -51,6 +51,13 @@ export interface NewMajor {
   readonly command: string | null;
   /** Its first start converts the tool's saved data for the new major (OpenCode 2 does). */
   readonly convertsData: boolean;
+  /** Complot was checked with this major (its driver works with it). */
+  readonly checked: boolean;
+  /**
+   * The app can move this install to it (`updateMajor`), behind a confirmation: checked, and the
+   * app knows the steps (OpenCode's npm install: the old package out, the new one in).
+   */
+  readonly updatable: boolean;
 }
 
 /**
@@ -132,6 +139,11 @@ export interface ToolUpdatesDomain {
     check: { params: undefined; result: ToolUpdatesState };
     /** Asks for the tool's update; it runs in the background as soon as it can. */
     update: { params: { readonly providerId: string }; result: ToolUpdatesState };
+    /**
+     * Asks for the move to the tool's newer major (`ToolUpdate.major.updatable`): never part of
+     * Update all, only after the person confirmed it.
+     */
+    updateMajor: { params: { readonly providerId: string }; result: ToolUpdatesState };
     /** Asks for the update of every tool with one the app can run; they run one after another. */
     updateAll: { params: undefined; result: ToolUpdatesState };
     /** Takes back an update that has not started (`waiting` or `queued`). */

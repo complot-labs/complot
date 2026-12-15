@@ -705,3 +705,86 @@ describe('a newer major', () => {
     expect(String(logged?.data?.output)).not.toContain('someone@example.org');
   });
 });
+
+describe('a newer major Complot was checked with', () => {
+  /** Claude's plan, checked with major 3, its next major in another npm package of the prefix. */
+  function checkedMajor(move: boolean) {
+    return setup({
+      plan: (provider) => {
+        const launch: Launch | null =
+          provider.id === 'codex'
+            ? null
+            : { file: `C:/tools/${provider.id}.exe`, args: ['update'] };
+        const base: Plan = {
+          install: 'npm',
+          feed: { kind: 'text', url: `http://127.0.0.1:9/${provider.id}` },
+          launch,
+          command: launch === null ? null : commandLine(launch),
+          folder: launch === null ? null : 'C:/tools',
+        };
+        if (provider.id !== 'claude') return base;
+        return {
+          ...base,
+          major: {
+            checked: 3,
+            successor: {
+              feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
+              command: 'claude upgrade --major',
+              convertsData: true,
+            },
+          },
+          ...(move ? { move: { prefix: 'C:\\npm', from: 'old-cli', to: '@maker/cli' } } : {}),
+        };
+      },
+    });
+  }
+
+  it('is told as checked, offered apart from Update all, and moves with the app’s own steps', async () => {
+    const t = checkedMajor(true);
+    t.latest.claude = '2.3.2';
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')).toMatchObject({
+      available: false,
+      major: { version: '3.1.0', convertsData: true, checked: true, updatable: true },
+    });
+    t.checker.updateAll();
+    expect(t.of('claude')?.phase).toBeNull();
+    expect(t.runs).toHaveLength(0);
+
+    t.checker.updateMajor('claude');
+    await settle();
+    const run = t.runs[0];
+    expect(run?.launch.steps).toEqual({
+      remove: { file: 'npm.cmd', args: ['uninstall', '-g', '--prefix', 'C:\\npm', 'old-cli'] },
+      install: {
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', 'C:\\npm', '@maker/cli@3.1.0'],
+      },
+      restore: {
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', 'C:\\npm', '--prefer-offline', 'old-cli@2.3.2'],
+      },
+    });
+    expect(t.of('claude')?.command).toBe(
+      "npm uninstall -g --prefix 'C:\\npm' old-cli; npm install -g --prefix 'C:\\npm' @maker/cli@3.1.0",
+    );
+    // The tool is made quiet first, and asked again after.
+    expect(t.log.slice(0, 2)).toEqual(['quiet claude', 'run npm.cmd']);
+    t.bump('claude', '3.1.0');
+    run?.exit(0);
+    await settle();
+    expect(t.log).toContain('wake claude');
+    expect(t.of('claude')).toMatchObject({ phase: 'done', updatedTo: '3.1.0', major: null });
+  });
+
+  it('is told as checked with no Update when the app knows no steps for the install', async () => {
+    const t = checkedMajor(false);
+    t.latest.claude = '2.3.2';
+    t.latest['claude-next'] = '3.1.0';
+    await t.checker.check();
+    expect(t.of('claude')?.major).toMatchObject({ checked: true, updatable: false });
+    expect(() => t.checker.updateMajor('claude')).toThrow();
+    expect(t.runs).toHaveLength(0);
+  });
+});

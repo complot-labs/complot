@@ -47,6 +47,7 @@ import {
   UPDATE_LIMIT_MS,
   type UpdateProcess,
 } from './runner';
+import { startSteps } from './steps';
 
 /** The app's own steps for an install that is updated by unpacking the maker's package. */
 export interface Unpack {
@@ -296,6 +297,16 @@ export function startLaunch(
   launch: Launch,
   options: RunOptions & UnpackOptions = {},
 ): UpdateProcess {
+  if (launch.steps !== undefined) {
+    const { limitMs, questionMs, onProgress, env, cwd } = options;
+    return startSteps(launch.steps, {
+      ...(limitMs === undefined ? {} : { limitMs }),
+      ...(questionMs === undefined ? {} : { questionMs }),
+      ...(onProgress === undefined ? {} : { onProgress }),
+      ...(env === undefined ? {} : { env }),
+      ...(cwd === undefined ? {} : { cwd }),
+    });
+  }
   if (launch.unpack === undefined) return startUpdate(launch, options);
   return startUnpack(launch.unpack, {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
