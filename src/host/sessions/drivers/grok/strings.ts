@@ -12,6 +12,7 @@ export const grokStrings = defineStrings({
     overrideMissing: (path: string) =>
       `No Grok executable at ${path}. Fix the path in Settings, then check again.`,
     signedOut: 'Grok is not signed in',
+    whoamiFailed: 'Grok did not say who is signed in',
     probeFailed: (detail: string) => `Grok did not answer: ${detail}`,
     noAgentProtocol: (version: string) =>
       `This Grok (${version}) does not speak the agent protocol. Update Grok, then check again.`,
@@ -35,6 +36,7 @@ export const grokStrings = defineStrings({
     overrideMissing: (path: string) =>
       `No hay un ejecutable de Grok en ${path}. Corregir la ruta en Configuración y volver a verificar.`,
     signedOut: 'Grok no tiene la sesión iniciada',
+    whoamiFailed: 'Grok no dijo quién tiene la sesión iniciada',
     probeFailed: (detail: string) => `Grok no respondió: ${detail}`,
     noAgentProtocol: (version: string) =>
       `Este Grok (${version}) no habla el protocolo de agentes. Actualizar Grok y volver a verificar.`,
