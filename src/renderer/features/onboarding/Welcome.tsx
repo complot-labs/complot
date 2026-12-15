@@ -3,7 +3,9 @@
  * Loaded only when it opens (first run, or Settings › About).
  *
  *   1. Your tools: what is installed, its version and whether it is signed
- *      in; for the rest, the exact command to run (copied, never run).
+ *      in, with Sign in beside a tool that is not (its own sign-in, run by
+ *      the app in the background); for a tool not installed, the exact
+ *      command that installs it (copied, never run). Nobody has to sign in.
  *   2. Your first project: a folder from the system's dialog, or one of the
  *      repositories found in the usual folders, looked for only on request.
  *   3. How it looks: theme and accent, applied as they are picked.
@@ -20,6 +22,7 @@ import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Badge, Button, CopyButton, Dialog, Icon, Spinner, type Tone, Tooltip } from '../../ui';
+import { onSignInEnded, SignInButton, SignInFlow, useSignInWay } from '../accounts';
 import { openThing } from '../notify/seams';
 import { AccentControl, ThemeControl } from '../settings/pages/appearance';
 import { setupCommand } from './commands';
@@ -76,6 +79,50 @@ function useProviders() {
   return [providers, setProviders] as const;
 }
 
+/** One tool: its name and version, whether it is signed in, and what to do when it is not. */
+function ToolRow({ provider }: { readonly provider: ProviderStatus }) {
+  const s = useStrings(onboardingStrings);
+  // A tool the app signs in to has Sign in in place of its sign-in command.
+  const way = useSignInWay(provider.id);
+  const command = provider.state === 'signedOut' && way !== null ? null : setupCommand(provider);
+  const badge = provider.state === 'ready' || provider.reason === null;
+  const signIn = provider.state === 'signedOut' && way !== null;
+  return (
+    <li className="welcome-tool" data-tool={provider.id}>
+      <div className="welcome-tool-row">
+        <ProviderMark id={provider.id} size={14} />
+        <span className="welcome-tool-name">{provider.name}</span>
+        {provider.version !== null && (
+          <span className="welcome-tool-version" data-numeric="">
+            {provider.version}
+          </span>
+        )}
+        {/* The state is said once: by the tool's own line when it has one. */}
+        {(badge || signIn) && (
+          <span className="welcome-tool-state">
+            {badge && (
+              <Badge tone={STATE_TONE[provider.state]}>{stateWord(s, provider.state)}</Badge>
+            )}
+            {signIn && <SignInButton provider={provider} />}
+          </span>
+        )}
+      </div>
+      {provider.state !== 'ready' && provider.reason !== null && (
+        <p className="welcome-tool-reason">{provider.reason}</p>
+      )}
+      {command !== null && (
+        <div className="welcome-command">
+          <code className="welcome-command-text">{command}</code>
+          <CopyButton text={command} size={24} />
+        </div>
+      )}
+      <div className="welcome-sign-in">
+        <SignInFlow provider={provider} place="inline" />
+      </div>
+    </li>
+  );
+}
+
 function ToolsStep({
   providers,
   onProviders,
@@ -95,6 +142,18 @@ function ToolsStep({
       .finally(() => setChecking(false));
   };
 
+  // A sign-in that ended: the list reads the tools again, so the row says who is in.
+  useEffect(
+    () =>
+      onSignInEnded(() => {
+        host
+          .call('sessions.providers')
+          .then(onProviders)
+          .catch(() => undefined);
+      }),
+    [onProviders],
+  );
+
   if (providers === undefined) {
     return (
       <p className="welcome-note welcome-wait">
@@ -108,37 +167,9 @@ function ToolsStep({
     <>
       <p className="welcome-text">{s.toolsLead}</p>
       <ul className="welcome-tools">
-        {providers.map((provider) => {
-          const command = setupCommand(provider);
-          return (
-            <li key={provider.id} className="welcome-tool">
-              <div className="welcome-tool-row">
-                <ProviderMark id={provider.id} size={14} />
-                <span className="welcome-tool-name">{provider.name}</span>
-                {provider.version !== null && (
-                  <span className="welcome-tool-version" data-numeric="">
-                    {provider.version}
-                  </span>
-                )}
-                {/* The state is said once: by the tool's own line when it has one. */}
-                {(provider.state === 'ready' || provider.reason === null) && (
-                  <span className="welcome-tool-state">
-                    <Badge tone={STATE_TONE[provider.state]}>{stateWord(s, provider.state)}</Badge>
-                  </span>
-                )}
-              </div>
-              {provider.state !== 'ready' && provider.reason !== null && (
-                <p className="welcome-tool-reason">{provider.reason}</p>
-              )}
-              {command !== null && (
-                <div className="welcome-command">
-                  <code className="welcome-command-text">{command}</code>
-                  <CopyButton text={command} size={24} />
-                </div>
-              )}
-            </li>
-          );
-        })}
+        {providers.map((provider) => (
+          <ToolRow key={provider.id} provider={provider} />
+        ))}
       </ul>
       {!providers.some((provider) => provider.state === 'ready') && (
         <p className="welcome-note">{s.noneReady}</p>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { maskAddress } from '../../../../shared/accounts';
 import type { LimitWindow, ProviderLimits, ProviderStatus } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -13,6 +14,14 @@ import {
   SettingsRow,
   Tooltip,
 } from '../../../ui';
+import {
+  AccountEnd,
+  accountNamesNow,
+  addressesOf,
+  SignInButton,
+  SignInFlow,
+  useSignInWay,
+} from '../../accounts';
 import { ACTION, ToolVersion, UpdateBlock, useUpdateFailed } from '../../toolUpdates/card';
 import { awaiting, staleness, toneOf, windowName } from '../../usage/model';
 import { refreshUsage } from '../../usage/store';
@@ -20,19 +29,12 @@ import { usageStrings } from '../../usage/strings';
 import { UsageAge } from '../../usage/UsageIndicator';
 import { useResource } from '../data/resource';
 import { limits, providers, refreshAccounts } from '../data/stores';
-import {
-  clockText,
-  durationText,
-  forecast,
-  maskEmail,
-  usageLine,
-  valueText,
-} from '../data/usage-model';
+import { clockText, durationText, forecast, usageLine, valueText } from '../data/usage-model';
 import { samplesOf } from '../data/usage-samples';
 import { rowDomId } from '../RowView';
 import { addLiveEntries, liveChanged } from '../runtime';
 import { MARK, missingStep, toolNote } from './accounts-model';
-import { ErrorLine, Masked, useNow } from './parts';
+import { ErrorLine, useNow } from './parts';
 import { accountsPageStrings as strings } from './strings';
 
 // The tools, their plans and their windows can be found from the search of Settings.
@@ -45,7 +47,9 @@ addLiveEntries(() =>
     title: () => provider.name,
     terms: [
       ...(provider.account?.plan != null ? [provider.account.plan] : []),
-      ...(provider.account?.label != null ? [maskEmail(provider.account.label)] : []),
+      // Found by the name the person gave the account, and by its address as the card shows it.
+      ...accountNamesNow(provider),
+      ...(provider.account?.label != null ? [maskAddress(provider.account.label)] : []),
       ...(limits.store.get().value ?? [])
         .filter((entry) => entry.providerId === provider.id)
         .flatMap((entry) =>
@@ -207,10 +211,13 @@ function CheckAgain() {
 
 function ToolCard({
   provider,
+  others,
   usage,
   usageError,
 }: {
   readonly provider: ProviderStatus;
+  /** Every address the tools are signed in with: each half-hidden one shows enough to tell. */
+  readonly others: readonly string[];
   readonly usage: ProviderLimits | undefined;
   readonly usageError: string | null;
 }) {
@@ -223,6 +230,8 @@ function ToolCard({
   const waiting = provider.state === 'ready' ? awaiting(usage) : null;
   // One retry per card: after a failed update, its Try again is the one.
   const updateFailed = useUpdateFailed(provider.id);
+  // A tool the app can sign in to offers Sign in in place of Check again.
+  const way = useSignInWay(provider.id);
   // The state is said once: by the tool's own line when it has one, else by the badge.
   const state =
     provider.state === 'ready' || note !== null
@@ -252,18 +261,22 @@ function ToolCard({
       >
         {provider.state !== 'ready' ? (
           <>
-            {!updateFailed && <CheckAgain />}
+            {provider.state === 'signedOut' && way !== null ? (
+              <SignInButton provider={provider} />
+            ) : (
+              !updateFailed && <CheckAgain />
+            )}
             {state !== null && (
               <Badge tone={provider.state === 'signedOut' ? 'warn' : 'bad'}>{state}</Badge>
             )}
           </>
         ) : (
-          <>
-            {account?.label != null && <Masked text={account.label} />}
+          <AccountEnd provider={provider} others={others}>
             {account?.plan != null && <Badge>{account.plan}</Badge>}
-          </>
+          </AccountEnd>
         )}
       </SettingsRow>
+      <SignInFlow provider={provider} />
       <UpdateBlock provider={provider} />
       {provider.state === 'ready' && usage !== undefined && usage.windows.length > 0 && (
         <section className="settings-block settings-usages" aria-label={s.usage(provider.name)}>
@@ -362,6 +375,7 @@ export function AccountsPage() {
         <ToolCard
           key={provider.id}
           provider={provider}
+          others={addressesOf(list)}
           usage={usage.value?.find((entry) => entry.providerId === provider.id)}
           usageError={usage.error}
         />
