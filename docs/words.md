@@ -81,6 +81,8 @@ No session was started to read them.
 | | `bypassPermissions` | Bypass permissions | same (written "Bypass Permissions" there) |
 | Effort | `low` `medium` `high` `max` | Low, Medium, High, Max | `--effort` choices in `--help` |
 | | `xhigh` | Extra high | the tool gives the id only; the words are the app's |
+| Plan (2.1.347) | `pro`, `team`, `enterprise` | Claude Pro, Claude Team, Claude Enterprise | `subscriptionType` in `auth status --json`; the names of claude.com/pricing |
+| | `max` with `planTier` `max_5x` / `max_20x` | Claude Max / Claude Ultra | `planTier` tells the 100- and 200-dollar plans apart (`auth status --text` says "Claude Ultra account"); `max` without it names no plan |
 
 ### Codex (checked on 0.172.0)
 
@@ -93,7 +95,7 @@ No session was started to read them.
 | | `workspace-write` | Workspace write | `--help` |
 | | `danger-full-access` | Full access | `--help`; "Full Access" in the installed files |
 | Reasoning effort | as reported | Low, Medium, High, Extra high | reported by the tool per model |
-| Plan | `free`, `plus`, `edu_plus`… | Free, Plus, Edu Plus… | the plan names of its account protocol; any other id is drawn as words |
+| Plan (0.177.4) | `free`, `plus`, `prolite`, `pro`, `promax`, `team`, `business`… | Free, Plus, Pro 100, Pro 200, Pro 500, Business, Enterprise… | the labels of its status screen for each id of its account protocol (`business` is shown as Enterprise, `team` as Business); `unknown` names no plan, any other id is drawn as words |
 | Plan window | a 28 to 31 day window | Monthly credits | the tool counts that window in credits, not in messages |
 
 ### Grok (checked on 1.0.96)
@@ -105,6 +107,7 @@ No session was started to read them.
 | | `always-approve` | Always approve | same; `--permission-mode` values beyond these three are aliases and are not offered |
 | Reasoning effort | as reported | Low, Medium, High, Extra high | the tool's label "Reasoning Effort" and its levels, in sentence case |
 | Plan window (1.0.112) | `USAGE_PERIOD_TYPE_WEEKLY`, `…_MONTHLY` | Weekly, Monthly ("Weekly limit" in a sentence) | the row names of its usage screen, "Weekly limit" and "Monthly limit" |
+| Plan (1.0.112) | its own words | as given (X Premium, SuperGrok…) | `subscription_tier_display` of its settings, already the maker's name; never renamed |
 
 ### Antigravity (checked on 1.4.4)
 
@@ -116,6 +119,7 @@ No session was started to read them.
 | | `plan` | Plan | same |
 | | `dangerously-skip-permissions` | Dangerously skip permissions | the flag of that name in `--help` |
 | Effort | as listed | Low, Medium, High, Extra high, Max | the level in each model's name in `agy models`; a level is offered only for a model that lists it (none lists Max on 1.4.4) |
+| Plan (1.5.31) | — | none | neither `agy login --status` nor `agy usage --json` names the plan |
 
 ### OpenCode (checked on 1.19.0, 1.19.6 and 2.5.1)
 
@@ -135,6 +139,7 @@ No session was started to read them.
 | Mode | `agent`, `plan`, `ask` | Agent, Plan, Ask | the mode names of its agent protocol |
 | Permissions | `ask` | Ask first | the app's words for its default, which asks |
 | | `force` | Run everything | `--force` in `--help` ("Run Everything") |
+| Plan (2026.12.14) | — | none | `agent status --format json` names the person and the team, not the plan |
 
 Model names are proper names and are drawn as the tool gives them; a model known only by its id
 is named from the id (`claude-haiku-4-5-20251001` → "Claude Haiku 4.5").
