@@ -276,7 +276,8 @@ export function parseSchedule(raw: unknown): RoutineSchedule {
       const unit = s.unit;
       if (unit !== 'minutes' && unit !== 'hours') throw new ScheduleError('interval', String(unit));
       const max = unit === 'minutes' ? 7 * 24 * 60 : 7 * 24;
-      const min = unit === 'minutes' ? 5 : 1;
+      // No floor beyond the clock's own minute: how often is the person's choice.
+      const min = 1;
       if (typeof every !== 'number' || !Number.isInteger(every) || every < min || every > max) {
         throw new ScheduleError('interval', `${String(every)} ${unit}`);
       }

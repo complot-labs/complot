@@ -112,13 +112,19 @@ const wakeFields = {
   text: { type: 'string', description: 'appears / disappears: the words.', maxLength: 200 },
   value: { type: 'number', description: 'above / below: the number.' },
   name: { type: 'string', description: 'A short name for it.', maxLength: 80 },
+  limit_per_hour: {
+    type: 'integer',
+    description:
+      'Leave out for no limit (the default): you are woken on every change. Give a number only when the person asks for a limit, like 6 for at most 6 times an hour.',
+    minimum: 1,
+  },
 } as const;
 
-function every(seconds: number): PropertySchema {
+function every(fallback: string): PropertySchema {
   return {
     type: 'integer',
-    description: `Seconds between looks (at least ${seconds}).`,
-    minimum: seconds,
+    description: `How often the app looks, in seconds: 1 every second, 10, 60 every minute, 300 every 5 minutes, 3600 every hour, 86400 once a day. Leave out: ${fallback}. Looking often costs no turns.`,
+    minimum: 1,
     maximum: 86400,
   };
 }
@@ -177,9 +183,19 @@ function everyOf(input: Input, target: WatchTarget): number | undefined {
   const seconds = Number(input.every);
   const floor = WATCH_FLOOR[paceOf(target)];
   if (!Number.isInteger(seconds) || seconds < floor || seconds > 86400) {
-    throw new ToolError(`every is ${floor} to 86400 seconds for this watch`);
+    throw new ToolError(`every is a whole number of seconds, ${floor} to 86400`);
   }
   return seconds;
+}
+
+function limitOf(input: Input): number | null {
+  const raw = input.limit_per_hour;
+  if (raw === undefined || raw === null || raw === '' || raw === 0) return null;
+  const count = Number(raw);
+  if (!Number.isInteger(count) || count < 1) {
+    throw new ToolError('limit_per_hour is a whole number, 1 or more; leave it out for no limit');
+  }
+  return count;
 }
 
 const clip = (value: string, limit: number): string =>
@@ -200,7 +216,8 @@ function started(watch: Watch, look: WatchLook | null, describe: (w: Watch) => s
     lines.push(`It stopped: ${watch.stopped.detail ?? watch.stopped.reason}.`);
   }
   lines.push(
-    'No turns are spent while nothing changes; a change wakes you with what changed. Tell the person in one sentence that you are watching.',
+    'No turns are spent while nothing changes; a change wakes you with what changed.',
+    'Now tell the person in one plain sentence what you set up: what you watch, how often you look, and what you will do when it changes (like "I look at the price every minute and tell you when it drops below 50.").',
   );
   return lines.join('\n');
 }
@@ -241,6 +258,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
   ): WatchDraft & { readonly name: string } => {
     const { agentId } = caller(context);
     const seconds = everyOf(input, target);
+    const perHour = limitOf(input);
     return {
       agentId,
       kind: target.kind,
@@ -252,17 +270,21 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
       reason: reasonOf(input),
       life: watchLifeOf(input),
       ...(seconds === undefined ? {} : { everySeconds: seconds }),
+      perHour,
     };
   };
   return {
     id: 'watches',
-    instructions:
-      'Watches: the app looks for you and wakes you only when something changes. Use them for "tell me when", "let me know if", "keep an eye on".',
+    instructions: [
+      'Two ways to do things on your own. At a time ("every day at 9", "in 2 hours"): create_routine. When something happens ("tell me when", "let me know if", "keep an eye on"): a watch.',
+      'Pick the watch by what you follow: a page you see in your browser: watch_page. A web address read without a page (a feed, JSON, a simple page): watch_address. A connected app: watch_app.',
+      'The app looks for you as often as asked, even every second, and wakes you only when something changed: looking costs no turns. There is no limit on how often you are woken unless the person asks for one (limit_per_hour).',
+    ].join(' '),
     parseOptions: parseWatchToolOptions,
     tools: [
       tool(
         'watch_page',
-        'Watch a part of the page open in your browser (signed-in pages too). The app looks on its own, on a page of its own, and wakes you only when it changes: no turns while nothing does. Use it for "tell me when", "let me know if", "keep an eye on", not a routine. First read or find the page, then name the part.',
+        'Watch a part of the page open in your browser (signed-in pages too), for "tell me when", "let me know if", "keep an eye on". The app looks on its own, on a page of its own, and wakes you only when it changes. First open and read the page, then call this with the part. Example: part "e12", every 60, wake_when "below", value 50, lasts "once", reason "you want to buy when the price drops".',
         {
           type: 'object',
           properties: {
@@ -277,7 +299,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
               description:
                 'Reload the page on each look. Leave false for a page that updates itself (a live score).',
             },
-            every: every(WATCH_FLOOR.live),
+            every: every('30 (300 with reload)'),
             ...wakeFields,
             ...lifeFields,
             tab: {
@@ -315,7 +337,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
       ),
       tool(
         'watch_address',
-        'Watch an address without opening it: a feed, a JSON document or a plain page, read in your browser profile on each look (nothing drawn; the cheap way). Wakes you only when it changes. Use it for "tell me when", not a routine.',
+        'Watch a web address without opening a page: a feed, a JSON document or a simple page, read on each look (the cheapest watch). Wakes you only when it changes. For "tell me when". Example: url "https://example.com/feed", every 300, lasts "always", reason "you want each new post".',
         {
           type: 'object',
           properties: {
@@ -326,7 +348,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
                 'JSON: a path like data.items or score.home. Text: the words the part starts with. Leave out for all of it.',
               maxLength: 200,
             },
-            every: every(WATCH_FLOOR.address),
+            every: every('300'),
             ...wakeFields,
             ...lifeFields,
           },
@@ -361,7 +383,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
       ),
       tool(
         'watch_app',
-        'Watch what one of your connected apps answers: one of its read tools, called with fixed arguments on each look, the answers compared. Wakes you only when the answer changes. Use it for "tell me when", not a routine.',
+        'Watch what one of your connected apps answers: one of its tools that only reads, called with the same arguments on each look. Wakes you only when the answer changes. For "tell me when".',
         {
           type: 'object',
           properties: {
@@ -373,7 +395,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
             },
             // The tool's own inputs, the same on every look: any shape the tool takes.
             arguments: { type: 'object', properties: {} },
-            every: every(WATCH_FLOOR.app),
+            every: every('60'),
             ...wakeFields,
             ...lifeFields,
           },
@@ -427,7 +449,7 @@ export function watchesToolset(host: WatchToolHost): ToolsetDefinition<WatchTool
       ),
       tool(
         'list_watches',
-        'Your watches: what each follows, how often it looks, what it read last, why it exists and when it ends.',
+        'List your watches: what each follows, how often it looks, its limit, what it read last, why it exists and when it ends.',
         { type: 'object', properties: {}, additionalProperties: false },
         (_input, context) => {
           const { agentId } = caller(context);

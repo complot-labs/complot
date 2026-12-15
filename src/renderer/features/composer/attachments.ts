@@ -20,6 +20,11 @@ const IMAGE_TYPES: ReadonlySet<string> = new Set([
   'image/webp',
 ]);
 const IMAGE_NAME = /\.(?:png|jpe?g|gif|webp)$/i;
+const VIDEO_TYPES: ReadonlySet<string> = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const VIDEO_NAME = /\.(?:mp4|m4v|webm|mov)$/i;
+
+/** What the picker for pictures and videos offers: every format `kindOf` reads as one. */
+export const MEDIA_ACCEPT = [...IMAGE_TYPES, ...VIDEO_TYPES, '.m4v'].join(',');
 
 /** One thing the person handed over, before it is known what it becomes. */
 export interface Incoming {
@@ -32,13 +37,20 @@ export interface Incoming {
   readonly path: string | null;
 }
 
-export type IncomingKind = 'image' | 'file' | 'folder';
+/**
+ * `image`: a picture a tool can look at. `video`: a clip; no tool takes one
+ * as content, so it is sent as its path and the tool works on the file with
+ * its own means. `file`: anything else, pictures of other formats included.
+ */
+export type IncomingKind = 'image' | 'video' | 'file' | 'folder';
 
-/** A picture the tools can read is an image; any other file, pictures of other formats included, is a file. */
 export function kindOf(item: Incoming): IncomingKind {
   if (item.directory) return 'folder';
-  if (IMAGE_TYPES.has(item.type.toLowerCase())) return 'image';
-  if (item.type === '' && IMAGE_NAME.test(item.name)) return 'image';
+  const type = item.type.toLowerCase();
+  if (IMAGE_TYPES.has(type)) return 'image';
+  if (VIDEO_TYPES.has(type)) return 'video';
+  if (type === '' && IMAGE_NAME.test(item.name)) return 'image';
+  if ((type === '' || type.startsWith('video/')) && VIDEO_NAME.test(item.name)) return 'video';
   return 'file';
 }
 
@@ -67,23 +79,29 @@ export interface AttachPlan<T extends Incoming> {
   readonly refused: readonly Refusal[];
 }
 
-/** Decides, in order, what is attached and what is turned away. */
+/**
+ * Decides, in order, what is attached and what is turned away. Every tool
+ * gets every picture and clip it can be given: a picture goes as a picture
+ * to a tool that looks at them, and as its path to one that does not (the
+ * thread's driver decides the form). A picture on disk that is too large to
+ * send as content goes as its path too; only what exists nowhere but the
+ * clipboard can be turned away for its size.
+ */
 export function planAttachments<T extends Incoming>(
   items: readonly T[],
   context: {
     /** Files and pictures already in the message. */
     readonly attached: number;
-    /** Whether the thread's tool takes pictures. */
+    /** Whether the thread's tool looks at pictures itself. */
     readonly images: boolean;
   },
 ): AttachPlan<T> {
   const accepted: Accepted<T>[] = [];
   const refused: Refusal[] = [];
   for (const item of items) {
-    const kind = kindOf(item);
-    if (kind === 'image' && !context.images) {
-      refused.push({ name: item.name, reason: 'noImages' });
-    } else if (kind === 'image' && item.size > LIMITS.imageBytes) {
+    let kind = kindOf(item);
+    if (kind === 'image' && item.size > LIMITS.imageBytes && item.path !== null) kind = 'file';
+    if (kind === 'image' && item.size > LIMITS.imageBytes) {
       refused.push({ name: item.name, reason: 'tooLarge' });
     } else if (kind !== 'image' && item.path === null) {
       refused.push({ name: item.name, reason: 'noPath' });
@@ -94,6 +112,15 @@ export function planAttachments<T extends Incoming>(
     }
   }
   return { accepted, refused };
+}
+
+/** A clip's length as a player writes it: `0:07`, `12:30`, `1:02:03`. */
+export function clipLength(seconds: number): string {
+  const whole = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const rest = String(whole % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
 const BACKSLASH = String.fromCharCode(92);

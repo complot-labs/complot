@@ -372,6 +372,15 @@ export const agentsStrings = defineStrings({
     model: 'Coding tool',
     memory: 'Memory',
     routines: 'Routines',
+    // What it does by itself, one card: at a time, or when something happens.
+    onItsOwn: 'On its own',
+    onItsOwnLine: (agent: string) =>
+      `What ${agent} does without being asked: at a time, or when something happens`,
+    onItsOwnEmpty: (agent: string) =>
+      `Ask ${agent}: “Every day at 9:00, sum up my mail” or “Tell me when the price drops”`,
+    onItsOwnAdd: 'Add',
+    addAtTime: 'At a time',
+    addWhenHappens: 'When something happens',
     tools: 'Tools',
     danger: 'Danger',
     unrestricted: (label: string) =>
@@ -399,9 +408,9 @@ export const agentsStrings = defineStrings({
 
     routineNew: 'New routine',
     routineEmpty: 'No routines yet',
-    routineNote: 'Routines run while Complot is open or in the tray',
+    routineNote: 'All of this runs while Complot is open or in the tray',
     routineNoteCatchUp:
-      'Routines run while Complot is open or in the tray; missed ones run once, late',
+      'All of this runs while Complot is open or in the tray; a missed time runs once, late',
     routineName: 'Name',
     routineNamePlaceholder: 'Morning summary',
     routineMissing: 'A routine needs a name and instructions',
@@ -444,6 +453,7 @@ export const agentsStrings = defineStrings({
     routinePreview: (when: string) => `First run ${when}`,
     routinePreviewNext: (when: string) => `Next run ${when}`,
     routinePreviewNone: 'This schedule never runs',
+    routinePreviewThen: (times: string) => `Then ${times}`,
     outcomeCompleted: 'finished',
     outcomeNothingNew: 'found nothing new',
     outcomeFailed: 'failed',
@@ -948,6 +958,14 @@ export const agentsStrings = defineStrings({
     model: 'Herramienta de código',
     memory: 'Memoria',
     routines: 'Rutinas',
+    onItsOwn: 'Por su cuenta',
+    onItsOwnLine: (agent: string) =>
+      `Lo que ${agent} hace sin que se le pida: a una hora, o cuando pasa algo`,
+    onItsOwnEmpty: (agent: string) =>
+      `Se le puede pedir a ${agent}: «Cada día a las 9:00, resumir mi correo» o «Avisar cuando baje el precio»`,
+    onItsOwnAdd: 'Agregar',
+    addAtTime: 'A una hora',
+    addWhenHappens: 'Cuando pase algo',
     tools: 'Herramientas',
     danger: 'Peligro',
     unrestricted: (label: string) =>
@@ -1020,6 +1038,7 @@ export const agentsStrings = defineStrings({
     routinePreview: (when: string) => `Primera ejecución ${when}`,
     routinePreviewNext: (when: string) => `Próxima ejecución ${when}`,
     routinePreviewNone: 'Este horario no se ejecuta nunca',
+    routinePreviewThen: (times: string) => `Luego ${times}`,
     outcomeCompleted: 'terminó',
     outcomeNothingNew: 'no encontró nada nuevo',
     outcomeFailed: 'falló',

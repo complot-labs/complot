@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   baseName,
+  clipLength,
   folderOf,
   type Incoming,
   kindOf,
@@ -32,27 +33,55 @@ describe('what something dropped becomes', () => {
     expect(kindOf(item('notes.md', { type: 'text/markdown' }))).toBe('file');
     expect(kindOf(item('shots.png', { directory: true }))).toBe('folder');
   });
+
+  it('is a video for the clips a player plays', () => {
+    expect(kindOf(item('take.mp4', { type: 'video/mp4' }))).toBe('video');
+    expect(kindOf(item('take.MOV'))).toBe('video');
+    expect(kindOf(item('take.webm', { type: 'video/webm' }))).toBe('video');
+    expect(kindOf(item('take.m4v', { type: 'video/x-m4v' }))).toBe('video');
+    expect(kindOf(item('take.avi', { type: 'video/x-msvideo' }))).toBe('file');
+    expect(kindOf(item('takes.mp4', { directory: true }))).toBe('folder');
+  });
 });
 
 describe('the limits', () => {
-  it('turn pictures away, with the reason, when the tool cannot take them', () => {
-    const plan = planAttachments([item('a.png'), item('notes.md')], { attached: 0, images: false });
-    expect(plan.refused).toEqual([{ name: 'a.png', reason: 'noImages' }]);
+  it('keep pictures and clips for a tool that does not look at pictures: they go as paths', () => {
+    const plan = planAttachments(
+      [item('a.png'), item('pasted.png', { type: 'image/png', path: null }), item('take.mp4')],
+      { attached: 0, images: false },
+    );
+    expect(plan.refused).toEqual([]);
     expect(plan.accepted.map((entry) => [entry.item.name, entry.kind])).toEqual([
-      ['notes.md', 'file'],
+      ['a.png', 'image'],
+      ['pasted.png', 'image'],
+      ['take.mp4', 'video'],
     ]);
   });
 
-  it('turn away a picture that is too large', () => {
+  it('send a picture too large to be content as its path, and turn away a pasted one', () => {
     const plan = planAttachments(
       [
         item('big.png', { size: LIMITS.imageBytes + 1 }),
         item('ok.png', { size: LIMITS.imageBytes }),
+        item('pasted.png', { type: 'image/png', size: LIMITS.imageBytes + 1, path: null }),
+        item('long.mp4', { size: 900 * 1024 * 1024 }),
       ],
       { attached: 0, images: true },
     );
-    expect(plan.refused).toEqual([{ name: 'big.png', reason: 'tooLarge' }]);
-    expect(plan.accepted).toHaveLength(1);
+    expect(plan.refused).toEqual([{ name: 'pasted.png', reason: 'tooLarge' }]);
+    expect(plan.accepted.map((entry) => [entry.item.name, entry.kind])).toEqual([
+      ['big.png', 'file'],
+      ['ok.png', 'image'],
+      ['long.mp4', 'video'],
+    ]);
+  });
+
+  it('turn away a clip that exists only in the clipboard', () => {
+    const plan = planAttachments([item('take.mp4', { type: 'video/mp4', path: null })], {
+      attached: 0,
+      images: true,
+    });
+    expect(plan.refused).toEqual([{ name: 'take.mp4', reason: 'noPath' }]);
   });
 
   it('turn away a file that is not on disk, but keep a pasted picture', () => {
@@ -89,6 +118,13 @@ describe('names', () => {
     expect(pastedImageName('image/jpeg', '')).toBe('image.jpg');
     expect(pastedImageName('image/webp', 'image.png')).toBe('image.webp');
     expect(pastedImageName('image/png', 'diagram.png')).toBe('diagram.png');
+  });
+
+  it('say a clip length the way a player does', () => {
+    expect(clipLength(7.4)).toBe('0:07');
+    expect(clipLength(750)).toBe('12:30');
+    expect(clipLength(3723)).toBe('1:02:03');
+    expect(clipLength(Number.NaN)).toBe('0:00');
   });
 
   it('say sizes in megabytes', () => {

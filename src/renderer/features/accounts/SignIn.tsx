@@ -413,7 +413,7 @@ export function SignInFlow({
               <Button
                 size={ACTION}
                 variant="outline"
-                onClick={() => void signIn(provider.id, homeId).catch(() => undefined)}
+                onClick={() => signIn(provider.id, homeId).catch(() => undefined)}
               >
                 {s.retry}
               </Button>

@@ -234,6 +234,8 @@ export interface MediaDomain {
     open: { params: { readonly threadId: string; readonly path: string }; result: void };
     /** Shows the file selected in its folder. */
     reveal: { params: { readonly threadId: string; readonly path: string }; result: void };
+    /** Puts the file itself on the system clipboard, to paste in a folder or another app. */
+    copyFile: { params: { readonly threadId: string; readonly path: string }; result: void };
     /** Asks where to save a copy and writes it there. `null` when the person cancelled. */
     saveCopy: {
       /** `name`: the name offered in the dialog (a kept picture's file is named by its content). */

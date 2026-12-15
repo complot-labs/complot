@@ -1,21 +1,21 @@
 /**
  * One account of a tool, as Settings › Accounts draws it: one row under the tool's head. Its
- * name leads (an added account's, when the person gave it one) with its half-hidden address on
- * the line under it, or its address alone leads when it has no name: the two never share a line.
- * At the row's end its plan, then "In use" and, on an added account, a menu with Rename and
- * Remove. The tool's own account has no menu: it reads as the account it is. Rename edits the
- * name in place: Enter keeps it, Escape leaves it as it was, an empty name takes it away. Under
- * the row's first line: what more it says (its usage, why it cannot be used).
+ * name leads (when the person gave it one) with its half-hidden address under it in the second
+ * ink, or its address alone leads when it has no name: the two never share a line. At the row's
+ * end its plan, then "In use", then a menu: Rename on every account, the tool's own too, and
+ * Remove on an added one. Rename edits the name in place: Enter keeps it, Escape leaves it as it
+ * was, an empty name takes it away. Under the name: what more it says (its usage, why it cannot
+ * be used).
  */
 import { type ReactNode, type RefObject, useRef, useState } from 'react';
-import { ACCOUNT_LABEL_MAX } from '../../../shared/accounts';
+import { ACCOUNT_LABEL_MAX, OWN_HOME } from '../../../shared/accounts';
 import type { ProviderStatus } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { IconButton, Input, Menu, MenuItem } from '../../ui';
 import { cx } from '../../ui/cx';
 import { Address } from './Address';
 import { chooseAccount, onRowClick, type ToolAccount, UseMark, UseWord } from './InUse';
-import { accountName, canRename } from './model';
+import { accountName } from './model';
 import { rename, useAccounts } from './store';
 import { accountsStrings } from './strings';
 import './accounts.css';
@@ -84,7 +84,7 @@ function menuId(providerId: string, homeId: string): string {
   return `${providerId}:${homeId}`;
 }
 
-/** At an added account's end: Rename, then what the row adds (Remove). One icon and a label each. */
+/** At every account's end: Rename, then what the row adds (Remove). One icon and a label each. */
 function AccountMenu({
   provider,
   homeId,
@@ -163,10 +163,9 @@ export function AccountRow({
 }: AccountRowProps) {
   const s = useStrings(accountsStrings);
   const { labels } = useAccounts();
-  const fallback = called ?? (canRename(homeId) ? s.addedAccount : s.ownAccount);
+  const fallback = called ?? (homeId === OWN_HOME ? s.ownAccount : s.addedAccount);
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const renameable = canRename(homeId);
   const name = accountName(labels, provider.id, homeId, address);
   const shown =
     address === null ? null : <Address providerId={provider.id} text={address} others={others} />;
@@ -205,21 +204,20 @@ export function AccountRow({
       {...data}
     >
       {choice !== null && <UseMark account={choice} tabStop={tabStop} />}
-      <span className="acc-row-title">{title}</span>
-      {under && <span className="acc-row-address">{shown}</span>}
+      <span className="acc-row-who">
+        <span className="acc-row-title">{title}</span>
+        {under && <span className="acc-row-address">{shown}</span>}
+      </span>
       <div className="acc-row-end">
         {end}
         {choice !== null && <UseWord account={choice} />}
-        {!renameable && choice !== null && <span className="acc-menu-place" aria-hidden="true" />}
-        {renameable && (
-          <AccountMenu
-            provider={provider}
-            homeId={homeId}
-            onRename={() => setEditing(true)}
-            field={field}
-            items={menu}
-          />
-        )}
+        <AccountMenu
+          provider={provider}
+          homeId={homeId}
+          onRename={() => setEditing(true)}
+          field={field}
+          items={menu}
+        />
       </div>
       {children !== undefined && children !== null && children !== false && (
         <div className="acc-row-more">{children}</div>
