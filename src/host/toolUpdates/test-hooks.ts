@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import type { ProviderStatus } from '../../shared/sessions';
 import { versionIn } from '../../shared/toolUpdates';
-import { commandLine, type Launch, type Plan } from './plans';
+import { commandLine, type Launch, type NpmMove, type Plan } from './plans';
 
 export interface StandIn {
   readonly providerId: string;
@@ -23,6 +23,10 @@ export interface StandIn {
   readonly name?: string;
   /** Where its maker publishes its next major: the stand-in is checked with major 1. */
   readonly next?: string;
+  /** The major it is checked with instead of 1. */
+  readonly checked?: number;
+  /** Its install moves to its next major's package with a stand-in npm (`standin-npm.ts`). */
+  readonly move?: NpmMove;
 }
 
 export interface StandIns {
@@ -36,7 +40,7 @@ export interface StandIns {
 }
 
 function standIn(value: unknown): StandIn {
-  const { providerId, tool, feed, name, next } = (value ?? {}) as Partial<StandIn>;
+  const { providerId, tool, feed, name, next, checked, move } = (value ?? {}) as Partial<StandIn>;
   if (typeof providerId !== 'string' || typeof tool !== 'string' || typeof feed !== 'string') {
     throw new Error('providerId, tool and feed are needed');
   }
@@ -53,7 +57,19 @@ function standIn(value: unknown): StandIn {
     feed,
     ...(typeof name === 'string' ? { name } : {}),
     ...(typeof next === 'string' ? { next } : {}),
+    ...(typeof checked === 'number' ? { checked } : {}),
+    ...(isMove(move) ? { move } : {}),
   };
+}
+
+function isMove(value: unknown): value is NpmMove {
+  const move = value as Partial<NpmMove> | undefined;
+  return (
+    typeof move?.prefix === 'string' &&
+    typeof move.from === 'string' &&
+    typeof move.to === 'string' &&
+    typeof move.npm === 'string'
+  );
 }
 
 function ms(value: unknown): number | undefined {
@@ -116,7 +132,7 @@ export function standInPlan(standIn: StandIn): Plan {
       ? {}
       : {
           major: {
-            checked: 1,
+            checked: standIn.checked ?? 1,
             successor: {
               feed: { kind: 'text', url: standIn.next },
               command: 'tool upgrade --major',
@@ -124,6 +140,7 @@ export function standInPlan(standIn: StandIn): Plan {
             },
           },
         }),
+    ...(standIn.move === undefined ? {} : { move: standIn.move }),
   };
 }
 

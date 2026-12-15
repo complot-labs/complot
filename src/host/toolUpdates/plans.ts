@@ -120,6 +120,8 @@ export interface NpmMove {
   readonly prefix: string;
   readonly from: string;
   readonly to: string;
+  /** The npm the steps run: `npm.cmd`, or a stand-in in the tests (`test-hooks.ts`). */
+  readonly npm?: string;
 }
 
 /**
@@ -312,7 +314,7 @@ function nextPackage(id: string): string | null {
  * (never `latest`, which could be a major nobody checked by the time it runs).
  */
 export function moveLaunch(move: NpmMove, version: string, installed: string): Launch {
-  const npm = (args: string[]): Launch => ({ file: 'npm.cmd', args });
+  const npm = (args: string[]): Launch => ({ file: move.npm ?? 'npm.cmd', args });
   const install = npm(['install', '-g', '--prefix', move.prefix, `${move.to}@${version}`]);
   return {
     ...install,
