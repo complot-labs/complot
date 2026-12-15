@@ -233,6 +233,8 @@ test('in Code: the ring follows the tool on screen, and a tool with no figure ha
       await page.locator('.composer-model').click();
       await page.locator(`.composer-rail-tool[data-provider="${id}"]`).click();
       await page.locator('.composer-picker-list [role="option"]').first().click();
+      // A tool with an effort keeps the picker open on its slider.
+      if (await page.locator('.composer-picker').isVisible()) await page.keyboard.press('Escape');
     };
     await pick('codex');
     await expect(ring).toHaveAttribute('data-provider', 'codex', { timeout: 30_000 });
@@ -267,6 +269,7 @@ test('in Code: the ring follows the tool on screen, and a tool with no figure ha
     await page.locator('.composer-model').click();
     await page.locator('.composer-rail-tool[data-provider="demo"]').click();
     await page.locator('.composer-picker-list [role="option"]').first().click();
+    if (await page.locator('.composer-picker').isVisible()) await page.keyboard.press('Escape');
     await expect(ring).toHaveAttribute('data-provider', 'demo');
     await page.locator('[data-thread]').first().click();
     await expect(ring).toHaveAttribute('data-provider', 'codex');

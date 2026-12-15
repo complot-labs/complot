@@ -495,6 +495,20 @@ export function EchoControl({ labelId }: RowProps) {
   );
 }
 
+/** A short sound when the microphone starts listening and another when it stops. */
+export function SoundsControl({ labelId }: RowProps) {
+  const value = useSetting('voice.sounds');
+  return (
+    <span className="flex">
+      <Switch
+        checked={value}
+        labelledBy={labelId}
+        onCheckedChange={(next) => void setSetting('voice.sounds', next)}
+      />
+    </span>
+  );
+}
+
 // ------------------------------------------------------------------- engine
 
 export function KeepLoadedControl({ labelId }: RowProps) {
