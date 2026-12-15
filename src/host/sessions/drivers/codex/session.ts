@@ -369,11 +369,12 @@ export class CodexSession implements DriverSession {
 
   private input(input: TurnInput): UserInput[] {
     const model = this.models.find((entry) => entry.model === (this.wanted?.model ?? ''));
-    const hasImages = input.attachments.some((attachment) => attachment.kind === 'image');
-    if (hasImages && model && !model.inputModalities.includes('image')) {
-      throw new Error(this.deps.strings.noImages(model.displayName));
-    }
-    return buildInput(input);
+    if (model === undefined || model.inputModalities.includes('image')) return buildInput(input);
+    // A model that looks at no pictures still gets them: as paths, like any other file.
+    const attachments = input.attachments.map((attachment) =>
+      attachment.kind === 'image' ? { ...attachment, kind: 'file' as const } : attachment,
+    );
+    return buildInput({ ...input, attachments });
   }
 
   private rpc() {

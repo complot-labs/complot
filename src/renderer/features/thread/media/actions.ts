@@ -14,7 +14,7 @@ import { mediaStrings } from './strings';
  */
 export type MediaActions = Pick<
   ThreadActions,
-  'mediaSrc' | 'onOpenMedia' | 'onRevealMedia' | 'onSaveMedia'
+  'mediaSrc' | 'onOpenMedia' | 'onRevealMedia' | 'onSaveMedia' | 'onCopyMediaFile'
 >;
 
 function reason(error: unknown): string {
@@ -47,6 +47,7 @@ export function useMediaActions(
       onRevealMedia: (path) => {
         host.call('media.reveal', { threadId, path }).catch(failed(s.revealFailed));
       },
+      onCopyMediaFile: (path) => host.call('media.copyFile', { threadId, path }),
       onSaveMedia: (path, name) => {
         host
           .call(

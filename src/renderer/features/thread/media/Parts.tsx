@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import type { MediaRef } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import type { WorkNode } from '../model';
+import { MediaClip } from './Clip';
 import { STRIP_MAX, splitMade, stepMedia, stripOf } from './derive';
 import { FileCard } from './FileCard';
 import { mediaStrings } from './strings';
@@ -62,19 +63,17 @@ export const GroupMedia = memo(function GroupMedia({
   );
 });
 
-/** Everything one opened step saw or wrote: its pictures larger, its other files as cards. */
+/** Everything one opened step saw or wrote: its pictures larger, its clips as players, its other files as cards. */
 export const CallMedia = memo(function CallMedia({
   media,
 }: {
   readonly media: readonly MediaRef[];
 }) {
-  const { pictures, files } = useMemo(() => {
-    const drawn = media.filter((ref) => ref.kind === 'image' || ref.kind === 'video');
-    return { pictures: drawn, files: media.filter((ref) => !drawn.includes(ref)) };
-  }, [media]);
+  const { pictures, clips, files } = useMemo(() => splitMade(media), [media]);
   if (media.length === 0) return null;
   return (
     <div className="md-call">
+      {clips.length > 0 && <Clips clips={clips} />}
       {pictures.length > 0 && (
         <div className="md-row">
           {pictures.map((ref) => (
@@ -106,16 +105,17 @@ export const CallMedia = memo(function CallMedia({
   );
 });
 
-/** What a turn made, under its answer: pictures as thumbnails, everything else as cards. */
+/** What a turn made, under its answer: pictures as thumbnails, clips as players, everything else as cards. */
 export const TurnMedia = memo(function TurnMedia({
   media,
 }: {
   readonly media: readonly MediaRef[];
 }) {
-  const { pictures, files } = useMemo(() => splitMade(media), [media]);
+  const { pictures, clips, files } = useMemo(() => splitMade(media), [media]);
   if (media.length === 0) return null;
   return (
     <div className="md-turn">
+      {clips.length > 0 && <Clips clips={clips} />}
       {pictures.length > 0 && (
         <div className="md-row">
           {pictures.map((ref) => (
@@ -146,3 +146,19 @@ export const TurnMedia = memo(function TurnMedia({
     </div>
   );
 });
+
+function Clips({ clips }: { readonly clips: readonly MediaRef[] }) {
+  return (
+    <div className="md-row">
+      {clips.map((ref) => (
+        <MediaClip
+          key={ref.path}
+          path={ref.path}
+          name={ref.name}
+          stored={ref.stored === true}
+          size="inline"
+        />
+      ))}
+    </div>
+  );
+}
