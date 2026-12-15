@@ -19,6 +19,7 @@ function tool(providerId: string, extra: Partial<ToolUpdate> = {}): ToolUpdate {
     failure: null,
     error: null,
     major: null,
+    putBack: null,
     said: null,
     ...extra,
   };

@@ -21,6 +21,7 @@ import {
   isNewerVersion,
   majorOf,
   type NewMajor,
+  type PutBack,
   pending,
   type ToolUpdate,
   type ToolUpdatesState,
@@ -30,7 +31,7 @@ import {
 } from '../../shared/toolUpdates';
 import { type Classified, classify } from './classify';
 import { outputForLog, saidOf } from './mask';
-import { type Launch, launchLine, moveLaunch, type Plan, typedCommand } from './plans';
+import { commandLine, type Launch, launchLine, moveLaunch, type Plan, typedCommand } from './plans';
 import { UPDATE_LIMIT_MS, type UpdateProcess } from './runner';
 
 /** After the window is first shown, or shown again with a check due. */
@@ -102,6 +103,10 @@ interface Asked {
   progress: number | null;
   updatedTo: string | null;
   failure: UpdateFailure | null;
+  /** A failed move to a newer major: the old version put back, or the line that does it. */
+  putBack: PutBack | null;
+  /** What the failed step printed, when the update had steps: where its last line is read. */
+  said: string | null;
 }
 
 const realTimers: Timers = {
@@ -166,7 +171,11 @@ export class ToolUpdatesChecker {
         failure: asked?.failure ?? null,
         error: enabled ? entry.error : null,
         major: enabled ? entry.major : null,
-        said: asked?.phase === 'failed' ? saidOf(this.#output.get(entry.providerId) ?? '') : null,
+        putBack: asked?.phase === 'failed' ? asked.putBack : null,
+        said:
+          asked?.phase === 'failed'
+            ? saidOf(asked.said ?? this.#output.get(entry.providerId) ?? '')
+            : null,
       });
     }
     return {
@@ -341,6 +350,8 @@ export class ToolUpdatesChecker {
       progress: null,
       updatedTo: null,
       failure: null,
+      putBack: null,
+      said: null,
     });
   }
 
@@ -386,6 +397,8 @@ export class ToolUpdatesChecker {
     asked.progress = null;
     asked.failure = null;
     asked.updatedTo = null;
+    asked.putBack = null;
+    asked.said = null;
     this.#emit();
     const before = this.#entries.get(providerId)?.installed ?? null;
     let wake: () => Promise<void> = () => Promise.resolve();
@@ -423,6 +436,16 @@ export class ToolUpdatesChecker {
       current.process = process;
       const end = await process.ended;
       output = process.output();
+      asked.said = process.failedOutput?.() ?? null;
+      const restored = process.restored?.() ?? null;
+      const restore = launch.steps?.restore;
+      if (restored !== null && restore !== undefined && before !== null) {
+        asked.putBack = {
+          version: before,
+          done: restored,
+          command: typedCommand(commandLine(restore)),
+        };
+      }
       const read = this.#o.classify ?? ((run: Classified) => classify(run));
       failure = read({ end, output, launch, folder: asked.plan.folder, limitMs });
       if (end.how === 'notStarted' && end.error !== null && output === '') output = end.error;

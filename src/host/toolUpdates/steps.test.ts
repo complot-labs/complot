@@ -88,10 +88,34 @@ describe('an update made of steps', () => {
     expect(steps[2]?.launch).toEqual(STEPS.restore);
     steps[2]?.exit(0, 'added 3 packages');
     expect(await run.ended).toMatchObject({ code: 1, how: 'exit' });
+    expect(run.restored?.()).toBe(true);
+    // The tool's own last line is the failed step's, not the put-back's.
+    expect(run.failedOutput?.()).toBe('npm error code ECONNRESET');
     expect(run.output()).toContain('npm error code ECONNRESET');
     expect(run.output()).toContain(
       "> npm install -g --prefix 'C:\\npm' --prefer-offline old-cli@1.19.6",
     );
+  });
+
+  it('says when the old version could not be put back either', async () => {
+    const { run, steps } = started();
+    await flush();
+    steps[0]?.exit(0, 'removed 3 packages');
+    await flush();
+    steps[1]?.exit(1, 'npm error code ECONNRESET');
+    await flush();
+    steps[2]?.exit(1, 'npm error code ECONNRESET');
+    expect(await run.ended).toMatchObject({ code: 1, how: 'exit' });
+    expect(run.restored?.()).toBe(false);
+  });
+
+  it('has nothing to put back when the move went well or never removed anything', async () => {
+    const { run, steps } = started();
+    await flush();
+    steps[0]?.exit(1, 'npm error code EPERM');
+    await run.ended;
+    expect(run.restored?.()).toBeNull();
+    expect(run.failedOutput?.()).toBe('npm error code EPERM');
   });
 
   it('stops the running step and starts no other when it is stopped', async () => {

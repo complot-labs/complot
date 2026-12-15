@@ -33,6 +33,8 @@ export function startSteps(
   let current: UpdateProcess | null = null;
   let stopped = false;
   let done = '';
+  let restored: boolean | null = null;
+  let failed: string | null = null;
   const said = (): string => {
     const text = `${done}${current === null ? '' : current.output()}`;
     return text.length > OUTPUT_LIMIT ? text.slice(-OUTPUT_LIMIT) : text;
@@ -47,6 +49,7 @@ export function startSteps(
     current = process;
     const end = await process.ended;
     const output = process.output();
+    if (!succeeded(end) && failed === null) failed = output;
     done = `${done}${output}${output === '' || output.endsWith('\n') ? '' : '\n'}`;
     current = null;
     return end;
@@ -56,7 +59,7 @@ export function startSteps(
     if (!succeeded(removed)) return removed;
     const installed = await run(steps.install, true);
     if (succeeded(installed)) return installed;
-    await run(steps.restore, false);
+    restored = succeeded(await run(steps.restore, false));
     return installed;
   })();
   return {
@@ -65,6 +68,8 @@ export function startSteps(
     },
     ended,
     output: said,
+    restored: () => restored,
+    failedOutput: () => failed,
     stop: async () => {
       stopped = true;
       await current?.stop();

@@ -788,3 +788,88 @@ describe('a newer major Complot was checked with', () => {
     expect(t.runs).toHaveLength(0);
   });
 });
+
+describe('a move to a newer major that fails', () => {
+  /** A run made of steps: the install failed, and the old version came back or did not. */
+  class FailedMove extends FakeRun {
+    back: boolean | null = null;
+    failedText: string | null = null;
+    readonly restored = () => this.back;
+    readonly failedOutput = () => this.failedText;
+  }
+
+  function moving() {
+    const moves: FailedMove[] = [];
+    const t = setup({
+      plan: (provider) => ({
+        install: 'npm',
+        feed: { kind: 'text', url: `http://127.0.0.1:9/${provider.id}` },
+        launch: { file: `C:/tools/${provider.id}.exe`, args: ['update'] },
+        command: null,
+        folder: 'C:/tools',
+        major: {
+          checked: 3,
+          successor: {
+            feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
+            command: 'claude upgrade --major',
+            convertsData: true,
+          },
+        },
+        move: { prefix: 'C:\\npm', from: 'old-cli', to: '@maker/cli' },
+      }),
+      start: (launch, progress) => {
+        const run = new FailedMove(launch, progress);
+        moves.push(run);
+        return run;
+      },
+    });
+    t.latest.claude = '2.3.2';
+    t.latest['claude-next'] = '3.1.0';
+    return { ...t, moves };
+  }
+
+  it('says the old version is back, with the failed step’s own last line', async () => {
+    const t = moving();
+    await t.checker.check();
+    t.checker.updateMajor('claude');
+    await settle();
+    const run = t.moves[0];
+    if (run === undefined) throw new Error('no run');
+    run.back = true;
+    run.failedText = 'npm error code ECONNRESET\nnpm error network aborted';
+    run.exit(
+      1,
+      'removed 3 packages\nnpm error code ECONNRESET\nnpm error network aborted\nadded 3 packages',
+    );
+    await settle();
+    expect(t.of('claude')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'network', code: 1 },
+      said: 'npm error network aborted',
+      putBack: {
+        version: '2.3.2',
+        done: true,
+        command: "npm install -g --prefix 'C:\\npm' --prefer-offline old-cli@2.3.2",
+      },
+    });
+    // Still told, so it can be asked for again.
+    expect(t.of('claude')?.major).toMatchObject({ version: '3.1.0', updatable: true });
+  });
+
+  it('says when it could not be put back, with the line that does it', async () => {
+    const t = moving();
+    await t.checker.check();
+    t.checker.updateMajor('claude');
+    await settle();
+    const run = t.moves[0];
+    if (run === undefined) throw new Error('no run');
+    run.back = false;
+    run.exit(1, 'npm error code ECONNRESET');
+    await settle();
+    expect(t.of('claude')?.putBack).toEqual({
+      version: '2.3.2',
+      done: false,
+      command: "npm install -g --prefix 'C:\\npm' --prefer-offline old-cli@2.3.2",
+    });
+  });
+});

@@ -27,7 +27,7 @@ import {
   useToolUpdates,
 } from './store';
 import { toolUpdatesStrings } from './strings';
-import { byHand, exitCodeOf, failureLine, fixLine, retries, waitLine } from './words';
+import { byHand, exitCodeOf, failureLine, fixLine, putBackWords, retries, waitLine } from './words';
 import './tool-updates.css';
 
 /** Every action of a tool's card has one shape and one height. */
@@ -215,8 +215,16 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
   }
 
   const failed = phase === 'failed' ? failure : null;
-  const retry = failed !== null && retries(failed) && update.updatable && update.available;
-  const command = failed !== null && byHand(failed) ? update.command : null;
+  // A failed move to a newer major: its own words about the old version, and no Try again (the
+  // newer major's Update comes back once this is closed).
+  const back =
+    failed !== null && update.putBack !== null
+      ? putBackWords(update.putBack, provider.name, s)
+      : null;
+  const retry =
+    back === null && failed !== null && retries(failed) && update.updatable && update.available;
+  const command =
+    back !== null ? back.command : failed !== null && byHand(failed) ? update.command : null;
 
   return (
     <section
@@ -266,7 +274,10 @@ export function UpdateBlock({ provider }: { readonly provider: ProviderStatus })
             .join(' · ')}
         </p>
       )}
-      {failed !== null && <p className="tu-fix">{fixLine(failed, provider.name, s)}</p>}
+      {back !== null && <p className="tu-fix">{back.line}</p>}
+      {failed !== null && (
+        <p className="tu-fix">{back?.fix ?? fixLine(failed, provider.name, s)}</p>
+      )}
       {(retry || command !== null) && (
         <div className="tu-actions">
           {retry && (
