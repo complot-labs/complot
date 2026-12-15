@@ -42,7 +42,7 @@ import {
   parseModelState,
   resolveValues,
 } from './controls.ts';
-import { BILLING_METHOD, grokLimits } from './limits.ts';
+import { grokLimits, usageMethods } from './limits.ts';
 import { grokWords } from './strings.ts';
 import { grokToolHooks } from './tools.ts';
 
@@ -498,6 +498,11 @@ export class GrokDriver implements ProviderDriver {
 
   async #billing(env: Readonly<Record<string, string>> | undefined): Promise<unknown> {
     const home = grokHomeOf(env);
+    // Grok 1 answers `_x.ai/billing`, Grok 2 `_x.ai/account/usage`: the version picks the first
+    // asked, and a "method not found" moves to the other.
+    const methods = usageMethods(this.#version);
+    const unknown = (error: unknown) =>
+      error instanceof RpcFailure && error.code === METHOD_NOT_FOUND;
     for (const session of this.#sessions) {
       if (!session.running) {
         this.#sessions.delete(session);
@@ -505,11 +510,15 @@ export class GrokDriver implements ProviderDriver {
       }
       // Another account's session would answer for that account.
       if ((this.#sessionHomes.get(session) ?? null) !== home) continue;
-      try {
-        return await session.handle.request(BILLING_METHOD, {}, BILLING_TIMEOUT_MS);
-      } catch (error) {
-        if (error instanceof RpcFailure && error.code === METHOD_NOT_FOUND) throw error;
-        this.#context.log.debug('usage on a running session failed', { error: String(error) });
+      for (const [index, method] of methods.entries()) {
+        try {
+          return await session.handle.request(method, {}, BILLING_TIMEOUT_MS);
+        } catch (error) {
+          if (unknown(error) && index < methods.length - 1) continue;
+          if (unknown(error)) throw error;
+          this.#context.log.debug('usage on a running session failed', { error: String(error) });
+          break;
+        }
       }
     }
     const located = this.#locate();
@@ -517,6 +526,7 @@ export class GrokDriver implements ProviderDriver {
     // An added home is only ever run by the program itself, never through its npm launcher.
     if (home !== null && !isGrokProgram(located.path)) throw new Error(this.#words().notInstalled);
     mkdirSync(this.#context.cacheDir, { recursive: true });
+    // One process, asked the request of the version the probe saw (no second start for the other).
     const looked = await handshake({
       spec: {
         path: located.path,
@@ -529,7 +539,7 @@ export class GrokDriver implements ProviderDriver {
       timeoutMs: 30_000,
       listenMs: 0,
       signal: this.#life.signal,
-      ask: { method: BILLING_METHOD, params: {}, timeoutMs: BILLING_TIMEOUT_MS },
+      ask: { method: methods[0] ?? '', params: {}, timeoutMs: BILLING_TIMEOUT_MS },
       log: this.#context.log,
     });
     return looked.answer;

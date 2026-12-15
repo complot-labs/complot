@@ -13,7 +13,13 @@ import type { DriverContext, ProviderDriver } from '../../driver.ts';
 import { countProcesses, loadRecording, type Replay, replay } from '../acp/replay.ts';
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { GrokDriver } from './index.ts';
-import { grokLimits, grokWindows } from './limits.ts';
+import {
+  ACCOUNT_USAGE_METHOD,
+  BILLING_METHOD,
+  grokLimits,
+  grokWindows,
+  usageMethods,
+} from './limits.ts';
 import { grokStrings } from './strings.ts';
 
 function fixture(name: string) {
@@ -407,6 +413,14 @@ describe('grok usage, as its own billing request reports it', () => {
     const limits = await driver.limits();
     expect(limits?.windows).toEqual([]);
     expect(limits?.unavailable).toBe(grokStrings.en.limits);
+  });
+
+  it('asks Grok 2 its own usage request first, and Grok 1 (or an unread version) its billing', () => {
+    // Grok 2.0.21 has no `_x.ai/billing` ("unknown ACP extension method") and answers
+    // `_x.ai/account/usage` (signed out: "Authentication required"); 1.0.112 has only billing.
+    expect(usageMethods('2.0.21')).toEqual([ACCOUNT_USAGE_METHOD, BILLING_METHOD]);
+    expect(usageMethods('1.0.112')).toEqual([BILLING_METHOD, ACCOUNT_USAGE_METHOD]);
+    expect(usageMethods(null)).toEqual([BILLING_METHOD, ACCOUNT_USAGE_METHOD]);
   });
 
   it('an answer that holds no share of a period is nothing, not a zero', () => {
