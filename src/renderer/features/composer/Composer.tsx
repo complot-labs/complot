@@ -10,6 +10,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -49,6 +50,7 @@ import { can, sendKind, splitControls, whyNot } from './controls/model';
 import type { ControlScope } from './controls/parts';
 import { SendButton } from './controls/SendButton';
 import { Editor } from './Editor';
+import { type ComposerPlace, PlaceRow } from './PlaceRow';
 import type { CoreListener, EditorCore } from './editor/core';
 import {
   attachmentCount,
@@ -160,6 +162,12 @@ export interface ComposerProps {
   /** Project, workspace and base branch of a thread that has not started. */
   readonly contextStrip?: ContextStripProps;
   /**
+   * A begun conversation that drives a coding tool: the pill is one calm line (attach, add, the
+   * text, the model, the microphone, Send) that grows as the text does, and a quiet row stands
+   * under it with where the thread runs, the access controls and the meters.
+   */
+  readonly place?: ComposerPlace;
+  /**
    * The field row is the same in both: add, the text, the microphone, Send —
    * a capsule on one line, a rounded card once the text wraps. `card` (the
    * default) adds the foot under it, inside the same glass: the access mode,
@@ -228,6 +236,7 @@ export function Composer(props: ComposerProps) {
     microphone,
     recording,
     contextStrip,
+    place,
     className,
   } = props;
   const s = useStrings(composerStrings);
@@ -251,6 +260,14 @@ export function Composer(props: ComposerProps) {
 
   const [blank, setBlank] = useState(true);
   const pill = props.presentation === 'pill';
+  const line = !pill && place !== undefined;
+  /**
+   * The line's text has outgrown one line: it takes the pill's width on a line of its own and
+   * the controls stand under it. It stays so until the field is emptied, so a text at the edge
+   * of fitting never flips between the two shapes.
+   */
+  const [wrapped, setWrapped] = useState(false);
+  if (wrapped && (blank || !line)) setWrapped(false);
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const triggerNow = useRef<Trigger | null>(null);
   const dismissed = useRef<Pick<Trigger, 'kind' | 'start'> | null>(null);
@@ -619,6 +636,26 @@ export function Composer(props: ComposerProps) {
     insertDoc(pastedDoc(event.dataTransfer.getData('text/plain')));
   };
 
+  // The line watches its text: once it needs a second line, the shape changes (see `wrapped`).
+  useLayoutEffect(() => {
+    if (!line || wrapped || blank) return;
+    const root = core.current?.root ?? editorRoot.current;
+    if (root === null || root === undefined) return;
+    const check = (): void => {
+      const style = getComputedStyle(root);
+      const lineHeight = Number.parseFloat(style.lineHeight);
+      const inner =
+        root.scrollHeight -
+        Number.parseFloat(style.paddingTop) -
+        Number.parseFloat(style.paddingBottom);
+      if (lineHeight > 0 && inner > lineHeight * 1.5) setWrapped(true);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [line, wrapped, blank]);
+
   // ------------------------------------------------------------------- send
 
   const kind = sendKind({
@@ -882,6 +919,7 @@ export function Composer(props: ComposerProps) {
           )}
         </div>
         {contextStrip !== undefined && <ContextStrip {...contextStrip} />}
+        {place !== undefined && <PlaceRow {...place} access={[]} scope={null} context={null} />}
       </div>
     );
   }
@@ -904,12 +942,17 @@ export function Composer(props: ComposerProps) {
     if (asked !== null && performance.now() - asked.at < MENU_HANDOVER_MS) asked.run();
   };
   const isRecording = recording !== undefined && recording !== null && recording !== false;
+  // On the line the access controls and the context ring move to the quiet row under it.
+  const access = line ? splitControls(controls).access : [];
+  const inPill = line ? controls.filter((control) => control.role !== 'access') : controls;
 
   return (
     <div
       className={cx('composer', className)}
       data-state={sending ? 'sending' : state}
       data-presentation={pill ? 'pill' : 'card'}
+      data-shape={line ? 'line' : undefined}
+      data-wrapped={line && wrapped ? '' : undefined}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the card takes drops; everything a drop does is also in the + menu */}
       <div
@@ -940,14 +983,14 @@ export function Composer(props: ComposerProps) {
         )}
         <ControlsRow
           scope={scope}
-          controls={controls}
+          controls={inPill}
           providers={providers}
           canSwitchProvider={canSwitchProvider}
           onProviderChange={props.onProviderChange}
           loadControls={props.loadControls}
           onOpenProviderSettings={onOpenSettings}
           onHandOff={props.onHandOff}
-          context={context}
+          context={line ? null : context}
           recording={isRecording}
           bare={pill}
           onAttach={images ? () => openPicker(imageInput) : undefined}
@@ -992,6 +1035,9 @@ export function Composer(props: ComposerProps) {
         onClose={dismiss}
       />
       {contextStrip !== undefined && <ContextStrip {...contextStrip} />}
+      {line && place !== undefined && (
+        <PlaceRow {...place} access={access} scope={scope} context={context} />
+      )}
       {hasAttach && (
         <>
           <input

@@ -2031,15 +2031,22 @@
     min-width: 0;
   }
   /*
-   * Empty: the bigger pill's middle sits a little below the middle of the height (56 %), wider
-   * than the column; the greeting above it, suggestions below.
+   * Empty: the bigger pill's middle sits a little below the middle of the height (56 %), as
+   * wide as the column, so it keeps its width on the way down; the greeting above it,
+   * suggestions below.
    */
   .th-stage[data-empty] > .th-dock {
     top: max(56%, calc(var(--type-hero-line) * 2 + var(--space-48) * 2));
-    max-width: calc(var(--column-w) + 2 * var(--space-32) + 2 * var(--th-gutter));
     bottom: auto;
     padding-bottom: 0;
     translate: 0 -50%;
+  }
+  /* With the mark above the question the top keeps room for it too. */
+  .th-stage[data-empty]:has(.th-greeting[data-marked]) > .th-dock {
+    top: max(
+      56%,
+      calc(var(--type-hero-line) * 2 + var(--space-40) + var(--space-16) + var(--space-48) * 2)
+    );
   }
   /*
    * Behind an empty thread something moves (the dot field): glass never sits over motion, so
@@ -2148,6 +2155,32 @@
     text-align: center;
     text-wrap: balance;
     user-select: none;
+  }
+  /*
+   * The app's mark above the question, in the ink of the words. It has one quiet life: it
+   * settles into place when the screen opens and again when the project changes, then rests.
+   */
+  .th-greeting[data-marked] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-16);
+  }
+  .th-greeting-mark {
+    display: block;
+    line-height: 0;
+    animation: th-mark-settle var(--dur-4) var(--ease-out) both;
+  }
+  .th-greeting-words {
+    max-width: 100%;
+    animation: th-word var(--dur-3) var(--ease-out) both;
+  }
+  @keyframes th-mark-settle {
+    from {
+      opacity: 0;
+      scale: calc(1 - 0.12 * var(--move));
+      rotate: calc(-12deg * var(--move));
+    }
   }
   .th-suggestions {
     position: absolute;

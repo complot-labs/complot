@@ -7,6 +7,7 @@
 
 export { Composer, type ComposerProps } from './Composer';
 export { ContextStrip } from './ContextStrip';
+export type { ComposerPlace } from './PlaceRow';
 export { AccessControl, type AccessControlProps } from './controls/AccessControl';
 export { ModelControl, type ModelControlProps } from './controls/ModelControl';
 export {

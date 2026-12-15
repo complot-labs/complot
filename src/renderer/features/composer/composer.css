@@ -315,18 +315,18 @@
     }
   }
   /*
-   * A new thread's pill is the bigger one (docs/design.md §5.6): wider (the stage widens its
-   * dock), room for three lines before a word is written, and the text a step larger. On the
-   * first send it takes the docked size on the same curve, over the same time, as its travel
-   * down, so it arrives at its place and size together.
+   * A new thread's pill is the bigger one (docs/design.md §5.6): room for two lines before a
+   * word is written, and the text a step larger. On the first send it takes the docked shape on
+   * the same curve, over the same time, as its travel down, so it arrives at its place and size
+   * together.
    */
-  /* On a thread's stage the dock gives the pill its width, the column's or a new thread's wider one. */
+  /* On a thread's stage the dock gives the pill its width: the column's. */
   .th-dock .composer {
     max-width: none;
   }
   .th-stage[data-empty] .composer[data-presentation="card"] .composer-editor {
     --composer-big-line: calc(var(--type-prose-line) * 12 / 11);
-    min-height: calc(var(--composer-big-line) * 3 + var(--space-20) + var(--space-8));
+    min-height: calc(var(--composer-big-line) * 2 + var(--space-20) + var(--space-8));
     padding: var(--space-20) var(--space-20) var(--space-8);
     font-size: calc(var(--type-prose) * 8 / 7);
     line-height: var(--composer-big-line);
@@ -334,6 +334,74 @@
       inset-inline: var(--space-20);
     }
   }
+  /*
+   * ── A begun conversation: one calm line ────────────────────────────────
+   * Attach and add, the text, the model, the microphone and Send on one line of the capsule.
+   * The text keeps a fair share; the model gives up words before it squeezes the text (the
+   * row's own shedding, measured on the foot). Once the text needs a second line it takes the
+   * pill's width on lines of its own and the controls stand under it (`data-wrapped`).
+   */
+  .composer[data-presentation="card"][data-shape="line"] {
+    & > .composer-card {
+      grid-template-columns: auto minmax(min(12rem, 45%), 1fr) minmax(0, auto) auto;
+      grid-template-rows: auto auto;
+      grid-template-areas:
+        "add text foot end"
+        "note note note note";
+      align-items: end;
+    }
+    & .composer-editor {
+      padding: var(--space-12) var(--space-6);
+      &[data-empty]::before {
+        inset-inline: var(--space-6);
+      }
+    }
+    & .composer-add {
+      padding: var(--pill-inset) 0 var(--pill-inset) var(--pill-inset);
+      &:empty {
+        padding: 0 0 0 var(--space-12);
+      }
+    }
+    & .composer-foot {
+      justify-content: flex-end;
+      padding: var(--pill-inset) 0;
+    }
+    & .composer-left:empty {
+      display: none;
+    }
+    & .composer-right {
+      padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-2);
+    }
+    /* While dictating the strip stands in for the microphone and Send: the model gives it room. */
+    & .composer-card:has(.composer-right[data-recording]) .composer-foot {
+      display: none;
+    }
+  }
+  .composer[data-presentation="card"][data-shape="line"][data-wrapped] {
+    & > .composer-card {
+      grid-template-rows: auto auto auto;
+      grid-template-areas:
+        "text text text text"
+        "note note note note"
+        "add . foot end";
+    }
+    & .composer-editor {
+      padding: var(--space-12) var(--space-16) var(--space-4);
+      &[data-empty]::before {
+        inset-inline: var(--space-16);
+      }
+    }
+    & .composer-add {
+      padding: 0 0 var(--pill-inset) var(--pill-inset);
+    }
+    & .composer-foot {
+      padding: 0 0 var(--pill-inset);
+    }
+    & .composer-right {
+      padding: 0 var(--pill-inset) var(--pill-inset) var(--space-2);
+    }
+  }
+
   /* The model reads first in the row: its name in the medium weight, its effort in the second ink. */
   .composer-model .ui-chev-label {
     font-weight: var(--weight-medium);
@@ -616,6 +684,87 @@
     line-height: var(--type-meta-line);
     white-space: nowrap;
   }
+  /*
+   * ── The quiet row under a begun conversation's line ─────────────────────
+   * Outside the glass, in meta type and the second ink: where the thread runs at the start,
+   * the access controls and the meters at the end. Its pieces open what they name; under the
+   * pointer, or while what they opened is open, they take the first ink.
+   */
+  .composer-under {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-width: 0;
+    padding-inline: var(--space-8);
+    color: var(--text-2);
+  }
+  .composer-under-place,
+  .composer-under-end {
+    display: flex;
+    align-items: center;
+    gap: 0 var(--space-2);
+    min-width: 0;
+  }
+  .composer-under-place > * {
+    min-width: 0;
+  }
+  .composer-under-end {
+    flex: none;
+    & > * {
+      flex: none;
+    }
+  }
+  .composer-under .ui-chev {
+    height: var(--h-control-xs);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    &:not([data-tone]) {
+      color: var(--text-2);
+    }
+    &:not([data-tone]):is(:active, [data-popup-open], [aria-expanded="true"], [aria-pressed="true"]) {
+      color: var(--text);
+    }
+    & .ui-icon {
+      width: var(--icon-sm);
+      height: var(--icon-sm);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .composer-under .ui-chev:not([data-tone]):hover {
+      color: var(--text);
+    }
+  }
+  /* A piece with nothing to open: the same glyph and words, not a control. */
+  .composer-under-word {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-6);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    user-select: none;
+  }
+  .composer-under-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The lines the branch changed, each in its diff color, the way a thread's row writes them. */
+  .composer-under-counts {
+    display: inline-flex;
+    gap: var(--space-4);
+    font-variant-numeric: tabular-nums;
+    & > [data-diff="add"] {
+      color: var(--diff-add);
+    }
+    & > [data-diff="del"] {
+      color: var(--diff-del);
+    }
+  }
+
   /*
    * Mid-stage the card's menus open downward, over the strip: they covered half of it and
    * stumps of its chips showed beside the menu. While a menu of the card is open the strip

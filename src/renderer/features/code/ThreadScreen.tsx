@@ -28,6 +28,7 @@ import {
   type ComposerDraft,
   type ComposerHandle,
   type ComposerMessage,
+  type ComposerPlace,
   type ComposerProps,
   type ContextStripProps,
   type FileSearch,
@@ -37,7 +38,7 @@ import { ContinuingLine, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
-import { SidePanelFrame, useSectionVisible } from '../shell';
+import { SidePanelFrame, shell, usePanelOpen, useSectionVisible } from '../shell';
 import {
   type FileRef,
   StatusLine,
@@ -47,7 +48,7 @@ import {
   type ThreadSuggestion,
 } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
-import { resetSaid, UsageWarning } from '../usage';
+import { resetSaid, UsageIndicator, UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -916,6 +917,37 @@ function Screen() {
   // -------------------------------------------------------------- render
 
   const hasPanel = PanelHost !== null && context !== null;
+  const panelOpen = usePanelOpen();
+  // A begun conversation: the quiet row under its line says where it runs.
+  const place = ((): ComposerPlace | undefined => {
+    if (thread === undefined) return undefined;
+    const projectId =
+      workspace?.projectId ?? (thread.scope.kind === 'project' ? thread.scope.projectId : null);
+    const owner =
+      projectId === null ? undefined : data.projects.find((entry) => entry.id === projectId);
+    const branchName = workspace?.branch ?? branch;
+    return {
+      project:
+        owner === undefined ? null : { name: owner.name, folder: folder ?? owner.path },
+      branch:
+        branchName === null
+          ? null
+          : {
+              name: branchName,
+              worktree: workspace?.kind === 'worktree',
+              changes: workspace?.changes ?? null,
+            },
+      ...(folder === null
+        ? {}
+        : {
+            onOpenFolder: () => {
+              host.call('files.openDefault', { path: folder }).catch(report);
+            },
+          }),
+      ...(hasPanel ? { onTogglePanel: () => shell.togglePanel(), panelOpen } : {}),
+      ...(provider === null ? {} : { usage: <UsageIndicator providerId={provider.id} /> }),
+    };
+  })();
   const state = thread?.state ?? 'idle';
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
     // Ctrl+Enter on the empty thread starts it and stays here for the next one.
@@ -941,6 +973,8 @@ function Screen() {
         <div ref={stage} className="code-stage" onKeyDownCapture={onKeyDownCapture}>
           <ThreadStage
             empty={empty}
+            // The question names the project chosen in the box under it.
+            project={project?.name ?? null}
             suggestions={suggestions}
             // The tool chosen for the new thread near or at its plan's limit: said before the
             // first message, in the words of the line a thread shows above its pill.
@@ -1072,6 +1106,7 @@ function Screen() {
                 onSend={onSend}
                 onStop={onStop}
                 {...(strip === undefined ? {} : { contextStrip: strip })}
+                {...(place === undefined ? {} : { place })}
                 autoFocus
               />
             }
