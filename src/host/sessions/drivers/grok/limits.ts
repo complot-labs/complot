@@ -3,6 +3,14 @@
  * its `_x.ai/billing` request, the figure behind its own `/usage`. Grok counts
  * the plan in credits over one period at a time (a week on the plans seen),
  * and says how much of the period's credits are used.
+ *
+ * Checked on Grok 1.0.112 (2026-12-14): its usage screen titles the figure
+ * "Usage" and names the row by the period, "Weekly limit" or "Monthly limit";
+ * its `grok usage` command refuses to show the plan's usage on this computer
+ * ("Run /usage inside grok instead"), so the billing request is the one way.
+ * Its answer leaves a field out when the value is zero: at the start of a
+ * week nobody has used yet, `creditUsagePercent` is absent while the period
+ * is there (recorded in `fixtures/billing-new-week.jsonl`).
  */
 
 import type { LimitWindow, ProviderLimits } from '../../../../shared/sessions.ts';
@@ -10,13 +18,13 @@ import type { LimitWindow, ProviderLimits } from '../../../../shared/sessions.ts
 /** Grok's own request for its billing figure. */
 export const BILLING_METHOD = '_x.ai/billing';
 
-/** What Grok calls the length of a period, to the span a window is named by. */
-const PERIODS: Readonly<Record<string, string>> = {
-  USAGE_PERIOD_TYPE_DAILY: 'daily',
-  USAGE_PERIOD_TYPE_WEEKLY: 'weekly',
-  USAGE_PERIOD_TYPE_MONTHLY: 'monthly',
-  USAGE_PERIOD_TYPE_YEARLY: 'annual',
-  USAGE_PERIOD_TYPE_ANNUAL: 'annual',
+/** Grok's period types, to the name its usage screen gives the row. */
+const PERIODS: Readonly<Record<string, { id: string; label: string }>> = {
+  USAGE_PERIOD_TYPE_DAILY: { id: 'daily', label: 'Daily limit' },
+  USAGE_PERIOD_TYPE_WEEKLY: { id: 'weekly', label: 'Weekly limit' },
+  USAGE_PERIOD_TYPE_MONTHLY: { id: 'monthly', label: 'Monthly limit' },
+  USAGE_PERIOD_TYPE_YEARLY: { id: 'annual', label: 'Annual limit' },
+  USAGE_PERIOD_TYPE_ANNUAL: { id: 'annual', label: 'Annual limit' },
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -32,23 +40,28 @@ function isoMs(value: unknown): number | null {
 
 /**
  * The windows Grok's billing answer holds; `null` when the answer carries no
- * share of a period (a plan billed some other way): nothing is made up then.
+ * period to count in (a plan billed some other way): nothing is made up then.
+ * A period it names with no share is a period nothing was used in yet: 0 %.
  */
 export function grokWindows(answer: unknown): LimitWindow[] | null {
   const config = record(record(answer)?.config);
-  const percent = config?.creditUsagePercent;
-  if (config === null || typeof percent !== 'number' || !Number.isFinite(percent)) return null;
+  if (config === null) return null;
+  const given = config.creditUsagePercent;
   const period = record(config.currentPeriod);
+  const named = PERIODS[typeof period?.type === 'string' ? period.type : ''];
+  let percent: number;
+  if (typeof given === 'number' && Number.isFinite(given)) percent = given;
+  // Left out beside a period it names: the zero Grok's answer does not write.
+  else if (given === undefined && named !== undefined) percent = 0;
+  else return null;
   const start = isoMs(period?.start) ?? isoMs(config.billingPeriodStart);
   const end = isoMs(period?.end) ?? isoMs(config.billingPeriodEnd);
-  const type = typeof period?.type === 'string' ? period.type : '';
-  const span = PERIODS[type] ?? '';
   const duration = start !== null && end !== null && end > start ? end - start : null;
   return [
     {
-      id: span === '' ? 'credits' : span,
-      // Grok counts credits: "Weekly credits", as its period is named.
-      label: span === '' ? 'credits' : `${span} credits`,
+      id: named?.id ?? 'credits',
+      // Grok's own row name; a period it gives no name is counted in credits, as it says.
+      label: named?.label ?? 'credits',
       usedPercent: Math.max(0, Math.min(100, Math.round(percent * 10) / 10)),
       resetsAt: end,
       ...(duration === null ? {} : { durationMs: duration }),

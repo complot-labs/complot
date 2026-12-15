@@ -21,6 +21,9 @@ export const usageStrings = defineStrings({
     asOf: (ago: string) => `As of ${ago} ago`,
     asOfFailed: (ago: string) => `As of ${ago} ago · could not be read again`,
     reading: 'Reading usage…',
+    // A tool with no figure that refused a turn on its limit: its own sentence, untouched.
+    refused: (tool: string, text: string) => `${tool} said: ${text}`,
+    seen: (clock: string) => `Seen ${clock}`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} used`,
     // A full window is said in these words in every place, in place of "100 %".
     reached: 'Limit reached',
@@ -53,6 +56,8 @@ export const usageStrings = defineStrings({
     asOf: (ago: string) => `Leído hace ${ago}`,
     asOfFailed: (ago: string) => `Leído hace ${ago} · no se pudo actualizar`,
     reading: 'Leyendo el uso…',
+    refused: (tool: string, text: string) => `${tool} dijo: ${text}`,
+    seen: (clock: string) => `Visto ${aLaHora(clock)}`,
     warning: (limit: string, percent: string) => `${limit}: ${percent} usado`,
     reached: 'Límite alcanzado',
     reachedOf: (limit: string) => `${limit} alcanzado`,

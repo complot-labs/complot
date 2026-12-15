@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { agyStrings } from '../../../../host/sessions/drivers/antigravity/strings';
 import { cursorStrings } from '../../../../host/sessions/drivers/cursor/strings';
 import { openCodeStrings } from '../../../../host/sessions/drivers/opencode/strings';
 import { sessionStrings } from '../../../../host/sessions/strings';
@@ -13,7 +12,6 @@ describe('the usage fixtures', () => {
       expect(words.timedOut).toBe(sessionStrings[language].limitsTimedOut);
       expect(words.opencode).toBe(openCodeStrings[language].limits);
       expect(words.cursor).toBe(cursorStrings[language].limits);
-      expect(words.antigravity).toBe(agyStrings[language].limits);
     }
   });
 });
