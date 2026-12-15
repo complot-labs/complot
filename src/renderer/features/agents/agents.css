@@ -2437,6 +2437,8 @@
     align-items: center;
     gap: var(--space-12);
     & > [data-action="to-schedule"] {
+      /* On the Add button's line, not at the top (a link elsewhere starts at the top). */
+      align-self: center;
       color: var(--text-2);
       font-size: var(--type-ui);
       line-height: var(--type-ui-line);
