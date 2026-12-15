@@ -782,16 +782,16 @@ describe('an install that moves to another package', () => {
 
   it('an update with no move writes no note', async () => {
     const t = moving();
-    t.latest.grok = '2.0.21';
+    t.latest.grok = '1.0.113';
     t.setInstalled([tool('claude', '3.1.0'), tool('codex', '0.172.0'), tool('grok', '1.0.112')]);
     await t.checker.check();
     t.checker.update('grok');
     await settle();
-    t.bump('grok', '2.0.21');
+    t.bump('grok', '1.0.113');
     t.runs[0]?.exit(0);
     await settle();
     expect(t.notes).toEqual([]);
-    expect(t.of('grok')).toMatchObject({ phase: 'done', updatedTo: '2.0.21' });
+    expect(t.of('grok')).toMatchObject({ phase: 'done', updatedTo: '1.0.113' });
   });
 });
 

@@ -175,7 +175,51 @@ describe('how a tool is checked and updated', () => {
     }
   });
 
-  it('updates Grok, from npm or its own installer, by putting the maker’s build in its program’s place', () => {
+  it('updates Grok 1 as its install does, never to the unified build', () => {
+    const grok = join(HOME, '.grok', 'bin', 'grok.exe');
+    const npmFiles = [
+      join(NPM, 'grok.cmd'),
+      join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
+    ];
+    // From npm: npm itself, into the prefix the package sits in (its README: "npm i -g
+    // @xai-official/grok@latest"), read from the npm registry.
+    expect(planFor(provider('grok', grok, '1.0.112'), context(npmFiles))).toEqual({
+      install: 'npm',
+      feed: { kind: 'npm', package: '@xai-official/grok' },
+      launch: {
+        file: 'npm.cmd',
+        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
+      },
+      command: `npm.cmd install -g --prefix ${quoted(NPM)} @xai-official/grok@latest`,
+      folder: NPM,
+    });
+    // From the maker's own installer: its own `grok update`.
+    expect(planFor(provider('grok', grok, '1.0.112'), context())).toEqual({
+      install: 'native',
+      feed: { kind: 'npm', package: '@xai-official/grok' },
+      launch: { file: grok, args: ['update'] },
+      command: `& ${quoted(grok)} update`,
+      folder: join(HOME, '.grok', 'bin'),
+    });
+    // Its install script and the tool read `GROK_HOME` before `~/.grok` (bin/postinstall.js of
+    // @xai-official/grok 1.0.112, read 2026-12-14).
+    const moved = join('D:', 'tools', 'grok-home');
+    const movedGrok = join(moved, 'bin', 'grok.exe');
+    const withHome: PlanContext = { ...context(), env: { ...context().env, GROK_HOME: moved } };
+    expect(planFor(provider('grok', movedGrok), withHome)?.folder).toBe(join(moved, 'bin'));
+    // Anywhere else (a package manager of the system, a copy): told only.
+    const elsewhere = planFor(provider('grok', join('D:', 'bin', 'grok.exe')), context());
+    expect(elsewhere).toMatchObject({ install: 'other', launch: null, command: null });
+    // Nothing of a Grok 1 plan reads or names the unified build.
+    for (const files of [npmFiles, []]) {
+      expect(
+        JSON.stringify(planFor(provider('grok', grok, '1.0.112'), context(files))),
+      ).not.toMatch(/x\.ai|unified/);
+    }
+  });
+
+  it('updates Grok 2 within the unified build by putting the maker’s build in its program’s place', () => {
+    // Reached by the person's own `grok update --channel unified` (docs.grok.com/build/whats-new).
     const grok = join(HOME, '.grok', 'bin', 'grok.exe');
     const npmFiles = [
       join(NPM, 'grok.cmd'),
@@ -185,7 +229,7 @@ describe('how a tool is checked and updated', () => {
       [npmFiles, 'npm'],
       [[], 'native'],
     ] as const) {
-      expect(planFor(provider('grok', grok, '1.0.112'), context(files))).toEqual({
+      expect(planFor(provider('grok', grok, '2.0.21'), context(files))).toEqual({
         install,
         feed: { kind: 'text', url: 'https://x.ai/cli/unified/latest-windows' },
         launch: {
@@ -197,22 +241,14 @@ describe('how a tool is checked and updated', () => {
         folder: join(HOME, '.grok', 'bin'),
       });
     }
-    // Grok 2 is updated the same way: npm's `latest` stays at 1.0.x.
-    expect(planFor(provider('grok', grok, '2.0.21'), context(npmFiles))?.launch?.unpack).toEqual({
-      kind: 'grok',
-      base: 'https://x.ai/cli/unified',
-      exe: grok,
-      arch: 'x64',
+    // Anywhere else: told only, from its own feed (npm's `latest` is 1.0.x).
+    const elsewhere = planFor(provider('grok', join(NPM, 'grok.cmd'), '2.0.21'), context(npmFiles));
+    expect(elsewhere).toMatchObject({
+      install: 'other',
+      feed: { kind: 'text', url: 'https://x.ai/cli/unified/latest-windows' },
+      launch: null,
+      command: null,
     });
-    // Its install script and the tool read `GROK_HOME` before `~/.grok` (bin/postinstall.js of
-    // @xai-official/grok 1.0.112, read 2026-12-14).
-    const moved = join('D:', 'tools', 'grok-home');
-    const movedGrok = join(moved, 'bin', 'grok.exe');
-    const withHome: PlanContext = { ...context(), env: { ...context().env, GROK_HOME: moved } };
-    expect(planFor(provider('grok', movedGrok), withHome)?.folder).toBe(join(moved, 'bin'));
-    // Anywhere else (a package manager of the system, a copy, npm's launcher itself): told only.
-    const elsewhere = planFor(provider('grok', join(NPM, 'grok.cmd')), context(npmFiles));
-    expect(elsewhere).toMatchObject({ install: 'other', launch: null, command: null });
   });
 
   it('writes the update command as a person types it', () => {
@@ -279,7 +315,7 @@ describe('how a tool is checked and updated', () => {
   });
 
   it('reads only the hosts it names', () => {
-    const paths: [string, string, string[]][] = [
+    const paths: [string, string, string[], string?][] = [
       ['claude', join(HOME, '.local', 'bin', 'claude.exe'), []],
       [
         'codex',
@@ -287,6 +323,7 @@ describe('how a tool is checked and updated', () => {
         [join(NPM, 'codex.cmd')],
       ],
       ['grok', join(HOME, '.grok', 'bin', 'grok.exe'), []],
+      ['grok', join(HOME, '.grok', 'bin', 'grok.exe'), [], '2.0.21'],
       ['opencode', join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'), []],
       ['antigravity', join(LOCAL, 'agy', 'bin', 'agy.exe'), []],
       [
@@ -296,8 +333,8 @@ describe('how a tool is checked and updated', () => {
       ],
     ];
     const hosts = new Set<string>();
-    for (const [id, path, files] of paths) {
-      const plan = planFor(provider(id, path), context(files));
+    for (const [id, path, files, version] of paths) {
+      const plan = planFor(provider(id, path, version), context(files));
       expect(plan, id).not.toBeNull();
       if (plan !== null) hosts.add(new URL(feedUrl(plan.feed)).host);
     }
