@@ -99,6 +99,7 @@ function fakeDeps(sessions: FixtureSession[], log?: ReplayLog, tool: FakeTool = 
     authMethod: 'claude.ai',
     apiProvider: 'firstParty',
     subscriptionType: 'max',
+    planTier: 'max_20x',
     orgName: "person@example.com's Organization",
   };
   return {
@@ -211,7 +212,7 @@ describe('claude driver', () => {
       state: 'ready',
       version: '2.1.337',
       path: 'C:/tools/claude.exe',
-      account: { label: null, plan: 'Claude Max' },
+      account: { label: null, plan: 'Claude Ultra' },
     });
     expect(probe.capabilities).toContain('limits');
     expect(JSON.stringify(probe)).not.toContain('@');
@@ -257,15 +258,47 @@ describe('claude driver', () => {
     expect(spanish.map((offer) => offer.choice.label)).toEqual(['Permitir y cambiar a Plan']);
   });
 
-  it('names the plan as the tool does, never by its id', () => {
-    // `claude auth status --json` on 2.1.337 says `"subscriptionType": "max"`; its status
-    // screen says "Claude Max". The badge showed "max".
-    expect(planName('max')).toBe('Claude Max');
+  it('names each plan by the maker’s present name, Max and Ultra apart', () => {
+    // `claude auth status --json` on 2.1.347, the 200-dollar plan: `"subscriptionType": "max"`,
+    // `"planTier": "max_20x"`; its `--text` says "Claude Ultra account". The app said "Claude Max".
+    expect(planName('max', 'max_20x')).toBe('Claude Ultra');
+    expect(planName('max', 'max_5x')).toBe('Claude Max');
     expect(planName('pro')).toBe('Claude Pro');
+    expect(planName('pro', 'pro')).toBe('Claude Pro');
     expect(planName('team')).toBe('Claude Team');
     expect(planName('enterprise')).toBe('Claude Enterprise');
-    expect(planName('something_new')).toBeNull();
+  });
+
+  it('never guesses between Max and Ultra, and draws an unknown value as the tool’s words', () => {
+    // Without a tier the tool does not say which of the two it is: no name, never the wrong one.
+    expect(planName('max')).toBeNull();
+    expect(planName('max', '')).toBeNull();
+    expect(planName('max', null)).toBeNull();
+    // A tier or kind the app does not know is the tool's own words, never a neighbour's name.
+    expect(planName('max', 'max_40x')).toBe('Max 40x');
+    expect(planName('free')).toBe('Free');
+    expect(planName('something_new')).toBe('Something new');
     expect(planName(undefined)).toBeNull();
+    expect(planName(null)).toBeNull();
+    expect(planName('  ')).toBeNull();
+  });
+
+  it('names the plan of an added account from the same function', async () => {
+    const driver = new ClaudeDriver(
+      context(),
+      fakeDeps([], undefined, {
+        auth: {
+          loggedIn: true,
+          authMethod: 'claude.ai',
+          subscriptionType: 'max',
+          planTier: 'max_5x',
+          email: 'ana.lopez@example.com',
+        },
+      }),
+    );
+    expect(
+      (await driver.homeAccount({ CLAUDE_CONFIG_DIR: 'C:/data/accounts/claude/a1' })).account,
+    ).toEqual({ label: 'ana.lopez@example.com', plan: 'Claude Max' });
   });
 
   it('says why plan usage is missing, and when it is signed out or absent', async () => {
