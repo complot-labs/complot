@@ -87,6 +87,11 @@
     height: var(--icon);
     color: var(--text-2);
   }
+  /* The view's own mark before the sub-agent's name; its state stands at the end, by the time. */
+  .th-sub-glyph {
+    flex: none;
+    color: var(--text-2);
+  }
   .th-agent-name {
     min-width: 0;
     overflow: hidden;

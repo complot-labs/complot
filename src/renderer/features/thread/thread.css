@@ -88,6 +88,22 @@
       calc(var(--th-dock-h, 0px) + var(--space-8));
   }
   /*
+   * The map of the scroll says where the person is, so the scrollbar is no second indicator: out
+   * of sight at rest and while scrolling, it shows only with the pointer at the thread's right
+   * edge (`data-edge`, set by the timeline), and stays while it is being dragged. Only the
+   * thread's own scroller (`data-quiet-bar`); an agent's room keeps its bar.
+   */
+  .th-scroll[data-quiet-bar]:hover::-webkit-scrollbar-thumb {
+    background-color: transparent;
+  }
+  .th-scroll[data-quiet-bar][data-edge]::-webkit-scrollbar-thumb {
+    background-color: var(--fill-3);
+  }
+  .th-scroll[data-quiet-bar]::-webkit-scrollbar-thumb:hover,
+  .th-scroll[data-quiet-bar]::-webkit-scrollbar-thumb:active {
+    background-color: var(--line-strong);
+  }
+  /*
    * The thread runs to the edges of its box and scrolls under what floats over its ends: a bar
    * at the top (`--th-head-h`, set by the screen that has one) and the dock at the bottom
    * (`--th-dock-h`, measured by the stage). The column pads itself by both, so the first and
@@ -198,25 +214,28 @@
   }
 
   /*
-   * "Jump to latest": a chip of the material, just above the dock. It appears the moment the
-   * person starts to scroll, over text that is moving, so it is its own layer from the start,
-   * shown and hidden by opacity alone, under the smallest shadow there is.
+   * "Jump to latest": a compact pill just above the dock, with a dense body of its own and a
+   * soft halo of the surface around it, so it reads over a picture as well as over the
+   * background. It appears the moment the person starts to scroll, over text that is moving,
+   * so it is its own layer from the start, shown and hidden by opacity alone.
    */
   .th-jump {
-    --glass-drop: var(--drop-chip);
+    --th-halo: color-mix(in srgb, var(--bg-surface) 72%, transparent);
+    --glass-drop: var(--drop-chip), 0 0 var(--space-16) var(--space-6) var(--th-halo);
     position: absolute;
     bottom: calc(var(--th-dock-h, 0px) + var(--space-12));
     left: 50%;
     z-index: 1;
     display: inline-flex;
     align-items: center;
-    gap: var(--space-6);
-    height: var(--h-control-sm);
+    gap: var(--space-4);
+    height: var(--h-control-xs);
     padding-inline: var(--space-8) var(--space-12);
     border-radius: var(--r-full);
-    color: var(--text-2);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
     white-space: nowrap;
     user-select: none;
     cursor: default;
@@ -234,36 +253,88 @@
         opacity var(--dur-1) var(--ease-out),
         translate var(--dur-1) var(--ease-out);
     }
-    &:hover {
-      color: var(--text);
+    &:active {
+      translate: -50% calc(var(--space-2) * var(--move) / 2);
       transition-duration: var(--dur-0);
     }
   }
   /*
-   * The chip never stands on words: while it shows, the thread is gone before it reaches the
-   * chip, as it is before the dock's own chips. A band of the surface from the card's foot to
-   * just above the chip, the dock's fade over it, under the chip and the dock and over the
-   * thread; it comes and goes with the chip, by opacity alone.
+   * While the pill shows, the thread's own content fades out before it reaches the pill: a mask
+   * on the scroller, nothing painted over the background behind it. The scrollbar's strip at the
+   * right keeps its whole height.
    */
-  .th-jump-band {
+  .th-root[data-away] > .th-scroll {
+    --th-fade-to: calc(var(--th-dock-h, 0px) + var(--space-12) + var(--h-control-xs) / 2);
+    --th-fade-from: calc(var(--th-fade-to) + var(--space-48));
+    mask-image:
+      linear-gradient(to top, transparent var(--th-fade-to), black var(--th-fade-from)),
+      linear-gradient(black, black);
+    mask-size:
+      calc(100% - var(--scrollbar)) 100%,
+      var(--scrollbar) 100%;
+    mask-position:
+      left top,
+      right top;
+    mask-repeat: no-repeat;
+  }
+
+  /*
+   * The map of the scroll: one tick per message of the person, well to the left of the column
+   * with open space between it and the text (never hugging the messages). Longer where the
+   * exchange runs past a screen; the ones on screen in the first ink and a little longer, so the
+   * place reads at a glance; the rest in the third ink. A tick says the message's first words
+   * on hover and goes there on a press. Where the window leaves no room at the left, it goes.
+   */
+  .th-map {
     position: absolute;
-    inset: auto var(--scrollbar) 0;
+    top: calc(var(--th-head-h, 0px) + var(--space-24));
+    bottom: calc(var(--th-dock-h, 0px) + var(--space-24));
+    left: calc(50% - var(--column-w) / 2 - var(--space-48) - var(--space-40));
     z-index: 1;
-    height: calc(var(--th-dock-h, 0px) + var(--space-12) + var(--h-control-sm) + var(--space-8));
-    background: var(--bg-surface);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     pointer-events: none;
-    will-change: opacity;
-    transition: opacity var(--dur-2) var(--ease-out);
+  }
+  .th-map-tick {
+    display: flex;
+    flex: none;
+    align-items: center;
+    width: var(--space-24);
+    height: var(--th-tick-step, var(--space-8));
+    pointer-events: auto;
+    cursor: default;
     &::before {
       content: "";
-      position: absolute;
-      inset: auto 0 100%;
-      height: var(--space-32);
-      background: linear-gradient(to bottom, transparent, var(--bg-surface));
+      width: var(--space-12);
+      height: calc(var(--space-2) * 1.5);
+      border-radius: var(--r-full);
+      background: var(--text-3);
+      transition:
+        width var(--dur-2) var(--ease-out),
+        background-color var(--dur-2) var(--ease-out);
     }
-    &[data-hidden] {
-      opacity: 0;
-      transition-duration: var(--dur-1);
+    &[data-long]::before {
+      width: var(--space-16);
+    }
+    &[data-seen]::before {
+      width: var(--space-16);
+      background: var(--text);
+    }
+    &[data-seen][data-long]::before {
+      width: var(--space-20);
+    }
+    &:hover::before,
+    &:focus-visible::before {
+      width: var(--space-24);
+      background: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  /* No room at the left of the column: the map goes rather than touch the text. */
+  @container thread (width < 912px) {
+    .th-map {
+      display: none;
     }
   }
 

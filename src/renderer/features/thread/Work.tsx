@@ -29,7 +29,7 @@ const GLYPH: Readonly<Record<ToolCategory, IconName>> = {
   search: 'search',
   fetch: 'globe',
   browser: 'app-window',
-  agent: 'bot',
+  agent: 'sub-agent',
   todo: 'list-checks',
   other: 'wrench',
 };
@@ -474,25 +474,151 @@ export interface WorkGroupProps {
   readonly activeId?: string | null;
   /** The time from the group's first action to its last. */
   readonly durationMs?: number;
+  /** When the group's first action started. */
+  readonly startedAt?: number;
+  /** The running turn's newest row: nothing came after these steps yet. */
+  readonly tail?: boolean;
   readonly activity?: string | null;
   /** Remembers whether the person opened the group, across unmounts. */
   readonly groupKey?: string;
 }
 
+function firstStart(nodes: readonly WorkNode[]): number {
+  const first = nodes[0]?.item;
+  if (first === undefined) return Date.now();
+  return first.kind === 'tool' ? first.tool.startedAt : first.at;
+}
+
+/** The top-level step that holds the one under way, and that step itself. */
+function activeIn(
+  nodes: readonly WorkNode[],
+  id: string | null,
+): { readonly top: WorkNode; readonly node: WorkNode } | null {
+  if (id === null) return null;
+  const find = (list: readonly WorkNode[]): WorkNode | null => {
+    for (const node of list) {
+      if (node.item.id === id) return node;
+      const inside = find(node.children);
+      if (inside !== null) return inside;
+    }
+    return null;
+  };
+  for (const top of nodes) {
+    const node = find([top]);
+    if (node !== null) return { top, node };
+  }
+  return null;
+}
+
 /**
- * The actions between two pieces of the answer. While the turn runs they are
- * listed; afterwards they fold into "6 steps · 1 min 12 s", which opens on a press.
+ * The steps of the turn under way, in one line: what happens now in the step's own words (or
+ * "Working" between two steps), how many steps so far, the seconds since the first. The steps
+ * already done open above it on a press.
+ */
+function LiveSteps({
+  nodes,
+  activeId,
+  startedAt,
+  activity,
+  groupKey,
+}: {
+  readonly nodes: readonly WorkNode[];
+  readonly activeId: string | null;
+  readonly startedAt: number;
+  readonly activity: string | null;
+  readonly groupKey: string | undefined;
+}) {
+  const s = useStrings(threadStrings);
+  const { actions, cwd = null } = useThread();
+  const [chosen, setChosen] = useToggle(groupKey);
+  const active = activeIn(nodes, activeId);
+  const finished = active === null ? nodes : nodes.filter((node) => node !== active.top);
+  const said = activity !== null && activity !== '' ? activity : null;
+  let view: Pick<RowView, 'name' | 'target' | 'mono'> = {
+    name: said ?? s.working,
+    target: null,
+    mono: false,
+  };
+  if (active !== null) {
+    const { item } = active.node;
+    const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
+    view = describe(item, s, true, false, words, cwd);
+  }
+  const line = (
+    <>
+      <span className="th-row-lead">
+        <WorkingIndicator />
+      </span>
+      <span className="th-row-name">{view.name}</span>
+      {view.target !== null && (
+        <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
+          {view.target}
+        </span>
+      )}
+      <i aria-hidden="true">·</i>
+      <span className="th-row-note">{s.steps(stepCount(nodes))}</span>
+      <span className="th-row-fill" />
+      {active !== null && said !== null && <span className="th-row-text">{said}</span>}
+      <Elapsed since={startedAt} />
+    </>
+  );
+  return (
+    <Collapsible.Root
+      open={chosen ?? false}
+      onOpenChange={setChosen}
+      className="th-work"
+      data-live=""
+    >
+      <Collapsible.Panel className="th-panel">
+        {finished.map((node) => (
+          <WorkRow key={node.item.id} node={node} live activeId={activeId} />
+        ))}
+      </Collapsible.Panel>
+      {finished.length > 0 ? (
+        <Collapsible.Trigger className="th-row" role="status" data-doing="">
+          {line}
+        </Collapsible.Trigger>
+      ) : (
+        <div className="th-row" role="status" data-doing="">
+          {line}
+        </div>
+      )}
+      <GroupMedia nodes={nodes} />
+    </Collapsible.Root>
+  );
+}
+
+/**
+ * The actions between two pieces of the answer. Folded (the thread's way), the turn under way
+ * says them in one line and a finished group is "6 steps · 1 min 12 s"; either opens on a press.
+ * Not folded, a running turn lists them and they fold once it is over.
  */
 export const WorkGroup = memo(function WorkGroup({
   nodes,
   live = false,
   activeId = null,
   durationMs = 0,
+  startedAt,
+  tail = false,
   activity = null,
   groupKey,
 }: WorkGroupProps) {
   const s = useStrings(threadStrings);
+  const { foldSteps = false } = useThread();
   const [chosen, setChosen] = useToggle(groupKey);
+  // What needs the person is never in here: a question or an ask that waits is a card of its own.
+  if (foldSteps && live && (tail || activeId !== null) && (nodes.length > 1 || activeId === null)) {
+    return (
+      <LiveSteps
+        nodes={nodes}
+        activeId={activeId}
+        startedAt={startedAt ?? firstStart(nodes)}
+        activity={activity}
+        groupKey={groupKey}
+      />
+    );
+  }
+  const listed = live && !foldSteps;
   const rows = nodes.map((node) => (
     <WorkRow key={node.item.id} node={node} live={live} activeId={activeId} activity={activity} />
   ));
@@ -506,10 +632,10 @@ export const WorkGroup = memo(function WorkGroup({
       </div>
     );
   }
-  const open = live || (chosen ?? false);
+  const open = listed || (chosen ?? false);
   return (
     <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work">
-      {!live && (
+      {!listed && (
         <Collapsible.Trigger className="th-row" data-group="">
           <span className="th-row-lead">
             <Icon name="chevron-right" size={12} className="th-chevron" />
@@ -524,7 +650,7 @@ export const WorkGroup = memo(function WorkGroup({
         </Collapsible.Trigger>
       )}
       <Collapsible.Panel className="th-panel">{rows}</Collapsible.Panel>
-      {(live || !open) && <GroupMedia nodes={nodes} />}
+      {(listed || !open) && <GroupMedia nodes={nodes} />}
     </Collapsible.Root>
   );
 });

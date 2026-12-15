@@ -840,4 +840,6 @@ export const sessionsSettings = {
   writerProvider: text('', 64),
   executablePaths,
   showReasoning: flag(true),
+  /** A turn's steps are listed while it runs, instead of one line that opens. */
+  showSteps: flag(false),
 };
