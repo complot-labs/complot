@@ -48,7 +48,7 @@ import {
   type ThreadSuggestion,
 } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
-import { resetSaid, UsageIndicator, UsageWarning } from '../usage';
+import { resetSaid, UsageWarning } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -951,7 +951,6 @@ function Screen() {
             },
           }),
       ...(hasPanel ? { onTogglePanel: () => shell.togglePanel(), panelOpen } : {}),
-      ...(provider === null ? {} : { usage: <UsageIndicator providerId={provider.id} /> }),
     };
   })();
   const state = thread?.state ?? 'idle';

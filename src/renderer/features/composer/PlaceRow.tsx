@@ -28,8 +28,6 @@ export interface ComposerPlace {
   /** Opens or closes the side panel, where the thread's surroundings are. */
   readonly onTogglePanel?: () => void;
   readonly panelOpen?: boolean;
-  /** The plan-usage meter of the thread's tool, the row's last piece. */
-  readonly usage?: ReactNode;
 }
 
 export interface PlaceRowProps extends ComposerPlace {
@@ -101,7 +99,8 @@ function Word({
  * The quiet row under the box of a begun conversation, outside the glass, in the second ink.
  * At the start, where the thread runs: the project (it opens the folder) and the branch with
  * the lines it changed (it opens the side panel, where they are). At the end, what is used less
- * than the line above: the tool's access controls; then the small meters, context and usage.
+ * than the line above: the tool's access controls; then the context ring with its percent (the
+ * plan usage stays in the sidebar's foot).
  * Only what is real is drawn.
  */
 export function PlaceRow({
@@ -110,7 +109,6 @@ export function PlaceRow({
   onOpenFolder,
   onTogglePanel,
   panelOpen = false,
-  usage,
   access,
   scope,
   context,
@@ -170,7 +168,8 @@ export function PlaceRow({
             />
           ))}
         {reading !== null && (
-          <span className="composer-glyph" data-control="context">
+          // The ring with its percent beside it, so the figure reads at a glance.
+          <span className="composer-under-meter" data-control="context">
             <ProgressRing
               value={reading.percent}
               label={s.context}
@@ -182,9 +181,11 @@ export function PlaceRow({
               tone={reading.tone}
               tooltipSide="top"
             />
+            <span data-numeric="" aria-hidden="true">
+              {s.contextPercent(reading.percent)}
+            </span>
           </span>
         )}
-        {usage}
       </div>
     </div>
   );
