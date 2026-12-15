@@ -1,9 +1,4 @@
-import {
-  isLocalModel,
-  KEEP_LOADED,
-  type KeepLoaded,
-  type ToSpeech,
-} from '../shared/voice';
+import { isLocalModel, KEEP_LOADED, type KeepLoaded, type ToSpeech } from '../shared/voice';
 
 /**
  * Messages on the speech process's parent port (main ↔ speech process), and
@@ -20,7 +15,7 @@ export type MainToSpeech =
 
 export type SpeechToMain =
   /** Sent before the first compute on a device: a crash after it is that device's. */
-  | { readonly type: 'device'; readonly backend: 'cpu' | 'gpu'; readonly device: string };
+  { readonly type: 'device'; readonly backend: 'cpu' | 'gpu'; readonly device: string };
 
 /** Environment variables main sets for the speech process. */
 export const SPEECH_ENV = {

@@ -15,8 +15,8 @@ import {
 
 /**
  * The speech engine: one model loaded at a time, plus the voice detector.
- * The native library is imported on first use only, so a process that only
- * talks to a cloud service never loads it.
+ * The native library is imported on first use only: the process pays for it
+ * when a take or a measurement needs it.
  */
 
 export class SpeechError extends Error {

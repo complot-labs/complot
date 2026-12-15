@@ -71,9 +71,7 @@ describe('messages from a window', () => {
       keepLoaded: '15',
     };
     expect(parseToSpeech({ ...start, engine: { kind: 'local', modelId: '../x' } })).toBeNull();
-    expect(
-      parseToSpeech({ ...start, engine: { kind: 'cloud', modelId: VOICE_MODEL } }),
-    ).toBeNull();
+    expect(parseToSpeech({ ...start, engine: { kind: 'cloud', modelId: VOICE_MODEL } })).toBeNull();
     expect(parseToSpeech({ ...start, languages: ['Spanish'] })).toBeNull();
     expect(parseToSpeech({ ...start, take: 'a b' })).toBeNull();
     expect(parseToSpeech({ type: 'audio', take: 't1', pcm: new ArrayBuffer(3) })).toBeNull();

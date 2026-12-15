@@ -1,8 +1,4 @@
-import {
-  isLocalModel,
-  LOCAL_MODEL_IDS,
-  type LocalModelId,
-} from '../shared/voice';
+import { isLocalModel, LOCAL_MODEL_IDS, type LocalModelId } from '../shared/voice';
 import raw from './catalog.json';
 
 /**

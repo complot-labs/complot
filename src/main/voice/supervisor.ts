@@ -143,11 +143,11 @@ export class SpeechSupervisor {
       for (const contents of this.#waiting) this.#sendPort(child, contents);
       this.#waiting.clear();
     });
-    child.on('message', (message: unknown) => this.#onMessage(child, message));
+    child.on('message', (message: unknown) => this.#onMessage(message));
     child.on('exit', (code) => this.#onExit(child, code));
   }
 
-  #onMessage(child: UtilityProcess, message: unknown): void {
+  #onMessage(message: unknown): void {
     const m = message as { type?: unknown; backend?: unknown; device?: unknown } | null;
     if (m?.type === 'device' && (m.backend === 'cpu' || m.backend === 'gpu')) {
       this.#device = {
