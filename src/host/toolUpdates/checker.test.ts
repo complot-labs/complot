@@ -4,6 +4,7 @@ import type { ToolUpdate, ToolUpdatesState, UpdateHold } from '../../shared/tool
 import {
   type CheckerOptions,
   EVERY_MS,
+  READ_LIMIT_MS,
   START_DELAY_MS,
   type Timers,
   ToolUpdatesChecker,
@@ -596,38 +597,22 @@ describe('several updates', () => {
   });
 });
 
-describe('a newer major', () => {
-  /** Claude's plan, checked with major 2, with a next major published elsewhere. */
-  function withMajor(successor: boolean) {
+describe('a newer version, whatever its number', () => {
+  it('is offered as Update and runs in Update all, with nothing said about its number', async () => {
+    const t = setup();
+    t.latest.claude = '3.1.0';
+    await t.checker.check();
+    const claude = t.of('claude');
+    expect(claude).toMatchObject({ available: true, latest: '3.1.0' });
+    expect(claude && 'major' in claude).toBe(false);
+    t.checker.updateAll();
+    await settle();
+    expect(t.runs.map((run) => run.launch.file)).toEqual(['C:/tools/claude.exe']);
+  });
+
+  it('a failure keeps the tool’s own last line, masked, and logs its output masked', async () => {
     const warned: { message: string; data?: Record<string, unknown> }[] = [];
     const t = setup({
-      plan: (provider) => {
-        const launch: Launch | null =
-            provider.id === 'codex'
-              ? null
-              : { file: `C:/tools/${provider.id}.exe`, args: ['update'] },
-          base: Plan = {
-            install: 'native',
-            feed: { kind: 'text', url: `http://127.0.0.1:9/${provider.id}` },
-            launch,
-            command: launch === null ? null : commandLine(launch),
-            folder: launch === null ? null : 'C:/tools',
-          };
-        if (provider.id !== 'claude') return base;
-        return {
-          ...base,
-          major: {
-            checked: 2,
-            successor: successor
-              ? {
-                  feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
-                  command: 'claude upgrade --major',
-                  convertsData: true,
-                }
-              : null,
-          },
-        };
-      },
       log: {
         info: () => undefined,
         warn: (message, data) => {
@@ -635,57 +620,6 @@ describe('a newer major', () => {
         },
       },
     });
-    return { ...t, warned };
-  }
-
-  it('is told when only the maker’s other feed carries it, and never offered as Update', async () => {
-    const t = withMajor(true);
-    t.latest.claude = '2.3.2';
-    t.latest['claude-next'] = '3.1.0';
-    await t.checker.check();
-    expect(t.of('claude')).toMatchObject({
-      available: false,
-      major: { version: '3.1.0', command: 'claude upgrade --major', convertsData: true },
-    });
-    t.checker.updateAll();
-    expect(t.of('claude')?.phase).toBeNull();
-    expect(t.reads).toContain('claude-next');
-  });
-
-  it('is told when the install’s own feed moved to it, with no Update', async () => {
-    const t = withMajor(false);
-    t.latest.claude = '3.0.0';
-    await t.checker.check();
-    expect(t.of('claude')).toMatchObject({
-      available: false,
-      major: { version: '3.0.0', convertsData: false },
-    });
-    expect(() => t.checker.updateAll()).not.toThrow();
-    expect(t.of('claude')?.phase).toBeNull();
-  });
-
-  it('leaves an update inside the checked major offered beside it', async () => {
-    const t = withMajor(true);
-    t.latest['claude-next'] = '3.1.0';
-    await t.checker.check();
-    expect(t.of('claude')).toMatchObject({
-      available: true,
-      latest: '2.4.5',
-      major: { version: '3.1.0' },
-    });
-  });
-
-  it('is not told to someone who already runs that major', async () => {
-    const t = withMajor(true);
-    t.setInstalled([tool('claude', '3.0.1'), tool('codex', '0.172.0')]);
-    t.latest.claude = '3.0.2';
-    t.latest['claude-next'] = '3.1.0';
-    await t.checker.check();
-    expect(t.of('claude')).toMatchObject({ available: true, major: null });
-  });
-
-  it('a failure keeps the tool’s own last line, masked, and logs its output masked', async () => {
-    const t = withMajor(false);
     await t.checker.check();
     t.checker.update('claude');
     await settle();
@@ -699,17 +633,19 @@ describe('a newer major', () => {
       failure: { kind: 'exit', code: 1 },
       said: 'Error: token=***',
     });
-    const logged = t.warned.find((entry) => entry.message === 'tool update failed');
+    const logged = warned.find((entry) => entry.message === 'tool update failed');
     expect(logged?.data).toMatchObject({ provider: 'claude', kind: 'exit', code: 1 });
     expect(String(logged?.data?.output)).toContain('Error: token=***');
     expect(String(logged?.data?.output)).not.toContain('someone@example.org');
   });
 });
 
-describe('a newer major Complot was checked with', () => {
-  /** Claude's plan, checked with major 3, its next major in another npm package of the prefix. */
-  function checkedMajor(move: boolean) {
-    return setup({
+describe('an install that moves to another package', () => {
+  const MOVE = { prefix: 'C:\\npm', from: 'old-cli', to: '@maker/cli' };
+  /** Claude's plan: an npm install whose newer versions ship as another package. */
+  function moving(start?: CheckerOptions['start']) {
+    const notes: string[] = [];
+    const t = setup({
       plan: (provider) => {
         const launch: Launch | null =
           provider.id === 'codex'
@@ -722,37 +658,27 @@ describe('a newer major Complot was checked with', () => {
           command: launch === null ? null : commandLine(launch),
           folder: launch === null ? null : 'C:/tools',
         };
-        if (provider.id !== 'claude') return base;
-        return {
-          ...base,
-          major: {
-            checked: 3,
-            successor: {
-              feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
-              command: 'claude upgrade --major',
-              convertsData: true,
-            },
-          },
-          ...(move ? { move: { prefix: 'C:\\npm', from: 'old-cli', to: '@maker/cli' } } : {}),
-        };
+        return provider.id === 'claude' ? { ...base, move: MOVE } : base;
       },
+      note: {
+        begin: (providerId, move, version) => {
+          notes.push(`begin ${providerId} ${move.from}>${move.to}@${version}`);
+        },
+        end: (providerId) => {
+          notes.push(`end ${providerId}`);
+        },
+      },
+      ...(start === undefined ? {} : { start }),
     });
+    t.latest.claude = '3.1.0';
+    return { ...t, notes };
   }
 
-  it('is told as checked, offered apart from Update all, and moves with the app’s own steps', async () => {
-    const t = checkedMajor(true);
-    t.latest.claude = '2.3.2';
-    t.latest['claude-next'] = '3.1.0';
+  it('is the ordinary Update, in Update all, with the app’s steps at the version read, noted while it runs', async () => {
+    const t = moving();
     await t.checker.check();
-    expect(t.of('claude')).toMatchObject({
-      available: false,
-      major: { version: '3.1.0', convertsData: true, checked: true, updatable: true },
-    });
+    expect(t.of('claude')).toMatchObject({ available: true, updatable: true, latest: '3.1.0' });
     t.checker.updateAll();
-    expect(t.of('claude')?.phase).toBeNull();
-    expect(t.runs).toHaveLength(0);
-
-    t.checker.updateMajor('claude');
     await settle();
     const run = t.runs[0];
     expect(run?.launch.steps).toEqual({
@@ -769,27 +695,17 @@ describe('a newer major Complot was checked with', () => {
     expect(t.of('claude')?.command).toBe(
       "npm uninstall -g --prefix 'C:\\npm' old-cli; npm install -g --prefix 'C:\\npm' @maker/cli@3.1.0",
     );
-    // The tool is made quiet first, and asked again after.
+    // Noted before the first step, and only that tool.
+    expect(t.notes).toEqual(['begin claude old-cli>@maker/cli@3.1.0']);
     expect(t.log.slice(0, 2)).toEqual(['quiet claude', 'run npm.cmd']);
     t.bump('claude', '3.1.0');
     run?.exit(0);
     await settle();
+    expect(t.notes).toEqual(['begin claude old-cli>@maker/cli@3.1.0', 'end claude']);
     expect(t.log).toContain('wake claude');
-    expect(t.of('claude')).toMatchObject({ phase: 'done', updatedTo: '3.1.0', major: null });
+    expect(t.of('claude')).toMatchObject({ phase: 'done', updatedTo: '3.1.0' });
   });
 
-  it('is told as checked with no Update when the app knows no steps for the install', async () => {
-    const t = checkedMajor(false);
-    t.latest.claude = '2.3.2';
-    t.latest['claude-next'] = '3.1.0';
-    await t.checker.check();
-    expect(t.of('claude')?.major).toMatchObject({ checked: true, updatable: false });
-    expect(() => t.checker.updateMajor('claude')).toThrow();
-    expect(t.runs).toHaveLength(0);
-  });
-});
-
-describe('a move to a newer major that fails', () => {
   /** A run made of steps: the install failed, and the old version came back or did not. */
   class FailedMove extends FakeRun {
     back: boolean | null = null;
@@ -798,40 +714,20 @@ describe('a move to a newer major that fails', () => {
     readonly failedOutput = () => this.failedText;
   }
 
-  function moving() {
+  function failing() {
     const moves: FailedMove[] = [];
-    const t = setup({
-      plan: (provider) => ({
-        install: 'npm',
-        feed: { kind: 'text', url: `http://127.0.0.1:9/${provider.id}` },
-        launch: { file: `C:/tools/${provider.id}.exe`, args: ['update'] },
-        command: null,
-        folder: 'C:/tools',
-        major: {
-          checked: 3,
-          successor: {
-            feed: { kind: 'text', url: 'http://127.0.0.1:9/claude-next' },
-            command: 'claude upgrade --major',
-            convertsData: true,
-          },
-        },
-        move: { prefix: 'C:\\npm', from: 'old-cli', to: '@maker/cli' },
-      }),
-      start: (launch, progress) => {
-        const run = new FailedMove(launch, progress);
-        moves.push(run);
-        return run;
-      },
+    const t = moving((launch, progress) => {
+      const run = new FailedMove(launch, progress);
+      moves.push(run);
+      return run;
     });
-    t.latest.claude = '2.3.2';
-    t.latest['claude-next'] = '3.1.0';
     return { ...t, moves };
   }
 
-  it('says the old version is back, with the failed step’s own last line', async () => {
-    const t = moving();
+  it('says the old version is back, with the failed step’s own last line, and clears its note', async () => {
+    const t = failing();
     await t.checker.check();
-    t.checker.updateMajor('claude');
+    t.checker.update('claude');
     await settle();
     const run = t.moves[0];
     if (run === undefined) throw new Error('no run');
@@ -852,14 +748,15 @@ describe('a move to a newer major that fails', () => {
         command: "npm install -g --prefix 'C:\\npm' --prefer-offline old-cli@2.3.2",
       },
     });
-    // Still told, so it can be asked for again.
-    expect(t.of('claude')?.major).toMatchObject({ version: '3.1.0', updatable: true });
+    expect(t.notes.at(-1)).toBe('end claude');
+    // Still offered, so it can be asked for again.
+    expect(t.of('claude')).toMatchObject({ available: true, updatable: true });
   });
 
   it('says when it could not be put back, with the line that does it', async () => {
-    const t = moving();
+    const t = failing();
     await t.checker.check();
-    t.checker.updateMajor('claude');
+    t.checker.update('claude');
     await settle();
     const run = t.moves[0];
     if (run === undefined) throw new Error('no run');
@@ -871,6 +768,30 @@ describe('a move to a newer major that fails', () => {
       done: false,
       command: "npm install -g --prefix 'C:\\npm' --prefer-offline old-cli@2.3.2",
     });
+  });
+
+  it('keeps its note when the app stops it between steps, for the next start', async () => {
+    const t = moving();
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    await t.checker.stop();
+    expect(t.runs[0]?.stopped).toBe(true);
+    expect(t.notes).toEqual(['begin claude old-cli>@maker/cli@3.1.0']);
+  });
+
+  it('an update with no move writes no note', async () => {
+    const t = moving();
+    t.latest.grok = '2.0.21';
+    t.setInstalled([tool('claude', '3.1.0'), tool('codex', '0.172.0'), tool('grok', '1.0.112')]);
+    await t.checker.check();
+    t.checker.update('grok');
+    await settle();
+    t.bump('grok', '2.0.21');
+    t.runs[0]?.exit(0);
+    await settle();
+    expect(t.notes).toEqual([]);
+    expect(t.of('grok')).toMatchObject({ phase: 'done', updatedTo: '2.0.21' });
   });
 });
 
@@ -903,8 +824,10 @@ describe('a failed update whose tool takes long to wake', () => {
     expect(woken).toBe(true);
     expect(t.runs).toHaveLength(2);
   });
+});
 
-  it('waits for the tool’s version before saying it is done, as before', async () => {
+describe('a finished update whose tool takes long to answer again', () => {
+  function slow() {
     let release: () => void = () => undefined;
     const t = setup({
       quiet: async () => async () => {
@@ -913,6 +836,11 @@ describe('a failed update whose tool takes long to wake', () => {
         });
       },
     });
+    return { ...t, release: () => release() };
+  }
+
+  it('waits for the tool’s version while the read is quick', async () => {
+    const t = slow();
     await t.checker.check();
     t.checker.update('claude');
     await settle();
@@ -920,8 +848,36 @@ describe('a failed update whose tool takes long to wake', () => {
     t.runs[0]?.exit(0);
     await settle();
     expect(t.of('claude')?.phase).toBe('running');
-    release();
+    t.clock.advance(READ_LIMIT_MS - 1);
+    await settle();
+    expect(t.of('claude')?.phase).toBe('running');
+    t.release();
     await settle();
     expect(t.of('claude')).toMatchObject({ phase: 'done', updatedTo: '2.4.5' });
+  });
+
+  it('is told as done with the version it installed after the bound, the read going on', async () => {
+    const t = slow();
+    await t.checker.check();
+    t.checker.update('claude');
+    await settle();
+    t.runs[0]?.exit(0);
+    await settle();
+    expect(t.of('claude')?.phase).toBe('running');
+    t.clock.advance(READ_LIMIT_MS);
+    await settle();
+    expect(t.of('claude')).toMatchObject({
+      phase: 'done',
+      updatedTo: '2.4.5',
+      installed: '2.4.5',
+      available: false,
+    });
+    // The quit prompt's hold stays until the tool answered.
+    expect(t.busy).toEqual(['toolUpdate:claude']);
+    t.bump('claude', '2.4.5');
+    t.release();
+    await settle();
+    expect(t.busy).toEqual([]);
+    expect(t.of('claude')).toMatchObject({ phase: 'done', installed: '2.4.5' });
   });
 });

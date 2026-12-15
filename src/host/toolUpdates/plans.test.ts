@@ -5,6 +5,8 @@ import { TOOL_UPDATE_HOSTS } from '../../shared/toolUpdates';
 import { feedUrl } from './feeds';
 import {
   commandLine,
+  GROK_INSTALL_LINE,
+  launchAt,
   launchLine,
   moveLaunch,
   npmInstall,
@@ -94,11 +96,11 @@ describe('how a tool is checked and updated', () => {
       folder: NPM,
     });
 
-    const opencodeExe = join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
+    const opencodeExe = join(NPM, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe');
     expect(planFor(provider('opencode', opencodeExe), context())?.command).toBe(
       commandLine({
         file: 'npm.cmd',
-        args: ['install', '-g', '--prefix', NPM, 'opencode-ai@latest'],
+        args: ['install', '-g', '--prefix', NPM, '@opencode/cli@latest'],
       }),
     );
 
@@ -151,18 +153,9 @@ describe('how a tool is checked and updated', () => {
         ],
         [
           'opencode',
-          join(prefix, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
-          'opencode-ai',
+          join(prefix, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe'),
+          '@opencode/cli',
           [],
-        ],
-        [
-          'grok',
-          join(HOME, '.grok', 'bin', 'grok.exe'),
-          '@xai-official/grok',
-          [
-            join(prefix, 'grok.cmd'),
-            join(prefix, 'node_modules', '@xai-official', 'grok', 'package.json'),
-          ],
         ],
       ];
       for (const [id, path, name, files] of installs) {
@@ -182,50 +175,44 @@ describe('how a tool is checked and updated', () => {
     }
   });
 
-  it('updates an npm install of Grok with npm, and its own install with its own command', () => {
+  it('updates Grok, from npm or its own installer, by putting the maker’s build in its program’s place', () => {
     const grok = join(HOME, '.grok', 'bin', 'grok.exe');
-    const npmGrok = planFor(
-      provider('grok', grok),
-      context([
-        join(NPM, 'grok.cmd'),
-        join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
-      ]),
-    );
-    expect(npmGrok).toMatchObject({
-      install: 'npm',
-      feed: { kind: 'npm', package: '@xai-official/grok' },
-      launch: {
-        file: 'npm.cmd',
-        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
-      },
-      command: commandLine({
-        file: 'npm.cmd',
-        args: ['install', '-g', '--prefix', NPM, '@xai-official/grok@latest'],
-      }),
-      folder: NPM,
+    const npmFiles = [
+      join(NPM, 'grok.cmd'),
+      join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
+    ];
+    for (const [files, install] of [
+      [npmFiles, 'npm'],
+      [[], 'native'],
+    ] as const) {
+      expect(planFor(provider('grok', grok, '1.0.112'), context(files))).toEqual({
+        install,
+        feed: { kind: 'text', url: 'https://x.ai/cli/unified/latest-windows' },
+        launch: {
+          file: grok,
+          args: ['update'],
+          unpack: { kind: 'grok', base: 'https://x.ai/cli/unified', exe: grok, arch: 'x64' },
+        },
+        command: GROK_INSTALL_LINE,
+        folder: join(HOME, '.grok', 'bin'),
+      });
+    }
+    // Grok 2 is updated the same way: npm's `latest` stays at 1.0.x.
+    expect(planFor(provider('grok', grok, '2.0.21'), context(npmFiles))?.launch?.unpack).toEqual({
+      kind: 'grok',
+      base: 'https://x.ai/cli/unified',
+      exe: grok,
+      arch: 'x64',
     });
-    expect(planFor(provider('grok', grok), context())?.command).toBe(`& ${quoted(grok)} update`);
-
     // Its install script and the tool read `GROK_HOME` before `~/.grok` (bin/postinstall.js of
     // @xai-official/grok 1.0.112, read 2026-12-14).
     const moved = join('D:', 'tools', 'grok-home');
     const movedGrok = join(moved, 'bin', 'grok.exe');
-    const withHome = (files: readonly string[]): PlanContext => ({
-      ...context(files),
-      env: { ...context().env, GROK_HOME: moved },
-    });
-    expect(
-      planFor(
-        provider('grok', movedGrok),
-        withHome([
-          join(NPM, 'grok.cmd'),
-          join(NPM, 'node_modules', '@xai-official', 'grok', 'package.json'),
-        ]),
-      )?.install,
-    ).toBe('npm');
-    expect(planFor(provider('grok', movedGrok), withHome([]))?.command).toBe(
-      `& ${quoted(movedGrok)} update`,
-    );
+    const withHome: PlanContext = { ...context(), env: { ...context().env, GROK_HOME: moved } };
+    expect(planFor(provider('grok', movedGrok), withHome)?.folder).toBe(join(moved, 'bin'));
+    // Anywhere else (a package manager of the system, a copy, npm's launcher itself): told only.
+    const elsewhere = planFor(provider('grok', join(NPM, 'grok.cmd')), context(npmFiles));
+    expect(elsewhere).toMatchObject({ install: 'other', launch: null, command: null });
   });
 
   it('writes the update command as a person types it', () => {
@@ -254,9 +241,8 @@ describe('how a tool is checked and updated', () => {
   it('starts the same program it shows, with the same arguments', () => {
     const cases: [string, string, string[]][] = [
       ['claude', join(HOME, '.local', 'bin', 'claude.exe'), []],
-      ['opencode', join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'), []],
+      ['opencode', join(NPM, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe'), []],
       ['antigravity', join(LOCAL, 'agy', 'bin', 'agy.exe'), []],
-      ['grok', join(HOME, '.grok', 'bin', 'grok.exe'), []],
     ];
     for (const [id, path, files] of cases) {
       const plan = planFor(provider(id, path), context(files));
@@ -314,40 +300,8 @@ describe('how a tool is checked and updated', () => {
       const plan = planFor(provider(id, path), context(files));
       expect(plan, id).not.toBeNull();
       if (plan !== null) hosts.add(new URL(feedUrl(plan.feed)).host);
-      const next = plan?.major?.successor;
-      if (next) hosts.add(new URL(feedUrl(next.feed)).host);
     }
     expect([...hosts].sort()).toEqual([...TOOL_UPDATE_HOSTS].sort());
-  });
-  it('knows the major each tool was checked with, and where its next major is published', () => {
-    const opencode = planFor(
-      provider('opencode', join(NPM, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')),
-      context(),
-    );
-    expect(opencode?.major).toEqual({
-      checked: 2,
-      successor: {
-        feed: { kind: 'npm', package: '@opencode/cli' },
-        command: 'opencode upgrade --major',
-        convertsData: true,
-      },
-    });
-    const grok = planFor(provider('grok', join(HOME, '.grok', 'bin', 'grok.exe')), context());
-    expect(grok?.major?.successor?.feed).toEqual({
-      kind: 'text',
-      url: 'https://x.ai/cli/unified/latest-windows',
-    });
-    const claude = planFor(
-      provider('claude', join(HOME, '.local', 'bin', 'claude.exe')),
-      context(),
-    );
-    expect(claude?.major).toEqual({ checked: 2, successor: null });
-    const cursorRoot = join(LOCAL, 'cursor-agent');
-    const cursor = planFor(
-      provider('cursor', join(cursorRoot, 'versions', '2026.09.02-c22c1a3', 'node.exe')),
-      context([join(cursorRoot, 'agent.cmd')]),
-    );
-    expect(cursor?.major).toBeUndefined();
   });
 });
 
@@ -357,16 +311,22 @@ describe('OpenCode 1 to OpenCode 2', () => {
 
   it('moves an npm install to OpenCode 2’s package in its own prefix, the old one out first', () => {
     const plan = planFor(provider('opencode', oldExe, '1.19.6'), context());
-    // Its updates inside OpenCode 1 stay as they were.
-    expect(plan?.launch).toEqual({
-      file: 'npm.cmd',
-      args: ['install', '-g', '--prefix', NPM, 'opencode-ai@latest'],
-    });
+    // Its newer versions are OpenCode 2's package: read there, and its Update is the move.
+    expect(plan?.feed).toEqual({ kind: 'npm', package: '@opencode/cli' });
     expect(plan?.move).toEqual({ prefix: NPM, from: 'opencode-ai', to: '@opencode/cli' });
-    const launch = moveLaunch(
-      { prefix: NPM, from: 'opencode-ai', to: '@opencode/cli' },
-      '2.5.1',
-      '1.19.6',
+    expect(plan?.launch?.steps?.install.args).toEqual([
+      'install',
+      '-g',
+      '--prefix',
+      NPM,
+      '@opencode/cli@latest',
+    ]);
+    if (plan === null) throw new Error('no plan');
+    // At the version the check read.
+    const launch = launchAt(plan, '2.5.1', '1.19.6');
+    if (launch === null) throw new Error('no launch');
+    expect(launch).toEqual(
+      moveLaunch({ prefix: NPM, from: 'opencode-ai', to: '@opencode/cli' }, '2.5.1', '1.19.6'),
     );
     expect(launch.steps).toEqual({
       remove: { file: 'npm.cmd', args: ['uninstall', '-g', '--prefix', NPM, 'opencode-ai'] },
@@ -389,10 +349,10 @@ describe('OpenCode 1 to OpenCode 2', () => {
       args: ['install', '-g', '--prefix', NPM, '@opencode/cli@latest'],
     });
     expect(plan?.move).toBeUndefined();
-    expect(plan?.major?.checked).toBe(2);
+    if (plan !== null) expect(launchAt(plan, '2.6.0', '2.5.1')).toBe(plan.launch);
   });
 
-  it('moves nothing of a tool whose next major ships in the same package or elsewhere', () => {
+  it('moves nothing of a tool whose newer versions ship in the same package or elsewhere', () => {
     const grok = planFor(provider('grok', join(HOME, '.grok', 'bin', 'grok.exe')), context());
     expect(grok?.move).toBeUndefined();
     const codex = join(NPM, 'node_modules', '@openai', 'codex', 'bin', 'codex.exe');

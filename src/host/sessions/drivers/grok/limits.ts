@@ -18,6 +18,33 @@ import type { LimitWindow, ProviderLimits } from '../../../../shared/sessions.ts
 /** Grok's own request for its billing figure. */
 export const BILLING_METHOD = '_x.ai/billing';
 
+/**
+ * Grok 2's request for the same figure. On 2.0.21 (run signed out in a scratch home, 2026-12-15)
+ * `_x.ai/billing` answers "unknown ACP extension method", and `_x.ai/account/usage`, a method
+ * 1.0.112's program does not hold, asks for a sign-in ("Authentication required"). Its answer to a
+ * signed-in account was not seen: it is read as the billing answer is, and an answer this reader
+ * does not know says only that no figure came.
+ */
+export const ACCOUNT_USAGE_METHOD = '_x.ai/account/usage';
+
+/** The usage requests to try, the one of this version first. */
+export function usageMethods(version: string | null): readonly string[] {
+  const major = Number.parseInt(version ?? '', 10);
+  return major >= 2
+    ? [ACCOUNT_USAGE_METHOD, BILLING_METHOD]
+    : [BILLING_METHOD, ACCOUNT_USAGE_METHOD];
+}
+
+/**
+ * The plan a usage answer names, as Grok writes it (`subscription_tier`, beside the figure), or
+ * null. On 1.0.112 this answer carries it when the settings Grok announces after starting do not
+ * (none came within 14 s of a start without a session, 2026-12-15).
+ */
+export function grokPlan(answer: unknown): string | null {
+  const tier = record(answer)?.subscription_tier;
+  return typeof tier === 'string' && tier.trim() !== '' ? tier : null;
+}
+
 /** Grok's period types, to the name its usage screen gives the row. */
 const PERIODS: Readonly<Record<string, { id: string; label: string }>> = {
   USAGE_PERIOD_TYPE_DAILY: { id: 'daily', label: 'Daily limit' },

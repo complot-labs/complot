@@ -38,6 +38,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { killProcessTree } from '../sessions/drivers/lifecycle';
+import { type GrokBuild, type GrokBuildOptions, startGrokBuild } from './grok-build';
 import type { Launch } from './plans';
 import {
   OUTPUT_LIMIT,
@@ -49,8 +50,14 @@ import {
 } from './runner';
 import { startSteps } from './steps';
 
-/** The app's own steps for an install that is updated by unpacking the maker's package. */
-export interface Unpack {
+/**
+ * The app's own steps for an install that is updated by unpacking the maker's package: Cursor's
+ * (here) or Grok's (`grok-build.ts`).
+ */
+export type Unpack = CursorUnpack | GrokBuild;
+
+/** Cursor's package, unpacked beside the installed version. */
+export interface CursorUnpack {
   readonly kind: 'cursor';
   /** The maker's install script, read for `$version` and `$downloadUrl`; never run. */
   readonly script: string;
@@ -71,6 +78,8 @@ export interface UnpackOptions {
   readonly onProgress?: (percent: number) => void;
   /** Windows' own `tar.exe`. */
   readonly tar?: string;
+  /** Stand-ins for Grok's signature check and the programs its steps start (tests). */
+  readonly grok?: Pick<GrokBuildOptions, 'run' | 'signature'>;
 }
 
 /** The version and package folder a maker's install script names, or null for each it lacks. */
@@ -81,7 +90,7 @@ export function scriptFacts(text: string): { version: string | null; downloadUrl
 }
 
 /** Where the package of this version and architecture is, from the script's folder address. */
-export function packageUrl(downloadUrl: string, arch: Unpack['arch']): string {
+export function packageUrl(downloadUrl: string, arch: CursorUnpack['arch']): string {
   const base = downloadUrl.endsWith('/') ? downloadUrl : `${downloadUrl}/`;
   return `${base}windows/${arch}/agent-cli-package.zip`;
 }
@@ -111,7 +120,7 @@ function words(error: unknown): string {
  * Starts the steps. Never throws: what fails ends the update with its own words. `stop()` ends
  * it at once and leaves nothing half-written behind.
  */
-export function startUnpack(steps: Unpack, options: UnpackOptions = {}): UpdateProcess {
+export function startUnpack(steps: CursorUnpack, options: UnpackOptions = {}): UpdateProcess {
   const fetcher: Fetcher = options.fetch ?? ((url, init) => fetch(url, init));
   const limitMs = options.limitMs ?? UPDATE_LIMIT_MS;
   const tar = options.tar ?? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
@@ -308,6 +317,14 @@ export function startLaunch(
     });
   }
   if (launch.unpack === undefined) return startUpdate(launch, options);
+  if (launch.unpack.kind === 'grok') {
+    return startGrokBuild(launch.unpack, {
+      ...options.grok,
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.limitMs === undefined ? {} : { limitMs: options.limitMs }),
+      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+    });
+  }
   return startUnpack(launch.unpack, {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.limitMs === undefined ? {} : { limitMs: options.limitMs }),

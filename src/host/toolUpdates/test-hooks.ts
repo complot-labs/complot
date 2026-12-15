@@ -21,11 +21,7 @@ export interface StandIn {
   readonly feed: string;
   /** The tool's name, for a stand-in of a tool that is not loaded. */
   readonly name?: string;
-  /** Where its maker publishes its next major: the stand-in is checked with major 1. */
-  readonly next?: string;
-  /** The major it is checked with instead of 1. */
-  readonly checked?: number;
-  /** Its install moves to its next major's package with a stand-in npm (`standin-npm.ts`). */
+  /** Its install moves to another package with a stand-in npm (`standin-npm.ts`) on Update. */
   readonly move?: NpmMove;
 }
 
@@ -40,7 +36,7 @@ export interface StandIns {
 }
 
 function standIn(value: unknown): StandIn {
-  const { providerId, tool, feed, name, next, checked, move } = (value ?? {}) as Partial<StandIn>;
+  const { providerId, tool, feed, name, move } = (value ?? {}) as Partial<StandIn>;
   if (typeof providerId !== 'string' || typeof tool !== 'string' || typeof feed !== 'string') {
     throw new Error('providerId, tool and feed are needed');
   }
@@ -48,16 +44,11 @@ function standIn(value: unknown): StandIn {
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') {
     throw new Error('the stand-in feed must be on 127.0.0.1');
   }
-  if (typeof next === 'string' && new URL(next).hostname !== '127.0.0.1') {
-    throw new Error('the stand-in next feed must be on 127.0.0.1');
-  }
   return {
     providerId,
     tool,
     feed,
     ...(typeof name === 'string' ? { name } : {}),
-    ...(typeof next === 'string' ? { next } : {}),
-    ...(typeof checked === 'number' ? { checked } : {}),
     ...(isMove(move) ? { move } : {}),
   };
 }
@@ -128,18 +119,6 @@ export function standInPlan(standIn: StandIn): Plan {
     launch,
     command: commandLine(launch),
     folder: dirname(standIn.tool),
-    ...(standIn.next === undefined
-      ? {}
-      : {
-          major: {
-            checked: standIn.checked ?? 1,
-            successor: {
-              feed: { kind: 'text', url: standIn.next },
-              command: 'tool upgrade --major',
-              convertsData: true,
-            },
-          },
-        }),
     ...(standIn.move === undefined ? {} : { move: standIn.move }),
   };
 }
