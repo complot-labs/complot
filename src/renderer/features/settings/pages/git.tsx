@@ -56,11 +56,7 @@ export function GithubControl({ labelId }: RowProps) {
 
   if (connection.value === undefined) {
     return connection.error === null ? null : (
-      <ErrorLine
-        text={s.readFailed}
-        reason={connection.error}
-        onRetry={() => hosting.refresh()}
-      />
+      <ErrorLine text={s.readFailed} reason={connection.error} onRetry={() => hosting.refresh()} />
     );
   }
   if (connection.value.state === 'connected') {

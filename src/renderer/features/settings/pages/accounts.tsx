@@ -326,11 +326,7 @@ function OwnUsage({
         )}
       {usage === undefined && usageError !== null && (
         <div className={blockOf()}>
-          <ErrorLine
-            text={s.usageFailed}
-            reason={usageError}
-            onRetry={() => limits.refresh()}
-          />
+          <ErrorLine text={s.usageFailed} reason={usageError} onRetry={() => limits.refresh()} />
         </div>
       )}
     </>
@@ -442,9 +438,7 @@ function ToolCard({
                 ),
             })}
       >
-        {ready && !several && account?.plan != null && (
-          <Badge>{account.plan}</Badge>
-        )}
+        {ready && !several && account?.plan != null && <Badge>{account.plan}</Badge>}
         {!ready && !(ownRow && signedOut) && (
           <>
             {signedOut && way !== null ? (
@@ -524,11 +518,7 @@ export function AccountsPage() {
     return tools.error === null ? null : (
       <div className="ui-settings-card">
         <div className="settings-block">
-          <ErrorLine
-            text={s.readFailed}
-            reason={tools.error}
-            onRetry={() => providers.refresh()}
-          />
+          <ErrorLine text={s.readFailed} reason={tools.error} onRetry={() => providers.refresh()} />
         </div>
       </div>
     );
