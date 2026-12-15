@@ -95,6 +95,38 @@ describe('rpc', () => {
     await expect(pending).resolves.toBe(2);
   });
 
+  it('holds calls while the server is starting: their limit starts once it is ready', async () => {
+    const { server, client } = setup({ timeoutMs: 30 });
+    const [clientEnd, serverEnd] = createMemoryTransportPair();
+    client.attach(clientEnd);
+    expect(client.status).toBe('connecting');
+    const pending = client.call('math.add', { a: 1, b: 2 });
+    // Longer than the call's own limit: a starting server does not count against it.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(client.status).toBe('connecting');
+    server.accept(serverEnd, { id: 'test', kind: 'test' });
+    await expect(pending).resolves.toBe(3);
+    expect(client.status).toBe('connected');
+  });
+
+  it('fails a held call when the server never starts', async () => {
+    const client = new RpcClient<TestContract>({ timeoutMs: 1000, startLimitMs: 20 });
+    client.attach(createMemoryTransportPair()[0]);
+    await expect(client.call('math.add', { a: 1, b: 1 })).rejects.toMatchObject({
+      code: 'timeout',
+    });
+  });
+
+  it('keeps the limit of a call made after the connection was lost', async () => {
+    const { client, connect } = setup({ timeoutMs: 30 });
+    connect();
+    await flush();
+    client.detach();
+    await expect(client.call('math.add', { a: 1, b: 1 })).rejects.toMatchObject({
+      code: 'timeout',
+    });
+  });
+
   it('fails in-flight calls when the connection drops', async () => {
     const { client, connect } = setup();
     connect();

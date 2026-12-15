@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { Logger } from '../../../node/log';
 import type {
   Capability,
@@ -26,6 +28,13 @@ export interface ProviderRegistryOptions {
   readonly strings: () => SessionStrings;
   readonly onChange: (statuses: readonly ProviderStatus[]) => void;
   readonly probeTimeoutMs?: number;
+  /**
+   * Where what each tool said last is kept, so the next start answers at once with it while
+   * every tool is looked at again. None: every start begins with each tool being looked at.
+   */
+  readonly cacheFile?: string;
+  /** Pauses before a failed look is tried again, quietly; the last failure is the one shown. */
+  readonly retryDelaysMs?: readonly number[];
   readonly now?: () => number;
 }
 
@@ -33,9 +42,16 @@ interface Entry {
   readonly id: ProviderId;
   readonly driver: ProviderDriver | null;
   status: ProviderStatus;
+  /** Counts looks: a newer one makes the retries of an older one moot. */
+  looks: number;
+  retry: ReturnType<typeof setTimeout> | undefined;
 }
 
 const PROBE_TIMEOUT_MS = 20_000;
+/** A tool that answers slowly on a cold start (several tools at once on a busy machine) gets two more tries. */
+const RETRY_DELAYS_MS: readonly number[] = [2_000, 8_000];
+/** What a tool said that is still true on the next start; a failure or a look in progress is not kept. */
+const KEPT_STATES: ReadonlySet<string> = new Set(['ready', 'notInstalled', 'signedOut', 'unsupported']);
 /** Focus refreshes at most this often. */
 export const FOCUS_REFRESH_MS = 60_000;
 
@@ -96,18 +112,23 @@ export class ProviderRegistry {
     this.#now = options.now ?? Date.now;
   }
 
-  /** Imports and builds every enabled driver. Failures become an `error` status. */
+  /**
+   * Imports and builds every enabled driver. Failures become an `error` status. Each tool starts
+   * as the last run left it (`cacheFile`), or as being looked at (`checking`).
+   */
   async load(): Promise<void> {
     const ids = Object.keys(this.#options.loaders);
+    const kept = this.#kept();
     const loaded = await Promise.all(
-      ids.map(async (id) => {
+      ids.map(async (id): Promise<Entry | null> => {
         try {
           const loader = this.#options.loaders[id];
           if (loader === undefined) return null;
           const module = await loader();
           if (module.enabled !== undefined && !module.enabled()) return null;
           const driver = module.default(this.#options.context(id));
-          return { id, driver, status: placeholder(id, driver.name) } satisfies Entry;
+          const status = kept.get(id) ?? { ...placeholder(id, driver.name), state: 'checking' };
+          return { id, driver, status, looks: 0, retry: undefined };
         } catch (error) {
           this.#options.log.error('driver failed to load', { provider: id, error });
           const status: ProviderStatus = {
@@ -115,14 +136,19 @@ export class ProviderRegistry {
             state: 'error',
             reason: this.#options.strings().driverFailed(errorText(error)),
           };
-          return { id, driver: null, status } satisfies Entry;
+          return { id, driver: null, status, looks: 0, retry: undefined };
         }
       }),
     );
     for (const entry of loaded) if (entry !== null) this.#entries.set(entry.id, entry);
   }
 
-  /** Probes now (joins a probe already running). */
+  /**
+   * Looks at every tool now (joins a look already running). Each tool's answer is published as
+   * it lands, so one slow tool never holds the others; a look that fails or runs out of time is
+   * tried again quietly, the tool keeping what was known of it meanwhile. Resolves once every
+   * tool's first try is done.
+   */
   probe(): Promise<readonly ProviderStatus[]> {
     if (this.#disposed !== null) return Promise.resolve(this.statuses());
     if (this.#probing !== null) return this.#probing;
@@ -137,7 +163,6 @@ export class ProviderRegistry {
           ms: this.#now() - started,
           states: Object.fromEntries(statuses.map((s) => [s.id, s.state])),
         });
-        this.#options.onChange(statuses);
         return statuses;
       })
       .finally(() => {
@@ -275,6 +300,7 @@ export class ProviderRegistry {
     // What waits for a quiet tool goes on, and finds the drivers stopped.
     for (const entry of this.#quiet.values()) entry.wake();
     this.#quiet.clear();
+    for (const entry of this.#entries.values()) clearTimeout(entry.retry);
     this.#disposed ??= Promise.all(
       [...this.#entries.values()].map(async (entry) => {
         const driver = entry.driver;
@@ -300,37 +326,131 @@ export class ProviderRegistry {
     if (entry === undefined || this.#disposed !== null)
       return entry === undefined ? undefined : this.#published(entry);
     await this.#probeOne(entry, true);
-    if (this.#disposed === null) this.#options.onChange(this.statuses());
     return this.#published(entry);
   }
 
+  /** One look at a tool, published when it lands; a failed one is tried again later. */
   async #probeOne(entry: Entry, evenQuiet = false): Promise<void> {
     const driver = entry.driver;
     if (driver === null) return;
     // A tool that is updating keeps its last status: its update asks it again (`probeOne`).
     if (!evenQuiet && this.#quiet.has(entry.id)) return;
-    const strings = this.#options.strings();
+    clearTimeout(entry.retry);
+    entry.retry = undefined;
+    entry.looks++;
+    await this.#look(entry, driver, entry.looks, 0);
+  }
+
+  async #look(entry: Entry, driver: ProviderDriver, look: number, attempt: number): Promise<void> {
+    const { status, failed } = await this.#ask(entry.id, driver);
+    // Disposed, or a newer look took over: this one reports nothing.
+    if (this.#disposed !== null || entry.looks !== look) return;
+    const delay = failed ? (this.#options.retryDelaysMs ?? RETRY_DELAYS_MS)[attempt] : undefined;
+    if (delay !== undefined) {
+      // Tried again quietly: what was known of the tool stays meanwhile.
+      this.#options.log.info('provider look tried again', { provider: entry.id, attempt, delay });
+      entry.retry = setTimeout(() => {
+        entry.retry = undefined;
+        // A tool that went quiet for its update is asked again by the update itself.
+        if (entry.looks !== look || this.#quiet.has(entry.id)) return;
+        void this.#look(entry, driver, look, attempt + 1);
+      }, delay);
+      entry.retry.unref?.();
+      return;
+    }
+    entry.status = status;
+    this.#keep();
+    this.#options.onChange(this.statuses());
+  }
+
+  /** Asks the tool once: what it said, and whether that is a failure worth another try. */
+  async #ask(
+    id: ProviderId,
+    driver: ProviderDriver,
+  ): Promise<{ status: ProviderStatus; failed: boolean }> {
+    const started = this.#now();
     try {
       const probe = await withTimeout(
         driver.probe(),
         this.#options.probeTimeoutMs ?? PROBE_TIMEOUT_MS,
       );
+      this.#options.log.info('provider looked at', {
+        provider: id,
+        ms: this.#now() - started,
+        state: probe.state,
+      });
       // A plan a tool reports by id (`free`, `edu_plus`) reaches the screen as words.
       const account =
         probe.account?.plan != null
           ? { ...probe.account, plan: planName(probe.account.plan) }
           : probe.account;
-      entry.status = { id: entry.id, name: driver.name, ...probe, account };
+      const status: ProviderStatus = { id, name: driver.name, ...probe, account };
+      return { status, failed: probe.state === 'error' };
     } catch (error) {
-      if (this.#disposed !== null) return;
-      this.#options.log.warn('probe failed', { provider: entry.id, error });
-      entry.status = {
-        ...placeholder(entry.id, driver.name),
+      if (this.#disposed === null) {
+        this.#options.log.warn('probe failed', { provider: id, ms: this.#now() - started, error });
+      }
+      const strings = this.#options.strings();
+      const status: ProviderStatus = {
+        ...placeholder(id, driver.name),
         state: 'error',
         reason: isTimeout(error) ? strings.probeTimedOut : strings.probeFailed(errorText(error)),
       };
+      return { status, failed: true };
     }
   }
+
+  /** What the last run knew of each tool, by id (only answers that are still true later). */
+  #kept(): Map<ProviderId, ProviderStatus> {
+    const kept = new Map<ProviderId, ProviderStatus>();
+    const file = this.#options.cacheFile;
+    if (file === undefined) return kept;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      return kept;
+    }
+    if (!Array.isArray(raw)) return kept;
+    for (const item of raw as unknown[]) {
+      if (isKeptStatus(item)) kept.set(item.id, item);
+    }
+    return kept;
+  }
+
+  /** Writes what each tool said, for the next start. A failure to write costs only that. */
+  #keep(): void {
+    const file = this.#options.cacheFile;
+    if (file === undefined) return;
+    const list = [...this.#entries.values()]
+      .map((entry) => entry.status)
+      .filter((status) => KEPT_STATES.has(status.state));
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify(list));
+      renameSync(`${file}.tmp`, file);
+    } catch (error) {
+      this.#options.log.warn('provider statuses could not be kept', { error });
+    }
+  }
+}
+
+function isKeptStatus(value: unknown): value is ProviderStatus {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.id === 'string' &&
+    typeof v.name === 'string' &&
+    typeof v.state === 'string' &&
+    KEPT_STATES.has(v.state) &&
+    (v.reason === null || typeof v.reason === 'string') &&
+    (v.version === null || typeof v.version === 'string') &&
+    (v.path === null || typeof v.path === 'string') &&
+    (v.account === null || typeof v.account === 'object') &&
+    Array.isArray(v.capabilities) &&
+    typeof v.missing === 'object' &&
+    v.missing !== null
+  );
 }
 
 function placeholder(id: ProviderId, name: string): ProviderStatus {

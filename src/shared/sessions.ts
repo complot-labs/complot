@@ -19,7 +19,17 @@ export type ProviderId = string;
 
 // ---------------------------------------------------------------- providers
 
-export type ProviderState = 'ready' | 'notInstalled' | 'signedOut' | 'unsupported' | 'error';
+/**
+ * `checking`: the tool is being looked at for the first time and nothing is known of it yet
+ * (a first run, or a tool new to the app). It is never kept or shown as a failure.
+ */
+export type ProviderState =
+  | 'ready'
+  | 'notInstalled'
+  | 'signedOut'
+  | 'unsupported'
+  | 'error'
+  | 'checking';
 
 /** What a tool can do when driven by the app. A missing capability carries its reason. */
 export type Capability =

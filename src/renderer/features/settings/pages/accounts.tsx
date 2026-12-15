@@ -388,7 +388,9 @@ function ToolCard({
         ? s.signedOut
         : provider.state === 'unsupported'
           ? s.unsupported
-          : s.failed;
+          : provider.state === 'checking'
+            ? s.checking
+            : s.failed;
   const headState = ownRow ? null : state(headNote);
   const rows = (
     <>

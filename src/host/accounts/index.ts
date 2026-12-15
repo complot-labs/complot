@@ -328,7 +328,8 @@ export default defineDomain('accounts', {
     const signedIn = (providerId: string, homeId: string): boolean | null => {
       if (homeId === OWN_HOME) {
         const state = ownStates.get(providerId);
-        return state === undefined ? null : state === 'ready';
+        // Still being looked at: not known, so the account in use stays as it is.
+        return state === undefined || state === 'checking' ? null : state === 'ready';
       }
       const home = homes.get(homeId);
       if (home === null || home.removed || home.providerId !== providerId) return false;
@@ -470,7 +471,9 @@ export default defineDomain('accounts', {
 
     return {
       ways: async () => {
-        const providers = await sessions.providers();
+        // What is known now: a screen never waits for the tools (the window asks again as each
+        // tool's look lands).
+        const providers = sessions.knownProviders?.() ?? (await sessions.providers());
         const ways = [];
         for (const provider of providers) {
           const plan = await planOf(provider.id, OWN_HOME);

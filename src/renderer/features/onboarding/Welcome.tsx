@@ -38,6 +38,7 @@ const STATE_TONE: Readonly<Record<ProviderStatus['state'], Tone>> = {
   notInstalled: 'neutral',
   unsupported: 'neutral',
   error: 'bad',
+  checking: 'neutral',
 };
 
 function stateWord(s: Words, state: ProviderStatus['state']): string {
@@ -52,6 +53,8 @@ function stateWord(s: Words, state: ProviderStatus['state']): string {
       return s.unsupported;
     case 'error':
       return s.failed;
+    case 'checking':
+      return s.checking;
   }
 }
 

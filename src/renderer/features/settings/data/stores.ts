@@ -50,11 +50,17 @@ async function loadReadyDefaults(): Promise<void> {
   }
 }
 
+/** How long looking at every tool again may take (the host bounds each look at 20 s). */
+export const LOOK_LIMIT_MS = 30_000;
+
 /** Asks every tool again: what is installed, who is signed in, how much is used. */
 export async function refreshAccounts(): Promise<void> {
   const before = providers.store.get().updatedAt;
   try {
-    providers.set(await host.call('sessions.refreshProviders'));
+    // A look at every tool is bounded at 20 s per tool in the host: the call may take that long.
+    providers.set(
+      await host.call('sessions.refreshProviders', undefined, { timeoutMs: LOOK_LIMIT_MS }),
+    );
   } catch {
     // The plain read says why.
     if (providers.store.get().updatedAt === before) await providers.refresh();
