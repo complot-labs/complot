@@ -1,6 +1,6 @@
 import { getSetting } from '../../lib/settings';
 import type { ShortcutDefinition } from '../../lib/shortcuts';
-import { activeThread } from '../code/workbench';
+import { activeThread, panelFill } from '../code/workbench';
 import { closeTab, frontTab, showKind, stepTabs } from './actions';
 import { dockStrings } from './strings';
 
@@ -40,6 +40,16 @@ export const dockShortcuts = {
     scope: 'code',
     label: (language) => dockStrings[language].previousTab,
     run: () => withPanel((context) => stepTabs(context, -1)),
+  },
+  'dock.fillTerminal': {
+    binding: 'Ctrl+Shift+M',
+    scope: 'code',
+    label: (language) => dockStrings[language].fillTerminal,
+    run: () =>
+      withPanel((context) => {
+        if (frontTab(context)?.kind !== 'terminal') return;
+        panelFill.set(context.threadId, !panelFill.has(context.threadId));
+      }),
   },
   'dock.closeTab': {
     binding: 'Ctrl+Alt+W',

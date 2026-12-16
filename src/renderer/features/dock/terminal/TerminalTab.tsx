@@ -24,7 +24,7 @@ import { MiddleTruncate } from '../../../ui/Row';
 import { SplitButton } from '../../../ui/SplitButton';
 import { Splitter } from '../../../ui/Splitter';
 import { toast } from '../../../ui/Toast';
-import { messageTarget, panel } from '../../code/workbench';
+import { messageTarget, panel, panelFill, usePanelFill } from '../../code/workbench';
 import { type FindCount, findCount } from '../../terminal/find';
 import { TerminalView, type TerminalViewHandle } from '../../terminal/TerminalView';
 import { openTab } from '../actions';
@@ -609,6 +609,7 @@ function TerminalBody({
   const address =
     latest !== undefined && front !== undefined && !dismissed(front.id, latest) ? latest : null;
   const idle = stored.sessions.length === 0 || (ready && state.sessions.length === 0);
+  const filled = usePanelFill(threadId);
 
   return (
     <div className="dt-root" onKeyDownCapture={onKeys}>
@@ -713,6 +714,13 @@ function TerminalBody({
               onClick={() => void closePane(front.id)}
             />
           ))}
+        <IconButton
+          label={filled ? s.showChat : s.expand}
+          icon={filled ? 'minimize' : 'maximize'}
+          shortcut="dock.fillTerminal"
+          pressed={filled}
+          onClick={() => panelFill.set(threadId, !filled)}
+        />
         {front !== undefined && (
           <IconButton
             label={s.find}

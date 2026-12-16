@@ -70,6 +70,13 @@ export class MainWindow {
     this.window = win;
     options.state.track(win);
 
+    // The page draws the strip without its drag region and gives back the buttons' room.
+    const tellFullScreen = (on: boolean): void => {
+      if (!win.webContents.isDestroyed()) win.webContents.send(IPC.windowFullScreenChanged, on);
+    };
+    win.on('enter-full-screen', () => tellFullScreen(true));
+    win.on('leave-full-screen', () => tellFullScreen(false));
+
     win.on('close', (event) => {
       if (options.mayClose()) return;
       event.preventDefault();
@@ -148,6 +155,12 @@ export class MainWindow {
     if (this.#maximizeOnShow) this.window.maximize();
     this.window.show();
     this.window.focus();
+  }
+
+  /** Full screen covers the taskbar and drops the window's buttons; leaving restores the state it had. */
+  setFullScreen(on: boolean): void {
+    if (this.window.isDestroyed() || this.window.isFullScreen() === on) return;
+    this.window.setFullScreen(on);
   }
 
   #sendVisibility(visibility: WindowVisibility): void {

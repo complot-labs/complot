@@ -56,6 +56,12 @@ export function registerIpc(options: IpcOptions): void {
     isMain(event)?.applyChrome(chrome);
   });
 
+  // Full screen, asked by the page (F11, the palette); main tells the page when it changed.
+  ipcMain.on(IPC.windowFullScreen, (event, payload: unknown) => {
+    if (!fromApp(event) || typeof payload !== 'boolean') return;
+    isMain(event)?.setFullScreen(payload);
+  });
+
   // An answer to a question main asked in the window: only from the main window's page.
   ipcMain.on(IPC.windowAnswer, (event, payload: unknown) => {
     if (fromApp(event) && isMain(event) !== undefined) options.asker.answer(payload);

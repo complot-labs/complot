@@ -8,10 +8,39 @@
  * 4). It appears and goes at once: nothing slides, nothing fades.
  */
 
+/* How far the conversation moves left while the cards show: half their room, so the empty room is even. */
+@property --env-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 @layer components {
+  /*
+   * While the cards show, the conversation (its messages, the box and its row, "Jump to latest",
+   * the ticks) is centred in the room left of them. It moves there in one calm motion when the
+   * cards come or go; when the area itself changes size (the side panel, the window) it takes its
+   * place at once, with the layout, instead of gliding after it.
+   */
+  .code-stage {
+    transition: --env-shift var(--dur-slide) var(--ease-move);
+    &[data-env-still] {
+      transition: none;
+    }
+  }
   /* The positioned box the column floats in: the conversation's own area, left of the panel. */
   .code-stage:has(> .env-float) {
     position: relative;
+    --env-shift: calc((264px + var(--scrollbar) + var(--space-12) + var(--space-16)) / 2);
+  }
+  .code-stage .th-stage:not([data-empty]) {
+    & .th-col,
+    & > .th-dock:not([data-travel]) {
+      translate: calc(-1 * var(--env-shift)) 0;
+    }
+    & :is(.th-jump, .th-map) {
+      margin-left: calc(-1 * var(--env-shift));
+    }
   }
 
   .env-float {

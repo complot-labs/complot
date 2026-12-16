@@ -2,6 +2,7 @@ import type { ShortcutDefinition } from '../../lib/shortcuts';
 import { isModalOpen } from '../../ui/modal-state';
 import { commandPalette } from '../../ui/palette-store';
 import { settingsDialog } from '../settings/dialog-store';
+import { toggleFullScreen } from './fullscreen';
 import { showSection, togglePanel, toggleSidebar } from './state';
 import { shellStrings } from './strings';
 
@@ -29,6 +30,12 @@ export const shellShortcuts = {
     scope: 'global',
     label: (language) => shellStrings[language].togglePanel,
     run: togglePanel,
+  },
+  'shell.fullScreen': {
+    binding: 'F11',
+    scope: 'global',
+    label: (language) => shellStrings[language].fullScreen,
+    run: toggleFullScreen,
   },
   'shell.commandPalette': {
     binding: 'Ctrl+K',

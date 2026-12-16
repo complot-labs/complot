@@ -1,5 +1,6 @@
 import { commandPalette } from '../../ui/palette-store';
 import { openSettings } from '../settings/dialog-store';
+import { toggleFullScreen } from './fullscreen';
 import { hasPanel, showSection, togglePanel, toggleSidebar } from './state';
 import { shellStrings } from './strings';
 
@@ -22,6 +23,15 @@ commandPalette.register(
     shortcut: 'shell.togglePanel',
     when: hasPanel,
     run: togglePanel,
+  },
+  {
+    id: 'shell.fullScreen',
+    title: (language) => shellStrings[language].fullScreen,
+    group: (language) => shellStrings[language].groupView,
+    icon: 'maximize',
+    shortcut: 'shell.fullScreen',
+    keywords: ['full screen', 'pantalla completa', 'F11'],
+    run: toggleFullScreen,
   },
   {
     id: 'shell.showCode',

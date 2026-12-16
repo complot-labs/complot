@@ -1,8 +1,8 @@
-import { Suspense, useCallback, useMemo } from 'react';
+import { type KeyboardEvent, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { DockTab } from '../../../shared/dock';
 import { useStrings } from '../../lib/i18n';
 import { EmptyState } from '../../ui/EmptyState';
-import type { ThreadContext } from '../code/workbench';
+import { panelFill, type ThreadContext, usePanelFill } from '../code/workbench';
 import { ErrorBoundary } from '../shell/ErrorBoundary';
 import { PanelHead } from '../shell/SidePanelFrame';
 import { rememberTab } from './actions';
@@ -33,6 +33,24 @@ export default function DockHost({ context }: { readonly context: ThreadContext 
   );
   const front = layout === undefined ? null : activeTab(layout, infos);
   const kind = front === null ? undefined : findKind(kinds, front.kind);
+  const threadId = context.threadId;
+  const filled = usePanelFill(threadId);
+  const frontKind = front?.kind ?? null;
+
+  // Only a terminal takes the whole area: another tab in front, or the panel closing, gives the
+  // conversation back.
+  useEffect(() => {
+    if (layout !== undefined && frontKind !== 'terminal') panelFill.set(threadId, false);
+  }, [layout, frontKind, threadId]);
+  const shown = useRef(threadId);
+  shown.current = threadId;
+  useEffect(() => () => panelFill.set(shown.current, false), []);
+  // Esc gives it back too, unless the shell takes it.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Escape' || !filled || event.defaultPrevented) return;
+    if (event.target instanceof Element && event.target.closest('.xterm') !== null) return;
+    panelFill.set(threadId, false);
+  };
 
   return (
     <>
@@ -51,6 +69,7 @@ export default function DockHost({ context }: { readonly context: ThreadContext 
         role="tabpanel"
         aria-labelledby={front === null ? undefined : tabDomId(front.id)}
         data-tab={front?.id}
+        onKeyDown={onKeyDown}
       >
         {layout === undefined ? null : front === null || kind === undefined ? (
           <EmptyState line={s.nothingOpen} />

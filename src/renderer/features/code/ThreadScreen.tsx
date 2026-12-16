@@ -97,6 +97,7 @@ import {
   registerMessageTarget,
   registerSubagentView,
   type ThreadContext,
+  usePanelFill,
   usePanelHost,
 } from './workbench';
 
@@ -254,6 +255,8 @@ function Screen() {
   const PanelHost = usePanelHost();
 
   const threadId = current.kind === 'thread' ? current.threadId : null;
+  // A terminal of the side panel may take the whole area; the conversation stays mounted under it.
+  const filled = usePanelFill(threadId);
   const thread = threadId === null ? undefined : data.threads.get(threadId);
   const workspace = thread === undefined ? undefined : data.workspaces.get(thread.id);
   const key = thread?.id ?? NEW_DRAFT;
@@ -976,6 +979,7 @@ function Screen() {
       )}
       <SidePanelFrame
         disabled={!hasPanel}
+        filled={filled}
         panel={PanelHost !== null && context !== null ? <PanelHost context={context} /> : null}
       >
         <div ref={stage} className="code-stage" onKeyDownCapture={onKeyDownCapture}>

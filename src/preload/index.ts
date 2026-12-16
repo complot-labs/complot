@@ -73,6 +73,10 @@ const bridge: Bridge = {
       value === 'visible' || value === 'hidden' ? value : undefined,
     ),
     onAsk: listen<WindowAsk>(IPC.windowAsk, parseAsk),
+    setFullScreen: (on: boolean) => ipcRenderer.send(IPC.windowFullScreen, on === true),
+    onFullScreen: listen<boolean>(IPC.windowFullScreenChanged, (value) =>
+      typeof value === 'boolean' ? value : undefined,
+    ),
     answer: (id: number, answer: WindowAnswer) => {
       if (answer === 'shown' || answer === 'yes' || answer === 'no') {
         ipcRenderer.send(IPC.windowAnswer, { id, answer });
