@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { registerEnvironment } from './features/environment';
 import { registerShip } from './features/ship';
 import { installErrorReporting } from './lib/errors';
 import { connectHost } from './lib/host';
@@ -21,6 +22,8 @@ await prepareAppearance();
 
 // The git action of a thread, its Changes and Pull request tabs, and the palette command.
 registerShip();
+// The Environment's switch in a thread's header.
+registerEnvironment();
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('#root is missing');

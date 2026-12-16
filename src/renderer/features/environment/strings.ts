@@ -1,6 +1,6 @@
-import { defineStrings } from '../../../../shared/i18n';
+import { defineStrings } from '../../../shared/i18n';
 
-/** The words of the Environment tab. */
+/** The words of the Environment cards and of their switch in the thread's header. */
 export const environmentStrings = defineStrings({
   en: {
     environment: 'Environment',
@@ -10,7 +10,7 @@ export const environmentStrings = defineStrings({
     running: 'What is running',
     thisComputer: 'This computer',
     worktree: 'Worktree',
-    filesChanged: (count: number) => (count === 1 ? '1 file changed' : `${count} files changed`),
+    more: (count: number) => `${count} more`,
     agentRunning: 'Working',
     agentDone: 'Done',
     agentFailed: 'Failed',
@@ -24,8 +24,7 @@ export const environmentStrings = defineStrings({
     running: 'Qué se ejecuta',
     thisComputer: 'Este equipo',
     worktree: 'Worktree',
-    filesChanged: (count: number) =>
-      count === 1 ? '1 archivo modificado' : `${count} archivos modificados`,
+    more: (count: number) => `${count} más`,
     agentRunning: 'Trabajando',
     agentDone: 'Hecho',
     agentFailed: 'Falló',

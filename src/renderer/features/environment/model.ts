@@ -1,16 +1,16 @@
-import type { FileChange } from '../../../../shared/git';
-import type { SessionControl } from '../../../../shared/sessions';
-import type { TerminalInfo } from '../../../../shared/terminal';
+import type { FileChange } from '../../../shared/git';
+import type { SessionControl } from '../../../shared/sessions';
+import type { TerminalInfo } from '../../../shared/terminal';
 
 /**
- * What the Environment tab draws, as plain data: nothing here knows React, the
+ * What the Environment cards draw, as plain data: nothing here knows React, the
  * host or a store. Each card is built only from what the app really knows.
  */
 
-/** Files listed under the totals; the totals row opens them all. */
-export const FILES_SHOWN = 6;
+/** Files listed; the rest are one row that opens them all. */
+export const FILES_SHOWN = 4;
 /** Sub-agents listed, the latest ones. */
-export const AGENTS_SHOWN = 8;
+export const AGENTS_SHOWN = 5;
 
 export interface LineTotals {
   readonly added: number;

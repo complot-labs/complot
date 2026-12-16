@@ -1,22 +1,19 @@
 import { type ReactNode, useEffect, useMemo } from 'react';
-import { maskAddress, OWN_HOME } from '../../../../shared/accounts';
-import type { ProviderStatus, Thread } from '../../../../shared/sessions';
-import { ProviderMark } from '../../../assets/marks/ProviderMark';
-import { host } from '../../../lib/host';
-import { useStrings } from '../../../lib/i18n';
-import { createStore, useStore } from '../../../lib/store';
-import { List, MiddleTruncate, Row } from '../../../ui';
-import { useAccounts, useToolAccounts } from '../../accounts';
-import { accountName } from '../../accounts/model';
-import { useControls } from '../../code/controls';
-import { useThreadItems } from '../../code/items';
-import { useCodeData } from '../../code/state';
-import { openSubagent, panel, type ThreadContext } from '../../code/workbench';
-import { Counts } from '../../ship/Counts';
-import { useFolder } from '../../ship/store';
-import { type Subagent, subagentsOf } from '../../thread/subagent-model';
-import type { DockTabProps } from '../kinds';
-import { useSessions } from '../terminal/sessions';
+import type { ProviderStatus, Thread } from '../../../shared/sessions';
+import { ProviderMark } from '../../assets/marks/ProviderMark';
+import { host } from '../../lib/host';
+import { useStrings } from '../../lib/i18n';
+import { setSetting, useSetting } from '../../lib/settings';
+import { createStore, useStore } from '../../lib/store';
+import { IconButton, List, MiddleTruncate, Row } from '../../ui';
+import { useControls } from '../code/controls';
+import { useThreadItems } from '../code/items';
+import { useCodeData } from '../code/state';
+import { openSubagent, panel, type ThreadContext } from '../code/workbench';
+import { useSessions } from '../dock/terminal/sessions';
+import { Counts } from '../ship/Counts';
+import { useFolder } from '../ship/store';
+import { type Subagent, subagentsOf } from '../thread/subagent-model';
 import {
   AGENTS_SHOWN,
   FILES_SHOWN,
@@ -31,23 +28,37 @@ import './environment.css';
 
 type Words = (typeof environmentStrings)['en'];
 
+/** The switch in the thread's header: shows and hides the cards, remembered. */
+export function EnvironmentToggle() {
+  const s = useStrings(environmentStrings);
+  const on = useSetting('code.environment');
+  return (
+    <IconButton
+      label={s.environment}
+      icon="layers"
+      pressed={on}
+      onClick={() => void setSetting('code.environment', !on)}
+    />
+  );
+}
+
 /**
- * The thread's environment as separate, quiet cards: where it runs, what it changed, who works
- * in it, what it keeps running. A card with nothing real to show does not exist. Everything is
- * read live: the counts move while a turn edits files, a sub-agent's state as it works.
+ * The thread's environment as a short column of separate floating cards over the right margin
+ * of the conversation: where it runs, what it changed, who works in it, what it keeps running.
+ * They float: the conversation is not pushed or narrowed. A card with nothing real to show does
+ * not exist, and an account's name or address never shows here. Everything is read live.
  */
-export default function EnvironmentTab({ context }: DockTabProps) {
+export function EnvironmentCards({ context }: { readonly context: ThreadContext }) {
+  const on = useSetting('code.environment');
   const data = useCodeData();
   const thread = data.threads.get(context.threadId);
-  const provider =
-    thread === undefined
-      ? undefined
-      : data.providers.find((entry) => entry.id === thread.providerId);
+  if (!on || thread === undefined) return null;
+  const provider = data.providers.find((entry) => entry.id === thread.providerId);
   return (
-    <div className="env-body">
+    <div className="env-float">
       <WhereCard context={context} />
       {context.repository && context.cwd !== null && <ChangesCard folder={context.cwd} />}
-      {thread !== undefined && <WorkingCard thread={thread} provider={provider} />}
+      <WorkingCard thread={thread} provider={provider} />
       <RunningCard threadId={context.threadId} />
     </div>
   );
@@ -55,7 +66,7 @@ export default function EnvironmentTab({ context }: DockTabProps) {
 
 function Card({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <section className="env-card" aria-label={label}>
+    <section className="env-card ui-glass" data-weight="thick" aria-label={label}>
       <List label={label}>{children}</List>
     </section>
   );
@@ -96,22 +107,32 @@ function WhereCard({ context }: { readonly context: ThreadContext }) {
       : data.projects.find((entry) => entry.id === context.projectId);
   const status = useFolder(context.repository ? context.cwd : null)?.status ?? null;
   const branch = status?.branch ?? workspace?.branch ?? null;
-  const place = project?.name ?? null;
+  const own = workspace?.kind === 'worktree';
+  const totals = status !== null && status.totals.files > 0 ? status.totals : null;
   return (
     <Card label={s.where}>
       <Row icon="laptop" title={<MiddleTruncate text={name ?? s.thisComputer} words />} />
-      {place !== null && (
+      {project !== undefined && (
         <Row
           icon="folder"
-          title={<MiddleTruncate text={place} words />}
+          title={<MiddleTruncate text={project.name} words />}
           onClick={() => panel.open({ kind: 'files' })}
         />
       )}
       {branch !== null && (
         <Row
-          icon={workspace?.kind === 'worktree' ? 'folder-git' : 'git-branch'}
+          icon={own ? 'folder-git' : 'git-branch'}
           title={<MiddleTruncate text={branch} />}
-          trailing={workspace?.kind === 'worktree' ? <Value>{s.worktree}</Value> : undefined}
+          trailing={
+            totals !== null ? (
+              <Counts added={totals.added} removed={totals.removed} />
+            ) : own ? (
+              <Value>{s.worktree}</Value>
+            ) : undefined
+          }
+          {...(totals !== null
+            ? { onClick: () => panel.open({ kind: 'changes', scope: 'uncommitted' }) }
+            : {})}
         />
       )}
     </Card>
@@ -126,14 +147,9 @@ function ChangesCard({ folder }: { readonly folder: string }) {
   if (status === null || status.files.length === 0) return null;
   const count = Math.max(status.totals.files, status.files.length);
   const shown = status.files.slice(0, FILES_SHOWN);
+  const rest = count - shown.length;
   return (
     <Card label={s.changes}>
-      <Row
-        icon="file-diff"
-        title={s.filesChanged(count)}
-        trailing={<Counts added={status.totals.added} removed={status.totals.removed} />}
-        onClick={() => panel.open({ kind: 'changes', scope: 'uncommitted' })}
-      />
       {shown.map((file) => {
         const lines = fileLines(file);
         return (
@@ -146,6 +162,13 @@ function ChangesCard({ folder }: { readonly folder: string }) {
           />
         );
       })}
+      {rest > 0 && (
+        <Row
+          icon="file-diff"
+          title={s.more(rest)}
+          onClick={() => panel.open({ kind: 'changes', scope: 'uncommitted' })}
+        />
+      )}
     </Card>
   );
 }
@@ -165,17 +188,6 @@ function stateWord(agent: Subagent, s: Words): string {
   }
 }
 
-/** The account the tool works on now, by the name the person gave it, else its address half hidden. */
-function useAccountTitle(provider: ProviderStatus | undefined): string | null {
-  const accounts = useToolAccounts(provider);
-  const { labels } = useAccounts();
-  if (provider === undefined) return null;
-  if (accounts.length > 0) return accounts.find((account) => account.inUse)?.title ?? null;
-  const address = provider.account?.label ?? null;
-  const name = accountName(labels, provider.id, OWN_HOME, address);
-  return name ?? (address === null ? null : maskAddress(address));
-}
-
 function WorkingCard({
   thread,
   provider,
@@ -190,10 +202,9 @@ function WorkingCard({
     `${provider?.state ?? ''}:${provider?.version ?? ''}`,
   );
   const model = modelLabel(controls);
-  const account = useAccountTitle(provider);
   const items = useThreadItems(thread.id).items;
   const agents = useMemo(() => subagentsOf(items).slice(-AGENTS_SHOWN), [items]);
-  if (provider === undefined && account === null && agents.length === 0) return null;
+  if (provider === undefined && agents.length === 0) return null;
   return (
     <Card label={s.working}>
       {provider !== undefined && (
@@ -203,7 +214,6 @@ function WorkingCard({
           trailing={model === null ? undefined : <Value>{model}</Value>}
         />
       )}
-      {account !== null && <Row icon="circle-user" title={account} />}
       {agents.map((agent) => (
         <Row
           key={agent.id}

@@ -1,4 +1,4 @@
-import { type ComponentProps, lazy, Suspense } from 'react';
+import { type ComponentProps, Suspense } from 'react';
 import type { DockTab } from '../../../shared/dock';
 import { currentStrings } from '../../lib/i18n';
 import { commandPalette } from '../../ui/palette-store';
@@ -11,7 +11,6 @@ import {
 } from '../code/workbench';
 import { answerRequest, canAnswer, followThreads, rememberTab, showKind } from './actions';
 import { browserKind } from './browser/kind';
-import { environmentKind } from './environment/kind';
 import { filesKind } from './files/kind';
 import { findKind, listKinds, registerDockKind } from './kinds';
 import { useLayout } from './store';
@@ -20,12 +19,28 @@ import { terminalKind } from './terminal/kind';
 import { followAgent } from './viewer/follow';
 import { fileKind } from './viewer/kind';
 
-const LazyHost = lazy(() => import('./DockHost'));
+type Host = typeof import('./DockHost')['default'];
+let Host: Host | null = null;
+let hostLoading: Promise<unknown> | null = null;
+
+/** Loads the tab system once; the panel opens drawn when it was loaded before it opened. */
+function loadHost(): Promise<unknown> {
+  hostLoading ??= import('./DockHost').then((module) => {
+    Host = module.default;
+  });
+  return hostLoading;
+}
+
+function HostBody({ context }: { readonly context: ThreadContext }) {
+  // Suspends only when the panel opens before the tab system arrived.
+  if (Host === null) throw loadHost();
+  return <Host context={context} />;
+}
 
 function DockPanel({ context }: { readonly context: ThreadContext }) {
   return (
     <Suspense fallback={null}>
-      <LazyHost context={context} />
+      <HostBody context={context} />
     </Suspense>
   );
 }
@@ -62,7 +77,6 @@ function Bridge({
 }
 
 type SeamProps = ComponentProps<PanelTabKind['Component']>;
-const EnvironmentBridge = (props: SeamProps) => <Bridge kindId="environment" {...props} />;
 const FilesBridge = (props: SeamProps) => <Bridge kindId="files" {...props} />;
 const FileBridge = (props: SeamProps) => <Bridge kindId="file" {...props} />;
 const TerminalBridge = (props: SeamProps) => <Bridge kindId="terminal" {...props} />;
@@ -74,24 +88,25 @@ const hasThread = (): boolean => activeThread.get() !== null;
  * Everything the side panel of the Code section registers, in one call:
  *
  *  - the panel's body (`registerPanelHost`): the tab system;
- *  - its own tab kinds through the seam: `environment`, `files`, `file`, `terminal`, `browser`;
+ *  - its own tab kinds through the seam: `files`, `file`, `terminal`, `browser`;
  *  - the answer to `panel.open(request)`;
  *  - the panel's open state and width per thread;
  *  - "Follow the agent": while the setting is on, the file the agent edits shows in the viewer;
  *  - its commands in the palette (its shortcuts are in the shortcut registry).
  *
- * Nothing heavy loads here: the tab system and each tab load the first time
- * they are shown. Returns the undo.
+ * Nothing heavy loads here: the tab system loads once the window is idle, each
+ * tab the first time it is shown. Returns the undo.
  */
 export function registerDock(): () => void {
   const group = (language: 'en' | 'es'): string => dockStrings[language].group;
   const undo = [
-    registerDockKind(environmentKind.seam, environmentKind.extra, EnvironmentBridge),
     registerDockKind(filesKind.seam, filesKind.extra, FilesBridge),
     registerDockKind(fileKind.seam, fileKind.extra, FileBridge),
     registerDockKind(terminalKind.seam, terminalKind.extra, TerminalBridge),
     registerDockKind(browserKind.seam, browserKind.extra, BrowserBridge),
     registerPanelHost(DockPanel),
+    // The tab system loads while the window is idle, so the panel's first frame is drawn whole.
+    preloadHost(),
     panel.onOpen((request, context) => {
       // Nothing here shows this: the one who asked falls back to what it does without a panel.
       if (!canAnswer(request, context)) return false;
@@ -132,6 +147,13 @@ export function registerDock(): () => void {
   ];
   return () => {
     for (const off of undo.reverse()) off();
+  };
+}
+
+function preloadHost(): () => void {
+  const idle = window.requestIdleCallback?.(() => void loadHost(), { timeout: 3000 });
+  return () => {
+    if (idle !== undefined) window.cancelIdleCallback(idle);
   };
 }
 

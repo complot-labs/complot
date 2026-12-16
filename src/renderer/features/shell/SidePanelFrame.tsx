@@ -104,9 +104,12 @@ export function SidePanelFrame({
     ? sheetWidth(space)
     : Math.min(max, Math.max(PANEL.min, dragged ?? (stored === 0 ? auto : stored)));
 
+  // Docked, the panel is at its size and the content beside it from the first frame: a slide
+  // showed the content under a panel not yet placed, then moved it once the slide ended. Only
+  // the sheet, which floats over the content, slides.
   const presence = usePresence(open, sheet, (opening) => {
     const duration = tokenMs('--dur-slide');
-    if (duration === 0 || !windowShown() || !aside.current) return [];
+    if (!sheet || duration === 0 || !windowShown() || !aside.current) return [];
     return [slideX(aside.current, opening ? '100%' : '0%', opening ? '0%' : '100%', duration)];
   });
   const present = presence !== 'closed';

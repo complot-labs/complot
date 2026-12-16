@@ -1,0 +1,55 @@
+@layer properties, theme, base, components, utilities;
+
+/*
+ * The Environment: a short column of separate cards floating at the top right of the
+ * conversation, over its right margin. It takes no room: the conversation is neither pushed
+ * nor narrowed, and between the cards the pointer reaches the thread. Each card is the thick
+ * glass (it is read over text) with the kit's rows inside, flat (radius 10 inside 14, padding
+ * 4). It appears and goes at once: nothing slides, nothing fades.
+ */
+
+@layer components {
+  /* The positioned box the column floats in: the conversation's own area, left of the panel. */
+  .code-stage:has(> .env-float) {
+    position: relative;
+  }
+
+  .env-float {
+    position: absolute;
+    top: calc(var(--th-head-h, 0px) + var(--space-12));
+    right: calc(var(--scrollbar) + var(--space-12));
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    width: 264px;
+    max-width: calc(100% - var(--scrollbar) - var(--space-24));
+    /* Clear of the message box at the bottom: the column stops above it. */
+    max-height: calc(100% - var(--th-head-h, 0px) - 168px);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .env-card {
+    --glass-drop: var(--drop-chip);
+    flex: none;
+    min-width: 0;
+    padding: var(--space-4);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    pointer-events: auto;
+
+    & .ui-row-trail {
+      min-width: 0;
+      max-width: 55%;
+      color: var(--text-2);
+    }
+  }
+
+  .env-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

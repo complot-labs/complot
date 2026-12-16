@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { FileChange } from '../../../../shared/git';
-import type { SessionControl } from '../../../../shared/sessions';
-import type { TerminalInfo } from '../../../../shared/terminal';
+import type { FileChange } from '../../../shared/git';
+import type { SessionControl } from '../../../shared/sessions';
+import type { TerminalInfo } from '../../../shared/terminal';
 import {
   addressLabel,
   fileLines,
