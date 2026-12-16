@@ -155,7 +155,10 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
 
   // ------------------------------------------------------------------ scope
 
-  const [turns, setTurns] = useState<readonly TurnSnapshots[]>([]);
+  // What is already known draws the scopes from the first frame; the read below corrects it.
+  const [turns, setTurns] = useState<readonly TurnSnapshots[]>(
+    () => turnSnapshots()?.known?.(threadId) ?? [],
+  );
   useEffect(() => {
     const source = active ? turnSnapshots() : null;
     if (source === null) return;
@@ -276,7 +279,16 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     setFilter('');
   }, [viewKey]);
 
-  const allFiles = data.summary?.files ?? NO_FILES;
+  // While the diff is read, the files of the uncommitted scope are already known from the
+  // folder's status: the list and the files' heads stand at their places from the first frame.
+  const early = useMemo(
+    () =>
+      data.summary === null && scopeId === 'uncommitted' && status !== null
+        ? status.files.map(asDiffFile)
+        : null,
+    [data.summary, scopeId, status],
+  );
+  const allFiles = data.summary?.files ?? early ?? NO_FILES;
   const files = useMemo(() => treeOrder(filterFiles(allFiles, filter)), [allFiles, filter]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `marks` counts the changes of the store
   const viewed = useMemo(() => {
@@ -640,7 +652,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     value,
     label: labels[value],
   }));
-  const totals = data.summary?.totals ?? null;
+  const totals = data.summary?.totals ?? (early === null ? null : (status?.totals ?? null));
   const picking = scopeId === 'commits' && commit === null;
   const none: Record<ScopeId, string> = {
     turn: s.noChangesTurn,
@@ -703,7 +715,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
         }
       />
     );
-  } else if (data.summary === null) {
+  } else if (data.summary === null && early === null) {
     main = <Loading />;
   } else if (allFiles.length === 0) {
     main = <EmptyState icon="check" line={none[scopeId]} />;
@@ -743,7 +755,8 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     );
   }
 
-  const showTools = ready && !picking && data.summary !== null && allFiles.length > 0;
+  const showTools =
+    ready && !picking && (data.summary !== null || early !== null) && allFiles.length > 0;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Ctrl+F anywhere in the panel opens its find
@@ -909,6 +922,22 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
 }
 
 const NO_FILES: readonly DiffFile[] = [];
+
+/** A file of the folder's status as the diff will name it, its counts staged and not together. */
+function asDiffFile(change: FileChange): DiffFile {
+  const kind = change.staged ?? change.unstaged;
+  const add = (a: number | null | undefined, b: number | null | undefined): number | null =>
+    a == null && b == null ? null : (a ?? 0) + (b ?? 0);
+  return {
+    path: change.path,
+    oldPath: change.oldPath,
+    status:
+      kind === 'untracked' || kind === null ? 'added' : kind === 'conflicted' ? 'modified' : kind,
+    added: add(change.stagedLines?.added, change.unstagedLines?.added),
+    removed: add(change.stagedLines?.removed, change.unstagedLines?.removed),
+    binary: change.binary,
+  };
+}
 
 function Loading() {
   return (
