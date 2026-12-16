@@ -255,6 +255,7 @@ function CreateForm({ preset }: FormProps) {
                   onControlChange={change}
                   onProviderChange={pickProvider}
                   field={controlsField}
+                  text="ui"
                 />
                 {!chief && (
                   <ToolControls

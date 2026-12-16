@@ -131,20 +131,22 @@ function RoomForm({
           })}
         </ul>
       </div>
-      {fits && (
+      {/* The chief of staff hosts every room it is in: one quiet line, no field without a control. */}
+      {fits && chief !== null && (
+        <p className="ag-form-reason" data-note="host">
+          {s.roomHostChief(chief.name)}
+        </p>
+      )}
+      {fits && chief === null && (
         <div className="ag-field">
           <span id={`${ids}host`}>{s.roomHost}</span>
-          {chief !== null ? (
-            <p className="ag-form-reason">{s.roomHostChief(chief.name)}</p>
-          ) : (
-            <Select
-              size={32}
-              labelledBy={`${ids}host`}
-              value={host_?.id ?? null}
-              onValueChange={setHostId}
-              options={members.map((agent) => ({ value: agent.id, label: agent.name }))}
-            />
-          )}
+          <Select
+            size={32}
+            labelledBy={`${ids}host`}
+            value={host_?.id ?? null}
+            onValueChange={setHostId}
+            options={members.map((agent) => ({ value: agent.id, label: agent.name }))}
+          />
         </div>
       )}
       {problem !== null && (

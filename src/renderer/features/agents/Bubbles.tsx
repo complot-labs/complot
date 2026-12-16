@@ -41,7 +41,7 @@ import { answeredByChief, chiefDraws, NewsLine, useAnsweredBy } from './chief/Pe
 import { failureWords } from './chief/refusal';
 import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
-import { clock, dayLabel } from './format';
+import { clock, dayLabel, whenWords } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
@@ -698,14 +698,23 @@ function TurnFiles({ turnId }: { readonly turnId: string }) {
 /**
  * The message the app itself sends when an agent is created (origin
  * `greeting`). It is not the person's, so it is no bubble: one quiet line
- * says the agent starts here.
+ * says the agent starts here, and when (no separator above says it again).
  */
-function HelloMarker() {
+function HelloMarker({ at }: { readonly at: number }) {
   const s = useStrings(agentsStrings);
+  const language = useLanguage();
   const { agent } = useRoom();
+  const now = Date.now();
+  // A moment that stays true: today's is its time, never "3 min ago" frozen on the line.
+  const moment =
+    new Date(at).toDateString() === new Date(now).toDateString()
+      ? s.whenToday(clock(at, language))
+      : whenWords(at, now, language, s);
   return (
     <div className="ab-row ab-marker">
-      <span className="ab-marker-note">{s.createdMarker(agent.name)}</span>
+      <span className="ab-marker-note">
+        {s.createdMarker(agent.name)} · <time dateTime={new Date(at).toISOString()}>{moment}</time>
+      </span>
     </div>
   );
 }
@@ -863,7 +872,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
         case 'briefing':
           return null;
         case 'greeting':
-          return <HelloMarker />;
+          return <HelloMarker at={row.item.at} />;
         // The app asking the chief to greet: the greeting itself is all that shows.
         case 'presence':
           return null;
@@ -978,6 +987,10 @@ function endsInFailedStep(previous: TimelineRow | null): boolean {
 }
 
 /** A line that says its own time: what started a turn, the end of a routine or a watch. */
+/** The line that says an agent starts here: it says its own moment, whole. */
+const isHello = (row: TimelineRow): boolean =>
+  row.kind === 'user' && row.item.origin?.kind === 'greeting';
+
 const isMarker = (row: TimelineRow): boolean =>
   (row.kind === 'user' &&
     (row.item.origin?.kind === 'routine' || row.item.origin?.kind === 'watch')) ||
@@ -989,9 +1002,12 @@ function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: Ti
   const marker = isMarker(row);
   return (
     <>
-      {place.separator !== null && place.at !== null && !(marker && place.separator === 'time') && (
-        <Separator at={place.at} kind={place.separator} dayOnly={marker} />
-      )}
+      {place.separator !== null &&
+        place.at !== null &&
+        !isHello(row) &&
+        !(marker && place.separator === 'time') && (
+          <Separator at={place.at} kind={place.separator} dayOnly={marker} />
+        )}
       {body(row, place, info)}
     </>
   );
