@@ -84,9 +84,10 @@ export class MainWindow {
     // sidebar's list, a row) gets its focus ring drawn: full screen looked as if it selected
     // something.
     win.webContents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown' || !matchesBinding(options.fullScreenBinding(), input)) return;
+      // Its release is kept from the page as well: half a key press is still a key press there.
+      if (!matchesBinding(options.fullScreenBinding(), input)) return;
       event.preventDefault();
-      if (!input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
+      if (input.type === 'keyDown' && !input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
     });
 
     win.on('close', (event) => {
