@@ -36,6 +36,7 @@ import {
   ProjectMenu,
   type ProviderPick,
 } from '../composer';
+import { EnvironmentCards } from '../environment';
 import { ContinuingLine, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
@@ -1152,6 +1153,7 @@ function Screen() {
               </SubagentFrame>
             )}
           </ThreadStage>
+          {context !== null && <EnvironmentCards context={context} />}
         </div>
       </SidePanelFrame>
     </div>

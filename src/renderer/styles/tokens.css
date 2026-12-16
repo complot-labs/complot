@@ -350,11 +350,14 @@
   /* The frosted sidebar of the translucent window: how much of the window color is in its body. */
   --frost-tint: 62%;
   /*
-   * The background (docs/design.md §7.1): how strong the glow is at its brightest, how much of
+   * The background (docs/design.md §7.1): how strong the glow is at its brightest (its corner;
+   * the middle stays dark), the accent it is drawn in (lifted toward the ink, so it reads as
+   * light and not as a brown stain over the dark surface), how much of
    * the surface is in the veil over one's own picture behind the new thread's greeting and box,
    * and how far one's own picture is dimmed toward the surface everywhere.
    */
-  --backdrop-alpha: 0.42;
+  --backdrop-alpha: 0.9;
+  --backdrop-accent: color-mix(in srgb, var(--accent) 72%, var(--text));
   --veil-tint: 88%;
   --picture-dim: 56%;
   /* Depth: one soft shadow under a floating surface, by how far it floats. */
@@ -432,6 +435,7 @@
   --scrim-k: 28%;
   --frost-tint: 64%;
   --backdrop-alpha: 0.3;
+  --backdrop-accent: var(--accent);
   --veil-tint: 88%;
   --picture-dim: 72%;
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);

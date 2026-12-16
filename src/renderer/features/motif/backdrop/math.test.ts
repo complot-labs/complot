@@ -50,11 +50,12 @@ describe('the glow', SLOW, () => {
     expect(across).toBeLessThan(0.02);
   });
 
-  it('keeps only a trace of its light in the clear zones', () => {
+  it('runs evenly past the greeting and the box: nothing cuts the light there', () => {
+    const open = { ...scene, zones: [] };
     for (const zone of scene.zones) {
-      for (let y = Math.ceil(zone.y); y < zone.y + zone.height - 1; y++) {
-        for (let x = Math.ceil(zone.x); x < zone.x + zone.width - 1; x++) {
-          expect(cellAlpha(scene, moment, x, y)).toBeLessThanOrEqual(TUNING.zoneKeep);
+      for (let y = Math.ceil(zone.y); y < zone.y + zone.height - 1; y += 3) {
+        for (let x = Math.ceil(zone.x); x < zone.x + zone.width - 1; x += 3) {
+          expect(cellAlpha(scene, moment, x, y)).toBe(cellAlpha(open, moment, x, y));
         }
       }
     }

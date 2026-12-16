@@ -165,11 +165,6 @@ function drawWebgl(context: WebGLRenderingContext, current: BackdropConfig, mome
   context.uniform3fv(uniform(context, 'uWaves[0]'), slots);
   context.uniform3f(uniform(context, 'uDissolve'), moment.dissolve, moment.originX, moment.originY);
   context.uniform1f(uniform(context, 'uReach'), reachOf(sceneOf(current), moment));
-  const zones = new Float32Array(MAX_ZONES * 4);
-  current.zones.slice(0, MAX_ZONES).forEach((zone, index) => {
-    zones.set([zone.x, zone.y, zone.width, zone.height], index * 4);
-  });
-  context.uniform4fv(uniform(context, 'uZones[0]'), zones);
   const [red, green, blue] = current.color;
   context.uniform3f(uniform(context, 'uColor'), red / 255, green / 255, blue / 255);
   context.clear(context.COLOR_BUFFER_BIT);

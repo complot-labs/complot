@@ -2,7 +2,7 @@
  * The arithmetic of the backdrop, in plain numbers. The fragment shader in
  * `shaders.ts` says the same thing in GLSL; keep the two in step.
  */
-import { type Moment, type Scene, TUNING, type Wave, type Zone } from './scene.ts';
+import { type Moment, type Scene, TUNING, type Wave } from './scene.ts';
 
 export function smoothstep(low: number, high: number, value: number): number {
   const t = Math.min(1, Math.max(0, (value - low) / (high - low)));
@@ -42,7 +42,11 @@ export function cloudAt(px: number, py: number): number {
   );
 }
 
-/** The light at rest in a cell, 0 to 1: full past the corner, almost nothing across the middle. */
+/**
+ * The light at rest in a cell, 0 to 1: full past the corner, almost nothing across the middle.
+ * Raised to `gamma`, so the light gathers in the corner and the middle stays dark: a light, not
+ * a stain spread over the box.
+ */
 export function fieldAt(scene: Scene, x: number, y: number): number {
   const width = scene.cols * scene.cell;
   const height = scene.rows * scene.cell;
@@ -53,23 +57,7 @@ export function fieldAt(scene: Scene, x: number, y: number): number {
     Math.hypot(width, height);
   const fall = span / TUNING.reach;
   const base = Math.exp(-fall * fall);
-  return Math.min(1, base * (0.55 + 0.9 * cloudAt(px, py)));
-}
-
-/** How much of the light a cell keeps: a trace inside a zone, all of it a feather away from every zone. */
-export function openness(scene: Scene, x: number, y: number): number {
-  let open = 1;
-  for (const zone of scene.zones) {
-    open *= 1 - zoneCover(zone, x + 0.5, y + 0.5, scene.cell, TUNING.feather);
-  }
-  return TUNING.zoneKeep + (1 - TUNING.zoneKeep) * open;
-}
-
-/** 1 inside a zone, fading to 0 a feather away from it. */
-export function zoneCover(zone: Zone, x: number, y: number, cell: number, feather: number): number {
-  const dx = Math.max(zone.x - x, 0, x - (zone.x + zone.width));
-  const dy = Math.max(zone.y - y, 0, y - (zone.y + zone.height));
-  return 1 - smoothstep(0, feather, Math.hypot(dx, dy) * cell);
+  return Math.min(1, base * (0.55 + 0.9 * cloudAt(px, py))) ** TUNING.gamma;
 }
 
 /**
@@ -140,15 +128,13 @@ export function shade(level: number, step: number): number {
 
 /** The opacity of one cell, 0 to 1. */
 export function cellAlpha(scene: Scene, moment: Moment, x: number, y: number): number {
-  const open = openness(scene, x, y);
-  if (open <= 0) return 0;
   let level = Math.min(1, fieldAt(scene, x, y) + wavesAt(scene, moment, x, y));
   if (moment.dissolve > 0) {
     // Dissolving: a ring leaves the composer and takes the light with it.
     const distance = Math.hypot(x - moment.originX, y - moment.originY);
     level = dissolved(level, distance, moment.dissolve * (reachOf(scene, moment) + 4));
   }
-  return open * shade(level, threshold(x, y));
+  return shade(level, threshold(x, y));
 }
 
 /** Draws a whole frame into RGBA bytes (not premultiplied), `cols` × `rows`. */

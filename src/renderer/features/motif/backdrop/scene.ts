@@ -23,7 +23,7 @@ export interface Scene {
   readonly rows: number;
   /** The size of a cell on screen, in CSS pixels: distances are designed in pixels. */
   readonly cell: number;
-  /** Where the greeting and the composer are: nothing is drawn there. */
+  /** Where the greeting and the composer are: the dissolve leaves from the last of them. */
   readonly zones: readonly Zone[];
 }
 
@@ -65,13 +65,12 @@ export const TUNING = {
   /** The size of the clouds that break its edge, large and small. */
   cloud: 460,
   cloudFine: 170,
-  /** How far outside a zone the light comes back in full, and how much of it stays inside one. */
-  feather: 200,
-  zoneKeep: 0.15,
+  /** How the light falls from the corner: above 1 it gathers there and leaves the middle dark. */
+  gamma: 1.7,
   /** How many steps of brightness the grain has. */
-  levels: 4,
+  levels: 8,
   /** How much of a cell is the grain, and how much a smooth wash under it. */
-  grain: 0.35,
+  grain: 0.12,
   /**
    * A swell: the radius it starts at and the one it grows to, how long it lives (seconds), how
    * long it takes to come up, and how much light it adds at its heart.
