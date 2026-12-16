@@ -35,6 +35,8 @@ export interface PlaceRowProps extends ComposerPlace {
   readonly access: readonly SessionControl[];
   readonly scope: ControlScope | null;
   readonly context: ContextUsage | null | undefined;
+  /** The box: the access menu opens clear of it, above it, never over its chips. */
+  readonly anchor?: RefObject<Element | null>;
 }
 
 /** Below this width the access controls are their glyphs (docs/design.md §6, `xs`). */
@@ -112,6 +114,7 @@ export function PlaceRow({
   access,
   scope,
   context,
+  anchor,
 }: PlaceRowProps) {
   const s = useStrings(composerStrings);
   const row = useRef<HTMLDivElement>(null);
@@ -165,6 +168,7 @@ export function PlaceRow({
               index={index}
               level={narrow ? 2 : 0}
               scope={scope}
+              {...(anchor === undefined ? {} : { anchor, align: 'end' as const })}
             />
           ))}
         {reading !== null && (

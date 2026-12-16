@@ -1014,7 +1014,7 @@ export function Composer(props: ComposerProps) {
       />
       {contextStrip !== undefined && <ContextStrip {...contextStrip} />}
       {line && place !== undefined && (
-        <PlaceRow {...place} access={access} scope={scope} context={context} />
+        <PlaceRow {...place} access={access} scope={scope} context={context} anchor={card} />
       )}
       {hasAttach && (
         <>

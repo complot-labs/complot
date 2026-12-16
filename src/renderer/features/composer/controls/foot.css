@@ -7,8 +7,9 @@
 @layer properties, theme, base, components, utilities;
 
 @layer components {
-  /* A control whose menu or picker is open shows it, as "+" does: a round fill. */
-  .composer-foot .ui-chev[data-popup-open] {
+  /* A control whose menu or picker is open shows it, as "+" does: a round fill (the foot, the row under the box). */
+  .composer-foot .ui-chev[data-popup-open],
+  .composer-under .ui-chev[data-popup-open] {
     background: var(--fill-2);
   }
 
