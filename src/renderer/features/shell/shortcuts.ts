@@ -1,3 +1,4 @@
+import { FULL_SCREEN_BINDING } from '../../../shared/shortcuts';
 import type { ShortcutDefinition } from '../../lib/shortcuts';
 import { isModalOpen } from '../../ui/modal-state';
 import { commandPalette } from '../../ui/palette-store';
@@ -32,7 +33,9 @@ export const shellShortcuts = {
     run: togglePanel,
   },
   'shell.fullScreen': {
-    binding: 'F11',
+    // Main takes this key before the page does (src/main/binding.ts); this entry names it in
+    // Settings and serves the palette.
+    binding: FULL_SCREEN_BINDING,
     scope: 'global',
     label: (language) => shellStrings[language].fullScreen,
     run: toggleFullScreen,

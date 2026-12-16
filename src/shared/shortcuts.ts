@@ -9,6 +9,13 @@ import type { SettingSpec } from './setting';
 /** Binding by shortcut id: `Ctrl+Shift+K`, or `''` for a shortcut that was cleared. */
 export type BindingOverrides = Readonly<Record<string, string>>;
 
+/**
+ * Full screen. Main reads this one itself (id and default here, the person's own key in the
+ * settings) because it takes the key before the page sees it: see `src/main/binding.ts`.
+ */
+export const FULL_SCREEN_SHORTCUT = 'shell.fullScreen';
+export const FULL_SCREEN_BINDING = 'F11';
+
 const ID = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+$/;
 const MODIFIERS = new Set(['Ctrl', 'Shift', 'Alt', 'Meta']);
 const MAX_BINDINGS = 512;

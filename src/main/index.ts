@@ -7,6 +7,7 @@ import trayOnLight from '../../resources/tray-on-light.ico?asset';
 import trayOnLightAttention from '../../resources/tray-on-light-attention.ico?asset';
 import { createFileLogger } from '../node/log';
 import { IPC } from '../shared/bridge';
+import { FULL_SCREEN_BINDING, FULL_SCREEN_SHORTCUT } from '../shared/shortcuts';
 import { createWindowAsker } from './ask';
 import { startBrowser } from './browser';
 import { HostSupervisor } from './host-supervisor';
@@ -170,6 +171,8 @@ async function start(): Promise<void> {
     state: new WindowStateFile(dataDir),
     log: log.child('window'),
     mayClose: () => quit.quitting,
+    fullScreenBinding: () =>
+      settings.get('shortcuts.bindings')[FULL_SCREEN_SHORTCUT] ?? FULL_SCREEN_BINDING,
   });
   mainWindow.window.on('session-end', () => void quit.force());
 

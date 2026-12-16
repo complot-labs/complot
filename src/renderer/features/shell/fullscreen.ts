@@ -39,5 +39,10 @@ if (inWindow)
       return;
     }
     if (isModalOpen()) return;
+    // Esc is a plain key: the page is now in keyboard mode and would ring whatever has the focus.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && !focused.matches('input, textarea, [contenteditable]')) {
+      focused.blur();
+    }
     bridge?.window?.setFullScreen(false);
   });

@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import type { Logger } from '../node/log';
 import { IPC, type WindowChrome, type WindowVisibility } from '../shared/bridge';
+import { matchesBinding } from './binding';
 import { PRODUCT_NAME } from './paths';
 import { MIN_SIZE, WindowStateFile } from './window-state';
 
@@ -23,6 +24,8 @@ export interface MainWindowOptions {
   readonly log: Logger;
   /** False while the app keeps running: closing then hides to the tray. */
   readonly mayClose: () => boolean;
+  /** The key that toggles full screen, as the person set it (`F11` unless changed). */
+  readonly fullScreenBinding: () => string;
 }
 
 /** Shown anyway if the renderer never reports its first frame. */
@@ -76,6 +79,15 @@ export class MainWindow {
     };
     win.on('enter-full-screen', () => tellFullScreen(true));
     win.on('leave-full-screen', () => tellFullScreen(false));
+    // The full-screen key is taken here, before the page. A plain key press that reaches the
+    // page (F11 has no modifier) puts it in keyboard mode, and whatever had the focus (the
+    // sidebar's list, a row) gets its focus ring drawn: full screen looked as if it selected
+    // something.
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || !matchesBinding(options.fullScreenBinding(), input)) return;
+      event.preventDefault();
+      if (!input.isAutoRepeat) win.setFullScreen(!win.isFullScreen());
+    });
 
     win.on('close', (event) => {
       if (options.mayClose()) return;
