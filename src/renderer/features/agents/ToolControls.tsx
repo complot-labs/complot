@@ -39,6 +39,8 @@ export interface ToolControlsProps {
   readonly only?: string;
   /** The field the controls sit in: the model picker lines up with its start edge. */
   readonly field?: RefObject<Element | null>;
+  /** The model chip's type: `ui` where it stands beside the access chips (one size in a row). */
+  readonly text?: 'ui' | 'meta';
 }
 
 const fromDefaults = (providerId: ProviderId): Promise<readonly SessionControl[]> =>
@@ -63,6 +65,7 @@ export function ToolControls({
   show = 'model',
   only,
   field,
+  text,
 }: ToolControlsProps) {
   const sets = splitControls(controls);
   const scope: ControlScope = { provider, threadId: scopeKey, busy, started, onControlChange };
@@ -94,6 +97,7 @@ export function ToolControls({
       onHandOff={onHandOff}
       loadControls={fromDefaults}
       onOpenProviderSettings={undefined}
+      {...(text === undefined ? {} : { text })}
       {...(field === undefined ? {} : { anchor: field, align: 'start' as const })}
     />
   );

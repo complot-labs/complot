@@ -1082,7 +1082,10 @@ export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | 
       return { kind: 'run', thing: line === '' ? null : line };
     }
     case 'search':
-      return { kind: 'search', thing: detail?.type === 'search' ? detail.query.trim() : null };
+      return {
+        kind: 'search',
+        thing: detail?.type === 'search' ? searchWords(detail.query) : null,
+      };
     case 'fetch':
       return { kind: 'fetch', thing: detail?.type === 'fetch' ? siteOf(detail.url) : null };
     case 'browser':
@@ -1269,4 +1272,17 @@ export function withoutActTwice(
     }
   });
   return dropped.size === 0 ? items : items.filter((_, at) => !dropped.has(at));
+}
+
+/**
+ * A search as a person reads it: the words of its pattern without the pattern's own signs
+ * ("greet(" is "greet", "\bfoo\s*bar" is "foo bar"); `null` when nothing readable is left.
+ */
+export function searchWords(query: string): string | null {
+  const words = query
+    .replace(/\\[a-zA-Z]/g, ' ')
+    .replace(/[^\p{L}\p{N}_.\-/' ]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return words === '' ? null : words;
 }
