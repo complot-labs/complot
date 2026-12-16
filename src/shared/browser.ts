@@ -467,8 +467,12 @@ export type MainToViews =
 export const browserSettings = {
   /** Minutes an unseen tab stays loaded before it sleeps; 0 keeps every tab loaded. */
   sleepAfterMinutes: integer(15, { min: 0, max: 1440 }),
-  /** Code threads get the browser toolset, acting in the person's browser. */
-  codeTools: flag(true),
+  /**
+   * Code threads get the browser toolset, acting in the person's browser. Off unless the
+   * person turns it on: every coding tool has its own web search and fetch, which its own
+   * access mode rules, while this browser asks before each new site whatever that mode is.
+   */
+  codeTools: flag(false),
   /** What a Code thread's agent may do in the browser without asking. */
   codeMode: choice(POLICY_MODES, 'guided'),
 };

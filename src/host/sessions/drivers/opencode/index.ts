@@ -308,6 +308,51 @@ export function instructionsEnv(
   };
 }
 
+/**
+ * OpenCode 2 offers a tool server's tools through its Code Mode unless the server's entry in
+ * its configuration turns that off (`codemode`, 2.5.1): the model first searches for a tool's
+ * signature, then calls it from a script, two steps for each call. The app's own servers that
+ * are meant to be offered up front (`preload`) are listed there with Code Mode off, so their
+ * tools are called directly, as on the other coding tools; they leave the session's own list.
+ */
+export function directServers(
+  content: string | undefined,
+  servers: readonly SessionOptions['toolServers'][number][],
+): Record<string, string> {
+  if (servers.length === 0) {
+    return content === undefined || content.trim() === ''
+      ? {}
+      : { OPENCODE_CONFIG_CONTENT: content };
+  }
+  let config: Record<string, unknown> = {};
+  if (content !== undefined && content.trim() !== '') {
+    try {
+      const parsed: unknown = JSON.parse(content);
+      if (isRecord(parsed)) config = parsed;
+    } catch {
+      // Not JSON: OpenCode would refuse it too; ours replaces it.
+    }
+  }
+  const own = isRecord(config.mcp) ? config.mcp : {};
+  const entries = servers.map((server) => [
+    server.name,
+    {
+      type: 'remote',
+      url: server.url,
+      headers: { ...server.headers },
+      // The app's server takes its token in the header: there is no sign-in to look for.
+      oauth: false,
+      codemode: false,
+    },
+  ]);
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...config,
+      mcp: { ...own, ...Object.fromEntries(entries) },
+    }),
+  };
+}
+
 function ownServerNames(options: SessionOptions): string[] {
   return options.toolServers.filter((server) => server.own === true).map((server) => server.name);
 }
@@ -708,10 +753,21 @@ export class OpenCodeDriver implements ProviderDriver {
       : {};
     // OpenCode 1 takes the rules in their own variable, OpenCode 2 only in its configuration.
     const shape = this.#shape();
-    const env =
+    const direct =
+      shape === 2
+        ? options.toolServers.filter((server) => server.own === true && server.preload === true)
+        : [];
+    const ruled =
       shape === 1
         ? permissionEnv(catalog, mode, controls[CONTROL.agent], own)
         : inlineRules(told.OPENCODE_CONFIG_CONTENT ?? inherited, rules);
+    const env =
+      shape === 1
+        ? ruled
+        : directServers(
+            ruled.OPENCODE_CONFIG_CONTENT ?? told.OPENCODE_CONFIG_CONTENT ?? inherited,
+            direct,
+          );
     const session = await AcpSession.open({
       launch: {
         path: located.path,
@@ -728,7 +784,11 @@ export class OpenCodeDriver implements ProviderDriver {
       start: this.#start(),
       hooks: this.#hooks(rules, mode, own),
       words: () => acpWords('OpenCode', this.#context.language),
-      session: { ...options, controls },
+      session: {
+        ...options,
+        controls,
+        toolServers: options.toolServers.filter((server) => !direct.includes(server)),
+      },
       clientVersion: this.#deps.clientVersion ?? '0.0.0',
       graceMs: 2_000,
       log: this.#context.log,

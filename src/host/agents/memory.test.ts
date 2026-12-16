@@ -223,6 +223,15 @@ describe('instructions', () => {
     expect(text).toContain('12 more facts are not shown here; recall searches them.');
   });
 
+  it('asks for no recall or ask tool where plain words and the notes given do', () => {
+    const empty = compose({ memories: { included: [], omitted: 0 } });
+    expect(empty).toContain('you have no notes yet: nothing to recall');
+    expect(empty).not.toContain('before you start on something, recall');
+    const some = compose({ memories: { included: [], omitted: 3 } });
+    expect(some).toContain('recall only what they do not cover');
+    expect(empty).toContain('a question at the end of your answer needs no tool');
+  });
+
   it('bounds the person’s instructions', () => {
     const long = compose({ agent: { ...agent, instructions: 'x'.repeat(20_000) } });
     expect(long.length).toBeLessThan(8_000 + 2_500);

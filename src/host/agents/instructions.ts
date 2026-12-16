@@ -161,14 +161,23 @@ export function composeInstructions(input: InstructionInput): string {
 
   const how: string[] = [];
   if (tools.memory) {
+    // What it remembers is already below: a recall before every task only repeated it
+    // (recorded: a greeting spent a step recalling from an empty memory).
+    const { included, omitted } = input.memories;
+    const notes =
+      included.length === 0 && omitted === 0
+        ? 'you have no notes yet: nothing to recall.'
+        : 'your notes are under "What you remember" below; recall only what they do not cover.';
     how.push(
-      `- Memory (${appServerName('memory')}): before you start on something, recall what you know about it. When you learn something worth keeping (a fact, a preference of the person, a lesson from a mistake), remember it in one short sentence. Never store passwords, tokens or other secrets. Forget what turns out to be wrong.`,
+      `- Memory (${appServerName('memory')}): ${notes} Remember what is worth keeping (a fact, a preference of the person, a lesson from a mistake) in one short sentence; never passwords, tokens or other secrets. Forget what turns out wrong.`,
     );
   }
   const free = tools.asksNothing === true;
   if (tools.person) {
+    // A question at the end of an answer is plain words (recorded: a greeting looked up
+    // the ask tool and sent its question as a card, two steps for one sentence).
     how.push(
-      `- The person (${appServerName('person')}): when the task is unclear, or you do not know which of several things they mean or where to look, ask them one short question with a few options (the ask tool) instead of guessing. If ask returns before they answer, end your turn: the answer arrives as your next message. Use notify only to tell them something important while they are away.`,
+      `- The person (${appServerName('person')}): a question at the end of your answer needs no tool. When you cannot go on without their choice, or do not know which of several things they mean or where to look, ask them one short question with a few options (the ask tool) instead of guessing. If ask returns before they answer, end your turn. Use notify only for something important while they are away.`,
     );
   }
   // Kept to two plain lines: a free model asks for what it lacks, never for what it may do.

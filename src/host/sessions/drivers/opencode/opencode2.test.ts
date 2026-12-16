@@ -28,6 +28,7 @@ import { driverContract, recorder } from '../contract.test-suite.ts';
 import { carefulRules, parseAgents, parseDebugAgents, parseModelList } from './catalog.ts';
 import { buildControls } from './controls.ts';
 import {
+  directServers,
   inlineRules,
   listsSwitch,
   logSwitches,
@@ -255,6 +256,36 @@ describe('OpenCode 2 switches', () => {
       inlineRules(JSON.stringify({ permission: 'deny' }), rules).OPENCODE_CONFIG_CONTENT ?? '{}',
     );
     expect(everything.permission).toEqual({ '*': 'deny' });
+  });
+
+  it('lists the app’s own up-front servers in the configuration with Code Mode off', () => {
+    const memory = {
+      name: 'complot-memory',
+      url: 'http://127.0.0.1:1/mcp/memory',
+      headers: { Authorization: 'Bearer t' },
+      own: true,
+      preload: true,
+    };
+    expect(directServers(undefined, [])).toEqual({});
+    const config = JSON.parse(
+      directServers(
+        JSON.stringify({ permission: { bash: 'ask' }, mcp: { mine: { type: 'local' } } }),
+        [memory],
+      ).OPENCODE_CONFIG_CONTENT ?? '{}',
+    );
+    expect(config).toEqual({
+      permission: { bash: 'ask' },
+      mcp: {
+        mine: { type: 'local' },
+        'complot-memory': {
+          type: 'remote',
+          url: 'http://127.0.0.1:1/mcp/memory',
+          headers: { Authorization: 'Bearer t' },
+          oauth: false,
+          codemode: false,
+        },
+      },
+    });
   });
 });
 
