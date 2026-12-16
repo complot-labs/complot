@@ -514,9 +514,9 @@
 
   /*
    * ── The model picker: a rail of tools, the models, the effort ──────────
-   * As tall as what it holds: never shorter than its rail, never taller than 18rem (a long list
-   * scrolls inside). The rail keeps to the edge that meets the chip (the bottom when it opens
-   * upward), so a press in the rail moves only the far edge: nothing moves under the pointer.
+   * As tall as its own tool needs when it opens (never shorter than its rail, never taller than
+   * 18rem; a long list scrolls inside), and that height is held while it is open (ModelPicker):
+   * a press in the rail changes no size, and the rail's marks, centred, never move.
    */
   .ui-popover.composer-picker {
     display: flex;
@@ -535,9 +535,12 @@
     border-inline-end: var(--hair) solid var(--line);
     overflow-y: auto;
   }
-  /* An auto margin, not justify-content: a rail longer than the picker still scrolls to its top. */
-  .composer-picker[data-side="top"] .composer-rail > :first-child {
+  /* Centred by auto margins, not justify-content: a rail longer than the picker still scrolls. */
+  .composer-rail > :first-child {
     margin-top: auto;
+  }
+  .composer-rail > :last-child {
+    margin-bottom: auto;
   }
   /* In the rail a tool that is not ready says why in its tooltip, and a press opens its settings. */
   .composer-rail .tool-tab[data-state]::after {

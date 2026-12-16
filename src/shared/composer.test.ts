@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { composerSettings, RECENT_MODELS_KEPT, withRecentModel } from './composer';
+import {
+  composerSettings,
+  MODEL_EFFORTS_KEPT,
+  RECENT_MODELS_KEPT,
+  withModelEffort,
+  withRecentModel,
+} from './composer';
 
 describe('recently used models', () => {
   it('move the picked model to the front of its tool, bounded', () => {
@@ -28,5 +34,25 @@ describe('recently used models', () => {
     expect(composerSettings.sendKey.default).toBe('enter');
     expect(composerSettings.sendKey.parse('shiftEnter')).toBe('shiftEnter');
     expect(composerSettings.sendKey.parse('space')).toBeUndefined();
+  });
+
+  it('keeps the effort last set per tool and model, bounded', () => {
+    const one = withModelEffort({}, 'claude', 'opus', 'max');
+    expect(one).toEqual({ claude: { opus: 'max' } });
+    expect(withModelEffort(one, 'claude', 'opus', 'max')).toBe(one);
+    expect(withModelEffort(one, 'claude', 'opus', 'low').claude?.opus).toBe('low');
+    let many = one;
+    for (let index = 0; index < MODEL_EFFORTS_KEPT + 3; index++) {
+      many = withModelEffort(many, 'claude', `model-${index}`, 'high');
+    }
+    expect(Object.keys(many.claude ?? {})).toHaveLength(MODEL_EFFORTS_KEPT);
+    expect(many.claude?.opus).toBeUndefined();
+    const { parse } = composerSettings.modelEfforts;
+    expect(parse({ codex: { 'gpt-5.3-codex': 'xhigh' } })).toEqual({
+      codex: { 'gpt-5.3-codex': 'xhigh' },
+    });
+    expect(parse({ codex: { model: 3 } })).toBeUndefined();
+    expect(parse({ 'Not An Id': {} })).toBeUndefined();
+    expect(parse([])).toBeUndefined();
   });
 });

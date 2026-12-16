@@ -105,7 +105,7 @@ function CreateForm({ preset }: FormProps) {
     if (provider !== null) setPickedId(provider.id);
     setValues((before) => ({ ...before, [id]: value }));
   };
-  const reading = useControls(provider?.state === 'ready' ? provider.id : null, values);
+  const reading = useControls(provider?.id ?? null, values, provider?.state === 'ready');
   const controls: readonly SessionControl[] = reading.controls ?? [];
   const usable = provider !== null && provider.state === 'ready';
 

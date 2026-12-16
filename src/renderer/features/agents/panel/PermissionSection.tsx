@@ -20,7 +20,7 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   const { providers } = useAgents();
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
-  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+  const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
   const controls = reading.controls ?? [];
   const level = levelOf(controls, agent.controls, agent.browserMode);
   // The level that asks nothing asks nothing afterwards, so it asks once before.
