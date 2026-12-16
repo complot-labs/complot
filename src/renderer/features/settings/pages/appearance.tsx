@@ -1,4 +1,4 @@
-import { type ChangeEvent, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AccentPreference,
   BackdropKind,
@@ -7,9 +7,9 @@ import type {
 import { ACCENTS, THEMES } from '../../../../shared/appearance';
 import { schemaStrings } from '../../../../shared/settings-schema';
 import { useStrings } from '../../../lib/i18n';
-import { setSetting, useSetting } from '../../../lib/settings';
+import { getSetting, setSetting, useSetting } from '../../../lib/settings';
 import { onAccent } from '../../../styles/appearance-model';
-import { isFontInstalled } from '../../../styles/theme';
+import { isFontInstalled, previewAccent } from '../../../styles/theme';
 import { Button, Icon } from '../../../ui';
 import { choosePicture, forgetPicture, usePictureUrl } from '../../motif/backdrop/picture';
 import { motifStrings } from '../../motif/strings';
@@ -74,6 +74,60 @@ export function ThemeControl({ labelId }: RowProps) {
   );
 }
 
+/** While a custom accent is dragged, how often the setting is written (the window takes every value). */
+const ACCENT_STORE_MS = 300;
+
+/**
+ * The custom accent while it is dragged: each value the picker sends is shown in the window at
+ * once (`previewAccent`), and the setting (the store, the host, everything that follows it) is
+ * written at a calm pace and once more with the last value. When the last value is stored and
+ * nothing newer waits, the window follows the setting again.
+ */
+function useLiveAccent() {
+  const [color, setColor] = useState<string | undefined>(undefined);
+  const pending = useRef<{ latest?: string; timer?: ReturnType<typeof setTimeout>; turn: number }>({
+    turn: 0,
+  });
+
+  const store = useCallback((): void => {
+    const now = pending.current;
+    now.timer = undefined;
+    const next = now.latest;
+    if (next === undefined) return;
+    const turn = ++now.turn;
+    const writes = [setSetting('appearance.accentColor', next)];
+    if (getSetting('appearance.accent') !== 'custom') {
+      writes.push(setSetting('appearance.accent', 'custom'));
+    }
+    void Promise.allSettled(writes).then(() => {
+      if (turn !== now.turn || now.timer !== undefined || now.latest !== next) return;
+      now.latest = undefined;
+      previewAccent(undefined);
+      setColor(undefined);
+    });
+  }, []);
+
+  // Leaving the page in the middle of a drag still stores the last value.
+  useEffect(
+    () => () => {
+      const now = pending.current;
+      if (now.timer === undefined) return;
+      clearTimeout(now.timer);
+      store();
+    },
+    [store],
+  );
+
+  const drag = (next: string): void => {
+    const now = pending.current;
+    now.latest = next;
+    previewAccent(next);
+    setColor(next);
+    now.timer ??= setTimeout(store, ACCENT_STORE_MS);
+  };
+  return { color, drag };
+}
+
 /** Accent: no color at all, seven colors, or one of the person's own. */
 export function AccentControl({ labelId }: RowProps) {
   const s = useStrings(strings);
@@ -91,10 +145,9 @@ export function AccentControl({ labelId }: RowProps) {
     teal: m.colorTeal,
     custom: s.customColor,
   };
-  const onCustom = (event: ChangeEvent<HTMLInputElement>): void => {
-    void setSetting('appearance.accentColor', event.target.value);
-    if (value !== 'custom') void setSetting('appearance.accent', 'custom');
-  };
+  const live = useLiveAccent();
+  const shown = live.color ?? custom;
+  const onCustom = (event: ChangeEvent<HTMLInputElement>): void => live.drag(event.target.value);
   return (
     <Picker
       look="swatch"
@@ -109,16 +162,16 @@ export function AccentControl({ labelId }: RowProps) {
     >
       <label
         className="settings-pick settings-pick-custom"
-        data-checked={value === 'custom' ? '' : undefined}
+        data-checked={value === 'custom' || live.color !== undefined ? '' : undefined}
         title={s.customColor}
       >
         <span className="settings-pick-frame">
-          <span className="settings-swatch" data-accent="custom" style={{ color: custom }}>
+          <span className="settings-swatch" data-accent="custom" style={{ color: shown }}>
             {/* Black or white, whichever reads on the color chosen. */}
-            <Icon name="plus" size={12} style={{ color: onAccent(custom) }} />
+            <Icon name="plus" size={12} style={{ color: onAccent(shown) }} />
           </span>
         </span>
-        <input type="color" aria-label={s.customColor} value={custom} onChange={onCustom} />
+        <input type="color" aria-label={s.customColor} value={shown} onChange={onCustom} />
       </label>
     </Picker>
   );

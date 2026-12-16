@@ -73,7 +73,10 @@ export function initSettings(timeoutMs: number): Promise<void> {
   const kept = readKept();
   if (kept !== null) store.set(kept);
   host.on('settings.changed', (change) => {
-    store.set((previous) => ({ ...previous, [change.key]: change.value }));
+    // The host's echo of this window's own write finds the value already here: nothing to redraw.
+    if (!Object.is(store.get()[change.key], change.value)) {
+      store.set((previous) => ({ ...previous, [change.key]: change.value }));
+    }
     keep();
   });
   host.onStatus((status) => {

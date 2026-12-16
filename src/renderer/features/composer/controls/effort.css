@@ -55,13 +55,18 @@
     left: var(--effort-inset);
     right: calc(var(--effort-inset) + var(--effort-knob));
   }
-  /* As wide as the travel, moved by the level's place along it: only a transform changes. */
+  /*
+   * As wide as the travel, moved by the level's place along it: only a transform changes. Its own
+   * layer while the slider is shown, so a drag moves it without painting the menu again and
+   * without the layers being rebuilt each time a slide starts or ends.
+   */
   .effort-runner {
     position: absolute;
     inset: 0;
     transform: translateX(calc(var(--effort-at) * 100%));
     transition: transform var(--dur-slide) var(--ease-move);
     pointer-events: none;
+    will-change: transform;
   }
   .effort-slider[data-dragging] .effort-runner {
     transition: none;

@@ -267,9 +267,11 @@
     position: fixed;
     z-index: var(--z-dialog);
     inset: 0;
+    /*
+     * What is behind recedes by the dimming alone: a blur of the whole window, redrawn on every
+     * change in the dialog above it, cost frames for an edge that peeks past the dialog.
+     */
     background: var(--scrim);
-    /* What is behind recedes: an edge of it that peeks past the dialog is a soft shape, not a seam. */
-    backdrop-filter: blur(var(--scrim-blur));
     transition: opacity var(--dur-dialog) var(--ease-out);
     &[data-starting-style],
     &[data-ending-style] {
@@ -281,7 +283,6 @@
     /* The palette dims nothing: it is a passing surface, like a menu. */
     &[data-clear] {
       background: transparent;
-      backdrop-filter: none;
     }
   }
   .ui-dialog-viewport {

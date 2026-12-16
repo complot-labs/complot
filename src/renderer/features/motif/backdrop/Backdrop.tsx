@@ -68,6 +68,8 @@ type Phase = 'waiting' | 'shown' | 'settled' | 'leaving' | 'gone';
 const SAMPLES = [0.34, 0.42, 0.5, 0.58, 0.66] as const;
 /** How often the middle is looked at while the backdrop could run. */
 const LOOK_MS = 500;
+/** The closest two reads of the glow's color may be, while it keeps changing. */
+const INK_READ_MS = 250;
 
 /**
  * What the backdrop stands behind: its parent, or above it while the parent is only a layer
@@ -352,21 +354,34 @@ export function DrawnBackdrop({
   useEffect(() => {
     const element = root.current;
     if (element === null) return;
+    let last = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const read = (): void => {
+      timer = undefined;
+      last = performance.now();
       const next = toRgb(getComputedStyle(element).color);
       setInk((now) => (sameRgb(now, next) ? now : next));
     };
+    // One change is followed at once; a stream of them (an accent dragged) at most every
+    // INK_READ_MS and once more at the end: each new color redraws the canvas and every blur over it.
+    const follow = (): void => {
+      if (timer !== undefined) return;
+      const wait = last + INK_READ_MS - performance.now();
+      if (wait <= 0) read();
+      else timer = setTimeout(read, wait);
+    };
     read();
-    const observer = new MutationObserver(read);
+    const observer = new MutationObserver(follow);
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme', 'style', 'class'],
     });
     // The element's color carries a one-millisecond transition: any change of it, from anywhere, ends here.
-    element.addEventListener('transitionend', read);
+    element.addEventListener('transitionend', follow);
     return () => {
       observer.disconnect();
-      element.removeEventListener('transitionend', read);
+      element.removeEventListener('transitionend', follow);
+      clearTimeout(timer);
     };
   }, [color]);
 

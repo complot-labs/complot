@@ -98,15 +98,17 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
   const page: ModelPage | undefined =
     pages.find((candidate) => candidate.spec.id === state.page) ?? pages[0];
 
+  const searching = query.trim() !== '';
+  // Built only while something is searched: a setting that changes (a color dragged) does not
+  // rebuild every page's index on each value. `live` is the version of the live entries.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `live` is the version of the live entries
   const index = useMemo(
-    () => buildSettingsIndex(settings, factValues),
-    [settings, factValues, live],
+    () => (searching ? buildSettingsIndex(settings, factValues) : null),
+    [searching, settings, factValues, live],
   );
-  const searching = query.trim() !== '';
   const hits = useMemo(
-    () => (searching ? search(index, query, language) : []),
-    [index, query, language, searching],
+    () => (index === null ? [] : search(index, query, language)),
+    [index, query, language],
   );
   const groups = useMemo(() => groupHits(hits), [hits]);
   const ordered = useMemo(() => resultLines(groups), [groups]);
