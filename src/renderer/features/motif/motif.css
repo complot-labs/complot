@@ -146,7 +146,7 @@
   /* The accent is a color, not a contrast: it needs more of itself to show as much. */
   .motif-backdrop[data-color="accent"] {
     --motif-backdrop-boost: 1.2;
-    color: var(--accent);
+    color: var(--backdrop-accent);
   }
 
   .motif-backdrop-layer {
