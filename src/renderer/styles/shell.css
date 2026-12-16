@@ -17,6 +17,7 @@
 
   /* ── Title bar: 40 px, a drag region except for its controls ──────────── */
   .shell-titlebar {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -25,15 +26,26 @@
     /* The toggle's glyph sits over the icons of the sidebar's rows. */
     padding-inline-start: calc(var(--space-8) + var(--space-2));
   }
+  /*
+   * The title is centred on the window, not on the room the strip's two sides leave, so it never
+   * moves when something appears beside it (a presence mark, a tool). It lies over the whole
+   * strip, kept clear of both sides, and lets presses through to what is under its empty parts.
+   */
   .shell-crumbs {
+    position: absolute;
+    inset: 0;
     display: flex;
-    flex: 1;
     align-items: center;
     justify-content: center;
     min-width: 0;
-    padding-inline: var(--space-8);
+    padding-inline: min(var(--titlebar-side), 30%);
+    pointer-events: none;
+    & > * {
+      pointer-events: auto;
+    }
   }
   .shell-tools {
+    margin-inline-start: auto;
     display: flex;
     flex: none;
     align-items: center;
