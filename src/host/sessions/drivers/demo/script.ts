@@ -379,7 +379,7 @@ function toolSteps(): Step[] {
       call: {
         name: 'Notify',
         category: 'other',
-        title: 'done',
+        title: 'the team',
         detail: { type: 'generic', input: '{}', output: null },
         parentItemId: null,
       },

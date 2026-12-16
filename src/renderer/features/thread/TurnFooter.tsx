@@ -56,18 +56,16 @@ export const TurnFooter = memo(function TurnFooter({
       )}
     </>
   );
+  // What went wrong is read on its own line, in the reading size; the footer keeps the facts.
+  const told = stopped && why !== '';
   const parts = [
-    stopped && (
+    stopped && !told && (
       <span key="status" data-status="">
         {status}
       </span>
     ),
-    stopped && why !== '' && (
-      <span key="reason" data-reason="">
-        {why}
-      </span>
-    ),
-    summary.durationMs >= 1000 && <span key="time">{formatDuration(summary.durationMs)}</span>,
+    // A turn's time is said here, and only here, whatever its length.
+    summary.durationMs >= 100 && <span key="time">{formatDuration(summary.durationMs)}</span>,
     summary.model !== null && summary.model !== '' && (
       <span key="model">{modelLabel(summary.model, summary.modelName)}</span>
     ),
@@ -85,7 +83,7 @@ export const TurnFooter = memo(function TurnFooter({
       )),
   ].filter((part) => part !== false);
 
-  return (
+  const footer = (
     <div
       className="th-footer"
       data-tone={failed ? 'bad' : undefined}
@@ -123,6 +121,19 @@ export const TurnFooter = memo(function TurnFooter({
           )}
         </div>
       )}
+    </div>
+  );
+  if (!told) return footer;
+  return (
+    <div className="th-footer-stack">
+      <p className="th-footer-error" data-tone={failed ? 'bad' : undefined}>
+        <Icon name={failed ? 'circle-x' : 'circle-slash'} size={14} />
+        <span className="th-footer-error-text">
+          <span data-status="">{status}</span>
+          <span data-reason="">{why}</span>
+        </span>
+      </p>
+      {footer}
     </div>
   );
 });

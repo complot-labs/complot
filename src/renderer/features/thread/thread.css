@@ -232,9 +232,9 @@
     height: var(--h-control-xs);
     padding-inline: var(--space-8) var(--space-12);
     border-radius: var(--r-full);
-    color: var(--text);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
     font-weight: var(--weight-medium);
     white-space: nowrap;
     user-select: none;
@@ -258,16 +258,29 @@
       transition-duration: var(--dur-0);
     }
   }
+  @media (hover: hover) and (pointer: fine) {
+    .th-jump.ui-glass:hover {
+      --glass-paint: color-mix(in srgb, var(--glass-body-thick), var(--text) 8%);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
   /*
    * While the pill shows, the thread's own content fades out before it reaches the pill: a mask
    * on the scroller, nothing painted over the background behind it. The scrollbar's strip at the
    * right keeps its whole height.
    */
   .th-root[data-away] > .th-scroll {
-    --th-fade-to: calc(var(--th-dock-h, 0px) + var(--space-12) + var(--h-control-xs) / 2);
-    --th-fade-from: calc(var(--th-fade-to) + var(--space-48));
+    --th-fade-to: calc(var(--th-dock-h, 0px) + var(--space-8));
+    --th-fade-from: calc(var(--th-fade-to) + var(--h-control-xs) + var(--space-16));
     mask-image:
-      linear-gradient(to top, transparent var(--th-fade-to), black var(--th-fade-from)),
+      linear-gradient(
+        to top,
+        transparent var(--th-fade-to),
+        color-mix(in srgb, black 60%, transparent)
+          calc((var(--th-fade-to) + var(--th-fade-from)) / 2),
+        black var(--th-fade-from)
+      ),
       linear-gradient(black, black);
     mask-size:
       calc(100% - var(--scrollbar)) 100%,
@@ -479,7 +492,8 @@
   /* Inline code: radius 4 on the first fill. */
   .th-prose :not(pre) > code,
   .th-inline-code {
-    padding: var(--hair) var(--space-4);
+    /* Narrow at its sides: punctuation right after it ("/notes.") must not stand apart. */
+    padding: var(--hair) var(--space-2);
     border-radius: var(--r-xs);
     background: var(--fill-1);
     font-family: var(--font-mono);
@@ -914,6 +928,31 @@
       transition-duration: var(--dur-0);
     }
   }
+  /*
+   * A Code thread's folded steps (`.th-group`): opened, they sit indented under their line, each
+   * result right after what it is about (not at the far edge), every row in one type.
+   */
+  .th-steps {
+    padding-inline-start: var(--th-indent);
+  }
+  .th-group .th-row > .th-row-fill {
+    flex: 0 0 var(--space-2);
+    min-width: 0;
+  }
+  .th-group .th-row-target[data-mono] {
+    font-family: inherit;
+    font-size: inherit;
+  }
+  /* A line that opens answers the pointer with a soft fill around it, not only a change of ink. */
+  @media (hover: hover) and (pointer: fine) {
+    .th-group button.th-row:hover,
+    .th-footer-text button:hover {
+      border-radius: var(--r-xs);
+      background-color: var(--fill-2);
+      box-shadow: 0 0 0 var(--space-4) var(--fill-2);
+    }
+  }
+
   /* The leading slot: the glyph, the working indicator, or the chevron of a group. */
   .th-row-lead {
     display: inline-grid;
@@ -1547,10 +1586,9 @@
     height: var(--h-badge);
     margin-block: calc((var(--type-ui-line) - var(--h-badge)) / 2);
     border-radius: var(--r-badge);
-    background: var(--fill-2);
     color: var(--text-2);
+    /* Every card's mark is the same bare glyph; only the one that asks to allow is warm. */
     .th-request[data-type="approval"] & {
-      background: var(--warn-soft);
       color: var(--warn-mark);
     }
   }
@@ -1621,10 +1659,8 @@
   /* What an "always" choice will allow, said on the button itself. */
   .th-scope-text {
     margin-inline-start: var(--space-6);
-    font-family: var(--font-mono);
-    font-size: var(--type-code);
     font-weight: var(--weight-regular);
-    opacity: 0.72;
+    color: var(--text-2);
   }
   .th-question {
     display: flex;
@@ -1671,23 +1707,22 @@
       color: var(--text);
     }
   }
+  /* An option's number: the option's own size, in the quiet ink; a chosen one in the accent. */
   .th-option-key {
     display: inline-grid;
     flex: none;
     place-items: center;
     width: var(--h-keycap);
     height: var(--h-keycap);
-    border-radius: var(--r-xs);
-    background: var(--fill-2);
+    border-radius: var(--r-full);
     color: var(--text-3);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
-    font-weight: var(--weight-medium);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-regular);
     font-variant-numeric: tabular-nums;
     /* Digits go to one question at a time; the others keep their numbers, without the key. */
     &[data-quiet] {
       background: none;
-      box-shadow: inset 0 0 0 var(--hair) var(--line);
     }
     [aria-checked="true"] > & {
       background: var(--accent);
@@ -1894,6 +1929,45 @@
     color: var(--text);
     font-weight: var(--weight-medium);
   }
+  /* What went wrong, on its own line in the reading size; the footer under it keeps the facts. */
+  .th-footer-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .th-footer-error {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-6);
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    & > .ui-icon {
+      flex: none;
+      margin-block: calc((var(--type-ui-line) - var(--icon-sm)) / 2);
+      color: var(--text-2);
+    }
+    &[data-tone="bad"] > .ui-icon,
+    &[data-tone="bad"] [data-status] {
+      color: var(--bad);
+    }
+  }
+  .th-footer-error-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-6);
+    min-width: 0;
+    & > [data-status] {
+      flex: none;
+      font-weight: var(--weight-medium);
+    }
+    & > [data-reason] {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+  }
   .th-footer-tools {
     display: flex;
     flex: none;
@@ -1911,6 +1985,9 @@
       > .th-footer-tools
       > .ui-btn:not([data-copied]) {
       opacity: 0;
+    }
+    .th-footer-stack:is([data-near], :hover) > .th-footer > .th-footer-tools > .ui-btn {
+      opacity: 1;
     }
   }
 

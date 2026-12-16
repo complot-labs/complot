@@ -23,9 +23,6 @@
     transition:
       color var(--dur-2) var(--ease-out),
       scale var(--dur-1) var(--ease-out);
-    & > .th-agents-n {
-      color: var(--text);
-    }
     &:is(:hover, [data-popup-open]) {
       color: var(--text);
       transition-duration: var(--dur-0);
@@ -37,8 +34,8 @@
 
   /* ── The list: one row per sub-agent of the turn ───────────────────────── */
   .ui-popover.th-agents-list {
-    min-width: 280px;
-    max-width: min(440px, 90vw);
+    min-width: min(360px, 90vw);
+    max-width: min(560px, 90vw);
     max-height: min(50vh, 420px);
     overflow-y: auto;
   }
@@ -92,13 +89,20 @@
     flex: none;
     color: var(--text-2);
   }
+  /* The task's title first and whole (it wraps); the tool's word for the type gives way. */
   .th-agent-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    .th-agent-line > & {
+      white-space: normal;
+    }
+  }
+  .th-agent-kind {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-  .th-agent-kind {
-    flex: none;
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
