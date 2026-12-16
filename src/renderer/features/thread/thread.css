@@ -2271,6 +2271,8 @@
    * picker is open. The line is a decoration: the question keeps its size and place.
    */
   .th-greeting-project {
+    /* The dock lets the pointer through to the thread; this control takes it. */
+    pointer-events: auto;
     padding: 0;
     border: 0;
     border-radius: var(--r-xs);
