@@ -480,20 +480,8 @@
     min-height: 0;
     isolation: isolate;
   }
-  /* Whose room this is: a breath of the agent's color falls from the top. Light, not a surface. */
-  .ag-room::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0 0 auto;
-    height: 240px;
-    background: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--ag-color, transparent) 9%, transparent),
-      transparent
-    );
-    pointer-events: none;
-  }
+  /* A room is the plain surface, as a Code conversation is: no wash of the agent's color (it
+     read as a band of another tone under the header). Whose room it is, its face says. */
   /* The room's header: a bar, the plain surface of the window's strip over the top of the conversation, which scrolls under it. The agent's color stays on its face. */
   .ag-head {
     position: absolute;
