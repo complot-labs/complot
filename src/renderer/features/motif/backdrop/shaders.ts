@@ -2,7 +2,7 @@
  * The backdrop's fragment shader: `math.ts` in GLSL, one fragment per grain
  * cell. Keep the two in step.
  */
-import { MAX_WAVES, MAX_ZONES, TUNING } from './scene.ts';
+import { MAX_WAVES, TUNING } from './scene.ts';
 
 const number = (value: number): string => (Number.isInteger(value) ? `${value}.0` : `${value}`);
 
@@ -25,7 +25,6 @@ uniform float uCell;
 uniform vec3 uWaves[${MAX_WAVES}];
 uniform vec3 uDissolve;
 uniform float uReach;
-uniform vec4 uZones[${MAX_ZONES}];
 uniform vec3 uColor;
 
 float lattice(vec2 point, float layer) {
@@ -51,19 +50,7 @@ float fieldAt(vec2 cell) {
   vec2 pixel = (cell + 0.5) * uCell;
   float span = length(pixel - vec2(${number(TUNING.anchorX)}, ${number(TUNING.anchorY)}) * box) / length(box);
   float fall = span / ${number(TUNING.reach)};
-  return min(1.0, exp(-fall * fall) * (0.55 + 0.9 * cloudAt(pixel)));
-}
-
-float openness(vec2 cell) {
-  float open = 1.0;
-  vec2 at = cell + 0.5;
-  for (int index = 0; index < ${MAX_ZONES}; index++) {
-    vec4 zone = uZones[index];
-    if (zone.z <= 0.0) continue;
-    vec2 away = max(max(zone.xy - at, vec2(0.0)), at - (zone.xy + zone.zw));
-    open *= smoothstep(0.0, ${number(TUNING.feather)}, length(away) * uCell);
-  }
-  return ${number(TUNING.zoneKeep)} + ${number(1 - TUNING.zoneKeep)} * open;
+  return pow(min(1.0, exp(-fall * fall) * (0.55 + 0.9 * cloudAt(pixel))), ${number(TUNING.gamma)});
 }
 
 float threshold(vec2 cell) {
@@ -89,19 +76,15 @@ float swells(vec2 cell) {
 
 void main() {
   vec2 cell = vec2(floor(gl_FragCoord.x), uSize.y - 1.0 - floor(gl_FragCoord.y));
-  float open = openness(cell);
-  float alpha = 0.0;
-  if (open > 0.0) {
-    float level = min(1.0, fieldAt(cell) + swells(cell));
-    if (uDissolve.x > 0.0) {
-      float span = length(cell - uDissolve.yz);
-      float front = uDissolve.x * (uReach + 4.0);
-      float ring = (span - front) / 2.5;
-      level = span < front ? 0.0 : min(1.0, level * (1.0 + 0.6 * exp(-ring * ring)));
-    }
-    float grain = min(1.0, floor(level * ${number(TUNING.levels)} + threshold(cell)) / ${number(TUNING.levels)});
-    alpha = open * (${number(TUNING.grain)} * grain + ${number(Math.round((1 - TUNING.grain) * 100) / 100)} * level);
+  float level = min(1.0, fieldAt(cell) + swells(cell));
+  if (uDissolve.x > 0.0) {
+    float span = length(cell - uDissolve.yz);
+    float front = uDissolve.x * (uReach + 4.0);
+    float ring = (span - front) / 2.5;
+    level = span < front ? 0.0 : min(1.0, level * (1.0 + 0.6 * exp(-ring * ring)));
   }
+  float grain = min(1.0, floor(level * ${number(TUNING.levels)} + threshold(cell)) / ${number(TUNING.levels)});
+  float alpha = ${number(TUNING.grain)} * grain + ${number(Math.round((1 - TUNING.grain) * 100) / 100)} * level;
   gl_FragColor = vec4(uColor * alpha, alpha);
 }
 `;

@@ -231,6 +231,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
 | Getting voice ready (its first download, on the microphone's strip) | Preparando la voz | Descargando el modelo |
 | Sounds (Settings › Voice: the microphone's cues when it starts and stops listening) | Sonidos | Efectos de sonido |
+| Acts without asking (the box's foot, for a tool that cannot ask before it acts) | Actúa sin preguntar | No pide aprobación |
 | computer / this computer | computadora / este equipo | ordenador |
 | Manage | Administrar | Gestionar |
 | Allow / Deny / Block | Permitir / Denegar / Bloquear | |

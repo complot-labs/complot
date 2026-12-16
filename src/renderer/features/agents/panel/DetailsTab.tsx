@@ -211,7 +211,7 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
             {provider.name}
           </span>
         ) : (
-          <ToolControls {...shared} onHandOff={move} />
+          <ToolControls {...shared} onHandOff={move} text="ui" />
         )}
       </SettingsRow>
       {sets.access.map((control) => (
@@ -294,9 +294,10 @@ function Folders({ agent }: { readonly agent: Agent }) {
   return (
     <SettingsCard label={s.folders}>
       <div className="ag-folder">
-        <span className="ag-folder-text">
+        {/* Its own folder, said as a person would; where it is on the disk, on hover. */}
+        <span className="ag-folder-text" title={agent.workspace}>
           <span className="ag-folder-name">{s.workspace}</span>
-          <MiddleTruncate text={agent.workspace} keep={24} />
+          <span className="ag-folder-line">{s.workspaceLine(agent.name)}</span>
         </span>
         <IconButton
           label={s.fileReveal}

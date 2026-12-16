@@ -489,7 +489,9 @@ export const agentsStrings = defineStrings({
 
     browserMode: 'In its browser',
     // How much it may do without asking: the app's own level, one for every ask of the app.
-    permission: 'Permission',
+    // What the app's own level rules: its sites and apps. Not 'Permission': the tool's own mode
+    // ("Ask first") sits a few rows above and is another thing.
+    permission: 'Sites and apps',
     // Never a tool's own word for its permission mode (words.md §2): two tools say "Ask first".
     modeAsk: 'Careful',
     modeAskLine: 'Asks before a new site and before it sends, deletes or submits a form',
@@ -546,6 +548,7 @@ export const agentsStrings = defineStrings({
     dangerDelete: 'Deletes its conversations, memory and routines',
     folders: 'Folders it may use',
     workspace: 'Workspace',
+    workspaceLine: (agent: string) => `${agent}’s own folder, kept by Complot`,
     folderAdd: 'Add a project folder',
     folderRemove: 'Remove the folder',
     folderChoose: 'Choose a folder',
@@ -1074,7 +1077,7 @@ export const agentsStrings = defineStrings({
     whenAgoMinutes: (count: number) => (count <= 1 ? 'ahora mismo' : `hace ${count} min`),
 
     browserMode: 'En su navegador',
-    permission: 'Permiso',
+    permission: 'Sitios y aplicaciones',
     modeAsk: 'Cuidadoso',
     modeAskLine:
       'Pregunta antes de un sitio nuevo y antes de enviar, borrar o mandar un formulario',
@@ -1130,6 +1133,7 @@ export const agentsStrings = defineStrings({
     dangerDelete: 'Elimina sus conversaciones, memoria y rutinas',
     folders: 'Carpetas que puede usar',
     workspace: 'Espacio de trabajo',
+    workspaceLine: (agent: string) => `La carpeta propia de ${agent}, que guarda Complot`,
     folderAdd: 'Agregar una carpeta de proyecto',
     folderRemove: 'Quitar la carpeta',
     folderChoose: 'Elegir una carpeta',

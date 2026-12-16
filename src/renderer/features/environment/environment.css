@@ -46,6 +46,25 @@
     }
   }
 
+  /*
+   * Where the margin cannot hold them, the same cards open from the header's switch as one
+   * popover: its surface is the only glass, the cards are its sections, a hairline between.
+   */
+  .ui-popover.env-pop {
+    display: flex;
+    flex-direction: column;
+    width: 264px;
+    padding: var(--space-4);
+  }
+  .env-card[data-flat] {
+    padding: 0;
+    & + & {
+      margin-top: var(--space-4);
+      padding-top: var(--space-4);
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+
   .env-value {
     min-width: 0;
     overflow: hidden;
