@@ -31,12 +31,25 @@ const REPAINTS: ReadonlySet<AppearanceAttribute> = new Set([
   'glass',
 ]);
 
+/**
+ * What the accent changes and nothing the system draws depends on: the caption buttons and the
+ * window's own color come from the surfaces and the inks, never from the accent. A change of
+ * only these is not read back for the native chrome (that read forces a style and a layout).
+ */
+const ACCENT_ONLY: ReadonlySet<string> = new Set(['accent', '--seed-accent', '--on-accent']);
+
+/**
+ * A custom accent shown before it is stored: while the person drags the color, the window takes
+ * the values as they come and the setting is written at a calm pace (`previewAccent`).
+ */
+let accentPreview: string | undefined;
+
 function readSettings(): AppearanceSettings {
   return {
     theme: getSetting('appearance.theme'),
     material: getSetting('appearance.material'),
-    accent: getSetting('appearance.accent'),
-    accentColor: getSetting('appearance.accentColor'),
+    accent: accentPreview === undefined ? getSetting('appearance.accent') : 'custom',
+    accentColor: accentPreview ?? getSetting('appearance.accentColor'),
     contrast: getSetting('appearance.contrast'),
     font: getSetting('appearance.font'),
     fontFamily: getSetting('appearance.fontFamily'),
@@ -57,29 +70,101 @@ export function applyAppearance(): void {
   });
 
   let repaint = false;
-  let changed = false;
+  let chrome = false;
+  const touched = (name: string): void => {
+    if (!ACCENT_ONLY.has(name)) chrome = true;
+  };
   for (const [name, value] of Object.entries(attributes) as [AppearanceAttribute, string][]) {
     if (root.dataset[name] === value) continue;
+    // Transitions are off before the new palette lands, so nothing fades from the old one.
+    if (REPAINTS.has(name) && !repaint) {
+      repaint = true;
+      skipTransitions();
+    }
     root.dataset[name] = value;
-    changed = true;
-    if (REPAINTS.has(name)) repaint = true;
+    touched(name);
   }
   for (const [name, value] of Object.entries(properties) as [AppearanceProperty, string | null][]) {
     if (root.style.getPropertyValue(name) === (value ?? '')) continue;
+    if ((name === '--seed-accent' || name === '--contrast-k') && !repaint) {
+      repaint = true;
+      skipTransitions();
+    }
     if (value === null) root.style.removeProperty(name);
     else root.style.setProperty(name, value);
-    changed = true;
-    if (name === '--seed-accent' || name === '--contrast-k') repaint = true;
+    touched(name);
   }
   root.lang = getSetting('general.language');
 
-  if (repaint) skipTransitionsOnce();
-  if (changed) bridge.window.setChrome(readChrome());
+  if (chrome) sendChrome();
 }
 
-function skipTransitionsOnce(): void {
-  root.dataset.switching = '';
-  requestAnimationFrame(() => requestAnimationFrame(() => delete root.dataset.switching));
+/**
+ * The closest two shown values of a dragged accent may be. A new accent recalculates the style of
+ * every element (each token derives from it): about 8 ms on a small machine, more than a frame at
+ * a high refresh rate. Taking at most one value in this time leaves the frames between free for
+ * the picker itself, which moves under the pointer at the display's rate.
+ */
+const PREVIEW_MS = 48;
+let previewShownAt = 0;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showPreview(): void {
+  previewTimer = undefined;
+  previewShownAt = performance.now();
+  applyAppearance();
+}
+
+/**
+ * Shows a custom accent without storing it: the first value at once, a stream of them at most
+ * every PREVIEW_MS and the last one always. `undefined` goes back to the stored accent at once.
+ */
+export function previewAccent(color: string | undefined): void {
+  if (accentPreview === color) return;
+  accentPreview = color;
+  if (color === undefined) {
+    clearTimeout(previewTimer);
+    showPreview();
+    return;
+  }
+  if (previewTimer !== undefined) return;
+  const wait = previewShownAt + PREVIEW_MS - performance.now();
+  if (wait <= 0) showPreview();
+  else previewTimer = setTimeout(showPreview, wait);
+}
+
+/** The colors last handed to the system, so the same ones are never sent twice. */
+let sentChrome = '';
+
+function sendChrome(): void {
+  const chrome = readChrome();
+  const key = JSON.stringify(chrome);
+  if (key === sentChrome) return;
+  sentChrome = key;
+  bridge.window.setChrome(chrome);
+}
+
+/** How long transitions stay off after the last repainting change: a color dragged sends many. */
+const SWITCH_HOLD_MS = 120;
+let switchRelease: ReturnType<typeof setTimeout> | undefined;
+let switchTurn = 0;
+
+/**
+ * Turns transitions off for a repaint. Many repaints in a row (a color dragged) keep them off
+ * until the last one has drawn, instead of switching every element's transitions off and on
+ * again for each value: each switch is a style recalculation of the whole document.
+ */
+function skipTransitions(): void {
+  const turn = ++switchTurn;
+  if (root.dataset.switching === undefined) root.dataset.switching = '';
+  clearTimeout(switchRelease);
+  switchRelease = setTimeout(() => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (turn === switchTurn) delete root.dataset.switching;
+      }),
+    );
+  }, SWITCH_HOLD_MS);
 }
 
 let installed = false;
@@ -98,7 +183,7 @@ function installTrackers(): void {
   onModalChange(({ veiled }) => {
     if (veiled) root.dataset.veiled = '';
     else delete root.dataset.veiled;
-    bridge.window.setChrome(readChrome());
+    sendChrome();
   });
   window.addEventListener('focus', applyAppearance);
   window.addEventListener('blur', applyAppearance);

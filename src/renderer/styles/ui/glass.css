@@ -38,8 +38,13 @@
   .ui-glass[data-weight="thick"] {
     --glass-paint: var(--glass-body-thick);
   }
+  /*
+   * A dialog's body is nearly its own layer (96 %): a blur under it is not seen, and redrawing it
+   * over the whole dialog on every change inside cost frames. Its rim and drop say glass.
+   */
   .ui-glass[data-weight="dialog"] {
     --glass-paint: var(--glass-body-dialog);
+    backdrop-filter: none;
   }
   /*
    * A bar (a thread's header, a room's) is the surface it stands on, opaque, never glass: with
