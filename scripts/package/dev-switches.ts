@@ -57,6 +57,7 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_CODEX_REPLAY', packaged: 'absent', where: 'drivers/codex/dev-replay.ts' },
   { name: 'COMPLOT_TEST_CLAUDE_REPLAY', packaged: 'absent', where: 'drivers/claude/dev-replay.ts' },
   { name: 'COMPLOT_TEST_SIGNIN_FILE', packaged: 'inert', where: 'host/agents' },
+  { name: 'COMPLOT_TEST_STEPS', packaged: 'inert', where: 'host/agents (test-hooks.ts)' },
   { name: 'COMPLOT_TEST_APP_ADDRESSES', packaged: 'inert', where: 'host/agents' },
   { name: 'COMPLOT_TEST_SIGN_IN', packaged: 'inert', where: 'host/accounts (test-hooks.ts)' },
   { name: 'COMPLOT_TEST_SITE_ADDRESSES', packaged: 'inert', where: 'host/agents' },
