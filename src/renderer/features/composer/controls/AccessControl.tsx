@@ -16,6 +16,8 @@ export interface AccessControlProps {
   readonly scope: ControlScope;
   /** The pill: the menu opens clear of it, like the menu of "+". */
   readonly anchor?: RefObject<Element | null>;
+  /** The anchor's edge the menu lines up with: its start by default, its end from the row under the box. */
+  readonly align?: 'start' | 'end';
 }
 
 /**
@@ -24,7 +26,14 @@ export interface AccessControlProps {
  * in the warning color when the value widens what may happen and in the
  * failure color when it removes the limits. Two controls stay two controls.
  */
-export function AccessControl({ control, index, level, scope, anchor }: AccessControlProps) {
+export function AccessControl({
+  control,
+  index,
+  level,
+  scope,
+  anchor,
+  align = 'start',
+}: AccessControlProps) {
   const s = useStrings(composerStrings);
   const side = useOpenSide('top');
   const [open, setOpen] = useState(false);
@@ -36,7 +45,7 @@ export function AccessControl({ control, index, level, scope, anchor }: AccessCo
   return (
     <Menu
       side={side}
-      align="start"
+      align={align}
       {...(anchor === undefined ? {} : { anchor, className: 'composer-foot-menu' })}
       open={open}
       onOpenChange={setOpen}
