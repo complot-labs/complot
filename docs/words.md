@@ -215,7 +215,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | English | Spanish | Not |
 |---|---|---|
 | Settings (the dialog) | Configuración | Ajustes |
+| AI / Work / System (the headings of Settings' groups of pages) | IA / Trabajo / Sistema | |
 | a setting | una opción | un ajuste |
+| Automatic (Settings › Models, Names and messages: the first tool that can write them) | Automático | La primera herramienta que pueda |
 | Add | Agregar | Añadir |
 | Delete | Eliminar | Borrar |
 | Remove (from a list) | Quitar | |
@@ -227,6 +229,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Commit, push (the verbs) | Hacer commit, hacer push | Confirmar, empujar |
 | Merge (a pull request) | Fusionar | Mezclar |
 | Update (a tool, the app) | Actualizar | |
+| 0.178.0 available (a tool's new version, in the sidebar's Updates); Update {tool} (its row's own glyph); Update all (the group's label, with more than one) | 0.178.0 disponible; Actualizar {tool}; Actualizar todo | Nueva versión: 0.178.0 |
 | Press | Presionar | Pulsar |
 | the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
 | Getting voice ready (its first download, on the microphone's strip) | Preparando la voz | Descargando el modelo |
@@ -244,6 +247,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Unread | Sin leer | No leído |
 | Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
+| Never ask can only be chosen in a thread (Settings › Models, under a tool's control: its values a new thread cannot start with; the tool's own words kept) | Never ask solo se puede elegir dentro de un hilo (several: … solo se pueden elegir …) | Never ask: solo en cada hilo |
 | sub-agent; 3 sub-agents (the chip of sub-agents at work, beside the status); Main chat (the way back from one) | subagente; 3 subagentes; Chat principal | sub-agente; Hilo principal |
 | Task / Result (what a sub-agent was asked / gave back) | Encargo / Resultado | Tarea (the plan's steps are tareas) |
 | 12 steps (a turn's work folded into one line that opens); Show every step (Settings) | 12 pasos; Mostrar cada paso | acciones; Mostrar todos los pasos |
