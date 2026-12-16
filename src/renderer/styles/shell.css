@@ -30,6 +30,11 @@
    * The title is centred on the window, not on the room the strip's two sides leave, so it never
    * moves when something appears beside it (a presence mark, a tool). It lies over the whole
    * strip, kept clear of both sides, and lets presses through to what is under its empty parts.
+   *
+   * It inherits the bar's drag region and covers the whole strip, and the window reads the
+   * regions in tree order, a later box winning over an earlier one. So in the markup this box
+   * comes FIRST in the bar (TitleBar.tsx), before every control: placed after the section switch
+   * it took their presses for the system (0.2.6: the Agents tab could not be pressed).
    */
   .shell-crumbs {
     position: absolute;

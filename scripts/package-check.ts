@@ -939,6 +939,62 @@ async function checkRun(): Promise<void> {
       check(S, 'both sections draw', true);
     });
 
+    // The presses above go through the page and never meet the window's own hit test: a control
+    // that lies inside a drag region looks fine to them and is dead to a real mouse (0.2.6: the
+    // section switch and the sidebar's toggle). The window reads the regions in tree order, a
+    // later box winning, so the same sum is done here for every control of the title bar.
+    await step('title bar: every control takes a real press', async () => {
+      const report = await page.evaluate(() => {
+        const region = (el: Element): string => {
+          const style = getComputedStyle(el);
+          return (
+            style.getPropertyValue('app-region') || style.getPropertyValue('-webkit-app-region')
+          );
+        };
+        const boxes: { drag: boolean; rect: DOMRect }[] = [];
+        for (const el of document.querySelectorAll('*')) {
+          const value = region(el);
+          if (value !== 'drag' && value !== 'no-drag') continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) boxes.push({ drag: value === 'drag', rect });
+        }
+        const drags = (x: number, y: number): boolean => {
+          let on = false;
+          for (const { drag, rect } of boxes) {
+            if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) on = drag;
+          }
+          return on;
+        };
+        const bar = document.querySelector('.shell-titlebar');
+        const dead: string[] = [];
+        let controls = 0;
+        for (const el of bar?.querySelectorAll('button, [role="tab"], a, input') ?? []) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          controls += 1;
+          if (drags(rect.left + rect.width / 2, rect.top + rect.height / 2)) {
+            dead.push((el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30));
+          }
+        }
+        const strip = bar?.getBoundingClientRect();
+        // An empty part of the strip: between the section switch and the title.
+        const empty =
+          strip === undefined
+            ? false
+            : drags(strip.left + strip.width * 0.3, strip.top + strip.height / 2);
+        return { controls, dead, empty };
+      });
+      check(
+        S,
+        'title bar: no control lies inside a drag region',
+        report.controls >= 3 && report.dead.length === 0,
+        report.dead.length === 0
+          ? `${report.controls} controls`
+          : `dead to a real press: ${report.dead.join(', ')}`,
+      );
+      check(S, 'title bar: its empty part still drags the window', report.empty);
+    });
+
     await step('speech engine', async () => {
       await page.evaluate(() => {
         window.location.hash = '#/settings/voice';

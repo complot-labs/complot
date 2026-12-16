@@ -39,6 +39,14 @@ export function TitleBar() {
   useLayoutEffect(() => (crumbs.current === null ? undefined : watchToastSlot(crumbs.current)), []);
   return (
     <header className="shell-titlebar app-drag caption-safe">
+      {/* First in the bar: its drag region covers the whole strip, and a later box wins (shell.css). */}
+      <div className="shell-crumbs" ref={crumbs}>
+        {mounted && Breadcrumb !== undefined && (
+          <SectionContext value={section}>
+            <Breadcrumb />
+          </SectionContext>
+        )}
+      </div>
       <IconButton
         className="ui-glass"
         label={s.toggleSidebar}
@@ -48,13 +56,6 @@ export function TitleBar() {
         onClick={toggleSidebar}
       />
       <SectionSwitch />
-      <div className="shell-crumbs" ref={crumbs}>
-        {mounted && Breadcrumb !== undefined && (
-          <SectionContext value={section}>
-            <Breadcrumb />
-          </SectionContext>
-        )}
-      </div>
       <div className="shell-tools">
         {status === 'disconnected' && (
           <span role="status" className="shell-status">
