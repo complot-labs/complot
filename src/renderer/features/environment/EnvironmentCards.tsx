@@ -1,11 +1,20 @@
-import { type ReactNode, useEffect, useMemo } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ProviderStatus, Thread } from '../../../shared/sessions';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
-import { IconButton, List, MiddleTruncate, Row } from '../../ui';
+import { IconButton, List, MiddleTruncate, Popover, Row } from '../../ui';
 import { useControls } from '../code/controls';
 import { useThreadItems } from '../code/items';
 import { useCodeData } from '../code/state';
@@ -28,45 +37,128 @@ import './environment.css';
 
 type Words = (typeof environmentStrings)['en'];
 
-/** The switch in the thread's header: shows and hides the cards, remembered. */
-export function EnvironmentToggle() {
+/** The column's width, its distance from the right edge and the air it keeps from the messages. */
+const CARD_W = 264;
+const EDGE = 20;
+const AIR = 16;
+
+/**
+ * Whether the free margin at the right of the message column holds the cards. Written by the
+ * conversation's own area as it changes size; read by the header's switch.
+ */
+const fits = createStore(true);
+
+/** The cards never cover the messages: the margin right of the column must hold them. */
+function measureFit(stage: HTMLElement): boolean {
+  const column = Number.parseFloat(getComputedStyle(stage).getPropertyValue('--column-w')) || 736;
+  return (stage.clientWidth - column) / 2 >= CARD_W + EDGE + AIR;
+}
+
+/** Inside the popover the cards are sections of its one surface: never glass on glass. */
+const Flat = createContext(false);
+
+/**
+ * The switch in the thread's header. While the margin holds the cards it shows and hides them,
+ * remembered. While it does not (the side panel open, a narrow window), it shows the same cards
+ * in a popover under it, which closes on a press outside.
+ */
+export function EnvironmentToggle({ context }: { readonly context: ThreadContext }) {
   const s = useStrings(environmentStrings);
   const on = useSetting('code.environment');
+  const wide = useStore(fits);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (wide) setOpen(false);
+  }, [wide]);
+  const button = <IconButton label={s.environment} icon="layers" pressed={on} />;
+  if (wide) {
+    return (
+      <IconButton
+        label={s.environment}
+        icon="layers"
+        pressed={on}
+        onClick={() => void setSetting('code.environment', !on)}
+      />
+    );
+  }
   return (
-    <IconButton
-      label={s.environment}
-      icon="layers"
-      pressed={on}
-      onClick={() => void setSetting('code.environment', !on)}
-    />
+    <Popover
+      trigger={button}
+      title={s.environment}
+      hideTitle
+      side="bottom"
+      align="end"
+      open={open}
+      onOpenChange={(next) => {
+        if (next && !on) void setSetting('code.environment', true);
+        setOpen(next);
+      }}
+      className="env-pop"
+    >
+      <Flat value>
+        <EnvironmentStack context={context} />
+      </Flat>
+    </Popover>
   );
 }
 
 /**
  * The thread's environment as a short column of separate floating cards over the right margin
  * of the conversation: where it runs, what it changed, who works in it, what it keeps running.
- * They float: the conversation is not pushed or narrowed. A card with nothing real to show does
- * not exist, and an account's name or address never shows here. Everything is read live.
+ * They float: the conversation is not pushed or narrowed, and they are drawn only while the
+ * margin holds them (the header's switch shows them otherwise). A card with nothing real to show
+ * does not exist, and an account's name or address never shows here. Everything is read live.
  */
 export function EnvironmentCards({ context }: { readonly context: ThreadContext }) {
   const on = useSetting('code.environment');
+  const wide = useStore(fits);
+  const anchor = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const stage = anchor.current?.parentElement;
+    if (stage == null) return;
+    const read = (): void => fits.set(measureFit(stage));
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <>
+      <span ref={anchor} hidden />
+      {on && wide && (
+        <div className="env-float">
+          <EnvironmentStack context={context} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The cards, for the floating column and for the popover alike. */
+function EnvironmentStack({ context }: { readonly context: ThreadContext }) {
   const data = useCodeData();
   const thread = data.threads.get(context.threadId);
-  if (!on || thread === undefined) return null;
+  if (thread === undefined) return null;
   const provider = data.providers.find((entry) => entry.id === thread.providerId);
   return (
-    <div className="env-float">
+    <>
       <WhereCard context={context} />
       {context.repository && context.cwd !== null && <ChangesCard folder={context.cwd} />}
       <WorkingCard thread={thread} provider={provider} />
       <RunningCard threadId={context.threadId} />
-    </div>
+    </>
   );
 }
 
 function Card({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  const flat = useContext(Flat);
   return (
-    <section className="env-card ui-glass" data-weight="thick" aria-label={label}>
+    <section
+      className={flat ? 'env-card' : 'env-card ui-glass'}
+      data-weight={flat ? undefined : 'thick'}
+      data-flat={flat ? '' : undefined}
+      aria-label={label}
+    >
       <List label={label}>{children}</List>
     </section>
   );
