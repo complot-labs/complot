@@ -262,7 +262,7 @@ function RoomHeader({
   const [modelOut, setModelOut] = useState(false);
   const modelRoom = useRef(0);
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
-  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+  const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
 
   useLayoutEffect(() => {
     const element = head.current;
@@ -647,7 +647,7 @@ export function AgentConversationView({
   const composer = useRef<ComposerHandle>(null);
   const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
-  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+  const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
   const threadId = thread?.id ?? null;
   const threadState = thread?.state ?? 'idle';
   const running = threadState === 'running';

@@ -695,7 +695,7 @@ function StageComposer({
   const threadId = thread?.id ?? null;
   const key = draftKeyOf(agent, shown);
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
-  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+  const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
   const send = useCallback(
     (message: ComposerMessage) => {
       onSent(message.text);

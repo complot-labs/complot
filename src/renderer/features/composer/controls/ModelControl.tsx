@@ -1,4 +1,13 @@
-import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { withModelEffort } from '../../../../shared/composer';
 import type {
   ControlOption,
   ProviderId,
@@ -7,7 +16,7 @@ import type {
 } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
-import { useSetting } from '../../../lib/settings';
+import { getSetting, setSetting, useSetting } from '../../../lib/settings';
 import { Icon } from '../../../ui/Icon';
 import { useOpenSide } from '../../../ui/open-side';
 import { Popover } from '../../../ui/Popover';
@@ -65,6 +74,28 @@ export function ModelControl(props: ModelControlProps) {
   const [open, setOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const { provider } = scope;
+  const efforts = useSetting('composer.modelEfforts');
+  // A model just chosen in the picker: once the tool's controls describe it, its effort becomes
+  // the one last set with that model, or the model's own default.
+  const chosen = useRef<Chosen | null>(null);
+  const modelId = sets.model?.value ?? null;
+  const effortControl = sets.effort;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the controls coming to describe the chosen model is the trigger
+  useEffect(() => {
+    const wanted = chosen.current;
+    if (wanted === null || provider.id !== wanted.providerId || modelId !== wanted.modelId) return;
+    chosen.current = null;
+    if (effortControl === null) return;
+    const last = efforts[wanted.providerId]?.[wanted.modelId];
+    const target =
+      last !== undefined &&
+      effortControl.options.some((option) => option.id === last && option.unavailable === null)
+        ? last
+        : effortControl.defaultValue;
+    if (target !== '' && target !== effortControl.value) {
+      scope.onControlChange(effortControl.id, target);
+    }
+  }, [provider.id, modelId, effortControl]);
   // The chip names the model without its context window's size: the picker keeps the whole label.
   const model = sets.model === null ? provider.name : chipName(valueLabel(sets.model));
   const effort = sets.effort === null ? null : valueLabel(sets.effort);
@@ -112,9 +143,15 @@ export function ModelControl(props: ModelControlProps) {
         />
       }
     >
-      <ModelPicker {...props} search={search} close={() => setOpen(false)} />
+      <ModelPicker {...props} search={search} chosen={chosen} close={() => setOpen(false)} />
     </Popover>
   );
+}
+
+/** A model chosen in the picker whose effort is still to be set. */
+interface Chosen {
+  readonly providerId: string;
+  readonly modelId: string;
 }
 
 type Loaded =
@@ -144,14 +181,17 @@ function ModelPicker({
   onOpenProviderSettings,
   onHandOff,
   search,
+  chosen,
   close,
 }: ModelControlProps & {
   readonly search: RefObject<HTMLInputElement | null>;
+  readonly chosen: RefObject<Chosen | null>;
   readonly close: () => void;
 }) {
   const s = useStrings(composerStrings);
   const listId = useId();
   const pick = usePick(scope);
+  const railBox = useRef<HTMLDivElement>(null);
   const noteText = useNoteText();
   const recent = useSetting('composer.recentModels');
   const { provider } = scope;
@@ -202,16 +242,35 @@ function ModelPicker({
   const choose = (option: ControlOption | undefined): void => {
     if (option === undefined || option.unavailable !== null || model === null) return;
     if (own) {
+      // The same model again changes nothing, its effort included.
+      if (option.id !== model.value)
+        chosen.current = { providerId: provider.id, modelId: option.id };
       pick(model, option.id);
-      if (ownSets.effort === null) close();
     } else if (canSwitchProvider) {
+      chosen.current = { providerId: browsing, modelId: option.id };
       onProviderChange?.({ providerId: browsing, modelId: option.id });
-      if ((sets?.effort ?? null) === null) close();
     } else {
       onHandOff?.({ providerId: browsing, modelId: option.id });
-      close();
     }
+    close();
   };
+
+  // The slider sets the effort, and what it sets is remembered for this tool and model.
+  const setEffort = (control: SessionControl, id: string): void => {
+    chosen.current = null;
+    pick(control, id);
+    if (model === null || id === control.value) return;
+    const next = withModelEffort(getSetting('composer.modelEfforts'), provider.id, model.value, id);
+    void setSetting('composer.modelEfforts', next);
+  };
+
+  // One height per opening: what the picker's own tool needs (never less than the rail, never
+  // more than its cap), held while it is open, so a press in the rail changes no size and the
+  // rail's marks, centred beside the list, never move under the pointer.
+  useLayoutEffect(() => {
+    const popup = railBox.current?.parentElement;
+    if (popup) popup.style.height = `${popup.offsetHeight}px`;
+  }, []);
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.nativeEvent.isComposing) return;
@@ -244,12 +303,11 @@ function ModelPicker({
   return (
     <>
       {/*
-       * One shape for every tool: the rail (one tool or many) beside the list under the tool's
-       * name and, set apart under a hairline, the effort where the tool has one. The picker is as
-       * tall as that, never shorter than the rail; the rail keeps to the edge that meets the chip,
-       * so a press in it changes the far edge only and nothing moves from under the pointer.
+       * One shape for every tool: the rail (one tool or many), its marks centred, beside the list
+       * under the tool's name and, set apart under a hairline, the effort where the tool has one.
        */}
       <div
+        ref={railBox}
         className="composer-rail"
         role="tablist"
         aria-orientation="vertical"
@@ -379,7 +437,7 @@ function ModelPicker({
             );
           })}
         </div>
-        {effort !== null && <EffortSlider control={effort} scope={scope} onPick={pick} />}
+        {effort !== null && <EffortSlider control={effort} scope={scope} onPick={setEffort} />}
       </div>
     </>
   );

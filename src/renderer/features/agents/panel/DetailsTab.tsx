@@ -175,7 +175,7 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
   const s = useStrings(agentsStrings);
   const { providers } = useAgents();
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
-  const reading = useControls(provider?.state === 'ready' ? provider.id : null, agent.controls);
+  const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
   if (provider === null) return null;
   const controls = reading.controls ?? [];
   const sets = splitControls(controls);
