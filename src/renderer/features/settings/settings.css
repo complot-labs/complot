@@ -108,9 +108,11 @@
     height: var(--h-control);
     padding-inline: var(--space-8);
     border-radius: var(--r-md);
-    color: var(--text);
+    /* The pages at rest in the second ink: the one open is the only one in the first, on the
+       strongest fill, so a hovered page (only the lightest fill) never reads as the open one. */
+    color: var(--text-2);
     font-size: var(--type-ui);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-medium);
     line-height: var(--type-ui-line);
     text-align: start;
     cursor: default;
@@ -125,7 +127,7 @@
       color: var(--text-2);
     }
     &[aria-current] {
-      background: var(--fill-2);
+      background: var(--fill-3);
       color: var(--text);
       transition-duration: var(--dur-0);
       & > svg {

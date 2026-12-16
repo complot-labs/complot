@@ -130,11 +130,12 @@
     background-size: cover;
     color: var(--text-2);
     &[data-kind="glow"] {
-      background-image: radial-gradient(
-        circle at 96% 112%,
-        color-mix(in srgb, var(--text) 34%, transparent),
-        transparent 72%
-      );
+      --thumb-glow: color-mix(in srgb, var(--text) 34%, transparent);
+      background-image: radial-gradient(circle at 96% 112%, var(--thumb-glow), transparent 72%);
+    }
+    /* Color set to Accent: the tile glows as the background will. */
+    &[data-kind="glow"][data-color="accent"] {
+      --thumb-glow: color-mix(in srgb, var(--accent) 70%, transparent);
     }
   }
   /* Swatches: 20 px dots in a 24 px target. */
@@ -288,13 +289,14 @@
     height: auto;
     aspect-ratio: 184 / 104;
   }
+  /* System: the dark window's left half beside the light one's right half, cut down the middle. */
   .settings-theme-split {
     position: relative;
     display: block;
     & > .settings-theme:last-child {
       position: absolute;
       inset: 0;
-      clip-path: polygon(100% 0, 100% 100%, 0 100%);
+      clip-path: inset(0 0 0 50%);
     }
   }
 

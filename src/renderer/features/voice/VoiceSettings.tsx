@@ -278,11 +278,15 @@ export function MicrophoneControl({ labelId }: RowProps) {
   ];
   return (
     <span className="voice-mic">
-      <Meter
-        value={Math.min(100, Math.round(Math.sqrt(level * 4) * 100))}
-        label={s.level}
-        tone={level > 0.5 ? 'warn' : 'neutral'}
-      />
+      {/* The level with the microphone's glyph before it: a bare line read as a stray rule. */}
+      <span className="voice-mic-level">
+        <Icon name="mic" size={14} />
+        <Meter
+          value={Math.min(100, Math.round(Math.sqrt(level * 4) * 100))}
+          label={s.level}
+          tone={level > 0.5 ? 'warn' : 'neutral'}
+        />
+      </span>
       <Select
         labelledBy={labelId}
         value={current ?? DEFAULT_DEVICE}

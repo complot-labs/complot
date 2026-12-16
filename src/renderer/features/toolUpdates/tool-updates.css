@@ -51,7 +51,10 @@
 
   /* ── The rows at the foot of the left column ─────────────────────────── */
 
-  /* One container that paints, above Settings; rows part by a line. */
+  /*
+   * A group of the sidebar, above Settings, on the sidebar's own surface: the sidebar paints,
+   * the group does not. A line parts it from the list above; its rows part by a line.
+   */
   .tu-rows {
     --tu-row-h: calc(2 * var(--h-control-xs) + 2 * var(--space-6));
     display: flex;
@@ -59,15 +62,12 @@
     flex-direction: column;
     min-height: 0;
     margin: 0 var(--space-8);
-    overflow: hidden;
-    border: var(--hair) solid var(--line);
-    border-radius: var(--r-lg);
-    background: var(--bg-surface);
+    padding-block-start: var(--space-8);
+    border-top: var(--hair) solid var(--line);
   }
+  /* The label's action stands over the rows' close glyphs: one column down the sidebar's edge. */
   .tu-rows > .tu-rows-head {
-    padding-inline: var(--space-12) var(--space-4);
-    border-bottom: var(--hair) solid var(--line);
-    height: calc(var(--h-control-xs) + var(--space-8));
+    padding-inline-end: var(--space-4);
   }
   /* Past four rows the list scrolls inside the container. */
   .tu-rows-scroll {
@@ -89,7 +89,8 @@
     align-items: center;
     column-gap: var(--space-8);
     height: var(--tu-row-h);
-    padding: var(--space-6) var(--space-4) var(--space-6) var(--space-12);
+    /* The mark in the column of the sidebar's other glyphs. */
+    padding: var(--space-6) var(--space-4) var(--space-6) var(--space-8);
     & + & {
       border-top: var(--hair) solid var(--line);
     }

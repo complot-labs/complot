@@ -8,7 +8,7 @@ import {
 } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { useSetting } from '../../../lib/settings';
+import { getSetting, useSetting } from '../../../lib/settings';
 import {
   Badge,
   Button,
@@ -35,6 +35,7 @@ import {
   useToolAccounts,
 } from '../../accounts';
 import { ACTION, ToolVersion, UpdateBlock, useUpdateFailed } from '../../toolUpdates/card';
+import { checkVersions, useToolUpdates } from '../../toolUpdates/store';
 import { awaiting, staleness, toneOf, windowName } from '../../usage/model';
 import { refreshUsage } from '../../usage/store';
 import { usageStrings } from '../../usage/strings';
@@ -89,7 +90,8 @@ function installed(provider: ProviderStatus): boolean {
 /**
  * "Checked 2 min ago": when the tools and their usage were last read, with Check again beside
  * it. Not "Updated": that word belongs to a tool's new version. Its arrow turns while any check
- * runs, the one it started and the ones the page starts by itself, at least one whole turn.
+ * runs, the one it started and the ones the page starts by itself, at least one whole turn. It is
+ * the page's one check: it also searches for new versions when that search is on.
  */
 function Updated({ at, busy }: { readonly at: number | null; readonly busy: boolean }) {
   const s = useStrings(strings);
@@ -109,7 +111,10 @@ function Updated({ at, busy }: { readonly at: number | null; readonly busy: bool
         tooltipSide="top"
         busy={busy}
         data-check-again=""
-        onClick={() => refreshAccounts()}
+        onClick={() => {
+          void refreshAccounts();
+          if (getSetting('toolUpdates.check')) checkVersions();
+        }}
       />
     </span>
   );
@@ -122,6 +127,7 @@ function Updated({ at, busy }: { readonly at: number | null; readonly busy: bool
 export function AccountsTools() {
   const state = useResource(limits);
   const tools = useResource(providers);
+  const versions = useToolUpdates();
   const now = useNow();
   const ready = new Set(
     (tools.value ?? []).filter((tool) => tool.state === 'ready').map((tool) => tool.id),
@@ -133,7 +139,7 @@ export function AccountsTools() {
   return (
     <Updated
       at={old ? null : (state.updatedAt ?? tools.updatedAt)}
-      busy={state.loading || tools.loading}
+      busy={state.loading || tools.loading || versions.checking}
     />
   );
 }

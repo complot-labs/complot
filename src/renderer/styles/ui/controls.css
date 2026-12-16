@@ -573,11 +573,15 @@
       padding-inline: var(--space-12);
       border-radius: var(--r-full);
     }
-    /* Focus: the hairline strengthens and the ring appears around the whole field. */
+    /*
+     * Focus: the hairline takes the focus color and a soft halo hugs it. A field is focused
+     * while typing in it and often opens focused: the full ring there was the loudest thing in
+     * a dialog. Buttons and rows keep the full ring.
+     */
     &:has(> input:focus-visible) {
-      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
+      box-shadow: inset 0 0 0 var(--hair) var(--focus);
+      outline: var(--focus-w) solid color-mix(in srgb, var(--focus) 30%, transparent);
+      outline-offset: 0;
     }
     &[data-invalid] {
       box-shadow: inset 0 0 0 var(--hair) var(--bad);
@@ -714,8 +718,11 @@
     &::placeholder {
       color: var(--text-3);
     }
+    /* Focus as a field has it: the hairline in the focus color, a soft halo hugging it. */
     &:focus-visible {
-      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+      box-shadow: inset 0 0 0 var(--hair) var(--focus);
+      outline: var(--focus-w) solid color-mix(in srgb, var(--focus) 30%, transparent);
+      outline-offset: 0;
     }
     &[data-invalid] {
       box-shadow: inset 0 0 0 var(--hair) var(--bad);
@@ -793,10 +800,11 @@
     box-shadow: inset 0 0 0 var(--hair) var(--line);
     -webkit-app-region: no-drag;
 
+    /* Typed in like a field, focused like one. */
     &:has(input:focus-visible) {
-      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
+      box-shadow: inset 0 0 0 var(--hair) var(--focus);
+      outline: var(--focus-w) solid color-mix(in srgb, var(--focus) 30%, transparent);
+      outline-offset: 0;
     }
     /* The steppers of one page share the widest one's width (ui/equal-steppers.ts). */
     min-width: var(--stepper-w, 0);

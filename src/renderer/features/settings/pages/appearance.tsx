@@ -42,7 +42,7 @@ function ThemePreview({ mode }: { readonly mode: 'dark' | 'light' }) {
   );
 }
 
-/** Theme: three windows in miniature. System shows both, cut along the diagonal. */
+/** Theme: three windows in miniature. System shows both, cut down the middle. */
 export function ThemeControl({ labelId }: RowProps) {
   const s = useStrings(schemaStrings);
   const value = useSetting('appearance.theme');
@@ -168,6 +168,8 @@ export function BackdropKindControl({ labelId }: RowProps) {
   const s = useStrings(strings);
   const kind = useSetting('appearance.backdropKind');
   const stamp = useSetting('appearance.backdropPictureStamp');
+  // The glow's tile is lit in the glow's own color: the ink's, or the accent's.
+  const color = useSetting('appearance.backdropColor');
   const url = usePictureUrl(stamp);
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -201,7 +203,9 @@ export function BackdropKindControl({ labelId }: RowProps) {
           {
             value: 'glow' as const,
             label: s.backdropGlow,
-            preview: <span className="settings-backdrop-thumb" data-kind="glow" />,
+            preview: (
+              <span className="settings-backdrop-thumb" data-kind="glow" data-color={color} />
+            ),
           },
           {
             value: 'picture' as const,

@@ -305,7 +305,8 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
           keys="Esc"
           onClick={() => closeSettings()}
         />
-        <ScrollArea className="settings-page-scroll" viewportRef={pageBody}>
+        {/* Faded at an edge it scrolls past: no sliver of a control is cut under the title. */}
+        <ScrollArea className="settings-page-scroll" viewportRef={pageBody} fade>
           {page !== undefined && <PageView key={page.spec.id} page={page} context={context} />}
         </ScrollArea>
       </section>

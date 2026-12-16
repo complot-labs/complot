@@ -249,6 +249,11 @@ export function updateTool(providerId: string): Promise<void> {
   return host.call('toolUpdates.update', { providerId }).then(apply);
 }
 
+/** Searches for new versions now (Settings › Accounts' one check asks for it with the tools'). */
+export function checkVersions(): void {
+  host.call('toolUpdates.check').catch(() => undefined);
+}
+
 /** Asks for these updates at once: they run together, none waits for another. */
 export async function updateEach(providerIds: readonly string[]): Promise<void> {
   await Promise.all(providerIds.map((providerId) => updateTool(providerId).catch(() => undefined)));

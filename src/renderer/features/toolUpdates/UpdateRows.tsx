@@ -1,11 +1,12 @@
 /**
- * The coding tools' updates at the foot of the left column, above Settings: one container that
- * paints, one row per tool parted by a line. A row names the tool (its mark and name) and says,
- * under it in the second ink, the one thing to know now: the versions with Update, what it
- * waits for with Cancel, that it updates (a bar, then the percent), that it is up to date (then
- * it leaves), or what failed with Show, which opens its card in Settings › Accounts. The close
- * glyph, on hover and on focus, puts a row away until the next start. Past four rows the list
- * scrolls inside the container. No command and nothing monospace in a row.
+ * The coding tools' updates at the foot of the left column, above Settings: a group of the
+ * sidebar like any other (its label, rows parted by a line, on the sidebar's own surface), with
+ * one way to update: the label's Update (Update all with more than one). A row names the tool
+ * (its mark and name) and says, under it in the second ink, the one thing to know now: the new
+ * version, what it waits for with Cancel, that it updates (a bar, then the percent), that it is
+ * up to date (then it leaves), or what failed with Show, which opens its card in Settings ›
+ * Accounts. The close glyph, on hover and on focus, puts a row away until the next start, so
+ * Update leaves it out. Past four rows the list scrolls. No command and nothing monospace in a row.
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
@@ -14,14 +15,7 @@ import { Button, GroupLabel, Icon, IconButton, ScrollArea, Tooltip } from '../..
 import { openSettings } from '../settings/dialog-store';
 import { UpdateBar } from './bar';
 import { offered, type UpdateRow } from './rows';
-import {
-  cancelUpdate,
-  closeRow,
-  setRowsInSight,
-  updateEach,
-  updateTool,
-  useUpdateRows,
-} from './store';
+import { cancelUpdate, closeRow, setRowsInSight, updateEach, useUpdateRows } from './store';
 import { toolUpdatesStrings } from './strings';
 import { failureLine, waitLine } from './words';
 import './tool-updates.css';
@@ -45,10 +39,10 @@ export function ToolUpdateRows() {
   const runnable = offered(rows);
   return (
     <section className="tu-rows" aria-label={s.rows}>
-      {runnable.length >= 2 && (
-        <GroupLabel
-          className="tu-rows-head"
-          trailing={
+      <GroupLabel
+        className="tu-rows-head"
+        trailing={
+          runnable.length > 0 && (
             <Button
               size={ACTION}
               variant="quiet"
@@ -60,13 +54,13 @@ export function ToolUpdateRows() {
                 );
               }}
             >
-              {s.updateAll}
+              {runnable.length === 1 ? s.update : s.updateAll}
             </Button>
-          }
-        >
-          {s.rows}
-        </GroupLabel>
-      )}
+          )
+        }
+      >
+        {s.rows}
+      </GroupLabel>
       <ScrollArea className="tu-rows-scroll" fade>
         <ul className="tu-rows-list">
           {rows.map((row) => (
@@ -103,29 +97,14 @@ function Cut({ text }: { readonly text: string }) {
 
 function RowView({ row }: { readonly row: UpdateRow }) {
   const s = useStrings(toolUpdatesStrings);
-  const [starting, setStarting] = useState(false);
   const { state } = row;
   let glyph: ReactNode = null;
   let line: ReactNode;
   let end: ReactNode = null;
   switch (state.kind) {
     case 'offer':
-      line = <Cut text={s.newer(row.installed, row.latest ?? '')} />;
-      end = (
-        <Button
-          size={ACTION}
-          variant="outline"
-          loading={starting}
-          onClick={() => {
-            setStarting(true);
-            void updateTool(row.providerId)
-              .catch(() => undefined)
-              .finally(() => setStarting(false));
-          }}
-        >
-          {s.update}
-        </Button>
-      );
+      // The new version alone, whole: the one installed is in Settings › Accounts.
+      line = <Cut text={s.available(row.latest ?? row.installed)} />;
       break;
     case 'waiting':
     case 'queued':
@@ -141,7 +120,7 @@ function RowView({ row }: { readonly row: UpdateRow }) {
         />
       );
       end = (
-        <Button size={ACTION} variant="outline" onClick={() => cancelUpdate(row.providerId)}>
+        <Button size={ACTION} variant="quiet" onClick={() => cancelUpdate(row.providerId)}>
           {s.cancel}
         </Button>
       );
@@ -164,7 +143,7 @@ function RowView({ row }: { readonly row: UpdateRow }) {
       end = (
         <Button
           size={ACTION}
-          variant="outline"
+          variant="quiet"
           onClick={() => openSettings('accounts', row.providerId)}
         >
           {s.show}
