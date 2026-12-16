@@ -1,0 +1,26 @@
+/*
+ * The foot's controls (ControlsRow): what the kit's chevron control and the
+ * composer's glyph do not say by themselves. Every value is a token.
+ */
+
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* A control whose menu or picker is open shows it, as "+" does: a round fill. */
+  .composer-foot .ui-chev[data-popup-open] {
+    background: var(--fill-2);
+  }
+
+  /* A tool that cannot ask before it acts: the warning glyph and its words, at a control's height. */
+  .composer-silent {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-6);
+    color: var(--warn);
+    white-space: nowrap;
+  }
+}

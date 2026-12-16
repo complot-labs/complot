@@ -86,6 +86,8 @@ export function ModelControl(props: ModelControlProps) {
       side={side}
       align={props.align ?? (props.anchor === undefined ? 'start' : 'end')}
       {...(props.anchor === undefined ? {} : { anchor: props.anchor })}
+      // It stays in the page it belongs to (the main area), under the window's strip.
+      boundary={props.anchor?.current?.closest('main') ?? null}
       open={open}
       onOpenChange={setOpen}
       title={sets.model?.label ?? s.tools}
@@ -241,8 +243,11 @@ function ModelPicker({
 
   return (
     <>
-      {/* A rail is a choice between tools: with one tool there is none to make. */}
-      {rail.length > 1 && (
+      {/*
+       * One shape for every tool: the rail (one tool or many), the list under the tool's name,
+       * and, set apart under a hairline across the whole picker, the effort where the tool has one.
+       */}
+      <div className="composer-picker-body">
         <div
           className="composer-rail"
           role="tablist"
@@ -270,112 +275,112 @@ function ModelPicker({
             />
           ))}
         </div>
-      )}
-      <div className="composer-picker-main">
-        <div className={searchable ? 'ui-menu-filter' : 'sr-only'}>
-          <Icon name="search" />
-          <input
-            ref={search}
-            type="text"
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-autocomplete={searchable ? 'list' : 'none'}
-            aria-activedescendant={active < 0 ? undefined : `${listId}-${active}`}
-            aria-label={searchable ? s.searchModels : (model?.label ?? s.tools)}
-            placeholder={searchable ? s.searchModels : undefined}
-            readOnly={!searchable}
-            spellCheck={false}
-            autoComplete="off"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setMoved(null);
-            }}
-            onKeyDown={onSearchKey}
-          />
-        </div>
-        <div
-          ref={list}
-          id={listId}
-          role="listbox"
-          aria-label={model?.label ?? s.tools}
-          className="ui-menu-list composer-picker-list"
-        >
-          {/* Beside the rail, the list says whose models it holds: no mark reads as one row's. */}
-          {rail.length > 1 && browsingName !== null && (
-            <div className="ui-menu-label composer-picker-tool">{browsingName}</div>
-          )}
-          {modelNote !== null && model !== null && (
-            <div className="ui-menu-label">{s.withNote(model.label, modelNote)}</div>
-          )}
-          {sets === null && loaded !== null && 'error' in loaded && (
-            <div className="composer-picker-empty">{s.listFailed(loaded.error)}</div>
-          )}
-          {sets === null && loaded === null && (
-            <div className="composer-trigger-note">
-              <WorkingMark size={14} />
-            </div>
-          )}
-          {sets !== null && flat.length === 0 && (
-            <div className="composer-picker-empty">{s.noModels}</div>
-          )}
-          {groups.map((group, at) => {
-            const heading = group.recent ? s.recent : group.label;
-            return (
-              // biome-ignore lint/a11y/useSemanticElements: a fieldset is a form control; this groups options of a listbox
-              <div key={heading ?? `rest-${at}`} role="group" aria-label={heading ?? undefined}>
-                {at > 0 && heading === null && <div className="ui-menu-sep" />}
-                {heading !== null && <div className="ui-menu-label">{heading}</div>}
-                {group.options.map((option) => {
-                  index += 1;
-                  const mine = index;
-                  const tip = option.unavailable ?? option.hint;
-                  // The check says what the thread uses: another tool's list has none.
-                  const chosen = own && option.id === model?.value;
-                  const row = (
-                    // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the keyboard and picks the active row with Enter
-                    <div
-                      key={option.id}
-                      id={`${listId}-${mine}`}
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={chosen}
-                      aria-disabled={option.unavailable !== null || undefined}
-                      className="ui-menu-item"
-                      data-option={option.id}
-                      data-highlighted={mine === active ? '' : undefined}
-                      data-disabled={option.unavailable !== null ? '' : undefined}
-                      data-tip={tip === null ? undefined : ''}
-                      onMouseMove={
-                        mine === active || option.unavailable !== null
-                          ? undefined
-                          : () => setMoved(mine)
-                      }
-                      onClick={() => choose(option)}
-                    >
-                      <span className="ui-label">{option.label}</span>
-                      {chosen && (
-                        <span className="ui-menu-trail">
-                          <Icon name="check" />
-                        </span>
-                      )}
-                    </div>
-                  );
-                  return tip === null ? (
-                    row
-                  ) : (
-                    <Tooltip key={option.id} label={tip} side="right">
-                      {row}
-                    </Tooltip>
-                  );
-                })}
+        <div className="composer-picker-main">
+          <div className={searchable ? 'ui-menu-filter' : 'sr-only'}>
+            <Icon name="search" />
+            <input
+              ref={search}
+              type="text"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete={searchable ? 'list' : 'none'}
+              aria-activedescendant={active < 0 ? undefined : `${listId}-${active}`}
+              aria-label={searchable ? s.searchModels : (model?.label ?? s.tools)}
+              placeholder={searchable ? s.searchModels : undefined}
+              readOnly={!searchable}
+              spellCheck={false}
+              autoComplete="off"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setMoved(null);
+              }}
+              onKeyDown={onSearchKey}
+            />
+          </div>
+          <div
+            ref={list}
+            id={listId}
+            role="listbox"
+            aria-label={model?.label ?? s.tools}
+            className="ui-menu-list composer-picker-list"
+          >
+            {/* Beside the rail, the list says whose models it holds: no mark reads as one row's. */}
+            {browsingName !== null && (
+              <div className="ui-menu-label composer-picker-tool">{browsingName}</div>
+            )}
+            {modelNote !== null && model !== null && (
+              <div className="ui-menu-label">{s.withNote(model.label, modelNote)}</div>
+            )}
+            {sets === null && loaded !== null && 'error' in loaded && (
+              <div className="composer-picker-empty">{s.listFailed(loaded.error)}</div>
+            )}
+            {sets === null && loaded === null && (
+              <div className="composer-trigger-note">
+                <WorkingMark size={14} />
               </div>
-            );
-          })}
+            )}
+            {sets !== null && flat.length === 0 && (
+              <div className="composer-picker-empty">{s.noModels}</div>
+            )}
+            {groups.map((group, at) => {
+              const heading = group.recent ? s.recent : group.label;
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: a fieldset is a form control; this groups options of a listbox
+                <div key={heading ?? `rest-${at}`} role="group" aria-label={heading ?? undefined}>
+                  {at > 0 && heading === null && <div className="ui-menu-sep" />}
+                  {heading !== null && <div className="ui-menu-label">{heading}</div>}
+                  {group.options.map((option) => {
+                    index += 1;
+                    const mine = index;
+                    const tip = option.unavailable ?? option.hint;
+                    // The check says what the thread uses: another tool's list has none.
+                    const chosen = own && option.id === model?.value;
+                    const row = (
+                      // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the keyboard and picks the active row with Enter
+                      <div
+                        key={option.id}
+                        id={`${listId}-${mine}`}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={chosen}
+                        aria-disabled={option.unavailable !== null || undefined}
+                        className="ui-menu-item"
+                        data-option={option.id}
+                        data-highlighted={mine === active ? '' : undefined}
+                        data-disabled={option.unavailable !== null ? '' : undefined}
+                        data-tip={tip === null ? undefined : ''}
+                        onMouseMove={
+                          mine === active || option.unavailable !== null
+                            ? undefined
+                            : () => setMoved(mine)
+                        }
+                        onClick={() => choose(option)}
+                      >
+                        <span className="ui-label">{option.label}</span>
+                        {chosen && (
+                          <span className="ui-menu-trail">
+                            <Icon name="check" />
+                          </span>
+                        )}
+                      </div>
+                    );
+                    return tip === null ? (
+                      row
+                    ) : (
+                      <Tooltip key={option.id} label={tip} side="right">
+                        {row}
+                      </Tooltip>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
-        {effort !== null && <EffortSlider control={effort} scope={scope} onPick={pick} />}
       </div>
+      {effort !== null && <EffortSlider control={effort} scope={scope} onPick={pick} />}
     </>
   );
 }

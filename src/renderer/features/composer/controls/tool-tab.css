@@ -24,13 +24,20 @@
       color: var(--text);
     }
     /*
-     * Signed out, missing, broken: a dot says so; the tooltip says why. It sits in the item's
-     * very corner, outside the mark's 16 px slot, so it never reads as part of a maker's mark.
+     * The marks are the makers' own; a mark drawn as a solid mass (a filled square, a cube)
+     * reads heavier than an outline at the same size, so it stands a little smaller: one weight.
+     */
+    & :is([data-mark="opencode"], [data-mark="cursor"]) svg {
+      transform: scale(0.86);
+    }
+    /*
+     * Signed out, missing, broken: a dot says so; the tooltip says why. It is the mark's badge,
+     * on the corner of its 16 px slot, not a speck at the item's edge.
      */
     &[data-state]::after {
       position: absolute;
-      top: 0;
-      right: 0;
+      top: calc(50% - var(--space-8) - var(--space-2));
+      right: calc(50% - var(--space-8) - var(--space-2));
       width: var(--space-6);
       height: var(--space-6);
       border-radius: var(--r-full);

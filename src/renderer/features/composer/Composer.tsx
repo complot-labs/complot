@@ -318,7 +318,8 @@ export function Composer(props: ComposerProps) {
         name: 'attach',
         source: 'app',
         title: s.attachFiles,
-        icon: 'paperclip',
+        // One glyph per act, wherever it is offered: files as in "+", pictures as the row's button.
+        icon: 'file-plus',
         run: () => openPicker(fileInput),
       });
     }
@@ -328,7 +329,7 @@ export function Composer(props: ComposerProps) {
         name: 'image',
         source: 'app',
         title: s.attachImage,
-        icon: 'image',
+        icon: 'paperclip',
         run: () => openPicker(imageInput),
       });
     }
