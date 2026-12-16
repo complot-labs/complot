@@ -10,15 +10,18 @@
 @layer properties, theme, base, components, utilities;
 
 @layer components {
+  /* One pair in one type: the tool's noun in the second ink, its level in the first. */
   .effort-head {
     justify-content: space-between;
     gap: var(--space-8);
+    font-size: var(--type-ui);
+    font-weight: var(--weight-regular);
+    line-height: var(--type-ui-line);
   }
   .effort-level {
     flex: none;
     color: var(--text);
-    font-size: var(--type-title);
-    line-height: var(--type-title-line);
+    font-weight: var(--weight-medium);
   }
 
   .effort-slider {

@@ -48,6 +48,7 @@ export const composerStrings = defineStrings({
       `${tool} will be able to run any command, change or delete any file and use the network without asking you first`,
     confirmAction: (value: string) => `Use “${value}”`,
     noApprovals: (tool: string, reason: string) => `${tool} cannot ask before it acts · ${reason}`,
+    actsUnasked: 'Acts without asking',
 
     noTool: 'No coding tool is set up',
     notInstalled: (tool: string) => `${tool} is not installed`,
@@ -149,6 +150,7 @@ export const composerStrings = defineStrings({
     confirmAction: (value: string) => `Usar «${value}»`,
     noApprovals: (tool: string, reason: string) =>
       `${tool} no puede preguntar antes de actuar · ${reason}`,
+    actsUnasked: 'Actúa sin preguntar',
 
     noTool: 'No hay ninguna herramienta de código configurada',
     notInstalled: (tool: string) => `${tool} no está instalado`,

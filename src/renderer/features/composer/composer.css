@@ -463,6 +463,10 @@
   .ui-menu.composer-foot-menu {
     min-width: var(--menu-min-w);
   }
+  /* "+" and the lists that @ and / open are one family: one width. */
+  .ui-menu.composer-add-menu {
+    width: calc(var(--menu-min-w) * 1.5);
+  }
 
   /*
    * ── The @ and / menus: they belong to the editor, which keeps the focus ──
@@ -473,7 +477,7 @@
     --glass-paint: var(--glass-body-dialog);
   }
   .ui-menu.composer-trigger {
-    width: min(var(--popover-max-w), var(--anchor-width, 100vw));
+    width: min(calc(var(--menu-min-w) * 1.5), var(--anchor-width, 100vw));
     min-width: 0;
     max-height: min(var(--available-height, 100vh), calc(var(--h-item) * 8 + var(--space-8)));
     /* Opened by typing: it is there at once and gone at once. */
@@ -516,6 +520,7 @@
    */
   .ui-popover.composer-picker {
     display: flex;
+    flex-direction: column;
     width: var(--popover-max-w);
     max-height: min(var(--available-height, 100vh), 26rem);
     padding: 0;
@@ -526,6 +531,12 @@
     &:has(.composer-rail) {
       height: min(var(--available-height, 100vh), 18rem);
     }
+  }
+  /* The rail and the list, side by side; the effort, when there is one, under both. */
+  .composer-picker-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
   .composer-rail {
     display: flex;
@@ -550,47 +561,15 @@
     padding: var(--space-6) var(--space-8);
     color: var(--text-2);
   }
-  /* Beneath a hairline: the tool's effort-like control, its values in a row under its own noun. */
+  /*
+   * The tool's effort-like control, set apart: a band across the whole picker under a hairline
+   * that ends the list's area (its free room is the list's, not a hole).
+   */
   .composer-effort {
     flex: none;
-    /* The hairline stands where a menu's separator does: 4 px in from the menu's rim. */
-    margin-top: var(--space-4);
-    padding-top: var(--space-4);
+    padding: var(--space-6) var(--space-4) var(--space-8);
     border-top: var(--hair) solid var(--line);
   }
-  .composer-values {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .composer-value {
-    display: inline-flex;
-    align-items: center;
-    height: var(--h-control-sm);
-    padding-inline: var(--space-8);
-    /* A value chip is a capsule, like every chip of the kit. */
-    border-radius: var(--r-full);
-    color: var(--text-2);
-    white-space: nowrap;
-    cursor: default;
-    transition: color var(--dur-2) var(--ease-out);
-
-    &[aria-checked="true"] {
-      background: var(--fill-2);
-      color: var(--text);
-    }
-    &[aria-disabled="true"] {
-      color: var(--text-4);
-    }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .composer-value:not([aria-checked="true"], [aria-disabled="true"]):hover {
-      background: var(--fill-1);
-      color: var(--text);
-      transition-duration: var(--dur-0);
-    }
-  }
-
   /* ── The context strip of a thread that has not started ───────────────── */
   .composer-context {
     display: flex;

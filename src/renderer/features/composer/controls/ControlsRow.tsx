@@ -1,3 +1,4 @@
+import './foot.css';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import type {
   ContextUsage,
@@ -170,14 +171,16 @@ export function ControlsRow({
           ))}
           {silent !== null && (
             <Tooltip label={s.noApprovals(provider.name, silent)} side="top">
+              {/* Where the access controls keep their words, this one keeps its own. */}
               <span
-                className="composer-glyph"
+                className={level < 2 ? 'composer-silent' : 'composer-glyph'}
                 data-tone="warn"
                 role="img"
                 aria-label={s.noApprovals(provider.name, silent)}
                 data-control="no-approvals"
               >
                 <Icon name="shield-alert" size={14} />
+                {level < 2 && <span>{s.actsUnasked}</span>}
               </span>
             </Tooltip>
           )}
