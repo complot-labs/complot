@@ -206,6 +206,8 @@ export interface TurnSnapshotsSource {
   list(threadId: string): Promise<readonly TurnSnapshots[]>;
   /** Tells when a thread's list changed. Returns the undo. */
   subscribe(listener: (threadId: string) => void): () => void;
+  /** The list as last read, without waiting; null when it was never read. */
+  known?(threadId: string): readonly TurnSnapshots[] | null;
 }
 
 let snapshotsSource: TurnSnapshotsSource | null = null;
