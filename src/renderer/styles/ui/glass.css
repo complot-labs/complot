@@ -41,8 +41,14 @@
   .ui-glass[data-weight="dialog"] {
     --glass-paint: var(--glass-body-dialog);
   }
+  /*
+   * A bar (a thread's header, a room's) is the surface it stands on, opaque, never glass: with
+   * the window's strip and the system's buttons above it, it reads as one plain surface, and what
+   * scrolls under it is hidden cleanly instead of smeared through a blur.
+   */
   .ui-glass[data-weight="bar"] {
-    background: var(--glass-body-bar);
+    background: var(--bg-surface);
+    backdrop-filter: none;
     box-shadow: none;
   }
 }

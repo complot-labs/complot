@@ -1,43 +1,49 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSetting } from '../../../lib/settings';
 import { useStore } from '../../../lib/store';
 import { Backdrop } from './Backdrop';
 import { useBackdropLook } from './settings';
-import { stageNote, veils } from './shared';
+import { type StageNote, stageNote } from './shared';
 
 /**
- * The background behind the whole shell, in the translucent window: the base
- * that the sidebar and everything that floats are frosted over. Full on an
- * empty thread (which tells it where to stay clear) and behind a conversation,
- * where it draws the column's veil itself; quieter behind anything else. While it is there the
- * root carries `data-backdrop` (`glow` or `picture`), which shows the veils.
- * Mount it first in the shell, which isolates its stacking.
+ * The background behind the whole shell, in the translucent window, on the new-thread screen
+ * only: the base the sidebar is frosted over while an empty thread is on screen (it tells it
+ * where to stay clear). A conversation, Agents and Settings have none: when the empty thread
+ * goes (the first message, another screen) the background dissolves and is released. It starts
+ * under the window's strip, which stays plain (motif.css). Mount it first in the shell, which
+ * isolates its stacking.
  */
 export function ShellBackdrop() {
   const material = useSetting('appearance.material');
   const look = useBackdropLook();
   const note = useStore(stageNote);
-  const veil = useStore(veils).at(-1);
-  const shown = material === 'translucent' && look.on;
-  const kind = look.kind === 'picture' && look.picture !== '' ? 'picture' : 'glow';
+  // The last note stays while the background leaves, so it dissolves from where the box was.
+  const [last, setLast] = useState<StageNote | undefined>(note);
+  const [mounted, setMounted] = useState(note !== undefined);
+  // A new empty thread while the last one's background is still leaving starts a fresh one.
+  const [generation, setGeneration] = useState(0);
+  const before = useRef(note);
 
   useEffect(() => {
-    if (!shown) return;
-    const root = document.documentElement;
-    root.dataset.backdrop = kind;
-    return () => {
-      delete root.dataset.backdrop;
-    };
-  }, [shown, kind]);
+    const was = before.current;
+    before.current = note;
+    if (note === undefined) return;
+    setLast(note);
+    if (was === undefined) {
+      setMounted(true);
+      setGeneration((count) => count + 1);
+    }
+  }, [note]);
 
-  if (!shown) return null;
+  if (material !== 'translucent' || !look.on || !mounted || last === undefined) return null;
   return (
     <Backdrop
+      key={generation}
       {...look}
-      quiet={note === undefined && veil === undefined}
-      {...(veil === undefined ? {} : { veil })}
-      calm={note?.calm ?? false}
-      {...(note === undefined ? {} : { clearZones: note.zones })}
+      calm={last.calm}
+      clearZones={last.zones}
+      leaving={note === undefined}
+      onGone={() => setMounted(false)}
     />
   );
 }

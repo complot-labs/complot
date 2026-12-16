@@ -351,12 +351,11 @@
   --frost-tint: 62%;
   /*
    * The background (docs/design.md §7.1): how strong the glow is at its brightest, how much of
-   * the surface is in the veil behind the chat column (over the glow, over one's own picture),
+   * the surface is in the veil over one's own picture behind the new thread's greeting and box,
    * and how far one's own picture is dimmed toward the surface everywhere.
    */
   --backdrop-alpha: 0.42;
-  --veil-tint: 84%;
-  --veil-tint-picture: 88%;
+  --veil-tint: 88%;
   --picture-dim: 56%;
   /* Depth: one soft shadow under a floating surface, by how far it floats. */
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.5);
@@ -433,8 +432,7 @@
   --scrim-k: 28%;
   --frost-tint: 64%;
   --backdrop-alpha: 0.3;
-  --veil-tint: 78%;
-  --veil-tint-picture: 88%;
+  --veil-tint: 88%;
   --picture-dim: 72%;
   --drop-chip: 0 4px 12px -6px rgb(0 0 0 / 0.14);
   --drop-pill: 0 10px 28px -14px rgb(0 0 0 / 0.16);
@@ -580,8 +578,8 @@
   --frost-rim: 0 0 0 var(--hair) var(--line);
   --frost-drop: var(--drop-none);
   /*
-   * The veil behind the chat column, over the background the shell draws (docs/design.md §7.1):
-   * the surface at --veil-tint, blurred with the glass on, faded out at the column's edges.
+   * The veil over one's own picture behind the new thread's greeting and box (docs/design.md
+   * §7.1): the surface at --veil-tint, a blurred copy with the glass on, eased out at its sides.
    */
   --veil-blur: 28px;
   --veil-fade: calc(var(--space-48) * 4);
@@ -611,8 +609,6 @@
   --veil-body: color-mix(in srgb, var(--bg-surface) var(--veil-tint), transparent);
   /* One's own picture, dimmed toward the surface so the sidebar and the start screen read on it. */
   --picture-cover: color-mix(in srgb, var(--bg-surface) var(--picture-dim), transparent);
-  /* The window's top strip over one's own picture: as dimmed as the column behind the chat. */
-  --picture-strip: color-mix(in srgb, var(--bg-surface) var(--veil-tint-picture), transparent);
 
   /* Native colors, resolved and sent to main (caption buttons, window background). */
   --native-caption-bg: var(--bg-window);
@@ -723,10 +719,6 @@
   --frost-body: color-mix(in srgb, var(--bg-window-solid) var(--frost-tint), transparent);
   --frost-sheen: linear-gradient(to bottom, var(--glass-sheen-top), transparent var(--space-48));
   --veil-filter: blur(var(--veil-blur));
-}
-/* One's own picture carries more than the glow: the column's veil is thicker over it. */
-:root[data-backdrop="picture"] {
-  --veil-tint: var(--veil-tint-picture);
 }
 
 /* Nothing moves when the keyboard triggered it: surfaces appear at once and leave with a short fade. */

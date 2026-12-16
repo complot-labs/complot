@@ -186,33 +186,12 @@
   }
 
   /*
-   * The veil behind the chat column. The thread's stage lays a slot as wide as the column, its
-   * gutters and the veil's eased sides (`.motif-veil-slot`, drawing nothing) and tells the
-   * background the shell draws where it stands. The background draws the veil itself, over the
-   * window's whole height, so it has no top, no bottom and no edge: the surface at --veil-tint
-   * eased out at both sides (`.motif-backdrop-veil`), and over a picture a blurred copy of it
-   * under the same mask (`.motif-backdrop-blur`: a filter, which a mask reaches, where a
-   * backdrop filter is out of a mask's reach). The sides stay whole. Only in the translucent
-   * window, where the shell draws the background; nothing otherwise.
+   * The veil over one's own picture on the new-thread screen: a band from the greeting's and the
+   * box's left to their right, over the box's whole height, so it has no top, no bottom and no
+   * edge: the surface at --veil-tint eased out at both sides (`.motif-backdrop-veil`), and a
+   * blurred copy of the picture under the same mask (`.motif-backdrop-blur`: a filter, which a
+   * mask reaches, where a backdrop filter is out of a mask's reach).
    */
-  .motif-veil-slot {
-    display: none;
-  }
-  :root[data-backdrop] .motif-veil-slot {
-    position: absolute;
-    inset-block: 0;
-    inset-inline: var(--scrollbar);
-    display: block;
-    width: calc(var(--column-w) + 2 * var(--th-gutter, var(--space-24)) + 2 * var(--veil-fade));
-    max-width: calc(100% - 2 * var(--scrollbar));
-    margin-inline: auto;
-    visibility: hidden;
-    pointer-events: none;
-  }
-  /* A new thread keeps the glow whole around its greeting (it stays clear of it by itself); one's own picture is veiled there too. */
-  :root[data-backdrop="glow"] [data-empty] > .motif-veil-slot {
-    display: none;
-  }
   .motif-backdrop-veil {
     position: absolute;
     inset-block: 0;
@@ -232,12 +211,16 @@
     mask-size: var(--veil-width) 100%;
     mask-repeat: no-repeat;
   }
-  /* Over one's own picture the window's top strip is dimmed as the column is, eased out below it: its title reads. */
-  .shell > .motif-backdrop[data-kind="picture"] > .motif-backdrop-layer::before {
-    position: absolute;
-    inset: 0 0 auto;
-    height: calc(var(--titlebar-h) + var(--space-24));
-    background: linear-gradient(to bottom, var(--picture-strip) var(--titlebar-h), transparent);
-    content: "";
+  /*
+   * Behind the whole shell (the translucent window) the background starts under the window's
+   * strip with a soft edge: the strip, the system's buttons beside it (drawn over the color the
+   * page hands them, --native-caption-bg) and a thread's header stay one plain surface.
+   */
+  .shell > .motif-backdrop {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent var(--titlebar-h),
+      black calc(var(--titlebar-h) + var(--space-48))
+    );
   }
 }
