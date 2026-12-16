@@ -19,9 +19,10 @@
     min-width: 0;
     min-height: 0;
   }
+  /* The first row stands where the Agents section's does: a switch moves nothing. */
   .code-side-top {
     flex: none;
-    padding: var(--space-8) var(--space-8) var(--space-4);
+    padding: var(--space-4) var(--space-8);
   }
   .code-side-scroll {
     flex: 1;
@@ -58,7 +59,13 @@
     }
   }
 
-  /* A thread sits one step inside its project. */
+  /*
+   * A thread sits one step inside its project, and a thread is the same row in every list of
+   * the sidebar (Needs you, Working, its project, No project): one indent, one cut.
+   */
+  .code-side .code-row > .ui-row {
+    padding-inline-start: var(--space-16);
+  }
   .code-project {
     position: relative;
     display: flex;
@@ -66,9 +73,6 @@
     /* The gap of every other list of the sidebar: one rhythm of rows. */
     gap: var(--space-2);
     min-width: 0;
-    & > .code-row > .ui-row {
-      padding-inline-start: var(--space-16);
-    }
     & + & {
       margin-top: var(--space-2);
     }

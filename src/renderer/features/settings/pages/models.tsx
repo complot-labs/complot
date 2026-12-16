@@ -63,7 +63,9 @@ function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
             label={control.label}
             tip={s.defaultsTip}
             {...(held.length > 0
-              ? { helper: s.perThread(held.map((option) => option.label).join(', ')) }
+              ? {
+                  helper: s.perThread(held.map((option) => option.label).join(', '), held.length),
+                }
               : {})}
           >
             {(labelId) => (
@@ -225,7 +227,8 @@ export function ExecutablePaths() {
                 key={language}
                 value={own}
                 labelId={labelId}
-                mono
+                // A path is mono; the words in its place while there is none are not.
+                mono={own !== '' || provider.path !== null}
                 wide
                 placeholder={provider.path ?? s.pathAuto}
                 onCommit={(next) => setPath(provider.id, next)}

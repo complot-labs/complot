@@ -106,6 +106,12 @@
     gap: var(--space-8);
   }
 
+  .voice-mic-level {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    color: var(--text-3);
+  }
   .voice-mic .ui-meter {
     width: 80px;
   }

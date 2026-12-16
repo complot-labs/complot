@@ -345,8 +345,10 @@
   --cb-add: #5aa9f5;
   --cb-del: #f0934a;
   --agent-ink: 0%;
-  --scrim: rgb(0 0 0 / 0.5);
-  --scrim-k: 50%; /* the scrim's share, for what the system draws over the page (the caption buttons) */
+  /* Dark: what is behind a dialog is dark already, so the veil takes more of it, and softens it. */
+  --scrim: rgb(0 0 0 / 0.6);
+  --scrim-k: 60%; /* the scrim's share, for what the system draws over the page (the caption buttons) */
+  --scrim-blur: 6px;
   /* The frosted sidebar of the translucent window: how much of the window color is in its body. */
   --frost-tint: 62%;
   /*

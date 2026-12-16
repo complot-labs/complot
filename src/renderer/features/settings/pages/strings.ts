@@ -191,10 +191,10 @@ export const modelsPageStrings = defineStrings({
     startsWith: (name: string) => `New ${name} threads start with`,
     defaultsTip:
       'What a new thread starts with: the values you used last. Starting a thread with others changes them.',
-    perThread: (names: string) => `${names}: per thread only`,
+    perThread: (names: string, _count: number) => `${names} can only be chosen in a thread`,
     readFailed: 'The choices could not be read',
     saveFailed: 'The choice could not be saved',
-    writerAuto: 'The first tool that can',
+    writerAuto: 'Automatic',
     executables: 'Where the tools are',
     pathOf: (name: string) => `Path to ${name}`,
     pathAuto: 'Found automatically',
@@ -204,10 +204,13 @@ export const modelsPageStrings = defineStrings({
     startsWith: (name: string) => `Los hilos nuevos de ${name} empiezan con`,
     defaultsTip:
       'Con qué empieza un hilo nuevo: los valores usados la última vez. Empezar un hilo con otros los cambia.',
-    perThread: (names: string) => `${names}: solo en cada hilo`,
+    perThread: (names: string, count: number) =>
+      count === 1
+        ? `${names} solo se puede elegir dentro de un hilo`
+        : `${names} solo se pueden elegir dentro de un hilo`,
     readFailed: 'No se pudieron leer las opciones',
     saveFailed: 'No se pudo guardar la opción',
-    writerAuto: 'La primera herramienta que pueda',
+    writerAuto: 'Automático',
     executables: 'Dónde están las herramientas',
     pathOf: (name: string) => `Ruta de ${name}`,
     pathAuto: 'Se busca automáticamente',

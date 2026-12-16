@@ -228,6 +228,15 @@
     color: var(--text-2);
   }
 
+  /* The ring's percent beside it, in the second ink, as the context ring under the box has it. */
+  .usage-indicator:not([data-icon-only]) {
+    --btn-px: var(--space-4) var(--space-6);
+  }
+  .usage-indicator-figure {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* The ring of a tool whose figure is being read: dots, in the quiet ink. */
   .ui-ring.usage-ring-reading {
     color: var(--text-3);

@@ -1,11 +1,10 @@
 /**
  * Settings › Accounts, after the tools: whether the app searches for new versions of them, and
- * when it last did. Off, nothing is contacted and the cards say nothing about updates. Each row
- * has one name: the second says the time and offers the search as an icon, not a word again.
+ * when it last did. Off, nothing is contacted and the cards say nothing about updates. The search
+ * is asked for by the page's one check, in its title line: this row only says when.
  */
-import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { IconButton, Tooltip } from '../../ui';
+import { Tooltip } from '../../ui';
 import { settingRow } from '../settings/controls';
 import { clockText } from '../settings/data/usage-model';
 import type { SettingsSection } from '../settings/section';
@@ -36,14 +35,6 @@ function LastCheck() {
           {line}
         </span>
       )}
-      <IconButton
-        label={s.checkNow}
-        icon="refresh"
-        size={24}
-        tooltipSide="top"
-        busy={state.checking}
-        onClick={() => host.call('toolUpdates.check').catch(() => undefined)}
-      />
     </span>
   );
 }

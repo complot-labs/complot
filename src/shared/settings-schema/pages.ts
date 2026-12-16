@@ -127,10 +127,11 @@ export const PAGES: readonly PageSpec[] = [
   },
 ];
 
-/** The heading of a navigation group; only the middle groups have one. */
+/** The heading of a navigation group: every group after the first, which the dialog opens on. */
 export const GROUP_LABELS: Readonly<Partial<Record<PageGroup, Words>>> = {
   ai: (language) => schemaStrings[language].groupAi,
   code: (language) => schemaStrings[language].groupCode,
+  system: (language) => schemaStrings[language].groupSystem,
 };
 
 export function pageOf(id: PageId): PageSpec {

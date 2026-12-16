@@ -7,6 +7,7 @@ export const toolUpdatesStrings = defineStrings({
     checkTip:
       'At start and every 6 h, the newest version of each installed tool is read where it was installed from. Off: nothing is contacted.',
     newer: (installed: string, latest: string) => `${installed} → ${latest}`,
+    available: (latest: string) => `${latest} available`,
     update: 'Update',
     updateAll: 'Update all',
     updating: 'Updating…',
@@ -66,6 +67,7 @@ export const toolUpdatesStrings = defineStrings({
     checkTip:
       'Al iniciar y cada 6 h se lee la versión más reciente de cada herramienta instalada, donde se instaló. Desactivado: no se contacta nada.',
     newer: (installed: string, latest: string) => `${installed} → ${latest}`,
+    available: (latest: string) => `${latest} disponible`,
     update: 'Actualizar',
     updateAll: 'Actualizar todo',
     updating: 'Actualizando…',

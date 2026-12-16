@@ -151,7 +151,8 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             className={cx('ui-btn usage-indicator', className)}
             data-variant="quiet"
             data-size="24"
-            data-icon-only=""
+            // A figure has its percent beside it: a bare ring read as a loader that never ends.
+            data-icon-only={ring.kind === 'figure' ? undefined : ''}
             aria-label={said}
             data-tone={ring.kind === 'figure' ? ring.tone : undefined}
             data-figure={ring.kind === 'reading' ? 'reading' : undefined}
@@ -169,7 +170,12 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
         }
       >
         {ring.kind === 'figure' ? (
-          <Ring percent={ring.percent} tone={ring.tone} />
+          <>
+            <Ring percent={ring.percent} tone={ring.tone} />
+            <span className="usage-indicator-figure" data-numeric="" aria-hidden="true">
+              {percentText(ring.percent)}
+            </span>
+          </>
         ) : (
           <ReadingRing />
         )}

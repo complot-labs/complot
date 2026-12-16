@@ -268,6 +268,8 @@
     z-index: var(--z-dialog);
     inset: 0;
     background: var(--scrim);
+    /* What is behind recedes: an edge of it that peeks past the dialog is a soft shape, not a seam. */
+    backdrop-filter: blur(var(--scrim-blur));
     transition: opacity var(--dur-dialog) var(--ease-out);
     &[data-starting-style],
     &[data-ending-style] {
@@ -279,6 +281,7 @@
     /* The palette dims nothing: it is a passing surface, like a menu. */
     &[data-clear] {
       background: transparent;
+      backdrop-filter: none;
     }
   }
   .ui-dialog-viewport {

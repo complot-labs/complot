@@ -27,6 +27,7 @@ export const schemaStrings = defineStrings({
     pageAbout: 'About',
     groupAi: 'AI',
     groupCode: 'Work',
+    groupSystem: 'System',
 
     // General
     language: 'Language',
@@ -186,6 +187,7 @@ export const schemaStrings = defineStrings({
     pageAbout: 'Acerca de',
     groupAi: 'IA',
     groupCode: 'Trabajo',
+    groupSystem: 'Sistema',
 
     language: 'Idioma',
     cardMessages: 'Mensajes',
