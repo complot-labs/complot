@@ -65,7 +65,9 @@ export const TurnFooter = memo(function TurnFooter({
       </span>
     ),
     // A turn's time is said here, and only here, whatever its length.
-    summary.durationMs >= 100 && <span key="time">{formatDuration(summary.durationMs)}</span>,
+    summary.durationMs > 0 && (
+      <span key="time">{formatDuration(Math.max(100, summary.durationMs))}</span>
+    ),
     summary.model !== null && summary.model !== '' && (
       <span key="model">{modelLabel(summary.model, summary.modelName)}</span>
     ),

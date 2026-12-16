@@ -481,6 +481,17 @@ export interface WorkGroupProps {
 }
 
 /** The top-level step that holds the one under way, and that step itself. */
+/**
+ * A finished thought in a folded thread says its first line, in the explaining ink, instead of a
+ * bare "Thought": a row that names nothing reads as a stub. It opens to the rest, if there is more.
+ */
+function thoughtLine(node: WorkNode): { readonly line?: string } {
+  const { item } = node;
+  if (item.kind !== 'reasoning' || item.streaming) return {};
+  const first = item.text.trim().split('\n')[0]?.trim() ?? '';
+  return first === '' ? {} : { line: first };
+}
+
 function activeIn(
   nodes: readonly WorkNode[],
   id: string | null,
@@ -559,7 +570,7 @@ function LiveSteps({
     >
       <Collapsible.Panel className="th-panel th-steps">
         {finished.map((node) => (
-          <WorkRow key={node.item.id} node={node} live activeId={activeId} />
+          <WorkRow key={node.item.id} node={node} live activeId={activeId} {...thoughtLine(node)} />
         ))}
       </Collapsible.Panel>
       {finished.length > 0 ? (
@@ -599,7 +610,14 @@ export const WorkGroup = memo(function WorkGroup({
   }
   const listed = live && !foldSteps;
   const rows = nodes.map((node) => (
-    <WorkRow key={node.item.id} node={node} live={live} activeId={activeId} activity={activity} />
+    <WorkRow
+      key={node.item.id}
+      node={node}
+      live={live}
+      activeId={activeId}
+      activity={activity}
+      {...(foldSteps ? thoughtLine(node) : {})}
+    />
   ));
   // What the steps saw, in one row: under a single step, under a folded group, and under a
   // running group as its pictures arrive. An opened group shows them in its steps instead.

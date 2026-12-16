@@ -59,6 +59,8 @@ export type TimelineRow =
       readonly texts: readonly TextItem[];
       /** Why the turn stopped, when a notice of the turn said so. */
       readonly reason: string | null;
+      /** When the turn's first item came: its time, when the tool did not say it. */
+      readonly since: number | null;
     }
   | {
       /** The turn runs and nothing on screen shows it: one line with the working indicator. */
@@ -197,6 +199,12 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
     }
   }
 
+  // When each turn's first item came, for the footer of a turn the tool did not time.
+  const turnStart = new Map<string, number>();
+  for (const item of items) {
+    if (item.turnId !== null && !turnStart.has(item.turnId)) turnStart.set(item.turnId, item.at);
+  }
+
   const rows: TimelineRow[] = [];
   let group: WorkItem[] = [];
   let notices: NoticeItem[] = [];
@@ -303,7 +311,14 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
           }
         }
         flushNotices();
-        rows.push({ kind: 'footer', key: `footer:${item.id}`, item, texts, reason });
+        rows.push({
+          kind: 'footer',
+          key: `footer:${item.id}`,
+          item,
+          texts,
+          reason,
+          since: item.turnId === null ? null : (turnStart.get(item.turnId) ?? null),
+        });
         texts = [];
         break;
       }
@@ -371,7 +386,12 @@ function sameRow(a: TimelineRow, b: TimelineRow): boolean {
       return sameList(a.items, (b as Extract<TimelineRow, { kind: 'notices' }>).items);
     case 'footer': {
       const other = b as Extract<TimelineRow, { kind: 'footer' }>;
-      return a.item === other.item && a.reason === other.reason && sameList(a.texts, other.texts);
+      return (
+        a.item === other.item &&
+        a.reason === other.reason &&
+        a.since === other.since &&
+        sameList(a.texts, other.texts)
+      );
     }
     case 'working':
       return a.since === (b as Extract<TimelineRow, { kind: 'working' }>).since;

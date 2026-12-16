@@ -266,32 +266,6 @@
     }
   }
   /*
-   * While the pill shows, the thread's own content fades out before it reaches the pill: a mask
-   * on the scroller, nothing painted over the background behind it. The scrollbar's strip at the
-   * right keeps its whole height.
-   */
-  .th-root[data-away] > .th-scroll {
-    --th-fade-to: calc(var(--th-dock-h, 0px) + var(--space-8));
-    --th-fade-from: calc(var(--th-fade-to) + var(--h-control-xs) + var(--space-16));
-    mask-image:
-      linear-gradient(
-        to top,
-        transparent var(--th-fade-to),
-        color-mix(in srgb, black 60%, transparent)
-          calc((var(--th-fade-to) + var(--th-fade-from)) / 2),
-        black var(--th-fade-from)
-      ),
-      linear-gradient(black, black);
-    mask-size:
-      calc(100% - var(--scrollbar)) 100%,
-      var(--scrollbar) 100%;
-    mask-position:
-      left top,
-      right top;
-    mask-repeat: no-repeat;
-  }
-
-  /*
    * The map of the scroll: one tick per message of the person, well to the left of the column
    * with open space between it and the text (never hugging the messages). Longer where the
    * exchange runs past a screen; the ones on screen in the first ink and a little longer, so the

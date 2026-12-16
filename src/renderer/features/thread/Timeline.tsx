@@ -262,9 +262,15 @@ const RowView = memo(function RowView({
         row.item.summary.media ?? [],
         texts.map((text) => text.text),
       );
+      // A turn that ended before the tool said how long it ran is timed from its own items.
+      const { summary } = row.item;
       const footer = (
         <TurnFooter
-          summary={row.item.summary}
+          summary={
+            summary.durationMs > 0 || row.since === null
+              ? summary
+              : { ...summary, durationMs: Math.max(0, row.item.at - row.since) }
+          }
           turnId={row.item.turnId}
           reason={row.reason}
           latest={latest}
@@ -383,19 +389,24 @@ function TimelineView({
 
   const shared = useRef<readonly TimelineRow[]>([]);
   const rows = useMemo(() => {
-    // Folded, a finished thought with nothing to open is no step at all: a lone "Thought" says nothing.
-    const drawn = foldSteps
-      ? items.filter(
-          (item) =>
-            item.kind !== 'reasoning' ||
-            item.streaming ||
-            (showReasoning && item.text.trim() !== ''),
-        )
-      : items;
+    // The thread's own drawing never shows a row that opens nothing: a thought without text to
+    // open (or hidden by the reasoning setting) is no step. One still marked as streaming after
+    // its turn ended is finished too; only the running turn's thought under way stays, as
+    // "Thinking". An agent's room reads its own rows.
+    const liveTurn = running ? items.at(-1)?.turnId : undefined;
+    const drawn =
+      renderRow === undefined
+        ? items.filter(
+            (item) =>
+              item.kind !== 'reasoning' ||
+              (showReasoning && item.text.trim() !== '') ||
+              (item.streaming && liveTurn !== undefined && item.turnId === liveTurn),
+          )
+        : items;
     const next = shareRows(shared.current, buildRows(drawn, { running, foldWork: foldSteps }));
     shared.current = next;
     return next;
-  }, [items, running, foldSteps, showReasoning]);
+  }, [items, running, foldSteps, showReasoning, renderRow]);
   const indexOf = useMemo(() => {
     const map = new Map<string, number>();
     rows.forEach((row, index) => {
@@ -953,7 +964,7 @@ function TimelineView({
   }
 
   return (
-    <div className={cx('th-root', className)} data-away={away ? '' : undefined}>
+    <div className={cx('th-root', className)}>
       <div
         ref={scroller}
         className="th-scroll"
@@ -1012,7 +1023,6 @@ function TimelineView({
           })}
         </nav>
       )}
-      {/* While the pill shows, the thread fades out before it reaches it (a mask, see the sheet). */}
       <button
         type="button"
         className="th-jump ui-glass"
