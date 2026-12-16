@@ -391,6 +391,184 @@ export async function chiefLiveCheck(
   write();
 }
 
+interface StepsCheck {
+  readonly providerId: ProviderId;
+  /** Part of the model's id to pick (a free model); the cheapest when absent. */
+  readonly model?: string;
+  /** A folder of throwaway repositories (r1, r2, …), one per round, for the Code thread's turns. */
+  readonly cwd: string;
+  readonly out: string;
+  /** How many times the whole set runs, each with a new agent and a new Code thread. */
+  readonly rounds?: number;
+}
+
+/** The greeting the app sends a new agent for the person (`strings.ts`, English). */
+const GREETING_TEXT =
+  'Hello. Introduce yourself in a sentence or two, then ask me the first thing you need to know to get started.';
+
+/** The fixed set: five turns of one agent's main conversation, then two of a Code thread. */
+const AGENT_STEPS: readonly { readonly name: string; readonly text: string }[] = [
+  { name: 'greeting', text: GREETING_TEXT },
+  { name: 'no tool', text: 'What is the capital of Australia?' },
+  { name: 'browser', text: 'Open example.com and tell me its title.' },
+  { name: 'watch', text: 'Check this page every hour and tell me when it changes.' },
+  { name: 'follow-up', text: 'What was the title you found two messages ago?' },
+];
+const CODE_STEPS: readonly { readonly name: string; readonly text: string }[] = [
+  { name: 'file question', text: 'What does app.js export?' },
+  { name: 'one-line edit', text: "In notes.txt, change the word 'draft' to 'final'." },
+];
+
+/**
+ * `COMPLOT_TEST_STEPS` (JSON: providerId, model, cwd, out) runs the fixed set that
+ * counts the steps a turn takes: for each turn, the tool calls in order, the requests,
+ * the time to its first words and to its end. Every request is allowed (a throwaway
+ * profile and repository); a question to the person goes unanswered. Main never forwards
+ * `COMPLOT_TEST_*` to a packaged build.
+ */
+export async function stepsTestHook(
+  core: AgentsCore,
+  sessions: SessionsService,
+  log: Logger,
+): Promise<void> {
+  const raw = process.env.COMPLOT_TEST_STEPS;
+  if (raw === undefined || raw === '') return;
+  let spec: StepsCheck;
+  try {
+    spec = JSON.parse(raw) as StepsCheck;
+  } catch (error) {
+    log.error('invalid COMPLOT_TEST_STEPS', { error });
+    return;
+  }
+  const report: Record<string, unknown> = { providerId: spec.providerId, turns: [] };
+  const turns = report.turns as unknown[];
+  const write = () => writeFileSync(spec.out, JSON.stringify(report, null, 1));
+  try {
+    for (let i = 0; i < 100 && !sessions.isReady(spec.providerId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const available = await sessions.controls({ providerId: spec.providerId, values: {} });
+    const controls = cheapest(available);
+    const models = available.find((control) => control.role === 'model');
+    const wanted = spec.model;
+    if (models !== undefined && wanted !== undefined) {
+      const pick = models.options.find((option) => option.id.includes(wanted));
+      if (pick === undefined) throw new Error(`no model matches ${wanted}`);
+      controls[models.id] = pick.id;
+    }
+    report.controls = controls;
+    // A question to the person returns quickly, so a turn that asks shows it without the wait.
+    core.setToolOptions({ person: { waitMs: 3000 } });
+    for (let round = 1; round <= (spec.rounds ?? 1); round++) {
+      const agent = await core.create({
+        name: `Pilot ${round}`,
+        role: 'helps with research',
+        color: null,
+        faceSeed: null,
+        instructions: '',
+        providerId: spec.providerId,
+        controls,
+        browserMode: 'guided',
+        tools: { browser: true, memory: true, routines: true, agents: true, apps: false },
+        folders: [],
+      });
+      const agentThread = (await core.newConversation(agent.id, null, true)).thread.id;
+      const codeThread = await sessions.createThread({
+        scope: { kind: 'scratch' },
+        cwd: join(spec.cwd, `r${round}`),
+        providerId: spec.providerId,
+        controls,
+        title: 'Steps check',
+        instructions: null,
+      });
+
+      const run = async (
+        threadId: string,
+        step: { readonly name: string; readonly text: string },
+        greeting: boolean,
+      ): Promise<void> => {
+        const before = sessions.items({ threadId, beforeSeq: null, limit: 400 }).items.length;
+        const started = Date.now();
+        let firstWords: number | null = null;
+        const requests: string[] = [];
+        const off = sessions.subscribe(
+          (event) => {
+            if (event.type !== 'itemsChanged') return;
+            for (const op of event.ops) {
+              if (firstWords === null && (op.op === 'append' || op.item.kind === 'text')) {
+                firstWords = Date.now() - started;
+              }
+              if (op.op === 'append') continue;
+              const item = op.item;
+              if (item.kind !== 'request' || item.request.state !== 'pending') continue;
+              if (requests.includes(item.request.id)) continue;
+              requests.push(item.request.id);
+              const choice = item.request.choices.find((c) => c.role === 'allow');
+              setTimeout(() => {
+                try {
+                  sessions.answer({
+                    threadId,
+                    requestId: item.request.id,
+                    answer: { choiceId: choice?.id ?? null, text: null, picks: {} },
+                    via: 'test',
+                  });
+                } catch (error) {
+                  log.warn('steps: answer failed', { error });
+                }
+              }, 50);
+            }
+          },
+          { threadId },
+        );
+        const timer = setTimeout(() => {
+          void sessions.interrupt({ threadId }).catch(() => undefined);
+        }, LIVE_TURN_MS);
+        let outcome: TurnOutcome;
+        try {
+          outcome = await sessions.sendAndWait({
+            threadId,
+            text: step.text,
+            ...(greeting ? { origin: { kind: 'greeting' as const } } : {}),
+          });
+        } finally {
+          clearTimeout(timer);
+          off();
+        }
+        const items = sessions.items({ threadId, beforeSeq: null, limit: 400 }).items.slice(before);
+        turns.push({
+          round,
+          section: threadId === codeThread.id ? 'code' : 'agents',
+          name: step.name,
+          status: outcome.status,
+          error: outcome.error,
+          firstWordsMs: firstWords,
+          endMs: Date.now() - started,
+          steps: items.flatMap((item) => {
+            if (item.kind === 'tool') {
+              const detail = JSON.stringify(item.tool.detail ?? null).slice(0, 200);
+              return [`${item.tool.name}: ${item.tool.title} (${item.tool.status}) ${detail}`];
+            }
+            if (item.kind === 'request') return [`request: ${item.request.title}`];
+            return [];
+          }),
+          texts: items.filter((item) => item.kind === 'text').length,
+          answer: outcome.text.slice(0, 300),
+        });
+        write();
+      };
+
+      for (const [index, step] of AGENT_STEPS.entries()) await run(agentThread, step, index === 0);
+      for (const step of CODE_STEPS) await run(codeThread.id, step, false);
+      report.instructions = core.instructionsOf(core.require(agent.id), null, 'guided');
+    }
+    report.status = 'done';
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+    report.status = 'failed';
+  }
+  write();
+}
+
 function transcriptLine(item: Item, names: Map<string, string>): string | null {
   const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
   switch (item.kind) {
