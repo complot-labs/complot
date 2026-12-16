@@ -466,13 +466,9 @@ export const RequestCard = memo(function RequestCard({
       ))}
       {(asks || request.choices.length > 0) && (
         <div ref={actions} className="th-request-actions" data-stack={stacked ? '' : undefined}>
-          {asks && (
-            <Button
-              variant="primary"
-              size={28}
-              disabled={locked || !ready}
-              onClick={() => submit('press')}
-            >
+          {/* Nothing chosen or written yet: there is nothing to send, so no button stands there. */}
+          {asks && ready && (
+            <Button variant="primary" size={28} disabled={locked} onClick={() => submit('press')}>
               {s.sendAnswer}
             </Button>
           )}
@@ -482,15 +478,9 @@ export const RequestCard = memo(function RequestCard({
               <Button
                 key={choice.id}
                 size={28}
-                // The way out stays quiet when the choices stack, so it never looks like the
-                // outlined choice above it; a card that moves money has no filled choice at all.
-                variant={
-                  !asks && choice.id === primary?.id
-                    ? 'primary'
-                    : choice.role === 'deny' || choice.dismisses === true
-                      ? 'quiet'
-                      : 'outline'
-                }
+                // One set: the main choice filled, every other one outlined, the way out too; a
+                // card that moves money has no filled choice at all.
+                variant={!asks && choice.id === primary?.id ? 'primary' : 'outline'}
                 disabled={locked}
                 onClick={() => choose(choice, 'press')}
               >

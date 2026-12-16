@@ -383,10 +383,19 @@ function TimelineView({
 
   const shared = useRef<readonly TimelineRow[]>([]);
   const rows = useMemo(() => {
-    const next = shareRows(shared.current, buildRows(items, { running, foldWork: foldSteps }));
+    // Folded, a finished thought with nothing to open is no step at all: a lone "Thought" says nothing.
+    const drawn = foldSteps
+      ? items.filter(
+          (item) =>
+            item.kind !== 'reasoning' ||
+            item.streaming ||
+            (showReasoning && item.text.trim() !== ''),
+        )
+      : items;
+    const next = shareRows(shared.current, buildRows(drawn, { running, foldWork: foldSteps }));
     shared.current = next;
     return next;
-  }, [items, running, foldSteps]);
+  }, [items, running, foldSteps, showReasoning]);
   const indexOf = useMemo(() => {
     const map = new Map<string, number>();
     rows.forEach((row, index) => {

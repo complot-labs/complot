@@ -243,9 +243,10 @@ person sends to a tool or an agent is written the way a person writes it.
 | Unread | Sin leer | No leído |
 | Failed | Falló | Se detuvo por un error |
 | thread | hilo | |
-| sub-agent; Working 3 (the chip of sub-agents at work); Main chat (the way back from one) | subagente; Trabajando 3; Chat principal | sub-agente; Hilo principal |
+| sub-agent; 3 sub-agents (the chip of sub-agents at work, beside the status); Main chat (the way back from one) | subagente; 3 subagentes; Chat principal | sub-agente; Hilo principal |
 | Task / Result (what a sub-agent was asked / gave back) | Encargo / Resultado | Tarea (the plan's steps are tareas) |
 | 12 steps (a turn's work folded into one line that opens); Show every step (Settings) | 12 pasos; Mostrar cada paso | acciones; Mostrar todos los pasos |
+| Continued from OpenCode (a conversation carried over from another tool; the brief folds behind it) | Continúa desde OpenCode | Continuado de |
 | Your messages (the map of the scroll at the column's left edge) | Mensajes enviados | Tus mensajes (no tú); Historial |
 | Fork (a thread); a fork until its first message names it: Fork of “…” | Bifurcar; Bifurcación de «…» | |
 | Earlier sessions (a tool's own sessions in a project, under `/`, continued as a thread); one without a name: Untitled session | Sesiones anteriores; Sesión sin título | Sesiones previas; Historial |

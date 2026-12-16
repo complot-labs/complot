@@ -94,9 +94,8 @@ export function SubagentsChip({ items, running, onOpen }: SubagentsChipProps) {
           aria-label={s.subagentsWorking(working)}
         >
           <Icon name="sub-agent" size={14} />
-          <span className="ui-label">{s.working}</span>
-          <span className="ui-label th-agents-n" data-numeric="">
-            {working}
+          <span className="ui-label" data-numeric="">
+            {s.subagentsCount(working)}
           </span>
         </button>
       }

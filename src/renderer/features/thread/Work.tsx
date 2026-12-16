@@ -554,10 +554,10 @@ function LiveSteps({
     <Collapsible.Root
       open={chosen ?? false}
       onOpenChange={setChosen}
-      className="th-work"
+      className="th-work th-group"
       data-live=""
     >
-      <Collapsible.Panel className="th-panel">
+      <Collapsible.Panel className="th-panel th-steps">
         {finished.map((node) => (
           <WorkRow key={node.item.id} node={node} live activeId={activeId} />
         ))}
@@ -605,7 +605,7 @@ export const WorkGroup = memo(function WorkGroup({
   // running group as its pictures arrive. An opened group shows them in its steps instead.
   if (nodes.length < 2) {
     return (
-      <div className="th-work">
+      <div className={foldSteps ? 'th-work th-group' : 'th-work'}>
         {rows}
         <GroupMedia nodes={nodes} />
       </div>
@@ -613,14 +613,19 @@ export const WorkGroup = memo(function WorkGroup({
   }
   const open = listed || (chosen ?? false);
   return (
-    <Collapsible.Root open={open} onOpenChange={setChosen} className="th-work">
+    <Collapsible.Root
+      open={open}
+      onOpenChange={setChosen}
+      className={foldSteps ? 'th-work th-group' : 'th-work'}
+    >
       {!listed && (
         <Collapsible.Trigger className="th-row" data-group="">
           <span className="th-row-lead">
             <Icon name="chevron-right" size={12} className="th-chevron" />
           </span>
           <span className="th-row-name">{s.steps(stepCount(nodes))}</span>
-          {durationMs >= 1000 && (
+          {/* Folded, the turn's time is its footer's alone: it is not said twice. */}
+          {!foldSteps && durationMs >= 1000 && (
             <>
               <i aria-hidden="true">·</i>
               <span className="th-row-result">{formatDuration(durationMs)}</span>
@@ -628,7 +633,9 @@ export const WorkGroup = memo(function WorkGroup({
           )}
         </Collapsible.Trigger>
       )}
-      <Collapsible.Panel className="th-panel">{rows}</Collapsible.Panel>
+      <Collapsible.Panel className={foldSteps ? 'th-panel th-steps' : 'th-panel'}>
+        {rows}
+      </Collapsible.Panel>
       {(listed || !open) && <GroupMedia nodes={nodes} />}
     </Collapsible.Root>
   );

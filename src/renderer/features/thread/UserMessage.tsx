@@ -1,3 +1,4 @@
+import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { mediaKindOf } from '../../../shared/media';
 import type { Attachment } from '../../../shared/sessions';
@@ -9,9 +10,11 @@ import { IconButton } from '../../ui/IconButton';
 import { MiddleTruncate } from '../../ui/Row';
 import { useThread } from './context';
 import { formatClock } from './format';
+import { type Handoff, handoffOf } from './handoff';
 import { thumbPixels } from './media/source';
 import { MediaThumb } from './media/Thumb';
 import { useOpenInViewer } from './media/viewer-context';
+import { Prose } from './Prose';
 import { ImageViewer, useImageSrc } from './ProseImage';
 import { threadStrings } from './strings';
 
@@ -107,6 +110,31 @@ function FileChip({ attachment }: { readonly attachment: Extract<Attachment, { k
   );
 }
 
+/**
+ * The app's own brief that carried the conversation over from another tool: one quiet line,
+ * "Continued from OpenCode", that opens to the brief read as text, never as raw Markdown.
+ */
+function HandoffLine({ text, handoff }: { readonly text: string; readonly handoff: Handoff }) {
+  const s = useStrings(threadStrings);
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="th-work th-group th-handoff">
+      <Collapsible.Trigger className="th-row" data-group="">
+        <span className="th-row-lead">
+          <Icon name="arrow-left-right" size={14} className="th-glyph" />
+          <Icon name="chevron-right" size={12} className="th-chevron" />
+        </span>
+        <span className="th-row-name">{s.continuedFrom(handoff.from)}</span>
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="th-panel">
+        <div className="th-detail th-handoff-brief">
+          <Prose text={text} />
+        </div>
+      </Collapsible.Panel>
+    </Collapsible.Root>
+  );
+}
+
 export interface UserMessageProps {
   readonly text: string;
   readonly attachments?: readonly Attachment[];
@@ -134,7 +162,9 @@ export const UserMessage = memo(function UserMessage({
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
-  const measured = text.length >= MEASURE_FROM || text.split('\n').length > FOLD_LINES;
+  const handoff = handoffOf(text);
+  const measured =
+    handoff === null && (text.length >= MEASURE_FROM || text.split('\n').length > FOLD_LINES);
 
   useLayoutEffect(() => {
     const element = body.current;
@@ -152,6 +182,7 @@ export const UserMessage = memo(function UserMessage({
     return () => observer.disconnect();
   }, [measured]);
 
+  if (handoff !== null) return <HandoffLine text={text} handoff={handoff} />;
   return (
     <div className="th-user" data-enter={entering ? '' : undefined}>
       {attachments.length > 0 && (
