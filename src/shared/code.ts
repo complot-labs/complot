@@ -306,4 +306,6 @@ export const codeSettings = {
   /** Projects whose threads are folded away in the sidebar. */
   collapsedProjects: idList,
   showArchived: flag(false),
+  /** The Environment's cards at the right of a conversation; its switch is in the thread's header. */
+  environment: flag(true),
 };
