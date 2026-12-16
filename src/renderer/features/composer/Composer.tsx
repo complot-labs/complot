@@ -10,7 +10,6 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -254,6 +253,11 @@ export function Composer(props: ComposerProps) {
   const core = useRef<EditorCore | null>(null);
   const editorRoot = useRef<HTMLElement | null>(null);
   const card = useRef<HTMLDivElement>(null);
+  /**
+   * What the box's menus open against: the card with the row under it. Below the box a menu
+   * opens under that row instead of over it, so the row never has to step aside.
+   */
+  const whole = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const menuId = useId();
@@ -261,13 +265,6 @@ export function Composer(props: ComposerProps) {
   const [blank, setBlank] = useState(true);
   const pill = props.presentation === 'pill';
   const line = !pill && place !== undefined;
-  /**
-   * The line's text has outgrown one line: it takes the pill's width on a line of its own and
-   * the controls stand under it. It stays so until the field is emptied, so a text at the edge
-   * of fitting never flips between the two shapes.
-   */
-  const [wrapped, setWrapped] = useState(false);
-  if (wrapped && (blank || !line)) setWrapped(false);
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const triggerNow = useRef<Trigger | null>(null);
   const dismissed = useRef<Pick<Trigger, 'kind' | 'start'> | null>(null);
@@ -636,26 +633,6 @@ export function Composer(props: ComposerProps) {
     insertDoc(pastedDoc(event.dataTransfer.getData('text/plain')));
   };
 
-  // The line watches its text: once it needs a second line, the shape changes (see `wrapped`).
-  useLayoutEffect(() => {
-    if (!line || wrapped || blank) return;
-    const root = core.current?.root ?? editorRoot.current;
-    if (root === null || root === undefined) return;
-    const check = (): void => {
-      const style = getComputedStyle(root);
-      const lineHeight = Number.parseFloat(style.lineHeight);
-      const inner =
-        root.scrollHeight -
-        Number.parseFloat(style.paddingTop) -
-        Number.parseFloat(style.paddingBottom);
-      if (lineHeight > 0 && inner > lineHeight * 1.5) setWrapped(true);
-    };
-    check();
-    const observer = new ResizeObserver(check);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [line, wrapped, blank]);
-
   // ------------------------------------------------------------------- send
 
   const kind = sendKind({
@@ -948,11 +925,11 @@ export function Composer(props: ComposerProps) {
 
   return (
     <div
+      ref={whole}
       className={cx('composer', className)}
       data-state={sending ? 'sending' : state}
       data-presentation={pill ? 'pill' : 'card'}
       data-shape={line ? 'line' : undefined}
-      data-wrapped={line && wrapped ? '' : undefined}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the card takes drops; everything a drop does is also in the + menu */}
       <div
@@ -996,7 +973,7 @@ export function Composer(props: ComposerProps) {
           onAttach={images ? () => openPicker(imageInput) : undefined}
           plus={{
             editor: editorRoot,
-            anchor: card,
+            anchor: whole,
             onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
             onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
             onCommands:
@@ -1026,7 +1003,7 @@ export function Composer(props: ComposerProps) {
       </div>
       <TriggerMenu
         id={menuId}
-        anchor={card}
+        anchor={whole}
         items={items}
         providerId={scope.provider.id}
         active={activeRow}

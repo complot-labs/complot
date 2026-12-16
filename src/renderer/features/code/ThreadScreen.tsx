@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  type ReactElement,
   type RefObject,
   type UIEvent,
   useCallback,
@@ -32,6 +33,7 @@ import {
   type ComposerProps,
   type ContextStripProps,
   type FileSearch,
+  ProjectMenu,
   type ProviderPick,
 } from '../composer';
 import { EnvironmentCards } from '../environment';
@@ -826,8 +828,8 @@ function Screen() {
       if (entry.kind === 'continue') {
         return {
           id: `continue:${entry.threadId}`,
-          text: s.continueBranch(entry.branch),
-          icon: 'git-branch',
+          text: s.continueThread(data.threads.get(entry.threadId)?.title ?? entry.branch),
+          icon: 'message-square',
         };
       }
       if (entry.kind === 'review') {
@@ -839,7 +841,7 @@ function Screen() {
         icon: 'circle-x',
       };
     });
-  }, [suggested, projectId, project, s]);
+  }, [suggested, projectId, project, s, data.threads]);
 
   const onSuggestion = (suggestion: ThreadSuggestion): void => {
     const [kind, id, number] = suggestion.id.split(':');
@@ -981,6 +983,19 @@ function Screen() {
             empty={empty}
             // The question names the project chosen in the box under it.
             project={project?.name ?? null}
+            // …and its name opens the same project picker as the strip under the box.
+            {...(strip === undefined
+              ? {}
+              : {
+                  projectMenu: (trigger: ReactElement<Record<string, unknown>>) => (
+                    <ProjectMenu
+                      project={strip.project}
+                      side="bottom"
+                      align="center"
+                      trigger={() => trigger}
+                    />
+                  ),
+                })}
             suggestions={suggestions}
             // The tool chosen for the new thread near or at its plan's limit: said before the
             // first message, in the words of the line a thread shows above its pill.

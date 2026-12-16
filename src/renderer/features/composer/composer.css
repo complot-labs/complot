@@ -715,25 +715,11 @@
   }
 
   /*
-   * Mid-stage the card's menus open downward, over the strip: they covered half of it and
-   * stumps of its chips showed beside the menu. While a menu of the card is open the strip
-   * steps back. Its own chips' menus open from it, so they leave it where it is. A tooltip is
-   * not a menu: a control that only says its name leaves the strip where it is.
-   */
-  .th-stage[data-empty]
-    .composer:has(> .composer-card :is([aria-expanded="true"], .composer-editor[aria-controls]))
-    > .composer-context {
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--dur-2) var(--ease-out);
-  }
-
-  /*
    * ── A begun conversation: one calm line ────────────────────────────────
    * Attach and add, the text, the model, the microphone and Send on one line of the capsule.
    * The text keeps a fair share; the model gives up words before it squeezes the text (the
-   * row's own shedding, measured on the foot). Once the text needs a second line it takes the
-   * pill's width on lines of its own and the controls stand under it (`data-wrapped`).
+   * row's own shedding, measured on the foot). As the text grows the capsule grows with it and
+   * nothing changes place: the text keeps its left edge, the controls stay at the last line.
    */
   .composer[data-presentation="card"][data-shape="line"] > .composer-card {
     grid-template-columns: auto minmax(min(12rem, 45%), 1fr) minmax(0, auto) auto;
@@ -763,28 +749,6 @@
     }
     & .composer-right {
       padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-2);
-    }
-  }
-  .composer[data-presentation="card"][data-shape="line"][data-wrapped] > .composer-card {
-    grid-template-rows: auto auto auto;
-    grid-template-areas:
-      "text text text text"
-      "note note note note"
-      "add . foot end";
-    & .composer-editor {
-      padding: var(--space-12) var(--space-16) var(--space-4);
-      &[data-empty]::before {
-        inset-inline: var(--space-16);
-      }
-    }
-    & .composer-add {
-      padding: 0 0 var(--pill-inset) var(--pill-inset);
-    }
-    & .composer-foot {
-      padding: 0 0 var(--pill-inset);
-    }
-    & .composer-right {
-      padding: 0 var(--pill-inset) var(--pill-inset) var(--space-2);
     }
   }
   /* While dictating the strip stands in for the microphone and Send: the model gives it room. */
