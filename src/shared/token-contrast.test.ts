@@ -303,31 +303,21 @@ describe('ink over glass', () => {
     });
 
     /**
-     * The background the translucent window draws, at its harshest: the glow at its brightest
-     * (Intensity at 100, with the accent's extra) and one's own picture as white behind dark or
-     * black behind light, covered by the surface (`--picture-dim`). Behind the chat column both
-     * are veiled (`--veil-tint`, `--veil-tint-picture`), and the thread keeps every floor there;
-     * the frosted sidebar keeps its floors over the covered picture.
+     * One's own picture on the new-thread screen, at its harshest: white behind dark, black behind
+     * light, covered by the surface (`--picture-dim`). Behind the greeting and the box it is
+     * veiled (`--veil-tint`), and every ink keeps its floor there; the frosted sidebar keeps its
+     * floors over the covered picture. (The glow needs no veil: it keeps clear of those by itself.)
      */
-    it(`${theme}: the thread and the sidebar read over the glow and over a picture`, () => {
+    it(`${theme}: the new thread and the sidebar read over a picture`, () => {
       for (const step of CONTRAST_STEPS) {
         const tokens = tokensFor(css, theme, 'mono', step);
         const base = tokenColor(tokens, '--bg-surface');
         const share = (name: string): number => Number.parseFloat(tokens.get(name) ?? '') / 100;
-        const strongest = Math.min(
-          1,
-          Number.parseFloat(tokens.get('--backdrop-alpha') ?? '') * 1.2,
-        );
-        const glow = over({ ...tokenColor(tokens, '--text'), a: strongest }, base);
         const picture = over({ ...base, a: share('--picture-dim') }, harshestBackdrop(theme));
         const column = [
           {
-            name: `the veil over the glow, contrast ${step}`,
-            color: over({ ...base, a: share('--veil-tint') }, glow),
-          },
-          {
             name: `the veil over a picture, contrast ${step}`,
-            color: over({ ...base, a: share('--veil-tint-picture') }, picture),
+            color: over({ ...base, a: share('--veil-tint') }, picture),
           },
         ];
         const sidebar = glassSurfaces(tokens, 'frost', picture).map((surface) => ({

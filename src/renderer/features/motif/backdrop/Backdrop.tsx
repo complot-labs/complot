@@ -7,7 +7,7 @@ import { usePictureUrl } from './picture';
 import type { BackdropConfig, Renderer } from './protocol';
 import { cellSize, cellsFor, MAX_ZONES } from './scene';
 import { BackdropSession } from './session';
-import { type BackdropZone, stageNote, type VeilBox } from './shared';
+import { type BackdropZone, stageNote } from './shared';
 import { type Conditions, shouldRun, stopReasons } from './stop';
 import '../motif.css';
 
@@ -39,17 +39,10 @@ export interface BackdropProps {
   readonly clearZones?: readonly BackdropZone[];
   /** The composer has text: the glow calms to 60 %. */
   readonly calm?: boolean;
-  /** Behind a screen with no veil of its own: the background rests quieter. */
-  readonly quiet?: boolean;
   /** The first message was sent: the backdrop dissolves and releases everything. */
   readonly leaving?: boolean;
   /** Called once nothing is left of it; unmount it then. */
   readonly onGone?: () => void;
-  /**
-   * Where a chat column stands across the window (the shell's background only): the background
-   * is dimmed toward the surface there, and a picture blurred, over its whole height.
-   */
-  readonly veil?: VeilBox;
   /** Holds it still on its current frame, for a reason only the host knows. */
   readonly paused?: boolean;
   /** Draws in software even when WebGL is there. For the development page. */
@@ -205,33 +198,40 @@ function StageNoteBackdrop({
   return <div ref={root} className="motif-backdrop" data-note="" aria-hidden="true" />;
 }
 
-function levelOf(phase: Phase, intensity: number, calm: boolean, quiet: boolean): number {
+function levelOf(phase: Phase, intensity: number, calm: boolean): number {
   if (phase !== 'shown' && phase !== 'settled') return 0;
   const strength = Math.min(100, Math.max(10, intensity)) / 100;
-  return strength * (quiet ? 0.55 : calm ? 0.6 : 1);
+  return strength * (calm ? 0.6 : 1);
 }
 
 /**
- * The person's own picture: still, covered by the surface enough for the sidebar and the start
- * screen to read (`--picture-cover`), a little more behind a screen with no veil. It fades in once
- * decoded and out on the first message; nothing else ever moves on it.
+ * The veil's band over one's own picture on the new-thread screen: from the left of the clear
+ * zones (the greeting, the box) to their right, widened by the veil's eased sides. Undefined
+ * without zones.
  */
-/** The veil's band across the window: where it stands, for an element or a mask laid over the whole box. */
-function veilStyle(veil: VeilBox): CSSProperties {
+function veilStyle(zones: readonly BackdropZone[]): CSSProperties | undefined {
+  if (zones.length === 0) return undefined;
+  const left = Math.min(...zones.map((zone) => zone.x));
+  const right = Math.max(...zones.map((zone) => zone.x + zone.width));
   return {
-    '--veil-left': `${veil.left}px`,
-    '--veil-width': `${Math.max(0, veil.right - veil.left)}px`,
+    '--veil-left': `calc(${left}px - var(--veil-fade))`,
+    '--veil-width': `calc(${Math.max(0, right - left)}px + 2 * var(--veil-fade))`,
   } as CSSProperties;
 }
 
+/**
+ * The person's own picture, on the new-thread screen: still, covered by the surface enough for
+ * the sidebar to read (`--picture-cover`), and veiled and blurred in a band behind the greeting
+ * and the box. It fades in once decoded and out on the first message; nothing else moves on it.
+ */
 function PictureBackdrop({
   picture = '',
-  quiet = false,
   leaving = false,
   onGone,
-  veil,
+  clearZones = NO_ZONES,
 }: BackdropProps) {
   const url = usePictureUrl(picture);
+  const band = veilStyle(clearZones);
   const gone = useLatest(onGone);
   const [phase, setPhase] = useState<Phase>('waiting');
 
@@ -272,7 +272,7 @@ function PictureBackdrop({
   }, [leaving]);
 
   if (phase === 'gone') return null;
-  const level = phase === 'shown' || phase === 'settled' ? (quiet ? 0.7 : 1) : 0;
+  const level = phase === 'shown' || phase === 'settled' ? 1 : 0;
   return (
     <div
       className="motif-backdrop"
@@ -285,14 +285,14 @@ function PictureBackdrop({
         className="motif-backdrop-layer"
         style={url === undefined ? undefined : { backgroundImage: `url("${url}")` }}
       >
-        {veil !== undefined && url !== undefined && (
+        {band !== undefined && url !== undefined && (
           <>
             {/* The picture blurred, faded in by the same mask as the veil: a filter that a mask reaches. */}
             <div
               className="motif-backdrop-blur"
-              style={{ ...veilStyle(veil), backgroundImage: `url("${url}")` }}
+              style={{ ...band, backgroundImage: `url("${url}")` }}
             />
-            <div className="motif-backdrop-veil" style={veilStyle(veil)} />
+            <div className="motif-backdrop-veil" style={band} />
           </>
         )}
       </div>
@@ -314,13 +314,11 @@ export function DrawnBackdrop({
   interactive = true,
   clearZones = NO_ZONES,
   calm = false,
-  quiet = false,
   leaving = false,
   onGone,
   paused = false,
   software = false,
   slow = false,
-  veil,
 }: BackdropProps) {
   const root = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -609,7 +607,7 @@ export function DrawnBackdrop({
 
   if (phase === 'gone') return null;
   const style = {
-    '--motif-level': levelOf(phase, intensity, calm, quiet),
+    '--motif-level': levelOf(phase, intensity, calm),
     '--motif-cell': `${cell}px`,
     '--motif-cols': config?.cols ?? 1,
     '--motif-rows': config?.rows ?? 1,
@@ -625,7 +623,6 @@ export function DrawnBackdrop({
       style={style}
     >
       <div ref={layer} className="motif-backdrop-layer" />
-      {veil !== undefined && <div className="motif-backdrop-veil" style={veilStyle(veil)} />}
     </div>
   );
 }
