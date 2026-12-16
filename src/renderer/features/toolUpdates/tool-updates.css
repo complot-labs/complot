@@ -112,15 +112,25 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Shown on hover and on focus: nothing to press until the row is reached. */
-  .tu-row-close {
+  /*
+   * The row's own Update and its close glyph, at the end of the name's line. Shown on hover and
+   * on focus: nothing to press until the row is reached; an update that is being asked for
+   * keeps them in sight until the row says it runs.
+   */
+  .tu-row-tools {
+    display: inline-flex;
     grid-row: 1;
     grid-column: 3;
     justify-self: end;
+    align-items: center;
+    gap: var(--space-2);
     opacity: 0;
     transition: opacity var(--dur-1) var(--ease-out);
+    &:has([aria-busy="true"]) {
+      opacity: 1;
+    }
   }
-  .tu-row:is(:hover, :focus-within) .tu-row-close {
+  .tu-row:is(:hover, :focus-within) .tu-row-tools {
     opacity: 1;
   }
   .tu-row-line {
@@ -133,6 +143,10 @@
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+  }
+  /* A new version has nothing at the end of its line: the line takes the row's whole width. */
+  .tu-row[data-state="offer"] > .tu-row-line {
+    grid-column: 2 / 4;
   }
   .tu-row-text {
     min-width: 0;

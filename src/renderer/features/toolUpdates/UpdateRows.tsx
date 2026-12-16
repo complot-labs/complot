@@ -1,12 +1,13 @@
 /**
  * The coding tools' updates at the foot of the left column, above Settings: a group of the
- * sidebar like any other (its label, rows parted by a line, on the sidebar's own surface), with
- * one way to update: the label's Update (Update all with more than one). A row names the tool
- * (its mark and name) and says, under it in the second ink, the one thing to know now: the new
- * version, what it waits for with Cancel, that it updates (a bar, then the percent), that it is
- * up to date (then it leaves), or what failed with Show, which opens its card in Settings ›
- * Accounts. The close glyph, on hover and on focus, puts a row away until the next start, so
- * Update leaves it out. Past four rows the list scrolls. No command and nothing monospace in a row.
+ * sidebar like any other (its label, rows parted by a line, on the sidebar's own surface). The
+ * label's Update updates every tool offered (Update all with more than one); a row's own glyph,
+ * on hover and on focus, updates only its tool. A row names the tool (its mark and name) and
+ * says, under it in the second ink, the one thing to know now: the new version, what it waits
+ * for with Cancel, that it updates (a bar, then the percent), that it is up to date (then it
+ * leaves), or what failed with Show, which opens its card in Settings › Accounts. The close
+ * glyph beside the update glyph puts a row away until the next start, so Update leaves it out.
+ * Past four rows the list scrolls. No command and nothing monospace in a row.
  */
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
@@ -15,7 +16,14 @@ import { Button, GroupLabel, Icon, IconButton, ScrollArea, Tooltip } from '../..
 import { openSettings } from '../settings/dialog-store';
 import { UpdateBar } from './bar';
 import { offered, type UpdateRow } from './rows';
-import { cancelUpdate, closeRow, setRowsInSight, updateEach, useUpdateRows } from './store';
+import {
+  cancelUpdate,
+  closeRow,
+  setRowsInSight,
+  updateEach,
+  updateTool,
+  useUpdateRows,
+} from './store';
 import { toolUpdatesStrings } from './strings';
 import { failureLine, waitLine } from './words';
 import './tool-updates.css';
@@ -159,14 +167,26 @@ function RowView({ row }: { readonly row: UpdateRow }) {
       </span>
       <span className="tu-row-name">{row.name}</span>
       {closable && (
-        <IconButton
-          className="tu-row-close"
-          icon="x"
-          size={ACTION}
-          label={s.close}
-          tooltipSide="top"
-          onClick={() => closeRow(row)}
-        />
+        // On hover and on focus: this tool's own update, then putting the row away. A press
+        // stays busy until the host takes the update, and keeps the glyphs in sight meanwhile.
+        <span className="tu-row-tools">
+          {state.kind === 'offer' && (
+            <IconButton
+              icon="arrow-down-to-line"
+              size={ACTION}
+              label={s.updateOne(row.name)}
+              tooltipSide="top"
+              onClick={() => updateTool(row.providerId).catch(() => undefined)}
+            />
+          )}
+          <IconButton
+            icon="x"
+            size={ACTION}
+            label={s.close}
+            tooltipSide="top"
+            onClick={() => closeRow(row)}
+          />
+        </span>
       )}
       <span className="tu-row-line" role="status">
         {glyph !== null && <span className="tu-row-glyph">{glyph}</span>}
