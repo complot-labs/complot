@@ -48,6 +48,8 @@ export interface SidePanelFrameProps {
    * the content is drawn, and it stays mounted when the panel comes and goes.
    */
   readonly disabled?: boolean;
+  /** The open panel takes the whole area; the content stays mounted under it, hidden and inert. */
+  readonly filled?: boolean;
 }
 
 /**
@@ -70,6 +72,7 @@ export function SidePanelFrame({
   tools,
   label,
   disabled = false,
+  filled = false,
 }: SidePanelFrameProps) {
   const s = useStrings(shellStrings);
   const keys = usePanelKeys();
@@ -113,6 +116,7 @@ export function SidePanelFrame({
     return [slideX(aside.current, opening ? '100%' : '0%', opening ? '0%' : '100%', duration)];
   });
   const present = presence !== 'closed';
+  const fill = filled && presence === 'open';
 
   return (
     <div
@@ -120,9 +124,12 @@ export function SidePanelFrame({
       className="shell-split"
       data-docked={!sheet && presence === 'open' ? '' : undefined}
       data-sheet={sheet ? '' : undefined}
+      data-filled={fill ? '' : undefined}
       style={{ '--panel-live': `${width}px` } as CSSProperties}
     >
-      <div className="shell-split-main">{children}</div>
+      <div className="shell-split-main" inert={fill || undefined}>
+        {children}
+      </div>
       {sheet && present && (
         <button
           type="button"
@@ -150,7 +157,7 @@ export function SidePanelFrame({
           <div className="shell-panel-body">
             <HeadSlot value={headSlot}>{panel}</HeadSlot>
           </div>
-          {!sheet && presence === 'open' && (
+          {!sheet && presence === 'open' && !fill && (
             <Splitter
               className="shell-panel-grip"
               label={s.resizePanel}

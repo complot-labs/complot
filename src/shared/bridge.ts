@@ -17,6 +17,10 @@ export const IPC = {
   windowChrome: 'window:chrome',
   /** main → renderer: the window was hidden or shown. */
   windowVisibility: 'window:visibility',
+  /** renderer → main: enter (true) or leave (false) full screen. */
+  windowFullScreen: 'window:full-screen',
+  /** main → renderer: the window entered or left full screen. */
+  windowFullScreenChanged: 'window:full-screen-changed',
   /** renderer → main: an uncaught error, for the log. */
   rendererError: 'renderer:error',
   /** renderer → main: send me a port for the browser views (placement, stills, previews). */
@@ -112,6 +116,9 @@ export interface Bridge {
     ready(): void;
     setChrome(chrome: WindowChrome): void;
     onVisibility(listener: (visibility: WindowVisibility) => void): () => void;
+    /** Full screen like a film player's: over the taskbar, no window buttons, nothing drags. */
+    setFullScreen(on: boolean): void;
+    onFullScreen(listener: (on: boolean) => void): () => void;
     /** A question from main to draw, or one it takes back. */
     onAsk(listener: (ask: WindowAsk) => void): () => void;
     answer(id: number, answer: WindowAnswer): void;

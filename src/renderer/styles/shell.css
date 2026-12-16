@@ -300,4 +300,25 @@
     inset-block: 0;
     left: 0;
   }
+  /*
+   * Filled: the open panel takes the whole area (a terminal at full size). The content keeps its
+   * layout under it, hidden and inert, so a running turn, its scroll and its draft stay as they are.
+   */
+  .shell-split[data-filled] > .shell-panel {
+    width: 100%;
+    border-left: 0;
+  }
+  .shell-split[data-filled] > .shell-split-main {
+    visibility: hidden;
+  }
+}
+
+/*
+ * Full screen, like a film player's: the window covers the taskbar and has no buttons of the
+ * system, so the strip gives their room back and nothing in it drags the window. Unlayered, so
+ * it outranks the strip's own utilities.
+ */
+:root[data-fullscreen] .shell-titlebar {
+  padding-inline-end: var(--space-8);
+  -webkit-app-region: no-drag;
 }

@@ -224,6 +224,32 @@ export function turnSnapshots(): TurnSnapshotsSource | null {
   return snapshotsSource;
 }
 
+// ------------------------------------------------ the panel filling the area
+
+/**
+ * Threads whose side panel takes the whole thread's area (a terminal at full size): the
+ * conversation is hidden, not unmounted. Kept while the app runs, never across restarts.
+ */
+const fills = createStore<ReadonlySet<string>>(new Set());
+
+export const panelFill = {
+  has: (threadId: string): boolean => fills.get().has(threadId),
+  set(threadId: string, on: boolean): void {
+    if (fills.get().has(threadId) === on) return;
+    fills.set((previous) => {
+      const next = new Set(previous);
+      if (on) next.add(threadId);
+      else next.delete(threadId);
+      return next;
+    });
+  },
+};
+
+export function usePanelFill(threadId: string | null): boolean {
+  const set = useStore(fills);
+  return threadId !== null && set.has(threadId);
+}
+
 // ------------------------------------------------- the side panel's body
 
 /**

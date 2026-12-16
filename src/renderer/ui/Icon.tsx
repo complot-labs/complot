@@ -237,6 +237,7 @@ import {
 import type { CSSProperties } from 'react';
 import { AskAllowed, AskWaits } from './ask-glyphs';
 import { cx } from './cx';
+import { EnvironmentGlyph } from './environment-glyph';
 import { SubagentGlyph } from './subagent-glyph';
 
 /**
@@ -485,6 +486,7 @@ const OWN = {
   'ask-waits': AskWaits,
   'ask-allowed': AskAllowed,
   'sub-agent': SubagentGlyph,
+  environment: EnvironmentGlyph,
 } as const;
 
 const GLYPHS = { ...ICONS, ...OWN };

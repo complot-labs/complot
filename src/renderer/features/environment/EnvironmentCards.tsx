@@ -20,6 +20,7 @@ import { useThreadItems } from '../code/items';
 import { useCodeData } from '../code/state';
 import { openSubagent, panel, type ThreadContext } from '../code/workbench';
 import { useSessions } from '../dock/terminal/sessions';
+import { usePanelOpen } from '../shell';
 import { Counts } from '../ship/Counts';
 import { useFolder } from '../ship/store';
 import { type Subagent, subagentsOf } from '../thread/subagent-model';
@@ -59,23 +60,27 @@ const Flat = createContext(false);
 
 /**
  * The switch in the thread's header. While the margin holds the cards it shows and hides them,
- * remembered. While it does not (the side panel open, a narrow window), it shows the same cards
- * in a popover under it, which closes on a press outside.
+ * remembered. While it does not (a narrow window), it shows the same cards in a popover under
+ * it, which closes on a press outside. While the side panel is open the Environment is off: the
+ * switch does not look on and no card floats, but a press still opens the popover; closing the
+ * panel brings back what the person had chosen.
  */
 export function EnvironmentToggle({ context }: { readonly context: ThreadContext }) {
   const s = useStrings(environmentStrings);
   const on = useSetting('code.environment');
   const wide = useStore(fits);
+  const panelOpen = usePanelOpen();
+  const floating = wide && !panelOpen;
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (wide) setOpen(false);
-  }, [wide]);
-  const button = <IconButton label={s.environment} icon="layers" pressed={on} />;
-  if (wide) {
+    if (floating) setOpen(false);
+  }, [floating]);
+  const button = <IconButton label={s.environment} icon="environment" pressed={on && !panelOpen} />;
+  if (floating) {
     return (
       <IconButton
         label={s.environment}
-        icon="layers"
+        icon="environment"
         pressed={on}
         onClick={() => void setSetting('code.environment', !on)}
       />
@@ -90,7 +95,7 @@ export function EnvironmentToggle({ context }: { readonly context: ThreadContext
       align="end"
       open={open}
       onOpenChange={(next) => {
-        if (next && !on) void setSetting('code.environment', true);
+        if (next && !on && !panelOpen) void setSetting('code.environment', true);
         setOpen(next);
       }}
       className="env-pop"
@@ -110,17 +115,36 @@ export function EnvironmentToggle({ context }: { readonly context: ThreadContext
  * does not exist, and an account's name or address never shows here. Everything is read live.
  */
 export function EnvironmentCards({ context }: { readonly context: ThreadContext }) {
-  const on = useSetting('code.environment');
+  const chosen = useSetting('code.environment');
+  const panelOpen = usePanelOpen();
+  const on = chosen && !panelOpen;
   const wide = useStore(fits);
   const anchor = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const stage = anchor.current?.parentElement;
     if (stage == null) return;
-    const read = (): void => fits.set(measureFit(stage));
+    let width = stage.clientWidth;
+    let still = 0;
+    const read = (): void => {
+      // The area changed size: the conversation takes its place with the layout, not after it.
+      if (stage.clientWidth !== width) {
+        width = stage.clientWidth;
+        stage.setAttribute('data-env-still', '');
+        cancelAnimationFrame(still);
+        still = requestAnimationFrame(() => {
+          still = requestAnimationFrame(() => stage.removeAttribute('data-env-still'));
+        });
+      }
+      fits.set(measureFit(stage));
+    };
     read();
     const observer = new ResizeObserver(read);
     observer.observe(stage);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(still);
+      stage.removeAttribute('data-env-still');
+    };
   }, []);
   return (
     <>
