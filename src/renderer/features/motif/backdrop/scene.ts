@@ -67,6 +67,8 @@ export const TUNING = {
   cloudFine: 170,
   /** How the light falls from the corner: above 1 it gathers there and leaves the middle dark. */
   gamma: 1.7,
+  /** How fast the light saturates toward its brightest: softly, so it never flattens into a plateau. */
+  knee: 1.8,
   /** How many steps of brightness the grain has. */
   levels: 8,
   /** How much of a cell is the grain, and how much a smooth wash under it. */

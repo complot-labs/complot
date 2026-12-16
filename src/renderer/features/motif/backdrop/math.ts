@@ -57,7 +57,10 @@ export function fieldAt(scene: Scene, x: number, y: number): number {
     Math.hypot(width, height);
   const fall = span / TUNING.reach;
   const base = Math.exp(-fall * fall);
-  return Math.min(1, base * (0.55 + 0.9 * cloudAt(px, py))) ** TUNING.gamma;
+  // Saturated softly, never clamped: the light keeps falling off inside its brightest part, so
+  // no flat plateau forms there and no rim shows round one.
+  const light = 1 - Math.exp(-TUNING.knee * base * (0.55 + 0.9 * cloudAt(px, py)));
+  return light ** TUNING.gamma;
 }
 
 /**

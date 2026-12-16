@@ -50,7 +50,8 @@ float fieldAt(vec2 cell) {
   vec2 pixel = (cell + 0.5) * uCell;
   float span = length(pixel - vec2(${number(TUNING.anchorX)}, ${number(TUNING.anchorY)}) * box) / length(box);
   float fall = span / ${number(TUNING.reach)};
-  return pow(min(1.0, exp(-fall * fall) * (0.55 + 0.9 * cloudAt(pixel))), ${number(TUNING.gamma)});
+  float light = 1.0 - exp(-${number(TUNING.knee)} * exp(-fall * fall) * (0.55 + 0.9 * cloudAt(pixel)));
+  return pow(light, ${number(TUNING.gamma)});
 }
 
 float threshold(vec2 cell) {
