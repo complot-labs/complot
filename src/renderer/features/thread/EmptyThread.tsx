@@ -10,6 +10,7 @@ import {
   Children,
   Fragment,
   isValidElement,
+  type ReactElement,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -54,6 +55,11 @@ export interface ThreadStageProps {
    */
   readonly project?: string | null;
   /**
+   * Makes the project's name in the question a control: given the name's button, returns it
+   * inside the project picker (the one the strip under the box opens).
+   */
+  readonly projectMenu?: (trigger: ReactElement<Record<string, unknown>>) => ReactNode;
+  /**
    * One quiet line just above the composer of an empty thread: what the first
    * message would meet (the tool near its plan's limit). It paints nothing and
    * leaves with the first message; nothing is drawn while it renders nothing.
@@ -81,12 +87,41 @@ function piecesOf(status: ReactNode): ReactNode[] {
   return Children.toArray(status);
 }
 
+/** Where the name goes in a sentence the strings build around it. */
+const NAME_SLOT = '\u0000';
+
+/** A sentence with a name in it; the name a control when `menu` makes one of its button. */
+function Named({
+  words,
+  name,
+  menu,
+}: {
+  readonly words: (name: string) => string;
+  readonly name: string;
+  readonly menu?: (trigger: ReactElement<Record<string, unknown>>) => ReactNode;
+}) {
+  if (menu === undefined) return words(name);
+  const [before = '', after = ''] = words(NAME_SLOT).split(NAME_SLOT);
+  return (
+    <>
+      {before}
+      {menu(
+        <button type="button" className="th-greeting-project" data-control="greeting-project">
+          {name}
+        </button>,
+      )}
+      {after}
+    </>
+  );
+}
+
 export function ThreadStage({
   empty,
   composer,
   status,
   greeting,
   project,
+  projectMenu,
   note,
   suggestions = [],
   onSuggestion,
@@ -207,7 +242,15 @@ export function ThreadStage({
                   <AppMark size={MARK_SIZE} />
                 </span>
                 <span key={`words:${project ?? ''}`} className="th-greeting-words">
-                  {project === null ? s.greetingFree : s.greetingIn(project)}
+                  {project === null ? (
+                    s.greetingFree
+                  ) : (
+                    <Named
+                      words={s.greetingIn}
+                      name={project}
+                      {...(projectMenu === undefined ? {} : { menu: projectMenu })}
+                    />
+                  )}
                 </span>
               </h1>
             ))}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactElement, useState } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { ChevronControl } from '../../ui/ChevronControl';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../ui/Menu';
@@ -56,6 +56,57 @@ function Pending<T>({ listed, empty }: { readonly listed: Listed<T>; readonly em
   return listed.items.length === 0 ? <div className="composer-trigger-note">{empty}</div> : null;
 }
 
+export interface ProjectMenuProps {
+  readonly project: ContextStripProps['project'];
+  /** What opens it, drawn with the project chosen now (`undefined` until the list is read). */
+  readonly trigger: (chosen: ProjectOption | undefined) => ReactElement<Record<string, unknown>>;
+  readonly side?: 'top' | 'bottom';
+  readonly align?: 'start' | 'center' | 'end';
+}
+
+/**
+ * The project picker: the projects, a filter when there are many, and Add project. The strip
+ * under a new thread's box opens it, and so does the project's name in the question above it.
+ */
+export function ProjectMenu({
+  project,
+  trigger,
+  side = 'bottom',
+  align = 'start',
+}: ProjectMenuProps) {
+  const s = useStrings(composerStrings);
+  const [projects, loadProjects] = useList<ProjectOption>(project.options);
+  const projectItems = projects.state === 'ready' ? projects.items : [];
+  const chosen = projectItems.find((option) => option.id === project.value);
+  return (
+    <Menu
+      side={side}
+      align={align}
+      filter={projectItems.length > FILTER_ABOVE}
+      filterLabel={s.filterProjects}
+      onOpenChange={loadProjects}
+      trigger={trigger(chosen)}
+    >
+      <Pending listed={projects} empty={s.noProjects} />
+      <MenuRadioGroup value={project.value} onValueChange={project.onChange}>
+        {projectItems.map((option) => (
+          <MenuRadioItem key={option.id} value={option.id} icon="folder" tip={option.path}>
+            {option.name}
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+      {project.onAdd !== undefined && (
+        <>
+          {projectItems.length > 0 && <MenuSeparator />}
+          <MenuItem icon="folder-plus" onSelect={project.onAdd}>
+            {s.addFolder}
+          </MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+}
+
 /**
  * Under the composer of a thread that has not started: where it will run.
  * Project, workspace and base branch, each a quiet chevron control. Once the
@@ -64,16 +115,13 @@ function Pending<T>({ listed, empty }: { readonly listed: Listed<T>; readonly em
  */
 export function ContextStrip({ project, reading, workspace, branch }: ContextStripProps) {
   const s = useStrings(composerStrings);
-  const [projects, loadProjects] = useList<ProjectOption>(project.options);
   const [branches, loadBranches] = useList<BranchOption>(branch?.options ?? []);
-  const projectItems = projects.state === 'ready' ? projects.items : [];
   const branchItems =
     branches.state === 'ready'
       ? [...branches.items].sort(
           (a, b) => Number(b.isDefault ?? false) - Number(a.isDefault ?? false),
         )
       : [];
-  const chosen = projectItems.find((option) => option.id === project.value);
   // Branches are read late, so the count is asked for as soon as the control is aimed at.
   const [branchOpen, setBranchOpen] = useState(false);
   const branchFilter = useHeld(branchItems.length > FILTER_ABOVE, branchOpen);
@@ -82,13 +130,11 @@ export function ContextStrip({ project, reading, workspace, branch }: ContextStr
   };
   return (
     <div className="composer-context">
-      <Menu
+      <ProjectMenu
+        project={project}
         side="bottom"
         align="start"
-        filter={projectItems.length > FILTER_ABOVE}
-        filterLabel={s.filterProjects}
-        onOpenChange={loadProjects}
-        trigger={
+        trigger={(chosen) => (
           <ChevronControl
             size={24}
             icon="folder"
@@ -97,25 +143,8 @@ export function ContextStrip({ project, reading, workspace, branch }: ContextStr
             aria-label={`${s.project}: ${chosen?.name ?? s.chooseProject}`}
             data-control="project"
           />
-        }
-      >
-        <Pending listed={projects} empty={s.noProjects} />
-        <MenuRadioGroup value={project.value} onValueChange={project.onChange}>
-          {projectItems.map((option) => (
-            <MenuRadioItem key={option.id} value={option.id} icon="folder" tip={option.path}>
-              {option.name}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-        {project.onAdd !== undefined && (
-          <>
-            {projectItems.length > 0 && <MenuSeparator />}
-            <MenuItem icon="folder-plus" onSelect={project.onAdd}>
-              {s.addFolder}
-            </MenuItem>
-          </>
         )}
-      </Menu>
+      />
       {reading === true && (
         <span className="composer-context-note" role="status">
           <WorkingMark size={12} />

@@ -122,7 +122,8 @@ export const codeStrings = defineStrings({
     prepNoRemote: 'The repository has no remote to fetch from',
     prepFailed: 'The worktree could not be created',
 
-    continueBranch: (branch: string) => `Continue ${branch}`,
+    /** A new thread's suggestion: the last thread of the project, by its own title. */
+    continueThread: (title: string) => `Continue “${title}”`,
     reviewChanges: (project: string) => `Review the changes in ${project}`,
     fixChecks: (number: number) => `Fix the failing checks on #${number}`,
     reviewPrompt:
@@ -275,7 +276,7 @@ export const codeStrings = defineStrings({
     prepNoRemote: 'El repositorio no tiene un remoto del que traer cambios',
     prepFailed: 'No se pudo crear el worktree',
 
-    continueBranch: (branch: string) => `Continuar ${branch}`,
+    continueThread: (title: string) => `Continuar «${title}»`,
     reviewChanges: (project: string) => `Revisar los cambios en ${project}`,
     fixChecks: (number: number) => `Arreglar las verificaciones fallidas de #${number}`,
     reviewPrompt:
