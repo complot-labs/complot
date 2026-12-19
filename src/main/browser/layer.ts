@@ -37,6 +37,7 @@ export class StageLayer {
   /** The radius of the open panel's surface, as its document draws it. */
   #radius = 0;
   #idle: ReturnType<typeof setTimeout> | undefined;
+  #unlisten: (() => void) | null = null;
 
   constructor(options: {
     engine: BrowserEngine;
@@ -77,7 +78,9 @@ export class StageLayer {
     if (opening) this.#folded = false;
     if (this.#ready) {
       this.#attach();
-      if (opening || before?.side !== model.side) this.#fit();
+      if (opening || before?.side !== model.side || before?.watching !== model.watching) {
+        this.#fit();
+      }
     }
     view.webContents.send(LAYER_IPC.model, model);
   }
@@ -85,6 +88,8 @@ export class StageLayer {
   destroy(): void {
     clearTimeout(this.#idle);
     this.#detach();
+    this.#unlisten?.();
+    this.#unlisten = null;
     const view = this.#view;
     this.#view = null;
     this.#ready = false;
@@ -117,6 +122,12 @@ export class StageLayer {
     contents.on('render-process-gone', () => {
       this.#log.warn('the layer document is gone');
       this.destroy();
+    });
+    // What the agent does on the page it floats over: the pointer shows it to the person watching.
+    this.#unlisten = this.#engine.listen((event) => {
+      if (event.type !== 'action' || event.tabId !== this.#tabId) return;
+      if (this.#model?.watching !== true || contents.isDestroyed()) return;
+      contents.send(LAYER_IPC.action, event.action);
     });
     this.#view = view;
     this.#ready = false;
@@ -177,6 +188,12 @@ export class StageLayer {
     const tab = this.#tab;
     const model = this.#model;
     if (view === null || tab === null || model === null) return;
+    // Watched, the whole page: the pointer goes where the agent acts, the panel sits in its corner.
+    if (model.watching) {
+      view.setBorderRadius(0);
+      tab.setOverlay(view, (size) => ({ x: 0, y: 0, width: size.width, height: size.height }));
+      return;
+    }
     const folded = this.#folded;
     const pill = this.#pill;
     view.setBorderRadius(folded ? Math.ceil((pill?.height ?? 0) / 2) : Math.round(this.#radius));

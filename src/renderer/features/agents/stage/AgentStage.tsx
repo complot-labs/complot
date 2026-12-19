@@ -47,11 +47,13 @@ import { Splitter } from '../../../ui/Splitter';
 import { BrowserView } from '../../browser/BrowserView';
 import { views } from '../../browser/views';
 import { Composer, type ComposerMessage } from '../../composer';
+import { openSettings } from '../../settings/dialog-store';
 import { isSidebarSheetOpen, shell, useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
 import { AgentConversationView, conversationDrafts } from '../AgentRoom';
 import { fail, sendToAgent, setPaused, updateAgent } from '../actions';
 import { useApps } from '../apps';
+import { openEntry } from '../catalog/view';
 import { chiefStrings } from '../chief/strings';
 import { agentPaint } from '../colors';
 import { useControls } from '../controls';
@@ -70,6 +72,7 @@ import { openLayer, StageLayer } from './StageLayer';
 import {
   closeStage,
   followedPage,
+  googleRefused,
   openStage,
   pickedByHand,
   shownPage,
@@ -475,6 +478,7 @@ function StagePill({
   readonly onShowChat: () => void;
 }) {
   const s = useStrings(agentsStrings);
+  const c = useStrings(computerStrings);
   const language = useLanguage();
   const apps = useApps();
   const state = useAgents();
@@ -519,21 +523,25 @@ function StagePill({
     !page.held && !asked && (status?.state === 'failed' || status?.state === 'limited')
       ? (headerState(status, s, language)?.words ?? null)
       : null;
+  // Google's own refusal page: the app does not go round it; Gmail connects the supported way.
+  const refused = !confirming && googleRefused(page.url);
   const words = confirming
     ? s.signedInAsk(pending?.name ?? siteName(page.url, apps.apps))
-    : pending !== null
-      ? pending.signIn?.state === 'connected'
-        ? s.signedInTo(pending.name)
-        : s.signInThenHandBackTo(pending.name)
-      : signingIn
-        ? s.signInThenHandBack
-        : asked && reason !== ''
-          ? reason
-          : waits === 'review'
-            ? s.asksReview
-            : waits === 'answer'
-              ? (chat ? '' : (question?.text.trim() ?? '')) || s.asksAnswer
-              : (stopped ?? stageWords(page, acting, status, s));
+    : refused
+      ? c.googleRefused
+      : pending !== null
+        ? pending.signIn?.state === 'connected'
+          ? s.signedInTo(pending.name)
+          : s.signInThenHandBackTo(pending.name)
+        : signingIn
+          ? s.signInThenHandBack
+          : asked && reason !== ''
+            ? reason
+            : waits === 'review'
+              ? s.asksReview
+              : waits === 'answer'
+                ? (chat ? '' : (question?.text.trim() ?? '')) || s.asksAnswer
+                : (stopped ?? stageWords(page, acting, status, s));
   // The ask of a tool (a question of its own, something to allow) is read from the conversation,
   // only while it waits, and only while the conversation that shows it is not on screen.
   const askThread =
@@ -573,6 +581,19 @@ function StagePill({
         <span className="ag-cs-pill-words" title={words}>
           {words}
         </span>
+      )}
+      {refused && (
+        <Button
+          size={28}
+          variant="primary"
+          data-action="connect-gmail"
+          onClick={() => {
+            openEntry('gmail');
+            openSettings('apps');
+          }}
+        >
+          {c.connectGmail}
+        </Button>
       )}
       {confirming ? (
         // Any other site: kept on the agent's computer only when the person says they signed in.
@@ -979,15 +1000,14 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                   addressShown
                   className="ag-cs-real"
                 />
-                {view.floating && (
-                  <StageLayer
-                    agent={agent}
-                    status={status}
-                    threadId={thread?.id ?? null}
-                    tabId={page.id}
-                    held={page.held}
-                  />
-                )}
+                <StageLayer
+                  agent={agent}
+                  status={status}
+                  threadId={thread?.id ?? null}
+                  tabId={page.id}
+                  held={page.held}
+                  panel={view.floating}
+                />
               </div>
               <div className="ag-cs-dock">
                 <StagePill

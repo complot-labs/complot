@@ -20,6 +20,9 @@ export const computerStrings = defineStrings({
     layerOpen: 'Open the conversation',
     layerToStart: 'Move to the left',
     layerToEnd: 'Move to the right',
+    // Google's own page refusing a sign-in in this browser: Gmail is connected from the person's own.
+    googleRefused: 'Google does not allow signing in here',
+    connectGmail: 'Connect Gmail',
     showAll: 'Show all',
     showLess: 'Show less',
     unread: 'Unread',
@@ -40,6 +43,8 @@ export const computerStrings = defineStrings({
     layerOpen: 'Abrir la conversación',
     layerToStart: 'Mover a la izquierda',
     layerToEnd: 'Mover a la derecha',
+    googleRefused: 'Google no permite iniciar sesión aquí',
+    connectGmail: 'Conectar Gmail',
     showAll: 'Ver todo',
     showLess: 'Ver menos',
     unread: 'Sin leer',

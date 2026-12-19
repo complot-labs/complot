@@ -19,12 +19,14 @@ import {
   type LayerMessage,
   type LayerModel,
   type LayerWords,
+  layerPlace,
   parseLayerModel,
 } from '../../shared/layer';
 import { Icon } from '../ui/Icon';
 
 interface LayerBridge {
   onModel(listener: (model: unknown) => void): void;
+  onAction(listener: (action: unknown) => void): void;
   act(act: LayerAct): void;
 }
 
@@ -64,14 +66,32 @@ export function Layer() {
     root.style.cssText = look.style;
   }, [lookKey]);
 
+  // Drawn once: main may show it.
+  const shown = model !== null;
+  useEffect(() => {
+    if (shown) bridge.act({ type: 'ready' });
+  }, [shown]);
+
+  // The view's size: watched, it is the page's, and the panel takes its corner of it.
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  useEffect(() => {
+    const resize = (): void =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
   // Main sizes the view from what is drawn: the pill's size, the surface's radius.
   const shape = useRef<HTMLElement | null>(null);
-  const ready = useRef(false);
+  const [pill, setPill] = useState<{ width: number; height: number } | null>(null);
   const folded = model?.folded ?? false;
-  const shown = model !== null;
+  const panel = model?.panel ?? false;
   useLayoutEffect(() => {
     const element = shape.current;
-    if (!shown || element === null) return;
+    if (!panel || element === null) return;
     const report = (): void => {
       const radius = Number.parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue('--r-xl'),
@@ -82,10 +102,7 @@ export function Layer() {
         height: element.offsetHeight,
         radius: Number.isFinite(radius) ? radius : 0,
       });
-      if (!ready.current) {
-        ready.current = true;
-        bridge.act({ type: 'ready' });
-      }
+      if (folded) setPill({ width: element.offsetWidth, height: element.offsetHeight });
     };
     report();
     if (!folded) return;
@@ -93,16 +110,121 @@ export function Layer() {
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [shown, folded]);
+  }, [panel, folded]);
 
   if (model === null) return null;
+  // Holding the page, the view is the panel's (or the pill's) own; watched, it is the page's.
+  let box: CSSProperties | null = { inset: 0 };
+  if (!model.panel) box = null;
+  else if (model.watching) {
+    const at = layerPlace(viewport, model.folded, model.side, model.folded ? pill : null);
+    box =
+      at === null
+        ? null
+        : {
+            bottom: viewport.height - at.y - at.height,
+            ...(model.side === 'end'
+              ? { right: viewport.width - at.x - at.width }
+              : { left: at.x }),
+            ...(model.folded ? {} : { width: at.width, height: at.height }),
+          };
+  }
   return (
     <div
       className="ly-root"
       data-side={model.side}
       style={{ '--ly-color': `var(--agent-${model.color})` } as CSSProperties}
     >
-      {model.folded ? <Pill model={model} shape={shape} /> : <Panel model={model} shape={shape} />}
+      {box !== null && (
+        <div className="ly-box" style={box}>
+          {model.folded ? (
+            <Pill model={model} shape={shape} />
+          ) : (
+            <Panel model={model} shape={shape} />
+          )}
+        </div>
+      )}
+      {model.watching && <Pointer working={model.state?.tone === 'busy'} />}
+    </div>
+  );
+}
+
+interface Act {
+  readonly x: number;
+  readonly y: number;
+  readonly kind: string;
+  /** The field acted on, for a press of keys: it is marked. */
+  readonly field: { x: number; y: number; width: number; height: number } | null;
+  /** Grows with every act: a new press ring for each. */
+  readonly n: number;
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The agent's pointer, drawn where the person sees the page and nowhere in it: the page
+ * never meets it, and what the agent reads of the page never holds it. It travels to where
+ * the agent acts and marks the act, rests where it last acted, and fades while the agent rests.
+ */
+function Pointer({ working }: { readonly working: boolean }) {
+  const [act, setAct] = useState<Act | null>(null);
+  useEffect(() => {
+    let n = 0;
+    bridge.onAction((raw) => {
+      const a = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+      const b = (typeof a.box === 'object' && a.box !== null ? a.box : null) as Record<
+        string,
+        unknown
+      > | null;
+      const field =
+        b !== null &&
+        num(b.x) !== null &&
+        num(b.y) !== null &&
+        num(b.width) !== null &&
+        num(b.height) !== null
+          ? {
+              x: b.x as number,
+              y: b.y as number,
+              width: b.width as number,
+              height: b.height as number,
+            }
+          : null;
+      const kind = typeof a.kind === 'string' ? a.kind : 'move';
+      setAct((before) => {
+        const x = num(a.x) ?? (field === null ? null : field.x + Math.min(12, field.width / 2));
+        const y = num(a.y) ?? (field === null ? null : field.y + field.height / 2);
+        if (x === null || y === null) {
+          return before === null || field === null ? before : { ...before, kind, field, n: ++n };
+        }
+        n += 1;
+        return { x, y, kind, field, n };
+      });
+    });
+  }, []);
+  if (act === null) return null;
+  const typing = act.kind === 'type' || act.kind === 'key';
+  return (
+    <div className="ly-pointer-layer" data-idle={working ? undefined : ''} aria-hidden="true">
+      {typing && act.field !== null && (
+        <span
+          key={act.n}
+          className="ly-field"
+          style={{
+            left: act.field.x,
+            top: act.field.y,
+            width: act.field.width,
+            height: act.field.height,
+          }}
+        />
+      )}
+      <div className="ly-pointer" style={{ transform: `translate(${act.x}px, ${act.y}px)` }}>
+        {(act.kind === 'click' || act.kind === 'drag') && <span key={act.n} className="ly-ring" />}
+        <svg className="ly-arrow" viewBox="0 0 16 20" width="16" height="20" aria-hidden="true">
+          <path d="M1 1 L1 16 L5 12.5 L7.8 18.8 L10.4 17.7 L7.7 11.6 L12.6 11.6 Z" />
+        </svg>
+      </div>
     </div>
   );
 }

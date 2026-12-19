@@ -336,6 +336,7 @@ export class SiteSignIns {
   }
 
   #onTab(event: BrowserTabEvent): void {
+    if (!this.#pending.has(event.tabId)) this.#notice(event.tab);
     const appId = this.#pending.get(event.tabId) ?? this.#adopt(event.tab);
     if (appId === undefined) return;
     const app = this.#o.apps.get(appId);
@@ -393,6 +394,23 @@ export class SiteSignIns {
       return app.id;
     }
     return undefined;
+  }
+
+  /**
+   * Any page of an agent's browser that shows a listed service signed in (its own signed-in
+   * address, as a sign-in is decided): that agent has the site, with nothing pressed, whoever
+   * signed in and however the page got there. Only the address is read.
+   */
+  #notice(tab: BrowserTab | null): void {
+    if (tab === null || tab.loading || !tab.profile.startsWith('agent:')) return;
+    const agentId = tab.profile.slice(6);
+    for (const entry of APP_CATALOG) {
+      const listed = entry.site === undefined ? null : this.#o.listed(entry.id);
+      if (listed === null || !signedInAt(listed.site.signedIn, tab.url)) continue;
+      if (this.#o.apps.sitesOf(agentId, entry.id)[0]?.signIn?.state === 'connected') return;
+      this.#record(tab);
+      return;
+    }
   }
 
   /** A listed service's page shows it is signed in: connected, as soon as it shows. */

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { LAYER, type LayerModel, layerPlace, parseLayerAct, parseLayerModel } from './layer';
 
 const model: LayerModel = {
+  watching: true,
+  panel: true,
   folded: false,
   side: 'end',
   name: 'Scout',

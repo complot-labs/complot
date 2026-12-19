@@ -10,7 +10,11 @@
  */
 
 /** The channels between main and the layer's document (its preload). */
-export const LAYER_IPC = { model: 'layer:model', act: 'layer:act' } as const;
+export const LAYER_IPC = {
+  model: 'layer:model',
+  act: 'layer:act',
+  action: 'layer:action',
+} as const;
 
 /** Who said a line of the layer. */
 export type LayerWho = 'person' | 'agent';
@@ -41,6 +45,14 @@ export interface LayerWords {
 }
 
 export interface LayerModel {
+  /**
+   * The person watches the page (the agent has it): the layer covers the whole
+   * page, which takes no input from them then anyway, and draws a pointer where
+   * the agent acts. Holding the page, the layer takes its corner only.
+   */
+  readonly watching: boolean;
+  /** The conversation is drawn (not when the column beside the page says it). */
+  readonly panel: boolean;
   /** Folded to its pill: the agent's state and what is unread. */
   readonly folded: boolean;
   /** The page's corner it sits in: `end` is the right in a left-to-right language. */
@@ -91,6 +103,7 @@ export function parseLayerModel(raw: unknown): LayerModel | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const m = raw as Record<string, unknown>;
   if (typeof m.folded !== 'boolean') return null;
+  if (typeof m.watching !== 'boolean' || typeof m.panel !== 'boolean') return null;
   if (m.side !== 'start' && m.side !== 'end') return null;
   if (!isWords(m.name) || typeof m.color !== 'string' || !COLOR.test(m.color)) return null;
   if (typeof m.unread !== 'number' || !Number.isInteger(m.unread) || m.unread < 0) return null;
@@ -133,6 +146,8 @@ export function parseLayerModel(raw: unknown): LayerModel | null {
     if (DATA_KEY.test(key) && isWords(value)) data[key] = value;
   }
   return {
+    watching: m.watching,
+    panel: m.panel,
     folded: m.folded,
     side: m.side,
     name: m.name,

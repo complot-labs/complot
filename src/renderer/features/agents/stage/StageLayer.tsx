@@ -5,7 +5,9 @@
  * page is a native view drawn over everything of the window's, so the layer is
  * drawn by main as a small native view stacked on it (`src/main/browser/layer.ts`):
  * the page keeps its whole size, stays live, and takes the pointer everywhere
- * the layer is not. This component draws nothing itself: it reads the
+ * the layer is not. While the person only watches (the agent has the page,
+ * which takes no input from them then), the layer covers the page and draws
+ * the agent's pointer where it acts. This component draws nothing itself: it reads the
  * conversation, sends the model, and keeps what the person chose there.
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -50,6 +52,7 @@ export const StageLayer = memo(function StageLayer({
   threadId,
   tabId,
   held,
+  panel,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
@@ -58,6 +61,8 @@ export const StageLayer = memo(function StageLayer({
   readonly tabId: string;
   /** The person holds the page: its turn waits on them, the page's pill says so. */
   readonly held: boolean;
+  /** The conversation may be drawn over the page: the column beside it is hidden. */
+  readonly panel: boolean;
 }) {
   const c = useStrings(computerStrings);
   const s = useStrings(agentsStrings);
@@ -78,10 +83,14 @@ export const StageLayer = memo(function StageLayer({
   }, [folded, phase, key, last]);
 
   const state = headerState(status, s, language, held);
+  // Watched, the layer is there for the agent's pointer even with nothing to say.
+  const drawn = panel && messages.length > 0;
   const model: LayerModel | null =
-    messages.length === 0
+    !drawn && held
       ? null
       : {
+          watching: !held,
+          panel: drawn,
           folded,
           side,
           name: agent.name,
