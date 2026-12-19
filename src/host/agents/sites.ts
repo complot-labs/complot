@@ -401,8 +401,10 @@ export class SiteSignIns {
    * address, as a sign-in is decided): that agent has the site, with nothing pressed, whoever
    * signed in and however the page got there. Only the address is read.
    */
-  #notice(tab: BrowserTab | null): void {
-    if (tab === null || tab.loading || !tab.profile.startsWith('agent:')) return;
+  #notice(tab: BrowserTab | null | undefined): void {
+    // Not every tab event carries the tab (a closed one does not).
+    if (tab === null || tab === undefined || tab.loading || !tab.profile.startsWith('agent:'))
+      return;
     const agentId = tab.profile.slice(6);
     for (const entry of APP_CATALOG) {
       const listed = entry.site === undefined ? null : this.#o.listed(entry.id);
