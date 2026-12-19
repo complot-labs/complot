@@ -44,7 +44,8 @@ interface Placement {
 }
 
 /**
- * One tab: a sandboxed view of its profile's partition, with no preload. On
+ * One tab: a sandboxed view of its profile's partition, with no preload of its
+ * own (its session's one script runs before each page: `src/preload/page.ts`). On
  * screen it is a child of the app window; off screen it waits in its own
  * hidden window so it can still be driven and captured. Asleep, it has no
  * view at all and keeps only its history.

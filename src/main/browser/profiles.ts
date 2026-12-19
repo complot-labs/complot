@@ -13,6 +13,8 @@ import {
 } from '../../shared/browser';
 
 /** How long one look in a profile may take, and how many redirects it follows. */
+/** Runs before every page of the browser's tabs (`src/preload/page.ts`). */
+const PAGE_PRELOAD = join(import.meta.dirname, '../preload/page.cjs');
 const FETCH_MS = 20_000;
 const FETCH_REDIRECTS = 5;
 /** What a sign-in may have stored for a site, besides its cookies. */
@@ -208,6 +210,8 @@ export class Profiles {
   #harden(profile: ProfileId, ses: Session): void {
     const log = this.#o.log;
     ses.setUserAgent(this.#userAgent);
+    // Before every page: a quiet passkey request no longer brings up the system's dialog.
+    ses.registerPreloadScript({ type: 'frame', id: 'complot-page', filePath: PAGE_PRELOAD });
     ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
       log.info('permission refused', {
         profile,

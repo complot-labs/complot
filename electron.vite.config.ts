@@ -68,6 +68,8 @@ export default defineConfig(({ mode }) => {
             index: resolve(import.meta.dirname, 'src/preload/index.ts'),
             // The conversation layer over an agent's page: its own small document.
             layer: resolve(import.meta.dirname, 'src/preload/layer.ts'),
+            // Every page of the browser's tabs: no quiet passkey request falls through to the system's dialog.
+            page: resolve(import.meta.dirname, 'src/preload/page.ts'),
           },
           // Sandboxed preload scripts cannot be ES modules.
           output: { format: 'cjs', entryFileNames: '[name].cjs' },

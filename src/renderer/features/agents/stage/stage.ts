@@ -42,6 +42,20 @@ export function followedPage(
 }
 
 /** Back to the conversation. */
+/**
+ * Google's own page saying it will not sign anyone in here ("This browser or app may not be
+ * secure"): it refuses embedded browsers by its own rule, and the app does not go round it.
+ * Gmail is connected the way Google supports instead, from the person's own browser.
+ */
+export function googleRefused(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname === 'accounts.google.com' && /\/rejected\b/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function closeStage(): void {
   stage.set(null);
 }

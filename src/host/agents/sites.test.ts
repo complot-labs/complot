@@ -345,6 +345,19 @@ describe('a site signed in to on an agent’s computer', () => {
     expect(core.apps.list().filter((one) => one.transport.kind === 'site')).toHaveLength(1);
   });
 
+  it('notices a listed service signed in on the agent’s page, with nothing pressed', async () => {
+    const { core, computer, scout } = await setup();
+    // Taken over for something else: the person signs in all the same, and the inbox shows.
+    const tab = computer.open(`agent:${scout.id}`, MAIL.site.signIn, true, false);
+    expect(core.apps.sitesOf(scout.id, 'gmail')).toHaveLength(0);
+    computer.signIn(tab.id);
+    await until(() => core.apps.sitesOf(scout.id, 'gmail')[0]?.signIn?.state === 'connected');
+    // The person's own browser is nobody's site.
+    const own = computer.open('person', MAIL.site.signIn, true, false);
+    computer.signIn(own.id);
+    expect(core.apps.list().filter((one) => one.transport.kind === 'site')).toHaveLength(1);
+  });
+
   it('records any other site when the person says they signed in as they hand it back', async () => {
     const { core, computer, research } = await setup();
     const tab = computer.open(`agent:${research.id}`, 'https://shop.example/account', true);

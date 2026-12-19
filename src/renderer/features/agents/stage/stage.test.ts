@@ -6,6 +6,7 @@ import {
   actingPage,
   browserToolOf,
   followedPage,
+  googleRefused,
   pickedByHand,
   shownPage,
   stageWords,
@@ -81,6 +82,16 @@ describe('the large view follows the agent', () => {
     expect(pickedByHand('b', 'b')).toBe(false);
     // With no page of its own in use, any pick is the person's.
     expect(pickedByHand('a', null)).toBe(true);
+  });
+});
+
+describe('Google refusing a sign-in in this browser', () => {
+  it('is told from Google’s own refusal page, and from nothing else', () => {
+    expect(googleRefused('https://accounts.google.com/v3/signin/rejected?rrk=46&hl=en')).toBe(true);
+    expect(googleRefused('https://accounts.google.com/signin/rejected')).toBe(true);
+    expect(googleRefused('https://accounts.google.com/v3/signin/identifier?hl=en')).toBe(false);
+    expect(googleRefused('https://example.com/signin/rejected')).toBe(false);
+    expect(googleRefused('not an address')).toBe(false);
   });
 });
 
