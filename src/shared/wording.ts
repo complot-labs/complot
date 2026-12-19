@@ -65,6 +65,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Geist',
   'Git',
   'GitHub',
+  'Gmail',
   'Grok',
   'Inter',
   'Mica',
