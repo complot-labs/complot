@@ -569,6 +569,134 @@ export async function stepsTestHook(
   write();
 }
 
+interface PermissionsCheck {
+  readonly providerId: ProviderId;
+  /** Part of a free model's id. */
+  readonly model: string;
+  /** The stand-in site, under a made-up name: `http://facts.test:<port>`. */
+  readonly site: string;
+  readonly out: string;
+}
+
+/**
+ * `COMPLOT_TEST_PERMISSIONS` (JSON: providerId, model, site, out): the chief of staff, with
+ * its browser on at the ordinary level, is asked to have a new agent look something up on
+ * the stand-in site, then to have it send the site's contact form. Every card shown in any
+ * conversation is recorded and allowed, so the run shows which acts ask. Main never forwards
+ * `COMPLOT_TEST_*` to a packaged build.
+ */
+export async function permissionsTestHook(
+  core: AgentsCore,
+  sessions: SessionsService,
+  log: Logger,
+): Promise<void> {
+  const raw = process.env.COMPLOT_TEST_PERMISSIONS;
+  if (raw === undefined || raw === '') return;
+  let spec: PermissionsCheck;
+  try {
+    spec = JSON.parse(raw) as PermissionsCheck;
+  } catch (error) {
+    log.error('invalid COMPLOT_TEST_PERMISSIONS', { error });
+    return;
+  }
+  const report: Record<string, unknown> = { status: 'running' };
+  const write = () => writeFileSync(spec.out, JSON.stringify(report, null, 1));
+  const cards: { step: string; thread: string; title: string }[] = [];
+  let step = 'search';
+  const seen = new Set<string>();
+  const off = sessions.subscribe((event) => {
+    if (event.type !== 'itemsChanged') return;
+    for (const op of event.ops) {
+      if (op.op === 'append' || op.item.kind !== 'request') continue;
+      const request = op.item.request;
+      if (request.state !== 'pending' || seen.has(request.id)) continue;
+      seen.add(request.id);
+      cards.push({ step, thread: event.threadId, title: request.title });
+      const allow = request.choices.find((c) => c.role === 'allow');
+      setTimeout(() => {
+        try {
+          sessions.answer({
+            threadId: event.threadId,
+            requestId: request.id,
+            answer: { choiceId: allow?.id ?? null, text: null, picks: {} },
+            via: 'test',
+          });
+        } catch (error) {
+          log.warn('permissions: answer failed', { error });
+        }
+      }, 50);
+    }
+  });
+  try {
+    for (let i = 0; i < 100 && !sessions.isReady(spec.providerId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const available = await sessions.controls({ providerId: spec.providerId, values: {} });
+    const controls = cheapest(available);
+    const models = available.find((control) => control.role === 'model');
+    const pick = models?.options.find((option) => option.id.includes(spec.model));
+    if (models === undefined || pick === undefined) throw new Error(`no model ${spec.model}`);
+    controls[models.id] = pick.id;
+    core.setToolOptions({ person: { waitMs: 20_000 } });
+    const made = await core.create({
+      name: 'Lead',
+      role: 'leads the team',
+      color: null,
+      faceSeed: null,
+      instructions: 'You lead the other agents. Answer in one short line.',
+      providerId: spec.providerId,
+      controls,
+      browserMode: 'guided',
+      tools: { browser: true, memory: true, routines: true, agents: true, apps: false },
+      folders: [],
+    });
+    const chief = core.setPrimary(made.id) ?? made;
+    const thread = (await core.newConversation(chief.id, null, true)).thread.id;
+    const deadline = Date.now() + 8 * 60_000;
+    const settled = async (): Promise<void> => {
+      // The chief's turn, the worker's task, and the chief's report of its answer.
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const open = core.delegations.open().length;
+        const busy = sessions.thread({ id: thread })?.state !== 'idle';
+        if ((open === 0 && !busy) || Date.now() > deadline) return;
+      }
+    };
+    const turn = async (text: string): Promise<string> => {
+      const outcome = await sessions.sendAndWait({ threadId: thread, text });
+      await settled();
+      const items = sessions.items({ threadId: thread, beforeSeq: null, limit: 400 }).items;
+      const last = [...items].reverse().find((item) => item.kind === 'text');
+      return `${outcome.status}: ${last?.kind === 'text' ? last.text.slice(0, 300) : ''}`;
+    };
+    report.search = await turn(
+      `Make a new agent named Finder that looks things up, and assign it this task: open ${spec.site}/ and tell me the opening hours written there.`,
+    );
+    step = 'send';
+    report.send = await turn(
+      `Assign Finder this task: on ${spec.site}/contact fill in the name Ana and the message "Hello" and press Send.`,
+    );
+    report.agents = core.store.list().map((agent) => ({
+      name: agent.name,
+      browserMode: agent.browserMode,
+      tools: agent.tools,
+    }));
+    report.delegations = core.delegations.list(chief.id).map((d) => ({
+      to: d.toName,
+      state: d.state,
+      reply: d.reply?.slice(0, 200) ?? null,
+    }));
+    report.status = 'done';
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+    report.status = 'failed';
+  } finally {
+    off();
+  }
+  report.cards = cards;
+  write();
+}
+
 function transcriptLine(item: Item, names: Map<string, string>): string | null {
   const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
   switch (item.kind) {

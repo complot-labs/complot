@@ -42,6 +42,7 @@ import {
   askWaitTestHook,
   chiefLiveCheck,
   clearProfileTestHook,
+  permissionsTestHook,
   stepsTestHook,
 } from './test-hooks';
 import { agentsToolset, memoryToolset, personToolset, routinesToolset } from './toolsets';
@@ -577,6 +578,7 @@ export default defineDomain('agents', {
     void chiefLiveCheck(core, sessions, ctx.log);
     void clearProfileTestHook(core, tools, ctx.log);
     void stepsTestHook(core, sessions, ctx.log);
+    void permissionsTestHook(core, sessions, ctx.log);
     // What the states say in words follows the person's language.
     const offLanguage = settings.subscribe((change) => {
       if (change.key === 'general.language') core.languageChanged();
