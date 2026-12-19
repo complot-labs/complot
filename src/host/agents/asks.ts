@@ -142,6 +142,32 @@ export function lateAnswerText(
   return `${LATE_ALLOWED} ${title}.${always} Go on with the work you were doing: do that now; it will not be asked again.`;
 }
 
+/** Tasks whose answers are kept at once; the oldest is let go past it. */
+const TASKS_KEPT = 200;
+
+/**
+ * What the person allowed within one task, shared by every conversation working on it: the
+ * one it started in and the agents it was handed to (`taskOf`). Only a `repeatable` request
+ * is kept, so the same question is never asked twice in a task; acting for the person asks
+ * each time.
+ */
+export class TaskAllowances {
+  readonly #byTask = new Map<string, Set<string>>();
+
+  has(task: string, key: string): boolean {
+    return this.#byTask.get(task)?.has(key) === true;
+  }
+
+  add(task: string, key: string): void {
+    const keys = this.#byTask.get(task) ?? new Set<string>();
+    keys.add(key);
+    this.#byTask.delete(task);
+    this.#byTask.set(task, keys);
+    const oldest = this.#byTask.keys().next().value;
+    if (this.#byTask.size > TASKS_KEPT && oldest !== undefined) this.#byTask.delete(oldest);
+  }
+}
+
 export interface AgentApprovals {
   readonly questions: Pick<Questions, 'approve'>;
   readonly words: () => Words;
@@ -149,12 +175,16 @@ export interface AgentApprovals {
   readonly waitMs: () => number;
   /** The card's detail for a request that is not a purchase (an app's labelled arguments). */
   readonly detail: (request: ApprovalRequest) => ToolDetail | null;
+  /** The answers kept per task, and the task a conversation works on (its own id when none). */
+  readonly allowances?: TaskAllowances;
+  readonly taskOf?: (threadId: string) => string;
 }
 
 /**
  * The approval handler of one agent conversation: every ask goes through the
  * agent's waiting asks. A pending ask and a denial are refusals the model
- * reads; an allow lets the call go on.
+ * reads; an allow lets the call go on. What the person already allowed in the
+ * same task passes without a card (`TaskAllowances`).
  */
 export function agentApprovals(
   deps: AgentApprovals,
@@ -162,6 +192,9 @@ export function agentApprovals(
   threadId: string,
 ): ApprovalHandler {
   return async (request, signal) => {
+    const task = deps.taskOf?.(threadId) ?? threadId;
+    const kept = request.repeatable === true ? deps.allowances : undefined;
+    if (kept?.has(task, askKey(request)) === true) return 'allow';
     const words = deps.words();
     const detail =
       request.kind === 'spend'
@@ -180,7 +213,10 @@ export function agentApprovals(
     if (result.state === 'pending') {
       throw new ToolError(waitingText(request.title), { denied: true, target });
     }
-    if (result.choiceId === 'allow' || result.choiceId === 'allowForSite') return result.choiceId;
+    if (result.choiceId === 'allow' || result.choiceId === 'allowForSite') {
+      kept?.add(task, askKey(request));
+      return result.choiceId;
+    }
     throw new ToolError(deniedText(request.title, result.note), { denied: true, target });
   };
 }

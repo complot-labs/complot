@@ -91,7 +91,7 @@ import {
 } from './access';
 import { Accounts } from './accounts';
 import { AppError, AppStore, connectedServerName, type SecretBox } from './apps';
-import { agentApprovals, appDetail, lateAnswerText, waitOf } from './asks';
+import { agentApprovals, appDetail, lateAnswerText, TaskAllowances, waitOf } from './asks';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
@@ -4165,10 +4165,33 @@ export class AgentsCore {
         words: () => this.#words(),
         waitMs: () => waitOf(this.#toolOptions),
         detail: (request) => appDetail(request, this.#words()),
+        allowances: this.#allowances,
+        taskOf: (id) => this.#taskOf(id),
       },
       agentId,
       threadId,
     );
+  }
+
+  /** What the person allowed per task, shared with the agents it was handed to. */
+  readonly #allowances = new TaskAllowances();
+
+  /**
+   * The task a conversation works on: the conversation that handed it the task it is on now
+   * (followed up a short chain of hand-offs), else its own.
+   */
+  #taskOf(threadId: string): string {
+    let current = threadId;
+    for (let depth = 0; depth < 4; depth++) {
+      const handed = this.delegations
+        .open()
+        .find(
+          (delegation) => delegation.toThreadId === current && delegation.fromThreadId !== null,
+        );
+      if (handed?.fromThreadId == null || handed.fromThreadId === current) break;
+      current = handed.fromThreadId;
+    }
+    return current;
   }
 
   async #approve(

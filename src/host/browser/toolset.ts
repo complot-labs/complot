@@ -1549,6 +1549,7 @@ export class BrowserTools {
         key: `navigate ${site ?? url}`,
         site,
         kind: 'site',
+        repeatable: true,
       },
       context,
     );
@@ -1596,6 +1597,9 @@ export class BrowserTools {
         origin,
         key: `act ${origin ?? tab.url} ${consequence ?? ''} ${clean(facts.name, 60)}`,
         kind: 'act',
+        // An ordinary form (a search) once allowed stays allowed in the task; acting for the
+        // person asks each time.
+        repeatable: consequence === null || consequence === 'submit',
       },
       context,
     );
@@ -1618,6 +1622,7 @@ export class BrowserTools {
       ...call,
       mode: context.options.mode,
       asksNothing: context.options.asksNothing,
+      personal: profile === 'person',
       rule,
       approved: allowedHere && call.origin !== null ? new Set([call.origin]) : state.approved,
     });
