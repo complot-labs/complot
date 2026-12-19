@@ -136,6 +136,12 @@ export interface ApprovalRequest {
   readonly kind?: 'site' | 'act' | 'spend';
   /** The full address the title names by its site: one hover away, not on the card. */
   readonly address?: string | null;
+  /**
+   * An allow covers the same request again within the same task, in every conversation working
+   * on it (a site opened again, an ordinary form). Acting for the person never is: two messages
+   * behind one button look alike on the card.
+   */
+  readonly repeatable?: boolean;
 }
 
 export type ApprovalDecision = 'allow' | 'allowForSite' | 'deny';

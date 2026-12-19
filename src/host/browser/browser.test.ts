@@ -202,15 +202,32 @@ describe('policy gate', () => {
     consequence: null,
   };
 
-  it('asks per mode', () => {
-    expect(decide({ ...base, kind: 'navigate' })).toBe('ask');
-    expect(decide({ ...base, kind: 'navigate', approved: new Set(['https://shop.example']) })).toBe(
-      'allow',
-    );
+  it('asks per mode: looking never asks at the ordinary level, acting does', () => {
+    // Guided: an agent opening any page is looking.
+    expect(decide({ ...base, kind: 'navigate' })).toBe('allow');
     expect(decide({ ...base, kind: 'navigate', origin: 'http://localhost:5173' })).toBe('allow');
+    // The person's own browser (a Code thread): a new site asks once, local servers aside.
+    const personal = { ...base, kind: 'navigate', personal: true } as const;
+    expect(decide(personal)).toBe('ask');
+    expect(decide({ ...personal, approved: new Set(['https://shop.example']) })).toBe('allow');
+    expect(decide({ ...personal, origin: 'http://localhost:5173' })).toBe('allow');
+    // Careful: a new site asks, one already allowed does not.
+    expect(decide({ ...base, mode: 'ask', kind: 'navigate' })).toBe('ask');
+    expect(
+      decide({
+        ...base,
+        mode: 'ask',
+        kind: 'navigate',
+        approved: new Set(['https://shop.example']),
+      }),
+    ).toBe('allow');
     expect(
       decide({ ...base, mode: 'ask', kind: 'navigate', origin: 'http://localhost:5173' }),
     ).toBe('ask');
+    // Acting for the person asks at the ordinary level.
+    for (const consequence of ['send', 'delete', 'account'] as const) {
+      expect(decide({ ...base, consequence })).toBe('ask');
+    }
     expect(decide(base)).toBe('allow');
     expect(decide({ ...base, consequence: 'submit' })).toBe('allow');
     expect(decide({ ...base, mode: 'ask', consequence: 'submit' })).toBe('ask');
