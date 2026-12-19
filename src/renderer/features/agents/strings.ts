@@ -496,7 +496,8 @@ export const agentsStrings = defineStrings({
     modeAsk: 'Careful',
     modeAskLine: 'Asks before a new site and before it sends, deletes or submits a form',
     modeGuided: 'Guided',
-    modeGuidedLine: 'Asks before a new site and before it sends or deletes',
+    modeGuidedLine:
+      'Opens and reads any site; asks before it sends, buys, deletes or fills in your data',
     modeFree: 'Asks nothing',
     modeFreeTitle: (name: string) => `Let ${name} act without asking?`,
     modeFreeBody: 'It opens sites, acts on pages and uses its apps on its own',
@@ -1082,7 +1083,8 @@ export const agentsStrings = defineStrings({
     modeAskLine:
       'Pregunta antes de un sitio nuevo y antes de enviar, borrar o mandar un formulario',
     modeGuided: 'Guiado',
-    modeGuidedLine: 'Pregunta antes de un sitio nuevo y antes de enviar o borrar',
+    modeGuidedLine:
+      'Abre y lee cualquier sitio; pregunta antes de enviar, comprar, borrar o completar sus datos',
     modeFree: 'No pregunta nada',
     modeFreeTitle: (name: string) => `¿Dejar que ${name} actúe sin preguntar?`,
     modeFreeBody: 'Abre sitios, actúa en las páginas y usa sus aplicaciones por su cuenta',

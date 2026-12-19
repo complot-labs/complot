@@ -6,9 +6,12 @@ import { addressKind, type PolicyMode, type SiteRuleKind } from '../../shared/br
  *
  * - `ask`: every navigation to a new site asks, and every action that
  *   submits, buys, sends, deletes or changes an account asks.
- * - `guided`: a new site asks once; reading and ordinary clicks are free;
- *   purchases, sending, deletions, account or security changes, and forms
- *   with personal or payment data always ask.
+ * - `guided`: an agent's looking never asks: opening any page, reading,
+ *   ordinary clicks, a search (main still refuses private network addresses
+ *   to agents). In the person's own browser (a Code thread) a new site asks
+ *   once, their local servers aside. Acting for the person always asks:
+ *   purchases, sending, deletions, account or security changes, forms with
+ *   personal or payment data, uploads.
  * - `free`: nothing asks (the interface marks it unrestricted).
  *
  * A site the person blocked is refused in every mode; a site they always
@@ -34,6 +37,8 @@ export interface GateInput {
   readonly signedIn?: boolean;
   /** An agent whose level asks nothing (`shared/levels.ts`); counts only with `free`. */
   readonly asksNothing?: boolean;
+  /** The browser is the person's own (a Code thread's), not an agent's. */
+  readonly personal?: boolean;
 }
 
 export type GateDecision = 'allow' | 'ask' | 'deny';
@@ -55,6 +60,8 @@ export function decide(input: GateInput): GateDecision {
   if (input.mode === 'free' || input.rule === 'allow') return 'allow';
   switch (input.kind) {
     case 'navigate': {
+      // An agent opening a page is looking, not acting: only its careful level asks per site.
+      if (input.mode === 'guided' && input.personal !== true) return 'allow';
       if (input.origin === null || input.approved.has(input.origin)) return 'allow';
       // The person's own local servers (a dev server) are the point of a coding browser.
       if (input.mode === 'guided' && isLoopbackOrigin(input.origin)) return 'allow';

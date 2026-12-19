@@ -108,10 +108,14 @@ describe('an agent whose level asks nothing', () => {
   it('counts only with the top mode: a careful level keeps asking as it did', () => {
     for (const mode of ['ask', 'guided'] as const) {
       expect(decide({ ...base, mode })).toBe('ask');
-      expect(decide({ ...base, mode, signedIn: false, kind: 'navigate', consequence: null })).toBe(
-        'ask',
-      );
     }
+    // Opening a new site: the careful level asks; at the ordinary level it is looking.
+    expect(
+      decide({ ...base, mode: 'ask', signedIn: false, kind: 'navigate', consequence: null }),
+    ).toBe('ask');
+    expect(
+      decide({ ...base, mode: 'guided', signedIn: false, kind: 'navigate', consequence: null }),
+    ).toBe('allow');
     // A coding thread's own free mode, in the person's browser, still asks before acting as them.
     expect(decide({ ...base, asksNothing: undefined })).toBe('ask');
   });
