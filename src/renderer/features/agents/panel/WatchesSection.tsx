@@ -1283,17 +1283,27 @@ export function useWatchMaking(agent: Agent): {
  * The agent's watches (what it does when something happens), as rows of the "On its own"
  * card, which holds the one Add. With nothing it can watch yet, the one thing to do.
  */
-export function WatchRows({ agent }: { readonly agent: Agent }) {
+export function WatchRows({
+  agent,
+  which = 'alive',
+}: {
+  readonly agent: Agent;
+  /** The ones that look, or the ended ones kept a while (the card's closed "Ended" line). */
+  readonly which?: 'alive' | 'ended';
+}) {
   const s = useStrings(appsStrings);
   const watches = useWatches(agent.id);
+  const listed = watches.list.filter((watch) => (watch.ended !== null) === (which === 'ended'));
   const apps = useApps();
   const { usable, canAddress, canMake } = useWatchMaking(agent);
   return (
     <>
-      {watches.phase === 'error' && <p className="ag-detail-note">{watches.error}</p>}
-      {watches.list.length > 0 && (
-        <ul className="ag-routines" data-list="watches">
-          {watches.list.map((watch) => (
+      {which === 'alive' && watches.phase === 'error' && (
+        <p className="ag-detail-note">{watches.error}</p>
+      )}
+      {listed.length > 0 && (
+        <ul className="ag-routines" data-list="watches" data-which={which}>
+          {listed.map((watch) => (
             <WatchRow
               key={watch.id}
               agent={agent}
@@ -1304,7 +1314,7 @@ export function WatchRows({ agent }: { readonly agent: Agent }) {
           ))}
         </ul>
       )}
-      {!canMake && apps.phase === 'ready' && (
+      {which === 'alive' && !canMake && apps.phase === 'ready' && (
         <>
           <p className="ag-detail-note">{s.watchNeedsApp}</p>
           <div className="ag-detail-start">

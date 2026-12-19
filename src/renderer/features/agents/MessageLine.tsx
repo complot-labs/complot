@@ -12,6 +12,7 @@ import { Icon } from '../../ui/Icon';
 import { AgentFace } from './AgentFace';
 import { fitsTheEvent } from './chief/Notices';
 import { chiefStrings } from './chief/strings';
+import { Folded } from './Folded';
 import { useReported, useRoom } from './room-context';
 import { agentOf, useAgents } from './store';
 import { openAt, useMessage } from './team';
@@ -40,10 +41,8 @@ export function MessageLine({
   const open = (): void => openAt(message.toAgentId, message.threadId, null);
   const waiting = message.state === 'delivering';
   const fits = fitsTheEvent(message.text);
-  // A reply of one paragraph is said under the event; one with a list or code would be
-  // flattened into a garbled line there, so it is read where it was written, by its link.
-  const said = message.reply?.trim() ?? '';
-  const reply = said.includes(String.fromCharCode(10)) ? '' : plainLine(said);
+  // The reply is read whole under the event, as it was written (a long one folds).
+  const reply = message.reply?.trim() ?? '';
   return (
     <div
       className="ab-row ab-marker ch-deleg"
@@ -70,7 +69,12 @@ export function MessageLine({
         <span className="ch-deleg-who">{s.messageTo(name)}</span>
         {fits && <span className="ch-deleg-task">{plainLine(message.text)}</span>}
       </button>
-      {!fits && <p className="ab-marker-text ch-msg-words">{plainLine(message.text)}</p>}
+      {/* What was sent reads whole, as written; a long one folds with Show all. */}
+      {!fits && (
+        <div className="ab-marker-text ch-msg-words">
+          <Folded text={message.text} />
+        </div>
+      )}
       {waiting && <span className="ab-marker-note">{s.messageWaiting}</span>}
       {message.state === 'replied' && (
         <>
@@ -78,7 +82,11 @@ export function MessageLine({
             <Icon name="reply" size={12} />
             <span>{s.delegationReplied(name)}</span>
           </button>
-          {!answered && reply !== '' && <p className="ab-marker-text ch-msg-reply">{reply}</p>}
+          {!answered && reply !== '' && (
+            <div className="ab-marker-text ch-msg-reply">
+              <Folded text={reply} />
+            </div>
+          )}
         </>
       )}
       {message.state === 'noReply' && <span className="ab-marker-note">{s.messageNoReply}</span>}

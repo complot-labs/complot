@@ -14,6 +14,7 @@ import { SettingsCard } from '../../../ui/Settings';
 import { useRoutines, useScheduler } from '../routines';
 import { openSchedule } from '../schedule/store';
 import { scheduleStrings } from '../schedule/strings';
+import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { useWatches } from '../watches';
 import { RoutineDialog, RoutineRows } from './RoutinesSection';
@@ -29,12 +30,27 @@ export function OnItsOwnSection({ agent }: { readonly agent: Agent }) {
   const scheduler = useScheduler();
   const making = useWatchMaking(agent);
   const [adding, setAdding] = useState<Adding>(null);
+  const { detailsFocus } = useAgents();
+  // What has ended leaves the list by itself: one closed line opens its history.
+  const [endedOpen, setEndedOpen] = useState(false);
   // A watch reads an app, an address or a page: only while the agent may use apps or its browser.
   const watching = agent.tools.apps || agent.tools.browser;
+  const endedRoutines = routines.list.filter((routine) => routine.ended != null);
+  const endedWatches = watching ? watches.list.filter((watch) => watch.ended !== null) : [];
+  const ended = endedRoutines.length + endedWatches.length;
+  // A notice named an ended one: its history opens.
+  const named = detailsFocus?.subject ?? null;
+  if (
+    !endedOpen &&
+    named !== null &&
+    [...endedRoutines, ...endedWatches].some((item) => item.id === named)
+  ) {
+    setEndedOpen(true);
+  }
   const none =
     routines.phase === 'ready' &&
-    routines.list.length === 0 &&
-    (!watching || (watches.phase === 'ready' && watches.list.length === 0));
+    routines.list.length === endedRoutines.length &&
+    (!watching || (watches.phase === 'ready' && watches.list.length === endedWatches.length));
   const open = (what: Exclude<Adding, null>) => (on: boolean) => setAdding(on ? what : null);
   return (
     <SettingsCard label={s.onItsOwn}>
@@ -53,6 +69,26 @@ export function OnItsOwnSection({ agent }: { readonly agent: Agent }) {
           <p className="ag-detail-note" data-empty="on-its-own">
             <EmptyLine text={s.onItsOwnEmpty(agent.name)} />
           </p>
+        )}
+        {ended > 0 && (
+          <div className="ag-ended" data-open={endedOpen ? '' : undefined}>
+            <button
+              type="button"
+              className="ag-ended-toggle"
+              data-action="show-ended"
+              aria-expanded={endedOpen}
+              onClick={() => setEndedOpen(!endedOpen)}
+            >
+              <Icon name={endedOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+              {s.endedCount(ended)}
+            </button>
+            {endedOpen && (
+              <>
+                <RoutineRows agent={agent} which="ended" />
+                {watching && <WatchRows agent={agent} which="ended" />}
+              </>
+            )}
+          </div>
         )}
         <div className="ag-detail-start ag-routines-start">
           <Menu

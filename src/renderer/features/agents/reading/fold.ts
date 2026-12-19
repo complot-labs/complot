@@ -1064,6 +1064,8 @@ export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | 
       case 'agents':
         // A message or a task handed over is its own card, said once there.
         if (own.tool === 'send_message' || own.tool === 'assign') return null;
+        // Tidying what has ended is work on the team's watches and routines, not a conversation.
+        if (own.tool === 'remove_ended') return { kind: 'watches', thing: null };
         return { kind: 'team', thing: null };
       default:
         return { kind: 'other', thing: null, label: label(tool) };

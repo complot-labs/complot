@@ -1,4 +1,5 @@
 import type { Agent, AgentQuestion, AgentStatus, Delegation } from '../../shared/agents';
+import type { Ending } from '../../shared/routine-life';
 import type { Item, MessageOrigin, ProviderStatus, SessionControl } from '../../shared/sessions';
 
 /**
@@ -408,4 +409,29 @@ export function lifeWords(chain: readonly Delegation[], status: AgentStatus | nu
     case 'refused':
       return `not taken${last.error === null ? '' : ` (${last.error})`}`;
   }
+}
+
+const ENDED_BY: Readonly<Record<Ending['by'], string>> = {
+  person: 'the person ended it',
+  agent: 'its agent ended it',
+  date: 'its last day passed',
+  ran: 'it ran once, as it was meant to',
+};
+
+/** One ended watch or routine, for the chief of staff to judge whether it still has a use. */
+export function endedLine(item: {
+  readonly kind: 'watch' | 'routine';
+  readonly id: string;
+  readonly name: string;
+  readonly agent: string;
+  readonly ending: Ending;
+  readonly why: string | null;
+}): string {
+  const parts = [
+    `- [${item.id}] ${item.kind} "${item.name}" of ${item.agent}`,
+    `ended ${new Date(item.ending.at).toISOString().slice(0, 10)}: ${ENDED_BY[item.ending.by]}`,
+  ];
+  if (item.ending.reason.trim() !== '') parts.push(`because ${item.ending.reason.trim()}`);
+  if (item.why !== null && item.why.trim() !== '') parts.push(`it was for: ${item.why.trim()}`);
+  return parts.join(' · ');
 }

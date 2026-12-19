@@ -170,6 +170,8 @@ export interface AgentToolHost extends RoutineLifeHost {
   /** A plain question of an agent on the chief's task, answered for the person. */
   answerQuestion(agentId: string, agent: string, answer: string): string;
   teamStatus(agentId: string): string;
+  /** The chief of staff: lists what has ended in the team (no ids) or removes those named. */
+  removeEnded(agentId: string, ids: readonly string[]): string;
   assign(input: {
     readonly agentId: string;
     readonly threadId: string | null;
@@ -901,6 +903,30 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         },
         (input, context) =>
           host.answerQuestion(caller(context).agentId, str(input.agent), str(input.answer)),
+      ),
+      teamTool(
+        'remove_ended',
+        'Tidy the watches and routines that have ended. Call it with no ids to list them, with how and why each ended. Then call it with the ids of the ones that clearly have no use any more (the person said stop, the event is over, a one-time thing is done). Leave any you cannot judge. Only ended ones can be removed.',
+        {
+          type: 'object',
+          properties: {
+            ids: {
+              type: 'array',
+              description:
+                'The ids from the list (or names) to remove. Leave out to list what has ended.',
+              items: { type: 'string', maxLength: 80 },
+              maxItems: 50,
+            },
+          },
+          additionalProperties: false,
+        },
+        (input, context) =>
+          host.removeEnded(
+            caller(context).agentId,
+            Array.isArray(input.ids)
+              ? input.ids.filter((id): id is string => typeof id === 'string')
+              : [],
+          ),
       ),
       teamTool(
         'delegations',

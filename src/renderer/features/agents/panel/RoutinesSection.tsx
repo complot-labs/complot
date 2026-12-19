@@ -965,12 +965,16 @@ function BriefingOffer() {
  * The agent's routines (what it does at a time), as rows of the "On its own" card, which holds
  * the one Add, the note and the way to the schedule.
  */
-export function RoutineRows({ agent }: { readonly agent: Agent }) {
+export function RoutineRows({
+  agent,
+  which = 'alive',
+}: {
+  readonly agent: Agent;
+  /** The ones that run, or the ended ones kept a while (the card's closed "Ended" line). */
+  readonly which?: 'alive' | 'ended';
+}) {
   const routines = useRoutines(agent.id);
-  // Ended routines are kept a while, after the ones that run.
-  const listed = [...routines.list].sort(
-    (a, b) => Number(a.ended != null) - Number(b.ended != null),
-  );
+  const listed = routines.list.filter((routine) => (routine.ended != null) === (which === 'ended'));
   const { detailsFocus } = useAgents();
   const [focused, setFocused] = useState<string | null>(null);
   // A notice named one routine: it is marked until the person looks elsewhere.
@@ -979,12 +983,15 @@ export function RoutineRows({ agent }: { readonly agent: Agent }) {
   }
   return (
     <>
-      {routines.phase === 'error' && <p className="ag-detail-note">{routines.error}</p>}
-      {routines.phase === 'ready' &&
+      {which === 'alive' && routines.phase === 'error' && (
+        <p className="ag-detail-note">{routines.error}</p>
+      )}
+      {which === 'alive' &&
+        routines.phase === 'ready' &&
         agent.primary &&
         !routines.list.some((routine) => routine.briefing) && <BriefingOffer />}
-      {routines.list.length > 0 && (
-        <ul className="ag-routines" data-list="routines">
+      {listed.length > 0 && (
+        <ul className="ag-routines" data-list="routines" data-which={which}>
           {listed.map((routine) => (
             <RoutineRow
               key={routine.id}

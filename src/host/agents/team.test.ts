@@ -142,6 +142,41 @@ describe('team tools', () => {
     expect(status).not.toContain('- Lead');
   });
 
+  it('tidies what has ended: lists it with how and why, removes only ended ones it names', async () => {
+    const { core, say, items, writer, scout, chief } = await team();
+    // Kept in the store as the app keeps them (addresses are read only inside the app).
+    const watch = (agentId: string, name: string, reason: string) =>
+      core.watches.create(
+        {
+          agentId,
+          kind: 'address',
+          name,
+          target: { kind: 'address', url: 'http://127.0.0.1:9/feed.json', part: null },
+          instruction: 'Tell me.',
+          reason,
+          life: { kind: 'always' },
+        },
+        Date.now(),
+      );
+    const match = watch(writer.id, 'Match', 'you want the live score');
+    const fare = watch(scout.id, 'Fare', 'you want the fare to drop');
+    const live = watch(scout.id, 'Live', 'you want each post');
+    core.watches.end(match.id, { at: Date.now(), by: 'person', reason: 'the match is over' });
+    core.watches.end(fare.id, { at: Date.now(), by: 'agent', reason: 'paused for now' });
+    await say(chief.id, call('remove_ended', {}));
+    const thread = core.require(chief.id).mainThreadId as string;
+    const listed = results(items(thread)).at(-1) ?? '';
+    expect(listed).toContain(`[${match.id}] watch "Match" of Writer`);
+    expect(listed).toContain('the person ended it · because the match is over');
+    expect(listed).toContain('"Fare" of Scout');
+    expect(listed).not.toContain('"Live"');
+    await say(chief.id, call('remove_ended', { ids: [match.id, 'Live'] }));
+    expect(results(items(thread)).at(-1)).toContain('Removed: Match.');
+    expect(core.watches.get(match.id)).toBeNull();
+    expect(core.watches.get(fare.id)?.ended).not.toBeNull();
+    expect(core.watches.get(live.id)?.ended).toBeNull();
+  });
+
   it('assigns a task, returns at once, and brings the answer back naming the delegation', async () => {
     const { core, say, items, events, writer, chief, settled } = await team();
     await say(chief.id, call('assign', { agent: 'Writer', task: 'Draft the launch note.' }));

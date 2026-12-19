@@ -57,7 +57,13 @@ import { clockTime, type Language } from '../../shared/i18n';
 import { levelOf, spendingAt } from '../../shared/levels';
 import type { NotifyAbout } from '../../shared/notify';
 import type { SpeaksFirst } from '../../shared/presence';
-import { cleanReason, type Life, LifeError, parseLife } from '../../shared/routine-life';
+import {
+  cleanReason,
+  type Ending,
+  type Life,
+  LifeError,
+  parseLife,
+} from '../../shared/routine-life';
 import type {
   Item,
   ItemOp,
@@ -95,7 +101,7 @@ import { agentApprovals, appDetail, lateAnswerText, TaskAllowances, waitOf } fro
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
 import { BriefingStore } from './briefings';
 import { attentionCauses, type Cause, CheckInStore, nextWait, statusCause } from './checkins';
-import { type ChiefCreates, stateWords } from './chief';
+import { type ChiefCreates, endedLine, stateWords } from './chief';
 import {
   type DelegationRecord,
   DelegationStore,
@@ -1844,6 +1850,49 @@ export class AgentsCore {
     return routine;
   }
 
+  /**
+   * The chief of staff tidies what has ended: with no ids, every ended watch and routine of the
+   * team, with how and why it ended; with ids (or names), those removed. Only what has ended is
+   * ever removed here: a running one is left as it is.
+   */
+  removeEnded(agentId: string, ids: readonly string[]): string {
+    this.#leader(agentId);
+    const names = new Map(this.store.list().map((agent) => [agent.id, agent.name]));
+    const ended = [
+      // What it is goes last: a watch's own `kind` (what it follows) must not stand for it.
+      ...this.watches.list(null).map((w) => ({ ...w, kind: 'watch' as const })),
+      ...this.routines.list(null).map((r) => ({ ...r, kind: 'routine' as const })),
+    ].filter((item) => item.ended != null);
+    if (ids.length === 0) {
+      return ended.length === 0
+        ? 'Nothing has ended.'
+        : ended
+            .map((item) =>
+              endedLine({
+                kind: item.kind,
+                id: item.id,
+                name: item.name,
+                agent: names.get(item.agentId) ?? '?',
+                ending: item.ended as Ending,
+                why: item.reason ?? null,
+              }),
+            )
+            .join('\n');
+    }
+    const wanted = new Set(ids.map((id) => id.trim().toLowerCase()));
+    const removed: string[] = [];
+    for (const item of ended) {
+      if (!wanted.has(item.id.toLowerCase()) && !wanted.has(item.name.trim().toLowerCase()))
+        continue;
+      if (item.kind === 'watch') this.removeWatch(item.id);
+      else this.removeRoutine(item.id);
+      removed.push(item.name);
+    }
+    return removed.length === 0
+      ? 'None of those has ended: nothing removed. Call it with no ids to see what has ended.'
+      : `Removed: ${removed.join(', ')}. Say it in one line of your brief.`;
+  }
+
   removeRoutine(id: string): void {
     const routine = this.routines.get(id);
     if (routine === null) return;
@@ -2046,6 +2095,7 @@ export class AgentsCore {
       answerQuestion: (agentId, name, answer) =>
         this.lead.answer(this.#leader(agentId), this.#named(name), answer),
       teamStatus: (agentId) => this.#teamStatus(this.#leader(agentId)),
+      removeEnded: (agentId, ids) => this.removeEnded(agentId, ids),
       assign: (input) => this.#assign(input),
       delegationLines: (agentId) => this.lead.lines(this.#leader(agentId)),
       teamDigest: (agentId, since) => {
