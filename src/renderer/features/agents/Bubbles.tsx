@@ -18,7 +18,6 @@ import { Face } from '../motif/face/Face';
 import {
   FileCard as MediaFileCard,
   NoticeLine,
-  Prose,
   RequestCard,
   type RequestItem,
   type TimelineRow,
@@ -41,6 +40,7 @@ import { answeredByChief, chiefDraws, NewsLine, useAnsweredBy } from './chief/Pe
 import { failureWords } from './chief/refusal';
 import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
+import { Folded } from './Folded';
 import { clock, dayLabel, whenWords } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
@@ -330,7 +330,7 @@ function peerWords(
     return {
       caption: c.mentionIn(origin.name ?? c.someone, origin.room),
       said: origin.said,
-      prose: false,
+      prose: true,
     };
   }
   const about = origin.about ?? null;
@@ -338,7 +338,7 @@ function peerWords(
   if (about?.kind === 'delegation') {
     switch (about.direction) {
       case 'task':
-        return { caption: c.taskFrom(origin.name), said, prose: false };
+        return { caption: c.taskFrom(origin.name), said, prose: true };
       case 'answer':
         return { caption: c.answerFrom(origin.name), said, prose: true };
       default:
@@ -356,11 +356,11 @@ function peerWords(
       case 'failure':
         return { caption: c.noReplyFrom(origin.name), said, prose: false };
       default:
-        return { caption: s.fromAgent(origin.name), said, prose: false };
+        return { caption: s.fromAgent(origin.name), said, prose: true };
     }
   }
-  // A message with nothing about it is drawn as it came.
-  return { caption: s.fromAgent(origin.name), said, prose: false };
+  // A message with nothing about it is drawn as it came, whole.
+  return { caption: s.fromAgent(origin.name), said, prose: true };
 }
 
 type PeerOrigin = Extract<MessageOrigin, { kind: 'agent' } | { kind: 'room' }>;
@@ -393,7 +393,8 @@ function PeerMessage({ row, place }: { readonly row: Row<'user'>; readonly place
         {place.startsRun && !task && <span className="ab-caption">{words.caption}</span>}
         {words.said !== null && words.said.trim() !== '' && (
           <div className={words.prose ? 'ab-bubble' : 'ab-bubble ab-plain'}>
-            {words.prose ? <Prose text={words.said} /> : words.said}
+            {/* What one agent sent another reads whole, as written; a long one folds. */}
+            {words.prose ? <Folded text={words.said} /> : words.said}
           </div>
         )}
       </div>

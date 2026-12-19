@@ -381,6 +381,8 @@ export const agentsStrings = defineStrings({
     onItsOwnAdd: 'Add',
     addAtTime: 'At a time',
     addWhenHappens: 'When something happens',
+    // What has ended, out of the list: one closed line that opens its history.
+    endedCount: (count: number) => `Ended · ${count}`,
     tools: 'Tools',
     danger: 'Danger',
     unrestricted: (label: string) =>
@@ -970,6 +972,7 @@ export const agentsStrings = defineStrings({
     onItsOwnAdd: 'Agregar',
     addAtTime: 'A una hora',
     addWhenHappens: 'Cuando pase algo',
+    endedCount: (count: number) => `Terminados · ${count}`,
     tools: 'Herramientas',
     danger: 'Peligro',
     unrestricted: (label: string) =>

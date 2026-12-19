@@ -373,11 +373,12 @@
   }
   /* A message to another agent: its words when they need more than the event's line, and
      the reply under "replied", a few lines at most (the whole is in the other conversation). */
+  /* What was sent and its reply read whole under the event, as written: a paragraph reads from
+     its start edge, not centred; a long one folds (Folded), it is never clamped here. */
+  .ch-msg-words,
   .ch-msg-reply {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
+    min-width: 0;
+    text-align: start;
   }
   /* Not taken is a caution; a task that failed is said in the ink every failure has. */
   .ch-deleg-problem[data-tone="bad"] {

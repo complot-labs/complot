@@ -1229,6 +1229,26 @@
       display: block;
     }
   }
+  /* What one agent sent another, whole: folded to eight lines, "Show all" opens it in place. */
+  .ab-folded {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .ab-folded-text {
+    max-width: 100%;
+    max-height: calc(var(--type-ui-line) * 8);
+    overflow: hidden;
+    .ab-folded[data-whole] > & {
+      max-height: none;
+    }
+    .ab-folded[data-cut]:not([data-whole]) > & {
+      mask-image: linear-gradient(to bottom, black 70%, transparent);
+    }
+  }
   .ab-said-more {
     color: var(--text-2);
     font-size: var(--type-micro);
@@ -2407,6 +2427,30 @@
     white-space: nowrap;
   }
   /* New routine, and the way to the schedule: one quiet action on the button's baseline. */
+  /* What has ended: one quiet closed line under the live rows; open, their history under it. */
+  .ag-ended {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .ag-ended-toggle {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+    border-radius: var(--r-xs);
+    &:hover {
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
   .ag-routines-start {
     align-items: center;
     gap: var(--space-12);

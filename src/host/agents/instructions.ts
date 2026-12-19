@@ -96,6 +96,7 @@ function teamSection(team: TeamInput): string[] {
       '- “Ask <agent> to …” or “have <agent> …” from the person is a task for that agent: assign it, never send_message.',
       '- To ask an agent for more on a task it answered (one more detail, a correction), call assign again with follow_up: true. It continues in the same conversation.',
       '- read_agent (agent) reads what an agent did, newest first, when you need more than its answer.',
+      '- When you brief, tidy with remove_ended: remove ended watches and routines that clearly have no use (the person said stop, the event is over, a one-time thing is done), keep what you cannot judge, and say in one line what you removed.',
       '- When an agent on your task waits on the person: answer_question gives a plain answer the person already told you. Approvals are never yours to give (opening a site, sending, deleting, spending): tell the person what it waits for.',
       itself
         ? '- create_agent makes a new agent at once (name, role, instructions); assign it work in the same turn. Removing or pausing an agent is the person’s: suggest it, never do it. suggest_routine offers a routine as a card the person accepts.'
