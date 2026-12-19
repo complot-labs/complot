@@ -221,7 +221,7 @@ function Pointer({ working }: { readonly working: boolean }) {
       )}
       <div className="ly-pointer" style={{ transform: `translate(${act.x}px, ${act.y}px)` }}>
         {(act.kind === 'click' || act.kind === 'drag') && <span key={act.n} className="ly-ring" />}
-        <svg className="ly-arrow" viewBox="0 0 16 20" width="16" height="20" aria-hidden="true">
+        <svg className="ly-arrow" viewBox="0 0 16 20" width="26" height="32" aria-hidden="true">
           <path d="M1 1 L1 16 L5 12.5 L7.8 18.8 L10.4 17.7 L7.7 11.6 L12.6 11.6 Z" />
         </svg>
       </div>

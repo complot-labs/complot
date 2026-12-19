@@ -50,6 +50,17 @@
     left: 0;
     transition: transform var(--dur-slide) var(--ease-move);
     will-change: transform;
+    /* A soft disc in the agent's colour under the tip: the arrow alone is lost on a white page. */
+    &::before {
+      content: "";
+      position: absolute;
+      top: -1.25rem;
+      left: -1.25rem;
+      width: 2.5rem;
+      height: 2.5rem;
+      background: color-mix(in srgb, var(--ly-color) 18%, transparent);
+      border-radius: var(--r-full);
+    }
   }
 
   .ly-arrow {
@@ -63,10 +74,10 @@
 
   .ly-ring {
     position: absolute;
-    top: -0.875rem;
-    left: -0.875rem;
-    width: 1.75rem;
-    height: 1.75rem;
+    top: -1.25rem;
+    left: -1.25rem;
+    width: 2.5rem;
+    height: 2.5rem;
     border: 2px solid var(--ly-color);
     border-radius: var(--r-full);
     animation: ly-ring calc(var(--dur-4) * 2) var(--ease-out) forwards;
