@@ -1,10 +1,22 @@
 import { join } from 'node:path';
 import { WebContentsView } from 'electron';
 import type { Logger } from '../../node/log';
-import type { MainToViews } from '../../shared/browser';
-import { LAYER_IPC, type LayerModel, layerPlace, parseLayerAct } from '../../shared/layer';
+import type { MainToViews, PreviewAction } from '../../shared/browser';
+import {
+  LAYER_IPC,
+  type LayerModel,
+  layerPlace,
+  type PointerAction,
+  parseLayerAct,
+} from '../../shared/layer';
 import type { BrowserEngine } from './engine';
 import type { Tab } from './tab';
+
+/** Where the agents' acts come from, on screen pixels, and each page's latest. */
+export interface LayerActs {
+  onAct(listener: (tabId: string, action: PreviewAction) => void): () => void;
+  lastAct(tabId: string): PreviewAction | null;
+}
 
 /** Unused this long, the layer's document goes: it costs a renderer process while it lives. */
 const IDLE_MS = 60_000;
@@ -22,6 +34,7 @@ const IDLE_MS = 60_000;
  */
 export class StageLayer {
   readonly #engine: BrowserEngine;
+  readonly #acts: LayerActs;
   readonly #url: string;
   readonly #send: (message: MainToViews) => void;
   readonly #focusApp: () => void;
@@ -41,6 +54,8 @@ export class StageLayer {
 
   constructor(options: {
     engine: BrowserEngine;
+    /** The agents' acts on their pages, on screen pixels (`Previews`). */
+    acts: LayerActs;
     /** The layer's document, beside the window's own. */
     url: string;
     send: (message: MainToViews) => void;
@@ -49,10 +64,15 @@ export class StageLayer {
     log: Logger;
   }) {
     this.#engine = options.engine;
+    this.#acts = options.acts;
     this.#url = options.url;
     this.#send = options.send;
     this.#focusApp = options.focusApp;
     this.#log = options.log;
+    // What the agent does on the page it floats over: the pointer shows it to the person watching.
+    this.#unlisten = this.#acts.onAct((tabId, action) => {
+      if (tabId === this.#tabId) this.#point(action);
+    });
   }
 
   /** Shows `model` over the page of `tabId`; `null` takes the layer away. */
@@ -68,7 +88,8 @@ export class StageLayer {
     clearTimeout(this.#idle);
     const before = this.#model;
     this.#model = model;
-    if (this.#tabId !== tabId) {
+    const moved = this.#tabId !== tabId;
+    if (moved) {
       this.#detach();
       this.#tabId = tabId;
     }
@@ -83,18 +104,47 @@ export class StageLayer {
       }
     }
     view.webContents.send(LAYER_IPC.model, model);
+    // A pointer that comes to a page (another page, or watched again) starts where the agent
+    // acted last on it, or at rest.
+    if (this.#ready && model.watching && (moved || before?.watching !== true)) this.#catchUp();
   }
 
+  /** The view and its document go; it comes back on the next model. */
   destroy(): void {
     clearTimeout(this.#idle);
     this.#detach();
-    this.#unlisten?.();
-    this.#unlisten = null;
     const view = this.#view;
     this.#view = null;
     this.#ready = false;
     this.#folded = false;
     if (view !== null && !view.webContents.isDestroyed()) view.webContents.close();
+  }
+
+  /** The window's port closed: the layer goes for good. */
+  dispose(): void {
+    this.destroy();
+    this.#unlisten?.();
+    this.#unlisten = null;
+  }
+
+  /** One act of the agent's to the pointer, while the person watches the page. */
+  #point(action: PointerAction): void {
+    const contents = this.#view?.webContents;
+    if (contents === undefined || contents.isDestroyed() || !this.#ready) return;
+    if (this.#model?.watching !== true) return;
+    contents.send(LAYER_IPC.action, action);
+  }
+
+  /** The page's latest act again, placed without its mark; at rest where there is none. */
+  #catchUp(): void {
+    const tabId = this.#tabId;
+    if (tabId === null) return;
+    const last = this.#acts.lastAct(tabId);
+    this.#point(
+      last === null
+        ? { kind: 'rest', x: null, y: null, box: null, replay: true }
+        : { ...last, replay: true },
+    );
   }
 
   #ensure(): WebContentsView {
@@ -123,12 +173,6 @@ export class StageLayer {
       this.#log.warn('the layer document is gone');
       this.destroy();
     });
-    // What the agent does on the page it floats over: the pointer shows it to the person watching.
-    this.#unlisten = this.#engine.listen((event) => {
-      if (event.type !== 'action' || event.tabId !== this.#tabId) return;
-      if (this.#model?.watching !== true || contents.isDestroyed()) return;
-      contents.send(LAYER_IPC.action, event.action);
-    });
     this.#view = view;
     this.#ready = false;
     void contents.loadURL(this.#url).catch((error: unknown) => {
@@ -147,6 +191,8 @@ export class StageLayer {
       case 'ready':
         this.#ready = true;
         this.#attach();
+        // Acts that came while its document loaded were not heard: it starts where the last was.
+        if (this.#model?.watching === true) this.#catchUp();
         return;
       case 'size':
         this.#radius = act.radius;

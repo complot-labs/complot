@@ -20,9 +20,12 @@ import {
   type LayerModel,
   type LayerWords,
   layerPlace,
+  type PointerState,
   parseLayerModel,
+  pointerAfter,
 } from '../../shared/layer';
 import { Icon } from '../ui/Icon';
+import { AgentPointer, restIn, useJustActed } from './Pointer';
 
 interface LayerBridge {
   onModel(listener: (model: unknown) => void): void;
@@ -144,88 +147,43 @@ export function Layer() {
           )}
         </div>
       )}
-      {model.watching && <Pointer working={model.state?.tone === 'busy'} />}
+      {model.watching && (
+        <Pointer works={model.pointer} name={model.name} color={model.color} viewport={viewport} />
+      )}
     </div>
   );
 }
 
-interface Act {
-  readonly x: number;
-  readonly y: number;
-  readonly kind: string;
-  /** The field acted on, for a press of keys: it is marked. */
-  readonly field: { x: number; y: number; width: number; height: number } | null;
-  /** Grows with every act: a new press ring for each. */
-  readonly n: number;
-}
-
-function num(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
 /**
- * The agent's pointer, drawn where the person sees the page and nowhere in it: the page
- * never meets it, and what the agent reads of the page never holds it. It travels to where
- * the agent acts and marks the act, rests where it last acted, and fades while the agent rests.
+ * The agent's pointer over the page watched large. It is there from the moment the agent
+ * works on the page, at rest until it acts; it goes to each act main forwards (`replay`: the
+ * page's latest act, for a pointer that came late; `rest`: a page not acted on yet), and fades
+ * only once the agent rests and has not acted for a few seconds.
  */
-function Pointer({ working }: { readonly working: boolean }) {
-  const [act, setAct] = useState<Act | null>(null);
+function Pointer({
+  works,
+  name,
+  color,
+  viewport,
+}: {
+  readonly works: boolean;
+  readonly name: string;
+  readonly color: string;
+  readonly viewport: { readonly width: number; readonly height: number };
+}) {
+  const [state, setState] = useState<PointerState | null>(null);
   useEffect(() => {
-    let n = 0;
-    bridge.onAction((raw) => {
-      const a = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-      const b = (typeof a.box === 'object' && a.box !== null ? a.box : null) as Record<
-        string,
-        unknown
-      > | null;
-      const field =
-        b !== null &&
-        num(b.x) !== null &&
-        num(b.y) !== null &&
-        num(b.width) !== null &&
-        num(b.height) !== null
-          ? {
-              x: b.x as number,
-              y: b.y as number,
-              width: b.width as number,
-              height: b.height as number,
-            }
-          : null;
-      const kind = typeof a.kind === 'string' ? a.kind : 'move';
-      setAct((before) => {
-        const x = num(a.x) ?? (field === null ? null : field.x + Math.min(12, field.width / 2));
-        const y = num(a.y) ?? (field === null ? null : field.y + field.height / 2);
-        if (x === null || y === null) {
-          return before === null || field === null ? before : { ...before, kind, field, n: ++n };
-        }
-        n += 1;
-        return { x, y, kind, field, n };
-      });
-    });
+    bridge.onAction((raw) => setState((before) => pointerAfter(before, raw)));
   }, []);
-  if (act === null) return null;
-  const typing = act.kind === 'type' || act.kind === 'key';
+  const acted = useJustActed(state);
   return (
-    <div className="ly-pointer-layer" data-idle={working ? undefined : ''} aria-hidden="true">
-      {typing && act.field !== null && (
-        <span
-          key={act.n}
-          className="ly-field"
-          style={{
-            left: act.field.x,
-            top: act.field.y,
-            width: act.field.width,
-            height: act.field.height,
-          }}
-        />
-      )}
-      <div className="ly-pointer" style={{ transform: `translate(${act.x}px, ${act.y}px)` }}>
-        {(act.kind === 'click' || act.kind === 'drag') && <span key={act.n} className="ly-ring" />}
-        <svg className="ly-arrow" viewBox="0 0 16 20" width="26" height="32" aria-hidden="true">
-          <path d="M1 1 L1 16 L5 12.5 L7.8 18.8 L10.4 17.7 L7.7 11.6 L12.6 11.6 Z" />
-        </svg>
-      </div>
-    </div>
+    <AgentPointer
+      state={state}
+      rest={restIn(viewport)}
+      shown={works || acted}
+      name={name}
+      color={color}
+    />
   );
 }
 

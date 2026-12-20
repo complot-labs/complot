@@ -1,5 +1,6 @@
 import type { Logger } from '../../node/log';
-import type { MainToViews, ProfileId } from '../../shared/browser';
+import type { MainToViews, PreviewAction, ProfileId } from '../../shared/browser';
+import { onScreen } from '../../shared/layer';
 import type { BrowserEngine, EngineLocalEvent } from './engine';
 import { type Shot, type ThumbSink, Thumbs } from './thumbs';
 
@@ -48,6 +49,11 @@ export class Previews {
   readonly #thumbs: Thumbs;
   /** One sink per port, so a closed port stops every card it watched for. */
   readonly #sinks = new WeakMap<(message: MainToViews) => void, ThumbSink>();
+  /** The cards on screen, by id: the agent's acts on their page go to them too. */
+  readonly #cards = new Map<string, { tabId: string; send: (message: MainToViews) => void }>();
+  /** Each page's latest act, on screen pixels: a pointer that comes to the page late starts there. */
+  readonly #acts = new Map<string, PreviewAction>();
+  readonly #actListeners = new Set<(tabId: string, action: PreviewAction) => void>();
 
   constructor(engine: BrowserEngine, log: Logger) {
     this.#engine = engine;
@@ -66,11 +72,32 @@ export class Previews {
     width: number,
     height: number,
   ): void {
+    const before = this.#cards.get(id);
+    this.#cards.set(id, { tabId, send });
     this.#thumbs.watch(id, tabId, width, height, this.#sinkOf(send));
+    // A card that comes on screen while the agent works shows its pointer where it acted last.
+    const last = this.#acts.get(tabId);
+    if (last !== undefined && before?.tabId !== tabId) {
+      send({ type: 'thumbAct', thumbId: id, tabId, action: { ...last, replay: true } });
+    }
   }
 
   thumbStop(id: string): void {
+    this.#cards.delete(id);
     this.#thumbs.unwatch(id);
+  }
+
+  /** The latest act of the agent's on a page, on screen pixels; `null` before any. */
+  lastAct(tabId: string): PreviewAction | null {
+    return this.#acts.get(tabId) ?? null;
+  }
+
+  /** Every act of an agent's on a page, on screen pixels (the page's zoom applied). */
+  onAct(listener: (tabId: string, action: PreviewAction) => void): () => void {
+    this.#actListeners.add(listener);
+    return () => {
+      this.#actListeners.delete(listener);
+    };
   }
 
   start(
@@ -111,6 +138,7 @@ export class Previews {
   stopAll(send: (message: MainToViews) => void): void {
     for (const preview of [...this.#previews.values()])
       if (preview.send === send) this.stop(preview.id);
+    for (const [id, card] of [...this.#cards]) if (card.send === send) this.#cards.delete(id);
     this.#thumbs.unwatchAll(this.#sinkOf(send));
   }
 
@@ -161,6 +189,9 @@ export class Previews {
         data: small.toPNG().toString('base64'),
         width: shown.width,
         height: shown.height,
+        // Drawn at the screen's density, so one on-screen pixel of the page is `scale` of the
+        // card's: the pointer over the card goes where the agent acted.
+        scale: full.width / size.width,
       };
     } catch (error) {
       this.#log.debug('thumbnail failed', { tab: tabId, error });
@@ -178,6 +209,7 @@ export class Previews {
         }
         return;
       case 'closed':
+        this.#acts.delete(event.tabId);
         this.#thumbs.closed(event.tabId);
         for (const preview of this.#previews.values()) {
           if (preview.tabId === event.tabId) this.#resolve(preview, false);
@@ -193,14 +225,25 @@ export class Previews {
           }
         }
         return;
-      case 'action':
+      case 'action': {
         this.#thumbs.changed(event.tabId);
         for (const preview of this.#previews.values()) {
           if (preview.tabId === event.tabId) {
             preview.send({ type: 'action', previewId: preview.id, action: event.action });
           }
         }
+        // The pointer is drawn over the page as the screen shows it: at its zoom.
+        const zoom = this.#engine.find(event.tabId)?.contents?.getZoomFactor() ?? 1;
+        const action = onScreen(event.action, zoom);
+        this.#acts.set(event.tabId, action);
+        for (const [thumbId, card] of this.#cards) {
+          if (card.tabId === event.tabId) {
+            card.send({ type: 'thumbAct', thumbId, tabId: event.tabId, action });
+          }
+        }
+        for (const listener of [...this.#actListeners]) listener(event.tabId, action);
         return;
+      }
       case 'cdp':
         if (event.method === 'Page.screencastFrame') {
           this.#thumbs.changed(event.tabId);

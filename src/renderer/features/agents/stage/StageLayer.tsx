@@ -52,6 +52,7 @@ export const StageLayer = memo(function StageLayer({
   threadId,
   tabId,
   held,
+  pointer,
   panel,
 }: {
   readonly agent: Agent;
@@ -61,6 +62,8 @@ export const StageLayer = memo(function StageLayer({
   readonly tabId: string;
   /** The person holds the page: its turn waits on them, the page's pill says so. */
   readonly held: boolean;
+  /** The agent works on this page: its pointer is on it (`pointerShown`). */
+  readonly pointer: boolean;
   /** The conversation may be drawn over the page: the column beside it is hidden. */
   readonly panel: boolean;
 }) {
@@ -90,6 +93,7 @@ export const StageLayer = memo(function StageLayer({
       ? null
       : {
           watching: !held,
+          pointer: pointer && !held,
           panel: drawn,
           folded,
           side,

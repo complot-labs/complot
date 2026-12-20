@@ -460,6 +460,18 @@ export type MainToViews =
       readonly data: string;
       readonly width: number;
       readonly height: number;
+      /** The picture's pixels per on-screen pixel of the page: where the agent's pointer goes. */
+      readonly scale: number;
+    }
+  /**
+   * An agent's act on the page a card shows, in the page's on-screen pixels: the card's
+   * pointer goes there. `replay`: its latest act, for a card that came on screen late.
+   */
+  | {
+      readonly type: 'thumbAct';
+      readonly thumbId: string;
+      readonly tabId: string;
+      readonly action: PreviewAction & { readonly replay?: boolean };
     };
 
 // ------------------------------------------------------------------ settings

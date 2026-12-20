@@ -14,6 +14,8 @@ export interface Shot {
   readonly data: string;
   readonly width: number;
   readonly height: number;
+  /** Its pixels per on-screen pixel of the page: where the agent's pointer is drawn over it. */
+  readonly scale: number;
 }
 
 /** Where a picture goes: the card that asked for it. */

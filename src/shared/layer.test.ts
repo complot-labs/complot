@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { LAYER, type LayerModel, layerPlace, parseLayerAct, parseLayerModel } from './layer';
+import {
+  LAYER,
+  type LayerModel,
+  layerPlace,
+  onScreen,
+  parseLayerAct,
+  parseLayerModel,
+  pointerAfter,
+} from './layer';
 
 const model: LayerModel = {
   watching: true,
+  pointer: true,
   panel: true,
   folded: false,
   side: 'end',
@@ -107,5 +116,65 @@ describe('layerPlace', () => {
   it('is not drawn where the page has no room for it', () => {
     expect(layerPlace({ width: 200, height: 800 }, false, 'end', null)).toBeNull();
     expect(layerPlace({ width: 1200, height: 100 }, false, 'end', null)).toBeNull();
+  });
+});
+
+describe('the pointer', () => {
+  const click = { kind: 'click', x: 120, y: 80, box: null, label: 'Click' };
+
+  it('is not taken without the flag that says the agent works on the page', () => {
+    const { pointer: _, ...without } = model;
+    expect(parseLayerModel(without)).toBeNull();
+  });
+
+  it('stays at rest through acts without a point, and goes to the first act with one', () => {
+    const opened = pointerAfter(null, { kind: 'navigate', x: null, y: null, box: null });
+    expect(opened).toMatchObject({ x: null, y: null, kind: 'navigate', quiet: false });
+    const read = pointerAfter(opened, { kind: 'read', x: null, y: null, box: null });
+    expect(read).toMatchObject({ x: null, y: null, kind: 'read', n: 2 });
+    expect(pointerAfter(read, click)).toMatchObject({ x: 120, y: 80, kind: 'click', n: 3 });
+  });
+
+  it('keeps its place on a read after an act, and goes to a field acted on without a point', () => {
+    const at = pointerAfter(null, click);
+    expect(pointerAfter(at, { kind: 'read', x: null, y: null, box: null })).toMatchObject({
+      x: 120,
+      y: 80,
+      kind: 'read',
+    });
+    const field = { x: 40, y: 200, width: 300, height: 32 };
+    expect(pointerAfter(at, { kind: 'type', x: null, y: null, box: field })).toMatchObject({
+      x: 52,
+      y: 216,
+      field,
+    });
+  });
+
+  it('goes back to rest on a new page, and places a replayed act without its mark', () => {
+    const at = pointerAfter(null, click);
+    expect(pointerAfter(at, { kind: 'rest', replay: true })).toMatchObject({
+      x: null,
+      y: null,
+      quiet: true,
+    });
+    expect(pointerAfter(null, { ...click, replay: true })).toMatchObject({ x: 120, quiet: true });
+  });
+
+  it('refuses what is not a point on a page', () => {
+    const at = pointerAfter(null, click);
+    expect(pointerAfter(at, { kind: 'click', x: Number.NaN, y: 1e9, box: null })).toMatchObject({
+      x: 120,
+      y: 80,
+    });
+    expect(pointerAfter(at, { kind: 'paint', x: 1, y: 2, box: null })?.kind).toBe('move');
+    expect(pointerAfter(at, 'click')).toBe(at);
+  });
+
+  it('lands where the page is drawn at any zoom', () => {
+    const box = { x: 10, y: 20, width: 100, height: 30 };
+    const zoomed = onScreen({ kind: 'type', x: 50, y: 40, box, label: 'Type' }, 1.5);
+    expect(zoomed).toMatchObject({ x: 75, y: 60, box: { x: 15, y: 30, width: 150, height: 45 } });
+    const plain = { kind: 'read' as const, x: null, y: null, box: null, label: 'Read' };
+    expect(onScreen(plain, 1.25)).toEqual(plain);
   });
 });
