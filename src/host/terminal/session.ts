@@ -61,6 +61,8 @@ export const HEADLESS_HIGH = 1024 * 1024;
 export const HEADLESS_LOW = 256 * 1024;
 /** A window that does not acknowledge for this long while the shell waits on it stops holding the shell. */
 export const STALE_PEER_MS = 10_000;
+/** Lines of output kept as plain text for a caller that reads a command's own words. */
+export const RECENT_LINES = 80;
 
 interface PeerState {
   ackSeq: number;
@@ -136,6 +138,8 @@ export class TerminalSession {
   readonly #serialize: SerializeAddon;
   readonly #modules: PtyModules;
   readonly #urls = new LocalUrlDetector();
+  /** The last lines the screen ended, as plain text (the Device tab reads a server's words). */
+  readonly #recent: string[] = [];
   readonly #peers = new Map<string, PeerState>();
   #pty: IPty | undefined;
   #pid = 0;
@@ -240,6 +244,11 @@ export class TerminalSession {
 
   get pid(): number {
     return this.#pid;
+  }
+
+  /** The last lines of output that ended, oldest first (at most {@link RECENT_LINES}). */
+  recentLines(): readonly string[] {
+    return [...this.#recent];
   }
 
   get info(): TerminalInfo {
@@ -563,6 +572,10 @@ export class TerminalSession {
     if (typed !== null && typed.y >= start && typed.y <= end) return;
     let text = '';
     for (let y = start; y <= end; y++) text += buffer.getLine(y)?.translateToString(true) ?? '';
+    if (text.trim() !== '') {
+      this.#recent.push(text.trimEnd());
+      if (this.#recent.length > RECENT_LINES) this.#recent.shift();
+    }
     if (this.#urls.feedLine(text)) this.#queueChanged();
   }
 

@@ -21,6 +21,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'host/agents/schedule.ts': "reads a zone's wall clock as numbers to compute the next run",
   'host/agents/instructions.ts': 'written for the model, in English, on a 24 hour clock',
   'host/agents/model-date.ts': "a routine's run tells the model today's date, in English",
+  'host/device/chrome.ts':
+    "runs inside the app under test, as the phone's own status bar clock in the page's language",
 };
 
 function sourceFiles(dir: string): string[] {

@@ -276,6 +276,11 @@ export class TerminalService {
     return this.#get(id).info;
   }
 
+  /** A session's last lines of output as plain text, oldest first; empty for one not known. */
+  recentLines(id: string): readonly string[] {
+    return this.#sessions.get(id)?.recentLines() ?? [];
+  }
+
   list(owner?: string): TerminalInfo[] {
     return [...this.#sessions.values()]
       .filter((session) => owner === undefined || session.owner === owner)

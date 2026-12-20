@@ -5,7 +5,7 @@
  * the settings schema. The rules themselves are in docs/words.md.
  */
 
-import { PROPER_NAMES } from './wording';
+import { PROPER_NAMES, PROPER_PAIRS } from './wording';
 
 export type WordRule =
   | 'lowercase-start'
@@ -252,6 +252,8 @@ export function checkWords(text: string, options: CheckOptions = {}): WordFindin
     if (/^["'“«(¿¡]/u.test(token)) return;
     if (!/^\p{Lu}\p{Ll}/u.test(word)) return;
     if (CAPITALIZED.has(word) || CAPITALIZED.has(word.replace(/[’']s$/u, ''))) return;
+    // The second word of a two-word name: Expo Go.
+    if (PROPER_PAIRS.some(([head, tail]) => head === previous && tail === word)) return;
     // A proper name that leads a compound: Windows-protected.
     if (word.includes('-') && CAPITALIZED.has(word.split('-')[0] ?? '')) return;
     // A chord of keys: Ctrl+Shift+P.

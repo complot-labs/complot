@@ -11,6 +11,7 @@ import {
 } from '../code/workbench';
 import { answerRequest, canAnswer, followThreads, rememberTab, showKind } from './actions';
 import { browserKind } from './browser/kind';
+import { registerDevice } from './device/kind';
 import { filesKind } from './files/kind';
 import { findKind, listKinds, registerDockKind } from './kinds';
 import { useLayout } from './store';
@@ -81,6 +82,7 @@ const FilesBridge = (props: SeamProps) => <Bridge kindId="files" {...props} />;
 const FileBridge = (props: SeamProps) => <Bridge kindId="file" {...props} />;
 const TerminalBridge = (props: SeamProps) => <Bridge kindId="terminal" {...props} />;
 const BrowserBridge = (props: SeamProps) => <Bridge kindId="browser" {...props} />;
+const DeviceBridge = (props: SeamProps) => <Bridge kindId="device" {...props} />;
 
 const hasThread = (): boolean => activeThread.get() !== null;
 
@@ -88,7 +90,7 @@ const hasThread = (): boolean => activeThread.get() !== null;
  * Everything the side panel of the Code section registers, in one call:
  *
  *  - the panel's body (`registerPanelHost`): the tab system;
- *  - its own tab kinds through the seam: `files`, `file`, `terminal`, `browser`;
+ *  - its own tab kinds through the seam: `files`, `file`, `terminal`, `browser`, `device`;
  *  - the answer to `panel.open(request)`;
  *  - the panel's open state and width per thread;
  *  - "Follow the agent": while the setting is on, the file the agent edits shows in the viewer;
@@ -104,6 +106,7 @@ export function registerDock(): () => void {
     registerDockKind(fileKind.seam, fileKind.extra, FileBridge),
     registerDockKind(terminalKind.seam, terminalKind.extra, TerminalBridge),
     registerDockKind(browserKind.seam, browserKind.extra, BrowserBridge),
+    registerDevice(DeviceBridge),
     registerPanelHost(DockPanel),
     // The tab system loads while the window is idle, so the panel's first frame is drawn whole.
     preloadHost(),

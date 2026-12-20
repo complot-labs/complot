@@ -688,6 +688,8 @@ describe('the guard itself', () => {
     expect(rules('Open pull requests on GitHub')).toEqual([]);
     expect(rules('Claude Code is not installed. Install it, then check again.')).toEqual([]);
     expect(rules('Weekly · Opus')).toEqual([]);
+    expect(rules('Scan with Expo Go')).toEqual([]);
+    expect(rules('Ready to Go')).toEqual(['title-case:Go']);
     expect(rules('Send with Shift+Enter')).toEqual([]);
     expect(rules('Abrir en Configuración')).toEqual([]);
   });

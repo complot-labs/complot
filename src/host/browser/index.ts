@@ -121,6 +121,7 @@ export default defineDomain('browser', {
       forgetAllowed: (profile) => browserTools.forget(profile),
       allowSpend: (profile, threadId, origin) => browserTools.allowSpend(profile, threadId, origin),
       partOf: (call, what, tabId) => browserTools.partOf(call, what, tabId),
+      cdp: (tabId, method, params) => core.call('cdp', { tabId, method, params, sessionId: null }),
       watchPages,
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
@@ -318,7 +319,7 @@ export default defineDomain('browser', {
       memory: () => (core.available ? core.call('metrics', undefined) : Promise.resolve([])),
       clearProfile: async (params) => {
         const profile = profileOf(record(params).profile);
-        if (profile === 'person') {
+        if (!profile.startsWith('agent:')) {
           throw new RpcError('invalid_params', "Only an agent's browsing data can be cleared");
         }
         if (core.available) await core.call('clearProfile', { profile });

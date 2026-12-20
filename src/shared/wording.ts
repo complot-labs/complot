@@ -61,6 +61,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Codex',
   'Complot',
   'Cursor',
+  'Expo',
   'Gemini',
   'Geist',
   'Git',
@@ -99,7 +100,10 @@ const PROPER_BY_LOWER: ReadonlyMap<string, string> = new Map(
 );
 
 /** Names of two words: the second keeps its capital only after the first. */
-export const PROPER_PAIRS: readonly (readonly [string, string])[] = [['Claude', 'Code']];
+export const PROPER_PAIRS: readonly (readonly [string, string])[] = [
+  ['Claude', 'Code'],
+  ['Expo', 'Go'],
+];
 
 function capitalize(word: string): string {
   return word === '' ? word : word.charAt(0).toUpperCase() + word.slice(1);

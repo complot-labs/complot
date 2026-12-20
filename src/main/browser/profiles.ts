@@ -96,7 +96,7 @@ export class Profiles {
   }
 
   downloadsDir(profile: ProfileId): string {
-    const name = profile === 'person' ? 'person' : `agent-${profile.slice(6)}`;
+    const name = profile.startsWith('agent:') ? `agent-${profile.slice(6)}` : profile;
     return join(this.#o.dataDir, 'browser', 'downloads', name);
   }
 
@@ -111,7 +111,7 @@ export class Profiles {
     origins: readonly string[],
     domains: readonly string[],
   ): Promise<number> {
-    if (profile === 'person') throw new Error("The person's own browser is not cleared here");
+    if (!profile.startsWith('agent:')) throw new Error("Only an agent's browser is cleared here");
     const ses = this.session(profile);
     const wanted = domains.map((domain) => domain.toLowerCase().replace(/^\./, ''));
     let removed = 0;
@@ -135,7 +135,7 @@ export class Profiles {
    * the person blocked, a private network); the body is bounded.
    */
   async fetchIn(profile: ProfileId, url: string): Promise<SiteResponse> {
-    if (profile === 'person') throw new Error("The person's own browser is not read here");
+    if (!profile.startsWith('agent:')) throw new Error("Only an agent's browser is read here");
     const ses = this.session(profile);
     const allowed = async (address: string): Promise<void> => {
       const parsed = new URL(address);
@@ -281,7 +281,7 @@ export class Profiles {
     if (rules?.deny.has(origin)) return 'the person blocked this site';
     if (rules?.allow.has(origin)) return null;
     const tabId = this.#o.tabOf(contents);
-    const agent = profile !== 'person' || (tabId !== null && this.#o.agentDriven(tabId));
+    const agent = profile.startsWith('agent:') || (tabId !== null && this.#o.agentDriven(tabId));
     if (!agent) return null;
     const host = new URL(url).hostname;
     const kind = addressKind(host);

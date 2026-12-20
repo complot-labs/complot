@@ -23,6 +23,7 @@ export type Contract = {
   onboarding: import('./onboarding').OnboardingDomain;
   code: import('./code').CodeDomain;
   dock: import('./dock').DockDomain;
+  device: import('./device').DeviceDomain;
   ship: import('./ship').ShipDomain;
   media: import('./media').MediaDomain;
   toolUpdates: import('./toolUpdates').ToolUpdatesDomain;

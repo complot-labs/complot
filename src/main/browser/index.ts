@@ -145,7 +145,7 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
     metrics: () => engine.metrics(),
     clearProfile: async (params) => {
       const profile = parseProfile(p(params).profile);
-      if (profile === null || profile === 'person') {
+      if (profile === null || !profile.startsWith('agent:')) {
         throw new Error('Only an agent profile can be cleared');
       }
       for (const tab of engine.tabs()) if (tab.profile === profile) engine.close(tab.id);
@@ -156,7 +156,7 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
     clearSite: async (params) => {
       const q = p(params);
       const profile = parseProfile(q.profile);
-      if (profile === null || profile === 'person') {
+      if (profile === null || !profile.startsWith('agent:')) {
         throw new Error('Only an agent profile can be cleared');
       }
       const texts = (value: unknown): string[] =>
@@ -169,7 +169,7 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
     fetchIn: (params) => {
       const q = p(params);
       const profile = parseProfile(q.profile);
-      if (profile === null || profile === 'person') {
+      if (profile === null || !profile.startsWith('agent:')) {
         throw new Error('Only an agent profile is read');
       }
       if (typeof q.url !== 'string' || q.url.length > 4096) throw new Error('url is required');
