@@ -42,6 +42,10 @@ export const sessionStrings = defineStrings({
       `I am taking over a conversation that began in an earlier ${from} session, which can no longer be opened. Here is what it covered; the person's new message follows.`,
     renewedLeft: 'Their message before this one',
     renewedMessage: 'The new message',
+    /** One quiet line: the conversation goes on with another tool or model from here. */
+    nowOn: (what: string) => `Now on ${what}`,
+    /** The same, said while a turn runs: the change applies to the next message. */
+    nextOn: (what: string) => `From the next message: ${what}`,
   },
   es: {
     interrupted: 'Detenido',
@@ -80,6 +84,8 @@ export const sessionStrings = defineStrings({
       `Retomo una conversación que empezó en una sesión anterior de ${from}, que ya no se puede abrir. Esto es lo que cubrió; sigue el mensaje nuevo de la persona.`,
     renewedLeft: 'Su mensaje anterior a este',
     renewedMessage: 'El mensaje nuevo',
+    nowOn: (what: string) => `Ahora con ${what}`,
+    nextOn: (what: string) => `Desde el próximo mensaje: ${what}`,
   },
 });
 

@@ -186,6 +186,16 @@ const CHOICES: Readonly<Record<string, readonly string[]>> = {
 /** Prose the app writes into a message for a tool (a hand-off brief): a paragraph keeps its period. */
 const PROSE: ReadonlySet<string> = new Set<string>([
   'host/limits/strings.ts:briefNothing',
+  // The conversation so far, as a new session of another tool hears it (`limits/transcript.ts`).
+  ...[
+    'carryIntro',
+    'carrySelection',
+    'carryFailed',
+    'carryRefused',
+    'carryMore',
+    'carryLeftOut',
+    'carryNoRedo',
+  ].map((key) => `host/limits/strings.ts:${key}`),
   // What the chief of staff is told to be and to write, in the person's voice.
   'host/agents/strings.ts:chiefInstructions',
   'host/agents/strings.ts:briefingInstruction',
@@ -211,6 +221,8 @@ const SENT: ReadonlySet<string> = new Set<string>([
   'host/ship/strings.ts:wakeReview',
   'host/limits/strings.ts:briefNothing',
   'host/limits/strings.ts:briefWait',
+  'host/limits/strings.ts:carryIntro',
+  'host/limits/strings.ts:carryYou',
   ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
     'syncRequest',

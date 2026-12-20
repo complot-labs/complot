@@ -98,6 +98,32 @@ async function earlierTurn(setupResult: Awaited<ReturnType<typeof setup>>) {
 }
 
 describe('session engine: a lost session never ends the conversation', () => {
+  it('passes on the whole conversation in order, not only its first and last words', async () => {
+    const context = await setup();
+    const { driver, engine } = context;
+    const thread = await earlierTurn(context);
+    await engine.send({
+      threadId: thread.id,
+      text: 'And Tuesday?',
+      attachments: [],
+      whenBusy: 'auto',
+    });
+    await settle();
+    driver.last.emit({ type: 'text', id: 't2', delta: 'Tuesday: demos.' });
+    driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+    driver.last.emit({ type: 'closed', error: null });
+    await settle();
+    driver.lost.add('conv-1');
+
+    await engine.send({ threadId: thread.id, text: 'hola', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const sent = driver.last.sent[0]?.text ?? '';
+    const order = ['Plan the week', 'Monday: reviews.', 'And Tuesday?', 'Tuesday: demos.', 'hola'];
+    const at = order.map((part) => sent.indexOf(part));
+    expect(at.every((index) => index >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
   it('starts one new session with the brief and sends the message when opening fails', async () => {
     const context = await setup();
     const { harness, driver, engine } = context;

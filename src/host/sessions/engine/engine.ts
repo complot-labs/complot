@@ -22,8 +22,8 @@ import type {
   TurnSummary,
 } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
-import { buildBrief } from '../../limits/brief';
 import { limitsStrings } from '../../limits/strings';
+import { buildTranscript } from '../../limits/transcript';
 import type {
   DriverEvent,
   DriverRequest,
@@ -127,6 +127,8 @@ interface ActiveTurn {
   delivered: TurnInput | null;
   /** A new session replaced a lost one in this turn: never twice (see `#renewLost`). */
   renewed: boolean;
+  /** This turn's new session heard the conversation so far, after a move (`moveThread`). */
+  carried: boolean;
 }
 
 interface Runtime {
@@ -145,6 +147,8 @@ interface Runtime {
   untold: string[];
   /** The tool's conversation the current session was opened to resume (or fork); null for a new one. */
   resumed: string | null;
+  /** A move to another tool asked for while a turn ran: it applies when the turn ends. */
+  pendingMove: { providerId: ProviderId; controls: Record<string, string> } | null;
 }
 
 type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
@@ -622,6 +626,91 @@ export class SessionEngine {
     const thread = this.#toThread(record);
     this.#emit({ type: 'threadChanged', thread });
     return thread;
+  }
+
+  /**
+   * The thread goes on with another tool, or another model of its own, in place: the same
+   * thread, every item kept, and one quiet line saying on what from here. Another tool: its next
+   * message opens a new session that hears the conversation so far first (`sessions_carry`); a
+   * turn that runs finishes where it began and the move applies to the next message. Its own
+   * tool: the controls change as `updateThread` changes them and the tool's session goes on.
+   */
+  async moveThread(params: {
+    readonly id: string;
+    readonly providerId: ProviderId;
+    readonly controls: Readonly<Record<string, string>>;
+  }): Promise<Thread> {
+    const current = this.#requireThread(params.id);
+    this.#requireProvider(params.providerId);
+    const runtime = this.#runtimes.get(params.id);
+    const running = runtime?.turn != null && !runtime.turn.ended;
+    if (params.providerId === current.providerId) {
+      const before = current.controls;
+      const thread = await this.updateThread({
+        id: params.id,
+        title: null,
+        controls: params.controls,
+        cwd: null,
+        archived: null,
+        unread: null,
+      });
+      const resolved = await this.#resolveControls(thread.providerId, thread.controls, {
+        remembered: {},
+        strict: false,
+      });
+      const model = resolved.list.find((control) => control.role === 'model');
+      if (model !== undefined && before[model.id] !== thread.controls[model.id]) {
+        this.#noteMoved(params.id, thread.providerId, resolved, running);
+      }
+      return thread;
+    }
+    const resolved = await this.#resolveControls(params.providerId, params.controls, {
+      remembered: this.#store.providerDefaults(params.providerId),
+      strict: false,
+    });
+    if (runtime !== undefined && running) {
+      runtime.pendingMove = { providerId: params.providerId, controls: resolved.values };
+    } else {
+      const record = this.#requireThread(params.id);
+      this.#move(record, params.providerId, resolved.values);
+      this.#store.saveThread(record);
+      this.#emitThread(params.id, record);
+    }
+    this.#noteMoved(params.id, params.providerId, resolved, running);
+    return this.#toThread(this.#requireThread(params.id));
+  }
+
+  /** "Now on <tool> · <model>", in the names the tool gives itself and its model. */
+  #noteMoved(
+    threadId: string,
+    providerId: ProviderId,
+    resolved: { values: Record<string, string>; list: readonly SessionControl[] },
+    next: boolean,
+  ): void {
+    const tool = this.#o.providers.status(providerId)?.name ?? providerId;
+    const control = resolved.list.find((entry) => entry.role === 'model');
+    const value = control === undefined ? undefined : resolved.values[control.id];
+    const model = control?.options.find((option) => option.id === value)?.label ?? null;
+    const what = model === null ? tool : `${tool} · ${model}`;
+    const strings = this.#o.strings();
+    this.note(threadId, {
+      level: 'info',
+      code: 'continuedOn',
+      text: next ? strings.nextOn(what) : strings.nowOn(what),
+      resetsAt: null,
+    });
+  }
+
+  /** The record now runs on another tool; its next new session hears what was said. */
+  #move(record: ThreadRecord, providerId: ProviderId, controls: Record<string, string>): void {
+    this.#store.setCarry(record.id, record.providerId);
+    record.providerId = providerId;
+    record.controls = controls;
+    record.providerSessionId = null;
+    record.forkOf = null;
+    record.updatedAt = this.#now();
+    this.#commands.forget(record.id);
+    this.#restartSession(record.id);
   }
 
   async removeThread(params: Params<'removeThread'>): Promise<void> {
@@ -1206,6 +1295,7 @@ export class SessionEngine {
       waiters,
       delivered: null,
       renewed: false,
+      carried: false,
     };
     runtime.turn = turn;
     this.#store.insertTurn({
@@ -1271,9 +1361,10 @@ export class SessionEngine {
     }
     // What the tool closed unanswered since its last message, it hears before this one.
     const untold = runtime.untold.splice(0);
+    const told = this.#carried(runtime, turn, input);
     try {
       await session.send(
-        untold.length === 0 ? input : { ...input, text: `${untoldNote(untold)}\n\n${input.text}` },
+        untold.length === 0 ? told : { ...told, text: `${untoldNote(untold)}\n\n${told.text}` },
       );
     } catch (error) {
       runtime.untold.unshift(...untold);
@@ -1332,6 +1423,8 @@ export class SessionEngine {
         throw new Error('The session was closed while it opened');
       }
       runtime.session = session;
+      // A session of the tool the thread moved to, resumed: it heard the conversation already.
+      if (resume !== null) this.#store.clearCarry(runtime.threadId);
       this.#o.log.info('session opened', {
         thread: runtime.threadId,
         provider: record.providerId,
@@ -1683,18 +1776,40 @@ export class SessionEngine {
       error: text,
     });
     const strings = this.#o.strings();
-    const brief = this.#lostBrief(runtime, turn, record);
+    const from = this.#o.providers.status(record.providerId)?.name ?? record.providerId;
+    // The same conversation so far a moved thread's new session hears (`#carried`).
+    const brief = this.#transcript(runtime, turn, strings.renewedIntro(from));
     this.#addNotice(runtime, turn, 'info', 'sessionRenewed', strings.sessionRenewed);
     runtime.log.emit();
-    void this.#deliver(runtime, turn, {
-      ...input,
-      text: `${brief}\n\n## ${strings.renewedMessage}\n\n${input.text}`,
-    });
+    void this.#deliver(
+      runtime,
+      turn,
+      brief === null
+        ? input
+        : { ...input, text: `${brief}\n\n## ${strings.renewedMessage}\n\n${input.text}` },
+    );
     return true;
   }
 
-  /** The brief of the thread before this turn, in the words a hand-off uses (`buildBrief`). */
-  #lostBrief(runtime: Runtime, turn: ActiveTurn, record: ThreadRecord): string {
+  /**
+   * The first message after a move to another tool (`moveThread`): its new session hears the
+   * conversation so far in front of it, once. A session that resumed one of the new tool's own
+   * conversations heard it already.
+   */
+  #carried(runtime: Runtime, turn: ActiveTurn, input: TurnInput): TurnInput {
+    if (turn.carried || runtime.resumed !== null) return input;
+    const from = this.#store.carryOf(runtime.threadId);
+    if (from === null) return input;
+    turn.carried = true;
+    const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
+    const name = this.#o.providers.status(from)?.name ?? limitsStrings[language].unknownTool;
+    const text = this.#transcript(runtime, turn, limitsStrings[language].carryIntro(name));
+    if (text === null) return input;
+    return { ...input, text: `${text}\n\n## ${this.#o.strings().renewedMessage}\n\n${input.text}` };
+  }
+
+  /** The thread before this turn, as a new session hears it (`buildTranscript`). */
+  #transcript(runtime: Runtime, turn: ActiveTurn, intro: string): string | null {
     runtime.log.write();
     const pages: Item[][] = [];
     let before: number | null = null;
@@ -1705,18 +1820,11 @@ export class SessionEngine {
       if (!hasMore || first === undefined) break;
       before = first.seq;
     }
-    const strings = this.#o.strings();
     const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
-    return buildBrief({
-      // What waits in the queue goes on by itself after this turn: not in the brief.
-      thread: { ...this.#toThread(record), queued: [] },
+    return buildTranscript({
       items: pages.flat().filter((item) => item.turnId !== turn.id),
-      from: this.#o.providers.status(record.providerId)?.name ?? record.providerId,
-      words: {
-        ...limitsStrings[language],
-        briefIntro: strings.renewedIntro,
-        briefLeft: strings.renewedLeft,
-      },
+      words: limitsStrings[language],
+      intro,
     });
   }
 
@@ -1965,6 +2073,16 @@ export class SessionEngine {
         const sink = this.#limitsSink(runtime.threadId, record.providerId);
         if (sink !== null) sink.turnCompleted();
         else this.#o.limits.turnCompleted(record.providerId);
+        // The new session heard the conversation and answered: it carries it from here.
+        if (turn.carried) this.#store.clearCarry(runtime.threadId);
+      }
+      // A move asked for while the turn ran: the next message goes to the new tool.
+      const move = runtime.pendingMove;
+      runtime.pendingMove = null;
+      if (move !== null) {
+        this.#move(record, move.providerId, move.controls);
+        this.#store.saveThread(record);
+        this.#emitThread(runtime.threadId, record);
       }
     }
     const outcome: TurnOutcome = {
@@ -2213,6 +2331,7 @@ export class SessionEngine {
         turn: null,
         idleTimer: null,
         restartAfterTurn: false,
+        pendingMove: null,
         sendNow: null,
         untold: [],
         resumed: null,

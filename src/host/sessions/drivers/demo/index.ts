@@ -255,6 +255,8 @@ class DemoSession implements DriverSession {
   readonly #controls: Record<string, string>;
   #abort: AbortController | null = null;
   #steered: string[] = [];
+  /** The message of the turn that plays now, as the tool got it. */
+  #heard = '';
   /** Calls a `start` step left running, until their `finish` step. */
   readonly #started = new Map<string, ToolCall>();
   #closed = false;
@@ -343,6 +345,7 @@ class DemoSession implements DriverSession {
   }
 
   async #play(input: TurnInput, signal: AbortSignal): Promise<void> {
+    this.#heard = input.text;
     const model = MODELS.find((m) => m.id === this.#controls.model) ?? MODELS[0];
     const memory = this.#driver.conversations.get(this.#sessionId) ?? 0;
     this.#driver.conversations.set(this.#sessionId, memory + 1);
@@ -637,7 +640,9 @@ class DemoSession implements DriverSession {
           given === null || given.trim() === ''
             ? 'I was given no instructions.'
             : `My instructions:\n\n${given}`;
-        await this.#step({ type: 'text', text }, block, signal);
+        // And the message as it reached the tool (what a new session hears before it).
+        const heard = this.#heard.trim() === 'whoami' ? '' : `\n\nI heard:\n\n${this.#heard}`;
+        await this.#step({ type: 'text', text: `${text}${heard}` }, block, signal);
         return;
       }
       case 'whichAccount': {
