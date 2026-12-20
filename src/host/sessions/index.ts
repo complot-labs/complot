@@ -180,6 +180,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     addForkListener: (listener) => engine.addForkListener(listener),
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
     restartSession: (threadId) => engine.restartSession(threadId),
+    moveThread: (params) => engine.moveThread(params),
     addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),
     setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
     quiet: (providerId) => engine.quiet(providerId),

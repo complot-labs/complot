@@ -144,7 +144,7 @@ describe('the limit card', () => {
     expect(otherModel(family, only)).toBeNull();
   });
 
-  it('hands off only to a signed-in tool with room, never from an agent', () => {
+  it('hands off only to a signed-in tool with room; an agent also to another account', () => {
     const input = {
       notice: notice(),
       thread: thread(),
@@ -166,10 +166,17 @@ describe('the limit card', () => {
         (choice) => `${choice.kind}:${'providerId' in choice ? choice.providerId : ''}`,
       ),
     ).toEqual(['continue:', 'handOff:beta']);
+    // An agent stopped at its limit goes on from where it stands: another tool (in place),
+    // and another account of its tool when one has room.
     const agent = limitChoices({
       ...input,
       thread: thread({ scope: { kind: 'agent', agentId: 'a1' } }),
+      otherAccount: 'home-2',
     });
-    expect(agent.map((choice) => choice.kind)).toEqual(['continue']);
+    expect(agent.map((choice) => choice.kind)).toEqual(['continue', 'account', 'handOff']);
+    // A thread of the Code section is never offered an account here.
+    expect(limitChoices({ ...input, otherAccount: 'home-2' }).map((choice) => choice.kind)).toEqual(
+      ['continue', 'handOff'],
+    );
   });
 });

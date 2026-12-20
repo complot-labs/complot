@@ -77,8 +77,6 @@ import type {
 import { argumentLines, withoutFinalPeriod } from '../../shared/wording';
 import type { BrowserService } from '../browser/service';
 import type { Database } from '../kernel/database';
-import { threadBrief, toolName } from '../limits/brief';
-import { limitsStrings } from '../limits/strings';
 import type {
   SendRefusal,
   SessionContribution,
@@ -259,6 +257,12 @@ export interface CoreOptions {
   readonly code?: () => CodeReader | null;
   /** Test hook: watches are checked this much faster than their pace (`WatchHost.pace`). */
   readonly watchPace?: number;
+  /**
+   * The usage of a tool's account in use when it is an added one (`null`: not read yet);
+   * `undefined`: the tool's own account, whose figure the sessions keep. An agent is limited
+   * by the account it runs on.
+   */
+  readonly accountLimits?: (providerId: string) => ProviderLimits | null | undefined;
 }
 
 const NAME_LIMIT = 40;
@@ -506,8 +510,11 @@ export class AgentsCore {
         agent: (id) => this.store.get(id),
         threads: (agentId) => this.#threads(agentId, false),
         provider: (id) => this.#providers.get(id) ?? null,
-        limits: (providerId) =>
-          sessions.limits().find((l: ProviderLimits) => l.providerId === providerId) ?? null,
+        limits: (providerId) => {
+          const added = this.#o.accountLimits?.(providerId);
+          if (added !== undefined) return added;
+          return sessions.limits().find((l: ProviderLimits) => l.providerId === providerId) ?? null;
+        },
         questions: (agentId) => this.questions.pending(agentId),
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
@@ -1045,47 +1052,29 @@ export class AgentsCore {
       tools,
       folders: patch.folders === null ? agent.folders : this.#folders(patch.folders),
       pinned: patch.pinned ?? agent.pinned,
-      mainThreadId: providerChanged ? null : agent.mainThreadId,
+      // One conversation: a change of tool or model goes on in the same one.
+      mainThreadId: agent.mainThreadId,
       updatedAt: this.#clock.now(),
     };
     // The level rules every ask; a change of the tool's mode can move it (`shared/levels.ts`).
     const level = await this.#levelOf(updated);
     const moved = level !== (await this.#levelOf(agent));
     // "Without asking" counts only where nothing else asks: anywhere else it is "Ask every time".
-    let kept: Agent =
+    const kept: Agent =
       updated.spending === 'without' && level !== 'free'
         ? { ...updated, spending: 'ask' }
         : updated;
     this.store.save(kept);
     const threads = this.#threads(id, false);
-    if (providerChanged && agent.mainThreadId !== null) {
-      // Conversations stay on the tool they began with: a new main one starts on the new tool,
-      // and its first session opens with the brief of the one before (the hand-off's brief).
-      const before = agent.mainThreadId;
-      const words = limitsStrings[this.#o.settings.language()];
-      const brief = await threadBrief(this.#o.sessions, before, words, 'agent').catch(() => null);
-      await this.#archive(before, true).catch(() => undefined);
-      if (brief !== null) {
-        const thread = await this.#createThread(kept, kept.name, brief).catch(() => null);
-        if (thread !== null) {
-          kept = { ...kept, mainThreadId: thread.id };
-          this.store.save(kept);
-          await this.#noteMoved(before, thread.id, providerId, words);
-        }
-      }
-    } else if (patch.controls !== null) {
+    if (providerChanged || patch.controls !== null) {
+      // One conversation, whatever it runs on: every open one goes on in place, with a line saying
+      // on what. Another tool's new session hears the conversation so far with the next message
+      // (a running turn finishes first); a model of the same tool keeps the tool's own session.
       for (const thread of threads) {
-        if (thread.providerId !== providerId) continue;
-        await this.#o.sessions
-          .updateThread({
-            id: thread.id,
-            title: null,
-            controls,
-            cwd: null,
-            archived: null,
-            unread: null,
-          })
-          .catch((error: unknown) => this.#o.log.warn('controls not applied', { error }));
+        if (!providerChanged && thread.providerId !== providerId) continue;
+        await this.#moveThread(thread.id, providerId, controls).catch((error: unknown) =>
+          this.#o.log.warn('conversation not moved', { error }),
+        );
       }
     }
     const reshaped =
@@ -4087,24 +4076,25 @@ export class AgentsCore {
     return thread;
   }
 
-  /** The conversation an agent left for another tool says where it went on, with a link. */
-  async #noteMoved(
+  /** A conversation of the agent goes on with the tool and controls it has now, in place. */
+  async #moveThread(
     threadId: string,
-    nextId: string,
     providerId: string,
-    words: (typeof limitsStrings)['en'],
+    controls: Readonly<Record<string, string>>,
   ): Promise<void> {
-    try {
-      this.#o.sessions.note(threadId, {
-        level: 'info',
-        code: 'handedOff',
-        text: words.agentMoved(await toolName(this.#o.sessions, providerId, words)),
-        resetsAt: null,
-        subject: { kind: 'thread', id: nextId },
-      });
-    } catch {
-      // The new conversation exists either way.
+    const sessions = this.#o.sessions;
+    if (sessions.moveThread !== undefined) {
+      await sessions.moveThread({ id: threadId, providerId, controls });
+      return;
     }
+    await sessions.updateThread({
+      id: threadId,
+      title: null,
+      controls,
+      cwd: null,
+      archived: null,
+      unread: null,
+    });
   }
 
   async #ensureMain(agent: Agent): Promise<Thread> {

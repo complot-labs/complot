@@ -29,6 +29,35 @@ export const limitsStrings = defineStrings({
     briefCheck:
       'The changes above are already on disk. Look at the current state of the files before you continue.',
     unknownTool: 'another tool',
+    carryIntro: (from: string) =>
+      `You continue this conversation. Until now it ran on ${from}; from here on it is yours. Below is everything said so far, in order, in the words that were used.`,
+    carryHeading: 'The conversation so far',
+    carryPerson: 'The person',
+    carryYou: 'You',
+    carryAgent: (name: string) => `Message from ${name}`,
+    carryRoutine: (name: string) => `Routine “${name}”`,
+    carryWatch: (name: string) => `Watch “${name}”`,
+    carryRoom: (name: string, room: string) => `${name} in ${room}`,
+    carryAnswer: 'The person’s answer',
+    carryAttached: (names: string) => `Attached earlier (not sent again): ${names}`,
+    carrySelection: (path: string, from: number, to: number) => `lines ${from}–${to} of ${path}`,
+    carryRan: (command: string) => `Ran \`${command}\``,
+    carryRead: (path: string) => `Read ${path}`,
+    carrySearched: (query: string) => `Searched “${query}”`,
+    carryOpened: (url: string) => `Opened ${url}`,
+    carryFailed: ' (failed)',
+    carryRefused: ' (refused)',
+    carryMore: (count: number) => `… and ${count} more steps`,
+    carryAsked: (title: string, answer: string | null) =>
+      answer === null ? `Asked: ${title}` : `Asked: ${title} → ${answer}`,
+    carryLeftOut: (count: number) =>
+      count === 1
+        ? '1 earlier exchange is left out here.'
+        : `${count} earlier exchanges are left out here.`,
+    carryNoRedo:
+      'What is above is done: do not redo it. Go on from the new message below, in the same conversation.',
+    /** One quiet line in an agent's conversation: its tool runs on another account from here. */
+    otherAccount: 'Goes on with another account',
   },
   es: {
     continueText: 'El límite de uso se restableció. Sigue donde lo dejaste.',
@@ -58,5 +87,33 @@ export const limitsStrings = defineStrings({
     briefCheck:
       'Los cambios de arriba ya están en disco. Mira el estado actual de los archivos antes de seguir.',
     unknownTool: 'otra herramienta',
+    carryIntro: (from: string) =>
+      `Sigues esta conversación. Hasta ahora fue con ${from}; desde aquí la llevas tú. Abajo está todo lo dicho hasta ahora, en orden y con las palabras que se usaron.`,
+    carryHeading: 'La conversación hasta ahora',
+    carryPerson: 'La persona',
+    carryYou: 'Tú',
+    carryAgent: (name: string) => `Mensaje de ${name}`,
+    carryRoutine: (name: string) => `Rutina «${name}»`,
+    carryWatch: (name: string) => `Vigilancia «${name}»`,
+    carryRoom: (name: string, room: string) => `${name} en ${room}`,
+    carryAnswer: 'La respuesta de la persona',
+    carryAttached: (names: string) => `Adjuntó antes (no se envía de nuevo): ${names}`,
+    carrySelection: (path: string, from: number, to: number) => `líneas ${from}–${to} de ${path}`,
+    carryRan: (command: string) => `Ejecutó \`${command}\``,
+    carryRead: (path: string) => `Leyó ${path}`,
+    carrySearched: (query: string) => `Buscó «${query}»`,
+    carryOpened: (url: string) => `Abrió ${url}`,
+    carryFailed: ' (falló)',
+    carryRefused: ' (rechazado)',
+    carryMore: (count: number) => `… y ${count} pasos más`,
+    carryAsked: (title: string, answer: string | null) =>
+      answer === null ? `Preguntó: ${title}` : `Preguntó: ${title} → ${answer}`,
+    carryLeftOut: (count: number) =>
+      count === 1
+        ? 'Aquí se deja fuera 1 intercambio anterior.'
+        : `Aquí se dejan fuera ${count} intercambios anteriores.`,
+    carryNoRedo:
+      'Lo de arriba ya está hecho: no lo repitas. Sigue desde el mensaje nuevo de abajo, en la misma conversación.',
+    otherAccount: 'Sigue con otra cuenta',
   },
 });

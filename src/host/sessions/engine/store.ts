@@ -18,7 +18,8 @@ export interface ThreadRecord {
   readonly scope: ThreadScope;
   title: string;
   titleSource: Thread['titleSource'];
-  readonly providerId: string;
+  /** Changes only when the thread goes on with another tool in place (`moveThread`). */
+  providerId: string;
   controls: Readonly<Record<string, string>>;
   cwd: string;
   instructions: string | null;
@@ -168,8 +169,8 @@ export class SessionStore {
   saveThread(thread: ThreadRecord): void {
     this.#db
       .prepare(
-        `UPDATE sessions_threads SET title = ?, title_source = ?, controls = ?, cwd = ?,
-          instructions = ?, provider_session_id = ?, fork_of = ?, state = ?,
+        `UPDATE sessions_threads SET title = ?, title_source = ?, provider_id = ?, controls = ?,
+          cwd = ?, instructions = ?, provider_session_id = ?, fork_of = ?, state = ?,
           pending_request_id = ?, unread = ?, preview = ?, context = ?, updated_at = ?,
           archived_at = ?
          WHERE id = ?`,
@@ -177,6 +178,7 @@ export class SessionStore {
       .run(
         thread.title,
         thread.titleSource,
+        thread.providerId,
         JSON.stringify(thread.controls),
         thread.cwd,
         thread.instructions,
@@ -229,6 +231,28 @@ export class SessionStore {
 
   deleteThread(id: string): void {
     this.#db.prepare('DELETE FROM sessions_threads WHERE id = ?').run(id);
+  }
+
+  /**
+   * The thread moved to another tool: its next new session hears the conversation so far. One
+   * already waiting stays (it names the tool the conversation ran on before any move).
+   */
+  setCarry(threadId: string, fromProvider: string): void {
+    this.#db
+      .prepare('INSERT OR IGNORE INTO sessions_carry (thread_id, from_provider) VALUES (?, ?)')
+      .run(threadId, fromProvider);
+  }
+
+  /** The tool the thread ran on before it moved, while its new session has not heard it. */
+  carryOf(threadId: string): string | null {
+    const row = this.#db
+      .prepare('SELECT from_provider FROM sessions_carry WHERE thread_id = ?')
+      .get(threadId) as unknown as { from_provider: string } | undefined;
+    return row?.from_provider ?? null;
+  }
+
+  clearCarry(threadId: string): void {
+    this.#db.prepare('DELETE FROM sessions_carry WHERE thread_id = ?').run(threadId);
   }
 
   // --------------------------------------------------------------- items

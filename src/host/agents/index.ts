@@ -486,7 +486,23 @@ export default defineDomain('agents', {
   async setup(ctx) {
     const os = parentPortBridge();
     const settings = ctx.settings;
+    // An agent is limited by the account its tool runs on: an added account's own usage. The
+    // accounts domain is reached after setup, and its changes refresh every agent's state.
+    const accounts = ctx.service('accounts');
+    let offAccounts: (() => void) | null = null;
+    const accountLimits = (providerId: string) => {
+      try {
+        offAccounts ??=
+          accounts.onInUseChanged?.(() => {
+            for (const agent of core.list()) core.status.update(agent.id);
+          }) ?? (() => undefined);
+        return accounts.limitsInUse?.(providerId);
+      } catch {
+        return undefined;
+      }
+    };
     const core = new AgentsCore({
+      accountLimits,
       db: ctx.db,
       dataDir: ctx.dataDir,
       log: ctx.log,
@@ -588,6 +604,7 @@ export default defineDomain('agents', {
     });
     ctx.onShutdown(() => {
       offLanguage();
+      offAccounts?.();
       offContributor();
       offRoots();
       for (const off of offToolsets) off();

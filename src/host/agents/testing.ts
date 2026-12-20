@@ -320,6 +320,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     isReady: (providerId) => engine.isReady(providerId),
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
     restartSession: (threadId) => engine.restartSession(threadId),
+    moveThread: (params) => engine.moveThread(params),
     setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
   };
 }

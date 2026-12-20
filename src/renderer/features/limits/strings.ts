@@ -20,6 +20,9 @@ export const limitStrings = defineStrings({
       `Starts a new thread on ${tool} in the same folder, with a brief of what was done and what is left`,
     switched: (model: string) => `The next message goes to ${model}`,
     handedOff: (tool: string) => `Handed off to ${tool}`,
+    // An agent's conversation goes on in place: nothing is handed anywhere.
+    goOnWith: (tool: string) => `Go on with ${tool}`,
+    otherAccount: 'Use another account',
     failed: 'That did not work',
     copied: (command: string) => `Copied “${command}”. Run it in a terminal.`,
     openTerminal: 'Open a terminal',
@@ -40,6 +43,8 @@ export const limitStrings = defineStrings({
       `Abre un hilo nuevo en ${tool} en la misma carpeta, con un resumen de lo hecho y lo que falta`,
     switched: (model: string) => `El próximo mensaje va a ${model}`,
     handedOff: (tool: string) => `Pasado a ${tool}`,
+    goOnWith: (tool: string) => `Seguir con ${tool}`,
+    otherAccount: 'Usar otra cuenta',
     failed: 'No funcionó',
     copied: (command: string) => `Copiado «${command}». Se ejecuta en una terminal.`,
     openTerminal: 'Abrir una terminal',

@@ -134,6 +134,22 @@ describe('added accounts', () => {
     db.close();
   });
 
+  it('tell the account a conversation ran on before, so it can say it goes on with another', () => {
+    const dir = dataDir();
+    const db = migrated(dir);
+    const homes = new HomeStore(db, dir);
+    const home = homes.create('grok', 'beef0004');
+    // First session: nothing before.
+    expect(homes.ranOn('t1', 'grok', OWN_HOME)).toBeNull();
+    expect(homes.ranOn('t1', 'grok', OWN_HOME)).toBe(OWN_HOME);
+    // The account in use changed: the one before is told, and the new one kept.
+    expect(homes.ranOn('t1', 'grok', home.id)).toBe(OWN_HOME);
+    expect(homes.threadHome('t1')).toEqual({ homeId: home.id, begun: true });
+    // Moved to another tool: its accounts are another tool's, nothing to compare.
+    expect(homes.ranOn('t1', 'codex', OWN_HOME)).toBeNull();
+    db.close();
+  });
+
   it("keep an agent's account for its tool, and drop it with the account, over a database without agents", () => {
     const dir = dataDir();
     const before = openDatabase(join(dir, 'complot.db'));

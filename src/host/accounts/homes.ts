@@ -293,6 +293,23 @@ export class HomeStore {
     return true;
   }
 
+  /**
+   * A session of the conversation opens on this account: kept, and the account it opened on
+   * before returned (`null` the first time, or when it ran on another tool then).
+   */
+  ranOn(threadId: string, providerId: string, homeId: string): string | null {
+    const before = this.#db
+      .prepare('SELECT provider_id, home_id FROM accounts_threads WHERE thread_id = ?')
+      .get(threadId) as unknown as { provider_id: string; home_id: string } | undefined;
+    this.#db
+      .prepare(
+        `INSERT INTO accounts_threads (thread_id, provider_id, home_id, begun) VALUES (?, ?, ?, 1)
+         ON CONFLICT (thread_id) DO UPDATE SET home_id = excluded.home_id, provider_id = excluded.provider_id`,
+      )
+      .run(threadId, providerId, homeId);
+    return before === undefined || before.provider_id !== providerId ? null : before.home_id;
+  }
+
   /** The tool now holds the conversation's history in its home: its account cannot change. */
   begin(threadId: string): void {
     this.#db.prepare('UPDATE accounts_threads SET begun = 1 WHERE thread_id = ?').run(threadId);

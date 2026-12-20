@@ -224,6 +224,16 @@ export interface SessionsService {
    */
   restartSession(threadId: string): void;
   /**
+   * The thread goes on with another tool, or another model of its own, in place: one quiet line
+   * says on what; another tool's new session hears the conversation so far with the next message.
+   * A running turn finishes first. Optional: test doubles of the service leave it out.
+   */
+  moveThread?(params: {
+    readonly id: string;
+    readonly providerId: ProviderId;
+    readonly controls: Readonly<Record<string, string>>;
+  }): Promise<Thread>;
+  /**
    * Adds files a turn made to its end (pictures under the answer, the rest as
    * cards): the Code section finds them in the turn's changes. Paths are
    * absolute or relative to the thread's folder; text files, missing files and

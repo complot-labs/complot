@@ -90,4 +90,15 @@ export const sessionsMigrations: readonly Migration[] = [
     name: 'queue-origins',
     up: `ALTER TABLE sessions_queue ADD COLUMN origin TEXT;`,
   },
+  {
+    // A thread moved to another tool in place: its next new session hears the conversation so
+    // far (`from_provider`: the tool it ran on until then). Gone once that session has it.
+    name: 'thread-carry',
+    up: `
+      CREATE TABLE sessions_carry (
+        thread_id TEXT PRIMARY KEY REFERENCES sessions_threads (id) ON DELETE CASCADE,
+        from_provider TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
