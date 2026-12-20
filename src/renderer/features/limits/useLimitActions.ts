@@ -13,18 +13,28 @@
  * present once everything it reads has arrived: its appearing redraws them.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { OWN_HOME } from '../../../shared/accounts';
+import type { AgentPatch } from '../../../shared/agents';
 import { CONTINUE_GRACE_MS } from '../../../shared/limits';
-import type { NoticeAction, SessionControl, Thread } from '../../../shared/sessions';
+import {
+  type NoticeAction,
+  ownStatusOf,
+  type ProviderLimits,
+  type ProviderStatus,
+  type SessionControl,
+  type Thread,
+} from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting } from '../../lib/settings';
 import { copyText, toast } from '../../ui';
+import { inUseOf, switchAccount, useAccounts } from '../accounts/store';
 import { listPanelTabs, panel } from '../code/workbench';
 import { openThing } from '../notify/seams';
 import { clockText } from '../settings/data/usage-model';
 import type { NoticeChoice, ThreadActions } from '../thread/context';
 import { useUsage } from '../usage/store';
-import { type LimitChoice, limitChoices } from './model';
+import { hasRoom, type LimitChoice, limitChoices } from './model';
 import { dropContinuation, putContinuation, useContinuation } from './store';
 import { limitStrings } from './strings';
 
@@ -96,6 +106,84 @@ async function handOff(threadId: string, providerId: string, tool: string): Prom
   }
 }
 
+const KEEP: AgentPatch = {
+  name: null,
+  role: null,
+  color: null,
+  faceSeed: null,
+  instructions: null,
+  providerId: null,
+  controls: null,
+  browserMode: null,
+  tools: null,
+  folders: null,
+  pinned: null,
+};
+
+/**
+ * An agent moves as a whole (its tool, its model) and its conversations go on in place: the
+ * line the host writes in each says on what. Nothing else to show.
+ */
+async function moveAgent(agentId: string, change: Partial<AgentPatch>): Promise<void> {
+  try {
+    await host.call('agents.update', { id: agentId, patch: { ...KEEP, ...change } });
+  } catch (error) {
+    failed(error);
+  }
+}
+
+/** The account in use of a tool goes to another; every conversation goes on with it. */
+async function takeAccount(providerId: string, homeId: string): Promise<void> {
+  try {
+    await switchAccount(providerId, homeId);
+  } catch (error) {
+    failed(error);
+  }
+}
+
+type AccountsState = ReturnType<typeof useAccounts>;
+
+/**
+ * The tool's limits as the account in use reports them: an added account's own figure, never
+ * the tool's own account's (an agent's limit is the account's it runs on).
+ */
+function inUseLimits(
+  accounts: AccountsState,
+  limits: readonly ProviderLimits[],
+  providerId: string,
+): readonly ProviderLimits[] {
+  const inUse = inUseOf(accounts, providerId);
+  if (inUse === OWN_HOME) return limits;
+  const home = accounts.homes.find((entry) => entry.id === inUse);
+  return limits.flatMap((entry) =>
+    entry.providerId !== providerId
+      ? [entry]
+      : home?.limits == null
+        ? []
+        : [{ ...home.limits, providerId }],
+  );
+}
+
+/** Another signed-in account of the tool with room, other than the one in use. */
+function otherAccountOf(
+  accounts: AccountsState,
+  limits: readonly ProviderLimits[],
+  providers: readonly ProviderStatus[],
+  providerId: string,
+): string | null {
+  const inUse = inUseOf(accounts, providerId);
+  const added = accounts.homes.filter((home) => home.providerId === providerId && !home.removed);
+  const own = providers.find((provider) => provider.id === providerId);
+  const ownLimits = limits.find((entry) => entry.providerId === providerId);
+  // The tool's own account, signed in by itself (not only through an added one).
+  const ownReady = own !== undefined && ownStatusOf(own).state === 'ready';
+  if (inUse !== OWN_HOME && ownReady && hasRoom(ownLimits)) return OWN_HOME;
+  const other = added.find(
+    (home) => home.id !== inUse && home.state === 'ready' && hasRoom(home.limits ?? undefined),
+  );
+  return other?.id ?? null;
+}
+
 /** The fix a tool names: copied for the person to run; never run by the app. */
 async function copyFix(action: NoticeAction): Promise<void> {
   if (!(await copyText(action.command))) return;
@@ -116,6 +204,8 @@ function choiceOf(
   written: number | null,
 ): NoticeChoice {
   const s = words();
+  // An agent's conversation goes on in place: the agent moves, not the thread.
+  const agentId = thread.scope.kind === 'agent' ? thread.scope.agentId : null;
   switch (choice.kind) {
     case 'continue': {
       // The moment is the reset; the minute of grace before the message goes is not a second
@@ -132,14 +222,26 @@ function choiceOf(
         id: `switch:${choice.modelId}`,
         label: s.switchTo(choice.model),
         onSelect: () => {
-          if (control !== null) void switchModel(thread, control.id, choice.modelId, choice.model);
+          if (control === null) return;
+          if (agentId !== null) {
+            void moveAgent(agentId, { controls: { [control.id]: choice.modelId } });
+          } else void switchModel(thread, control.id, choice.modelId, choice.model);
         },
       };
     case 'handOff':
       return {
         id: `handoff:${choice.providerId}`,
-        label: s.handOff(choice.tool),
-        onSelect: () => void handOff(thread.id, choice.providerId, choice.tool),
+        label: agentId !== null ? s.goOnWith(choice.tool) : s.handOff(choice.tool),
+        onSelect: () => {
+          if (agentId !== null) void moveAgent(agentId, { providerId: choice.providerId });
+          else void handOff(thread.id, choice.providerId, choice.tool);
+        },
+      };
+    case 'account':
+      return {
+        id: `account:${choice.homeId}`,
+        label: s.otherAccount,
+        onSelect: () => void takeAccount(thread.providerId, choice.homeId),
       };
   }
 }
@@ -169,7 +271,19 @@ function useThreadRecord(threadId: string): Thread | null {
 
 export function useLimitActions(threadId: string): LimitActions {
   const thread = useThreadRecord(threadId);
-  const { limits, providers } = useUsage();
+  const usage = useUsage();
+  const accounts = useAccounts();
+  const providers = usage.providers;
+  // An agent runs on the account in use of its tool: its limit is that account's.
+  const agentThread = thread !== null && thread.scope.kind === 'agent';
+  const limits =
+    agentThread && usage.limits !== undefined
+      ? inUseLimits(accounts, usage.limits, thread.providerId)
+      : usage.limits;
+  const otherAccount =
+    agentThread && usage.limits !== undefined && providers !== undefined
+      ? otherAccountOf(accounts, usage.limits, providers, thread.providerId)
+      : null;
   const own = limits?.find((entry) => entry.providerId === thread?.providerId);
   // The model list matters only while the tool is at a limit and the turn has stopped.
   const atLimit =
@@ -211,8 +325,8 @@ export function useLimitActions(threadId: string): LimitActions {
   const [drawn, setDrawn] = useState(scheduled);
   useLayoutEffect(() => setDrawn(scheduled), [scheduled]);
 
-  const latest = useRef({ thread, limits, providers, control, scheduled });
-  latest.current = { thread, limits, providers, control, scheduled };
+  const latest = useRef({ thread, limits, providers, control, scheduled, otherAccount });
+  latest.current = { thread, limits, providers, control, scheduled, otherAccount };
 
   const noticeChoices = useMemo(
     () => (item: Parameters<NonNullable<ThreadActions['noticeChoices']>>[0]) => {
@@ -225,6 +339,7 @@ export function useLimitActions(threadId: string): LimitActions {
         providers: current.providers ?? [],
         model: current.control,
         now: Date.now(),
+        otherAccount: current.otherAccount,
       })
         .filter((choice) => !(choice.kind === 'continue' && current.scheduled))
         .map((choice) =>

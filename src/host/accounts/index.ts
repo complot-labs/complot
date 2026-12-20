@@ -18,6 +18,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import { ownStatusOf, type ProviderStatus } from '../../shared/sessions';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
+import { limitsStrings } from '../limits/strings';
 import { HomeStore } from './homes';
 import { accountsMigrations, LabelStore } from './labels';
 import {
@@ -87,7 +88,21 @@ export default defineDomain('accounts', {
     const statusOf = async (providerId: string) =>
       (await sessions.providers()).find((provider) => provider.id === providerId) ?? null;
 
-    const emitHomes = () => ctx.emit('homesChanged', homes.list());
+    /** Other domains hear that an account in use, or its usage, changed (`onInUseChanged`). */
+    const inUseListeners = new Set<() => void>();
+    const inUseChanged = () => {
+      for (const listener of inUseListeners) {
+        try {
+          listener();
+        } catch (error) {
+          ctx.log.warn('account listener failed', { error });
+        }
+      }
+    };
+    const emitHomes = () => {
+      ctx.emit('homesChanged', homes.list());
+      inUseChanged();
+    };
 
     /** A live home of this tool, or a refusal. */
     const liveHome = (providerId: string, homeId: string): string => {
@@ -339,6 +354,7 @@ export default defineDomain('accounts', {
       homes.setDefault(providerId, homeId);
       ctx.emit('defaultsChanged', homes.defaults());
       restartOthers(providerId, homeId);
+      inUseChanged();
     };
     /**
      * Is any account of this tool signed in, and which one runs: the account in use, never one
@@ -376,6 +392,17 @@ export default defineDomain('accounts', {
       },
       // A conversation no longer keeps an account of its own: the one in use is used.
       choose: () => undefined,
+      limitsInUse: (providerId) => {
+        if (!canAddAccount(providerId)) return undefined;
+        const homeId = homes.defaultOf(providerId);
+        if (homeId === OWN_HOME) return undefined;
+        const home = homes.get(homeId);
+        return home === null || home.removed ? undefined : (home.limits ?? null);
+      },
+      onInUseChanged: (listener) => {
+        inUseListeners.add(listener);
+        return () => inUseListeners.delete(listener);
+      },
     });
     const offEvents = sessions.subscribe((event) => {
       if (event.type === 'providersChanged') {
@@ -390,7 +417,23 @@ export default defineDomain('accounts', {
       if (!canAddAccount(thread.providerId)) return null;
       const homeId = settle(thread.providerId);
       const folder = homeId === OWN_HOME ? null : homes.folderOf(homeId);
-      opened.set(thread.id, folder === null ? OWN_HOME : homeId);
+      const now = folder === null ? OWN_HOME : homeId;
+      opened.set(thread.id, now);
+      // An agent's conversation says, once, that it goes on with another account from here
+      // (never which one: nothing of an account shows on the chat screen).
+      const before = homes.ranOn(thread.id, thread.providerId, now);
+      if (thread.scope.kind === 'agent' && before !== null && before !== now) {
+        try {
+          sessions.note(thread.id, {
+            level: 'info',
+            code: 'accountChanged',
+            text: limitsStrings[ctx.settings.get('general.language')].otherAccount,
+            resetsAt: null,
+          });
+        } catch (error) {
+          ctx.log.warn('account line not written', { error });
+        }
+      }
       if (folder === null) return null;
       return { env: envFor(thread.providerId, folder) };
     });

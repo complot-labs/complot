@@ -282,7 +282,8 @@ function RoomHeader({
     if (!panelOpen) shell.togglePanel();
   };
 
-  // Another tool's model: the agent moves there at once; its next turn opens with a brief.
+  // Another tool's model: the agent moves there at once and the same conversation goes on; the
+  // new tool hears it whole with the next message.
   const moveTool = (pick: ProviderPick): void => {
     void (async () => {
       const controls = await loadControls(pick.providerId).catch(() => []);
