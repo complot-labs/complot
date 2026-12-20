@@ -6,7 +6,8 @@ import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 
 type StillMessage = Extract<MainToViews, { type: 'still' }>;
-export type ThumbMessage = Extract<MainToViews, { type: 'thumbShot' }>;
+/** A card's picture of its page, and the agent's acts on that page (its pointer). */
+export type ThumbMessage = Extract<MainToViews, { type: 'thumbShot' | 'thumbAct' }>;
 type LayerActMessage = Extract<MainToViews, { type: 'layerAct' }>;
 type PreviewMessage = Exclude<MainToViews, StillMessage | ThumbMessage | LayerActMessage>;
 
@@ -103,7 +104,7 @@ class ViewsClient {
       for (const listener of [...this.#layerActs]) listener(message.act);
       return;
     }
-    if (message.type === 'thumbShot') {
+    if (message.type === 'thumbShot' || message.type === 'thumbAct') {
       this.#thumbs.get(message.thumbId)?.(message);
       return;
     }

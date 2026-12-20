@@ -68,6 +68,7 @@ import { agentsStrings } from '../strings';
 import { profileOf, useActingPage, useAgentTabs } from '../tabs';
 import { useWatches } from '../watches';
 import { CHAT, chatMax, chatView, chatWidth, sidebarYields, storedChatWidth } from './chat-column';
+import { pointerShown } from './layer-model';
 import { openLayer, StageLayer } from './StageLayer';
 import {
   closeStage,
@@ -1006,6 +1007,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                   threadId={thread?.id ?? null}
                   tabId={page.id}
                   held={page.held}
+                  pointer={pointerShown(status, page.id, agentPage)}
                   panel={view.floating}
                 />
               </div>

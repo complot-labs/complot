@@ -6,6 +6,7 @@ import {
   layerMessages,
   layerTone,
   plainLines,
+  pointerShown,
   unreadAfter,
 } from './layer-model';
 
@@ -113,5 +114,19 @@ describe('unread', () => {
   it('gives the accent no tone of its own', () => {
     expect(layerTone('accent')).toBe('neutral');
     expect(layerTone('busy')).toBe('busy');
+  });
+});
+
+describe('pointerShown', () => {
+  it('is on the page the agent uses while it works or waits on the person about it', () => {
+    expect(pointerShown({ state: 'working', waitingFor: null }, 'p1', 'p1')).toBe(true);
+    expect(pointerShown({ state: 'waiting', waitingFor: 'review' }, 'p1', 'p1')).toBe(true);
+  });
+
+  it('is not on another page, at rest, or when the page is handed to the person', () => {
+    expect(pointerShown({ state: 'working', waitingFor: null }, 'p2', 'p1')).toBe(false);
+    expect(pointerShown({ state: 'idle', waitingFor: null }, 'p1', 'p1')).toBe(false);
+    expect(pointerShown({ state: 'waiting', waitingFor: 'takeOver' }, 'p1', 'p1')).toBe(false);
+    expect(pointerShown(undefined, 'p1', 'p1')).toBe(false);
   });
 });

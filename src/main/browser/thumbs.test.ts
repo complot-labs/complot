@@ -16,7 +16,7 @@ function setup(kept = 12) {
     capture: async (tabId, width, height) => {
       captured.push(tabId);
       next += 1;
-      return { data: `${tabId}#${next}`, width, height };
+      return { data: `${tabId}#${next}`, width, height, scale: 1 };
     },
   });
   const sink = (thumbId: string, tabId: string, shot: Shot): void => {

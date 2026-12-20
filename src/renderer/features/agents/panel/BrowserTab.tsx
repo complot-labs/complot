@@ -21,6 +21,7 @@ import { PageThumb } from '../../browser/PageThumb';
 import { browserViewStrings } from '../../browser/strings';
 import { useSectionVisible } from '../../shell';
 import { fail, updateAgent } from '../actions';
+import { pointerShown } from '../stage/layer-model';
 import { openStage } from '../stage/stage';
 import { computerStrings } from '../stage/strings';
 import { useAgents } from '../store';
@@ -85,11 +86,14 @@ function CardMark({ card }: { readonly card: PageCard }) {
 function Computer({
   computer,
   seen,
+  pointer,
   onOpen,
 }: {
   readonly computer: ComputerCard;
   /** The tab is on screen: its picture is kept current. */
   readonly seen: boolean;
+  /** The agent's pointer over the picture, as over the page shown large. */
+  readonly pointer: { readonly name: string; readonly color: string; readonly works: boolean };
   readonly onOpen: (tabId: string) => void;
 }) {
   const s = useStrings(agentsStrings);
@@ -120,7 +124,13 @@ function Computer({
       />
       <span className="ag-card-shot">
         {!broken && (
-          <PageThumb key={page.id} tabId={page.id} active={seen} className="ag-card-thumb" />
+          <PageThumb
+            key={page.id}
+            tabId={page.id}
+            active={seen}
+            className="ag-card-thumb"
+            pointer={page.state === 'held' ? null : pointer}
+          />
         )}
         <CardMark card={page} />
         {page.state === 'asleep' && (
@@ -250,6 +260,12 @@ export function BrowserTab({ agent }: { readonly agent: Agent }) {
           <Computer
             computer={computer}
             seen={seen}
+            pointer={{
+              name: agent.name,
+              color: agent.color,
+              // The card is the page it uses now: its pointer is there while it works.
+              works: pointerShown(status, computer.page.id, computer.page.id),
+            }}
             onOpen={(tabId) => openStage(agent.id, tabId)}
           />
         </div>

@@ -49,6 +49,7 @@ export class ViewsPort {
     this.#log = log;
     this.#layer = new StageLayer({
       engine,
+      acts: previews,
       url: app.layerUrl,
       send: this.#send,
       focusApp: app.focus,
@@ -63,7 +64,7 @@ export class ViewsPort {
     if (this.#closed) return;
     this.#closed = true;
     this.#previews.stopAll(this.#send);
-    this.#layer.destroy();
+    this.#layer.dispose();
     for (const tabId of this.#placed) {
       this.#engine.find(tabId)?.setLiveVisible(true);
       this.#engine.place(tabId, null);

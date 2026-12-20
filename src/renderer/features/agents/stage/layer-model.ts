@@ -4,6 +4,7 @@
  * plain lines (it is read over a page, not as a document). Pure, so it is
  * tested without a screen; `StageLayer.tsx` sends it to main.
  */
+import type { AgentStatus } from '../../../../shared/agents';
 import { LAYER_MESSAGES, type LayerMessage, type LayerTone } from '../../../../shared/layer';
 import type { Item } from '../../../../shared/sessions';
 import type { Tone } from '../../../ui/Badge';
@@ -97,4 +98,19 @@ export function unreadAfter(messages: readonly LayerMessage[], seen: string | nu
 /** The layer's tone for a badge's: the accent has no state of its own there. */
 export function layerTone(tone: Tone): LayerTone {
   return tone === 'accent' ? 'neutral' : tone;
+}
+
+/**
+ * The agent's pointer is on the page shown: the agent works (or waits on the person's word
+ * about what it is doing) and this is the page it uses now. Not while it asks the person to
+ * take the page over: then the page is theirs to act on.
+ */
+export function pointerShown(
+  status: Pick<AgentStatus, 'state' | 'waitingFor'> | undefined,
+  pageId: string,
+  agentPage: string | null,
+): boolean {
+  if (pageId !== agentPage || status === undefined) return false;
+  if (status.state === 'working') return true;
+  return status.state === 'waiting' && status.waitingFor !== 'takeOver';
 }
