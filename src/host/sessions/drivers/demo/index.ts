@@ -78,6 +78,18 @@ export interface DemoOptions {
   readonly standIn?: StandIn & { readonly id: string };
 }
 
+/**
+ * The person's message of a turn whose text carries the conversation so far in front of it (a
+ * new session after a move or a lost session: the engine's "## The new message" heading).
+ */
+function newMessageOf(text: string): string {
+  let end = -1;
+  for (const match of text.matchAll(/\n## (?:The new message|El mensaje nuevo)\n\n/g)) {
+    end = match.index + match[0].length;
+  }
+  return end < 0 ? text : text.slice(end);
+}
+
 const MODELS = [
   { id: 'demo-swift', label: 'Demo Swift', efforts: ['low', 'medium'] },
   { id: 'demo-deep', label: 'Demo Deep', efforts: ['low', 'medium', 'high'] },
@@ -353,8 +365,10 @@ class DemoSession implements DriverSession {
     let block = 0;
     try {
       // An entry with no calls at all plays a turn that says nothing (a wake with no news).
-      const scripted = scriptedCalls(input.text);
-      for (const step of scripted === '' ? [] : scriptFor(scripted ?? input.text)) {
+      // A new session that heard the conversation so far plays the person's new message only.
+      const own = newMessageOf(input.text);
+      const scripted = scriptedCalls(own);
+      for (const step of scripted === '' ? [] : scriptFor(scripted ?? own)) {
         block++;
         await this.#step(step, `${block}`, signal);
         while (this.#steered.length > 0) {
