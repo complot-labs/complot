@@ -719,3 +719,131 @@ function transcriptLine(item: Item, names: Map<string, string>): string | null {
       return null;
   }
 }
+
+interface PointerCheck {
+  readonly providerId: ProviderId;
+  /** Part of a free model's id. */
+  readonly model: string;
+  /** The messages to send, one turn each, in order. */
+  readonly turns: readonly string[];
+  /** Turn `i` (from 1) is sent once the file `<go>.<i>` exists: the person is looking by then. */
+  readonly go: string;
+  readonly out: string;
+}
+
+/**
+ * `COMPLOT_TEST_POINTER` (JSON: providerId, model, turns, go, out): an agent with its browser
+ * on, at the ordinary level, made for a run that watches its pointer on screen. Each turn
+ * waits for the run's word (a file), every card it shows is allowed, and its steps are
+ * written to `out`. Main never forwards `COMPLOT_TEST_*` to a packaged build.
+ */
+export async function pointerTestHook(
+  core: AgentsCore,
+  sessions: SessionsService,
+  log: Logger,
+): Promise<void> {
+  const raw = process.env.COMPLOT_TEST_POINTER;
+  if (raw === undefined || raw === '') return;
+  let spec: PointerCheck;
+  try {
+    spec = JSON.parse(raw) as PointerCheck;
+  } catch (error) {
+    log.error('invalid COMPLOT_TEST_POINTER', { error });
+    return;
+  }
+  const report: Record<string, unknown> = { status: 'starting', turns: [] };
+  const turns = report.turns as unknown[];
+  const write = () => writeFileSync(spec.out, JSON.stringify(report, null, 1));
+  try {
+    for (let i = 0; i < 100 && !sessions.isReady(spec.providerId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const available = await sessions.controls({ providerId: spec.providerId, values: {} });
+    const controls = cheapest(available);
+    const models = available.find((control) => control.role === 'model');
+    const pick = models?.options.find((option) => option.id.includes(spec.model));
+    if (models === undefined || pick === undefined) throw new Error(`no model ${spec.model}`);
+    controls[models.id] = pick.id;
+    const agent = await core.create({
+      name: 'Scout',
+      role: 'helps with research',
+      color: 'blue',
+      faceSeed: null,
+      instructions: 'Be brief.',
+      providerId: spec.providerId,
+      controls,
+      browserMode: 'guided',
+      tools: { browser: true, memory: false, routines: false, agents: false, apps: false },
+      folders: [],
+    });
+    const threadId = (await core.newConversation(agent.id, null, true)).thread.id;
+    Object.assign(report, { status: 'ready', agentId: agent.id, threadId, model: pick.id });
+    write();
+    const off = sessions.subscribe(
+      (event) => {
+        if (event.type !== 'itemsChanged') return;
+        for (const op of event.ops) {
+          if (op.op === 'append' || op.item.kind !== 'request') continue;
+          const request = op.item.request;
+          if (request.state !== 'pending') continue;
+          const allow = request.choices.find((c) => c.role === 'allow');
+          setTimeout(() => {
+            try {
+              sessions.answer({
+                threadId,
+                requestId: request.id,
+                answer: { choiceId: allow?.id ?? null, text: null, picks: {} },
+                via: 'test',
+              });
+            } catch {
+              // Answered already.
+            }
+          }, 50);
+        }
+      },
+      { threadId },
+    );
+    try {
+      for (const [index, text] of spec.turns.entries()) {
+        const go = `${spec.go}.${index + 1}`;
+        for (let i = 0; i < 1500 && !existsSync(go); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        const before = sessions.items({ threadId, beforeSeq: null, limit: 400 }).items.length;
+        report.status = `turn ${index + 1}`;
+        write();
+        const timer = setTimeout(() => {
+          void sessions.interrupt({ threadId }).catch(() => undefined);
+        }, LIVE_TURN_MS);
+        let outcome: TurnOutcome;
+        try {
+          outcome = await sessions.sendAndWait({ threadId, text });
+        } finally {
+          clearTimeout(timer);
+        }
+        const items = sessions.items({ threadId, beforeSeq: null, limit: 400 }).items.slice(before);
+        turns.push({
+          status: outcome.status,
+          error: outcome.error,
+          steps: items.flatMap((item) => {
+            if (item.kind === 'tool') {
+              const detail = JSON.stringify(item.tool.detail ?? null).slice(0, 200);
+              return [`${item.tool.name}: ${item.tool.title} (${item.tool.status}) ${detail}`];
+            }
+            if (item.kind === 'request') return [`request: ${item.request.title}`];
+            return [];
+          }),
+          answer: outcome.text.slice(0, 300),
+        });
+        write();
+      }
+    } finally {
+      off();
+    }
+    report.status = 'done';
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+    report.status = 'failed';
+  }
+  write();
+}
