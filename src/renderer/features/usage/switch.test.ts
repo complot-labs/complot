@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
-import { openOn, ringOf, ringOpenChange, toolRow, toolUsage, underName } from './switch';
+import { openOn, ringOf, ringOpenChange, rowPlace, toolRow, toolUsage, underName } from './switch';
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -103,6 +103,24 @@ describe('the row of tools', () => {
       toolRow(TOOLS, [figure('claude', [1]), nothing('codex', 'x'), nothing('antigravity', 'x')]),
     ).toEqual([]);
     expect(toolRow([], [])).toEqual([]);
+  });
+});
+
+describe('where the row of marks stands', () => {
+  it('is the foot of a box that hangs above its ring: the edge that stays when the height changes', () => {
+    // The box grows and shrinks at its top; a row there would leave the pointer outside it.
+    expect(rowPlace('top')).toEqual({ edge: 'bottom', tip: 'bottom' });
+  });
+
+  it('is the top of a box that hangs below its ring', () => {
+    expect(rowPlace('bottom')).toEqual({ edge: 'top', tip: 'top' });
+  });
+
+  it('opens a mark’s name away from the box, never over the usage being read', () => {
+    for (const side of ['top', 'bottom']) {
+      const place = rowPlace(side);
+      expect(place.tip).toBe(place.edge);
+    }
   });
 });
 

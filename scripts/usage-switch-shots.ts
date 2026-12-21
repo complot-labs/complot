@@ -172,7 +172,7 @@ for (const { theme, language } of PAIRS) {
       await shot(
         page,
         `marks-${tag}`,
-        'Opened from the Claude ring without a pointer; the arrows moved to Grok: its mark is filled, underlined and outlined by the focus ring, the others plain, and the popover shows Grok in the same box',
+        'Opened from the Claude ring without a pointer; the arrows moved to Grok: its mark is filled, underlined and outlined by the focus ring, the others plain, and the popover shows Grok in a box as tall as Grok’s usage',
       );
       if (size.width === 1280) {
         await popover(page).screenshot({ path: join(OUT, `marks-close-${tag}.png`) });
@@ -192,7 +192,7 @@ for (const { theme, language } of PAIRS) {
       await shot(
         page,
         `row-two-${tag}`,
-        'With two tools the row holds two marks; the box is the height of the taller of the two',
+        'With two tools the row holds two marks; the box is as tall as the usage of the one shown',
       );
       await away(page, size.width);
     }

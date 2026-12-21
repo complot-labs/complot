@@ -334,11 +334,13 @@ export function rememberedOpen(value: unknown): string[] {
  * One step of showing a path in the tree: opens the folders above it as far
  * as they are listed. `done` when the path is on show, missing, or behind a
  * heavy folder that is closed (a reveal never opens one); `select` is then
- * the nearest row that exists.
+ * the nearest row that exists. With `open`, a path that is a folder is opened
+ * too, so what it holds is on show under it.
  */
 export function revealStep(
   tree: Tree,
   key: string,
+  open = false,
 ): { readonly tree: Tree; readonly select: string | null; readonly done: boolean } {
   let next = tree;
   let nearest: string | null = null;
@@ -348,8 +350,9 @@ export function revealStep(
     const entry = entryOf(next, step);
     if (entry === null) return { tree: next, select: nearest, done: true };
     nearest = step;
-    if (step === key || entry.kind !== 'dir') return { tree: next, select: step, done: true };
+    if (entry.kind !== 'dir') return { tree: next, select: step, done: true };
     if (entry.heavy && !next.open.has(step)) return { tree: next, select: step, done: true };
+    if (step === key) return { tree: open ? opened(next, step) : next, select: step, done: true };
     next = opened(next, step);
   }
   return { tree: next, select: nearest, done: true };

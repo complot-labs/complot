@@ -14,8 +14,9 @@ import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
 import { formatDuration, formatElapsed, MINUS } from './format';
+import { useItemText } from './live';
 import { CallMedia, GroupMedia } from './media/Parts';
-import { stepCount, type WorkItem, type WorkNode } from './model';
+import { type ReasoningItem, stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
 import { PlanList } from './Plan';
@@ -335,7 +336,7 @@ export const WorkRow = memo(function WorkRow({
     if (showReasoning && item.text.trim() !== '' && item.text.trim() !== thought?.trim()) {
       panel = (
         <div className="th-detail">
-          <div className="th-reasoning">{item.text.trim()}</div>
+          <ThoughtText item={item} />
         </div>
       );
     }
@@ -481,6 +482,11 @@ export interface WorkGroupProps {
 }
 
 /** The top-level step that holds the one under way, and that step itself. */
+/** A thought, opened: all of it, as far as it is written. */
+function ThoughtText({ item }: { readonly item: ReasoningItem }) {
+  return <div className="th-reasoning">{useItemText(item).trim()}</div>;
+}
+
 /**
  * A finished thought in a folded thread says its first line, in the explaining ink, instead of a
  * bare "Thought": a row that names nothing reads as a stub. It opens to the rest, if there is more.

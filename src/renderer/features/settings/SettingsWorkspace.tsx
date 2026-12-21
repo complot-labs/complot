@@ -84,7 +84,7 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
 
   useEffect(() => ensureSettingsData(), []);
 
-  // The workspace arrives a moment after the dialog (it is loaded on first use):
+  // Opened before its pages were fetched, the workspace arrives a moment after the dialog:
   // the search takes the focus then, unless a row is about to.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the workspace mounts
   useEffect(() => {

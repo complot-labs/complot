@@ -45,6 +45,7 @@ import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, shell, usePanelOpen, useSectionVisible } from '../shell';
 import {
   type FileRef,
+  LiveTextContext,
   StatusLine,
   SubagentFrame,
   SubagentsChip,
@@ -78,7 +79,7 @@ import { showEarlierSessions } from './EarlierSessions';
 import { folderMoves, headName, useFolderHead } from './folder-head';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
-import { currentItems, loadOlder, useThreadItems } from './items';
+import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
 import { useStartRows } from './PrepSteps';
 import { CodeTimeline } from './services';
@@ -1182,25 +1183,29 @@ function Screen() {
             }
           >
             {thread !== undefined && timeline !== null && (
-              <SubagentFrame
-                items={items}
-                open={agentOpen}
-                onBack={closeAgent}
-                cwd={workspace?.folder ?? thread.cwd}
-              >
-                <CodeTimeline
-                  key={thread.id}
-                  threadId={thread.id}
+              // The list holds an answer's text as of its last change; what was written since
+              // is kept beside it, for the row that shows it (`items.ts`).
+              <LiveTextContext.Provider value={liveTextsOf(thread.id)}>
+                <SubagentFrame
                   items={items}
-                  running={busy}
+                  open={agentOpen}
+                  onBack={closeAgent}
                   cwd={workspace?.folder ?? thread.cwd}
-                  hasOlder={loaded.hasOlder}
-                  loadingOlder={loaded.loadingOlder}
-                  onLoadOlder={() => loadOlder(thread.id)}
-                  {...timeline}
-                  {...startRows}
-                />
-              </SubagentFrame>
+                >
+                  <CodeTimeline
+                    key={thread.id}
+                    threadId={thread.id}
+                    items={items}
+                    running={busy}
+                    cwd={workspace?.folder ?? thread.cwd}
+                    hasOlder={loaded.hasOlder}
+                    loadingOlder={loaded.loadingOlder}
+                    onLoadOlder={() => loadOlder(thread.id)}
+                    {...timeline}
+                    {...startRows}
+                  />
+                </SubagentFrame>
+              </LiveTextContext.Provider>
             )}
           </ThreadStage>
           {context !== null && <EnvironmentCards context={context} />}
