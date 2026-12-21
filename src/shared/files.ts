@@ -42,6 +42,15 @@ export function isRunnablePath(path: string): boolean {
   return dot >= 0 && RUNNABLE_EXTENSIONS.has(trimmed.slice(dot).toLowerCase());
 }
 
+/**
+ * Two plain words joined by one slash (`and/or`, `client/server`, `src/renderer`): in a sentence
+ * they are words. They name a folder only where one of exactly that spelling is there, from the
+ * folder the sentence was written in (`files.folders`), never by the case-blind look Windows gives.
+ */
+export function isWordPair(path: string): boolean {
+  return /^\p{L}+\/\p{L}+$/u.test(path);
+}
+
 export const filesSettings = {
   /** Editor id from `files.editors`; empty = the first one found. */
   editor: text('', 200),
@@ -168,8 +177,9 @@ export interface FilesDomain {
     reveal: { params: { readonly path: string }; result: void };
     /**
      * Which of `paths` (absolute, or relative to `base`) are folders, in one call: for each, the
-     * folder's absolute path or null. A name alone counts only as a folder right in `base`.
-     * Unlike the rest, this looks outside the roots too, and says nothing but that.
+     * folder's absolute path or null. A name alone counts only as a folder right in `base`, and
+     * two words joined by one slash (`isWordPair`) only as that folder of `base` spelled exactly
+     * so. Unlike the rest, this looks outside the roots too, and says nothing but that.
      */
     folders: {
       params: { readonly base: string; readonly paths: readonly string[] };

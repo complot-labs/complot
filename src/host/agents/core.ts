@@ -65,6 +65,7 @@ import {
   parseLife,
 } from '../../shared/routine-life';
 import type {
+  Attachment,
   Item,
   ItemOp,
   MessageOrigin,
@@ -1255,6 +1256,8 @@ export class AgentsCore {
     threadId: string | null,
     text: string,
     whenBusy: 'auto' | 'queue' | 'steer',
+    /** What the person attached: the agent's tool takes it its own way, as a Code thread's does. */
+    attachments: readonly Attachment[] = [],
   ): Promise<{ threadId: string; turnId: string | null; queuedId: string | null }> {
     const agent = this.require(agentId);
     if (agent.paused) throw new AgentsError('agents.paused', this.#words().paused(agent.name));
@@ -1262,7 +1265,7 @@ export class AgentsCore {
       threadId === null
         ? (await this.#ensureMain(agent)).id
         : this.#requireThreadOf(agentId, threadId);
-    const sent = await this.#o.sessions.send({ threadId: target, text, attachments: [], whenBusy });
+    const sent = await this.#o.sessions.send({ threadId: target, text, attachments, whenBusy });
     return { threadId: target, ...sent };
   }
 

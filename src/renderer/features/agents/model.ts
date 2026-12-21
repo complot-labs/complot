@@ -1,8 +1,8 @@
 /**
  * What the Agents section decides without drawing anything: which state an
  * agent's character shows, how the roster is grouped, where a run of bubbles starts and
- * ends, how a thread's item changes are applied, and what an empty
- * conversation can start from.
+ * ends, and what an empty conversation can start from. (A thread's item changes are applied
+ * where a Code thread's are: `thread/item-ops.ts`.)
  */
 import type {
   Agent,
@@ -13,7 +13,7 @@ import type {
   AgentTool,
   AttentionItem,
 } from '../../../shared/agents';
-import type { Item, ItemOp, MessageOrigin, ProviderStatus } from '../../../shared/sessions';
+import type { Item, MessageOrigin, ProviderStatus } from '../../../shared/sessions';
 import { withoutFinalPeriod } from '../../../shared/wording';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
@@ -316,65 +316,6 @@ export function placeRow(
 }
 
 // -------------------------------------------------------------------- items
-
-/** The longest end of `text` that `more` begins with. */
-function overlap(text: string, more: string): number {
-  const most = Math.min(text.length, more.length);
-  for (let size = most; size > 0; size--) {
-    if (text.endsWith(more.slice(0, size))) return size;
-  }
-  return 0;
-}
-
-/**
- * Applies a batch of changes to the loaded items. `guarded` holds the ids of
- * items that were still streaming when the page was read: the first text
- * appended to one of them may repeat what the page already had, so the part
- * that overlaps is dropped once.
- */
-export function applyOps(
-  items: readonly Item[],
-  ops: readonly ItemOp[],
-  guarded?: Set<string>,
-): readonly Item[] {
-  let next: Item[] | null = null;
-  const list = (): Item[] => {
-    next ??= [...items];
-    return next;
-  };
-  const indexOf = (id: string): number => {
-    const from = next ?? items;
-    for (let index = from.length - 1; index >= 0; index--) {
-      if (from[index]?.id === id) return index;
-    }
-    return -1;
-  };
-  for (const op of ops) {
-    if (op.op === 'append') {
-      const index = indexOf(op.id);
-      const item = (next ?? items)[index];
-      if (item === undefined || (item.kind !== 'text' && item.kind !== 'reasoning')) continue;
-      let more = op.text;
-      if (guarded?.delete(op.id) === true) more = more.slice(overlap(item.text, more));
-      if (more !== '') list()[index] = { ...item, text: item.text + more };
-      continue;
-    }
-    guarded?.delete(op.item.id);
-    const index = indexOf(op.item.id);
-    if (index >= 0) {
-      list()[index] = op.item;
-      continue;
-    }
-    const from = next ?? items;
-    const first = from[0];
-    // A change to an item of a page that is not loaded: nothing to show it in.
-    if (op.op === 'replace' && first !== undefined && op.item.seq < first.seq) continue;
-    let at = from.length;
-    while (at > 0 && (from[at - 1] as Item).seq > op.item.seq) at--;
-    list().splice(at, 0, op.item);
-  }
-  return next ?? items;
-}
 
 /**
  * What Retry sends: the last turn, when it failed or was stopped, and the

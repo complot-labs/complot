@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isWordPair } from '../../../shared/files';
 import { codeFolder, type FolderPiece, folderShape, linkFolder, splitFolders } from './find';
 
 /** The candidates of a running text, as written. */
@@ -53,20 +54,28 @@ describe('folder candidates in running text', () => {
     expect(found('go up to ../shared/..')).toEqual(['../shared/..']);
   });
 
-  it('never takes words joined by a slash', () => {
-    for (const text of [
+  it('asks about two words joined by a slash, which the host takes only as spelled on disk', () => {
+    for (const pair of [
       'and/or',
       'input/output',
       'TCP/IP',
-      'read/write access',
-      'the client/server split',
+      'read/write',
+      'client/server',
       'yes/no',
-      'I/O bound',
+      'I/O',
       'km/h',
       'w/o',
       'n/a',
+      'src/renderer',
     ]) {
-      expect(splitFolders(`It handles ${text} as well.`), text).toBeNull();
+      // A candidate, never a chip by itself: it stays these words until the host says a
+      // folder of exactly this spelling is there (`files.folders`), and for good when not.
+      expect(found(`It handles ${pair} as well.`), pair).toEqual([pair]);
+      expect(isWordPair(pair), pair).toBe(true);
+    }
+    // Anything more than two plain words is a path the host looks up as Windows does.
+    for (const path of ['src/renderer/features', 'src\\renderer', 'docs/', 'apps/web2']) {
+      expect(isWordPair(path), path).toBe(false);
     }
   });
 

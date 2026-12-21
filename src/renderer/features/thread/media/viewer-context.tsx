@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { mediaKindOf, nameOf } from '../../../../shared/media';
 import type { Item } from '../../../../shared/sessions';
+import { LiveTextContext, useWholeTexts } from '../live';
 import { sameKey, threadMedia, type Viewable } from './derive';
 import { MediaViewer } from './Viewer';
 
@@ -62,14 +63,18 @@ export function MediaViewerProvider({
     setOpened(entry);
     setCurrent(entry.path);
   }, []);
+  // An answer still being written holds its words beside the list (`live.ts`): a picture it
+  // names has its place in the order from the start. Read only while the viewer is open.
+  const live = useContext(LiveTextContext);
+  const written = useWholeTexts(items, opened === null ? null : live);
   const entries = useMemo(() => {
     if (opened === null) return [];
-    const all = threadMedia(items);
+    const all = threadMedia(written);
     // Something the items do not list as such (a picture written differently in prose): first.
     return all.some((entry) => sameKey(entry.path) === sameKey(opened.path))
       ? all
       : [opened, ...all];
-  }, [opened, items]);
+  }, [opened, written]);
   const close = useCallback(() => {
     setOpened(null);
     setCurrent(null);

@@ -4,6 +4,8 @@
  * reasons they give.
  */
 
+import type { ComposerChip } from './types';
+
 export const LIMITS = {
   /** Files and pictures in one message. */
   attachments: 20,
@@ -112,6 +114,16 @@ export function planAttachments<T extends Incoming>(
     }
   }
   return { accepted, refused };
+}
+
+/**
+ * What a chip draws as a picture: the picture itself for an image whose thumbnail could be made,
+ * and for a picture too large to go as one (it goes as its path); `null` for what is drawn as a
+ * name with a glyph (any other file, a folder, a clip, a mention, text).
+ */
+export function pictureOf(chip: ComposerChip): string | null {
+  if (chip.kind === 'image') return chip.thumb;
+  return chip.kind === 'file' && !chip.folder ? (chip.thumb ?? null) : null;
 }
 
 /** A clip's length as a player writes it: `0:07`, `12:30`, `1:02:03`. */
