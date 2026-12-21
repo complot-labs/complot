@@ -66,6 +66,8 @@ setFilesSource({
 const OVERSCAN = 8;
 /** A name being typed to jump to a row is forgotten after this long without a key. */
 const TYPE_AHEAD_MS = 700;
+/** Rows brought into view under a folder that a request opened, so what it holds is seen. */
+const OPENED_ROOM = 8;
 /** The second press of a double press arrives within this long. */
 const SECOND_PRESS_MS = 600;
 /** The lease on the watcher is renewed at half its life, and no sooner than this. */
@@ -186,15 +188,19 @@ function FilesTree({
     return () => observer.disconnect();
   }, [measure, session]);
 
-  /** Scrolls just enough for a row to be on show. */
-  const bringIntoView = useCallback((index: number): void => {
+  /**
+   * Scrolls just enough for a row to be on show, with `room` rows under it when it is a
+   * folder opened to show what it holds (the row itself never leaves the top for them).
+   */
+  const bringIntoView = useCallback((index: number, room = 0): void => {
     const element = scroller.current;
     if (element === null || index < 0) return;
     const { rowHeight: height, pad } = geometry.current;
     const top = index * height;
+    const bottom = top + height * (1 + room) + 2 * pad;
     if (top < element.scrollTop) element.scrollTop = top;
-    else if (top + height + 2 * pad > element.scrollTop + element.clientHeight) {
-      element.scrollTop = top + height + 2 * pad - element.clientHeight;
+    else if (bottom > element.scrollTop + element.clientHeight) {
+      element.scrollTop = Math.min(top, bottom - element.clientHeight);
     }
   }, []);
 
@@ -205,9 +211,11 @@ function FilesTree({
     if (seek === null || seek.turn === sought.current) return;
     const index = indexOfKey(rows, seek.key);
     if (index < 0) return;
-    sought.current = seek.turn;
-    bringIntoView(index);
-  }, [view.seek, rows, bringIntoView]);
+    // A folder opened to show what it holds is brought into view once more when its rows are listed.
+    const waiting = seek.opened === true && tree.open.has(seek.key) && !tree.folders.has(seek.key);
+    if (!waiting) sought.current = seek.turn;
+    bringIntoView(index, seek.opened === true ? OPENED_ROOM : 0);
+  }, [view.seek, rows, tree, bringIntoView]);
 
   // The field of a new entry is on show as soon as it is asked for.
   useEffect(() => {
@@ -289,7 +297,7 @@ function FilesTree({
     const path = pathOf(request);
     if (path === null) return;
     const relative = /^(?:[a-z]:|[\\/])/i.test(path) ? relativeOf(cwd, path) : path;
-    if (relative !== null && relative !== '') session.reveal(relative);
+    if (relative !== null && relative !== '') session.reveal(relative, request.open === true);
   }, [request, session, cwd]);
 
   // ------------------------------------------------------------ what the tree does

@@ -51,7 +51,12 @@ export interface FilesView {
   readonly active: string | null;
   readonly marks: Marks;
   /** A row to bring into view, with a number that changes each time it is asked for. */
-  readonly seek: { readonly key: string; readonly turn: number } | null;
+  readonly seek: {
+    readonly key: string;
+    readonly turn: number;
+    /** A folder that was opened to show what it holds: room for some of it is brought into view too. */
+    readonly opened?: boolean;
+  } | null;
 }
 
 /** Changed folders are listed again this long after the change, so a burst is one listing. */
@@ -101,7 +106,7 @@ export class FilesSession {
   #marksAgain = false;
   /** A status arrived by itself since the marks were last due: someone watches the repository. */
   #told = false;
-  #reveal: string | null = null;
+  #reveal: { readonly key: string; readonly open: boolean } | null = null;
   #turn = 0;
 
   constructor(root: string, repository: boolean, open: Iterable<string> = []) {
@@ -164,12 +169,13 @@ export class FilesSession {
 
   /**
    * Shows a path of the tree: opens the folders above it as their listings
-   * arrive, then selects it. It stops at a heavy folder that is closed.
+   * arrive, then selects it. It stops at a heavy folder that is closed. With
+   * `open`, a path that is a folder is opened as well.
    */
-  reveal(relative: string): void {
+  reveal(relative: string, open = false): void {
     const key = keyOf(relative);
     if (key === '') return;
-    this.#reveal = key;
+    this.#reveal = { key, open };
     this.#pump();
   }
 
@@ -252,12 +258,15 @@ export class FilesSession {
   /** Moves a reveal forward, then asks for every open folder on show that is not listed yet. */
   #pump(): void {
     if (this.#reveal !== null) {
-      const step = revealStep(this.view.tree, this.#reveal);
+      const { key, open } = this.#reveal;
+      const step = revealStep(this.view.tree, key, open);
       if (step.done) this.#reveal = null;
       this.store.set((view) => {
         const active = step.done && step.select !== null ? step.select : view.active;
         const seek =
-          step.done && step.select !== null ? { key: step.select, turn: ++this.#turn } : view.seek;
+          step.done && step.select !== null
+            ? { key: step.select, turn: ++this.#turn, opened: open && step.select === key }
+            : view.seek;
         return step.tree === view.tree && active === view.active && seek === view.seek
           ? view
           : { ...view, tree: step.tree, active, seek };

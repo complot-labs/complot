@@ -13,6 +13,7 @@ import {
 import { RpcError } from '../../shared/rpc/errors';
 import type { OsBridge } from '../git/os-bridge';
 import { detectEditors, type FoundEditor, launchEditor } from './editors';
+import { folderToOpen, whichFolders } from './folders';
 import { createEntry, readImage, readText, renameEntry, writeText } from './io';
 import { entryOf, listDirectory } from './list';
 import { RootRegistry, type RootSource } from './roots';
@@ -223,6 +224,31 @@ export class FilesService {
   async reveal(path: string): Promise<void> {
     const { path: resolved } = await this.#roots.resolve(path);
     await this.#requireOs().reveal(resolved);
+  }
+
+  /** Which of the paths an answer names are folders (see `folders.ts`). */
+  async folders(base: string, paths: readonly string[]): Promise<(string | null)[]> {
+    const { path: folder } = await this.#roots.resolve(base);
+    return whichFolders(folder, paths);
+  }
+
+  /** Shows a folder in the system's file manager, wherever on this computer it is. */
+  async openFolder(path: string): Promise<void> {
+    const folder = await folderToOpen(path);
+    const os = this.#requireOs();
+    try {
+      // A folder named like a program (`three.js`) is shown in the folder that holds it: nothing
+      // with such a name is ever opened.
+      if (isRunnablePath(folder)) await os.reveal(folder);
+      else await os.open(folder);
+    } catch (error) {
+      if (error instanceof RpcError) throw error;
+      throw new RpcError(
+        'files.open_failed',
+        error instanceof Error ? error.message : 'Windows refused',
+        { path: folder },
+      );
+    }
   }
 
   async openDefault(path: string): Promise<void> {
