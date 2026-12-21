@@ -73,7 +73,11 @@ export interface ThreadWorkspace {
   readonly threadId: string;
   readonly projectId: string | null;
   readonly kind: WorkspaceKind;
-  /** The folder the thread works in. Null while its worktree does not exist yet. */
+  /**
+   * The folder the thread works in. Null while its worktree does not exist: it is being made, or
+   * it was removed (its pull request merged, the thread was archived) and is made again when the
+   * thread's next message goes. A thread at rest that way is `ready`.
+   */
   readonly folder: string | null;
   /** Whether the folder is inside a git repository. Git controls do not exist when it is not. */
   readonly repository: boolean;
@@ -82,6 +86,7 @@ export interface ThreadWorkspace {
   /** What the worktree's branch started from, e.g. `origin/main`. */
   readonly baseRef: string | null;
   readonly state: 'ready' | 'preparing' | 'failed';
+  /** What is being done now. On a `ready` thread: its folder is made again, inside its turn. */
   readonly step: WorkspaceStep | null;
   readonly failure: WorkspaceFailure | null;
   /** The first message, kept until the workspace is ready to receive it. */
@@ -111,6 +116,14 @@ export interface TurnRecord {
    * the turn runs.
    */
   readonly changes: ChangeTotals | null;
+  /** The undo that took the turn's changes back, while it holds: `putBack` takes it. */
+  readonly undone: string | null;
+}
+
+/** What an undo did, and what brings back the state it overwrote. */
+export interface UndoResult extends RestoreResult {
+  /** For `putBack`; null when no file had to change. */
+  readonly undoId: string | null;
 }
 
 export interface TurnChanges {
@@ -126,8 +139,8 @@ export interface RemovalPreview {
   readonly worktree: {
     readonly path: string;
     readonly branch: string | null;
-    /** Files with changes that were never committed. */
-    readonly uncommitted: number;
+    /** Files with changes that were never committed; null when git cannot read the folder. */
+    readonly uncommitted: number | null;
   } | null;
 }
 
@@ -209,7 +222,10 @@ export interface CodeDomain {
     };
     /** The project's next thread will not use it (the choice changed): the spare goes. */
     releaseSpare: { params: { readonly projectId: string }; result: void };
-    /** After a failure: try the worktree again, or run in the project folder instead. */
+    /**
+     * After a failure: try the worktree again (a thread that had one comes back to its own
+     * branch), or run in the project folder instead.
+     */
     resolveWorkspace: {
       params: { readonly threadId: string; readonly workspace: 'root' | 'worktree' };
       result: ThreadWorkspace;
@@ -294,10 +310,17 @@ export interface CodeDomain {
     /**
      * Puts the files a turn changed back as they were before it. With `since`,
      * the files of that turn and of every later one, each as the first of them found it.
+     * Refused while a thread works in the folder. The state it overwrites is kept (`putBack`),
+     * and the thread's tool is told with its next message.
      */
     undoTurn: {
       params: { readonly threadId: string; readonly turnId: string; readonly since?: boolean };
-      result: RestoreResult;
+      result: UndoResult;
+    };
+    /** Brings back the state an undo overwrote, of the files it changed. It is undone the same way. */
+    putBack: {
+      params: { readonly threadId: string; readonly undoId: string };
+      result: UndoResult;
     };
     /** What `undoTurn` would put back now (a file discarded since is not counted); changes nothing. */
     undoPreview: {

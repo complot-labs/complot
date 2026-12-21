@@ -16,7 +16,7 @@ import { slugify } from './branches';
 import { globToRegExp, literalPrefix, matchesAny } from './glob';
 import { parseWorktreeList } from './parse';
 import { killTree } from './process';
-import type { RepoPaths } from './repo';
+import { currentBranch, type RepoPaths } from './repo';
 import type { GitRunner } from './runner';
 import { samePath } from './validate';
 
@@ -350,6 +350,8 @@ export function stopSetup(child: ChildProcess): void {
 export interface WorktreeRisk {
   readonly uncommitted: number;
   readonly unpushed: number;
+  /** The commit the folder was on when it was read; empty before its first. */
+  readonly head: string;
 }
 
 /**
@@ -379,15 +381,15 @@ export async function worktreeRisk(
     okCodes: [0, 1, 128],
   });
   const headSha = head.stdout.toString('utf8').trim();
-  if (head.code !== 0 || headSha === '') return { uncommitted, unpushed: 0 };
+  if (head.code !== 0 || headSha === '') return { uncommitted, unpushed: 0, head: '' };
   if (mergedHead !== null) {
-    if (headSha === mergedHead) return { uncommitted, unpushed: 0 };
+    if (headSha === mergedHead) return { uncommitted, unpushed: 0, head: headSha };
     const ancestor = await git.run({
       cwd: path,
       args: ['merge-base', '--is-ancestor', headSha, mergedHead],
       okCodes: [0, 1, 128],
     });
-    if (ancestor.code === 0) return { uncommitted, unpushed: 0 };
+    if (ancestor.code === 0) return { uncommitted, unpushed: 0, head: headSha };
   }
   // Commits no remote and no other local branch holds would be lost with this branch.
   const own = await git.run({
@@ -405,7 +407,32 @@ export async function worktreeRisk(
     '--branches',
     '--remotes',
   ]);
-  return { uncommitted, unpushed: Number(count.trim()) || 0 };
+  return { uncommitted, unpushed: Number(count.trim()) || 0, head: headSha };
+}
+
+/** Whether a folder is a worktree to work in: git's pointer to its repository is there. */
+export function isWorktree(path: string): boolean {
+  return existsSync(join(path, '.git'));
+}
+
+/**
+ * Makes git forget a worktree whose folder is not there any more. Deletes only git's own notes
+ * on that one worktree (`.git/worktrees/<name>`): no folder, no branch, and no other worktree's
+ * notes, as a `prune` would (one on a drive that is not plugged in now stays known). Asked
+ * without force: were the folder there and changed, git itself refuses.
+ */
+export async function forgetWorktree(
+  git: GitRunner,
+  mainRoot: string,
+  path: string,
+): Promise<boolean> {
+  if (existsSync(path)) return false;
+  const done = await git.run({
+    cwd: mainRoot,
+    args: ['worktree', 'remove', '--', path],
+    okCodes: [0, 128],
+  });
+  return done.code === 0;
 }
 
 /**
@@ -474,7 +501,11 @@ export async function removeWorktree(
     if (!options.force) {
       const risk = await worktreeRisk(git, path, options.mergedHead);
       if (risk.uncommitted > 0 || risk.unpushed > 0) {
-        throw new RpcError('git.worktree_unsafe', 'Removing this worktree would lose work', risk);
+        const { uncommitted, unpushed } = risk;
+        throw new RpcError('git.worktree_unsafe', 'Removing this worktree would lose work', {
+          uncommitted,
+          unpushed,
+        });
       }
     }
     const removal = await git.run({
@@ -530,30 +561,61 @@ export async function removeWorktree(
   return { removed: true, branchDeleted, branchKept };
 }
 
+/**
+ * Removes a thread's worktree when nothing would be lost with it. The folder leaves whole or
+ * stays whole: `setAside` moves it out of the way in one step (null when something works in it),
+ * and only then git forgets it. Deleted at the end, by the caller: the folder that was moved
+ * (`aside`). Deleted here: git's notes on this worktree, and its branch, only when the branch is
+ * still the one looked at, at the commit looked at; after a merge (`mergedHead`) whatever its
+ * commits are called there, otherwise as `git branch -d` does, which keeps one that is not merged.
+ */
 export async function cleanupWorktree(
   git: GitRunner,
   store: WorktreeStore,
   path: string,
   policy: 'whenSafe' | 'never',
   mergedHead: string | null,
+  folders: {
+    readonly setAside: (path: string) => string | null;
+    readonly putBack: (aside: string, path: string) => boolean;
+    readonly drop: (aside: string) => void;
+  },
 ): Promise<CleanupResult> {
   if (policy === 'never') return { removed: false, reason: 'policyOff', branchDeleted: false };
   const record = store.find(path);
   if (record === null) return { removed: false, reason: 'notManaged', branchDeleted: false };
   if (!existsSync(path)) {
-    await git.run({ cwd: record.repoRoot, args: ['worktree', 'prune'], okCodes: [0, 128] });
+    await forgetWorktree(git, record.repoRoot, path);
     store.remove(path);
     return { removed: false, reason: 'missing', branchDeleted: false };
   }
+  const branch = await currentBranch(git, path);
   const risk = await worktreeRisk(git, path, mergedHead);
   if (risk.uncommitted > 0 || risk.unpushed > 0)
     return { removed: false, reason: 'unsafe', branchDeleted: false };
-  const result = await removeWorktree(git, store, path, {
-    force: false,
-    deleteBranch: mergedHead !== null ? 'always' : 'ifMerged',
-    mergedHead,
+  const aside = folders.setAside(path);
+  if (aside === null) return { removed: false, reason: 'inUse', branchDeleted: false };
+  if (!(await forgetWorktree(git, record.repoRoot, path))) {
+    // Git keeps it (the person locked it): the folder goes back to its place, as it was.
+    if (folders.putBack(aside, path))
+      return { removed: false, reason: 'unsafe', branchDeleted: false };
+  }
+  folders.drop(aside);
+  store.remove(path);
+  if (branch === null) return { removed: true, reason: null, branchDeleted: false };
+  const tip = await git.run({
+    cwd: record.repoRoot,
+    args: ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`],
+    okCodes: [0, 1, 128],
   });
-  return { removed: result.removed, reason: null, branchDeleted: result.branchDeleted };
+  if (tip.stdout.toString('utf8').trim() !== risk.head)
+    return { removed: true, reason: null, branchDeleted: false, branch };
+  const deleted = await git.run({
+    cwd: record.repoRoot,
+    args: ['branch', mergedHead !== null ? '-D' : '-d', '--', branch],
+    okCodes: [0, 1],
+  });
+  return { removed: true, reason: null, branchDeleted: deleted.code === 0, branch };
 }
 
 // --------------------------------------------------------------- disk use

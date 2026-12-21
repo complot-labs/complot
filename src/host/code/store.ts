@@ -76,6 +76,8 @@ function toTurn(row: TurnRow): TurnRecord {
     after: row.after_snapshot,
     startedAt: row.started_at,
     changes: parse<ChangeTotals>(row.changes),
+    // Said by `undos.ts`, which the service reads beside this.
+    undone: null,
   };
 }
 

@@ -1,4 +1,10 @@
-import type { Memory, MemoryKind, Routine, RoutineSchedule } from '../../shared/agents';
+import type {
+  Memory,
+  MemoryKind,
+  Routine,
+  RoutineSchedule,
+  RoutineTarget,
+} from '../../shared/agents';
 import { MEMORY_KINDS } from '../../shared/agents';
 import type { Life } from '../../shared/routine-life';
 import type {
@@ -16,6 +22,8 @@ import {
   END_ROUTINE_DESCRIPTION,
   endInput,
   endRoutineSchema,
+  lifeAgain,
+  lifeBefore,
   lifeInput,
   lifeOfInput,
   lifeProperties,
@@ -23,6 +31,7 @@ import {
   SET_LIFE_DESCRIPTION,
   setLifeSchema,
 } from './routine-tools';
+import { SCHEDULE_FORMS, scheduleFrom } from './schedule-words';
 
 /** Options every agent toolset takes: how long a waiting call holds before it returns. */
 export interface WaitOptions {
@@ -84,7 +93,8 @@ export interface RoutineInput {
   readonly instruction: string;
   readonly schedule: RoutineSchedule | null;
   readonly timeZone: string | null;
-  readonly ownConversation: boolean | null;
+  /** Where it runs; `null` when the agent did not say. */
+  readonly conversation: RoutineTarget | null;
   /** Why it exists and how long it runs (`create_routine` requires both). */
   readonly reason?: string | null;
   readonly life?: Life | null;
@@ -205,6 +215,7 @@ export interface AgentToolHost extends RoutineLifeHost {
       readonly prompt: string;
       readonly schedule: RoutineSchedule | null;
       readonly timeZone: string | null;
+      readonly conversation: RoutineTarget | null;
     },
   ): string;
 }
@@ -261,65 +272,60 @@ function tool<O extends WaitOptions = WaitOptions>(
 
 const noInput: ObjectSchema = { type: 'object', properties: {}, additionalProperties: false };
 
-const scheduleSchema: ObjectSchema = {
+/** What a schedule was before it became a line of words: conversations begun then still write it. */
+const scheduleBefore: ObjectSchema = {
   type: 'object',
   properties: {
-    kind: {
-      type: 'string',
-      enum: ['once', 'interval', 'daily', 'weekly', 'monthly', 'cron'],
-      description:
-        'once: one time, give at. interval: every N minutes or hours, give every and unit. daily: every day, give time. weekly: give days and time. monthly: give day and time. cron: only if nothing else fits.',
-    },
-    at: {
-      type: 'string',
-      description: 'once: local date and time, YYYY-MM-DDTHH:mm',
-      maxLength: 16,
-    },
-    every: {
-      type: 'integer',
-      description:
-        'interval: how many units, with unit: 1 or more (every 15 minutes: every 15, unit minutes)',
-      minimum: 1,
-      maximum: 10080,
-    },
+    kind: { type: 'string', enum: ['once', 'interval', 'daily', 'weekly', 'monthly', 'cron'] },
+    at: { type: 'string', maxLength: 16 },
+    every: { type: 'integer', minimum: 1, maximum: 10080 },
     unit: { type: 'string', enum: ['minutes', 'hours'] },
-    from: {
-      type: 'string',
-      description: 'interval: allowed hours start, HH:mm (with to)',
-      maxLength: 5,
-    },
-    to: {
-      type: 'string',
-      description: 'interval: allowed hours end, HH:mm (with from)',
-      maxLength: 5,
-    },
-    days: {
-      type: 'array',
-      description: 'weekly, or interval allowed days: 0 Sunday … 6 Saturday',
-      items: { type: 'integer', minimum: 0, maximum: 6 },
-      maxItems: 7,
-    },
-    time: { type: 'string', description: 'daily, weekly, monthly: local time HH:mm', maxLength: 5 },
-    day: {
-      type: 'integer',
-      description: 'monthly: day of the month 1–31',
-      minimum: 1,
-      maximum: 31,
-    },
-    expression: { type: 'string', description: 'cron: five fields or @daily…', maxLength: 120 },
+    from: { type: 'string', maxLength: 5 },
+    to: { type: 'string', maxLength: 5 },
+    days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7 },
+    time: { type: 'string', maxLength: 5 },
+    day: { type: 'integer', minimum: 1, maximum: 31 },
+    expression: { type: 'string', maxLength: 120 },
   },
   required: ['kind'],
   additionalProperties: false,
 };
 
-function scheduleOf(raw: unknown): RoutineSchedule | null {
-  if (raw === undefined || raw === null) return null;
-  const s = raw as Record<string, unknown>;
-  // Fill what the model may leave out, so the schedule parser sees a full shape.
-  if (s.kind === 'interval') {
-    return { from: null, to: null, days: null, ...s } as unknown as RoutineSchedule;
-  }
-  return s as unknown as RoutineSchedule;
+/** The routine tools' arguments, bare; `create_routine` alone says what each is. */
+const routineAgain = {
+  name: { type: 'string', maxLength: 80 },
+  instruction: { type: 'string', maxLength: 4000 },
+  schedule: { type: 'string', maxLength: 200, also: scheduleBefore },
+  time_zone: { type: 'string', maxLength: 64 },
+  conversation: { type: 'string', enum: ['new', 'own', 'main'] },
+  ...lifeAgain,
+} as const;
+
+const routineFields = {
+  name: routineAgain.name,
+  instruction: {
+    ...routineAgain.instruction,
+    description:
+      'What you are told each time. The person reads it too: plain words, no tool names.',
+  },
+  schedule: { ...routineAgain.schedule, description: `Local time: ${SCHEDULE_FORMS}.` },
+  time_zone: { ...routineAgain.time_zone, description: 'IANA zone; default the computer’s.' },
+  conversation: {
+    ...routineAgain.conversation,
+    description:
+      'new: a fresh one each time, by far the cheapest; use it whenever a run needs nothing said before (your notes are always there). own: one that goes on. main (default): your main one.',
+  },
+  ...lifeProperties,
+} as const;
+
+/** Arguments the routine tools took before, still read. */
+const routineBefore = { own_conversation: { type: 'boolean' }, ...lifeBefore } as const;
+
+function conversationOf(input: Input): RoutineTarget | null {
+  if (input.conversation === 'new') return 'each';
+  if (input.conversation === 'own' || input.own_conversation === true) return 'own';
+  if (input.conversation === 'main' || input.own_conversation === false) return 'main';
+  return null;
 }
 
 function routineLine(host: AgentToolHost, routine: Routine): string {
@@ -345,16 +351,15 @@ function routineLine(host: AgentToolHost, routine: Routine): string {
 export function memoryToolset(host: AgentToolHost): ToolsetDefinition<WaitOptions> {
   return {
     id: 'memory',
-    instructions: 'Your memory across conversations: remember, recall, forget.',
     parseOptions: parseWaitOptions,
     tools: [
       tool(
         'remember',
-        'Keep one short fact, preference of the person, or lesson for later conversations. Never secrets.',
+        'Keep one fact, preference of the person or lesson for later conversations, in one sentence. Never secrets.',
         {
           type: 'object',
           properties: {
-            text: { type: 'string', description: 'One sentence.', maxLength: 1000 },
+            text: { type: 'string', maxLength: 1000 },
             kind: { type: 'string', enum: [...MEMORY_KINDS] },
           },
           required: ['text'],
@@ -379,7 +384,7 @@ export function memoryToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
       ),
       tool(
         'recall',
-        'Search what you remember. Words match by prefix; the best matches come first.',
+        'Search your notes: words match by prefix, best first.',
         {
           type: 'object',
           properties: {
@@ -400,7 +405,7 @@ export function memoryToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
       ),
       tool(
         'forget',
-        'Remove a remembered fact that turned out wrong, by its id from recall.',
+        'Remove a note that turned out wrong, by its id from recall.',
         {
           type: 'object',
           properties: { id: { type: 'string', maxLength: 64 } },
@@ -423,25 +428,24 @@ export function memoryToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
 export function personToolset(host: AgentToolHost): ToolsetDefinition<WaitOptions> {
   return {
     id: 'person',
-    instructions: 'Reach the person: ask waits for their answer; notify tells them something.',
     parseOptions: parseWaitOptions,
     tools: [
       tool(
         'ask',
-        'Ask the person and wait for the answer. If they have not answered when this returns, end your turn: their answer arrives as your next message.',
+        'Ask the person and wait. If they have not answered when it returns, end your turn: the answer arrives as your next message.',
         {
           type: 'object',
           properties: {
             question: { type: 'string', maxLength: 2000 },
             options: {
               type: 'array',
-              description: 'Choices to offer, in order. Leave out for a free answer.',
+              description: 'Choices to offer; leave out for a free answer.',
               items: { type: 'string', maxLength: 200 },
               maxItems: 8,
             },
             allow_text: {
               type: 'boolean',
-              description: 'With options: the person may also type their own answer.',
+              description: 'With options: they may also type their own.',
             },
           },
           required: ['question'],
@@ -470,7 +474,7 @@ export function personToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
       ),
       tool(
         'notify',
-        'Tell the person something important while they may be away. Use sparingly.',
+        'Tell the person something important while they may be away. Sparingly.',
         {
           type: 'object',
           properties: { text: { type: 'string', maxLength: 500 } },
@@ -490,42 +494,22 @@ export function personToolset(host: AgentToolHost): ToolsetDefinition<WaitOption
 }
 
 export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOptions> {
-  const fields = {
-    name: { type: 'string', maxLength: 80 },
-    instruction: {
-      type: 'string',
-      description:
-        'What you will be told each time. The person reads it too: plain words, no tool names.',
-      maxLength: 4000,
-    },
-    schedule: scheduleSchema,
-    time_zone: { type: 'string', description: 'IANA zone; default the computer’s.', maxLength: 64 },
-    own_conversation: {
-      type: 'boolean',
-      description: 'Run in a conversation of its own instead of your main one.',
-    },
-    ...lifeProperties,
-  } as const;
   const inputOf = (input: Input): Partial<RoutineInput> => ({
     ...(input.name === undefined ? {} : { name: str(input.name) }),
     ...(input.instruction === undefined ? {} : { instruction: str(input.instruction) }),
-    ...(input.schedule === undefined ? {} : { schedule: scheduleOf(input.schedule) }),
+    ...(input.schedule === undefined ? {} : { schedule: scheduleFrom(input.schedule) }),
     ...(input.time_zone === undefined ? {} : { timeZone: opt(input.time_zone) }),
-    ...(input.own_conversation === undefined
-      ? {}
-      : { ownConversation: input.own_conversation === true }),
+    conversation: conversationOf(input),
     ...(input.reason === undefined ? {} : { reason: str(input.reason) }),
     ...(input.lasts === undefined ? {} : { life: lifeOfInput(input) }),
   });
   return {
     id: 'routines',
-    instructions:
-      'Routines are work you do at a time ("every day at 9", "every 15 minutes", "tomorrow at 8"). Each run is one turn of yours. They run while the app runs. To be told when something happens instead ("tell me when"), use a watch: it costs no turn until something changes. Every routine has a reason and a life: temporary (it ends on a date, or when something is true) or permanent; end one with end_routine when its need is gone. After you create one, tell the person in one plain sentence what you set up and when it runs next.',
     parseOptions: parseWaitOptions,
     tools: [
       tool(
         'list_routines',
-        'Your routines, with their schedule and next run.',
+        'Your routines: id, schedule, next run.',
         noInput,
         (_input, context) => {
           const { agentId } = caller(context);
@@ -538,26 +522,29 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
       ),
       tool(
         'create_routine',
-        'Schedule work for yourself. Decide whether it is temporary (about something that ends) or permanent (no end in sight) and give its reason. The person may be asked to approve it. To be told when something changes ("tell me when…"), start a watch instead: it costs no turn until it changes.',
+        'Do work at a time (“every day at 9”, “tomorrow at 8”): each run is one turn of yours, while the app runs. To be told when something changes (“tell me when…”), start a watch instead. The person may be asked to approve it. Then tell them in one plain sentence what you set up and when it runs next.',
         {
           type: 'object',
-          properties: fields,
+          properties: routineFields,
+          unlisted: routineBefore,
           required: ['name', 'instruction', 'schedule', 'reason', 'lasts'],
           additionalProperties: false,
         },
         async (input, context) => {
           const { agentId, threadId } = caller(context);
+          const schedule = scheduleFrom(input.schedule);
           const routine = await host.createRoutine(
             agentId,
             threadId,
             {
               name: str(input.name),
               instruction: str(input.instruction),
-              schedule: scheduleOf(input.schedule),
+              schedule,
               timeZone: opt(input.time_zone),
-              ownConversation: input.own_conversation === true,
+              conversation: conversationOf(input),
               reason: str(input.reason),
-              life: lifeOfInput(input),
+              // One time lasts until its time, whatever `lasts` says.
+              life: schedule?.kind === 'once' ? { kind: 'always' } : lifeOfInput(input),
             },
             context.signal,
           );
@@ -566,10 +553,11 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
       ),
       tool(
         'update_routine',
-        'Change one of your routines. The person may be asked to approve it.',
+        'Change one of your routines: its id and what changes, as in create_routine. The person may be asked to approve it.',
         {
           type: 'object',
-          properties: { id: { type: 'string', maxLength: 64 }, ...fields },
+          properties: { id: { type: 'string', maxLength: 64 }, ...routineAgain },
+          unlisted: routineBefore,
           required: ['id'],
           additionalProperties: false,
         },
@@ -636,19 +624,15 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
       }),
       tool(
         'suggest_routine',
-        'Offer the person a routine for yourself when recurring work would help them. It shows as a card they accept or dismiss; nothing is created until they accept.',
+        'Offer the person a routine for you, when recurring work would help them, as a card they accept or dismiss. prompt is its instruction; the rest as in create_routine.',
         {
           type: 'object',
           properties: {
-            name: { type: 'string', maxLength: 80 },
-            prompt: {
-              type: 'string',
-              description:
-                'What you will be told each time. The person reads it too: plain words, no tool names.',
-              maxLength: 4000,
-            },
-            schedule: scheduleSchema,
-            time_zone: fields.time_zone,
+            name: routineAgain.name,
+            prompt: routineAgain.instruction,
+            schedule: routineAgain.schedule,
+            time_zone: routineAgain.time_zone,
+            conversation: routineAgain.conversation,
           },
           required: ['name', 'prompt', 'schedule'],
           additionalProperties: false,
@@ -658,8 +642,9 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
           return host.suggestRoutine(agentId, threadId, {
             name: str(input.name),
             prompt: str(input.prompt),
-            schedule: scheduleOf(input.schedule),
+            schedule: scheduleFrom(input.schedule),
             timeZone: opt(input.time_zone),
+            conversation: conversationOf(input),
           });
         },
       ),
@@ -667,17 +652,19 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
   };
 }
 
+const memberFields = {
+  name: { type: 'string', maxLength: 40 },
+  role: {
+    type: 'string',
+    description: 'What it is for, four words at most (“Finds opening hours”).',
+    maxLength: 120,
+  },
+  instructions: { type: 'string', maxLength: 8000 },
+} as const;
+
 const memberSchema: ObjectSchema = {
   type: 'object',
-  properties: {
-    name: { type: 'string', maxLength: 40 },
-    role: {
-      type: 'string',
-      description: 'What it is for, in four words at most ("Finds opening hours").',
-      maxLength: 120,
-    },
-    instructions: { type: 'string', maxLength: 8000 },
-  },
+  properties: memberFields,
   required: ['name', 'role', 'instructions'],
   additionalProperties: false,
 };
@@ -694,11 +681,16 @@ function memberOf(raw: unknown): AgentProposalInput {
 
 const leads = (options: AgentsToolOptions) => options.chief;
 
+const MESSAGE_DESCRIPTION =
+  'Ask another agent, by name, for something and wait for its reply; a late one arrives as your next message.';
+const CREATE_DESCRIPTION =
+  'Create a new agent to hand work to. The person is asked first; it never gets more access than you.';
+
 export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsToolOptions> {
   const messageSchema: ObjectSchema = {
     type: 'object',
     properties: {
-      to: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+      to: { type: 'string', maxLength: 80 },
       text: { type: 'string', maxLength: 8000 },
     },
     required: ['to', 'text'],
@@ -730,12 +722,11 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
   ) => tool<AgentsToolOptions>(name, description, inputSchema, run, annotations, leads);
   return {
     id: 'agents',
-    instructions: 'The other agents in this app: list them and message them.',
     parseOptions: parseAgentsOptions,
     tools: [
       tool(
         'list_agents',
-        'The other agents: name, role, and whether they are busy or paused.',
+        'The other agents: name, role, busy or paused.',
         noInput,
         (_input, context) => {
           const { agentId } = caller(context);
@@ -754,39 +745,28 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       // message only talks (recorded with a real model: told "ask another agent for
       // something", a chief handed a task with send_message and no delegation existed).
       {
-        ...tool<AgentsToolOptions>(
-          'send_message',
-          'Ask another agent for something and wait for its reply. If the reply is not ready when this returns, it arrives as your next message.',
-          messageSchema,
-          sendMessage,
-        ),
+        ...tool<AgentsToolOptions>('send_message', MESSAGE_DESCRIPTION, messageSchema, sendMessage),
         describeFor: (options: AgentsToolOptions) =>
           options.chief
-            ? 'Pass another agent news, or ask it a question it can answer from what it knows, and wait for its reply. A message hands over no work: anything you want an agent to do, however small (look something up, make something, remember something), is a task for assign.'
-            : 'Ask another agent for something and wait for its reply. If the reply is not ready when this returns, it arrives as your next message.',
+            ? 'Pass another agent news, or ask it a question it can answer from what it knows, and wait for its reply. A message hands over no work: anything you want an agent to do, however small, is a task for assign.'
+            : MESSAGE_DESCRIPTION,
       },
       {
         ...tool<AgentsToolOptions>(
           'create_agent',
-          'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
+          CREATE_DESCRIPTION,
           {
             type: 'object',
             properties: {
-              name: { type: 'string', maxLength: 40 },
-              role: {
-                type: 'string',
-                description: 'What it is for, in four words at most ("Finds opening hours").',
-                maxLength: 120,
-              },
-              instructions: { type: 'string', maxLength: 8000 },
+              ...memberFields,
               tool: {
                 type: 'string',
-                description: 'Only to run it on another coding tool than yours. Default: yours.',
+                description: 'Only for another coding tool than yours.',
                 maxLength: 40,
               },
               model: {
                 type: 'string',
-                description: 'Only to give it another model than yours. Default: yours.',
+                description: 'Only for another model than yours.',
                 maxLength: 80,
               },
             },
@@ -814,18 +794,16 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         // The chief's agent exists at once; when it asks first, it proposes instead (below).
         describeFor: (options: AgentsToolOptions) =>
           options.chief
-            ? 'Create a new agent when the person asks for one or a kind of work has no owner: you give its name, role and instructions, and it exists at once, so you can assign it work in the same turn. It never gets more access than you and runs on your tool and model unless you name others. Never two agents for the same role: check list_agents first.'
-            : 'Create a new agent to hand work to. The person is asked first; it never gets more access than you.',
+            ? 'Create a new agent when the person asks for one or a kind of work has no owner. It exists at once, so you can assign it work in the same turn. It never gets more access than you. Never two for the same role: check list_agents first.'
+            : CREATE_DESCRIPTION,
         available: (options: AgentsToolOptions) => !options.chief || options.creates === 'itself',
       },
       tool<AgentsToolOptions>(
         'mention',
-        'Bring another member of this room in: it answers in the room after your message, with the room so far. Only when its part is needed; each mention spends that agent’s plan.',
+        'Bring another member of this room in: it answers after your message, with the room so far. Only when its part is needed; each mention spends its plan.',
         {
           type: 'object',
-          properties: {
-            agent: { type: 'string', description: 'The member’s name.', maxLength: 80 },
-          },
+          properties: { agent: { type: 'string', maxLength: 80 } },
           required: ['agent'],
           additionalProperties: false,
         },
@@ -838,18 +816,18 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'team_status',
-        'Every agent you lead: its state now, what it is doing, when it was last active, open questions, its last failure.',
+        'Every agent you lead: its state now, what it does, when it was last active, open questions, last failure.',
         noInput,
         (_input, context) => host.teamStatus(caller(context).agentId),
         { readOnlyHint: true },
       ),
       teamTool(
         'assign',
-        'Hand work to the agent that owns that kind of work: anything you want it to do, however small (look something up, make something, remember something). Use this, not send_message, whenever an agent is to do something. Returns at once with a delegation id; the answer arrives later as your next message naming that delegation, so do not wait or poll. One owner per stage: never give the same task to two agents.',
+        'Hand work to the agent that owns that kind of work: anything it is to do, however small (look something up, make something, remember something): this, not send_message. Returns at once with a delegation id; the answer arrives later as your next message naming it, so do not wait or poll. Never the same task to two agents.',
         {
           type: 'object',
           properties: {
-            agent: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+            agent: { type: 'string', maxLength: 80 },
             task: {
               type: 'string',
               description: 'Everything the agent needs to do it, in one message.',
@@ -860,7 +838,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
             follow_up: {
               type: 'boolean',
               description:
-                'true to ask for more on the task you last gave this agent (one more detail, a correction): it continues in the same conversation, with what it already found.',
+                'true to ask for more on the task you last gave it (one more detail, a correction): it goes on in the same conversation.',
             },
           },
           required: ['agent', 'task'],
@@ -879,16 +857,16 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'read_agent',
-        'Read what an agent you lead did: what it was asked, its steps one line each, what it answered, open questions and its last failure. Newest first, a few turns a page.',
+        'Read what an agent you lead did: what it was asked, its steps, its answers, open questions, its last failure. Newest first, a few turns a page.',
         {
           type: 'object',
           properties: {
-            agent: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+            agent: { type: 'string', maxLength: 80 },
             page: {
               type: 'integer',
               minimum: 1,
               maximum: 50,
-              description: 'Default 1, the newest.',
+              description: 'Default 1.',
             },
           },
           required: ['agent'],
@@ -904,11 +882,11 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'answer_question',
-        'Answer for the person a plain question an agent on your task is waiting on, when the person already told you the answer. Never for an approval (opening a site, sending, deleting, spending): those are the person’s alone.',
+        'Answer for the person a plain question an agent on your task waits on, when they already told you the answer. Never an approval (opening a site, sending, deleting, spending): those are theirs alone.',
         {
           type: 'object',
           properties: {
-            agent: { type: 'string', description: 'The agent’s name.', maxLength: 80 },
+            agent: { type: 'string', maxLength: 80 },
             answer: { type: 'string', maxLength: 2000 },
           },
           required: ['agent', 'answer'],
@@ -919,14 +897,12 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'remove_ended',
-        'Tidy the watches and routines that have ended. Call it with no ids to list them, with how and why each ended. Then call it with the ids of the ones that clearly have no use any more (the person said stop, the event is over, a one-time thing is done). Leave any you cannot judge. Only ended ones can be removed.',
+        'Tidy the watches and routines that ended. With no ids it lists them, with how and why each ended; with ids it removes those. Remove only what clearly has no use any more; leave what you cannot judge.',
         {
           type: 'object',
           properties: {
             ids: {
               type: 'array',
-              description:
-                'The ids from the list (or names) to remove. Leave out to list what has ended.',
               items: { type: 'string', maxLength: 80 },
               maxItems: 50,
             },
@@ -943,20 +919,20 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'delegations',
-        'The tasks you handed out: open ones first, then the latest, with their state.',
+        'The tasks you handed out, open ones first, with their state.',
         noInput,
         (_input, context) => host.delegationLines(caller(context).agentId),
         { readOnlyHint: true },
       ),
       teamTool(
         'team_digest',
-        'The facts for a briefing, without asking anyone: what each agent did since a time (conversations, routine runs, delegations, files, failures) and everything that waits for the person.',
+        'The facts for a briefing, asking no one: what each agent did since a time and everything that waits for the person.',
         {
           type: 'object',
           properties: {
             since: {
               type: 'string',
-              description: 'ISO date and time. Default: the last briefing, or one day ago.',
+              description: 'ISO time. Default: the last briefing, or a day ago.',
               maxLength: 40,
             },
           },
@@ -968,7 +944,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       // When the chief asks first, it offers and the person decides; otherwise it creates each.
       tool<AgentsToolOptions>(
         'propose_agent',
-        'Propose one new specialist when a kind of work keeps coming with no owner. It shows as a card; the person decides, and nothing is created until they accept.',
+        'Propose one new specialist when a kind of work keeps coming with no owner: a card the person accepts or dismisses.',
         memberSchema,
         (input, context) => {
           const { agentId, threadId } = caller(context);
@@ -979,7 +955,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       tool<AgentsToolOptions>(
         'propose_team',
-        'Propose a small team (two to five agents) when the person asks for one. It shows as a card; the person picks who to create.',
+        'Propose a team of two to five agents when the person asks for one: a card where they pick who to create.',
         {
           type: 'object',
           properties: {

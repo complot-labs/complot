@@ -5,7 +5,7 @@ import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RequestAnswer } from '../../../../shared/sessions';
 import { planWindowName } from '../../../../shared/wording';
-import type { DriverContext, DriverEvent, ProviderDriver } from '../../driver';
+import type { DriverContext, DriverEvent, ProviderDriver, SessionOptions } from '../../driver';
 import {
   DISPOSE_BOUND_MS,
   driverContract,
@@ -598,6 +598,32 @@ describe('claude driver', () => {
     );
     cleanup.push(() => code.close());
     expect(log.options.at(-1)?.systemPrompt).toEqual({ type: 'preset', preset: 'claude_code' });
+  });
+
+  it('starts an agent without the person’s setup, their restrictions kept; a Code thread as ever', async () => {
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const home = mkdtempSync(join(tmpdir(), 'complot-home-'));
+    cleanup.push(async () => rmSync(home, { recursive: true, force: true }));
+    const permissions = { deny: ['Bash(rm *)'], ask: ['Bash(git push *)'] };
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ permissions }), 'utf8');
+    const rec = recorder('C:/work');
+    const open = async (extra: Partial<SessionOptions>) => {
+      const session = await driver.open(
+        rec.options({ env: { CLAUDE_CONFIG_DIR: home }, instructions: 'Be brief.', ...extra }),
+      );
+      cleanup.push(() => session.close());
+      return log.options.at(-1);
+    };
+    const agent = await open({ withoutPersonSetup: true });
+    expect(agent?.settingSources).toEqual(['project', 'local']);
+    expect(agent?.settings).toMatchObject({ permissions });
+    // The switch on, and a Code thread: everything as the person has it, rules included.
+    const all = await open({});
+    expect(all?.settingSources).toEqual(['user', 'project', 'local']);
+    expect(all).not.toHaveProperty('settings');
+    expect(all?.env).not.toHaveProperty('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD');
   });
 
   it('asks the person with the tool offers kept apart, and passes back only the one picked', async () => {

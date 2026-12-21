@@ -34,6 +34,7 @@ import { replayedClaudeDriver } from './dev-replay';
 import { claudeConfigDir, readEarlierSessions } from './earlier';
 import { ClaudeLimits, readUsage } from './limits';
 import { type Located, locateClaude } from './locate';
+import { ownSetup } from './own-setup';
 import { killTree, maskEmails, type RunResult, runOnce, toolEnvironment } from './process';
 import { ClaudeSession, hiddenSpawner, type QueryFactory } from './session';
 import { type ClaudeStrings, claudeStrings } from './strings';
@@ -97,6 +98,7 @@ const CAPABILITIES: readonly Capability[] = [
   'fork',
   'tools',
   'instructions',
+  'ownSetup',
 ];
 
 const WRITER_SYSTEM =
@@ -479,11 +481,15 @@ export class ClaudeDriver implements ProviderDriver {
   async open(options: SessionOptions): Promise<DriverSession> {
     this.#life.check();
     const executable = this.#executable ?? this.#relocate();
-    const [sdk, catalog] = await Promise.all([this.#loadSdk(), this.#ensureCatalog()]);
+    const home = homeOf(options.env);
+    const [sdk, catalog, setup] = await Promise.all([
+      this.#loadSdk(),
+      this.#ensureCatalog(),
+      options.withoutPersonSetup === true ? ownSetup(home) : null,
+    ]);
     // Stopped while it prepared: the tool is not started.
     this.#life.check();
     let release: () => void = () => undefined;
-    const home = homeOf(options.env);
     const session = new ClaudeSession(options, {
       query: sdk.query,
       executable,
@@ -493,6 +499,7 @@ export class ClaudeDriver implements ProviderDriver {
       silentWords: (ms) => this.#strings().silent(silentMinutes(ms)),
       silence: this.#deps.silence,
       log: this.#context.log,
+      setup,
       onGone: () => {
         this.#sessions.delete(session);
         release();

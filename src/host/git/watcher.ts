@@ -15,6 +15,9 @@ const MAX_WAIT_MS = 2000;
 const GIT_STATE =
   /^(HEAD|ORIG_HEAD|index|packed-refs|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|BISECT_LOG|config|refs([\\/].*)?|rebase-merge([\\/].*)?|rebase-apply([\\/].*)?)$/;
 
+/** The index changes with every `git add`; what branches, remotes and commits are does not. */
+const INDEX_ONLY = /^index$/;
+
 interface Entry {
   readonly paths: RepoPaths;
   readonly watchers: FSWatcher[];
@@ -22,17 +25,20 @@ interface Entry {
   refs: number;
   timer: ReturnType<typeof setTimeout> | undefined;
   firstAt: number;
+  /** Something of git's own changed in this burst: a branch, a commit, the settings. */
+  gitMoved: boolean;
 }
 
 export class TreeWatcher {
   readonly #entries = new Map<string, Entry>();
   readonly #git: GitRunner;
-  readonly #onChange: (root: string) => void;
+  readonly #onChange: (root: string, gitMoved: boolean) => void;
   readonly #onError: (root: string, error: unknown) => void;
 
   constructor(
     git: GitRunner,
-    onChange: (root: string) => void,
+    /** `gitMoved`: not only files changed, but what git itself holds (a commit, a fetch). */
+    onChange: (root: string, gitMoved: boolean) => void,
     onError: (root: string, error: unknown) => void,
   ) {
     this.#git = git;
@@ -49,7 +55,15 @@ export class TreeWatcher {
     const key = paths.root.toLowerCase();
     let entry = this.#entries.get(key);
     if (entry === undefined) {
-      entry = { paths, watchers: [], ignored: [], refs: 0, timer: undefined, firstAt: 0 };
+      entry = {
+        paths,
+        watchers: [],
+        ignored: [],
+        refs: 0,
+        timer: undefined,
+        firstAt: 0,
+        gitMoved: false,
+      };
       this.#entries.set(key, entry);
       this.#start(entry);
     }
@@ -113,6 +127,7 @@ export class TreeWatcher {
       if (relativeTo === 'tree') {
         if (path === '.git' || path.startsWith('.git/')) {
           if (!GIT_STATE.test(path.slice(5))) return;
+          if (!INDEX_ONLY.test(path.slice(5))) entry.gitMoved = true;
         } else {
           const lower = path.toLowerCase();
           if (lower.split('/').includes('node_modules')) return;
@@ -121,15 +136,17 @@ export class TreeWatcher {
         }
       } else if (path.endsWith('.lock') || path.startsWith('objects') || path.startsWith('logs')) {
         return;
-      }
-    }
+      } else if (!INDEX_ONLY.test(path)) entry.gitMoved = true;
+    } else entry.gitMoved = true;
     const now = Date.now();
     if (entry.timer === undefined) entry.firstAt = now;
     clearTimeout(entry.timer);
     const wait = Math.max(0, Math.min(QUIET_MS, entry.firstAt + MAX_WAIT_MS - now));
     entry.timer = setTimeout(() => {
       entry.timer = undefined;
-      this.#onChange(entry.paths.root);
+      const { gitMoved } = entry;
+      entry.gitMoved = false;
+      this.#onChange(entry.paths.root, gitMoved);
     }, wait);
   }
 

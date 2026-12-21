@@ -610,7 +610,9 @@ export function scriptFor(prompt: string): Step[] {
   const own = prompt
     .split(/\r?\n/)
     .filter((line) => !line.trimStart().startsWith('>'))
-    .join('\n');
+    .join('\n')
+    // What the app adds behind a message (the time, what a team does) is not the person's words.
+    .replace(/\n\n\(Now: [\s\S]*\)$/, '');
   // A tool's name (`answer_question`) is one word: the app's own messages name tools.
   const words = new Set(own.toLowerCase().split(/[^a-z_]+/));
   const has = (word: string): boolean => words.has(word);

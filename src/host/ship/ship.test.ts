@@ -305,11 +305,11 @@ describe('from an open pull request back to the thread', { timeout: 60_000 }, ()
       hosting: w.hosting.service,
       git: () => ({
         inspect: (folder) => service.inspect(folder),
-        cleanupWorktree: async (path) => {
-          cleaned.push(path);
-          return { removed: false, reason: 'notManaged', branchDeleted: false };
-        },
       }),
+      leaveWorktree: async (threadId) => {
+        cleaned.push(threadId);
+        return false;
+      },
     });
     closers.push(() => watch.stop());
     closers.push(
@@ -362,7 +362,7 @@ describe('from an open pull request back to the thread', { timeout: 60_000 }, ()
     await expect
       .poll(() => notes.map((note) => note.code), { timeout: 5000 })
       .toContain('pullRequest.merged');
-    expect(cleaned).toEqual([w.root]);
+    expect(cleaned).toEqual([w.thread.id]);
     expect(acted.map((action) => action.kind)).toEqual(['checksFailed', 'merged']);
     expect(await service.nextStep(w.root)).toMatchObject({ action: 'nothing', reason: 'merged' });
   });

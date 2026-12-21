@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync } from 'node:fs';
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
@@ -83,11 +83,12 @@ import {
   captureWorkingTree,
   planRestore,
   pruneSnapshots,
-  restoreSnapshot,
+  type RestoreStep,
+  restoreSteps,
   takeSnapshot,
 } from './snapshots';
 import { readOperation, readStatus } from './status';
-import { fetchRemote, pull, push } from './sync';
+import { fetchRemote, pull, push, quietFetchEnv } from './sync';
 import {
   branchInput,
   type ChangeDigest,
@@ -108,7 +109,9 @@ import {
   checkedOut,
   cleanupWorktree,
   copyConfiguredFiles,
+  forgetWorktree,
   freeNameAmong,
+  isWorktree,
   listWorktrees,
   mainRootOf,
   nameRefPatterns,
@@ -179,13 +182,25 @@ export interface GitServiceOptions {
   readonly os: OsBridge | null;
   /** Environment for git (tests isolate the global config here). */
   readonly env?: NodeJS.ProcessEnv;
+  /** How often it is looked whether a background fetch is due (tests make it short). */
+  readonly fetchLookMs?: number;
+}
+
+/** A thread's worktree after `remakeWorktree`. */
+export interface RemadeWorktree {
+  readonly path: string;
+  readonly branch: string | null;
+  readonly baseRef: string | null;
+  /** On the thread's own branch, or at its commit; false: on a new branch from the base. */
+  readonly own: boolean;
+  /** False when it was there already: another thread that shares the folder made it. */
+  readonly made: boolean;
+  readonly setup: CreateWorktreeResult['setup'];
 }
 
 interface Tracked {
   readonly paths: RepoPaths;
   refs: number;
-  fetchRefs: number;
-  lastFetch: number;
   release: () => void;
   last: string | null;
   /** When the read last published began: a read that began before it says less. */
@@ -197,6 +212,26 @@ interface Operation {
   readonly controller: AbortController;
 }
 
+/**
+ * What the next step needs besides the status, for a followed folder. Files that change do not
+ * change it: it stands until something of git's own moves (a commit, a fetch, the settings).
+ */
+interface StandingFacts {
+  readonly at: number;
+  readonly info: RepoInfo;
+  readonly paths: RepoPaths;
+  readonly head: string | null;
+  readonly branch: string | null;
+  readonly upstream: string | null;
+  readonly ahead: number;
+  readonly behind: number;
+  /** The base the project's settings named then. */
+  readonly projectBase: string | null;
+  readonly baseRef: string | null;
+  readonly aheadOfBase: number | null;
+  readonly unpublished: number;
+}
+
 const INSPECT_TTL_MS = 3000;
 /**
  * How long a followed folder's status answers whoever asks after it was read, while nothing
@@ -204,6 +239,22 @@ const INSPECT_TTL_MS = 3000;
  * once (its header's branch, the git action, the Files tab, the sidebar's change count).
  */
 const STATUS_SHARED_MS = 1000;
+/** Standing facts are read again after this however still the repository looks. */
+const FACTS_TTL_MS = 60_000;
+/** How often it is looked whether the project on screen is due a fetch. */
+const FETCH_LOOK_MS = 60_000;
+
+/** When anyone, the person included, last fetched there; 0 when never. */
+function fetchedAt(paths: RepoPaths): number {
+  const at = (dir: string): number => {
+    try {
+      return statSync(join(dir, 'FETCH_HEAD')).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  return Math.max(at(paths.gitDir), at(paths.commonDir));
+}
 
 /** Processes that write a worktree made ahead: half the machine. */
 const CHECKOUT_WORKERS = Math.max(1, Math.floor(availableParallelism() / 2));
@@ -237,7 +288,16 @@ export class GitService {
   readonly #peerWatches = new Map<string, Map<string, () => void>>();
   readonly #setups = new Map<string, ChildProcess>();
   readonly #setupEnds = new Map<string, Promise<number | null>>();
-  #fetchTimer: ReturnType<typeof setInterval> | undefined;
+  readonly #standing = new Map<string, StandingFacts>();
+  /** Bumped when something of git's own moved: facts read across it are not kept. */
+  #moves = 0;
+  /** The folder of the project each peer shows, for the background fetch. */
+  readonly #fetchFolders = new Map<string, string>();
+  /** When the app last tried a background fetch, by repository. */
+  readonly #fetchTried = new Map<string, number>();
+  #fetchTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When it was last looked whether a fetch is due: a window that comes and goes waits no longer. */
+  #fetchLookedAt = Date.now();
 
   constructor(options: GitServiceOptions) {
     this.#options = options;
@@ -430,6 +490,8 @@ export class GitService {
   #invalidate(root: string): void {
     // Something changed in a repository: the next reader of any status reads it anew.
     this.#statusReads.clear();
+    this.#standing.clear();
+    this.#moves++;
     for (const [key, value] of this.#inspectCache) {
       void value.info.then(
         (info) => {
@@ -619,8 +681,8 @@ export class GitService {
 
   // ------------------------------------------------------------ watching
 
-  /** Follows a folder: status refreshes on file changes; with `fetch`, the remote is fetched now and then. */
-  track(folder: string, options: { fetch: boolean }): () => void {
+  /** Follows a folder: its status refreshes on file changes. */
+  track(folder: string): () => void {
     let released = false;
     let release: (() => void) | null = null;
     void (async () => {
@@ -634,8 +696,6 @@ export class GitService {
           tracked = {
             paths,
             refs: 0,
-            fetchRefs: 0,
-            lastFetch: Date.now(),
             release: watcher.watch(paths),
             last: null,
             publishedAt: 0,
@@ -643,12 +703,9 @@ export class GitService {
           this.#tracked.set(key, tracked);
         }
         tracked.refs++;
-        if (options.fetch) tracked.fetchRefs++;
-        this.#ensureFetchTimer();
         const entry = tracked;
         release = () => {
           entry.refs--;
-          if (options.fetch) entry.fetchRefs--;
           if (entry.refs <= 0) {
             entry.release();
             this.#tracked.delete(key);
@@ -667,8 +724,15 @@ export class GitService {
     };
   }
 
-  /** Replaces the set of folders a peer (a window) looks at. */
-  watchFor(peerId: string, folders: readonly string[]): void {
+  /**
+   * Replaces the set of folders a peer (a window) looks at, and the folder of the project it
+   * shows (`fetch`), whose remote is fetched at the setting's period. None of either while the
+   * window is hidden: nothing is read or fetched then.
+   */
+  watchFor(peerId: string, folders: readonly string[], fetch: string | null = null): void {
+    if (fetch === null) this.#fetchFolders.delete(peerId);
+    else this.#fetchFolders.set(peerId, fetch);
+    this.#lookForFetch();
     const current = this.#peerWatches.get(peerId) ?? new Map<string, () => void>();
     const wanted = new Set(folders.slice(0, 64).map((folder) => folder.toLowerCase()));
     for (const [key, release] of current) {
@@ -679,7 +743,7 @@ export class GitService {
     }
     for (const folder of folders.slice(0, 64)) {
       const key = folder.toLowerCase();
-      if (!current.has(key)) current.set(key, this.track(folder, { fetch: false }));
+      if (!current.has(key)) current.set(key, this.track(folder));
     }
     if (current.size === 0) this.#peerWatches.delete(peerId);
     else this.#peerWatches.set(peerId, current);
@@ -688,18 +752,24 @@ export class GitService {
   #ensureWatcher(git: GitRunner): TreeWatcher {
     this.#watcher ??= new TreeWatcher(
       git,
-      (root) => void this.#refresh(root),
+      (root, gitMoved) => void this.#refresh(root, gitMoved),
       (root, error) => this.#log.warn('watch failed', { root, error }),
     );
     return this.#watcher;
   }
 
-  async #refresh(root: string): Promise<void> {
+  /**
+   * Reads a followed folder's status and publishes it when it changed. The one read serves
+   * everyone: whoever asks for the status within a moment of it gets this one (`status`), the
+   * next step included. `gitMoved` false: only files changed, and what stands besides them stays.
+   */
+  async #refresh(root: string, gitMoved = true): Promise<void> {
     const tracked = this.#tracked.get(root.toLowerCase());
     if (tracked === undefined) return;
-    this.#invalidate(root);
+    if (gitMoved) this.#invalidate(root);
+    else this.#statusReads.clear();
     try {
-      const status = await readStatus(await this.git(), root, tracked.paths);
+      const status = await this.status(root);
       // Reads overlap: one that began before the last published one, and ends after it, would
       // put the tree back as it was, and nothing would come to correct it.
       if (status.updatedAt < tracked.publishedAt) return;
@@ -717,29 +787,55 @@ export class GitService {
     }
   }
 
-  #ensureFetchTimer(): void {
+  /** Looks now and then whether a project on screen is due a fetch; at rest when none is shown. */
+  #lookForFetch(): void {
+    if (this.#fetchFolders.size === 0) {
+      clearTimeout(this.#fetchTimer);
+      this.#fetchTimer = undefined;
+      return;
+    }
     if (this.#fetchTimer !== undefined) return;
-    this.#fetchTimer = setInterval(() => void this.#fetchDue(), 60_000);
-    this.#fetchTimer.unref?.();
+    const every = this.#options.fetchLookMs ?? FETCH_LOOK_MS;
+    const wait = Math.max(Math.min(every, 5000), this.#fetchLookedAt + every - Date.now());
+    const timer = setTimeout(async () => {
+      this.#fetchLookedAt = Date.now();
+      await this.#fetchDue();
+      if (this.#fetchTimer !== timer) return;
+      this.#fetchTimer = undefined;
+      this.#lookForFetch();
+    }, wait);
+    this.#fetchTimer = timer;
+    timer.unref?.();
   }
 
+  /**
+   * Fetches the remote of each project on screen whose last fetch, the person's own included, is
+   * older than the setting's period. Only what is known of the remote moves: no branch, no file,
+   * and nothing the remote no longer has is forgotten. It never asks for a password and never
+   * says it failed: offline, the next look is a period later.
+   */
   async #fetchDue(): Promise<void> {
     const minutes = this.#options.settings.fetchMinutes();
     if (minutes <= 0) return;
-    const now = Date.now();
-    for (const tracked of this.#tracked.values()) {
-      if (tracked.fetchRefs <= 0 || now - tracked.lastFetch < minutes * 60_000) continue;
-      if (this.#locks.has(tracked.paths.root.toLowerCase())) continue;
-      tracked.lastFetch = now;
+    for (const folder of new Set(this.#fetchFolders.values())) {
       try {
-        const info = await this.inspect(tracked.paths.root);
-        if (info.primaryRemote === null) continue;
-        await fetchRemote(await this.git(), tracked.paths.root, info.primaryRemote);
-        this.#options.emit('fetched', { root: tracked.paths.root, at: Date.now() });
-        await this.#refresh(tracked.paths.root);
+        const { git, paths } = await this.#context(folder);
+        const repo = paths.commonDir.toLowerCase();
+        const last = Math.max(this.#fetchTried.get(repo) ?? 0, fetchedAt(paths));
+        if (Date.now() - last < minutes * 60_000) continue;
+        const info = await this.inspect(folder);
+        const remote = info.remotes.find((item) => item.name === info.primaryRemote);
+        // An action of the person's is on its way here: it goes first, this one next time.
+        const mainRoot = info.mainRoot ?? paths.root;
+        if (this.isBusy(paths.root) || this.isBusy(mainRoot)) continue;
+        this.#fetchTried.set(repo, Date.now());
+        if (remote === undefined) continue;
+        const env = await quietFetchEnv(git, paths.root, remote.fetchUrl, this.#options.env);
+        await fetchRemote(git, paths.root, remote.name, { background: { env } });
+        this.#options.emit('fetched', { root: paths.root, at: Date.now() });
+        await this.#refresh(paths.root);
       } catch (error) {
         this.#log.debug('background fetch failed', {
-          root: tracked.paths.root,
           code: error instanceof RpcError ? error.code : 'unknown',
         });
       }
@@ -774,21 +870,57 @@ export class GitService {
     await this.#refWrites.get(root.toLowerCase());
   }
 
-  async restoreSnapshot(
+  /**
+   * Puts files back to how snapshots hold them, as one action nothing of the app interrupts.
+   * Refused while a thread works in the folder (`git.folder_busy`). What it overwrites is kept
+   * first, as a snapshot of `threadId` (`kept`), so it can be put back the same way; what it can
+   * remove and overwrite is said at `restoreSteps`. `unstage`: what was staged of those files
+   * leaves the index, or the next commit would bring back what was just undone.
+   */
+  async restoreSnapshots(
     folder: string,
-    snapshot: string,
-    only: readonly string[] | null,
-  ): Promise<RestoreResult> {
+    steps: readonly RestoreStep[],
+    threadId: string,
+    options: {
+      readonly unstage?: boolean;
+      /** Told what changes and where the state before it is kept, before the first file does. */
+      readonly keeping?: (kept: Snapshot, planned: RestoreResult) => void;
+    } = {},
+  ): Promise<RestoreResult & { readonly kept: Snapshot | null }> {
     const { git, paths } = await this.#context(folder);
     await this.#snapshotRefs(paths.root);
-    return this.#exclusive(paths.root, 'restore', null, () =>
-      restoreSnapshot(git, paths, snapshot, only, this.#tempDir, async (files) => {
-        await this.#trash(paths.root, files);
-      }),
-    );
+    return this.#exclusive(paths.root, 'restore', null, async () => {
+      this.#refuseIfHeld(paths.root);
+      const result = await restoreSteps(
+        git,
+        paths,
+        steps,
+        threadId,
+        this.#tempDir,
+        async (files) => {
+          await this.#trash(paths.root, files);
+        },
+        options.keeping,
+      );
+      if (options.unstage === true && result.kept !== null) {
+        const changed = new Set([...result.restored, ...result.removed]);
+        const staged = (
+          await git.nulFields(
+            paths.root,
+            ['diff', '--cached', '--name-only', '--no-renames', '--diff-filter=u', '-z'],
+            { noOptionalLocks: true },
+          )
+        ).filter((path) => changed.has(path));
+        if (staged.length > 0) {
+          const born = await git.ok(paths.root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+          await unstagePaths(git, paths.root, staged, !born);
+        }
+      }
+      return result;
+    });
   }
 
-  /** What `restoreSnapshot` would put back now, without doing it. */
+  /** What `restoreSnapshots` would put back now for one snapshot, without doing it. */
   async previewRestore(
     folder: string,
     snapshot: string,
@@ -1894,8 +2026,226 @@ export class GitService {
     if (this.#holdersOf(path).length > 0)
       return { removed: false, reason: 'unsafe', branchDeleted: false };
     return this.#exclusive(record.repoRoot, 'cleanup worktree', null, () =>
-      cleanupWorktree(git, this.#store, path, this.#options.settings.worktreeCleanup(), mergedHead),
+      cleanupWorktree(
+        git,
+        this.#store,
+        path,
+        this.#options.settings.worktreeCleanup(),
+        mergedHead,
+        {
+          setAside: (folder) => this.#setAside(folder),
+          putBack: (aside, folder) => {
+            try {
+              renameSync(aside, folder);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          drop: (aside) => this.#dropAside(aside),
+        },
+      ),
     );
+  }
+
+  /**
+   * Makes the worktree of a thread again after it was removed (its pull request merged, its
+   * thread archived, or the folder deleted by hand), so the thread always has a folder of its own.
+   *
+   * Where: the path it had (a tool finds its conversation by the folder), when nothing is there;
+   * otherwise a new one of the app's. A folder with anything in it is never written to: only an
+   * empty one is replaced. A worktree another thread sharing the path made again meanwhile is
+   * taken as it is.
+   *
+   * On what: the branch it was last on, here or as the remote holds it; a new branch at that
+   * commit when it was on none, or when its branch is checked out somewhere else; with no branch
+   * left, a new one from `newBase`, the project's base, or the remote's default branch, fetched
+   * first.
+   *
+   * Deletes an empty folder at `path` and git's notes on the worktree that was there; and, when
+   * it is stopped or fails half way, what this very call had begun to make (`undoAdd`).
+   */
+  async remakeWorktree(params: {
+    readonly folder: string;
+    readonly operationId: string | null;
+    readonly path: string;
+    readonly branch: string | null;
+    readonly baseRef: string | null;
+    readonly newBase: string | null;
+    readonly text: string;
+    readonly threadId: string;
+    readonly onStep?: (step: 'fetch' | 'worktree') => void;
+  }): Promise<RemadeWorktree> {
+    const git = await this.git();
+    const { info, mainRoot } = await this.#mainRootOf(params.folder);
+    const project = this.#options.projects()?.forFolder(mainRoot) ?? null;
+    const remote = info.primaryRemote;
+    return this.#exclusive(mainRoot, 'worktree', params.operationId, async (signal) => {
+      const listed = await listWorktrees(git, mainRoot, this.#store);
+      const there = listed.find((item) => samePath(item.path, params.path));
+      if (there !== undefined && isWorktree(params.path)) {
+        return {
+          path: there.path,
+          branch: there.branch,
+          baseRef: there.baseRef ?? params.baseRef,
+          own: true,
+          made: false,
+          setup: 'none',
+        };
+      }
+      // What git still notes of the one that was there says where it stood last.
+      let last = there?.branch ?? params.branch;
+      if (there !== undefined && there.branch === null && there.head !== null) {
+        const tip = last === null ? '' : await this.#headOf(git, mainRoot, `refs/heads/${last}`);
+        if (tip !== there.head) {
+          // On a commit of no branch, which nothing else may hold: a branch keeps it, made before
+          // git forgets where it was.
+          last = await this.#newBranchName(git, mainRoot, params.text, remote);
+          await git.run({ cwd: mainRoot, args: ['branch', '--no-track', '--', last, there.head] });
+        }
+      }
+      const path = await this.#emptyPlace(git, mainRoot, params.path, there !== undefined);
+      const add = async (args: readonly string[]): Promise<void> => {
+        try {
+          await git.run({
+            cwd: mainRoot,
+            args: [
+              '-c',
+              `checkout.workers=${CHECKOUT_WORKERS}`,
+              'worktree',
+              'add',
+              '--quiet',
+              ...args,
+            ],
+            signal,
+            timeoutMs: 10 * 60_000,
+          });
+        } catch (error) {
+          await this.#undoAdd(git, mainRoot, path);
+          throw error;
+        }
+      };
+      const refs =
+        last === null
+          ? new Set<string>()
+          : await existingRefs(git, mainRoot, [
+              `refs/heads/${last}`,
+              ...(remote === null ? [] : [`refs/remotes/${remote}/${last}`]),
+            ]);
+      let branch: string;
+      let baseRef = params.baseRef;
+      let own = true;
+      if (last !== null && refs.has(`refs/heads/${last}`)) {
+        // The worktree that was at the path is forgotten by now, unless its place was not free.
+        const elsewhere = listed.some((item) => item.branch === last && !samePath(item.path, path));
+        params.onStep?.('worktree');
+        branch = elsewhere ? await freeBranchName(git, mainRoot, last, remote) : last;
+        if (elsewhere) {
+          await add(['--no-track', '-b', branch, '--', path, `refs/heads/${last}`]);
+        } else await add(['--', path, branch]);
+      } else if (last !== null && remote !== null && refs.size > 0) {
+        params.onStep?.('worktree');
+        branch = last;
+        await add(['--track', '-b', branch, '--', path, `${remote}/${branch}`]);
+      } else {
+        // The base the thread first started from, as the remote holds it: what was merged is
+        // there first. It may be gone too (a branch merged since): then the project's own, the
+        // remote's default branch, and at the end what the folder shows.
+        const first = params.newBase;
+        const bases = [
+          ...(first === null || remote === null || first.startsWith(`${remote}/`)
+            ? []
+            : [`${remote}/${first}`]),
+          ...(first === null ? [] : [first]),
+          ...(project?.baseBranch == null && remote !== null && info.defaultBranch !== null
+            ? [`${remote}/${info.defaultBranch}`]
+            : []),
+          null,
+        ];
+        let start: { base: string; head: string } | null = null;
+        for (const [at, wanted] of bases.entries()) {
+          try {
+            start = await this.#resolveBase(git, mainRoot, info, wanted, true, signal, () =>
+              params.onStep?.('fetch'),
+            );
+            break;
+          } catch (error) {
+            if (signal.aborted || at === bases.length - 1) throw error;
+          }
+        }
+        if (start === null) throw baseMissing('HEAD');
+        params.onStep?.('worktree');
+        branch = await this.#newBranchName(git, mainRoot, params.text, remote);
+        await add(['--no-track', '-b', branch, '--', path, start.head]);
+        baseRef = start.base;
+        own = false;
+      }
+      this.#store.add({
+        path,
+        repoRoot: mainRoot,
+        branch,
+        baseRef,
+        threadId: params.threadId,
+        createdAt: Date.now(),
+      });
+      this.#pathsCache.delete(path.toLowerCase());
+      this.#inspectCache.delete(path.toLowerCase());
+      await this.#copyIgnored(git, info.root ?? mainRoot, path, project?.copyFiles ?? []);
+      const setup = project?.setupScript?.trim()
+        ? this.#runSetup(project.setupScript, path, mainRoot)
+        : 'none';
+      this.#log.info('worktree made again', { own, samePath: samePath(path, params.path), setup });
+      return { path, branch, baseRef, own, made: true, setup };
+    });
+  }
+
+  /**
+   * Takes back a worktree git was still making when it was stopped or failed. The place was empty
+   * a moment before (`#emptyPlace`), nobody was told of it, and git writes its pointer there
+   * first: a folder without one is not git's, and is left alone. No branch is deleted.
+   */
+  async #undoAdd(git: GitRunner, mainRoot: string, path: string): Promise<void> {
+    if (!isWorktree(path)) return;
+    try {
+      await git.run({
+        cwd: mainRoot,
+        args: ['worktree', 'remove', '--force', '--', path],
+        okCodes: [0, 128],
+        timeoutMs: 120_000,
+      });
+      if (existsSync(path)) await rm(path, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+      this.#log.warn('a worktree left half made', {
+        path,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * The path a removed worktree had, free to be used again, or a new one of the app's when it is
+   * not. Deletes only an empty folder there (`rmdir`, which refuses any other) and git's notes on
+   * the worktree that was.
+   */
+  async #emptyPlace(
+    git: GitRunner,
+    mainRoot: string,
+    wanted: string,
+    registered: boolean,
+  ): Promise<string> {
+    const fresh = (): string => worktreePath(this.#options.dataDir, mainRoot, basename(mainRoot));
+    // Only a folder of the app's own is ever made again in place.
+    const own = join(this.#options.dataDir, 'worktrees');
+    if (!isInside(own, wanted) || samePath(own, wanted)) return fresh();
+    if (existsSync(wanted)) {
+      try {
+        rmdirSync(wanted);
+      } catch {
+        return fresh();
+      }
+    }
+    if (registered && !(await forgetWorktree(git, mainRoot, wanted))) return fresh();
+    return wanted;
   }
 
   async pruneWorktrees(folder: string): Promise<number> {
@@ -2091,8 +2441,7 @@ export class GitService {
     await this.#exclusive(paths.root, 'fetch', null, (signal) =>
       fetchRemote(git, paths.root, remote, { signal }),
     );
-    const tracked = this.#tracked.get(paths.root.toLowerCase());
-    if (tracked) tracked.lastFetch = Date.now();
+    this.#fetchTried.set(paths.commonDir.toLowerCase(), Date.now());
     return Date.now();
   }
 
@@ -2161,6 +2510,19 @@ export class GitService {
   async nextStep(folder: string): Promise<ShipPlan> {
     const now = Date.now();
     const git = await this.git();
+    // A followed folder where only files changed since: its status says the rest, and that read
+    // is the one the watcher just made. Asking again while a tool edits costs git nothing more.
+    const key = folder.toLowerCase();
+    const known = this.#standing.get(key);
+    if (known !== undefined && this.#tracked.has(key) && now - known.at < FACTS_TTL_MS) {
+      const status = await this.status(folder);
+      if (this.#standing.get(key) === known && this.#stands(known, status)) {
+        const facts = await this.#facts(known, status, this.#pullRequestOf(known.info, status));
+        const busy = this.isBusy(known.paths.root);
+        return decide({ folder, isRepository: true, busy, facts, now });
+      }
+    }
+    const moves = this.#moves;
     let paths: RepoPaths;
     try {
       paths = await this.#paths(folder, true);
@@ -2171,63 +2533,104 @@ export class GitService {
       throw error;
     }
     // The repository and its status are read side by side.
-    const [info, status] = await Promise.all([
-      this.inspect(folder, true),
-      readStatus(git, folder, paths),
-    ]);
-    const facts = await this.#facts(git, folder, paths, info, status);
+    const [info, status] = await Promise.all([this.inspect(folder, true), this.status(folder)]);
+    // The hosting lookup runs while git counts commits.
+    const lookup = this.#pullRequestOf(info, status);
+    const standing = await this.#readStanding(git, folder, paths, info, status);
+    if (this.#moves === moves) this.#standing.set(key, standing);
+    const facts = await this.#facts(standing, status, lookup);
     return decide({ folder, isRepository: true, busy: this.isBusy(paths.root), facts, now });
   }
 
-  async #facts(
+  /** Whether facts read before still hold for this status: the same commit, branch and upstream. */
+  #stands(known: StandingFacts, status: GitStatus): boolean {
+    return (
+      known.head === status.head &&
+      known.branch === status.branch &&
+      known.upstream === status.upstream &&
+      known.ahead === status.ahead &&
+      known.behind === status.behind &&
+      known.projectBase === this.#projectBase(known.info, known.paths)
+    );
+  }
+
+  #projectBase(info: RepoInfo, paths: RepoPaths): string | null {
+    const project = this.#options.projects()?.forFolder(info.mainRoot ?? paths.root);
+    return project?.baseBranch ?? null;
+  }
+
+  /** The branch's pull request as the hosting domain knows it; `known` false when it cannot say. */
+  async #pullRequestOf(
+    info: RepoInfo,
+    status: GitStatus,
+  ): Promise<{ readonly pullRequest: PullRequestSummary | null; readonly known: boolean }> {
+    const hosting = this.#options.hosting();
+    if (
+      info.repo === null ||
+      status.branch === null ||
+      hosting === null ||
+      !hosting.isConnected()
+    ) {
+      return { pullRequest: null, known: false };
+    }
+    try {
+      return {
+        pullRequest: await hosting.pullRequestForBranch(info.repo, status.branch),
+        known: true,
+      };
+    } catch (error) {
+      this.#log.debug('pull request lookup failed', {
+        code: error instanceof RpcError ? error.code : 'unknown',
+      });
+      return { pullRequest: null, known: false };
+    }
+  }
+
+  async #readStanding(
     git: GitRunner,
     folder: string,
     paths: RepoPaths,
     info: RepoInfo,
     status: GitStatus,
-  ): Promise<ShipFacts> {
-    const remote = info.primaryRemote;
-    // The hosting lookup runs while git counts commits.
-    const hosting = this.#options.hosting();
-    const lookup = (async (): Promise<{
-      pullRequest: PullRequestSummary | null;
-      known: boolean;
-    }> => {
-      if (
-        info.repo === null ||
-        status.branch === null ||
-        hosting === null ||
-        !hosting.isConnected()
-      ) {
-        return { pullRequest: null, known: false };
-      }
-      try {
-        return {
-          pullRequest: await hosting.pullRequestForBranch(info.repo, status.branch),
-          known: true,
-        };
-      } catch (error) {
-        this.#log.debug('pull request lookup failed', {
-          code: error instanceof RpcError ? error.code : 'unknown',
-        });
-        return { pullRequest: null, known: false };
-      }
-    })();
+  ): Promise<StandingFacts> {
+    const at = Date.now();
     const baseRef =
       status.head === null ? null : await this.#baseRef(folder, paths, { branch: status.branch });
-    const [aheadOfBase, unpublished, { pullRequest, known }] = await Promise.all([
+    const [aheadOfBase, unpublished] = await Promise.all([
       baseRef === null || status.head === null
         ? Promise.resolve(null)
         : git
             .text(paths.root, ['rev-list', '--count', `${baseRef}..HEAD`])
             .then((text) => Number(text.trim()) || 0),
-      status.head === null || remote === null
+      status.head === null || info.primaryRemote === null
         ? Promise.resolve(0)
         : git
             .text(paths.root, ['rev-list', '--count', 'HEAD', '--not', '--remotes'])
             .then((text) => Number(text.trim()) || 0),
-      lookup,
     ]);
+    return {
+      at,
+      info,
+      paths,
+      head: status.head,
+      branch: status.branch,
+      upstream: status.upstream,
+      ahead: status.ahead,
+      behind: status.behind,
+      projectBase: this.#projectBase(info, paths),
+      baseRef,
+      aheadOfBase,
+      unpublished,
+    };
+  }
+
+  async #facts(
+    standing: StandingFacts,
+    status: GitStatus,
+    lookup: Promise<{ readonly pullRequest: PullRequestSummary | null; readonly known: boolean }>,
+  ): Promise<ShipFacts> {
+    const { info, paths, baseRef, aheadOfBase, unpublished } = standing;
+    const { pullRequest, known } = await lookup;
     return {
       root: paths.root,
       branch: status.branch,
@@ -2238,7 +2641,7 @@ export class GitService {
       upstreamGone: status.upstreamGone,
       ahead: status.ahead,
       behind: status.behind,
-      remote,
+      remote: info.primaryRemote,
       changes: status.totals,
       conflicts: status.conflicts,
       operation: status.operation,
@@ -2246,7 +2649,7 @@ export class GitService {
       aheadOfBase,
       unpublished,
       repo: info.repo,
-      connected: hosting?.isConnected() ?? false,
+      connected: this.#options.hosting()?.isConnected() ?? false,
       pullRequest,
       pullRequestKnown: known,
     };
@@ -2633,7 +3036,9 @@ export class GitService {
   // ------------------------------------------------------------- shutdown
 
   shutdown(): void {
-    clearInterval(this.#fetchTimer);
+    clearTimeout(this.#fetchTimer);
+    this.#fetchTimer = undefined;
+    this.#fetchFolders.clear();
     this.#watcher?.stopAll();
     for (const operation of this.#operations.values()) operation.controller.abort();
     for (const child of this.#setups.values()) stopSetup(child);
