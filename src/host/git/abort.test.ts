@@ -41,32 +41,29 @@ function diverged() {
 }
 
 describe('aborting the operation in progress', { timeout: 60_000 }, () => {
-  it('puts the branch back where it was, for each of them', async () => {
-    const cases = [
-      ['merge', ['merge', 'main']],
-      ['rebase', ['rebase', 'main']],
-      ['cherryPick', ['cherry-pick', 'main']],
-    ] as const;
-    for (const [operation, command] of cases) {
-      const { box, root, work, service, stops, read } = diverged();
-      stops(...command);
-      box.write(root, 'notes.txt', 'mine, never added\n');
-      expect(await service.status(root)).toMatchObject({ operation, conflicts: 1 });
-      const { snapshot } = await service.abortOperation(root, operation, 'thread-1');
+  it.each([
+    ['merge', ['merge', 'main']],
+    ['rebase', ['rebase', 'main']],
+    ['cherryPick', ['cherry-pick', 'main']],
+  ] as const)('puts the branch back where it was: %s', async (operation, command) => {
+    const { box, root, work, service, stops, read } = diverged();
+    stops(...command);
+    box.write(root, 'notes.txt', 'mine, never added\n');
+    expect(await service.status(root)).toMatchObject({ operation, conflicts: 1 });
+    const { snapshot } = await service.abortOperation(root, operation, 'thread-1');
 
-      expect(await service.status(root)).toMatchObject({
-        operation: null,
-        conflicts: 0,
-        branch: 'work',
-      });
-      expect(box.git(root, 'rev-parse', 'HEAD')).toBe(work);
-      expect(read('shared.txt')).toBe('work\n');
-      // What git does not track is not touched.
-      expect(read('notes.txt')).toBe('mine, never added\n');
-      // The folder as it stood is kept with the thread's snapshots.
-      expect(snapshot).toMatch(/^refs\/complot\/snapshots\/thread-1\//);
-      expect(box.git(root, 'show', `${snapshot}:shared.txt`)).toContain('<<<<<<<');
-    }
+    expect(await service.status(root)).toMatchObject({
+      operation: null,
+      conflicts: 0,
+      branch: 'work',
+    });
+    expect(box.git(root, 'rev-parse', 'HEAD')).toBe(work);
+    expect(read('shared.txt')).toBe('work\n');
+    // What git does not track is not touched.
+    expect(read('notes.txt')).toBe('mine, never added\n');
+    // The folder as it stood is kept with the thread's snapshots.
+    expect(snapshot).toMatch(/^refs\/complot\/snapshots\/thread-1\//);
+    expect(box.git(root, 'show', `${snapshot}:shared.txt`)).toContain('<<<<<<<');
   });
 
   it('a revert too, and what was resolved and staged is kept in the snapshot', async () => {

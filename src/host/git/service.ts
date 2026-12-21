@@ -2034,8 +2034,9 @@ export class GitService {
    * it: the branch goes back to the commit it was on when the operation began, and tracked files
    * go back to that commit's (in a rebase, every one with changes; in the others, those staged or
    * in conflict: an unstaged change elsewhere stays, or git refuses). So what goes is what no
-   * commit held: the resolutions so far and any other such change. Files git does not track are
-   * never touched, nor is any other branch or worktree.
+   * commit held: the resolutions so far, any other such change, and from the folder a new file
+   * that was staged but never committed. Files git does not track are never touched, nor is any
+   * other branch or worktree.
    *
    * The folder as it stood is written first as a snapshot of the thread (the kind taken before
    * each of its turns); if that fails, nothing is aborted.
