@@ -48,9 +48,6 @@ const KEYS: Readonly<Record<string, string>> = {
 const NO_DEVICE =
   'The Device tab shows no Android device: none is running. The person starts one there; nothing is started for you.';
 
-/** How long a refusal said before asking holds for the press it was said about. */
-const REFUSAL_HOLD_MS = 60_000;
-
 const noRef = (ref: string): string =>
   `There is no ${ref} in the latest reading of the device: read it again.`;
 
@@ -75,12 +72,11 @@ export class DeviceLooks implements PanelDevices {
   /**
    * Refusals said before the person was asked (`screenPress`), per thread, tab and reference:
    * each press let through without a card (`left` of them) is refused with its line, whatever
-   * the screen is by then. A reading in between changes nothing: they were never allowed.
+   * the screen is by then and however late it comes. A reading in between changes nothing, and
+   * no time frees it: they were never allowed. One whose call never came is used up by the next
+   * press of that reference, refused once.
    */
-  readonly #refused = new Map<
-    string,
-    { readonly line: string; readonly until: number; readonly left: number }
-  >();
+  readonly #refused = new Map<string, { readonly line: string; readonly left: number }>();
 
   constructor(options: DeviceLooksOptions) {
     this.#o = options;
@@ -282,9 +278,7 @@ export class DeviceLooks implements PanelDevices {
             .then((xml) => (xml === null ? null : reachLine(ref, at, pressReach(xml, at))));
     if (line === null) return null;
     const key = `${threadId}|${id}|${ref}`;
-    const held = this.#refused.get(key);
-    const left = held !== undefined && held.until > Date.now() ? held.left + 1 : 1;
-    this.#refused.set(key, { line, until: Date.now() + REFUSAL_HOLD_MS, left });
+    this.#refused.set(key, { line, left: (this.#refused.get(key)?.left ?? 0) + 1 });
     return line;
   }
 
@@ -293,9 +287,9 @@ export class DeviceLooks implements PanelDevices {
     const key = `${threadId}|${id}|${ref}`;
     const said = this.#refused.get(key);
     if (said === undefined) return;
-    if (said.until <= Date.now() || said.left <= 1) this.#refused.delete(key);
+    if (said.left <= 1) this.#refused.delete(key);
     else this.#refused.set(key, { ...said, left: said.left - 1 });
-    if (said.until > Date.now()) throw new ToolError(said.line);
+    throw new ToolError(said.line);
   }
 
   /**

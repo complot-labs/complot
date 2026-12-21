@@ -147,6 +147,37 @@ describe('the Device tab, as a Code thread’s agent sees it', () => {
     expect(android.tap).toHaveBeenCalledTimes(1);
   });
 
+  it('holds a refusal said before asking however late the press comes', async () => {
+    const { looks, android } = looksOver();
+    android.shownScreen.mockResolvedValue({ width: 1080, height: 2424, side: false });
+    android.viewTree.mockResolvedValue(real('menu-over-app'));
+    const words = await looks.read('a', 'device', DEVICE, null);
+    const count = /button "Count" \[(d\d+)\] \(covered\)/.exec(words)?.[1] ?? '';
+    const press = { kind: 'press', ref: count, x: null, y: null } as const;
+    const line = await looks.screenPress('a', 'device', DEVICE, count);
+    expect(line).toMatch(/covered by “Reload”/);
+    // The menu is closed and an hour goes by (the computer slept) before the call comes.
+    android.viewTree.mockResolvedValue(real('app'));
+    const later = Date.now() + 3_600_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      await expect(looks.act('a', 'device', DEVICE, press)).rejects.toThrow(line ?? '');
+      expect(android.tap).not.toHaveBeenCalled();
+      // Said once, used once: after that the screen as it is decides. The control has moved
+      // since that reading, so a new reading gives the reference to press.
+      await expect(looks.act('a', 'device', DEVICE, press)).rejects.toThrow(/no longer where/);
+      expect(android.tap).not.toHaveBeenCalled();
+      const again = await looks.read('a', 'device', DEVICE, null);
+      const fresh = /button "Count" \[(d\d+)\]/.exec(again)?.[1] ?? '';
+      expect(
+        await looks.act('a', 'device', DEVICE, { kind: 'press', ref: fresh, x: null, y: null }),
+      ).toBe(`Pressed ${fresh} on the device.`);
+      expect(android.tap).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('presses a control on the plain screen, under full-screen layers that take no presses', async () => {
     const { looks, android } = looksOver();
     android.shownScreen.mockResolvedValue({ width: 1080, height: 2424, side: false });
