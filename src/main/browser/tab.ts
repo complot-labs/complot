@@ -122,6 +122,11 @@ export class Tab {
     return view === null || view.webContents.isDestroyed() ? null : view.webContents;
   }
 
+  /** How much smaller than its own pixels a page told it is a device is drawn (1 for any other). */
+  get shrink(): number {
+    return this.#emulated?.scale ?? 1;
+  }
+
   get asleep(): boolean {
     return this.#view === null;
   }

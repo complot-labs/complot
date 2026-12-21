@@ -17,6 +17,7 @@ import { devClientLink } from '../../../shared/android-build';
 import { RpcError } from '../../../shared/rpc/errors';
 import {
   adb,
+  adbBytes,
   childEnv,
   freeConsolePort,
   freePort,
@@ -149,6 +150,8 @@ export class AndroidService {
   readonly #downs = new Map<string, { point: string; timer: NodeJS.Timeout }>();
   /** Per device: the pictures sent to the page so far, said when its screen is watched or not. */
   readonly #sent = new Map<string, number>();
+  /** Per device: when the project's bundle began to be built for it (`openExpo`). */
+  readonly #bundling = new Map<string, number>();
   #stopped = false;
 
   constructor(options: AndroidServiceOptions) {
@@ -959,6 +962,77 @@ export class AndroidService {
    * Opens a dev server in Expo Go on a device the way Expo's tool does: the port reversed to the
    * device, then the link. False when Expo Go is not on it.
    */
+  // ------------------------------------------------- what an agent looks at and acts on
+
+  /**
+   * The screen's own view tree, as the system dumps it for accessibility (XML); `null` when it
+   * could not be read (the screen never settled, the device went).
+   */
+  async viewTree(serial: string): Promise<string | null> {
+    const out = (
+      await this.#adb(['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], 30_000)
+    ).stdout;
+    const start = out.indexOf('<?xml');
+    const end = out.lastIndexOf('</hierarchy>');
+    return start < 0 || end < start ? null : out.slice(start, end + '</hierarchy>'.length);
+  }
+
+  /** One still of the screen as it is now, raw (`screencap`), whether its picture is watched or not. */
+  async still(serial: string): Promise<Buffer | null> {
+    return adbBytes(await this.#bridge(), ['-s', serial, 'exec-out', 'screencap'], 20_000);
+  }
+
+  /** The device's name and kind, as the bridge lists it; `undefined` when it is not running. */
+  async device(serial: string): Promise<AndroidDevice | undefined> {
+    return (await this.status()).running.find((device) => device.serial === serial);
+  }
+
+  /**
+   * The screen's size as it is shown now, in its pixels: turned when the display lies on its side
+   * (the display's own rotation, which an app that keeps itself upright does not change).
+   */
+  async shownScreen(serial: string): Promise<{ width: number; height: number; side: boolean }> {
+    const [upright, quarter] = await Promise.all([this.#screen(serial), this.#turn(serial)]);
+    const side = quarter % 2 === 1;
+    return side
+      ? { width: upright.height, height: upright.width, side }
+      : { width: upright.width, height: upright.height, side };
+  }
+
+  /** A press at a point of the screen as shown, in its pixels: in order with the person's input. */
+  tap(serial: string, x: number, y: number): Promise<void> {
+    return this.#inOrder(serial, async () => {
+      await this.#adb(['-s', serial, 'shell', 'input', 'tap', String(x), String(y)], 10_000);
+    });
+  }
+
+  /** A finger drawn from one point to another of the screen as shown. */
+  swipe(
+    serial: string,
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    ms: number,
+  ): Promise<void> {
+    return this.#inOrder(serial, async () => {
+      await this.#adb(
+        [
+          '-s',
+          serial,
+          'shell',
+          'input',
+          'swipe',
+          ...[from.x, from.y, to.x, to.y, ms].map((n) => String(Math.round(n))),
+        ],
+        10_000,
+      );
+    });
+  }
+
+  /** The project's bundle is being built for this device (`openExpo`), since when. */
+  bundlingSince(serial: string): number | null {
+    return this.#bundling.get(serial) ?? null;
+  }
+
   async hasExpoGo(serial: string): Promise<boolean> {
     return this.installed(serial, 'host.exp.exponent');
   }
@@ -1036,7 +1110,8 @@ export class AndroidService {
   async openExpo(serial: string, port: number): Promise<'opened' | 'missing'> {
     if (!(await this.hasExpoGo(serial))) return 'missing';
     const warmAt = Date.now();
-    const warmed = await warmBundle(port);
+    this.#bundling.set(serial, warmAt);
+    const warmed = await warmBundle(port).finally(() => this.#bundling.delete(serial));
     this.#options.log.info('android: bundle ready', { port, warmed, ms: Date.now() - warmAt });
     await this.#adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], 10_000);
     await this.#adb(['-s', serial, 'shell', 'am', 'force-stop', 'host.exp.exponent'], 10_000);

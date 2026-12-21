@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { addressKind, normalizeAddress } from '../../shared/browser';
 import { parseChord } from './keys';
-import { findNodes, type PageNode, paginate, renderOutline, type Viewport } from './outline';
+import {
+  findNodes,
+  namePressables,
+  type PageNode,
+  paginate,
+  renderOutline,
+  type Viewport,
+} from './outline';
 import { buildTree, type CdpAxNode, type CdpSnapshot, snapshotFacts } from './page-model';
 import { classify, decide, type GateInput } from './policy';
 import { parseBrowserOptions, tidyText } from './toolset';
@@ -330,6 +337,51 @@ describe('outline after scrolling', () => {
     );
     expect(outline.lines).toEqual(['- button "Bottom button" [e1]']);
     expect(outline.above).toBe(1);
+  });
+});
+
+describe('a phone page drawn by React Native for the web', () => {
+  it('reads each pressable as a button named by its text, with a reference', () => {
+    const node = (
+      role: string,
+      name: string,
+      children: PageNode[] = [],
+      key: string | null = null,
+      focusable = false,
+    ): PageNode => ({
+      role,
+      name,
+      value: null,
+      secret: false,
+      key,
+      box: { x: 0, y: 100, width: 100, height: 20 },
+      states: focusable ? { focusable: true } : {},
+      url: null,
+      children,
+    });
+    const root = node('RootWebArea', 'Expo Min', [
+      node('generic', '', [
+        node('StaticText', 'Pressed 0 times'),
+        // A pressable: a focusable element with no role and no name.
+        node('generic', '', [node('generic', '', [node('StaticText', 'Count')])], 'm:7', true),
+        // A focusable wrapper that holds a control of its own stays a wrapper.
+        node('generic', '', [node('button', 'Save', [], 'm:9')], 'm:8', true),
+      ]),
+    ]);
+    const outline = renderOutline(namePressables(root), viewport, {
+      filter: 'all',
+      scope: 'viewport',
+      within: null,
+      ...refs(),
+    });
+    expect(outline.lines).toEqual([
+      '- text: Pressed 0 times',
+      '- button "Count" [e1]',
+      '- button "Save" [e2]',
+    ]);
+    // A page with nothing to name is the same page.
+    const plain = node('RootWebArea', 'Plain', [node('StaticText', 'Hello')]);
+    expect(namePressables(plain)).toBe(plain);
   });
 });
 

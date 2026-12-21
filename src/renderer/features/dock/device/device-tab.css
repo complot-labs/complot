@@ -133,6 +133,11 @@
     background: #050506; /* design-guard: allow the device's body is black, in either theme */
     box-shadow: 0 0 0 var(--hair) var(--line);
   }
+  /* The screen and, over it, the thread's agent's pointer. */
+  .dv-glass {
+    position: relative;
+    display: block;
+  }
   .dv-live {
     display: block;
     background: #000; /* design-guard: allow an unlit screen is black until its first frame */

@@ -82,6 +82,10 @@ export function panelCallWords(
   if (tool === null) return null;
   const w: Words = panelWords[language];
   const fields = fieldsOf(input);
+  // The Device tab is named by its tab id: the same tools, the device's words.
+  if (typeof fields.tabId === 'string' && /^device(-\d+)?$/.test(fields.tabId)) {
+    return deviceWords(tool, fields, w);
+  }
   switch (tool) {
     case 'navigate': {
       if (fields.action === 'back') return { name: w.back, target: null };
@@ -99,6 +103,39 @@ export function panelCallWords(
       return { name: w.find, target: short(fields.query) };
     default:
       return { name: PLAIN.has(tool) ? w[tool as keyof Words] : w.other, target: null };
+  }
+}
+
+function deviceWords(
+  tool: string,
+  fields: Readonly<Record<string, unknown>>,
+  w: Words,
+): PanelCallWords {
+  switch (tool) {
+    case 'read':
+    case 'text':
+    case 'find':
+      return { name: w.deviceRead, target: null };
+    case 'screenshot':
+      return { name: w.deviceLook, target: null };
+    case 'wait':
+      return { name: w.deviceWait, target: null };
+    case 'click':
+      return { name: w.deviceClick, target: null };
+    case 'type':
+      return { name: w.deviceType, target: null };
+    case 'press':
+      return { name: w.deviceKey, target: short(fields.key, 30) };
+    case 'navigate':
+      return fields.action === 'back'
+        ? { name: w.deviceKey, target: 'Back' }
+        : { name: w.deviceOther, target: null };
+    case 'scroll':
+      return { name: w.deviceScroll, target: null };
+    case 'rotate':
+      return { name: w.deviceRotate, target: null };
+    default:
+      return { name: w.deviceOther, target: null };
   }
 }
 

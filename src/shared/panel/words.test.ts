@@ -41,4 +41,29 @@ describe('the side panel’s page tools in words', () => {
     );
     expect(panelAskTitle('Run npm test', null, 'en')).toBeNull();
   });
+
+  it('says the device for a call on the Device tab, in both languages, never typed text', () => {
+    expect(panelAskTitle('complot-panel_click', '{"ref":"d2","tabId":"device"}', 'en')).toBe(
+      'Press on the device',
+    );
+    expect(panelAskTitle('complot-panel_type', '{"text":"hola","tabId":"device"}', 'es')).toBe(
+      'Escribir en el dispositivo',
+    );
+    expect(panelAskTitle('complot-panel_read', '{"tabId":"device-2"}', 'en')).toBe(
+      'Read the device',
+    );
+    expect(panelAskTitle('complot-panel_press', '{"key":"Back","tabId":"device"}', 'en')).toBe(
+      'Press a key on the device Back',
+    );
+    expect(panelAskTitle('complot-panel_rotate', '{"tabId":"device"}', 'es')).toBe(
+      'Girar el dispositivo',
+    );
+    expect(panelAskTitle('complot-panel_screenshot', '{"tabId":"device"}', 'en')).toBe(
+      'Look at the device',
+    );
+    // A page named like a device is still a page: only these names are the Device tab.
+    expect(panelAskTitle('complot-panel_click', '{"ref":"e1","tabId":"devices"}', 'en')).toBe(
+      'Press on the page',
+    );
+  });
 });

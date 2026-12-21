@@ -20,6 +20,7 @@ import { Popover } from '../../../ui/Popover';
 import { BrowserView } from '../../browser/BrowserView';
 import { useBrowserTab } from '../../browser/views';
 import type { ThreadContext } from '../../code/workbench';
+import { LookReason, SidePointer } from '../browser/Looking';
 import { useCoverWhenOverlapped } from '../browser/useCoverWhenOverlapped';
 import type { DockTabProps } from '../kinds';
 import { Loading, PreparingWorkspace } from '../parts/Waiting';
@@ -118,6 +119,16 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   const link = useLink(root, port, state.sessionId, shown);
 
   const phoneShown = running && project.web && page !== null;
+  // The thread's agent turns the drawn phone as the person's own control does.
+  const orientation = state.orientation;
+  useEffect(
+    () =>
+      host.on('device.agentRotate', (event: { threadId: string; dockTabId: string }) => {
+        if (event.dockTabId !== tabId || event.threadId !== context.threadId) return;
+        remember({ orientation: orientation === 'portrait' ? 'landscape' : 'portrait' });
+      }),
+    [tabId, context.threadId, orientation, remember],
+  );
   const words = status?.words ?? [];
   let body: ReactNode;
   if (status === undefined) body = <Loading label={s.device} />;
@@ -125,6 +136,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
     body = (
       <Phone
         pageId={page}
+        threadId={context.threadId}
         url={status.url ?? ''}
         model={model}
         orientation={state.orientation}
@@ -215,6 +227,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
           </Popover>
         )}
       </div>
+      <LookReason threadId={context.threadId} />
       {body}
     </div>
   );
@@ -265,12 +278,15 @@ function useLink(
  */
 function Phone({
   pageId,
+  threadId,
   url,
   model,
   orientation,
   appearance,
 }: {
   readonly pageId: string;
+  /** The thread whose agent's pointer is shown over the page. */
+  readonly threadId: string;
   readonly url: string;
   readonly model: PhoneModel;
   readonly orientation: DeviceSpec['orientation'];
@@ -345,6 +361,14 @@ function Phone({
             }}
           >
             {ready && <BrowserView tabId={pageId} covered={covered} radius={Math.round(radius)} />}
+            {ready && (
+              <SidePointer
+                tabId={pageId}
+                threadId={threadId}
+                agent={page?.agent ?? null}
+                covered={covered}
+              />
+            )}
           </div>
         </div>
       )}

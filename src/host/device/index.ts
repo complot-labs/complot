@@ -37,6 +37,7 @@ import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
 import { AndroidService, type AndroidServiceOptions } from './android/service';
 import { CHROME_TAG, chromeConfig, chromeScript, chromeUpdate } from './chrome';
+import { DeviceLooks, type DeviceLooksOptions } from './look';
 
 /**
  * The device domain: whether a thread's folder is an Expo app, whether its
@@ -293,6 +294,24 @@ export default defineDomain('device', {
       offSessions();
       await android.shutdown();
     });
+    // A Code thread's agent looks at its Device tab and acts on it with the side panel's tools.
+    const looks = new DeviceLooks({
+      android,
+      serverWorking: (id) => {
+        const session = id === null ? undefined : terminal.list().find((item) => item.id === id);
+        return (
+          session !== undefined &&
+          session.status === 'running' &&
+          (session.command !== null || (session.kind === 'task' && session.lastCommand === null))
+        );
+      },
+      emit: ((event: 'agentPointer' | 'agentRotate', payload: never) =>
+        ctx.emit(event, payload)) as DeviceLooksOptions['emit'],
+      log: ctx.log,
+      shrinkOf: (tabId) => shown.get(tabId)?.spec.scale ?? 1,
+    });
+    const offLooks = browser.setPanelDevices?.(looks);
+    ctx.onShutdown(() => offLooks?.());
     const serialOf = (params: unknown): string => {
       const serial = v.nonEmpty(v.record(params).serial, 'serial', 100);
       if (!/^[\w.:-]+$/.test(serial))

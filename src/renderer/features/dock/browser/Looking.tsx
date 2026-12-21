@@ -56,7 +56,7 @@ function useLook(active: boolean): LayerModel['look'] | null {
 }
 
 /** The thread's coding tool, as the app knows it. */
-function useThreadTool(threadId: string): ProviderStatus | null {
+export function useThreadTool(threadId: string): ProviderStatus | null {
   const data = useCodeData();
   const providerId = data.threads.get(threadId)?.providerId;
   return data.providers.find((provider) => provider.id === providerId) ?? null;

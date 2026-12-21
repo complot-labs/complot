@@ -12,7 +12,7 @@ import { defineDomain } from '../kernel/domain';
 import type { SessionsEvent } from '../sessions/engine/service';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
-import type { BrowserTabEvent, PanelPages, SignedInTest } from './service';
+import type { BrowserTabEvent, PanelDevices, PanelPages, SignedInTest } from './service';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
 import { grantTestHook, liveTurnHook, panelTestHook } from './test-hooks';
@@ -115,6 +115,12 @@ export default defineDomain('browser', {
           if (panelPages === pages) panelPages = null;
         };
       },
+      setPanelDevices: (devices) => {
+        panelDevices = devices;
+        return () => {
+          if (panelDevices === devices) panelDevices = null;
+        };
+      },
       allowSite: async (profile, origin) => {
         const site = webOrigin(origin);
         if (site === null) return;
@@ -132,6 +138,7 @@ export default defineDomain('browser', {
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const signedIn = new Set<SignedInTest>();
     let panelPages: PanelPages | null = null;
+    let panelDevices: PanelDevices | null = null;
     const browserTools = new BrowserTools({
       core,
       sites,
@@ -140,6 +147,7 @@ export default defineDomain('browser', {
       rulesChanged: (profile) => ctx.emit('siteRulesChanged', { profile }),
       signedIn: (profile, url) => [...signedIn].some((test) => test(profile, url)),
       panelPages: (threadId) => panelPages?.(threadId) ?? [],
+      panelDevices: () => panelDevices,
     });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');
