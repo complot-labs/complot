@@ -2227,7 +2227,7 @@
       position: absolute;
       inset-block-start: 50%;
       inset-inline-start: var(--space-16);
-      translate: 0 -50%;
+      translate: 0 var(--half);
     }
     & .ui-settings-helper > .ag-app-state {
       display: flex;
@@ -3081,11 +3081,11 @@
     container: ag-apps / inline-size;
   }
   .ag-apps-search {
-    width: 12.5rem;
+    width: round(12.5rem, 1px);
   }
   /* A narrow dialog (its pages in a rail) keeps the page's title whole: the search gives way. */
   .settings[data-rail] .ag-apps-search {
-    width: 11.5rem;
+    width: round(11.5rem, 1px);
   }
   .ag-apps-group {
     display: flex;
