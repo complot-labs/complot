@@ -71,8 +71,8 @@ export function AppsTools() {
   );
 }
 
-/** How many of a group show before "See all": two rows of the widest grid. */
-const FIRST = 8;
+/** How many of a group show before "See all": three full rows of the page's three columns. */
+const FIRST = 9;
 
 /** The way back from a page or a part of the list. */
 function Back({ label, onBack }: { readonly label: string; readonly onBack: () => void }) {
@@ -138,15 +138,16 @@ export function AppsPage() {
       `${app.name} ${lineOf(app, s, w)} ${service === null ? '' : (KEYWORDS[language][service] ?? '')}`,
     );
   });
-  // Found by a search, a service shows once: connected, in Your apps; else in its group.
-  const shownMine = new Set(mine.map(serviceOf).filter((id): id is string => id !== null));
+  // A service shows once: connected, in Your apps, where it stands; else in its group.
+  const shownMine = new Set(
+    (state.show === 'all' ? mine : []).map(serviceOf).filter((id): id is string => id !== null),
+  );
   const groups = searchCatalog(state.query, w, language)
     .filter((group) => state.show === 'all' || group.kind === state.show)
-    .map((group) =>
-      searching
-        ? { ...group, entries: group.entries.filter((entry) => !shownMine.has(entry.id)) }
-        : group,
-    )
+    .map((group) => ({
+      ...group,
+      entries: group.entries.filter((entry) => !shownMine.has(entry.id)),
+    }))
     .filter((group) => group.entries.length > 0);
   const asides = state.show === 'all' ? setAsideFor(state.query) : [];
   const listed = new Set([...shownMine, ...groups.flatMap((g) => g.entries.map((e) => e.id))]);
@@ -155,7 +156,9 @@ export function AppsPage() {
   return (
     <div className="ag-apps" data-show={state.show}>
       {state.show !== 'all' && <Back label={s.allApps} onBack={toAll} />}
-      {nothing && <p className="ag-apps-empty">{s.noMatch(state.query.trim())}</p>}
+      {nothing && !state.registry && (
+        <p className="ag-apps-empty">{s.noMatch(state.query.trim())}</p>
+      )}
       {state.show === 'all' && (apps.phase === 'error' || mine.length > 0) && (
         <section className="ag-apps-group" data-block="mine" aria-label={s.yourApps}>
           <h3 className="ui-settings-label">{s.yourApps}</h3>

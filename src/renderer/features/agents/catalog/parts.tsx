@@ -38,6 +38,14 @@ export function fromOf(app: ConnectedApp): ConnectorOrigin | null {
   return kind === 'account' || kind === 'key' ? (app.transport.from ?? null) : null;
 }
 
+/** An app's name where its maker is said beside it: a found connector's without "by …". */
+export function titleOf(app: ConnectedApp): string {
+  const from = fromOf(app);
+  if (from === null || from.service) return app.name;
+  const at = app.name.lastIndexOf(' by ');
+  return at > 0 ? app.name.slice(0, at) : app.name;
+}
+
 /** Why a sign-in did not finish, in the page's language. */
 export function failedWords(app: ConnectedApp, s: AppsStrings): string {
   switch (app.signIn?.reason) {

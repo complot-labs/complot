@@ -19,7 +19,7 @@ import { siteOf } from '../sites';
 import { selectAgent, useAgents } from '../store';
 import { asksFor } from './asks/families';
 import { askStrings } from './asks/strings';
-import { serviceOf } from './parts';
+import { serviceOf, titleOf } from './parts';
 
 const reaches = (app: ConnectedApp, agentId: string): boolean =>
   app.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agentId);
@@ -82,7 +82,7 @@ export function AskWith({ apps }: { readonly apps: readonly ConnectedApp[] }) {
     apps.find((one) => siteOf(one) === null) ??
     apps.find((one) => siteOf(one)?.agentId === agent.id) ??
     first;
-  const { asks, watch: eye } = asksFor(serviceOf(app), app.name, w);
+  const { asks, watch: eye } = asksFor(serviceOf(app), titleOf(app), w);
   const press = (words: string, work: () => Promise<void>): void => {
     if (busy !== null) return;
     setBusy(words);

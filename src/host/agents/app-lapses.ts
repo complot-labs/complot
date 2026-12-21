@@ -29,7 +29,7 @@ export interface AppLapsesOptions {
   readonly resume: (threadId: string, app: ConnectedApp, moved: boolean) => Promise<void>;
   readonly words: () => {
     readonly appStopped: (app: string) => string;
-    readonly appBack: (app: string) => string;
+    readonly appAsked: (app: string) => string;
   };
 }
 
@@ -40,6 +40,7 @@ export function stoppedWords(name: string): string {
 
 export class AppLapses {
   readonly #o: AppLapsesOptions;
+  readonly #last = new Map<string, string>();
 
   constructor(options: AppLapsesOptions) {
     this.#o = options;
@@ -47,8 +48,16 @@ export class AppLapses {
 
   /** An agent's call found the app lapsed: the card, once per conversation while it waits. */
   met(threadId: string, app: ConnectedApp): void {
+    this.#last.set(app.id, threadId);
     if (this.#waiting(threadId, app.id) !== null) return;
     this.#o.note(threadId, this.#notice(APP_LAPSED, app), null);
+  }
+
+  /** The conversation an app was last found lapsed in, taken once; null when none was. */
+  whereMet(appId: string): string | null {
+    const threadId = this.#last.get(appId) ?? null;
+    this.#last.delete(appId);
+    return threadId;
   }
 
   /** The app works again: every conversation whose card waited for it goes on. */
@@ -81,7 +90,8 @@ export class AppLapses {
     return {
       level: code === APP_LAPSED ? 'warn' : 'info',
       code,
-      text: code === APP_LAPSED ? words.appStopped(app.name) : words.appBack(app.name),
+      // Settled, it says what happened there; the message that follows says it is back.
+      text: code === APP_LAPSED ? words.appStopped(app.name) : words.appAsked(app.name),
       resetsAt: null,
       subject: { kind: 'app', id: app.id },
     };

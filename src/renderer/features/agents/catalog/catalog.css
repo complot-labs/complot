@@ -128,6 +128,10 @@
     & > .ui-btn {
       align-self: flex-start;
     }
+    /* A quiet button has no edge to see: its words stand on the page's own edge. */
+    & > .ui-btn[data-variant="quiet"] {
+      margin-inline-start: calc(-1 * var(--space-12));
+    }
   }
   .ag-page-label {
     margin: var(--space-8) 0 0;
@@ -168,7 +172,7 @@
   }
   .ag-page-foot {
     display: flex;
-    margin-inline-start: calc(-1 * var(--space-8));
+    margin-inline-start: calc(-1 * var(--space-12));
   }
   /* Remove is quiet: its colour says what it does; only its confirmation is filled. */
   .ui-btn.ag-remove {
@@ -260,6 +264,7 @@
     margin: 0;
     padding-inline-start: var(--space-20);
     color: var(--text);
+    list-style: decimal;
     & > li {
       padding-inline-start: var(--space-4);
       text-wrap: pretty;

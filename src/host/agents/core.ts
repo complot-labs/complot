@@ -346,6 +346,9 @@ function scheduleHelp(error: unknown): string {
   }
 }
 
+/** How long a lapse waits to know in which conversation it was met, before it is told. */
+const LAPSE_SETTLES_MS = 100;
+
 /**
  * The agents domain's work: agents and their conversations, memory,
  * questions, messages between agents, routines and connected apps. The RPC
@@ -1356,7 +1359,11 @@ export class AgentsCore {
     const apps = can('apps')
       ? this.apps
           .grantedTo([`agent:${agent.id}`])
-          .filter((app) => app.transport.kind !== 'site')
+          // Only what works now is called ready: one that lapsed says so when it is used.
+          .filter(
+            (app) =>
+              app.transport.kind !== 'site' && (app.signIn?.state ?? 'connected') === 'connected',
+          )
           .map((app) => app.name)
       : [];
     const sites = can('browser')
@@ -1698,12 +1705,19 @@ export class AgentsCore {
     if (state === 'lapsed' && before !== 'lapsed' && app.signIn?.reason !== 'signedOut') {
       const service = this.#o.notify;
       void (async () => {
+        // The call that found it out leaves its card right after: the notice then leads there,
+        // and is not shown over a conversation that already says it.
+        await new Promise((resolve) => setTimeout(resolve, LAPSE_SETTLES_MS).unref());
+        if (this.#stopped) return;
+        const threadId = this.#appLapses.whereMet(app.id);
+        const agentId = threadId === null ? null : this.#agentOfThread(threadId);
+        const words = this.#words();
         try {
           await service()?.notify({
             title: app.name,
-            body: this.#words().appLapsed(app.name),
-            agentId: null,
-            threadId: null,
+            body: agentId === null ? words.appLapsed(app.name) : words.appStopped(app.name),
+            agentId,
+            threadId: agentId === null ? null : threadId,
             urgency: 'normal',
           });
         } catch (error) {

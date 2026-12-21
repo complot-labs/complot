@@ -229,7 +229,7 @@ export function storeWords(entry: CatalogApp, w: EntryStrings) {
 export function wayLine(entry: CatalogApp, w: EntryStrings): string {
   const way = wayOf(entry);
   if (way === 'mail') return w.wayMail(entry.name);
-  if (way === 'feed') return w.wayFeed(entry.name);
+  if (way === 'feed') return w.wayFeed;
   if (way === 'open') return w.wayOpen(entry.name);
   if (way === 'browser') return w.wayBrowser;
   if (way === 'store') return w.wayStore(entry.name);

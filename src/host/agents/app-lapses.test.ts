@@ -25,7 +25,7 @@ function room() {
     resume: async (_thread, _app, moved) => {
       told.push(moved);
     },
-    words: () => ({ appStopped: (name) => `${name} stopped`, appBack: (name) => `${name} back` }),
+    words: () => ({ appStopped: (name) => `${name} stopped`, appAsked: (name) => `${name} asked` }),
   });
   const cards = () => items.flatMap((item) => (item.kind === 'notice' ? [item.notice.code] : []));
   return { lapses, add, cards, told };

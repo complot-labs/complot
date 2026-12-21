@@ -121,6 +121,7 @@ export const agentStrings = defineStrings({
     argumentLabel: (key: string): string => humanize(key),
     appLapsed: (app: string) => `The sign-in to ${app} lapsed. Reconnect it in Settings.`,
     appStopped: (app: string) => `${app} needs its sign-in again`,
+    appAsked: (app: string) => `${app} asked for its sign-in again`,
     appBack: (app: string) => `${app} is connected again`,
     signInDone: 'Signed in',
     signInFailed: 'The sign-in did not finish',
@@ -230,6 +231,7 @@ export const agentStrings = defineStrings({
     appLapsed: (app: string) =>
       `La sesión de ${app} caducó. Se puede volver a conectar en Configuración.`,
     appStopped: (app: string) => `${app} necesita iniciar sesión otra vez`,
+    appAsked: (app: string) => `${app} pidió iniciar sesión otra vez`,
     appBack: (app: string) => `${app} volvió a conectarse`,
     signInDone: 'Sesión iniciada',
     signInFailed: 'El inicio de sesión no terminó',

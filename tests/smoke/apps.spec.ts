@@ -133,7 +133,7 @@ test('the catalogue lists services by group, searches, and ends with any server'
   const groups = dialog().locator('section[data-kind]');
   await expect(groups).toHaveCount(8);
   await expect(dialog().locator('section[data-kind="work"] .ag-kind-count')).toHaveText('12');
-  await expect(dialog().locator('section[data-kind="work"] .ag-cell')).toHaveCount(8);
+  await expect(dialog().locator('section[data-kind="work"] .ag-cell')).toHaveCount(9);
   await expect(cell('notion')).toHaveText('Notion');
   // Nothing connected yet: there is no list of the person's apps.
   await expect(mine()).toHaveCount(0);
@@ -206,7 +206,8 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   await back();
   await expect(account).toHaveAttribute('data-state', 'signingIn');
   await expect(account).toContainText('Waiting for the browser');
-  await expect(cell('fastmail').locator('.ag-cell-state')).toHaveText('Waiting for the browser');
+  // It shows once: in Your apps, no longer in its group.
+  await expect(cell('fastmail')).toHaveCount(0);
   // What the browser was asked to open is the stand-in's own sign-in, with PKCE and the resource.
   await expect.poll(() => opened().length).toBeGreaterThan(seen);
   const asked = new URL(opened().at(-1) as string);
@@ -218,7 +219,6 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   // is quiet: one line with its tools counted and the agents it reaches, no buttons.
   await signIn(seen);
   await expect(account).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
-  await expect(cell('fastmail').locator('.ag-cell-state')).toHaveText('Connected');
   expect((mail as StandIn).registrations).toHaveLength(1);
   await expect(account).toContainText('4 tools', { timeout: 15_000 });
   await expect(account).toContainText('No agent');
@@ -350,7 +350,7 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
     true,
   );
 
-  // Removed: gone from Your apps and from the catalogue's state.
+  // Removed: gone from Your apps, and back in its group.
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
   await dialog().getByRole('searchbox', { name: 'Search apps' }).fill('');
   await row.click();
@@ -358,7 +358,7 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await back();
   await expect(row).toHaveCount(0);
-  await expect(cell('github').locator('.ag-cell-state')).toHaveCount(0);
+  await expect(cell('github')).toBeVisible();
   expect(await page.content()).not.toContain(KEY);
 });
 

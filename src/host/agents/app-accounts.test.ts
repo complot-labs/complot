@@ -180,11 +180,12 @@ describe('an app signed in with its own account', () => {
 
   it('renews an ended token by itself, and says a lapsed sign-in once', async () => {
     const server = await stand();
-    const notified: string[] = [];
+    const notified: unknown[] = [];
     const { core, signIn, stateOf, say, items, events } = await setup({
       notify: {
         notify: async (request) => {
-          notified.push((request as { body: string }).body);
+          const { body, agentId, threadId } = request as unknown as Record<string, unknown>;
+          notified.push({ body, agentId, threadId });
           return true;
         },
       },
@@ -217,7 +218,11 @@ describe('an app signed in with its own account', () => {
     expect(await cards()).toMatchObject([
       { notice: { code: 'appLapsed', subject: { kind: 'app', id: app.id } } },
     ]);
-    expect(notified).toEqual(['The sign-in to Mail lapsed. Reconnect it in Settings.']);
+    // One notice, which leads to the conversation where the card is.
+    await until(() => notified.length > 0);
+    expect(notified).toEqual([
+      { body: 'Mail needs its sign-in again', agentId: agent.id, threadId: await threadId() },
+    ]);
     expect(
       events.filter(
         (e) =>

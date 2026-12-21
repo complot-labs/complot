@@ -240,7 +240,9 @@ export function composeInstructions(input: InstructionInput): string {
     );
   }
   if (tools.apps.length > 0) {
-    how.push(`- Connected apps the person gave you: ${tools.apps.join(', ')}.`);
+    how.push(
+      `- Connected apps the person gave you: ${tools.apps.join(', ')}. They are signed in and ready: their tools are in the servers whose names begin with app-. When the work is in one of them, use its tools first, not your browser and not a question about how to get in.`,
+    );
   }
   if (input.toolsMissing !== null) {
     how.push(

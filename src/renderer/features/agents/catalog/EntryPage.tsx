@@ -43,6 +43,7 @@ import {
   Problem,
   serviceOf,
   siteStateWords,
+  titleOf,
 } from './parts';
 import { StoreSetup } from './StoreSetup';
 import { appsStrings } from './strings';
@@ -123,7 +124,7 @@ export function AddedAppPage({ app }: { readonly app: ConnectedApp }) {
   const w = useStrings(entryStrings);
   return (
     <div className="ag-page" data-page="app" data-app={app.name}>
-      <PageHead name={app.name} service={serviceOf(app)} line={lineOf(app, s, w)} />
+      <PageHead name={titleOf(app)} service={serviceOf(app)} line={lineOf(app, s, w)} />
       <Held app={app} entry={null} />
     </div>
   );

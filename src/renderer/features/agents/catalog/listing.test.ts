@@ -262,7 +262,7 @@ describe('the catalogue', () => {
     expect(line('zendesk')).toBe('In an agent’s browser, signed in as you');
     expect(line('hubspot')).toBe('In an agent’s browser, signed in as you');
     expect(line('dropbox')).toBe('Dropbox’s own server, through an app you register with Dropbox');
-    expect(line('google-calendar')).toBe('Google Calendar’s own private address, which only reads');
+    expect(line('google-calendar')).toBe('Your calendar’s private address, read only');
     expect(line('microsoft-learn')).toBe(
       'Microsoft Learn’s own server, with nothing to sign in to',
     );

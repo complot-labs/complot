@@ -572,13 +572,6 @@ for (const theme of THEMES) {
           'Settings › Apps, Your apps: Gmail "Signed in on Research’s computer" with "Research can do anything in Gmail that you can" and Sign out; one state per app; under them Gmail’s catalogue row starts (REAL "Gmail has two states and two actions on one screen")',
         );
         await settings(page)
-          .locator('.ag-cell[data-service="gmail"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
-        await shot(
-          'gmail-row',
-          'Gmail in Mail and calendar: what it is for in one line, then In your apps like Fastmail beside it, no Sign in under its Signed in (REAL "Gmail has two states…"; REAL "Gmail’s catalogue text runs 4 lines"); the two names level across the row',
-        );
-        await settings(page)
           .locator('section[data-kind="software"]')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
