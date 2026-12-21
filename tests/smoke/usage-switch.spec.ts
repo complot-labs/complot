@@ -13,8 +13,10 @@ const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
  * none, and Grok is signed out: those three have nothing to show and are not
  * there, neither a mark in the row nor a ring in their conversations. It opens
  * on the tool of the chat it is in, a click, a rest of the pointer and the
- * arrows each choose another, its box never changes size, the ring speaks for
- * the same tool, and a click on the ring lands on that tool's card. A tool
+ * arrows each choose another, its box is as tall as what the chosen tool
+ * shows (these stand-ins show two windows each, so it keeps its size), the
+ * ring speaks for the same tool, and a click on the ring lands on that tool's
+ * card. A tool
  * with no figure says its reason in Settings › Accounts only, and the sentence
  * it refused a turn with while that holds.
  */
@@ -97,7 +99,8 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
 
     await openOn(page, ring);
     await expect(shown(page)).toHaveAttribute('data-provider', 'demo');
-    // The row: the tools with something to show, in the selector's order, the room's tool chosen.
+    // The row: the tools with something to show, in the order of Settings › Accounts (a tool
+    // with an account before one without), the room's tool chosen.
     await expect(popover(page).getByRole('tab')).toHaveCount(3);
     // A mark is named on hover, as the selector's rail names it.
     await tab(page, 'codex').hover();
@@ -113,7 +116,7 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
       await popover(page)
         .getByRole('tab')
         .evaluateAll((tabs) => tabs.map((node) => node.getAttribute('data-provider'))),
-    ).toEqual(['demo', 'codex', 'antigravity']);
+    ).toEqual(['codex', 'antigravity', 'demo']);
     // Signed out, or no figure: no mark, and no panel to reach.
     for (const id of ['grok', 'cursor', 'opencode']) {
       await expect(tab(page, id)).toHaveCount(0);
@@ -124,7 +127,7 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(shown(page)).toContainText('Weekly');
     const first = await box(page);
 
-    // A click chooses; the box stays the same.
+    // A click chooses; a tool that shows as much as the last keeps the box as it is.
     await tab(page, 'codex').click();
     await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
     // The popover is about usage: its title is the tool's name alone.
@@ -153,9 +156,10 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(tab(page, 'codex')).toBeFocused();
     await expect(tab(page, 'codex')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('End');
-    await expect(shown(page)).toHaveAttribute('data-provider', 'antigravity');
-    await page.keyboard.press('ArrowRight');
     await expect(shown(page)).toHaveAttribute('data-provider', 'demo');
+    // Past the last mark the arrows come round to the first.
+    await page.keyboard.press('ArrowRight');
+    await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
     expect(await box(page)).toEqual(first);
 
     // The choice is stored nowhere: the next time it opens on the room's tool again.
@@ -351,6 +355,86 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
     await openAccounts(page);
     await expect(card(page, 'opencode').locator('[data-usage-reason]')).toHaveCount(1);
     await expect(card(page, 'opencode').locator('[data-usage-refusal]')).toHaveCount(0);
+  } finally {
+    await app?.close();
+    removeDir(dataDir);
+  }
+});
+
+test('over fixtures: the box is as tall as the chosen tool’s usage, and the edge it hangs from stays', async () => {
+  const dataDir = dataFolder();
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchApp({
+      dataDir,
+      env: { COMPLOT_PROVIDERS: 'demo' },
+      settings: { 'appearance.theme': 'dark' },
+    }));
+    // Tools of every shape: two windows, one, three (`UsageSwitchDev`).
+    await page.evaluate(() => {
+      window.location.hash = '#/dev/usage/switch';
+    });
+    const ring = page.locator('[data-usage-rings] .usage-indicator[data-provider="claude"]');
+    // As the app has its ring, at the foot of the left column: the box stands above it.
+    await page.locator('[data-usage-rings]').evaluate((element) => {
+      const rings = element as HTMLElement;
+      rings.style.position = 'fixed';
+      rings.style.left = '24px';
+      rings.style.bottom = '12px';
+    });
+    // The real pointer of whoever sits at this computer can take the hover away: ask again.
+    await expect(async () => {
+      await page.mouse.move(600, 300);
+      await ring.hover();
+      await expect(popover(page)).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(popover(page)).toHaveAttribute('data-side', 'top');
+    // Above its ring the row of marks is the foot of the box: the edge that stays.
+    await expect(popover(page)).toHaveAttribute('data-row', 'bottom');
+
+    /** The box once still, and how far what it holds stops from its head and its foot. */
+    const read = async (): Promise<{ top: number; foot: number; height: number; gap: number }> => {
+      await popover(page).evaluate((element) =>
+        Promise.all(
+          element
+            .getAnimations({ subtree: true })
+            .map((animation) => animation.finished.catch(() => null)),
+        ),
+      );
+      return popover(page).evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const panel = element.querySelector('.usage-panel')?.getBoundingClientRect();
+        const padding = Number.parseFloat(getComputedStyle(element).paddingTop);
+        return {
+          top: Math.round(box.top),
+          foot: Math.round(box.bottom),
+          height: Math.round(box.height),
+          // The usage starts one padding under the box's head: nothing is kept empty for a taller tool.
+          gap: panel === undefined ? -1 : Math.round(panel.top - box.top - padding),
+        };
+      });
+    };
+
+    const first = await read();
+    expect(first.gap).toBeLessThanOrEqual(1);
+    const heights = new Set([first.height]);
+    for (const id of ['codex', 'grok', 'antigravity', 'claude']) {
+      const mark = await tab(page, id).boundingBox();
+      await tab(page, id).click();
+      await expect(shown(page)).toHaveAttribute('data-provider', id);
+      // One tool is laid out at a time.
+      await expect(popover(page).locator('.usage-panel')).toHaveCount(1);
+      const now = await read();
+      heights.add(now.height);
+      expect(now.foot, `the foot of the box on ${id}`).toBe(first.foot);
+      expect(now.gap, `room kept empty over ${id}`).toBeLessThanOrEqual(1);
+      // The mark pressed is still under the pointer.
+      expect(await tab(page, id).boundingBox()).toEqual(mark);
+    }
+    // These tools show one, two and three windows: the box was not one height for all.
+    expect(heights.size).toBeGreaterThan(2);
+    expect((await read()).height).toBe(first.height);
   } finally {
     await app?.close();
     removeDir(dataDir);

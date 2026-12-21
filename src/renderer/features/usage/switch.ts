@@ -4,7 +4,8 @@
  * tool selector. The ring speaks for that same tool. A tool with nothing to
  * show (it reports no usage, or it is not ready) is not there at all: no ring
  * in its conversations, no mark in the row. Its one reason is said in
- * Settings › Accounts, on its own card.
+ * Settings › Accounts, on its own card. The box is as tall as the tool it
+ * shows, and the row stands at the edge the box hangs from.
  */
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
 import { clampPercent, mostConstrained, reported, toneOf, type UsageTone } from './model';
@@ -137,6 +138,24 @@ export function ringOpenChange(
     if (next) show();
     else hide();
   };
+}
+
+/** Where the row of marks stands in the box, and where a mark's name opens. */
+export interface RowPlace {
+  readonly edge: 'top' | 'bottom';
+  readonly tip: 'top' | 'bottom';
+}
+
+/**
+ * The box is as tall as what the chosen tool shows, and it hangs from its ring: the edge
+ * beside the ring stays where it is, the far edge moves when another tool is chosen. The
+ * row of marks stands at the edge that stays, so the mark under the pointer is still under
+ * it after the box changed height; at the far edge it would leave the pointer outside the
+ * box, which then closes. A mark's name opens away from the box, over nothing being read.
+ */
+export function rowPlace(side: string): RowPlace {
+  // Above its ring, the foot of the box is the edge that stays.
+  return side === 'top' ? { edge: 'bottom', tip: 'bottom' } : { edge: 'top', tip: 'top' };
 }
 
 /**
