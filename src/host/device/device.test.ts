@@ -13,8 +13,8 @@ import { startKernel } from '../kernel/kernel';
 
 /*
  * The device domain against the stand-in dev server (`scripts/lib/standin-expo.mjs`):
- * what makes a folder an app, when a server counts as the project's own, the
- * link the phone app opens, and what the tab did by itself in a project.
+ * what makes a folder an app, when a server counts as the project's own, what
+ * the tab did by itself in a project, and which phone a project draws.
  */
 
 const STAND_IN = resolve(__dirname, '../../../scripts/lib/standin-expo.mjs');
@@ -142,7 +142,7 @@ describe('device domain', () => {
     });
 
     const other = appFolder(port);
-    const server = await standIn(port, other);
+    await standIn(port, other);
     // Running, but for another folder: not this project's.
     expect((await client.call('device.status', { cwd: app, sessionId: null })).state).toBe(
       'stopped',
@@ -153,23 +153,6 @@ describe('device domain', () => {
       url: `http://localhost:${port}/`,
       words: [],
     });
-
-    // The link the phone app opens: the address the server announces, as it printed it. Its
-    // manifest takes a while to build: a first look may come back empty, a later one has it.
-    let link: string | null = null;
-    const asked = Date.now();
-    while (link === null && Date.now() - asked < 15_000) {
-      link = await client.call('device.link', { cwd: other, port, sessionId: null });
-      if (link === null) await new Promise((done) => setTimeout(done, 500));
-    }
-    const printed = server.lines
-      .find((line) => line.includes('exp://'))
-      ?.split('on ')[1]
-      ?.trim();
-    expect(link).toBe(printed);
-    expect(link).toMatch(new RegExp(`^exp://[\\d.]+:${port}$`));
-    // Asked for a project the server is not: nothing.
-    expect(await client.call('device.link', { cwd: app, port, sessionId: null })).toBeNull();
   });
 
   it('keeps a server it started as running while it is too busy to answer', async () => {
@@ -189,10 +172,6 @@ describe('device domain', () => {
       if (Date.now() - started > 30_000) throw new Error('the stand-in never answered');
       await new Promise((done) => setTimeout(done, 300));
     }
-    // The link it printed in its terminal, at once: a phone's address, never this computer's.
-    const link = await client.call('device.link', { cwd: app, port, sessionId: run.id });
-    expect(link).toMatch(new RegExp(`^exp://[\\d.]+:${port}$`));
-    expect(link?.startsWith('exp://127.')).toBe(false);
     // It answered once; now it bundles and does not answer. Its command still runs: it is not dead.
     const until = Date.now() + 3500;
     while (Date.now() < until) {
@@ -231,65 +210,6 @@ describe('device domain', () => {
     expect(status.words.some((line) => line.startsWith('Error: Cannot find module'))).toBe(true);
   }, 60_000);
 
-  it('knows a project that runs in its own build, and what its build said when it stopped', async () => {
-    const client = await boot();
-    const app = appFolder(await freePort(), {
-      scripts: { start: 'expo start', android: 'expo run:android' },
-    });
-    writeFileSync(
-      join(app, 'app.config.ts'),
-      "export default { name: 'Shop', slug: 'shop', android: { package: 'com.example.shop' } };\n",
-    );
-    const ask = (sessionId: string | null, buildId: string | null) =>
-      client.call('device.androidBuild', { cwd: app, sessionId, buildId, serial: null });
-    // Nothing certain yet: an app Expo Go may run.
-    const before = await ask(null, null);
-    expect(before.reason).toBeNull();
-    expect(before.build).toEqual({ kind: 'script', name: 'android', command: 'expo run:android' });
-
-    // The server's terminal prints the app's own complaint, as Metro forwards it, then a long
-    // stack that pushes it out of the recent lines: it is heard as it is printed.
-    const said = "ERROR  Error: The package 'react-native-compressor' doesn't seem to be linked.";
-    const server = await client.call('terminal.create', {
-      cwd: app,
-      command: `node -e "console.log(process.argv[1]); for (let i = 0; i < 120; i++) console.log('    at frame ' + i)" "${said}"`,
-      owner: 't1',
-    });
-    cleanup.push(() => client.call('terminal.close', { id: server.id }).catch(() => undefined));
-    let info = await ask(server.id, null);
-    const started = Date.now();
-    while (info.reason === null && Date.now() - started < 30_000) {
-      await new Promise((done) => setTimeout(done, 300));
-      info = await ask(server.id, null);
-    }
-    expect(info.reason).toBe('native-module');
-    expect(info.package).toBe('com.example.shop');
-    // Kept once seen: the line scrolls away, the project still needs its own build.
-    expect((await ask(null, null)).reason).toBe('native-module');
-
-    // A build that fails: building while its command runs, then the tool's words.
-    const build = await client.call('terminal.create', {
-      cwd: app,
-      command:
-        "node -e \"setTimeout(() => { console.log('FAILURE: Build failed with an exception.'); console.log('BUILD FAILED in 2s'); process.exit(1); }, 2500)\"",
-      owner: 't1',
-    });
-    cleanup.push(() => client.call('terminal.close', { id: build.id }).catch(() => undefined));
-    const seen: boolean[] = [];
-    let last = await ask(server.id, build.id);
-    const since = Date.now();
-    while (Date.now() - since < 40_000) {
-      last = await ask(server.id, build.id);
-      if (seen.at(-1) !== last.building) seen.push(last.building);
-      if (!last.building && last.words.length > 0) break;
-      await new Promise((done) => setTimeout(done, 300));
-    }
-    expect(seen[0]).toBe(true);
-    expect(last.building).toBe(false);
-    expect(last.exitCode).toBe(1);
-    expect(last.words).toEqual(['FAILURE: Build failed with an exception.', 'BUILD FAILED in 2s']);
-  }, 90_000);
-
   it('remembers, per project, that the tab opened by itself or was closed', async () => {
     const client = await boot();
     expect(await client.call('device.seen', { project: 'p1' })).toBeNull();
@@ -302,6 +222,20 @@ describe('device domain', () => {
       await failure(
         client.call('device.markSeen', { project: 'p1', state: 'forgotten' as 'closed' }),
       ),
+    ).toBe('invalid_params');
+  });
+
+  it('remembers, per project, the phone the person picked', async () => {
+    const client = await boot();
+    expect(await client.call('device.phone', { project: 'p1' })).toBeNull();
+    await client.call('device.setPhone', { project: 'p1', model: 'pixel-10' });
+    await client.call('device.setPhone', { project: 'p2', model: 'iphone-air' });
+    expect(await client.call('device.phone', { project: 'p1' })).toBe('pixel-10');
+    await client.call('device.setPhone', { project: 'p1', model: 'iphone-18-pro' });
+    expect(await client.call('device.phone', { project: 'p1' })).toBe('iphone-18-pro');
+    expect(await client.call('device.phone', { project: 'p2' })).toBe('iphone-air');
+    expect(
+      await failure(client.call('device.setPhone', { project: 'p1', model: 'a-tablet' })),
     ).toBe('invalid_params');
   });
 

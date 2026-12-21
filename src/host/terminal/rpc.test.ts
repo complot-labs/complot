@@ -84,15 +84,6 @@ describe('terminal over RPC', () => {
     expect(await failure(client.call('terminal.write', { id: 'nope', data: 'x' }))).toBe(
       'terminal.not_found',
     );
-    // A terminal is given only the variables that say where a tool is, and only as full paths.
-    expect(await failure(client.call('terminal.create', { cwd: dir, env: { PATH: dir } }))).toBe(
-      'invalid_params',
-    );
-    expect(
-      await failure(
-        client.call('terminal.create', { cwd: dir, env: { ANDROID_HOME: 'Android/Sdk' } }),
-      ),
-    ).toBe('invalid_params');
 
     const infos = new Map<string, TerminalInfo>();
     const output: string[] = [];
@@ -111,7 +102,6 @@ describe('terminal over RPC', () => {
       rows: 20,
       title: 'Build',
       owner: 'thread:1',
-      env: { ANDROID_HOME: dir },
     });
     expect(created).toMatchObject({
       title: 'Build',
@@ -130,11 +120,6 @@ describe('terminal over RPC', () => {
     await waitFor(() => infos.get(created.id)?.lastCommand != null, 20_000, 'the command');
     expect(output.join('')).toContain('over-rpc');
     expect(infos.get(created.id)?.lastCommand).toMatchObject({ exitCode: 0 });
-    await client.call('terminal.write', {
-      id: created.id,
-      data: 'Write-Output ("sdk=" + $env:ANDROID_HOME)\r',
-    });
-    await waitFor(() => output.join('').includes(`sdk=${dir}`), 20_000, 'the variable given');
 
     expect(await client.call('terminal.resize', { id: created.id, cols: 120, rows: 30 })).toEqual({
       cols: 120,

@@ -63,11 +63,6 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_CLAUDE_REPLAY', packaged: 'absent', where: 'drivers/claude/dev-replay.ts' },
   { name: 'COMPLOT_TEST_SIGNIN_FILE', packaged: 'inert', where: 'host/agents' },
   { name: 'COMPLOT_TEST_STEPS', packaged: 'inert', where: 'host/agents (test-hooks.ts)' },
-  {
-    name: 'COMPLOT_TEST_DEVICE_SCREEN',
-    packaged: 'inert',
-    where: 'host/device/android/service.ts (an emulator shown the way a phone is)',
-  },
   { name: 'COMPLOT_TEST_PERMISSIONS', packaged: 'inert', where: 'host/agents (test-hooks.ts)' },
   { name: 'COMPLOT_TEST_POINTER', packaged: 'inert', where: 'host/agents (test-hooks.ts)' },
   { name: 'COMPLOT_TEST_APP_ADDRESSES', packaged: 'inert', where: 'host/agents' },

@@ -82,11 +82,7 @@ export interface ExpoServer {
   readonly showTerminal: (() => void) | null;
 }
 
-/**
- * The project's dev server, found by itself and started on a press. The terminal it starts in is
- * told where the Android SDK is, when there is one, so Expo's own tool finds the device bridge:
- * a server started for the web view can open on a device later without being started again.
- */
+/** The project's dev server, found by itself and started on a press, in a terminal the person sees. */
 export function useExpoServer({
   tabId,
   state,
@@ -112,15 +108,10 @@ export function useExpoServer({
   const [pressed, setPressed] = useState<string | null>(null);
   const waiting = pressed !== null && (pressed === '' || answeredFor !== pressed);
 
-  const inTerminal = async (
-    run: (env: Readonly<Record<string, string>> | undefined) => Promise<{ readonly id: string }>,
-    front: boolean,
-  ) => {
+  const inTerminal = async (run: () => Promise<{ readonly id: string }>, front: boolean) => {
     try {
       setPressed('');
-      const sdk = await host.call('device.androidSdk', undefined).catch(() => null);
-      const env = sdk === null ? undefined : { ANDROID_HOME: sdk.root, ANDROID_SDK_ROOT: sdk.root };
-      const info = await run(env);
+      const info = await run();
       setPressed(info.id);
       remember({ sessionId: info.id });
       openTab(context, 'terminal', { sessions: [info.id] }, { intent: null });
@@ -134,21 +125,15 @@ export function useExpoServer({
     }
   };
   const start = () =>
-    void inTerminal((env) => {
+    void inTerminal(() => {
       const plan = project.start;
       return plan.kind === 'script'
-        ? host.call('terminal.runScript', {
-            root,
-            name: plan.name,
-            owner: context.threadId,
-            ...(env === undefined ? {} : { env }),
-          })
+        ? host.call('terminal.runScript', { root, name: plan.name, owner: context.threadId })
         : host.call('terminal.create', {
             cwd: root,
             command: plan.command,
             title: 'Expo',
             owner: context.threadId,
-            ...(env === undefined ? {} : { env }),
           });
     }, false);
   const installWeb = () =>

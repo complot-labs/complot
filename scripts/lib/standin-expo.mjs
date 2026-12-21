@@ -5,9 +5,6 @@
 //
 // It answers the way the CLI's dev server answers (SDK 54, measured):
 //   GET /status            `packager-status:running`, header X-React-Native-Project-Root
-//   GET / as a phone       the manifest (header `expo-platform`), slowly (the real one took
-//                          13 to 29 s), with extra.expoClient.hostUri built from the host it
-//                          was asked on, as Expo's CLI does: asked as localhost, 127.0.0.1
 //   GET / in a browser     the web build: here, a page that lays itself out inside its
 //                          safe areas and shows its size, pixel ratio, insets, platform,
 //                          appearance and whether it is touched
@@ -43,14 +40,6 @@ function lanAddress() {
     found[0] ??
     '127.0.0.1'
   );
-}
-
-const manifestMs = Number(option('--manifest-ms', '1500'));
-
-/** The host a request was made to, as Expo's CLI reads it: localhost is 127.0.0.1. */
-function askedHost(req) {
-  const host = (req.headers.host ?? '').replace(/:\d+$/, '');
-  return host === '' || host === 'localhost' ? '127.0.0.1' : host;
 }
 
 const PAGE = `<!doctype html>
@@ -143,13 +132,6 @@ const server = createServer((req, res) => {
     res.end('packager-status:running');
     return;
   }
-  if (url.pathname === '/' && typeof req.headers['expo-platform'] === 'string') {
-    setTimeout(() => {
-      res.writeHead(200, { 'content-type': 'application/json', 'expo-protocol-version': '0' });
-      res.end(JSON.stringify(manifest(`${askedHost(req)}:${port}`)));
-    }, manifestMs);
-    return;
-  }
   if (url.pathname === '/' && web) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(PAGE);
@@ -170,7 +152,6 @@ const say = (line) => process.stdout.write(`${line}\n`);
 function announce() {
   say('Starting Metro Bundler');
   say(`› Metro waiting on exp://${lanAddress()}:${port}`);
-  say('› Scan the QR code above with Expo Go (Android) or the Camera app (iOS)');
   if (web) say(`› Web is waiting on http://localhost:${port}`);
   say('');
   say('Logs for your project will appear below. Press Ctrl+C to exit.');

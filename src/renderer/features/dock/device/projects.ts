@@ -73,6 +73,41 @@ function markSeen(key: string, state: 'opened' | 'closed'): void {
   });
 }
 
+/** Per project: the phone the person last picked there, null before any. Absent: not asked yet. */
+const phones = createStore<ReadonlyMap<string, string | null>>(new Map());
+const askingPhone = new Set<string>();
+
+/**
+ * The phone a project draws, as the person last picked it there: undefined while it is being
+ * asked, null before any pick.
+ */
+export function useProjectPhone(context: ThreadContext): string | null | undefined {
+  const map = useStore(phones);
+  const key = projectKey(context);
+  useEffect(() => {
+    if (key === null || phones.get().has(key) || askingPhone.has(key)) return;
+    askingPhone.add(key);
+    host
+      .call('device.phone', { project: key })
+      .catch(() => null)
+      .then((model) => {
+        askingPhone.delete(key);
+        if (!phones.get().has(key)) phones.set((next) => new Map(next).set(key, model));
+      });
+  }, [key]);
+  return key === null ? null : map.get(key);
+}
+
+/** The person picked a phone: the project draws it from now on, in every thread of it. */
+export function pickPhone(context: ThreadContext, model: string): void {
+  const key = projectKey(context);
+  if (key === null) return;
+  phones.set((map) => new Map(map).set(key, model));
+  host.call('device.setPhone', { project: key, model }).catch((error: unknown) => {
+    reportError('error', error);
+  });
+}
+
 /** The tab opens by itself in this thread: its folder is an app the person did not close it in. */
 export function isHome(context: ThreadContext): boolean {
   if (context.cwd === null) return false;

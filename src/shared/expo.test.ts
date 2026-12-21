@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  expoLink,
-  hostUriOf,
-  isLoopback,
   isRunningStatus,
-  linkInLines,
-  manifestOf,
   portsInUrls,
   portsOf,
   projectRootOf,
@@ -155,47 +150,6 @@ describe("the server's answers", () => {
     expect(sameFolder(projectRootOf('D:%5Cwork%5CMy%20shop'), 'D:\\work\\My shop')).toBe(true);
     expect(projectRootOf('C:\\work\\shop')).toBe('C:\\work\\shop');
     expect(projectRootOf('C:/work/100%')).toBe('C:/work/100%');
-  });
-
-  it('the announced address from a manifest, plain or in parts', () => {
-    const manifest = { extra: { expoClient: { hostUri: '192.168.1.5:8081' } } };
-    expect(hostUriOf(manifest)).toBe('192.168.1.5:8081');
-    expect(hostUriOf({ extra: { expoGo: { debuggerHost: '10.0.0.2:8090' } } })).toBe(
-      '10.0.0.2:8090',
-    );
-    expect(hostUriOf({ extra: { expoClient: { hostUri: 'javascript:alert(1)' } } })).toBeNull();
-    const body = [
-      '--formdata-boundary',
-      'content-disposition: form-data; name="manifest"',
-      'content-type: application/json',
-      '',
-      JSON.stringify(manifest),
-      '--formdata-boundary--',
-    ].join('\r\n');
-    expect(hostUriOf(manifestOf(body, 'multipart/mixed; boundary=formdata-boundary'))).toBe(
-      '192.168.1.5:8081',
-    );
-    expect(manifestOf('not json', 'application/json')).toBeNull();
-    expect(expoLink('192.168.1.5:8081')).toBe('exp://192.168.1.5:8081');
-  });
-
-  it('the last link a terminal printed', () => {
-    expect(linkInLines(['› Metro waiting on exp://192.168.1.5:8081', 'Web is waiting'])).toBe(
-      'exp://192.168.1.5:8081',
-    );
-    expect(linkInLines(['› Metro waiting on exp://192.168.1.5:80'])).toBe('exp://192.168.1.5:80');
-    expect(linkInLines(['nothing here'])).toBeNull();
-    // An address of this computer only is no link for a phone (`expo start --localhost`).
-    expect(linkInLines(['› Metro waiting on exp://127.0.0.1:8081'])).toBeNull();
-  });
-
-  it('knows an address no phone can open', () => {
-    // Expo answers its manifest with the host it was asked on: asked as localhost, 127.0.0.1.
-    expect(isLoopback('127.0.0.1:8081')).toBe(true);
-    expect(isLoopback('localhost:8081')).toBe(true);
-    expect(isLoopback('[::1]:8081')).toBe(true);
-    expect(isLoopback('192.168.1.5:8081')).toBe(false);
-    expect(isLoopback('127.example.com:8081')).toBe(false);
   });
 });
 

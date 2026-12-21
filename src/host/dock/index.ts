@@ -157,12 +157,9 @@ function deviceOf(dockTabId: string, state: Readonly<Record<string, unknown>>): 
     typeof value === 'string' && value !== '' && value.length <= 200 ? value : null;
   return {
     dockTabId,
-    source: state.source === 'android' ? 'android' : 'web',
     model: text(state.model) ?? '',
     orientation: state.orientation === 'landscape' ? 'landscape' : 'portrait',
     pageTabId: text(state.tabId),
-    serial: text(state.serial),
-    want: text(state.want),
     sessionId: text(state.sessionId),
   };
 }

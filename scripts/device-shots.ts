@@ -425,16 +425,6 @@ try {
     await report(app, 'Pixel 10 dark');
     await shot(app, page, '08-pixel-dark');
 
-    // 4. The code to scan.
-    // The link comes from the server: printed at once, or its manifest (seconds on a real one).
-    await bar(page)
-      .getByRole('button', { name: 'Open on your phone' })
-      .click({ timeout: real ? 90_000 : 30_000 });
-    const code = page.locator('.dv-code');
-    await code.waitFor({ timeout: 10_000 });
-    say(`  link under the code: ${await code.locator('.dv-code-link').textContent()}`);
-    await shot(app, page, '09-scan-code');
-    await page.keyboard.press('Escape');
     if (real) {
       // What the server printed, in the terminal the press opened.
       await tab(page, 'terminal').last().click();

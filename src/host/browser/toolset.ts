@@ -43,14 +43,7 @@ import {
   isLoopbackOrigin,
   sendsByKey,
 } from './policy';
-import type {
-  BrowserCall,
-  DeviceAct,
-  PanelDevice,
-  PanelDevices,
-  PanelPage,
-  PartFound,
-} from './service';
+import type { BrowserCall, PanelDevice, PanelDevices, PanelPage, PartFound } from './service';
 import { type SiteRules, siteOf } from './sites';
 import {
   ASK_FIRST,
@@ -224,13 +217,6 @@ const NO_PANEL_PAGE =
 /** The same, when the panel holds a Device tab: it is named, since no page stands for it. */
 const NO_PANEL_PAGE_DEVICE =
   'No page is open in the side panel of this thread; its Device tab is looked at with tabId device.';
-
-/** Said by a Device tab whose web build shows no app (its state is said when it is known). */
-const NO_DEVICE_APP = 'The Device tab shows no app yet. Nothing is started for you.';
-
-/** An Android device has no console to read here. */
-const DEVICE_CONSOLE =
-  'An Android device has no console here: the app\u2019s messages go to the terminal of its dev server. read gives its screen.';
 
 const HELD =
   'The person is using this page right now. Try again in a moment, or call ask_person if you need them to hand it over.';
@@ -424,9 +410,8 @@ export class BrowserTools {
   /**
    * A side panel call about to be asked about that acts on nothing (`RequestScreen`): on the
    * thread's Device tab, named by its tab id, a tool a phone has no use for (a hover, a drag, a
-   * press with another button or keys held), which answers its line at once; or an Android
-   * press by reference that would land on something else, refused before it is made. `null`
-   * for anything else: it is asked about as usual.
+   * press with another button or keys held), which answers its line at once. `null` for anything
+   * else: it is asked about as usual.
    */
   async screenPanel(threadId: string, name: string, input: string | null): Promise<string | null> {
     const tool = panelToolOf(name);
@@ -445,15 +430,7 @@ export class BrowserTools {
     } catch {
       return null;
     }
-    if (target === null) return null;
-    const phone = phoneLine(tool, fields);
-    if (phone !== null) return phone;
-    const ref = str(fields.ref);
-    const devices = this.#o.panelDevices?.() ?? null;
-    if (target.device.source !== 'android' || ref === null || devices?.screenPress === undefined) {
-      return null;
-    }
-    return devices.screenPress(target.thread, target.id, target.device, ref);
+    return target === null ? null : phoneLine(tool, fields);
   }
 
   /** The pilot of a tab, created on first use. */
@@ -839,8 +816,8 @@ export class BrowserTools {
         annotations: looks.has(name) ? { readOnlyHint: true } : tool.annotations,
       };
     };
-    // The Device tab answers under the same names: a page's tools reach its web build, its own
-    // ways an Android device (`#onDevice`).
+    // The Device tab answers under the same names: a page's tools reach its web build
+    // (`#onDevice`).
     const reaches = (
       tool: ToolDefinition<BrowserToolOptions>,
     ): ToolDefinition<BrowserToolOptions> => ({
@@ -848,15 +825,6 @@ export class BrowserTools {
       run: async (input, context) =>
         (await this.#onDevice(tool.name, input, context)) ?? tool.run(input, context),
     });
-    const point = (axis: string) =>
-      ({
-        type: 'integer',
-        minimum: 0,
-        maximum: 20_000,
-        description: `On a device: ${axis} of a point of its picture, instead of ref.`,
-      }) as const;
-    const click = reused('click');
-    const type = reused('type');
     const tools: ToolDefinition<BrowserToolOptions>[] = [
       {
         name: 'tabs',
@@ -908,16 +876,9 @@ export class BrowserTools {
         description:
           'Opens an address in a side panel page, or goes back, forward, or reloads. Waits for the page to load.',
       },
-      {
-        ...click,
-        inputSchema: {
-          ...click.inputSchema,
-          properties: { ...click.inputSchema.properties, x: point('x'), y: point('y') },
-          required: [],
-        },
-      },
+      reused('click'),
       reused('hover'),
-      { ...type, inputSchema: { ...type.inputSchema, required: ['text'] } },
+      reused('type'),
       reused('press'),
       reused('select'),
       reused('scroll'),
@@ -935,113 +896,22 @@ export class BrowserTools {
   }
 
   /**
-   * A call that names the Device tab (`tabId` device): its state in one line when it cannot be
-   * looked at; its web build's page goes on to the page's own tool (`null`); an Android device
-   * is read, pictured and acted on by the device domain. `null` for a call on a page.
+   * A call that names the Device tab (`tabId` device): its state in one line when its page is not
+   * there; a turn of the drawn phone; anything else goes on to the page's own tool (`null`), as
+   * does a call on a page.
    */
-  async #onDevice(
-    name: string,
-    input: Input,
-    context: Context,
-  ): Promise<ToolResult | string | null> {
+  async #onDevice(name: string, input: Input, context: Context): Promise<string | null> {
     const target = this.#deviceTarget(str(input.tabId), context.options);
-    if (target === null) {
-      // A page is acted on by reference; a point is a device's.
-      if ((name === 'click' || name === 'type') && str(input.ref) === null) {
-        throw new ToolError('Name the element: a reference from read or find.');
-      }
-      return null;
-    }
+    if (target === null) return null;
     const { id, device, thread } = target;
     const phone = phoneLine(name, input);
     if (phone !== null) return phone;
     const devices = this.#o.panelDevices?.() ?? null;
     if (devices === null) throw new ToolError('The Device tab cannot be looked at here.');
-    const agent = context.grant.sessionKey;
-    const act = (what: DeviceAct) => devices.act(thread, id, device, what, agent);
-    if (device.source === 'web') {
-      const live = this.#panelEntries(context.options).some(({ page }) => page.tabId === id);
-      if (!live) return (await devices.now(device)).state ?? NO_DEVICE_APP;
-      if (name === 'rotate') return act({ kind: 'rotate' });
-      if (name === 'click' && str(input.ref) === null) {
-        throw new ToolError('The web build is pressed by reference: read gives them.');
-      }
-      return null;
-    }
-    const now = await devices.now(device);
-    if (now.state !== null) return now.state;
-    switch (name) {
-      case 'read':
-      case 'text':
-        return devices.read(thread, id, device, null, agent);
-      case 'find':
-        return devices.read(thread, id, device, str(input.query), agent);
-      case 'screenshot': {
-        const picture = await devices.picture(thread, id, device, agent);
-        return {
-          content: [
-            { type: 'text', text: picture.text },
-            { type: 'image', data: picture.png, mimeType: 'image/png' },
-          ],
-          target: 'the device',
-        };
-      }
-      case 'wait':
-        return this.#waitDevice(input, context, () =>
-          devices.read(thread, id, device, null, agent),
-        );
-      case 'console':
-        return DEVICE_CONSOLE;
-      case 'click':
-        return act({ kind: 'press', ref: str(input.ref), x: num(input.x), y: num(input.y) });
-      case 'type': {
-        const text = typeof input.text === 'string' ? input.text : '';
-        const typed = await act({ kind: 'type', text, ref: str(input.ref) });
-        return input.submit === true
-          ? `${typed} ${await act({ kind: 'key', key: 'Enter' })}`
-          : typed;
-      }
-      case 'press':
-        return act({ kind: 'key', key: str(input.key) ?? '' });
-      case 'navigate':
-        if (input.action === 'back') return act({ kind: 'key', key: 'GoBack' });
-        return 'An Android device opens no address from here: press, type, keys (Back, Home), scroll and rotate act on it.';
-      case 'scroll': {
-        const direction = str(input.direction);
-        return act({
-          kind: 'scroll',
-          direction:
-            direction === 'up' || direction === 'left' || direction === 'right'
-              ? direction
-              : 'down',
-        });
-      }
-      case 'rotate':
-        return act({ kind: 'rotate' });
-      default:
-        return 'Not on an Android device: read, screenshot, click, type, press, scroll and rotate are.';
-    }
-  }
-
-  /** Waits on an Android screen: a text to show (or go), or a number of milliseconds. */
-  async #waitDevice(input: Input, context: Context, read: () => Promise<string>): Promise<string> {
-    const ms = num(input.ms);
-    if (ms !== null) {
-      await delay(Math.min(ms, WAIT_MAX_MS), context.signal);
-      return read();
-    }
-    const text = str(input.text);
-    if (text === null) throw new ToolError('Give text to wait for, or ms.');
-    const gone = input.gone === true;
-    const until = Date.now() + Math.min(num(input.timeout) ?? 10_000, WAIT_MAX_MS);
-    for (;;) {
-      const words = await read();
-      if (words.includes(text) !== gone) return words;
-      if (Date.now() >= until) {
-        throw new ToolError(`"${clean(text, 80)}" did not ${gone ? 'go' : 'show'} in time.`);
-      }
-      await delay(1000, context.signal);
-    }
+    const live = this.#panelEntries(context.options).some(({ page }) => page.tabId === id);
+    if (!live) return devices.now(device).state;
+    if (name === 'rotate') return devices.rotate(thread, device);
+    return null;
   }
 
   /** The Device tab a call names, in this thread's side panel; `null` for a page. */
@@ -1177,7 +1047,7 @@ export class BrowserTools {
   /** The side panel's tabs that can be looked at, the one it shows first. */
   async #panelList(context: Context): Promise<string> {
     const entries = this.#panelEntries(context.options).filter(({ page }) => page.kind === 'page');
-    const devices = await this.#deviceLines(context.options);
+    const devices = this.#deviceLines(context.options);
     if (entries.length === 0 && devices.length === 0) return NO_PANEL_PAGE;
     const pages = entries.map(({ page, tab }) => {
       const marks = [
@@ -1193,7 +1063,7 @@ export class BrowserTools {
   }
 
   /** The thread's Device tabs, one line each: what the device is, and whether it is live. */
-  async #deviceLines(options: BrowserToolOptions): Promise<string[]> {
+  #deviceLines(options: BrowserToolOptions): string[] {
     if (!inPanel(options)) return [];
     const devices = this.#o.panelDevices?.() ?? null;
     const lines: string[] = [];
@@ -1202,15 +1072,12 @@ export class BrowserTools {
       const now =
         devices === null
           ? { what: 'device', state: 'It cannot be looked at here.' }
-          : await devices.now(page.device);
-      const live =
-        page.device.source === 'android'
-          ? now.state === null
-          : this.#panelEntries(options).some((entry) => entry.page.tabId === page.tabId);
+          : devices.now(page.device);
+      const live = this.#panelEntries(options).some((entry) => entry.page.tabId === page.tabId);
       const marks = [page.shown ? 'shown' : null, live ? 'live' : null].filter(
         (mark): mark is string => mark !== null,
       );
-      const state = live ? '' : ` ${now.state ?? NO_DEVICE_APP}`;
+      const state = live ? '' : ` ${now.state}`;
       lines.push(
         `- ${page.tabId} device ${now.what}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}${state}`,
       );
@@ -1961,7 +1828,7 @@ export class BrowserTools {
     for (const page of this.#o.panelPages?.(thread) ?? []) {
       // A Device tab's web build is a page of the device's own browser.
       const device = page.kind === 'device' ? page.device : undefined;
-      if (page.kind === 'device' && device?.source !== 'web') continue;
+      if (page.kind === 'device' && device === undefined) continue;
       const tab = this.#o.core.engineTab(
         device === undefined ? page.tabId : (device.pageTabId ?? ''),
       );
@@ -2453,7 +2320,7 @@ const PHONE_DRAG =
 const PHONE_BUTTON = 'A phone has one kind of press: click with no button and no keys held.';
 
 /**
- * What a tool that needs a pointer answers on a phone (the Device tab, either source), at once
+ * What a tool that needs a pointer answers on a phone (the Device tab's page), at once
  * and without acting; `null` for the tools a phone takes.
  */
 export function phoneLine(tool: string, input: Readonly<Record<string, unknown>>): string | null {

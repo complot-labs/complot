@@ -4,7 +4,7 @@ import { currentStrings, useStrings } from '../../../lib/i18n';
 import type { PanelTabKind, ThreadContext } from '../../code/workbench';
 import { type DockKindExtra, registerDockKind, type TabLook } from '../kinds';
 import { closedIn, followProjects, isHome } from './projects';
-import { readDeviceState, SOURCES } from './sources';
+import { readDeviceState, releaseDevice } from './sources';
 import { deviceStrings } from './strings';
 
 /**
@@ -32,9 +32,7 @@ function extra(): DockKindExtra {
     Component: DeviceTab,
     useLook,
     afterClose: (tab: DockTab, context: ThreadContext) => {
-      const state = readDeviceState(tab.state);
-      // Every source lets go, not only the one in front: a tab may have used both.
-      for (const source of Object.values(SOURCES)) source.release(state, tab.id);
+      releaseDevice(readDeviceState(tab.state));
       closedIn(context);
     },
   };

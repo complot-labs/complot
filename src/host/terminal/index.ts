@@ -1,28 +1,9 @@
-import { isAbsolute } from 'node:path';
-import { RpcError } from '../../shared/rpc/errors';
-import { TERMINAL_ENV_NAMES } from '../../shared/terminal';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import { TerminalService } from './service';
 
 const MAX_WRITE = 1024 * 1024;
 const MAX_ID = 100;
-
-/** A terminal's own variables: known names only, each an absolute folder path. */
-function envOf(value: unknown): Record<string, string> | undefined {
-  if (value === undefined || value === null) return undefined;
-  const out: Record<string, string> = {};
-  for (const [name, path] of Object.entries(v.record(value))) {
-    if (!TERMINAL_ENV_NAMES.includes(name)) {
-      throw new RpcError('invalid_params', `env: ${name} is not a variable a terminal is given`);
-    }
-    const folder = v.pathText(path, `env.${name}`);
-    if (!isAbsolute(folder))
-      throw new RpcError('invalid_params', `env.${name} must be an absolute path`);
-    out[name] = folder;
-  }
-  return out;
-}
 
 export default defineDomain('terminal', {
   setup(ctx) {
@@ -76,7 +57,6 @@ export default defineDomain('terminal', {
           command: v.optStr(p.command, 'command', 8000),
           title: v.optStr(p.title, 'title', 200),
           owner: v.optStr(p.owner, 'owner', 200),
-          env: envOf(p.env),
         });
       },
       list: (params) => service.list(v.optStr(v.record(params ?? {}).owner, 'owner', 200)),
@@ -108,7 +88,6 @@ export default defineDomain('terminal', {
           root: v.pathText(p.root, 'root'),
           name: v.nonEmpty(p.name, 'name', 200),
           owner: v.optStr(p.owner, 'owner', 200),
-          env: envOf(p.env),
           ...size(p),
         });
       },
