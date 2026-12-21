@@ -226,6 +226,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Rename | Renombrar | Cambiar el nombre |
 | Check, check again | Verificar, volver a verificar | Comprobar |
 | Checks (of a pull request) | Verificaciones | Comprobaciones |
+| Checks (a project's own, after a turn: Checking, 1 check failed, Checks passed, Send to agent) | Verificaciones (Verificando, 1 verificación falló, Verificaciones aprobadas, Enviar al agente) | Comprobaciones; Chequeos |
 | Commit, push (the verbs) | Hacer commit, hacer push | Confirmar, empujar |
 | Merge (a pull request) | Fusionar | Mezclar |
 | Update (a tool, the app) | Actualizar | |
