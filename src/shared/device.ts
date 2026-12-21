@@ -1,3 +1,10 @@
+import type {
+  AndroidFrame,
+  AndroidScreenMode,
+  AndroidSdkInfo,
+  AndroidStatus,
+  AndroidVideo,
+} from './android';
 import type { ExpoProject } from './expo';
 
 /**
@@ -24,7 +31,7 @@ export type DevicePlatform = 'ios' | 'android';
 export type Orientation = 'portrait' | 'landscape';
 export type Appearance = 'light' | 'dark';
 /** Where the screen's picture comes from. Only the web build exists today. */
-export type DeviceSourceId = 'web';
+export type DeviceSourceId = 'web' | 'android';
 
 export interface Insets {
   readonly top: number;
@@ -370,6 +377,7 @@ export interface ServerStatus {
 }
 
 /** RPC contract of the device domain. */
+
 export interface DeviceDomain {
   methods: {
     /** The Expo project in this folder, or null when it is not one. */
@@ -400,6 +408,70 @@ export interface DeviceDomain {
       params: { readonly project: string; readonly state: 'opened' | 'closed' };
       result: void;
     };
+    /** Where the Android SDK is, found without starting anything. */
+    androidSdk: { params: undefined; result: AndroidSdkInfo | null };
+    /** The Android SDK, its running devices, those starting and the emulator devices stopped. */
+    androidStatus: { params: undefined; result: AndroidStatus };
+    /** A folder the person picked as the SDK: remembered when it has a debug bridge. */
+    androidPickSdk: { params: { readonly path: string }; result: AndroidSdkInfo | null };
+    /**
+     * Starts an emulator device; its progress is in `androidStatus`. It is stopped when the tab
+     * that started it closes, when its thread goes, and when the app quits.
+     */
+    androidStart: {
+      params: { readonly name: string; readonly tabId: string; readonly threadId: string };
+      result: void;
+    };
+    /** A Device tab closed: the emulators it started are stopped. */
+    androidRelease: { params: { readonly tabId: string }; result: void };
+    /** Stops an emulator the app started, by the bridge's own command. Never a phone. */
+    androidStop: { params: { readonly serial: string }; result: void };
+    /**
+     * Shows a device's screen to this page, scaled to fit the box, until `androidUnwatch`. Frames
+     * arrive as `device.androidFrame` (emulators) or `device.androidVideo` (phones), one at a time:
+     * the next comes after `androidAck`.
+     */
+    androidWatch: {
+      params: {
+        readonly serial: string;
+        readonly width: number;
+        readonly height: number;
+      };
+      result: { readonly mode: AndroidScreenMode };
+    };
+    androidUnwatch: { params: { readonly serial: string }; result: void };
+    androidAck: { params: { readonly serial: string; readonly seq: number }; result: void };
+    /** A finger on the screen, in the screen's pixels: down, moved, lifted. */
+    androidTouch: {
+      params: {
+        readonly serial: string;
+        readonly x: number;
+        readonly y: number;
+        readonly phase: 'down' | 'move' | 'up';
+      };
+      result: void;
+    };
+    /** A key, by its W3C name (`GoBack`, `Enter`, `a`), or text typed as it is. */
+    androidKey: {
+      params: { readonly serial: string; readonly key?: string; readonly text?: string };
+      result: void;
+    };
+    /** Whether Expo Go is on a device. */
+    androidExpoGo: { params: { readonly serial: string }; result: boolean };
+    /** Turns the device a quarter, as a hand would. */
+    androidRotate: { params: { readonly serial: string }; result: void };
+    /**
+     * Opens the Expo project's server in Expo Go on a device the way Expo's own tool does: the
+     * server's port reversed to the device, then its link. `missing` when Expo Go is not on
+     * the device: Expo's tool installs it, from the terminal the server runs in.
+     */
+    androidOpenExpo: {
+      params: { readonly serial: string; readonly port: number };
+      result: 'opened' | 'missing';
+    };
   };
-  events: Record<never, never>;
+  events: {
+    androidFrame: AndroidFrame;
+    androidVideo: AndroidVideo;
+  };
 }

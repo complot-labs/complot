@@ -95,6 +95,8 @@ export const ACRONYMS_ALLOWED: ReadonlySet<string> = new Set([
   'PNG',
   'PR',
   'RAM',
+  // The platform's own name for its kit of tools.
+  'SDK',
   'SSH',
   'UI',
   'URL',

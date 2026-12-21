@@ -16,6 +16,7 @@ import type {
   TerminalKind,
   TerminalSnapshot,
 } from '../../shared/terminal';
+import { TERMINAL_ENV_NAMES } from '../../shared/terminal';
 import type { BusyTracker } from '../kernel/busy';
 import { detectRunScripts } from '../projects/service';
 import { applyEnvLines, BASH_HOOK, buildLaunch, cleanEnv, splitArgs } from './integration';
@@ -205,6 +206,9 @@ export class TerminalService {
     const modules = await loadPtyModules();
     const env = cleanEnv(process.env);
     applyEnvLines(env, this.#options.settings.env());
+    for (const [name, value] of Object.entries(params.env ?? {})) {
+      if (TERMINAL_ENV_NAMES.includes(name)) env[name] = value;
+    }
     const launch = buildLaunch(shell, {
       extraArgs: splitArgs(this.#options.settings.shellArgs()),
       env,
@@ -350,6 +354,7 @@ export class TerminalService {
       cols: params.cols,
       rows: params.rows,
       owner: params.owner,
+      env: params.env,
       command: script.command,
       title: script.name,
       kind: 'task',
