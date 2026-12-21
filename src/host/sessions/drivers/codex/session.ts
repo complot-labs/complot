@@ -21,6 +21,7 @@ import {
 } from './connection.ts';
 import {
   CONTROL,
+  PERSISTENT,
   pickableModels,
   type ResolvedValues,
   resolveValues,
@@ -227,6 +228,10 @@ export function sessionConfig(options: SessionOptions): {
  */
 export const SETUP_ELEVATED = 'Set up default sandbox (requires Administrator permissions)';
 export const SETUP_UNELEVATED = 'Use non-admin sandbox (higher risk if prompt injected)';
+/** A goal's states in which the tool stopped working on it before reaching it. */
+const GOAL_STOPPED: ReadonlySet<string> = new Set(['blocked', 'usageLimited', 'budgetLimited']);
+/** How much of a goal's objective its line shows. */
+const GOAL_SHOWN = 120;
 /** The default kind waits on Windows' administrator prompt: the person may take a while. */
 const SANDBOX_SETUP_WAIT_MS = 10 * 60_000;
 
@@ -259,6 +264,8 @@ export class CodexSession implements DriverSession {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly warned = new Set<string>();
+  /** The state of the thread's goal as last said in the thread. */
+  private goalSaid: string | null = null;
   private readingLimits = false;
   private closing: Promise<void> | null = null;
   private closedEmitted = false;
@@ -474,10 +481,9 @@ export class CodexSession implements DriverSession {
         break;
       }
       case CONTROL.effort: {
-        const model = this.models.find((entry) => entry.model === wanted?.model);
-        const efforts =
-          model?.supportedReasoningEfforts.map((entry) => entry.reasoningEffort) ?? [];
-        if (!efforts.includes(value)) throw new Error(strings.unknownOption(id, value));
+        // A level the model lists, or Persistent where the tool offers it with the model.
+        const next = resolveValues(this.models, this.defaults, { ...current, [id]: value });
+        if (next?.effort !== value) throw new Error(strings.unknownOption(id, value));
         current[CONTROL.effort] = value;
         break;
       }
@@ -857,6 +863,20 @@ export class CodexSession implements DriverSession {
         }
         return;
       }
+      case 'thread/settings/updated': {
+        const settings = params.threadSettings as { effort?: unknown } | undefined;
+        if (settings !== undefined && 'effort' in settings) this.persistentHeld(settings.effort);
+        return;
+      }
+      case 'thread/goal/updated': {
+        const goal = params.goal as { status?: unknown; objective?: unknown } | undefined;
+        if (typeof goal?.status !== 'string') return;
+        this.goalChanged(goal.status, typeof goal.objective === 'string' ? goal.objective : '');
+        return;
+      }
+      case 'thread/goal/cleared':
+        this.goalChanged('cleared', '');
+        return;
       case 'serverRequest/resolved': {
         const id = params.requestId;
         const entry = this.pending.get(this.requestKey(id as RequestId));
@@ -878,6 +898,50 @@ export class CodexSession implements DriverSession {
       this.warned.add(text);
     }
     this.emit({ type: 'notice', level, code, text, resetsAt: null });
+  }
+
+  /**
+   * The tool's own account of the effort the thread runs with. One thing is read from it:
+   * Persistent that the tool had taken and no longer holds. Its catalogue stopped listing the
+   * mode for the model, and the tool put the model's level in its place (`normalize` in
+   * codex-rs/core/src/session/model_catalog_settings.rs, tag rust-v0.179.0). The thread's
+   * control goes to that level and a line says why. A report that arrives before the tool has
+   * taken the mode says nothing about it and is left alone.
+   */
+  private persistentHeld(reported: unknown): void {
+    const wanted = this.wanted;
+    if (wanted?.effort !== PERSISTENT || this.applied.effort !== PERSISTENT) return;
+    // A level, or none: the tool then runs the model at its own.
+    const effort = typeof reported === 'string' ? reported : reported === null ? null : undefined;
+    if (effort === undefined || effort === PERSISTENT) return;
+    this.applied = { ...this.applied, effort };
+    this.wanted = resolveValues(this.models, this.defaults, {
+      [CONTROL.model]: wanted.model,
+      ...(effort === null ? {} : { [CONTROL.effort]: effort }),
+      [CONTROL.approvalPolicy]: wanted.approvalPolicy,
+      [CONTROL.sandbox]: wanted.sandbox,
+    });
+    const level = this.wanted?.effort ?? null;
+    if (level !== null) this.emit({ type: 'control', id: CONTROL.effort, value: level });
+    this.say('warn', 'persistentUnavailable', this.deps.strings.persistentUnavailable);
+  }
+
+  /** A line each time it happens; `notice` says a same text once in a session. */
+  private say(level: 'info' | 'warn', code: string, text: string): void {
+    this.emit({ type: 'notice', level, code, text, resetsAt: null });
+  }
+
+  /**
+   * The thread's goal, as the tool reports it (`thread/goal/updated`, `thread/goal/cleared`).
+   * It reports the goal's counters often and its state seldom: a line is written when the state
+   * or the objective changes, each time it does.
+   */
+  private goalChanged(status: string, objective: string): void {
+    const state = `${status}\n${objective}`;
+    if (state === this.goalSaid) return;
+    this.goalSaid = state;
+    const text = this.deps.strings.goal(status, objective.trim().slice(0, GOAL_SHOWN));
+    this.say(GOAL_STOPPED.has(status) ? 'warn' : 'info', `goal.${status}`, text);
   }
 
   private async readLimits(): Promise<void> {
@@ -961,6 +1025,13 @@ export class CodexSession implements DriverSession {
       }
       case 'contextCompaction':
         if (completed) this.notice('info', 'compacted', this.deps.strings.compacted);
+        return;
+      case 'sleep':
+        // Said once when it begins: the tool waits, then checks the work again by itself.
+        if (!completed && typeof item.durationMs === 'number') {
+          const minutes = Math.max(1, Math.round(item.durationMs / 60_000));
+          this.say('info', 'resting', this.deps.strings.resting(minutes));
+        }
         return;
       case 'userMessage':
       case 'plan':
