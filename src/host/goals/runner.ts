@@ -437,6 +437,14 @@ export class GoalRunner {
     return `Task ${number} goes back to ${ownerWords(task.owner)}.`;
   }
 
+  /** The person told the chief to end it: the plan it made last. */
+  async stopFor(chief: Agent): Promise<string> {
+    const goal = [...this.#running.values()].filter((entry) => entry.agentId === chief.id).at(-1);
+    if (goal === undefined) throw new GoalError('No plan of yours is running.');
+    await this.stopGoal(goal.id);
+    return `The plan "${goal.title}" is stopped. What was made stays.`;
+  }
+
   /** The chief's plan a task number means: the one it reads, one that runs, else its last. */
   #goalWith(agentId: string, number: number): GoalRecord | null {
     const mine = [...this.#running.values()].filter(

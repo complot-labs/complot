@@ -34,6 +34,7 @@ function host() {
       changed.push(input);
       return 'changed';
     },
+    stop: async () => 'stopped',
     workInCode: async () => 'started',
   };
   return { changed, given, planned };

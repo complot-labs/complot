@@ -33,6 +33,8 @@ export interface GoalToolHost {
       readonly owner: TaskOwner | null;
     },
   ): Promise<string>;
+  /** Ends the chief's plan that runs. */
+  stop(agentId: string): Promise<string>;
   /** Starts (or goes on with) a thread of Code for an agent, once the person allowed the project. */
   workInCode(
     input: {
@@ -151,25 +153,27 @@ export function planToolset(host: GoalToolHost): ToolsetDefinition<Record<string
   const change: ToolDefinition<Record<string, never>> = {
     name: 'change_plan',
     description:
-      'Change one task of your plan: send_back (its result does not hold; text says what to fix), give_to (who takes it over), skip (not needed: what comes after goes on without it).',
+      'Change one task of your plan: send_back (its result does not hold; text says what to fix), give_to (who takes it over), skip (not needed: what comes after goes on without it). stop_plan ends the whole plan, when the person asks for that.',
     inputSchema: {
       type: 'object',
       properties: {
         task: { type: 'integer', minimum: 1, maximum: GOAL_LIMITS.tasks },
-        do: { type: 'string', enum: ['send_back', 'give_to', 'skip'] },
+        do: { type: 'string', enum: ['send_back', 'give_to', 'skip', 'stop_plan'] },
         text: text(GOAL_LIMITS.word),
         who: text(80),
         project: text(200),
       },
-      required: ['task', 'do'],
+      required: ['do'],
       additionalProperties: false,
     },
     run: (input, context) =>
       said(async () => {
         const { agentId, threadId } = caller(context);
+        if (input.do === 'stop_plan') return host.stop(agentId);
+        if (typeof input.task !== 'number') throw new ToolError('Say which task, by its number');
         const who = str(input.who);
         return host.change(agentId, threadId, {
-          number: input.task as number,
+          number: input.task,
           to: input.do as 'send_back' | 'give_to' | 'skip',
           text: str(input.text),
           owner:

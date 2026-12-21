@@ -17,8 +17,7 @@ import { fail } from '../actions';
 import { loadControls, useControls } from '../controls';
 import { useAgents } from '../store';
 import { ToolControls } from '../ToolControls';
-import { useCodeProjects } from './OwnerItems';
-import { readAccess, useAccess } from './store';
+import { readAccess, useAccess, useCodeProjects } from './store';
 import { goalStrings } from './strings';
 
 export function CodeAccessSection({ agent }: { readonly agent: Agent }) {

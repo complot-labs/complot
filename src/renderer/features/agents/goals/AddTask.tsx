@@ -7,7 +7,8 @@ import { Icon } from '../../../ui/Icon';
 import { Menu } from '../../../ui/Menu';
 import { AgentFace } from '../AgentFace';
 import { agentOf, useAgents } from '../store';
-import { OwnerItems, useCodeProjects } from './OwnerItems';
+import { OwnerItems } from './OwnerItems';
+import { useCodeProjects } from './store';
 import { goalStrings } from './strings';
 import { WordField } from './WordField';
 
@@ -58,7 +59,7 @@ export function AddTask({
           />
         }
       >
-        <OwnerItems current={first} onPick={setTo} />
+        <OwnerItems current={to} onPick={setTo} />
       </Menu>
     </WordField>
   );

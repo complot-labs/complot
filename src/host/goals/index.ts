@@ -406,6 +406,7 @@ export default defineDomain('goals', {
           ...input,
           level: await plans.team.levelNow(agentId, threadId),
         }),
+      stop: (agentId) => runner.stopFor(chiefOf(agentId)),
       workInCode: async (input, context) => {
         const agent = agents.get(input.agentId);
         if (agent === null || !mayUseCode(agent)) {
