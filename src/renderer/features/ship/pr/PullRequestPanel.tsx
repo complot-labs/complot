@@ -45,10 +45,11 @@ import {
   useThreadPullRequest,
 } from '../store';
 import { type ShipWords, shipStrings } from '../strings';
+import { workMessage } from './hand';
 import { askMerge, dropPendingMerge, mergeWhenPassed, usePendingMerge } from './merge';
 import { hostFailure, isSettled, orderChecks, timeline } from './model';
 import { NextCard } from './NextCard';
-import { nextOf, type OpenWork, workRequest } from './next';
+import { nextOf, type OpenWork } from './next';
 import { noteSent, useSent } from './sent';
 
 export interface PullRequestPanelProps {
@@ -219,19 +220,9 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
   const hand = async (work: OpenWork): Promise<void> => {
     if (detail === null || busy !== null) return;
     setBusy('fix');
-    const logs = new Map<string, string>();
-    await Promise.all(
-      work.checks.slice(0, 5).map((check) =>
-        host
-          .call('hosting.checkLog', { repo, checkId: check.id })
-          .then((log) => {
-            if (log !== null) logs.set(check.id, log.text);
-          })
-          .catch(() => undefined),
-      ),
-    );
+    const text = await workMessage(detail, work, s);
     setBusy(null);
-    if (send(workRequest(detail, work, logs, s))) {
+    if (send(text)) {
       noteSent(`${threadId}#${number}`, detail.headSha, work);
     }
   };

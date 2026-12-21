@@ -210,12 +210,14 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     outcome.result.steps.some((step) => step.phase === 'opening' && step.state === 'done')
       ? outcomeId
       : null;
+  const openedAt = outcome?.at ?? 0;
   const shownFor = useRef(opened);
   useEffect(() => {
     if (opened === null || shownFor.current === opened || pr.link === null) return;
     shownFor.current = opened;
-    if (panelOpen) panel.open({ kind: 'pull-request' });
-  }, [opened, pr.link, panelOpen]);
+    // Only as it happens: coming back to a thread that opened one earlier moves nothing.
+    if (panelOpen && Date.now() - openedAt < OUTCOME_MS) panel.open({ kind: 'pull-request' });
+  }, [opened, openedAt, pr.link, panelOpen]);
 
   const start = (
     next: ShipPlan,
