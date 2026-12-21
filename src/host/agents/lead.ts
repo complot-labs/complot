@@ -382,7 +382,8 @@ export class TeamLead {
     for (const agent of h.store.list()) {
       for (const thread of h.threads(agent.id)) {
         // Behind what the person was asked before the app closed, they wait for the person.
-        if (thread.state !== 'idle' || thread.queued.length === 0 || thread.lapsed != null) continue;
+        if (thread.state !== 'idle' || thread.queued.length === 0 || thread.lapsed != null)
+          continue;
         const engine = thread.queued.every((queued) => {
           const about = delegationAbout(queued.origin);
           return about !== null && about.direction !== 'task';

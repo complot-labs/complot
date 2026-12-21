@@ -23,7 +23,7 @@ import type {
   ToolCall,
   TurnSummary,
 } from '../../../shared/sessions';
-import { isModeValue } from '../../../shared/sessions';
+import { isModeValue, takesLateAnswer } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
 import { limitsStrings } from '../../limits/strings';
 import { buildTranscript } from '../../limits/transcript';
@@ -56,7 +56,6 @@ import {
   answerWords,
   asLapsed,
   asPassed,
-  canAnswer,
   lapsedAsk,
   lapses,
   passedNote,
@@ -186,6 +185,8 @@ interface Runtime {
   restartAfterTurn: boolean;
   /** Send now on a tool that cannot take a message mid-turn: this one goes first when it stops. */
   sendNow: string | null;
+  /** What a turn had to tell the tool of a lapsed request and never reached it: the next one does. */
+  lapsedNote: string | null;
   /** Requests the tool closed itself, unanswered: it hears so with the next message. */
   untold: string[];
   /** The tool's conversation the current session was opened to resume (or fork); null for a new one. */
@@ -1297,7 +1298,7 @@ export class SessionEngine {
     let settled = asPassed(item);
     let note = againNote(standing.map((entry) => entry.request));
     if (params.act === 'answer') {
-      if (!canAnswer(request) || params.answer === null || params.answer.choiceId !== null) {
+      if (!takesLateAnswer(request) || params.answer === null || params.answer.choiceId !== null) {
         throw new RpcError('invalid_params', this.#o.strings().onlyAsk);
       }
       const { answer } = this.#checkAnswer(request, params.answer);
@@ -1728,10 +1729,11 @@ export class SessionEngine {
       carried: false,
       fired: isFire(origin),
       before: null,
-      lapsedNote,
+      lapsedNote: lapsedNote ?? runtime.lapsedNote,
       limit: null,
     };
     runtime.turn = turn;
+    runtime.lapsedNote = null;
     this.#store.insertTurn({
       id: turn.id,
       threadId,
@@ -1789,6 +1791,7 @@ export class SessionEngine {
         thread: runtime.threadId,
         error: errorText(error),
       });
+      runtime.lapsedNote = turn.lapsedNote;
       this.#addNotice(runtime, turn, 'error', 'openFailed', strings.openFailed(errorText(error)));
       this.#endTurn(runtime, 'failed', null, errorText(error));
       return;
@@ -1818,6 +1821,7 @@ export class SessionEngine {
       for (const entry of before) entry.taken?.();
     } catch (error) {
       runtime.untold.unshift(...untold);
+      runtime.lapsedNote = turn.lapsedNote;
       if (turn.ended) return;
       this.#o.log.warn('send failed', { thread: runtime.threadId, error: errorText(error) });
       this.#addNotice(runtime, turn, 'error', 'sendFailed', strings.sendFailed(errorText(error)));
@@ -3057,6 +3061,7 @@ export class SessionEngine {
         pendingMove: null,
         sendNow: null,
         untold: [],
+        lapsedNote: null,
         resumed: null,
       };
       this.#runtimes.set(threadId, runtime);

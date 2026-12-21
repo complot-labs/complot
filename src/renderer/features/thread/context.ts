@@ -51,6 +51,16 @@ export interface ThreadActions {
   readonly onOpenEdit?: (itemId: string, path: string) => void;
   /** `via`: how the person gave it, a press or a key on the card. */
   readonly onAnswer?: (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => void;
+  /**
+   * What the person does with a request the app closed on (`sessions.settleLapsed`): a question's
+   * answer, being asked again, or letting it go.
+   */
+  readonly onSettleLapsed?: (
+    requestId: string,
+    act: 'answer' | 'askAgain' | 'dismiss',
+    answer: RequestAnswer | null,
+    via: 'press' | 'key',
+  ) => void;
   readonly onRetry?: (turnId: string) => void;
   readonly onFork?: (turnId: string) => void;
   /**
@@ -128,6 +138,7 @@ const ACTION_NAMES: readonly ActionName[] = [
   'onOpenChanges',
   'onOpenEdit',
   'onAnswer',
+  'onSettleLapsed',
   'onRetry',
   'onFork',
   'canFork',

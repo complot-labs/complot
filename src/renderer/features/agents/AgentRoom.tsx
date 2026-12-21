@@ -39,7 +39,13 @@ import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
-import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import {
+  type FileRef,
+  StatusLine,
+  type ThreadActions,
+  ThreadStage,
+  type ThreadSuggestion,
+} from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
@@ -853,6 +859,13 @@ export function AgentConversationView({
     },
     [threadId],
   );
+  const onSettleLapsed = useCallback<NonNullable<ThreadActions['onSettleLapsed']>>(
+    (requestId, act, answer, via) => {
+      if (threadId === null) return;
+      host.call('sessions.settleLapsed', { threadId, requestId, act, answer, via }).catch(fail);
+    },
+    [threadId],
+  );
   // From an ask card, one step to where the person sets how much this agent may do unasked.
   const onOpenLevel = useCallback(() => {
     focusDetails('permission');
@@ -1104,6 +1117,7 @@ export function AgentConversationView({
                 onOpenLink={openExternal}
                 onOpenFile={onOpenFile}
                 onAnswer={onAnswer}
+                onSettleLapsed={onSettleLapsed}
                 onOpenLevel={onOpenLevel}
                 {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
                 loadOutput={loadOutput}

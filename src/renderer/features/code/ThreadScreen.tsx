@@ -784,6 +784,16 @@ function Screen({ current }: { readonly current: View }) {
               .call('sessions.answer', { threadId: thread.id, requestId, answer, via })
               .catch(report);
           },
+          onSettleLapsed: (
+            requestId: string,
+            act: 'answer' | 'askAgain' | 'dismiss',
+            answer: RequestAnswer | null,
+            via: 'press' | 'key',
+          ) => {
+            host
+              .call('sessions.settleLapsed', { threadId: thread.id, requestId, act, answer, via })
+              .catch(report);
+          },
           onRetry: (turnId: string) => {
             const message = userItemOf(turnId);
             if (message === undefined) return;

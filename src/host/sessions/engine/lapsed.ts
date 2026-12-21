@@ -5,8 +5,8 @@
  * reach it: there is nobody left to allow. It is kept as `lapsed`, never as `pending`, and the
  * engine offers three ways on and no other (`SessionEngine.settleLapsed`):
  *
- * - a question is answered: the answer is the next message of the conversation, and the tool is
- *   told which question it answers;
+ * - a plain question is answered (`takesLateAnswer`): the answer is the next message of the
+ *   conversation, and the tool is told which question it answers;
  * - anything is asked again: the tool goes on and asks anew. The message says that nothing was
  *   allowed, and carries no choice of the old card;
  * - it is let go: nothing runs.
@@ -54,20 +54,6 @@ export function lapsedAsk(item: RequestItem): LapsedAsk {
     title: askedOf(item.request),
     at: item.at,
   };
-}
-
-/**
- * Whether the person can still answer it, as a message. Only a plain question: a request with
- * choices permits something (or sets something up) and only the tool that asks may act on it,
- * and a secret is never written into a conversation.
- */
-export function canAnswer(request: PersonRequest): boolean {
-  return (
-    request.type === 'question' &&
-    request.questions.length > 0 &&
-    request.choices.length === 0 &&
-    request.questions.every((question) => question.secret !== true)
-  );
 }
 
 function answerTo(question: Question, answer: RequestAnswer, sole: boolean): string {

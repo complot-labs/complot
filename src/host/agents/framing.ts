@@ -236,6 +236,7 @@ export function watchForModel(
  * holds it).
  */
 export const ENGINE_PHRASES: readonly string[] = [
+  '(From the app:',
   'leads the agents here and assigned you this task',
   'Your final message in this turn',
   'answered the task you assigned',

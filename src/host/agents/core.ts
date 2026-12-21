@@ -3583,7 +3583,8 @@ export class AgentsCore {
     if (room === null || agent === null) return;
     for (const op of ops) {
       if (op.op === 'append' || op.item.kind !== 'request') continue;
-      if (this.#roomRequests.has(op.item.id)) continue;
+      // Told when it is asked, never again for how it ended (one from before the app was closed).
+      if (op.item.request.state !== 'pending' || this.#roomRequests.has(op.item.id)) continue;
       this.#roomRequests.add(op.item.id);
       this.#roomNotice(
         room,

@@ -40,6 +40,13 @@ describe('a settled request', () => {
     expect(settledLine({ ...settled(app, 'allow'), note: 'x' }, en).answer).toBeNull();
   });
 
+  it('says nobody answered what was asked when the app closed, not that it was cancelled', () => {
+    const passed = { ...settled(app, ''), state: 'cancelled' as const, answeredWith: null };
+    expect(settledLine({ ...passed, leftBy: 'app' }, en).verdict).toBe('Not answered');
+    expect(settledLine({ ...passed, leftBy: 'app' }, es).verdict).toBe('Sin respuesta');
+    expect(settledLine(passed, en).verdict).toBe('Cancelled');
+  });
+
   it('starts with a verb in the past tense, whatever was chosen', () => {
     const line = (id: string) => settledLine(settled(app, id), en);
     expect(line('allow')).toMatchObject({ verdict: 'Allowed', outcome: 'allowed', answer: null });

@@ -514,6 +514,28 @@ export interface PersonRequest {
   readonly kept?: boolean;
 }
 
+/**
+ * Whether a request still waits for the person, so its card stands: the tool that asked waits
+ * now (`pending`), or it waited when the app closed (`lapsed`: the card offers no choice of it).
+ */
+export function requestStands(request: Pick<PersonRequest, 'state'>): boolean {
+  return request.state === 'pending' || request.state === 'lapsed';
+}
+
+/**
+ * Whether a lapsed request can still be answered, as a message. Only a plain question: a request
+ * with choices permits something (or sets something up) and only the tool that asks may act on
+ * it, and a secret is never written into a conversation.
+ */
+export function takesLateAnswer(request: PersonRequest): boolean {
+  return (
+    request.type === 'question' &&
+    request.questions.length > 0 &&
+    request.choices.length === 0 &&
+    request.questions.every((question) => question.secret !== true)
+  );
+}
+
 export interface Question {
   readonly id: string;
   readonly prompt: string;
