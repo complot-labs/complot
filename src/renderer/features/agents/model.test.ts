@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Agent, AgentStatus, AttentionItem } from '../../../shared/agents';
-import type { Item, ItemOp, ProviderStatus } from '../../../shared/sessions';
+import type { Item, ProviderStatus } from '../../../shared/sessions';
 import type { TimelineRow } from '../thread';
 import {
-  applyOps,
   authorOf,
   detailSections,
   faceStateOf,
@@ -275,53 +274,6 @@ describe('bubbles', () => {
     expect(isSilent(footer(NOON, 'failed'))).toBe(false);
     expect(isSilent(text(NOON))).toBe(false);
     expect(placeRow(footer(NOON, 'completed'), null, null).separator).toBeNull();
-  });
-});
-
-describe('item changes', () => {
-  const item = (id: string, seq: number, body = ''): Item =>
-    ({ id, seq, kind: 'text', text: body, at: seq }) as unknown as Item;
-  const put = (op: 'add' | 'replace', value: Item): ItemOp =>
-    ({ op, item: value }) as unknown as ItemOp;
-  const append = (id: string, more: string): ItemOp =>
-    ({ op: 'append', id, text: more }) as unknown as ItemOp;
-
-  it('returns the same list when nothing changes', () => {
-    const items = [item('a', 1, 'x')];
-    expect(applyOps(items, [append('missing', 'y')])).toBe(items);
-  });
-
-  it('adds in order of sequence, replaces in place and appends text', () => {
-    const items = [item('a', 1, 'one'), item('c', 3, 'three')];
-    const next = applyOps(items, [
-      put('add', item('b', 2, 'two')),
-      append('c', '!'),
-      put('replace', item('a', 1, 'uno')),
-    ]);
-    expect(next.map((i) => [i.id, (i as { text: string }).text])).toEqual([
-      ['a', 'uno'],
-      ['b', 'two'],
-      ['c', 'three!'],
-    ]);
-    expect(items.map((i) => i.id)).toEqual(['a', 'c']);
-  });
-
-  it('ignores a change to an item of a page that is not loaded', () => {
-    const items = [item('m', 10, 'ten')];
-    expect(applyOps(items, [put('replace', item('old', 2, 'two'))])).toBe(items);
-  });
-
-  it('drops once what an item read while streaming already had', () => {
-    const items = [item('a', 1, 'Hello wor')];
-    const guarded = new Set(['a']);
-    const next = applyOps(items, [append('a', 'world'), append('a', 'world')], guarded);
-    expect((next[0] as { text: string }).text).toBe('Hello worldworld');
-    const again = applyOps(
-      [item('a', 1, 'Hello wor')],
-      [append('a', 'wor'), append('a', 'ld')],
-      new Set(['a']),
-    );
-    expect((again[0] as { text: string }).text).toBe('Hello world');
   });
 });
 

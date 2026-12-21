@@ -16,6 +16,7 @@ import { Icon, type IconName } from '../../../ui/Icon';
 import { GroupMedia, type TimelineRow, type WorkNode, WorkRow } from '../../thread';
 import { useThread } from '../../thread/context';
 import { formatDuration } from '../../thread/format';
+import { useTextOf } from '../../thread/live';
 import { WorkingIndicator } from '../../thread/motif';
 import { useToggle } from '../../thread/open-state';
 import { Elapsed } from '../../thread/Work';
@@ -27,6 +28,7 @@ import {
   actOf,
   browsesUnmarked,
   entryMs,
+  firstLine,
   isAside,
   isTrivialAside,
   type Phrase,
@@ -199,6 +201,8 @@ function EntryRow({
   const { iconOf } = useRoom();
   const { actions } = useThread();
   const { node } = entry;
+  // A thought's words as they stand now: while they grow, this row alone draws.
+  const words = useTextOf(node.item);
   // The column is one family of line glyphs, one per kind of act, so the same act always has
   // the same glyph; a site's own icon stands where the site is named, before its name.
   const glyph = glyphOf(node);
@@ -228,7 +232,7 @@ function EntryRow({
     if (verdict !== undefined) extra.verdict = verdict;
   }
   if (node.item.kind === 'reasoning') {
-    const line = thoughtLine(node.item, settled);
+    const line = thoughtLine(node.item, settled, words ?? undefined);
     // Its time is not a row of its own: the row's name carries it ("Thought for 4 s").
     if (line !== undefined) extra.line = line;
     extra.result = null;
@@ -370,10 +374,12 @@ function LiveSteps({ row }: { readonly row: WorkRowData }) {
     [row.nodes, active?.top],
   );
   const open = chosen ?? false;
+  // The newest words as they stand now: while they grow, this row alone draws.
+  const activeWords = useTextOf(active?.node.item ?? null);
   const doing = (() => {
     // Words it says between its steps are said on the line while they are the newest.
     if (active !== null && isAside(active.node.item) && active.node.item.kind === 'reasoning') {
-      return active.node.item.text.trim().split('\n')[0]?.trim() || null;
+      return firstLine(activeWords ?? active.node.item.text) || null;
     }
     // A thought under way is said by the line above the field, with the agent's face.
     if (active === null || waits || active.node.item.kind !== 'tool') return null;

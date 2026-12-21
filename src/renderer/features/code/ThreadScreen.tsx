@@ -77,6 +77,7 @@ import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
 import { folderMoves, headName, useFolderHead } from './folder-head';
+import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
@@ -93,7 +94,7 @@ import {
   setDraft,
   setView,
   useCodeData,
-  useView,
+  type View,
 } from './state';
 import { codeStrings } from './strings';
 import { ThreadHeader } from './ThreadHeader';
@@ -237,17 +238,18 @@ function useClearZones(
  */
 export function ThreadScreen() {
   // Nothing is drawn before the first reading: the thread that was open, its draft and the
-  // projects arrive together, and the composer reads its draft once.
+  // projects arrive together, and the composer reads its draft once. A thread comes with its
+  // conversation: until it is read, what is on screen stays (`held-view.ts`).
   const ready = useCodeData().ready;
-  return ready ? <Screen /> : <div className="code-main" />;
+  const current = useShownView();
+  return ready && current !== null ? <Screen current={current} /> : <div className="code-main" />;
 }
 
-function Screen() {
+function Screen({ current }: { readonly current: View }) {
   const s = useStrings(codeStrings);
   const language = useLanguage();
   const runWords = useStrings(compareStrings);
   const data = useCodeData();
-  const current = useView();
   const visible = useSectionVisible('code');
   const chosen = useStore(choices);
   const lastProject = useSetting('code.lastProject');

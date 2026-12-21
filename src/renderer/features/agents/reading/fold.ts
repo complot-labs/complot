@@ -404,6 +404,61 @@ export function withOwnLines(
   return placed;
 }
 
+// ------------------------------------------------------- words that grow
+
+/**
+ * What the turn of the item at `at` told the person, as `withOwnLines` measures that item's
+ * words against it; `null` when it told nothing. Every routine counts as a reminder here: a
+ * list that is made again too often, never one left stale.
+ */
+function toldOfTurn(
+  items: readonly Item[],
+  at: number,
+): { readonly said: readonly string[]; readonly ending: boolean } | null {
+  const turnId = items[at]?.turnId ?? null;
+  if (turnId === null) return null;
+  let from = at;
+  while (from > 0 && items[from - 1]?.turnId === turnId) from--;
+  let to = at;
+  while (to < items.length - 1 && items[to + 1]?.turnId === turnId) to++;
+  const { told, ends } = toldBefore(items.slice(from, to + 1), () => true);
+  const said = [...(told.get(turnId) ?? [])];
+  // A notification is told from where it was sent on.
+  for (let index = from; index < at; index++) {
+    const entry = items[index];
+    const notified = entry?.kind === 'tool' ? notifyOf(entry.tool) : null;
+    if (notified !== null) said.push(notified.text);
+  }
+  return said.length === 0 ? null : { said, ending: ends.has(turnId) };
+}
+
+/** Words the room reads as saying nothing a step does not (see `isTrivialAside`). */
+const fewWords = (text: string): boolean => plain(text).split(' ').length <= 3;
+
+/**
+ * Whether the agent's words, grown from what the list holds to `grown`, still read as the same
+ * row: then they grow beside the list and only their row draws (`thread/item-ops.ts`). The room
+ * reads words by their length and whether they ask (said between steps or standing as a
+ * message, `speaksAside`), by how few they are (`isTrivialAside`), and against what their turn
+ * already told the person (`withOwnLines`). Words that cross one of those lines change the
+ * list, once, where they cross it.
+ */
+export function keepsReading(
+  item: Item,
+  grown: string,
+  items: readonly Item[],
+  at: number,
+): boolean {
+  if (item.kind !== 'text') return true;
+  const before = item.text;
+  if (speaksAside(before) !== speaksAside(grown) || fewWords(before) !== fewWords(grown)) {
+    return false;
+  }
+  const told = toldOfTurn(items, at);
+  if (told === null) return true;
+  return addsTo(before, told.said, told.ending) === addsTo(grown, told.said, told.ending);
+}
+
 // --------------------------------------------------------------- quiet runs
 
 /** What started a run: a routine (a reminder is one that runs once) or a watch. */
@@ -621,12 +676,18 @@ export function isAside(item: Item): boolean {
  * While its turn runs a thought reads as its first line. Once the turn is settled (`settled`)
  * the model's working notes never stand on a closed row: the row says "Thought for 4 s" in the
  * app's words, and opening it is the only way to read them. Words the agent said between its
- * steps are its own, to the person, and keep their line.
+ * steps are its own, to the person, and keep their line. `text`: its words as they stand now,
+ * when they grow beside the list.
  */
-export function thoughtLine(item: Item, settled: boolean): string | undefined {
+export function thoughtLine(item: Item, settled: boolean, text?: string): string | undefined {
   if (item.kind !== 'reasoning') return undefined;
   if (settled && !isAside(item)) return undefined;
-  return item.text.trim().split('\n')[0]?.trim() ?? '';
+  return firstLine(text ?? item.text);
+}
+
+/** The first line of words, as a row says them. */
+export function firstLine(text: string): string {
+  return text.trim().split('\n')[0]?.trim() ?? '';
 }
 
 /** Words that say nothing a step does not ("Done.", "OK", "Next"): three words at most. */

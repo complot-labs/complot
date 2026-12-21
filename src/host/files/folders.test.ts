@@ -40,33 +40,50 @@ describe('where a written path is on disk', () => {
   const base = 'C:\\work\\app';
 
   it('reads a path from the folder the answer was written in', () => {
-    expect(folderPlace(base, 'src/renderer')).toEqual({
-      path: 'C:\\work\\app\\src\\renderer',
-      bare: false,
+    expect(folderPlace(base, 'src/renderer/features')).toEqual({
+      path: 'C:\\work\\app\\src\\renderer\\features',
+      spelled: null,
     });
-    expect(folderPlace(base, 'docs/')).toEqual({ path: 'C:\\work\\app\\docs', bare: false });
-    expect(folderPlace(base, './scripts')).toEqual({ path: 'C:\\work\\app\\scripts', bare: false });
-    expect(folderPlace(base, '../other')).toEqual({ path: 'C:\\work\\other', bare: false });
-    expect(folderPlace(base, '.')).toEqual({ path: base, bare: false });
+    expect(folderPlace(base, 'src\\renderer')).toEqual({
+      path: 'C:\\work\\app\\src\\renderer',
+      spelled: null,
+    });
+    expect(folderPlace(base, 'docs/')).toEqual({ path: 'C:\\work\\app\\docs', spelled: null });
+    expect(folderPlace(base, './scripts')).toEqual({
+      path: 'C:\\work\\app\\scripts',
+      spelled: null,
+    });
+    expect(folderPlace(base, '../other')).toEqual({ path: 'C:\\work\\other', spelled: null });
+    expect(folderPlace(base, '.')).toEqual({ path: base, spelled: null });
     // One leading separator is the project's top, as its own paths are written.
-    expect(folderPlace(base, '/src/app')).toEqual({ path: 'C:\\work\\app\\src\\app', bare: false });
+    expect(folderPlace(base, '/src/app')).toEqual({
+      path: 'C:\\work\\app\\src\\app',
+      spelled: null,
+    });
   });
 
   it('takes an absolute path as written, and the person’s own folder for a tilde', () => {
-    expect(folderPlace(base, 'D:/notes/2026')).toEqual({ path: 'D:\\notes\\2026', bare: false });
+    expect(folderPlace(base, 'D:/notes/2026')).toEqual({ path: 'D:\\notes\\2026', spelled: null });
     expect(folderPlace(base, 'C:\\work\\notes\\')).toEqual({
       path: 'C:\\work\\notes',
-      bare: false,
+      spelled: null,
     });
     expect(folderPlace(base, '~/projects')).toEqual({
       path: win32.join(homedir(), 'projects'),
-      bare: false,
+      spelled: null,
     });
   });
 
-  it('knows a name alone', () => {
-    expect(folderPlace(base, 'src')).toEqual({ path: 'C:\\work\\app\\src', bare: true });
-    expect(folderPlace(base, '.github')).toEqual({ path: 'C:\\work\\app\\.github', bare: true });
+  it('knows a name alone, and two words joined by one slash', () => {
+    expect(folderPlace(base, 'src')).toEqual({ path: 'C:\\work\\app\\src', spelled: ['src'] });
+    expect(folderPlace(base, '.github')).toEqual({
+      path: 'C:\\work\\app\\.github',
+      spelled: ['.github'],
+    });
+    expect(folderPlace(base, 'src/renderer')).toEqual({
+      path: 'C:\\work\\app\\src\\renderer',
+      spelled: ['src', 'renderer'],
+    });
   });
 
   it('never looks at another computer, a device, a stream or what is no path', () => {
@@ -146,10 +163,22 @@ describe('which paths are folders', () => {
       null,
     ]);
     // With a separator it is a path, and Windows does not mind the case.
-    expect(await whichFolders(project, ['Docs/', 'SRC/Renderer'])).toEqual([
+    expect(await whichFolders(project, ['Docs/', 'SRC/Renderer/Features'])).toEqual([
       join(project, 'Docs'),
-      join(project, 'SRC', 'Renderer'),
+      join(project, 'SRC', 'Renderer', 'Features'),
     ]);
+  });
+
+  it('takes two words joined by one slash only when that folder is spelled exactly so', async () => {
+    const answers = await whichFolders(project, [
+      'src/renderer',
+      'SRC/Renderer',
+      'src/Renderer',
+      'and/or',
+      'input/output',
+      'docs/renderer',
+    ]);
+    expect(answers).toEqual([join(project, 'src', 'renderer'), null, null, null, null, null]);
   });
 
   it('answers null for what is never looked at, and for everything when there is nothing', async () => {

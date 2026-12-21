@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { NO_CREDENTIALS } from '../../../../shared/browser';
 import type { Item, ToolCall } from '../../../../shared/sessions';
+import { mergeItemOps } from '../../thread/item-ops';
+import { createLiveTexts, type LiveTextStore } from '../../thread/live';
 import { buildRows, type WorkNode } from '../../thread/model';
 import { ownCall, refusedCredential } from '../tool-words';
 import { briefingReason } from './briefing-reason';
@@ -14,6 +16,7 @@ import {
   foldQuietRuns,
   isAside,
   isQuiet,
+  keepsReading,
   NOTIFIED,
   notifyOf,
   phrasesOf,
@@ -1396,5 +1399,65 @@ describe('a thought once its turn is settled', () => {
     const aside = withAsides(items, false).find((item) => item.id === 's');
     expect(aside !== undefined && isAside(aside)).toBe(true);
     expect(thoughtLine(aside as Item, true)).toBe('Opening the shop page now');
+  });
+});
+
+describe('words that grow beside the list', () => {
+  const turn = (text: string): Item[] => [
+    { ...base('gu', 'g', T0), kind: 'user', text: 'Find the open bets.', attachments: [] },
+    tool('gnav', 'g', 'navigate', { url: `https://${SITE}/open` }, 'done', T0 + 100, 200),
+    { ...base('gt', 'g', T0 + 400), kind: 'text', text, streaming: true },
+  ];
+  const grow = (items: readonly Item[], live: LiveTextStore, more: string): readonly Item[] =>
+    mergeItemOps(items, [{ op: 'append', id: 'gt', text: more }], live, keepsReading);
+  const last = (items: readonly Item[]): Item => withAsides(items, true).at(-1) as Item;
+
+  it('keeps the list while the words read as the same row, and changes it once where they stop', () => {
+    const live = createLiveTexts();
+    const items = turn('I found three open bets');
+    const short = grow(items, live, ' on the page');
+    expect(short).toBe(items);
+    expect(live.read('gt')).toBe('I found three open bets on the page');
+    // Said between the steps while short: one quiet line among them.
+    expect(isAside(last(short))).toBe(true);
+    // Longer than an aside, the words are a message of their own: the list changes, once.
+    const long = grow(short, live, `, ${'and one more that closes tonight '.repeat(5)}`);
+    expect(long).not.toBe(short);
+    expect((long.at(-1) as { text: string }).text.length).toBeGreaterThan(ASIDE_MAX);
+    expect(last(long).kind).toBe('text');
+    expect(grow(long, live, 'with a final word')).toBe(long);
+  });
+
+  it('changes the list when the words come to ask, or to say more than a few words', () => {
+    const live = createLiveTexts();
+    const items = turn('Which of the two bets should I keep');
+    expect(grow(items, live, ' open')).toBe(items);
+    const asking = grow(items, live, '?');
+    expect(asking).not.toBe(items);
+    expect(last(asking).kind).toBe('text');
+
+    const few = turn('Done');
+    const fewLive = createLiveTexts();
+    expect(grow(few, fewLive, ' here')).toBe(few);
+    expect(grow(few, fewLive, ' with the first page')).not.toBe(few);
+  });
+
+  it('changes the list when the words come to add to what the turn already told', () => {
+    const told = 'Two chairs: shipped, due Monday.';
+    const items = routineRun(0, 'a', { notify: told }).map((item) =>
+      item.kind === 'text' ? { ...item, text: 'Two chairs: shipped, due', streaming: true } : item,
+    );
+    const id = (items.find((item) => item.kind === 'text') as Item).id;
+    const live = createLiveTexts();
+    const more = (list: readonly Item[], text: string) =>
+      mergeItemOps(list, [{ op: 'append', id, text }], live, keepsReading);
+    // Saying the notification again, word by word: the same row (folded into the work).
+    const again = more(items, ' Monday');
+    expect(again).toBe(items);
+    // Words it had not said: the last words stand, and the list changes for them.
+    const news = more(again, '. The rug arrives on Friday with another tracking number');
+    expect(news).not.toBe(items);
+    expect(withOwnLines(news).some((item) => item.kind === 'text')).toBe(true);
+    expect(withOwnLines(items).some((item) => item.kind === 'text')).toBe(false);
   });
 });

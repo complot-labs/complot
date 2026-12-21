@@ -44,7 +44,7 @@ import { LeadMark } from './chief/mark';
 import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
-import { useConversation } from './conversation';
+import { useRoomConversation } from './conversation';
 import { headerState } from './header-state';
 import {
   faceStateOf,
@@ -639,7 +639,8 @@ export function AgentConversationView({
   const c = useStrings(chiefStrings);
   const language = useLanguage();
   const state = useAgents();
-  const conversation = useConversation(thread?.id ?? null);
+  // The list changes when an item comes or ends; an answer that grows draws its own row alone.
+  const conversation = useRoomConversation(thread?.id ?? null);
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
   // Its pages change on every action while it works: the conversation reads only what it draws.
@@ -1067,6 +1068,7 @@ export function AgentConversationView({
                 className="ag-thread"
                 threadId={threadId}
                 items={shownItems}
+                liveTexts={conversation.liveTexts}
                 cwd={agent.workspace}
                 running={running}
                 activity={null}
