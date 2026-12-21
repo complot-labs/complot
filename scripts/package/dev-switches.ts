@@ -34,6 +34,11 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
     where: 'the demo tool (sessions/drivers/demo)',
   },
   {
+    name: 'COMPLOT_TEST_DEMO_STREAMS',
+    packaged: 'absent',
+    where: 'the demo tool, a recorded answer played back (sessions/drivers/demo/recorded.ts)',
+  },
+  {
     name: 'COMPLOT_TEST_DEMO_REACH',
     packaged: 'absent',
     where: 'the demo tool (sessions/drivers/demo)',
