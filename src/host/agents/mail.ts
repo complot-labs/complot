@@ -252,8 +252,7 @@ const dateOf = (value: Date | string | undefined): string | null => {
  */
 async function allMail(client: ImapFlow): Promise<string> {
   const boxes = await client.list({ listOnly: true });
-  const all = (box: (typeof boxes)[number]) =>
-    box.specialUse === '\\All' || box.flags.has('\\All');
+  const all = (box: (typeof boxes)[number]) => box.specialUse === '\\All' || box.flags.has('\\All');
   return boxes.find(all)?.path ?? 'INBOX';
 }
 
@@ -756,9 +755,7 @@ export class MailClient {
       });
       return {
         id: String(info.messageId ?? ''),
-        accepted: (info.accepted ?? []).map((entry) =>
-          typeof entry === 'string' ? entry : entry.address,
-        ),
+        accepted: [...(info.accepted ?? [])],
       };
     } catch (error) {
       if (signal.aborted) throw stopped(signal);
