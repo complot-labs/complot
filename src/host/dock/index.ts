@@ -3,7 +3,7 @@ import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DOCK_LIMITS, type DockLayout, parseLayout } from '../../shared/dock';
 import { RpcError } from '../../shared/rpc/errors';
-import type { PanelPage } from '../browser/service';
+import type { PanelDevice, PanelPage } from '../browser/service';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import { dockMigrations, History, Layouts } from './store';
@@ -125,18 +125,46 @@ export default defineDomain('dock', {
 });
 
 /**
- * A side panel's pages, in its order: its browser tabs that hold a page. The Device tab and
- * the rest are not pages to read; another kind joins here when it is one.
+ * What a side panel holds to look at, in its order: its browser tabs that hold a page, and its
+ * Device tabs (`device`, then `device-2`…), each with its state as the panel keeps it.
  */
 export function panelPages(layout: DockLayout | null | undefined): PanelPage[] {
   const pages: PanelPage[] = [];
+  let devices = 0;
   for (const tab of layout?.tabs ?? []) {
+    const shown = layout?.activeId === tab.id;
+    if (tab.kind === 'device') {
+      devices += 1;
+      pages.push({
+        tabId: devices === 1 ? 'device' : `device-${devices}`,
+        kind: 'device',
+        shown,
+        device: deviceOf(tab.id, tab.state),
+      });
+      continue;
+    }
     if (tab.kind !== 'browser') continue;
     const tabId = tab.state.tabId;
     if (typeof tabId !== 'string' || tabId === '') continue;
-    pages.push({ tabId, kind: 'page', shown: layout?.activeId === tab.id });
+    pages.push({ tabId, kind: 'page', shown });
   }
   return pages;
+}
+
+/** A Device tab's saved state, read as the tab reads it (`features/dock/device/sources.ts`). */
+function deviceOf(dockTabId: string, state: Readonly<Record<string, unknown>>): PanelDevice {
+  const text = (value: unknown): string | null =>
+    typeof value === 'string' && value !== '' && value.length <= 200 ? value : null;
+  return {
+    dockTabId,
+    source: state.source === 'android' ? 'android' : 'web',
+    model: text(state.model) ?? '',
+    orientation: state.orientation === 'landscape' ? 'landscape' : 'portrait',
+    pageTabId: text(state.tabId),
+    serial: text(state.serial),
+    want: text(state.want),
+    sessionId: text(state.sessionId),
+  };
 }
 
 async function prune(folder: string): Promise<void> {

@@ -236,8 +236,10 @@ export class Previews {
             preview.send({ type: 'action', previewId: preview.id, action: event.action });
           }
         }
-        // The pointer is drawn over the page as the screen shows it: at its zoom.
-        const zoom = this.#engine.find(event.tabId)?.contents?.getZoomFactor() ?? 1;
+        // The pointer is drawn over the page as the screen shows it: at its zoom, and shrunk as
+        // a page told it is a device is (the Device tab's phone).
+        const tab = this.#engine.find(event.tabId);
+        const zoom = (tab?.contents?.getZoomFactor() ?? 1) * (tab?.shrink ?? 1);
         const action = onScreen(event.action, zoom);
         this.#acts.set(event.tabId, action);
         this.#actAt.set(event.tabId, Date.now());

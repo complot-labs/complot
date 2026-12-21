@@ -272,8 +272,8 @@ export async function panelTestHook(sessions: SessionsService, log: Logger): Pro
             if (item.kind === 'tool') {
               return [
                 `${item.tool.name} [${item.tool.category}]: ${item.tool.title} (${item.tool.status})`,
-                // What a console reading returned: the evidence of what the agent was told.
-                ...(item.tool.name.endsWith('console') && item.tool.detail?.type === 'generic'
+                // What a side panel tool returned: the evidence of what the agent was told.
+                ...(item.tool.name.includes('complot-panel') && item.tool.detail?.type === 'generic'
                   ? [`    <= ${(item.tool.detail.output ?? '').slice(0, 600)}`]
                   : []),
               ];

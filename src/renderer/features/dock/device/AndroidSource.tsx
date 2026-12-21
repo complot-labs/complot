@@ -30,10 +30,12 @@ import { Button } from '../../../ui/Button';
 import type { IconName } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
+import { LookReason } from '../browser/Looking';
 import { Loading } from '../parts/Waiting';
 import { useAndroidBuild } from './build';
 import type { WebSourceProps } from './DeviceTab';
 import { SourceMenu, useRoom, Waits } from './parts';
+import { DevicePointer } from './pointer';
 import { useExpoServer } from './server';
 import { readDeviceState } from './sources';
 import { deviceStrings } from './strings';
@@ -333,7 +335,15 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
     );
   } else if (device !== undefined) {
     body = (
-      <Screen key={device.serial} device={device} active={shown} notes={notes} words={words} />
+      <Screen
+        key={device.serial}
+        device={device}
+        active={shown}
+        notes={notes}
+        words={words}
+        dockTabId={tabId}
+        threadId={context.threadId}
+      />
     );
   } else {
     body = (
@@ -386,6 +396,7 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
           </>
         )}
       </div>
+      <LookReason threadId={context.threadId} />
       {body}
     </div>
   );
@@ -669,12 +680,17 @@ function Screen({
   active,
   notes,
   words,
+  dockTabId,
+  threadId,
 }: {
   readonly device: AndroidDevice;
   readonly active: boolean;
   readonly notes: readonly string[];
   /** A tool's own words, as it wrote them, under the notes. */
   readonly words: readonly string[];
+  /** The tab and its thread: the thread's agent's pointer is drawn over the screen. */
+  readonly dockTabId: string;
+  readonly threadId: string;
 }) {
   const s = useStrings(deviceStrings);
   const stage = useRef<HTMLDivElement>(null);
@@ -793,24 +809,34 @@ function Screen({
               : { padding: fit.bezel, borderRadius: fit.corner + fit.bezel }
           }
         >
-          <canvas
-            ref={canvas}
-            className="dv-live"
-            tabIndex={0}
-            aria-label={device.label}
-            style={
-              fit === null
-                ? undefined
-                : { width: fit.width, height: fit.height, borderRadius: fit.corner }
-            }
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-            onContextMenu={(event) => event.preventDefault()}
-          />
+          <div className="dv-glass">
+            <canvas
+              ref={canvas}
+              className="dv-live"
+              tabIndex={0}
+              aria-label={device.label}
+              style={
+                fit === null
+                  ? undefined
+                  : { width: fit.width, height: fit.height, borderRadius: fit.corner }
+              }
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+              onContextMenu={(event) => event.preventDefault()}
+            />
+            {fit !== null && (
+              <DevicePointer
+                dockTabId={dockTabId}
+                threadId={threadId}
+                width={fit.width}
+                height={fit.height}
+              />
+            )}
+          </div>
         </div>
         {fit === null && <p className="dv-note dv-connecting">{s.loadingScreen}</p>}
       </div>

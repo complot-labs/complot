@@ -185,7 +185,7 @@ describe('browsing history', () => {
 });
 
 describe('the side panel’s pages, as its agent sees them', () => {
-  it('are its browser tabs that hold a page, in order, the active one shown', () => {
+  it('are its browser tabs that hold a page and its Device tab, in order, the active one shown', () => {
     const panel: DockLayout = {
       tabs: [
         { id: 'files', kind: 'files', state: {} },
@@ -199,11 +199,52 @@ describe('the side panel’s pages, as its agent sees them', () => {
       width: null,
       open: true,
     };
+    const device = {
+      dockTabId: 'd1',
+      source: 'web',
+      model: '',
+      orientation: 'portrait',
+      pageTabId: 'e9',
+      serial: null,
+      want: null,
+      sessionId: null,
+    };
     expect(panelPages(panel)).toEqual([
       { tabId: 'e1', kind: 'page', shown: false },
+      { tabId: 'device', kind: 'device', shown: false, device },
       { tabId: 'e2', kind: 'page', shown: true },
     ]);
     expect(panelPages(null)).toEqual([]);
+  });
+
+  it('name each Device tab, with what it shows and what it started', () => {
+    const tab = (id: string, state: Record<string, unknown>) =>
+      ({ id, kind: 'device', state }) as const;
+    const pages = panelPages({
+      tabs: [
+        tab('d1', {
+          source: 'android',
+          serial: 'emulator-5554',
+          sessionId: 't1',
+          orientation: 'landscape',
+        }),
+        tab('d2', { source: 'web', model: 'pixel-10', tabId: 'e3' }),
+      ],
+      activeId: 'd1',
+      closed: [],
+      width: null,
+      open: true,
+    });
+    expect(pages.map((page) => [page.tabId, page.shown, page.device?.source])).toEqual([
+      ['device', true, 'android'],
+      ['device-2', false, 'web'],
+    ]);
+    expect(pages[0]?.device).toMatchObject({
+      serial: 'emulator-5554',
+      sessionId: 't1',
+      orientation: 'landscape',
+      pageTabId: null,
+    });
   });
 });
 

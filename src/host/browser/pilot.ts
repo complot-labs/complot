@@ -463,7 +463,9 @@ export class Pilot {
         x: Math.round(point.x),
         y: Math.round(point.y),
         includeUserAgentShadowDOM: false,
-        ignorePointerEventsNone: true,
+        // What a press reaches: an element that takes no input (a drawn layer over the page, as
+        // the phone's bars on the Device tab) lets it through, so it covers nothing.
+        ignorePointerEventsNone: false,
       });
     } catch {
       return;
@@ -508,6 +510,17 @@ export class Pilot {
     for (let n = 1; n <= count; n++) {
       await this.mouse('mousePressed', x, y, { button, buttons, clickCount: n, modifiers });
       await this.mouse('mouseReleased', x, y, { button, buttons: 0, clickCount: n, modifiers });
+    }
+  }
+
+  /**
+   * A finger's press, for a page told it is a phone: its mouse is turned into touches there, and a
+   * scripted mouse press is never answered.
+   */
+  async tap(x: number, y: number, count: number): Promise<void> {
+    for (let n = 1; n <= count; n++) {
+      await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
   }
 

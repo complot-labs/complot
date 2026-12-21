@@ -158,6 +158,41 @@ export function isInteractive(node: PageNode): boolean {
     : false;
 }
 
+/** Roles a pressable of React Native for the web is drawn with when its app names none. */
+const UNNAMED = new Set(['generic', 'div', 'none', 'group']);
+
+/**
+ * The page of a phone's web build (React Native drawn for the web) makes each pressable a
+ * focusable element with no role and no name: here it is a button named by its own text, so a
+ * reading gives it a reference. One that holds a control of its own stays as it is.
+ */
+export function namePressables(node: PageNode): PageNode {
+  if (
+    UNNAMED.has(node.role) &&
+    node.name === '' &&
+    node.key !== null &&
+    node.states.focusable === true &&
+    !holdsControl(node)
+  ) {
+    const name = clean(textIn(node), MAX_NAME);
+    if (name !== '') return { ...node, role: 'button', name, children: [] };
+  }
+  const children = node.children.map(namePressables);
+  return children.every((child, i) => child === node.children[i]) ? node : { ...node, children };
+}
+
+function holdsControl(node: PageNode): boolean {
+  return node.children.some((child) => isInteractive(child) || holdsControl(child));
+}
+
+function textIn(node: PageNode): string {
+  if (node.role === 'StaticText') return node.name;
+  return node.children
+    .map(textIn)
+    .filter((text) => text !== '')
+    .join(' ');
+}
+
 /** Renders the outline. */
 export function renderOutline(
   root: PageNode,

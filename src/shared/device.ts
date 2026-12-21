@@ -494,5 +494,21 @@ export interface DeviceDomain {
   events: {
     androidFrame: AndroidFrame;
     androidVideo: AndroidVideo;
+    /** A Code thread's agent looked at or acted on a Device tab's Android screen. */
+    agentPointer: DeviceAgentPointer;
+    /** A Code thread's agent turned a Device tab's drawn phone (its web build). */
+    agentRotate: { readonly threadId: string; readonly dockTabId: string };
   };
+}
+
+/**
+ * Where an agent acted on an Android screen, for the tab to draw its pointer there: a share of
+ * the screen as shown (0 to 1 across, 0 to 1 down); `null` for a look, which places no point.
+ */
+export interface DeviceAgentPointer {
+  readonly threadId: string;
+  readonly dockTabId: string;
+  readonly kind: 'read' | 'click' | 'type' | 'key' | 'scroll';
+  readonly x: number | null;
+  readonly y: number | null;
 }

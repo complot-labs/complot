@@ -1,4 +1,4 @@
-/** Plain words for the side panel's page tools (`./words.ts`), in both languages. */
+/** Plain words for the side panel's tools on its pages and its device (`./words.ts`), in both languages. */
 import { defineStrings } from '../i18n';
 
 export const panelWords = defineStrings({
@@ -22,6 +22,15 @@ export const panelWords = defineStrings({
     scroll: 'Scroll the page',
     drag: 'Drag on the page',
     other: 'Use the page',
+    deviceRead: 'Read the device',
+    deviceLook: 'Look at the device',
+    deviceWait: 'Wait for the device',
+    deviceClick: 'Press on the device',
+    deviceType: 'Type on the device',
+    deviceKey: 'Press a key on the device',
+    deviceScroll: 'Scroll the device',
+    deviceRotate: 'Turn the device',
+    deviceOther: 'Use the device',
   },
   es: {
     tabs: 'Listar páginas del panel',
@@ -43,5 +52,14 @@ export const panelWords = defineStrings({
     scroll: 'Desplazar la página',
     drag: 'Arrastrar en la página',
     other: 'Usar la página',
+    deviceRead: 'Leer el dispositivo',
+    deviceLook: 'Mirar el dispositivo',
+    deviceWait: 'Esperar al dispositivo',
+    deviceClick: 'Pulsar en el dispositivo',
+    deviceType: 'Escribir en el dispositivo',
+    deviceKey: 'Pulsar una tecla en el dispositivo',
+    deviceScroll: 'Desplazar el dispositivo',
+    deviceRotate: 'Girar el dispositivo',
+    deviceOther: 'Usar el dispositivo',
   },
 });
