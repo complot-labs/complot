@@ -233,7 +233,13 @@ export interface CodeDomain {
     };
     /** Rewrites a message that waits for the copy; `text: null` takes it out. */
     editLater: {
-      params: { readonly threadId: string; readonly id: string; readonly text: string | null };
+      params: {
+        readonly threadId: string;
+        readonly id: string;
+        readonly text: string | null;
+        /** What it attaches from now on. Left out: what it had. */
+        readonly attachments?: readonly Attachment[];
+      };
       result: ThreadWorkspace;
     };
     /**

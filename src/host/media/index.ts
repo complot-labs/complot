@@ -3,7 +3,7 @@ import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type MediaAccess, nameOf } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
-import type { Item } from '../../shared/sessions';
+import type { Item, Thread } from '../../shared/sessions';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import type { SessionsService } from '../sessions/engine/service';
@@ -122,6 +122,19 @@ function fileToClipboard(path: string): Promise<void> {
   });
 }
 
+/** The files attached to the messages that wait in a thread's queue. */
+function queuedPaths(queued: Thread['queued'], cwd: string): ThreadReferences {
+  const references = new ThreadReferences();
+  for (const { attachments } of queued) {
+    if (attachments.length === 0) continue;
+    references.add(
+      { id: '', seq: 0, turnId: null, at: 0, kind: 'user', text: '', attachments },
+      cwd,
+    );
+  }
+  return references;
+}
+
 /** The thread as the access rule sees it; `null` when there is no such thread. */
 export function accessThread(
   sessions: Sessions,
@@ -135,7 +148,11 @@ export function accessThread(
   return {
     cwd,
     folders: [join(root, threadId)],
-    names: (path) => book.of(threadId, cwd).has(path) || book.refresh(threadId, cwd).has(path),
+    names: (path) =>
+      book.of(threadId, cwd).has(path) ||
+      book.refresh(threadId, cwd).has(path) ||
+      // What the person attached to a message that still waits its turn is the thread's too.
+      queuedPaths(thread.queued, cwd).has(path),
   };
 }
 

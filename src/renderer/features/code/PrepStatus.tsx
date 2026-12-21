@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ThreadWorkspace } from '../../../shared/code';
+import type { QueuedMessage } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
@@ -62,6 +63,8 @@ export interface PrepStatusProps {
    * field is empty, so the word stands here only while that button sends a message.
    */
   readonly stop: boolean;
+  /** Takes up a message that waits, in the box under the line. */
+  readonly onEditQueued?: (message: QueuedMessage) => void;
 }
 
 /**
@@ -71,7 +74,7 @@ export interface PrepStatusProps {
  * and what to do when the copy could not be made: try again, or start in the
  * project folder.
  */
-export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
+export function PrepStatus({ workspace, stop: showStop, onEditQueued }: PrepStatusProps) {
   const s = useStrings(codeStrings);
   const [shown, setShown] = useState(false);
   const start = useStartLines(workspace.threadId);
@@ -113,9 +116,10 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
     );
   }
 
-  const later = (id: string, text: string | null): void => {
-    host.call('code.editLater', { threadId, id, text }).catch(report);
+  const remove = (id: string): void => {
+    host.call('code.editLater', { threadId, id, text: null }).catch(report);
   };
+  const edit = onEditQueued === undefined ? {} : { onEditQueued };
   if (!setup) {
     return (
       <StatusLine
@@ -124,8 +128,8 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
         activity={running === undefined ? s.stepWorktree : start.words(running.step)}
         queued={waiting}
         {...(showStop ? { onStop: () => stop(false) } : {})}
-        onEditQueued={(id, text) => later(id, text)}
-        onRemoveQueued={(id) => later(id, null)}
+        {...edit}
+        onRemoveQueued={remove}
       />
     );
   }
@@ -133,12 +137,7 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
   return (
     <div className="code-prep-box">
       {waiting.length > 0 && (
-        <StatusLine
-          state="idle"
-          queued={waiting}
-          onEditQueued={(id, text) => later(id, text)}
-          onRemoveQueued={(id) => later(id, null)}
-        />
+        <StatusLine state="idle" queued={waiting} {...edit} onRemoveQueued={remove} />
       )}
       <div className="code-prep" role="status">
         <WorkingIndicator size={14} />
