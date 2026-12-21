@@ -1,17 +1,24 @@
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { useStore } from '../../lib/store';
 import { Dialog } from '../../ui';
 import { closeSettings, settingsDialog } from './dialog-store';
+import { fetchOnce } from './fetch-once';
 import { peelEscapeLayer } from './runtime';
 import './palette';
 import { settingsStrings } from './strings';
 
 /**
- * Everything inside the dialog is loaded the first time it opens: the pages
- * and their styles are no part of the app's start.
+ * Everything inside the dialog is no part of the app's start: the pages and
+ * their styles are fetched once the window is at rest, so the first opening
+ * finds them on hand and draws them with the dialog, as every later one does.
  */
-const SettingsWorkspace = lazy(() => import('./SettingsWorkspace'));
+const workspace = fetchOnce(() => import('./SettingsWorkspace'));
+/** Opened before the fetch has ended, the dialog waits for its pages through this one. */
+const AwaitedWorkspace = lazy(workspace.load);
+
+/** How long after the start the pages are fetched at the latest, when the window never rests. */
+const FETCH_WITHIN_MS = 4000;
 
 /**
  * The Settings dialog (Ctrl+,). Its pages, rows and search index come from
@@ -22,6 +29,20 @@ export function SettingsDialog() {
   const s = useStrings(settingsStrings);
   const { open } = useStore(settingsDialog);
   const searchField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const idle = window.requestIdleCallback?.(
+      // A fetch that fails here is tried again by the opening.
+      () => void workspace.load().catch(() => undefined),
+      { timeout: FETCH_WITHIN_MS },
+    );
+    return () => {
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+    };
+  }, []);
+  // Chosen as the dialog opens and kept while it is open: pages that arrive meanwhile come in
+  // through the one that waits for them, and are not drawn a second time.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: chosen again at each opening
+  const Workspace = useMemo(() => workspace.ready() ?? AwaitedWorkspace, [open]);
   return (
     <Dialog
       open={open}
@@ -37,7 +58,7 @@ export function SettingsDialog() {
       }}
     >
       <Suspense fallback={null}>
-        <SettingsWorkspace searchField={searchField} />
+        <Workspace searchField={searchField} />
       </Suspense>
     </Dialog>
   );
