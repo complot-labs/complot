@@ -33,7 +33,8 @@ export default defineDomain('hosting', {
       inspect: (folder) => git.inspect(folder),
     });
     ctx.provide('hosting', service);
-    service.start();
+    // Its first look asks for the account's token and the network: once the window shows.
+    ctx.afterLaunch(() => service.start());
     ctx.onShutdown(() => service.shutdown());
 
     return {

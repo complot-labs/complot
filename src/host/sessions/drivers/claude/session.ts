@@ -330,6 +330,10 @@ export class ClaudeSession implements DriverSession {
     this.#deps.onGone?.();
   }
 
+  background(): boolean {
+    return this.#mapper.background > 0;
+  }
+
   /** The tool's usage report, asked on this session's own process; `null` once it is closing. */
   usage(): Promise<unknown> | null {
     if (this.#closing) return null;

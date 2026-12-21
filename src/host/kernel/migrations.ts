@@ -34,6 +34,25 @@ const LEDGER = `
 `;
 
 /**
+ * Whether a database that already holds something has steps to run: what is there is copied
+ * first. A new, empty one has nothing to keep.
+ */
+export function hasPendingMigrations(db: Database, plans: readonly MigrationPlan[]): boolean {
+  const ledger = db.prepare("SELECT 1 FROM sqlite_master WHERE name = '_migrations'").get();
+  if (ledger === undefined) return false;
+  const counts = new Map(
+    (
+      db.prepare('SELECT domain, COUNT(*) AS n FROM _migrations GROUP BY domain').all() as {
+        domain: string;
+        n: number;
+      }[]
+    ).map(({ domain, n }) => [domain, n]),
+  );
+  if (counts.size === 0) return false;
+  return plans.some(({ domain, migrations }) => (counts.get(domain) ?? 0) < migrations.length);
+}
+
+/**
  * Brings every domain's schema up to date, in plan order. Each migration runs
  * in its own transaction together with its ledger row.
  * Returns how many migrations were applied.

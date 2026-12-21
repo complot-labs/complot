@@ -84,6 +84,22 @@ export class Profiles {
     return ses;
   }
 
+  /** The profile's storage was opened in this run. */
+  isOpen(profile: ProfileId): boolean {
+    return this.#sessions.has(profile);
+  }
+
+  /**
+   * Clears what an open profile keeps only to be faster: the pages it downloaded and their
+   * compiled code. Never its cookies nor what its sites stored (`clearCache` holds neither).
+   */
+  async clearCaches(profile: ProfileId): Promise<void> {
+    const ses = this.#sessions.get(profile);
+    if (ses === undefined) return;
+    await ses.clearCache();
+    await ses.clearCodeCaches({});
+  }
+
   /**
    * Writes what a profile's pages stored (cookies, site storage) to disk now rather than when
    * the engine gets round to it, at most every few seconds: a sign-in made a moment ago is still

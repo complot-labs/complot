@@ -106,6 +106,7 @@ export class ClaudeMapper {
   #counter = 0;
   /** The session's slash commands by name, once it said; null before. */
   #commands: string[] | null = null;
+  #background = 0;
   #terminalCommands: ReadonlySet<string> = new Set();
   readonly #descriptions = new Map<string, string>();
 
@@ -158,6 +159,11 @@ export class ClaudeMapper {
       .filter((name) => !this.#terminalCommands.has(name))
       .map((name) => ({ name, description: this.#descriptions.get(name) ?? null }));
     return { type: 'commands', commands };
+  }
+
+  /** Commands and sub-agents the session runs in the background, as the tool last listed them. */
+  get background(): number {
+    return this.#background;
   }
 
   map(message: unknown): DriverEvent[] {
@@ -220,6 +226,12 @@ export class ClaudeMapper {
         if (this.#commands !== null) events.push(this.#commandsEvent());
         return;
       }
+      case 'background_tasks_changed':
+        // Every task still going on, each time that changes; the ones that are no work are marked.
+        this.#background = list(m.tasks)
+          .map(obj)
+          .filter((task) => task !== null && task.ambient !== true).length;
+        return;
       case 'status':
         if (mode !== null) {
           events.push({ type: 'control', id: 'permissionMode', value: this.#o.modeName(mode) });

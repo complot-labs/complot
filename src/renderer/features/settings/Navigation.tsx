@@ -136,7 +136,7 @@ export function Navigation({
         tabIndex={spec.id === current || (current === null && items.length === 0) ? 0 : -1}
         onClick={() => onPick(spec.id)}
       >
-        <Icon name={spec.icon as IconName} />
+        <Icon name={spec.icon as IconName} filled={spec.id === current} />
         {!rail && <span className="settings-nav-name">{name}</span>}
       </button>
     );
