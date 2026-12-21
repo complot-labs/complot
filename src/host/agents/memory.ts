@@ -176,8 +176,10 @@ export class MemoryStore {
 
   /**
    * The facts placed in a session's instructions: those that match the
-   * conversation's subject first, then the most recently used or written, as
-   * many as fit in `budget` characters. The rest stay reachable with `recall`.
+   * conversation's subject first, then the most recently written, as many as
+   * fit in `budget` characters. The rest stay reachable with `recall`. The
+   * same facts in the same order until one is written, changed or forgotten:
+   * a recall moves nothing (`composeInstructions` says why).
    */
   forInstructions(
     agentId: string,
@@ -191,7 +193,7 @@ export class MemoryStore {
       this.#db
         .prepare(
           `SELECT * FROM agents_memories WHERE agent_id = ?
-           ORDER BY COALESCE(last_used_at, updated_at) DESC, seq DESC LIMIT 300`,
+           ORDER BY updated_at DESC, seq DESC LIMIT 300`,
         )
         .all(agentId) as unknown as MemoryRow[]
     ).map(toMemory);

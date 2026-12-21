@@ -1,9 +1,11 @@
-import type {
-  Routine,
-  RoutineRun,
-  RoutineSchedule,
-  RunOutcome,
-  ToolWait,
+import {
+  ROUTINE_TARGETS,
+  type Routine,
+  type RoutineRun,
+  type RoutineSchedule,
+  type RoutineTarget,
+  type RunOutcome,
+  type ToolWait,
 } from '../../shared/agents';
 import { type EndedBy, type Ending, type Life, parseLife } from '../../shared/routine-life';
 import type { Database } from '../kernel/database';
@@ -11,6 +13,11 @@ import { endInstant } from './schedule';
 
 /** Runs kept per routine; older ones are dropped. */
 export const RUNS_KEPT = 200;
+
+/** Where a routine runs, read from storage or a file; anything else is the main conversation. */
+export function routineTarget(raw: unknown): RoutineTarget {
+  return ROUTINE_TARGETS.find((target) => target === raw) ?? 'main';
+}
 
 /**
  * A run that waits for its tool: it runs once when that is over, whatever number of its times
@@ -139,7 +146,7 @@ function toRecord(row: RoutineRow): RoutineRecord {
     instruction: row.instruction,
     schedule: JSON.parse(row.schedule) as RoutineSchedule,
     timeZone: row.time_zone,
-    target: row.target === 'own' ? 'own' : 'main',
+    target: routineTarget(row.target),
     threadId: row.thread_id,
     active: row.active === 1,
     pausedReason: row.paused_reason as RoutineRecord['pausedReason'],
@@ -378,11 +385,51 @@ export class RoutineStore {
       .run(...values.slice(1), record.id);
   }
 
-  remove(id: string): void {
+  /** Removes a routine and its runs; the conversations made for those runs, to delete with them. */
+  remove(id: string): string[] {
+    const conversations = this.freshOf(id);
     this.#db.prepare('DELETE FROM agents_routines WHERE id = ?').run(id);
+    return conversations;
   }
 
-  addRun(run: RoutineRun): void {
+  /** The run made this conversation for itself alone. */
+  markFresh(runId: string, threadId: string): void {
+    this.#db
+      .prepare('UPDATE agents_runs SET thread_id = ?, fresh = 1 WHERE id = ?')
+      .run(threadId, runId);
+  }
+
+  /** The conversations made for a routine's runs, that nobody else wrote in. */
+  freshOf(routineId: string): string[] {
+    const rows = this.#db
+      .prepare(
+        'SELECT thread_id AS id FROM agents_runs WHERE routine_id = ? AND fresh = 1 AND thread_id IS NOT NULL',
+      )
+      .all(routineId) as unknown as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
+  /** The routine whose run made this conversation, if one did. */
+  routineOfRun(threadId: string): string | null {
+    const row = this.#db
+      .prepare('SELECT routine_id AS id FROM agents_runs WHERE thread_id = ? AND fresh = 1')
+      .get(threadId) as { id: string } | undefined;
+    return row?.id ?? null;
+  }
+
+  /**
+   * The person wrote in a run's conversation: it is the agent's from now on, and no longer goes
+   * with the run. False when it was not a run's.
+   */
+  keepConversation(threadId: string): boolean {
+    const done = this.#db
+      .prepare('UPDATE agents_runs SET fresh = 0 WHERE thread_id = ? AND fresh = 1')
+      .run(threadId);
+    return Number(done.changes) > 0;
+  }
+
+  /** Adds a run and drops the oldest past `RUNS_KEPT`; the conversations made for those, to delete. */
+  addRun(run: RoutineRun): string[] {
     this.#db
       .prepare(
         `INSERT INTO agents_runs (id, routine_id, agent_id, thread_id, turn_id, scheduled_for,
@@ -408,12 +455,17 @@ export class RoutineStore {
         run.heldBy?.since ?? null,
       );
     // Bounded history per routine.
-    this.#db
+    const dropped = this.#db
       .prepare(
         `DELETE FROM agents_runs WHERE routine_id = ? AND id NOT IN (
-           SELECT id FROM agents_runs WHERE routine_id = ? ORDER BY scheduled_for DESC, rowid DESC LIMIT ?)`,
+           SELECT id FROM agents_runs WHERE routine_id = ? ORDER BY scheduled_for DESC, rowid DESC LIMIT ?)
+         RETURNING thread_id AS id, fresh`,
       )
-      .run(run.routineId, run.routineId, RUNS_KEPT);
+      .all(run.routineId, run.routineId, RUNS_KEPT) as unknown as {
+      id: string | null;
+      fresh: number;
+    }[];
+    return dropped.flatMap((row) => (row.fresh === 1 && row.id !== null ? [row.id] : []));
   }
 
   /** One run as stored (with what the run told the person). */

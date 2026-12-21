@@ -12,6 +12,7 @@ import {
 } from '../../shared/agents';
 import { POLICY_MODES, type PolicyMode } from '../../shared/browser';
 import { type AgentsCore, AgentsError } from './core';
+import { routineTarget } from './routines';
 
 const FORMAT = 'complot-agent';
 const VERSION = 1;
@@ -193,7 +194,7 @@ export async function importAgent(core: AgentsCore, content: string): Promise<Ag
           instruction: text(routine.instruction),
           schedule: routine.schedule,
           timeZone: text(routine.timeZone) === '' ? null : text(routine.timeZone),
-          target: routine.target === 'own' ? 'own' : 'main',
+          target: routineTarget(routine.target),
         },
         'agent',
       );
