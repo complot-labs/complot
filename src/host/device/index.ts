@@ -28,6 +28,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
+import { AndroidService, type AndroidServiceOptions } from './android/service';
 import { CHROME_TAG, chromeConfig, chromeScript, chromeUpdate } from './chrome';
 
 /**
@@ -45,6 +46,15 @@ export const deviceMigrations: readonly Migration[] = [
         project TEXT PRIMARY KEY,
         state TEXT NOT NULL,
         updated_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+  {
+    name: 'android-memory',
+    up: `
+      CREATE TABLE device_android (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       ) STRICT;
     `,
   },
@@ -214,6 +224,42 @@ export default defineDomain('device', {
       stopped = true;
       offBrowser();
     });
+
+    // The Android source: the SDK, its emulators and phones. Small values are kept in a table.
+    const memoryGet = ctx.db.prepare('SELECT value FROM device_android WHERE key = ?');
+    const memorySet = ctx.db.prepare(
+      `INSERT INTO device_android (key, value) VALUES (?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    );
+    const android = new AndroidService({
+      log: ctx.log,
+      env: process.env,
+      emit: ((event: 'androidFrame' | 'androidVideo', payload: never) =>
+        ctx.emit(event, payload)) as AndroidServiceOptions['emit'],
+      memory: {
+        get: (key) => {
+          const row = memoryGet.get(key) as { value?: unknown } | undefined;
+          return typeof row?.value === 'string' ? row.value : null;
+        },
+        set: (key, value) => {
+          memorySet.run(key, value);
+        },
+      },
+    });
+    // A thread that goes takes the emulators it started with it.
+    const offSessions = ctx.service('sessions').subscribe((event) => {
+      if (event.type === 'threadRemoved') void android.release({ threadId: event.threadId });
+    });
+    ctx.onShutdown(async () => {
+      offSessions();
+      await android.shutdown();
+    });
+    const serialOf = (params: unknown): string => {
+      const serial = v.nonEmpty(v.record(params).serial, 'serial', 100);
+      if (!/^[\w.:-]+$/.test(serial))
+        throw new RpcError('invalid_params', 'serial is not a device');
+      return serial;
+    };
 
     const cwdOf = (params: unknown): string => {
       const cwd = v.nonEmpty(v.record(params).cwd, 'cwd', 1000);
@@ -501,6 +547,69 @@ export default defineDomain('device', {
         }
         seenSet.run(project, p.state, Date.now());
       },
+
+      androidSdk: async () => {
+        const sdk = await android.sdk();
+        return sdk === null ? null : { root: sdk.root, emulator: sdk.emulator !== null };
+      },
+      androidStatus: () => android.status(),
+      androidPickSdk: (params) => {
+        const path = v.pathText(v.record(params).path, 'path');
+        if (!isAbsolute(path))
+          throw new RpcError('invalid_params', 'path must be an absolute path');
+        return android.pickSdk(path);
+      },
+      androidStart: (params) => {
+        const p = v.record(params);
+        return android.start(
+          v.nonEmpty(p.name, 'name', 200),
+          v.nonEmpty(p.tabId, 'tabId', 200),
+          v.nonEmpty(p.threadId, 'threadId', 200),
+        );
+      },
+      androidRelease: (params) =>
+        android.release({ tabId: v.nonEmpty(v.record(params).tabId, 'tabId', 200) }),
+      androidStop: (params) => android.stop(serialOf(params)),
+      androidWatch: async (params) => {
+        const p = v.record(params);
+        return {
+          mode: await android.watch(serialOf(params), {
+            width: v.int(p.width, 'width', 16, 8192),
+            height: v.int(p.height, 'height', 16, 8192),
+          }),
+        };
+      },
+      androidUnwatch: (params) => android.unwatch(serialOf(params)),
+      androidAck: (params) =>
+        android.ack(
+          serialOf(params),
+          v.int(v.record(params).seq, 'seq', 0, Number.MAX_SAFE_INTEGER),
+        ),
+      androidTouch: (params) => {
+        const p = v.record(params);
+        if (p.phase !== 'down' && p.phase !== 'move' && p.phase !== 'up') {
+          throw new RpcError('invalid_params', 'phase must be down, move or up');
+        }
+        return android.touch(
+          serialOf(params),
+          v.int(p.x, 'x', 0, 20_000),
+          v.int(p.y, 'y', 0, 20_000),
+          p.phase,
+        );
+      },
+      androidKey: (params) => {
+        const p = v.record(params);
+        const key = v.optStr(p.key, 'key', 40);
+        const text = v.optStr(p.text, 'text', 2000);
+        if (key === undefined && text === undefined) {
+          throw new RpcError('invalid_params', 'a key or a text is needed');
+        }
+        return android.key(serialOf(params), key, text);
+      },
+      androidRotate: (params) => android.rotate(serialOf(params)),
+      androidExpoGo: (params) => android.hasExpoGo(serialOf(params)),
+      androidOpenExpo: (params) =>
+        android.openExpo(serialOf(params), v.int(v.record(params).port, 'port', 1, 65535)),
     };
   },
 });

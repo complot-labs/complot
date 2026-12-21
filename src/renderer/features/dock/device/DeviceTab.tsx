@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   bezelAt,
   type DeviceSpec,
@@ -7,28 +7,27 @@ import {
   PHONES,
   type PhoneModel,
   phoneById,
-  type ServerStatus,
 } from '../../../../shared/device';
-import { type ExpoProject, INSTALL_WEB_COMMAND } from '../../../../shared/expo';
+import type { ExpoProject } from '../../../../shared/expo';
 import { reportError } from '../../../lib/errors';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { useWindowVisibility } from '../../../lib/visibility';
-import { Button } from '../../../ui/Button';
 import { EmptyState } from '../../../ui/EmptyState';
 import { IconButton } from '../../../ui/IconButton';
 import { Menu, MenuRadioGroup, MenuRadioItem } from '../../../ui/Menu';
 import { Popover } from '../../../ui/Popover';
-import { toast } from '../../../ui/Toast';
 import { BrowserView } from '../../browser/BrowserView';
 import { useBrowserTab } from '../../browser/views';
-import { panel, type ThreadContext } from '../../code/workbench';
-import { openTab, showTab } from '../actions';
+import type { ThreadContext } from '../../code/workbench';
 import { useCoverWhenOverlapped } from '../browser/useCoverWhenOverlapped';
 import type { DockTabProps } from '../kinds';
 import { Loading, PreparingWorkspace } from '../parts/Waiting';
-import { detect, useProject } from './projects';
+import { AndroidSource } from './AndroidSource';
+import { SourceMenu, useRoom, Waits } from './parts';
+import { useProject } from './projects';
 import { ScanCode } from './ScanCode';
+import { useExpoServer } from './server';
 import { readDeviceState } from './sources';
 import { deviceStrings } from './strings';
 import './device-tab.css';
@@ -52,8 +51,9 @@ export default function DeviceTab({ tab, context, remember }: DockTabProps) {
       </div>
     );
   }
+  const Source = readDeviceState(tab.state).source === 'android' ? AndroidSource : WebSource;
   return (
-    <WebSource
+    <Source
       tabId={tab.id}
       raw={tab.state}
       context={context}
@@ -63,68 +63,8 @@ export default function DeviceTab({ tab, context, remember }: DockTabProps) {
   );
 }
 
-/** How often the server is asked, by what it said last: a start is followed closely. */
 /** How soon the link is asked again while the server has not given one. */
 const LINK_RETRY_MS = 3000;
-
-const POLL_MS: Readonly<Record<ServerStatus['state'], number>> = {
-  running: 8000,
-  starting: 1500,
-  stopped: 4000,
-};
-
-function useServer(
-  cwd: string,
-  sessionId: string | null,
-  active: boolean,
-  afterPoll: () => void,
-): readonly [ServerStatus | undefined, string | null, () => void] {
-  const [answer, setAnswer] = useState<{
-    readonly status: ServerStatus;
-    readonly sessionId: string | null;
-  } | null>(null);
-  const [nudge, setNudge] = useState(0);
-  const after = useRef(afterPoll);
-  after.current = afterPoll;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `nudge` asks again at once
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
-    let timer = 0;
-    let lastError = '';
-    const poll = async (): Promise<void> => {
-      let wait = POLL_MS.stopped;
-      try {
-        const next = await host.call('device.status', { cwd, sessionId });
-        if (!live) return;
-        setAnswer((previous) =>
-          previous !== null &&
-          previous.sessionId === sessionId &&
-          JSON.stringify(previous.status) === JSON.stringify(next)
-            ? previous
-            : { status: next, sessionId },
-        );
-        after.current();
-        wait = POLL_MS[next.state];
-      } catch (error) {
-        if (!live) return;
-        // Said once per kind of failure; the next look tries again.
-        const said = String(error);
-        if (said !== lastError) reportError('error', error);
-        lastError = said;
-      }
-      timer = window.setTimeout(() => void poll(), wait);
-    };
-    void poll();
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [cwd, sessionId, active, nudge]);
-  const refresh = useCallback(() => setNudge((n) => n + 1), []);
-  // Which terminal the answer is about: a press is not answered by a look from before it.
-  return [answer?.status, answer?.sessionId ?? null, refresh] as const;
-}
 
 /** The page of the device's own browser: opened the first time it is needed, again if it closed. */
 function useDevicePage(
@@ -149,7 +89,7 @@ function useDevicePage(
   return gone || page === undefined ? null : tabId;
 }
 
-interface WebSourceProps {
+export interface WebSourceProps {
   readonly tabId: string;
   readonly raw: Readonly<Record<string, unknown>>;
   readonly context: ThreadContext;
@@ -163,63 +103,19 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   const state = readDeviceState(raw);
   const shown = useWindowVisibility() !== 'hidden';
   const root = project.root;
-  // Without web support, each look at the server also looks at the folder again: an install
-  // finished in the terminal is noticed without a press.
-  const [status, answeredFor, refresh] = useServer(root, state.sessionId, shown, () => {
-    if (!project.web) void detect(root, true);
+  const { status, waiting, start, installWeb, showTerminal } = useExpoServer({
+    tabId,
+    state,
+    context,
+    project,
+    remember,
+    failed: s.startFailed,
   });
-  // From the press until the host has looked at the terminal it started, the start is under way.
-  const [pressed, setPressed] = useState<string | null>(null);
-  const waiting = pressed !== null && (pressed === '' || answeredFor !== pressed);
   const running = status?.state === 'running';
   const page = useDevicePage(state.tabId, running && project.web, remember);
   const model = phoneById(state.model);
   const port = running ? status.port : null;
   const link = useLink(root, port, state.sessionId, shown);
-
-  const inTerminal = async (run: () => Promise<{ readonly id: string }>, front: boolean) => {
-    try {
-      setPressed('');
-      const info = await run();
-      setPressed(info.id);
-      remember({ sessionId: info.id });
-      openTab(context, 'terminal', { sessions: [info.id] }, { intent: null });
-      // The phone stays in front while the server starts; an install is watched in its terminal.
-      if (!front) showTab(context, tabId, null);
-      refresh();
-    } catch (error) {
-      setPressed(null);
-      reportError('error', error);
-      toast({ text: s.startFailed, tone: 'error' });
-    }
-  };
-  const start = () =>
-    inTerminal(() => {
-      const plan = project.start;
-      return plan.kind === 'script'
-        ? host.call('terminal.runScript', { root, name: plan.name, owner: context.threadId })
-        : host.call('terminal.create', {
-            cwd: root,
-            command: plan.command,
-            title: 'Expo',
-            owner: context.threadId,
-          });
-    }, false);
-  const installWeb = () =>
-    inTerminal(
-      () =>
-        host.call('terminal.create', {
-          cwd: root,
-          command: INSTALL_WEB_COMMAND,
-          title: 'Expo',
-          owner: context.threadId,
-        }),
-      true,
-    );
-  const showTerminal =
-    state.sessionId === null
-      ? null
-      : () => panel.open({ kind: 'terminal', sessionId: state.sessionId });
 
   const phoneShown = running && project.web && page !== null;
   const words = status?.words ?? [];
@@ -260,6 +156,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
         <span className="dock-bar-title" title={root}>
           {project.name}
         </span>
+        <SourceMenu source="web" remember={remember} />
         {phoneShown && (
           <>
             <Menu
@@ -359,60 +256,6 @@ function useLink(
     };
   }, [cwd, port, sessionId, key, found, active]);
   return found ? link.value : null;
-}
-
-/** A state without a phone: one line, the server's own words when it said something, one action. */
-function Waits({
-  line,
-  words,
-  action,
-  icon,
-  onPress,
-}: {
-  readonly line: string;
-  readonly words: readonly string[];
-  readonly action: string | null;
-  readonly icon: 'play' | 'terminal' | 'download';
-  readonly onPress: (() => unknown) | null;
-}) {
-  return (
-    <EmptyState
-      line={line}
-      action={
-        <div className="dv-state">
-          {words.length > 0 && <pre className="dv-words">{words.join('\n')}</pre>}
-          {action !== null && onPress !== null && (
-            <Button variant="outline" icon={icon} onClick={onPress}>
-              {action}
-            </Button>
-          )}
-        </div>
-      }
-    />
-  );
-}
-
-/** Measures the box the phone may take (its content box). */
-function useRoom(box: RefObject<HTMLElement | null>): { width: number; height: number } | null {
-  const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
-  useEffect(() => {
-    const element = box.current;
-    if (element === null) return;
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect === undefined) return;
-      const width = Math.floor(rect.width);
-      const height = Math.floor(rect.height);
-      setRoom((previous) =>
-        previous !== null && previous.width === width && previous.height === height
-          ? previous
-          : { width, height },
-      );
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [box]);
-  return room;
 }
 
 /**

@@ -33,7 +33,8 @@ function extra(): DockKindExtra {
     useLook,
     afterClose: (tab: DockTab, context: ThreadContext) => {
       const state = readDeviceState(tab.state);
-      SOURCES[state.source].release(state);
+      // Every source lets go, not only the one in front: a tab may have used both.
+      for (const source of Object.values(SOURCES)) source.release(state, tab.id);
       closedIn(context);
     },
   };
