@@ -221,6 +221,14 @@ export function sessionConfig(options: SessionOptions): {
     // of the installed tool's server config with the values auto, prompt,
     // writes, approve). Anyone else's server keeps the approval policy.
     if (server.own === true) entry.default_tools_approval_mode = OWN_SERVER_APPROVAL;
+    // A server that asks nothing itself: only the tools it names go through, each by its
+    // own entry (`mcp_servers.<name>.tools.<tool>.approval_mode`, the installed tool's
+    // per-tool server config); the rest keep the approval policy.
+    else if (server.allowAhead !== undefined && server.allowAhead.length > 0) {
+      entry.tools = Object.fromEntries(
+        server.allowAhead.map((tool) => [tool, { approval_mode: OWN_SERVER_APPROVAL }]),
+      );
+    }
     config[`mcp_servers.${name}`] = entry;
   });
   return { config, env };

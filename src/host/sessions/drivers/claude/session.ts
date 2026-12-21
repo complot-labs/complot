@@ -200,7 +200,7 @@ export class ClaudeSession implements DriverSession {
       limits: deps.limits,
       strings: deps.strings,
       modeName: (mode) => modeName(deps.catalog, mode),
-      ownTools: ownServerRules(options.toolServers),
+      ownTools: appServerKeys(options.toolServers),
     });
     const controls = options.controls;
     const mode = controls.permissionMode ?? carefulMode(deps.catalog);
@@ -512,9 +512,24 @@ export class ClaudeSession implements DriverSession {
  * following the permission mode.
  */
 export function ownServerRules(servers: SessionOptions['toolServers']): string[] {
+  return servers.flatMap((server) => {
+    const key = serverKey(server.name);
+    if (server.own === true) return [key];
+    // A server that asks nothing itself: only the tools it names, one rule each
+    // (`mcp__server__tool_name`, the installed SDK's fully qualified form).
+    return (server.allowAhead ?? []).map((tool) => `${key}__${tool}`);
+  });
+}
+
+/** The app's servers, as the tool keys their tools: lookups of them are plumbing, not steps. */
+export function appServerKeys(servers: SessionOptions['toolServers']): string[] {
   return servers
-    .filter((server) => server.own === true)
-    .map((server) => `mcp__${server.name.replace(/[^A-Za-z0-9_-]/g, '_')}`);
+    .filter((server) => server.own === true || server.allowAhead !== undefined)
+    .map((server) => serverKey(server.name));
+}
+
+function serverKey(name: string): string {
+  return `mcp__${name.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 }
 
 function ruleText(rule: { toolName: string; ruleContent?: string }): string {

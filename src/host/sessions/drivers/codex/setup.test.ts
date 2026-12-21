@@ -268,6 +268,31 @@ describe('session configuration', () => {
     expect(config['mcp_servers.app-notes']).not.toHaveProperty('default_tools_approval_mode');
   });
 
+  it('approves only the named looking tools of a side panel server, each by its own entry', () => {
+    const seen = new Collector();
+    const { config } = sessionConfig(
+      seen.options({
+        controls: { approvalPolicy: 'untrusted' },
+        toolServers: [
+          {
+            name: 'complot-panel',
+            url: 'http://127.0.0.1:4000/mcp/panel',
+            headers: { Authorization: 'Bearer abc123' },
+            allowAhead: ['read', 'screenshot'],
+            preload: true,
+          },
+        ],
+      }),
+    );
+    // `tools.<tool>.approval_mode` is the installed tool's per-tool server config (0.179.0):
+    // the rest of the server keeps the approval policy, so no server-wide approval.
+    const entry = config['mcp_servers.complot-panel'];
+    expect(entry).toMatchObject({
+      tools: { read: { approval_mode: 'approve' }, screenshot: { approval_mode: 'approve' } },
+    });
+    expect(entry).not.toHaveProperty('default_tools_approval_mode');
+  });
+
   it('builds the message: text, attached paths and fenced selections, then images', () => {
     const input = buildInput({
       text: 'Look',
