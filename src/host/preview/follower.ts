@@ -301,17 +301,20 @@ export class PreviewFollower {
     if (this.#stopped) return;
 
     const printedNow = [...record.printed].reverse().map((item) => item.url);
+    const shown = previous?.kind === 'server' ? [previous.url] : [];
     let url = await this.#firstPage([
       ...printedNow,
       ...terminalAddresses(this.#o.terminals(), threadId, cwd),
-      ...(previous?.kind === 'server' ? [previous.url] : []),
+      ...shown,
     ]);
-    // A server prints its address a moment before it answers.
-    const deadline = this.#now() + (this.#o.answerWaitMs ?? 15_000);
-    while (url === null && phase === 'end' && printedNow.length > 0 && !this.#stopped) {
+    // A server prints its address a moment before it answers; one already shown may be busy.
+    const waitMs = this.#o.answerWaitMs ?? 15_000;
+    const deadline = this.#now() + (printedNow.length > 0 ? waitMs : Math.min(waitMs, 3000));
+    const again = [...printedNow, ...shown];
+    while (url === null && phase === 'end' && again.length > 0 && !this.#stopped) {
       if (this.#now() > deadline) break;
       await this.#wait(1000);
-      url = await this.#firstPage(printedNow);
+      url = await this.#firstPage(again);
     }
     if (
       url === null &&
@@ -362,7 +365,8 @@ export class PreviewFollower {
         });
         if (address !== null) target = { kind: 'file', url: address, root: cwd, path };
       }
-    } else if (phase === 'end' && changedAny) {
+    } else if (phase === 'end' && (changedAny || printedNow.length > 0)) {
+      // The turn changed the project, or ran its server and the server is gone.
       target = {
         kind: 'start',
         root: project.root,
@@ -374,7 +378,7 @@ export class PreviewFollower {
     if (target === null && phase === 'end') {
       // Nothing new: what was shown stays (a server that stopped is offered to start again).
       target =
-        previous?.kind === 'server' && project !== null && changedAny
+        previous?.kind === 'server' && project !== null
           ? {
               kind: 'start',
               root: project.root,
@@ -391,8 +395,11 @@ export class PreviewFollower {
       if (key === record.said || key === keyOf(previous)) return;
       record.said = key;
     }
-    const newServer = target.kind === 'server' && keyOf(previous) !== key;
-    const news = phase === 'progress' || newServer || (shownChange && changedAny);
+    const moved = keyOf(previous) !== key;
+    const newServer = target.kind === 'server' && moved;
+    // A turn that ran the project's server and lost it offers the start at once.
+    const lostServer = target.kind === 'start' && moved && printedNow.length > 0;
+    const news = phase === 'progress' || newServer || lostServer || (shownChange && changedAny);
     const reload =
       phase === 'end' &&
       shownChange &&

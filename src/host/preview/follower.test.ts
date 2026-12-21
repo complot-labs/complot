@@ -173,6 +173,23 @@ describe('a turn that started a server', () => {
     expect(ranInFolder(cwd, null)).toBe(true);
   });
 
+  it('offers the start at once when the server the turn ran is gone at its end', async () => {
+    const cwd = folder({ 'package.json': '{"name":"menu","scripts":{"dev":"node server.js"}}', 'index.html': '' });
+    const run = follow({ cwd });
+    const change = await run.turn(run.command('Server running at http://localhost:4318/'));
+    expect(change).toMatchObject({ news: true, target: { kind: 'start', script: 'dev' } });
+  });
+
+  it('turns a shown server that stopped into its start, quietly', async () => {
+    const cwd = folder({ 'package.json': '{"scripts":{"dev":"vite"}}' });
+    const run = follow({
+      cwd,
+      stored: { target: { kind: 'server', url: 'http://localhost:5173/', root: cwd, refreshes: true } },
+    });
+    const change = await run.turn();
+    expect(change).toMatchObject({ news: false, target: { kind: 'start' } });
+  });
+
   it('of a data server and a page server, shows the page one', async () => {
     const cwd = folder({ 'package.json': '{"scripts":{"dev":"vite"}}' });
     const run = follow({
