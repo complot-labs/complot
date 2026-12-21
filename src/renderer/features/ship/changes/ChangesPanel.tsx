@@ -33,6 +33,8 @@ import {
   toast,
 } from '../../../ui';
 import { report } from '../../code/actions';
+import { useCodeData } from '../../code/state';
+import { redoChanges, sayUndone } from '../../code/undo';
 import {
   type PanelRequest,
   type ThreadContext,
@@ -81,9 +83,6 @@ export interface ChangesPanelProps {
 }
 
 type ScopeId = 'turn' | 'uncommitted' | 'branch' | 'commits';
-
-/** The turns undone from here while the app runs: what is undone is not offered again. */
-const undoneTurns = new Set<string>();
 
 interface LogEntry {
   readonly sha: string;
@@ -241,9 +240,11 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const scopeId: ScopeId = picked !== null && available.includes(picked) ? picked : fallback;
   const turn = turns.find((item) => item.turnId === turnId) ?? turns.at(-1) ?? null;
   const ready = plan !== null || state?.planError != null;
-  const turnKey = turn === null ? '' : `${threadId}:${turn.turnId}`;
-  const [, undoneChanged] = useState(0);
-  const turnUndone = undoneTurns.has(turnKey);
+  // What is undone is not offered again: its way back is. Neither exists while a turn works
+  // in the folder: it would write under the agent.
+  const undoneBy = turn?.undone ?? null;
+  const threadState = useCodeData().threads.get(threadId)?.state;
+  const canUndo = turn?.after != null && threadState !== 'running' && threadState !== 'waiting';
 
   const diffScope = useMemo<DiffScope | null>(() => {
     if (!ready) return null;
@@ -675,46 +676,30 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       .finally(() => setSending(false));
   };
 
-  const undoTurn = (): void => {
-    if (turn === null || allFiles.length === 0) return;
-    const paths = allFiles.map((file) => file.path);
-    // The confirm counts what the restore will do now: a file discarded since the turn is
-    // already as it was, so it is not counted, and the toast after says the same numbers.
-    host
-      .call('git.previewRestore', { folder, snapshot: turn.before, paths })
-      .then(async (planned) => {
-        if (planned.restored.length === 0 && planned.removed.length === 0) {
-          toast(s.nothingToUndo);
-          return;
-        }
-        // A file the turn created did not exist before it: undoing takes it away.
-        const yes = await confirm({
-          title: s.undoTurnTitle,
-          body: s.undoTurnBody(planned.restored.length, planned.removed.length),
-          confirmLabel: s.undo,
-          danger: true,
-        });
-        if (yes) restoreTurn(turn.before, paths);
-      })
-      .catch(fail);
-  };
-
-  const restoreTurn = (before: string, paths: readonly string[]): void => {
-    // What was staged of these files is the turn's work too: left staged, the next commit
-    // would bring back what was just undone. Unstaging loses nothing: the files are as
-    // they were before the turn either way.
-    const stagedNow = paths.filter((path) => changes.get(path)?.staged != null);
-    host
-      .call('git.restoreSnapshot', { folder, snapshot: before, paths: [...paths] })
-      .then(async (result) => {
-        if (stagedNow.length > 0) {
-          await host.call('git.unstage', { folder, paths: stagedNow, hunk: null });
-        }
-        undoneTurns.add(turnKey);
-        undoneChanged((count) => count + 1);
-        toast({ text: s.turnUndone(result.restored.length, result.removed.length), tone: 'ok' });
-      })
-      .catch(fail);
+  const undoTurn = async (): Promise<void> => {
+    if (turn === null) return;
+    const asked = { threadId, turnId: turn.turnId };
+    try {
+      // The confirm counts what the undo will do now: a file discarded since the turn is
+      // already as it was, so it is not counted, and the toast after says the same numbers.
+      const planned = await host.call('code.undoPreview', asked);
+      if (planned.restored.length === 0 && planned.removed.length === 0) {
+        toast(s.nothingToUndo);
+        return;
+      }
+      // A file the turn created did not exist before it: undoing takes it away.
+      const yes = await confirm({
+        title: s.undoTurnTitle,
+        body: s.undoTurnBody(planned.restored.length, planned.removed.length),
+        confirmLabel: s.undo,
+        danger: true,
+      });
+      if (!yes) return;
+      const result = await host.call('code.undoTurn', asked);
+      sayUndone(threadId, result, s.turnUndone(result.restored.length, result.removed.length));
+    } catch (error) {
+      report(error);
+    }
   };
 
   // ----------------------------------------------------------------- render
@@ -899,13 +884,27 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
             <span className="ship-totals">{s.viewedCount(viewed.size, allFiles.length)}</span>
           )}
           <span className="ship-grow" />
-          {scopeId === 'turn' && turnUndone && (
-            <span className="ship-totals" data-ship="turn-undone">
-              {s.turnUndoneTag}
-            </span>
+          {scopeId === 'turn' && undoneBy !== null && (
+            <>
+              <span className="ship-totals" data-ship="turn-undone">
+                {s.turnUndoneTag}
+              </span>
+              {canUndo && (
+                <Button
+                  variant="quiet"
+                  size={28}
+                  icon="redo"
+                  data-ship="redo-turn"
+                  onClick={() => void redoChanges(threadId, undoneBy)}
+                >
+                  {s.redo}
+                </Button>
+              )}
+            </>
           )}
           {scopeId === 'turn' &&
-            !turnUndone &&
+            undoneBy === null &&
+            canUndo &&
             (wide ? (
               // With room, the one action of this scope says what it does.
               <Button
@@ -913,7 +912,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
                 size={28}
                 icon="undo"
                 data-ship="undo-turn"
-                onClick={undoTurn}
+                onClick={() => void undoTurn()}
               >
                 {s.undoTurnShort}
               </Button>
@@ -923,7 +922,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
                 icon="undo"
                 size={28}
                 data-ship="undo-turn"
-                onClick={undoTurn}
+                onClick={() => void undoTurn()}
               />
             ))}
           <IconButton

@@ -66,6 +66,13 @@ export default defineDomain('notes', {
 
 Each agent has a browser profile of its own (`session/Partitions/agent-<id>`). The engine keeps every profile's cache of downloads under 100 MB (`disk-cache-size`), and `src/main/browser/cache-trim.ts` clears an agent's caches past 200 MB, some minutes after the start and every six hours, never while one of its pages is awake. It names the cache folders it may clear; cookies, site storage and sign-ins are not among them.
 
+## A thread's folder
+
+- The Code domain owns where a thread works; nothing else removes that folder. A worktree that was removed (its pull request merged, the thread archived, or by hand) leaves the thread `ready` with `folder: null`, and the next message makes it again before the tool starts (`sessions.addBeforeMessage` → `CodeService.beforeMessage` → `GitService.remakeWorktree`): at the path it had, on its own branch while that exists here or on the remote, else on a new one from the project's base. Never the project's own folder unless the person chose it.
+- A worktree goes in one step (`cleanupWorktree`): the folder is moved out of the way, which fails as a whole while a process stands in it, and only then git forgets it. The idle tools of the thread are closed first.
+- Files of a folder go back to an earlier state in one way, `code.undoTurn` / `code.putBack` → `GitService.restoreSnapshots`: refused while a thread works there, and the folder as it stands is kept as a snapshot before the first file changes (`code_undos`). The tool hears of it with its next message.
+- One status read serves everyone (`GitService.status`). A followed folder where only files changed costs that one read per burst: what the next step needs besides it is kept until a commit, a fetch or the settings move it. The window follows folders and has its project fetched (`git.watch`) only while the Code section is on screen.
+
 ## Shared registries (append-only: add your line, never reorder or reformat others)
 
 | Registry | File |
@@ -87,6 +94,8 @@ Each agent has a browser profile of its own (`session/Partitions/agent-<id>`). T
 **Add a setting.** Declare it in your domain's settings object (`src/shared/<domain>.ts`, e.g. `export const notesSettings = { sort: choice(['new', 'old'], 'new') }` with `choice`, `flag`, `integer`, `text` from `src/shared/setting.ts`); a new domain adds one line to `src/shared/settings-registry.ts`. Read it with `useSetting('notes.sort')` / `getSetting()` and write it with `setSetting()` in the renderer, `ctx.settings.get()` in the host. Changes are validated by the host, persisted, and broadcast as `settings.changed`. To show it in the dialog, export a `SettingsSection` (rows via `choiceRow()` or a `custom` control) from your feature and add one line to `settings-sections.ts`.
 
 **Add a migration.** Append `{ name, up }` (SQL string or `(db) => void`) to your domain's list (e.g. `src/host/notes/migrations.ts`). Position N is version N+1 per domain; each runs in its own transaction; never edit, reorder or rename a released one (the runner refuses).
+
+**Add or change a tool of the agents.** The person pays for every word of it: each session of each agent sends all of its tools' definitions and its instructions, so `src/host/agents/spend.test.ts` holds both to a budget. Say an argument once, on the first tool that takes it, and name it bare on the others. Limits (`maxLength`, `minimum`…) are never sent, only checked by the hub (`offered` and `checkInput` in `src/host/tools/schema.ts`). A tool keeps its name; an argument that changes shape keeps the old one readable (`unlisted`, `also`), because conversations that go on learned it. What moves (the time, what a team does, a fact learned elsewhere) goes behind the message (`turn-notes.ts`, `addTurnNote`), never in the instructions: a changed word there makes the tool's maker read the whole conversation again.
 
 **Add a feature with strings and shortcuts.** Put the interface in `src/renderer/features/<feature>/`. Strings: `strings.ts` with `defineStrings({ en: {…}, es: {…} })` (Spanish must match English keys and function signatures), read with `const s = useStrings(featureStrings)`. Every user-facing string goes through it; main's own strings live in `src/main/strings.ts`. Shortcuts: `shortcuts.ts` exporting `{ 'feature.action': { binding: 'Ctrl+K', scope: 'global' | 'code' | 'agents', label, run } }`, plus one line in `registries/shortcuts.ts`. Visual values come only from `src/renderer/styles/tokens.css` (see `docs/design.md`).
 

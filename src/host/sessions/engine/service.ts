@@ -36,6 +36,8 @@ export interface SessionContribution {
   readonly toolServers?: readonly ToolServerRef[];
   readonly env?: Readonly<Record<string, string>>;
   readonly additionalDirectories?: readonly string[];
+  /** The session starts without the person's own setup of the tool, where the tool can. */
+  readonly withoutPersonSetup?: boolean;
 }
 
 /** An answer to a request, with how it arrived: `via` is the app's, never a renderer's. */
@@ -48,6 +50,13 @@ export type AskAnswer = RequestAnswer & { readonly via: AnswerVia };
 export type SessionContributor = (
   thread: Thread,
 ) => SessionContribution | null | Promise<SessionContribution | null>;
+
+/**
+ * Words the owner of a thread sends the tool behind a message, never shown in the conversation:
+ * what moves between two messages (the time), which does not belong in the instructions, where a
+ * change makes the tool's maker read the whole conversation again. `null` for other threads.
+ */
+export type TurnNote = (thread: Thread) => string | null;
 
 /**
  * Why a domain refuses a message to one of its threads right now, in words
@@ -109,6 +118,26 @@ export interface CarryFile {
 
 /** Return `null` for threads that are not yours. Asked only when a carry is written. */
 export type CarrySource = (thread: Thread) => Promise<CarryContext | null> | CarryContext | null;
+
+/**
+ * What a domain has to do or to say before a message reaches the tool of one of its threads: the
+ * folder it works in is made again when it is gone, or the tool is told what the person did to
+ * its files since it last answered.
+ */
+export interface MessageBefore {
+  /** Said to the tool in front of the message, in one line. The person never reads it. */
+  readonly note: string | null;
+  /** The thread's folder was made again: a tool still open in the one before is closed first. */
+  readonly folderMade: boolean;
+  /** Called once the tool took the message, so the note is not said twice. */
+  readonly taken?: () => void;
+}
+
+/**
+ * Return `null` for threads that are not yours. The turn is on screen while this works; a
+ * rejection ends it as a session that did not open, with the error's own words.
+ */
+export type BeforeMessage = (thread: Thread) => Promise<MessageBefore | null>;
 
 /**
  * Where the usage a thread's tool reports goes when the thread runs in an added account: never
@@ -231,6 +260,8 @@ export interface SessionsService {
 
   /** Adds session parts to the threads a domain owns. Returns the remover. */
   addContributor(contributor: SessionContributor): () => void;
+  /** Adds words behind each message of a turn (`TurnNote`). Returns the remover. Test doubles leave it out. */
+  addTurnNote?(note: TurnNote): () => void;
   /**
    * Lets a domain refuse messages to the threads it owns (a paused agent).
    * Asked on every way a message reaches the tool: send, sendAndWait (also
@@ -306,6 +337,12 @@ export interface SessionsService {
    * remover. Optional: test doubles of the service leave it out.
    */
   addCarrySource?(source: CarrySource): () => void;
+  /**
+   * Lets a domain act before a message reaches the tool of one of its threads (`MessageBefore`),
+   * whoever sent it and however it came to its turn. Returns the remover. Optional: test doubles
+   * of the service leave it out.
+   */
+  addBeforeMessage?(before: BeforeMessage): () => void;
   /**
    * Adds files a turn made to its end (pictures under the answer, the rest as
    * cards): the Code section finds them in the turn's changes. Paths are

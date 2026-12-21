@@ -101,6 +101,11 @@ export const codeStrings = defineStrings({
         ? `1 uncommitted file is lost with ${them}`
         : `${files} uncommitted files are lost with ${them}`;
     },
+    /** In place of the count, or after it: worktrees git cannot read, so what they hold is not known. */
+    uncommittedUnknown: (worktrees: number) =>
+      worktrees === 1
+        ? 'One worktree could not be read: it may hold uncommitted files'
+        : `${worktrees} worktrees could not be read: they may hold uncommitted files`,
     /** A deleted thread's folder that something still held: said once, with the folder named before it. */
     folderLeft: 'This folder could not be deleted',
     showFolder: 'Show',
@@ -112,9 +117,19 @@ export const codeStrings = defineStrings({
     fileNotFound: (path: string) => `${path} was not found`,
     commandCopied: 'Command copied. Run it in a terminal.',
     filesPutBack: (count: number) => (count === 1 ? '1 file put back' : `${count} files put back`),
+    undo: 'Undo',
+    redo: 'Redo',
+    /** After a redo: the changes an undo took away are in the files again. */
+    changesBack: (count: number) =>
+      count === 0
+        ? 'The changes are in the files already'
+        : count === 1
+          ? 'Changes back in 1 file'
+          : `Changes back in ${count} files`,
     // Every file was already put back by hand: there is nothing left to undo.
     nothingToUndo: 'The files are already as before the turn',
     stopBeforeUndo: 'Stop the turn before undoing its changes',
+    folderAtWork: 'Another thread is working in this folder',
     couldNot: (reason: string) => `That did not work: ${reason}`,
     /** On the line of a tool's setup left for later: the tool asks again before the next message. */
     setupAgain: 'Ask again',
@@ -280,6 +295,10 @@ export const codeStrings = defineStrings({
         ? 'Se pierde 1 archivo sin commit'
         : `Se pierden ${files} archivos sin commit`;
     },
+    uncommittedUnknown: (worktrees: number) =>
+      worktrees === 1
+        ? 'No se pudo leer un worktree: puede tener archivos sin commit'
+        : `No se pudieron leer ${worktrees} worktrees: pueden tener archivos sin commit`,
     folderLeft: 'No se pudo eliminar esta carpeta',
     showFolder: 'Mostrar',
 
@@ -291,8 +310,17 @@ export const codeStrings = defineStrings({
     commandCopied: 'Comando copiado. Se ejecuta en una terminal.',
     filesPutBack: (count: number) =>
       count === 1 ? '1 archivo restaurado' : `${count} archivos restaurados`,
+    undo: 'Deshacer',
+    redo: 'Rehacer',
+    changesBack: (count: number) =>
+      count === 0
+        ? 'Los cambios ya están en los archivos'
+        : count === 1
+          ? 'Los cambios vuelven a estar en 1 archivo'
+          : `Los cambios vuelven a estar en ${count} archivos`,
     nothingToUndo: 'Los archivos ya están como antes del turno',
     stopBeforeUndo: 'Detener el turno antes de deshacer sus cambios',
+    folderAtWork: 'Otro hilo está trabajando en esta carpeta',
     couldNot: (reason: string) => `No funcionó: ${reason}`,
     setupAgain: 'Volver a preguntar',
     setupNothing: 'No hay nada que configurar ahora',

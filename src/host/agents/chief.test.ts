@@ -155,7 +155,9 @@ describe('one agent leads', () => {
 
     const told = core.instructionsOf(core.require(chief.id), null);
     expect(told).toContain('# Your team');
-    expect(told).toContain('- Writer (drafts posts) — Write in a plain voice. Now: paused.');
+    expect(told).toContain('- Writer (drafts posts) — Write in a plain voice.');
+    // What an agent does now moves: it goes with the message, never in here.
+    expect(told).not.toContain('paused');
     expect(told).toContain('Route each task to the agent that owns that kind of work');
     expect(told).toContain('never hand the same task to two agents at once');
     // It creates its agents itself (the default): never a second for a role one already has.
@@ -193,8 +195,9 @@ describe('one agent leads', () => {
     await say(chief.id, 'whoami');
     const thread = core.require(chief.id).mainThreadId as string;
     const session = texts(items(thread)).at(-1) ?? '';
-    expect(session).toContain('- Scout (finds sources). Now: free.');
-    expect(session).toContain('- Writer (drafts posts) — Write in a plain voice. Now: free.');
+    expect(session).toContain('- Scout (finds sources).');
+    expect(session).toContain('- Writer (drafts posts) — Write in a plain voice.');
+    expect(session).toContain('Your team now: everyone is free.');
     // The demo tool streams long instructions slowly on Windows timers.
   }, 30_000);
 });

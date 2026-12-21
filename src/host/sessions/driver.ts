@@ -118,6 +118,12 @@ export interface SessionOptions {
   readonly instructions: string | null;
   readonly toolServers: readonly ToolServerRef[];
   readonly additionalDirectories: readonly string[];
+  /**
+   * Start with what this session was given alone: none of the person's own setup of the tool
+   * (their plugins, tool servers, hooks, global notes). Their sign-in and every rule of theirs that
+   * restricts still hold. Only asked of drivers with the `ownSetup` capability.
+   */
+  readonly withoutPersonSetup?: boolean;
   /** Everything the session reports, in order. Never throws back into the driver. */
   onEvent(event: DriverEvent): void;
   /**
