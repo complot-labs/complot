@@ -320,7 +320,7 @@ describe('code over RPC', { timeout: 120_000 }, () => {
   });
 
   it('makes the copy from what the folder shows, with its environment files and uncommitted work, and keeps what is written meanwhile', async () => {
-    const { client } = await boot();
+    const { client, dataDir } = await boot();
     const seen = follow(client);
     const steps: string[] = [];
     client.on('code.workspaceChanged', (workspace) => {
@@ -405,6 +405,8 @@ describe('code over RPC', { timeout: 120_000 }, () => {
       null,
     );
     await client.call('code.remove', { threadIds: [threadId] });
+    // The thread is gone when the call answers; its folder is deleted behind.
+    await behind(dataDir);
     expect(existsSync(folder)).toBe(false);
   });
 

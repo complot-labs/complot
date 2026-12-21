@@ -1,8 +1,9 @@
+import { AlertDialog as Base } from '@base-ui/react/alert-dialog';
 import { useRef } from 'react';
 import { useStrings } from '../../../lib/i18n';
 import { createStore, useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
-import { Dialog } from '../../../ui/Dialog';
+import { useModalFlag } from '../../../ui/modal-state';
 import { uiStrings } from '../../../ui/strings';
 
 /** What goes with the threads besides their conversations, read from disk. */
@@ -73,47 +74,69 @@ export function askRemoval(ask: RemovalAsk): Promise<boolean> {
   });
 }
 
-/** Mounted once, by the sidebar. */
+/**
+ * Mounted once, by the sidebar. The kit's question (`ConfirmDialog`) with two things it does
+ * not have: a line that fills in after the box is up, and a confirm button that waits for it.
+ * Like every such question it closes only through one of its two buttons or Escape.
+ */
 export function RemovalQuestion() {
   const s = useStrings(uiStrings);
   const current = useStore(pending);
   const cancel = useRef<HTMLButtonElement>(null);
+  useModalFlag(current?.open === true);
   if (current === null) return null;
   const answer = (confirmed: boolean): void => close(current.resolve, confirmed);
   const waiting = current.check !== null && current.read === null;
   const worktrees = current.read?.worktrees ?? current.worktrees;
   return (
-    <Dialog
+    <Base.Root
       open={current.open}
-      // It closes only through one of its two buttons or Escape, as every such question does.
-      onOpenChange={(open, reason) => {
-        if (!open && reason !== 'outside-press') answer(false);
+      onOpenChange={(next) => {
+        if (!next) answer(false);
       }}
-      title={current.title}
-      description={
-        <span key={current.id} ref={keepRoom} className="code-removal-words">
-          {current.body(worktrees)}
-          {current.check !== null && worktrees > 0 && (
-            <span
-              className="code-removal-lost"
-              data-lost={current.read !== null && current.read.files > 0 ? '' : undefined}
-            >
-              {current.read === null ? current.checking : current.lost(current.read)}
-            </span>
-          )}
-        </span>
-      }
-      initialFocus={cancel}
-      actions={
-        <>
-          <Button ref={cancel} size={36} onClick={() => answer(false)}>
-            {s.cancel}
-          </Button>
-          <Button size={36} variant="danger" fill loading={waiting} onClick={() => answer(true)}>
-            {current.confirmLabel}
-          </Button>
-        </>
-      }
-    />
+    >
+      <Base.Portal>
+        <Base.Backdrop className="ui-backdrop" />
+        <Base.Viewport className="ui-dialog-viewport">
+          <Base.Popup
+            className="ui-dialog ui-glass"
+            data-weight="dialog"
+            data-size="sm"
+            initialFocus={cancel}
+          >
+            <div className="ui-dialog-head">
+              <Base.Title className="ui-dialog-title">{current.title}</Base.Title>
+              <Base.Description className="ui-dialog-text">
+                <span key={current.id} ref={keepRoom} className="code-removal-words">
+                  {current.body(worktrees)}
+                  {current.check !== null && worktrees > 0 && (
+                    <span
+                      className="code-removal-lost"
+                      data-lost={current.read !== null && current.read.files > 0 ? '' : undefined}
+                    >
+                      {current.read === null ? current.checking : current.lost(current.read)}
+                    </span>
+                  )}
+                </span>
+              </Base.Description>
+            </div>
+            <div className="ui-dialog-actions">
+              <Button ref={cancel} size={36} onClick={() => answer(false)}>
+                {s.cancel}
+              </Button>
+              <Button
+                size={36}
+                variant="danger"
+                fill
+                loading={waiting}
+                onClick={() => answer(true)}
+              >
+                {current.confirmLabel}
+              </Button>
+            </div>
+          </Base.Popup>
+        </Base.Viewport>
+      </Base.Portal>
+    </Base.Root>
   );
 }
