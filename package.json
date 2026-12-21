@@ -1,7 +1,7 @@
 {
   "name": "complot-desktop",
   "productName": "Complot",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "private": true,
   "description": "Complot desktop app",
   "type": "module",
