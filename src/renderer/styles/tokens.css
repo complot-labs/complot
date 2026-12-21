@@ -81,6 +81,13 @@
   --agent-pink-text: color-mix(in srgb, var(--agent-pink) 55%, var(--text));
   /* The ink of a character's eyes: dark on every agent color, in both modes. */
   --agent-eye: #15120e;
+  /*
+   * The agent's pointer over a page (layer/pointer.css). The page is the site's own, white or
+   * black whatever the app's mode, so the pointer's two edges are the same in both modes: a light
+   * rim that parts it from a dark page and a dark outline that parts it from a light one.
+   */
+  --pointer-rim: #ffffff;
+  --pointer-outline: #000000;
 
   /* Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). */
   --text-scale: 1;

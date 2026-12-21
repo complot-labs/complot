@@ -18,7 +18,7 @@ export interface AgentPointerProps {
   /** In view: the agent works on the page, or has just acted on it. Otherwise it fades. */
   readonly shown: boolean;
   readonly name: string;
-  /** The agent's colour: a token name (`--agent-<color>`). */
+  /** The agent's colour: a token name (`--agent-<color>`), or `accent` (the app's accent). */
   readonly color: string;
   /** Drawn smaller, over a small picture of the page. */
   readonly small?: boolean;
@@ -46,7 +46,7 @@ export function AgentPointer({
       className="ly-pointer-layer"
       data-idle={shown ? undefined : ''}
       data-small={small ? '' : undefined}
-      style={{ '--ly-color': `var(--agent-${color})` } as CSSProperties}
+      style={pointerColor(color)}
       aria-hidden="true"
     >
       {field !== null && state !== null && (
@@ -80,6 +80,19 @@ export function AgentPointer({
       </div>
     </div>
   );
+}
+
+/**
+ * The pointer's colour and the ink on it: an agent's colour (`--agent-<color>`, its ink the
+ * sheet's near-black), or `accent`, the app's accent with the accent's own ink (a Code thread's
+ * agent, which has no colour of its own).
+ */
+export function pointerColor(color: string): CSSProperties {
+  const vars: Record<string, string> =
+    color === 'accent'
+      ? { '--ly-color': 'var(--accent)', '--ly-ink': 'var(--on-accent)' }
+      : { '--ly-color': `var(--agent-${color})` };
+  return vars as CSSProperties;
 }
 
 /** Its resting place in a box: the middle, a little above, where the eye starts on a page. */
