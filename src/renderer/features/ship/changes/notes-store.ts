@@ -24,12 +24,13 @@ const changes = createStore(0);
 
 const keyOf = (threadId: string): string => `notes.${threadId}`;
 
-let watching = false;
-function watchRemovals(): void {
-  if (watching) return;
-  watching = true;
-  // A deleted thread takes its notes with it.
-  host.on('sessions.threadRemoved', ({ id }) => {
+/**
+ * A deleted thread takes its notes with it, whether or not they were looked at
+ * since the app started. Watched from the start (`registerShip`); returns the
+ * function that stops watching.
+ */
+export function watchThreadNotes(): () => void {
+  return host.on('sessions.threadRemoved', ({ id }) => {
     if (threadNotes(id).length > 0) write(id, NONE);
   });
 }
@@ -44,7 +45,6 @@ export function threadNotes(threadId: string): readonly LineNote[] {
 }
 
 function write(threadId: string, next: readonly LineNote[]): void {
-  watchRemovals();
   memory.set(threadId, next.length === 0 ? NONE : next);
   setDraft(keyOf(threadId), storedNotes(next));
   changes.set((count) => count + 1);
