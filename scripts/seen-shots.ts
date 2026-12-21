@@ -298,7 +298,7 @@ async function send(text: string): Promise<void> {
 
 /** Waits until the open thread is at rest. */
 async function ended(): Promise<void> {
-  const busy = page.locator('.code-main .th-status-state');
+  const busy = page.locator('.code-main [data-control="stop"]');
   await busy
     .first()
     .waitFor({ timeout: 6000 })

@@ -1075,7 +1075,6 @@ function Screen({ current }: { readonly current: View }) {
                   {workspace !== undefined && workspace.state !== 'ready' ? (
                     <PrepStatus
                       workspace={workspace}
-                      stop={hasText}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                     />
                   ) : (
