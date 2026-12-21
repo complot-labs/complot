@@ -43,7 +43,7 @@ import {
 import { notReadyWords } from './blocked';
 import { ChipBody } from './Chip';
 import { ContextStrip } from './ContextStrip';
-import { ControlsRow } from './controls/ControlsRow';
+import { type AddRun, ControlsRow } from './controls/ControlsRow';
 import { ModelControl } from './controls/ModelControl';
 import { can, sendKind, splitControls, whyNot } from './controls/model';
 import type { ControlScope } from './controls/parts';
@@ -160,6 +160,12 @@ export interface ComposerProps {
   readonly placeholder?: string;
   /** Project, workspace and base branch of a thread that has not started. */
   readonly contextStrip?: ContextStripProps;
+  /**
+   * A thread that has not started, in a repository: the same request on more tools.
+   * `add` stands beside the model (left out once no more may be added); `row`, the tools
+   * added, under the box.
+   */
+  readonly runs?: { readonly add: AddRun | undefined; readonly row: ReactNode };
   /**
    * A begun conversation that drives a coding tool: the pill is one calm line (attach, add, the
    * text, the model, the microphone, Send) that grows as the text does, and a quiet row stands
@@ -971,6 +977,7 @@ export function Composer(props: ComposerProps) {
           context={line ? null : context}
           recording={isRecording}
           bare={pill}
+          {...(props.runs === undefined ? {} : { addRun: props.runs.add })}
           onAttach={images ? () => openPicker(imageInput) : undefined}
           plus={{
             editor: editorRoot,
@@ -1012,6 +1019,7 @@ export function Composer(props: ComposerProps) {
         onAccept={accept}
         onClose={dismiss}
       />
+      {props.runs?.row}
       {contextStrip !== undefined && <ContextStrip {...contextStrip} />}
       {line && place !== undefined && (
         <PlaceRow {...place} access={access} scope={scope} context={context} anchor={card} />

@@ -19,6 +19,7 @@ export const cursorStrings = defineStrings({
     // Its usage is only on its own /usage screen (2026.09.02): nothing the app can ask for.
     limits: 'Cursor shows its usage only inside Cursor',
     instructions: 'Cursor reads instructions only from its own rule files, not per session',
+    look: 'Cursor can’t look at these pages: it has no way to allow looking ahead of time',
     // The controls' names; their values are the tool's own words.
     model: 'Model',
     mode: 'Mode',
@@ -40,6 +41,7 @@ export const cursorStrings = defineStrings({
     fork: 'Cursor no puede ramificar una conversación por su protocolo de agentes',
     limits: 'Cursor muestra su uso solo dentro de Cursor',
     instructions: 'Cursor lee instrucciones solo de sus propios archivos de reglas, no por sesión',
+    look: 'Cursor no puede mirar estas páginas: no tiene forma de permitir mirar de antemano',
     model: 'Modelo',
     mode: 'Modo',
     permissions: 'Permisos',

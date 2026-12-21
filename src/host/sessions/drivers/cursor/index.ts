@@ -145,6 +145,18 @@ export function entryOf(path: string): { node: string; script: string; version: 
 }
 
 /** Cursor's answer to a session while signed out: code -32000, "Authentication required". */
+/**
+ * The tool servers Cursor gets: all but those whose looking tools must be let through by
+ * name. Cursor's permissions are allow lists in its own configuration files, and its
+ * per-session flag approves whole servers (`--approve-mcps`, 2026.12.15): neither names one
+ * tool of one session, so such a server would ask before every look.
+ */
+export function withoutAhead(
+  servers: SessionOptions['toolServers'],
+): SessionOptions['toolServers'] {
+  return servers.filter((server) => server.allowAhead === undefined);
+}
+
 function isAuthError(error: unknown): boolean {
   if (!(error instanceof Error) || !/authentication required/i.test(error.message)) return false;
   return !(error instanceof RpcFailure) || error.code === AUTH_REQUIRED;
@@ -308,6 +320,7 @@ export class CursorDriver implements ProviderDriver {
         fork: words.fork,
         limits: words.limits,
         instructions: words.instructions,
+        look: words.look,
       },
       listsSessions: listsSessions(caps),
     };
@@ -379,7 +392,9 @@ export class CursorDriver implements ProviderDriver {
       start: this.#start(),
       hooks: this.#hooks(),
       words: () => acpWords('Cursor', this.#context.language),
-      session: { ...options, controls },
+      // A server that asks nothing itself needs its looking tools let through by name, and
+      // Cursor has no per-session way to do that (`missing.look`): it is left out.
+      session: { ...options, controls, toolServers: withoutAhead(options.toolServers) },
       clientVersion: this.#deps.clientVersion ?? '0.0.0',
       graceMs: 2_000,
       log: this.#context.log,

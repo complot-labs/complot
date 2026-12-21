@@ -21,7 +21,14 @@ import { countProcesses, loadRecording, type Replay, replay } from '../acp/repla
 import { driverContract, recorder } from '../contract.test-suite.ts';
 import { accountOfStatus } from './account.ts';
 import { launchArgs, parseModels } from './controls.ts';
-import { CursorDriver, cursorCandidates, entryOf, NO_UPDATE, newestVersion } from './index.ts';
+import {
+  CursorDriver,
+  cursorCandidates,
+  entryOf,
+  NO_UPDATE,
+  newestVersion,
+  withoutAhead,
+} from './index.ts';
 import { cursorStrings } from './strings.ts';
 
 const here = (name: string) => join(import.meta.dirname, 'fixtures', name);
@@ -144,6 +151,19 @@ describe('finding the cursor agent', () => {
       'cheap-1',
       '--force',
     ]);
+  });
+});
+
+describe('the app’s tool servers on Cursor', () => {
+  it('leaves out a server whose looking tools would need letting through by name', () => {
+    const memory = { name: 'complot-memory', url: 'http://127.0.0.1:9/m', headers: {}, own: true };
+    const panel = {
+      name: 'complot-panel',
+      url: 'http://127.0.0.1:9/p',
+      headers: {},
+      allowAhead: ['read'],
+    };
+    expect(withoutAhead([memory, panel])).toEqual([memory]);
   });
 });
 

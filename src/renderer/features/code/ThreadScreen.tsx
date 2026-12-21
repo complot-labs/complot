@@ -11,10 +11,12 @@ import {
   useState,
 } from 'react';
 import type { Suggestion } from '../../../shared/code';
-import type { Attachment, Item, RequestAnswer } from '../../../shared/sessions';
+import { MAX_RUNS } from '../../../shared/code-groups';
+import { panelCallWords } from '../../../shared/panel/words';
+import type { Attachment, Item, RequestAnswer, ToolCall } from '../../../shared/sessions';
 import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
-import { useStrings } from '../../lib/i18n';
+import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { confirm } from '../../ui/ConfirmDialog';
@@ -50,7 +52,7 @@ import {
   type ThreadSuggestion,
 } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
-import { resetSaid, UsageWarning } from '../usage';
+import { resetSaid, UsageWarning, useUsage } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -65,7 +67,12 @@ import {
   setUnread,
   startThread,
 } from './actions';
-import { loadControls, useControls } from './controls';
+import { startGroup } from './compare/actions';
+import { runnableTools } from './compare/model';
+import { RunsRow, startingValues } from './compare/RunsRow';
+import { addedRuns, addRun, useAddedRuns } from './compare/store';
+import { compareStrings } from './compare/strings';
+import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
 import { imageSource } from './images';
@@ -234,6 +241,8 @@ export function ThreadScreen() {
 
 function Screen() {
   const s = useStrings(codeStrings);
+  const language = useLanguage();
+  const runWords = useStrings(compareStrings);
   const data = useCodeData();
   const current = useView();
   const visible = useSectionVisible('code');
@@ -268,6 +277,16 @@ function Screen() {
       : (data.providers.find((entry) => entry.id === thread.providerId) ?? null);
   const folder =
     thread === undefined ? (resolved.project?.path ?? null) : folderOf(thread, workspace);
+  // One request on several tools: a new thread in a project that is a Git repository.
+  const canRunSeveral =
+    thread === undefined && resolved.project !== null && resolved.canWorktree && !resolved.reading;
+  const added = useAddedRuns();
+  const several = canRunSeveral && added.length > 0;
+  const usage = useUsage();
+  const runTools = useMemo(
+    () => runnableTools(data.providers, usage.limits),
+    [data.providers, usage.limits],
+  );
   const preparing = workspace?.state === 'preparing';
   const undecided = workspace?.state === 'failed';
 
@@ -291,11 +310,7 @@ function Screen() {
         : { ...thread.controls, ...(picked.key === key ? picked.values : {}) },
     [thread, chosen.controls, remembered, picked, key],
   );
-  const controls = useControls(
-    provider?.id ?? null,
-    values,
-    `${provider?.state ?? ''}:${provider?.version ?? ''}`,
-  );
+  const controls = useControls(provider?.id ?? null, values, controlsMark(provider, thread));
   // What the composer shows is what a new thread starts with, value by value.
   const shown = useMemo(() => {
     const all: Record<string, string> = { ...values };
@@ -369,7 +384,13 @@ function Screen() {
     if (thread === undefined) {
       const quiet = background.current;
       background.current = false;
-      await startThread({ text: message.text, attachments: message.attachments }, shown, quiet);
+      const first = { text: message.text, attachments: message.attachments };
+      // Tools added under the box: the same request on each, side by side.
+      if (canRunSeveral && addedRuns.get().length > 0) {
+        await startGroup(first, shown, addedRuns.get());
+        return;
+      }
+      await startThread(first, shown, quiet);
       return;
     }
     if (preparing) throw new Error(s.waitForWorkspace);
@@ -502,8 +523,8 @@ function Screen() {
   }, [context]);
   useEffect(() => () => activeThread.set(null), []);
 
-  const live = useRef({ thread, workspace, shown });
-  live.current = { thread, workspace, shown };
+  const live = useRef({ thread, workspace, shown, canRunSeveral });
+  live.current = { thread, workspace, shown, canRunSeveral };
 
   useEffect(
     () =>
@@ -542,10 +563,12 @@ function Screen() {
         insertText: (text) => composer.current?.insertText(text),
         send: (text) => {
           const now = live.current;
-          const work =
-            now.thread === undefined
-              ? startThread({ text, attachments: [] }, now.shown, false)
-              : sendToThread(now.thread.id, text, [], 'queue');
+          const work: Promise<unknown> =
+            now.thread !== undefined
+              ? sendToThread(now.thread.id, text, [], 'queue')
+              : now.canRunSeveral && addedRuns.get().length > 0
+                ? startGroup({ text, attachments: [] }, now.shown, addedRuns.get())
+                : startThread({ text, attachments: [] }, now.shown, false);
           work.catch(report);
         },
         focus: () => composer.current?.focus(),
@@ -689,6 +712,13 @@ function Screen() {
       ? null
       : {
           ...media,
+          // The side panel's page tools say what they did in words, never their identifier.
+          toolWords: (tool: ToolCall) =>
+            panelCallWords(
+              tool.name,
+              tool.detail?.type === 'generic' ? tool.detail.input : null,
+              language,
+            ),
           onOpenLink: (url: string) => {
             if (!panel.open({ kind: 'browser', url })) window.open(url, '_blank', 'noopener');
           },
@@ -878,7 +908,8 @@ function Screen() {
         },
         onAdd: () => void addProject(),
       },
-      ...(project !== null && resolved.canWorktree
+      // Several runs each take a worktree of their own: there is nothing to choose there.
+      ...(project !== null && resolved.canWorktree && !several
         ? {
             workspace: {
               value: resolved.workspace,
@@ -886,7 +917,7 @@ function Screen() {
             },
           }
         : {}),
-      ...(project !== null && resolved.canWorktree && resolved.workspace === 'worktree'
+      ...(project !== null && resolved.canWorktree && (resolved.workspace === 'worktree' || several)
         ? {
             branch: {
               value: resolved.baseRef ?? project.git.defaultBranch,
@@ -907,7 +938,7 @@ function Screen() {
           }
         : {}),
     };
-  }, [empty, project, resolved, data.projects]);
+  }, [empty, project, resolved, data.projects, several]);
 
   // -------------------------------------------------------------- render
 
@@ -1087,6 +1118,33 @@ function Screen() {
                 onStop={onStop}
                 {...(strip === undefined ? {} : { contextStrip: strip })}
                 {...(place === undefined ? {} : { place })}
+                {...(canRunSeveral
+                  ? {
+                      runs: {
+                        add:
+                          added.length < MAX_RUNS - 1
+                            ? {
+                                label: runWords.addRun,
+                                tools: runTools,
+                                onAdd: ({ providerId, modelId }: ProviderPick) => {
+                                  startingValues(providerId, modelId).then(
+                                    (values) => addRun(providerId, values),
+                                    report,
+                                  );
+                                },
+                              }
+                            : undefined,
+                        row: (
+                          <RunsRow
+                            runs={added}
+                            tools={runTools}
+                            providers={data.providers}
+                            onError={report}
+                          />
+                        ),
+                      },
+                    }
+                  : {})}
                 autoFocus
               />
             }

@@ -19,6 +19,7 @@ import { openDatabase } from '../kernel/database';
 import { startKernel } from '../kernel/kernel';
 import { setDriverLoadersForTests } from '../sessions';
 import { createDemoDriver } from '../sessions/drivers/demo';
+import { panelPages } from './index';
 import { bareAddress, History } from './store';
 
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -180,6 +181,29 @@ describe('browsing history', () => {
     expect(searchUrl(searchEngine('nope'), 'two words & more')).toBe(
       'https://duckduckgo.com/?q=two%20words%20%26%20more',
     );
+  });
+});
+
+describe('the side panel’s pages, as its agent sees them', () => {
+  it('are its browser tabs that hold a page, in order, the active one shown', () => {
+    const panel: DockLayout = {
+      tabs: [
+        { id: 'files', kind: 'files', state: {} },
+        { id: 'b1', kind: 'browser', state: { tabId: 'e1' } },
+        { id: 'b2', kind: 'browser', state: { tabId: null } },
+        { id: 'd1', kind: 'device', state: { tabId: 'e9' } },
+        { id: 'b3', kind: 'browser', state: { tabId: 'e2' } },
+      ],
+      activeId: 'b3',
+      closed: [],
+      width: null,
+      open: true,
+    };
+    expect(panelPages(panel)).toEqual([
+      { tabId: 'e1', kind: 'page', shown: false },
+      { tabId: 'e2', kind: 'page', shown: true },
+    ]);
+    expect(panelPages(null)).toEqual([]);
   });
 });
 

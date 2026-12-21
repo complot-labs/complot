@@ -389,6 +389,63 @@ describe('opencode driver, OpenCode 2 (replayed)', () => {
     expect(await session.setControl('agent', 'plan')).toBe('restartNeeded');
   });
 
+  it('lets the side panel’s looking tools through by name, asks before its acts under Ask first', async () => {
+    const { driver, played } = setup();
+    await driver.probe();
+    const panel = {
+      name: 'complot-panel',
+      url: 'http://127.0.0.1:9/mcp/panel',
+      headers: { Authorization: 'Bearer t' },
+      allowAhead: ['read', 'screenshot', 'console'],
+      preload: true,
+    };
+    const session = await driver.open(
+      recorder(CWD, { model: FREE, permissionMode: 'ask' }).options({ toolServers: [panel] }),
+    );
+    cleanup.push(() => session.close());
+    const env = played.processes[1]?.spec.env ?? {};
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+      permission?: Record<string, string>;
+      mcp?: Record<string, Record<string, unknown>>;
+    };
+    // `<server>_<tool>`, OpenCode's own name for a server's tool; the last matching rule wins,
+    // so the server's other tools ask and the named ones go through.
+    expect(Object.entries(config.permission ?? {})).toEqual([
+      ['edit', 'ask'],
+      ['bash', 'ask'],
+      ['external_directory', 'ask'],
+      ['complot-panel_*', 'ask'],
+      ['complot-panel_read', 'allow'],
+      ['complot-panel_screenshot', 'allow'],
+      ['complot-panel_console', 'allow'],
+    ]);
+    // Called directly, as 0.2.11 does for the app's servers: Code Mode off.
+    expect(config.mcp?.['complot-panel']).toMatchObject({ codemode: false, oauth: false });
+    const listed = played.processes[1]?.written.find((m) => m.method === 'session/new');
+    expect(JSON.stringify(listed?.params ?? {})).not.toContain('complot-panel');
+  });
+
+  it('leaves the side panel’s acts to OpenCode’s own settings under As configured', async () => {
+    const { driver, played } = setup();
+    await driver.probe();
+    const panel = {
+      name: 'complot-panel',
+      url: 'http://127.0.0.1:9/mcp/panel',
+      headers: {},
+      allowAhead: ['read'],
+      preload: true,
+    };
+    const session = await driver.open(
+      recorder(CWD, { model: FREE, permissionMode: 'config' }).options({ toolServers: [panel] }),
+    );
+    cleanup.push(() => session.close());
+    const env = played.processes[1]?.spec.env ?? {};
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+      permission?: Record<string, string>;
+    };
+    expect(config.permission).toEqual({ 'complot-panel_read': 'allow' });
+  });
+
   it('reads a version it does not know as the newest, and says so once', async () => {
     const { driver, commands, said } = setup(reporting('3.0.0'));
     const probe = await driver.probe();

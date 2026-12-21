@@ -1,0 +1,353 @@
+/*
+ * One request on several tools: the runs added under the message box, the
+ * group in the sidebar, the compare screen and the keep dialog. Every value
+ * is a token; the screen's own material paints, the cards separate with a line.
+ */
+
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* ── The tools added under the box ─────────────────────────────────────── */
+  .code-runs {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    margin-top: var(--space-4);
+  }
+  .code-run-line {
+    min-height: var(--h-control-sm);
+  }
+  .code-runs-label {
+    flex: none;
+    padding-inline-end: var(--space-4);
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+  }
+
+  /* ── The group in the sidebar: its runs one step further in ─────────────── */
+  .code-run-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .code-side .code-run-row > .ui-row {
+    padding-inline-start: var(--space-32);
+  }
+  .code-run-done {
+    display: inline-flex;
+    color: var(--text-3);
+  }
+
+  /* ── The compare screen ─────────────────────────────────────────────────── */
+  .code-compare {
+    flex: 1;
+    min-height: 0;
+  }
+  .code-compare-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-24);
+    width: 100%;
+    max-width: calc(var(--space-48) * 24);
+    margin-inline: auto;
+    padding: calc(var(--h-header) + var(--space-16)) var(--space-24) var(--space-32);
+  }
+  .code-compare-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-48) * 5), 1fr));
+    gap: var(--space-12);
+  }
+  .code-run-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+    padding: var(--space-12) var(--space-16);
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
+  }
+  .code-run-card-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .code-run-card-name {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-6);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .code-run-card-model {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+  }
+  .code-run-card-tool {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .code-run-card-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-12);
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .code-run-card-checks {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .code-run-card-answer {
+    display: -webkit-box;
+    flex: 1;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    &[data-tone="quiet"] {
+      color: var(--text-3);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
+  .code-run-card-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-8);
+  }
+
+  .code-compare-changes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .code-compare-label {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-weight: var(--weight-medium);
+  }
+  .code-compare-files {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .code-compare-file {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    width: 100%;
+    min-width: 0;
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: start;
+    &:hover {
+      background: var(--fill-1);
+      color: var(--text);
+    }
+    &[data-selected] {
+      background: var(--fill-2);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--accent);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  .code-compare-marks {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-6);
+  }
+  /* A run that did not touch the file keeps its place, faint: the columns line up down the list. */
+  .code-compare-mark {
+    display: inline-flex;
+    opacity: 0.25;
+    &[data-touched] {
+      opacity: 1;
+    }
+  }
+
+  .code-compare-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-12);
+    min-width: 0;
+  }
+  .code-compare-side {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+  }
+  .code-compare-side-head {
+    display: flex;
+    align-items: center;
+    min-height: var(--h-control);
+    padding-inline: var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .code-compare-diff {
+    min-width: 0;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+  }
+  .code-compare-note {
+    margin: 0;
+    padding: var(--space-12);
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .code-compare-hunk + .code-compare-hunk {
+    border-top: var(--hair) solid var(--line);
+  }
+  .code-compare-hunk-head {
+    padding: var(--space-4) var(--space-12);
+    overflow: hidden;
+    color: var(--text-3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .code-compare-line {
+    display: grid;
+    grid-template-columns: calc(var(--space-12) * 3) var(--space-16) 1fr;
+    min-width: max-content;
+    &[data-kind="add"] {
+      background: var(--diff-add-bg);
+    }
+    &[data-kind="del"] {
+      background: var(--diff-del-bg);
+    }
+  }
+  .code-compare-num {
+    padding-inline-end: var(--space-8);
+    color: var(--text-4);
+    text-align: end;
+    user-select: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .code-compare-sign {
+    color: var(--text-3);
+    user-select: none;
+  }
+  .code-compare-line[data-kind="add"] .code-compare-sign {
+    color: var(--diff-add);
+  }
+  .code-compare-line[data-kind="del"] .code-compare-sign {
+    color: var(--diff-del);
+  }
+  .code-compare-text {
+    padding-inline-end: var(--space-12);
+    color: var(--text);
+    white-space: pre;
+  }
+  .code-compare-all {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .code-compare-all-field {
+    flex: 1;
+    min-width: 0;
+  }
+  @container card (width < 720px) {
+    .code-compare-pair {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* ── Keeping a run ──────────────────────────────────────────────────────── */
+  .code-keep {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+  }
+  .code-keep-reading {
+    margin: 0;
+    color: var(--text-3);
+  }
+  .code-keep-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .code-keep-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .code-keep-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .code-keep-name {
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .code-keep-what {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .code-keep-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-8);
+  }
+}

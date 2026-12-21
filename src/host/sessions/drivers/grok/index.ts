@@ -74,13 +74,19 @@ export const GROK_ENV: Readonly<Record<string, string>> = { GROK_DISABLE_AUTOUPD
  * The arguments for a session: an allow rule per app's own tool server, then
  * the agent. `--allow RULE` is Grok's own per-process permission rule (from
  * `grok --help`; `grok agent` refuses it, so it goes before the subcommand),
- * and `MCPTool(<server>__*)` covers every tool of one server. Anyone else's
- * server keeps following the permission mode.
+ * and `MCPTool(<server>__*)` covers every tool of one server. A server that
+ * asks nothing itself gets one rule per tool it names (`MCPTool(<server>__<tool>)`,
+ * the bundled documentation's `server__tool` form). Anyone else's server keeps
+ * following the permission mode.
  */
 export function sessionArgs(servers: SessionOptions['toolServers']): string[] {
-  const allow = servers
-    .filter((server) => server.own === true)
-    .flatMap((server) => ['--allow', `MCPTool(${server.name}__*)`]);
+  const allow = servers.flatMap((server) => {
+    if (server.own === true) return ['--allow', `MCPTool(${server.name}__*)`];
+    return (server.allowAhead ?? []).flatMap((tool) => [
+      '--allow',
+      `MCPTool(${server.name}__${tool})`,
+    ]);
+  });
   return [...allow, ...GROK_ARGS];
 }
 const CATALOG_TTL_MS = 10 * 60 * 1000;

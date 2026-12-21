@@ -428,6 +428,16 @@ try {
       },
     );
   if (passedAt !== null) await shot(app, page, named('4-after-send'));
+  // The message "Send to agent" made, drawn as a card: its folded lines opened.
+  const more = page.locator('.checks-note-more').first();
+  if (await more.isVisible().catch(() => false)) {
+    await more.click();
+    await shot(app, page, named('4b-card-open'));
+  } else {
+    say(
+      `the message card: ${(await page.locator('.checks-note').count()) > 0 ? 'drawn, nothing folded' : 'not drawn'}`,
+    );
+  }
   if (real) {
     const file = await page.evaluate(() => document.querySelector('.code-main')?.textContent ?? '');
     say(`thread text (end): ${file.replace(/\s+/g, ' ').slice(-400)}`);

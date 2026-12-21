@@ -14,7 +14,7 @@
  */
 
 import type { LayerAct, LayerModel } from './layer';
-import { choice, flag, integer } from './setting';
+import { flag, integer } from './setting';
 
 // ------------------------------------------------------------------ profiles
 
@@ -441,7 +441,13 @@ export type ViewsToMain =
    * The conversation layer over an agent's page (`shared/layer.ts`): drawn by
    * main over the page of `tabId`; `tabId: null` takes it away.
    */
-  | { readonly type: 'layer'; readonly tabId: string | null; readonly model: LayerModel | null };
+  | { readonly type: 'layer'; readonly tabId: string | null; readonly model: LayerModel | null }
+  /**
+   * The pointer of a Code thread's agent over a page of the side panel, while it works on it:
+   * the same layer as over an agent's page, with no conversation. `model: null` takes it
+   * away from `tabId` (and only from it).
+   */
+  | { readonly type: 'sideLayer'; readonly tabId: string; readonly model: LayerModel | null };
 
 /** Messages main sends the renderer on the views port. */
 export type MainToViews =
@@ -494,13 +500,10 @@ export const browserSettings = {
   /** Minutes an unseen tab stays loaded before it sleeps; 0 keeps every tab loaded. */
   sleepAfterMinutes: integer(15, { min: 0, max: 1440 }),
   /**
-   * Code threads get the browser toolset, acting in the person's browser. Off unless the
-   * person turns it on: every coding tool has its own web search and fetch, which its own
-   * access mode rules, while this browser asks before each new site whatever that mode is.
+   * A Code thread's agent sees the pages of that thread's side panel: it looks without
+   * asking, and the thread's access mode asks before it acts on them (the `panel` toolset).
    */
-  codeTools: flag(false),
-  /** What a Code thread's agent may do in the browser without asking. */
-  codeMode: choice(POLICY_MODES, 'guided'),
+  codeLook: flag(true),
 };
 
 // -------------------------------------------------------------------- helpers

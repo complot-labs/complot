@@ -20,6 +20,14 @@ export function appServerName(toolset: string): string {
 }
 
 /**
+ * Whether a server is one of the app's that works on web pages: an agent's browser
+ * (`browser`) or a Code thread's side panel (`panel`). Their calls are the browser's steps.
+ */
+export function isPageServer(server: string): boolean {
+  return server === appServerName('browser') || server === appServerName('panel');
+}
+
+/**
  * How a connected app's tool server name begins (`app-fastmail`): it keeps a
  * person's apps apart from the app's own toolsets. A step row names the app
  * without it ("Fastmail: send mail").

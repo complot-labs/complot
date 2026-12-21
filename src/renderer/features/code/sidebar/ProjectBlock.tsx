@@ -1,5 +1,7 @@
 import { type DragEvent, type MouseEvent, memo } from 'react';
 import type { ThreadWorkspace } from '../../../../shared/code';
+import type { RunGroup } from '../../../../shared/code-groups';
+import type { ProviderStatus, Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { setSetting } from '../../../lib/settings';
 import { ContextMenu } from '../../../ui/ContextMenu';
@@ -9,6 +11,8 @@ import { Menu } from '../../../ui/Menu';
 import { Row } from '../../../ui/Row';
 import { Tooltip } from '../../../ui/Tooltip';
 import { openNew, renameProject } from '../actions';
+import { GroupBlock } from '../compare/GroupBlock';
+import { sidebarEntries } from '../compare/model';
 import type { ProjectGroup } from '../derive';
 import { type PullRequestGlyph, setRenaming } from '../state';
 import { codeStrings } from '../strings';
@@ -34,6 +38,15 @@ export interface ProjectBlockProps {
   readonly drop: 'before' | 'after' | null;
   readonly onToggle: (projectId: string) => void;
   readonly onPick: (threadId: string, event: MouseEvent) => void;
+  /** Requests sent to several tools: their runs stand together under one row. */
+  readonly runs: SidebarRuns;
+}
+
+export interface SidebarRuns {
+  readonly byThread: ReadonlyMap<string, { readonly group: RunGroup }>;
+  readonly threads: ReadonlyMap<string, Thread>;
+  readonly providers: readonly ProviderStatus[];
+  readonly openGroupId: string | null;
 }
 
 /** A project and its threads: a folder row that folds, with a `+` and an overflow under the pointer. */
@@ -48,6 +61,7 @@ export const ProjectBlock = memo(function ProjectBlock({
   drop,
   onToggle,
   onPick,
+  runs,
 }: ProjectBlockProps) {
   const s = useStrings(codeStrings);
   const { project, threads } = group;
@@ -134,19 +148,33 @@ export const ProjectBlock = memo(function ProjectBlock({
             <p className="code-none">{s.noThreadsHere}</p>
           )
         ) : (
-          threads.map((thread) => (
-            <ThreadRow
-              key={thread.id}
-              thread={thread}
-              workspace={workspaces.get(thread.id)}
-              pullRequest={pullRequests.get(thread.id)}
-              open={openId === thread.id}
-              chosen={chosen.has(thread.id)}
-              together={chosen.has(thread.id) ? together : NONE}
-              renaming={renaming === `thread:${thread.id}`}
-              onPick={onPick}
-            />
-          ))
+          sidebarEntries(threads, runs.byThread).map((entry) =>
+            entry.kind === 'group' ? (
+              <GroupBlock
+                key={entry.group.id}
+                group={entry.group}
+                threads={entry.threads}
+                allThreads={runs.threads}
+                workspaces={workspaces}
+                providers={runs.providers}
+                open={runs.openGroupId === entry.group.id}
+                openThreadId={openId}
+                onPick={onPick}
+              />
+            ) : (
+              <ThreadRow
+                key={entry.thread.id}
+                thread={entry.thread}
+                workspace={workspaces.get(entry.thread.id)}
+                pullRequest={pullRequests.get(entry.thread.id)}
+                open={openId === entry.thread.id}
+                chosen={chosen.has(entry.thread.id)}
+                together={chosen.has(entry.thread.id) ? together : NONE}
+                renaming={renaming === `thread:${entry.thread.id}`}
+                onPick={onPick}
+              />
+            ),
+          )
         ))}
     </div>
   );

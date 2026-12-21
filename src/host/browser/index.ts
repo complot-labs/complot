@@ -10,13 +10,12 @@ import {
 import { RpcError } from '../../shared/rpc/errors';
 import { defineDomain } from '../kernel/domain';
 import type { SessionsEvent } from '../sessions/engine/service';
-import type { ApprovalHandler } from '../tools/types';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
-import type { BrowserTabEvent, SignedInTest } from './service';
+import type { BrowserTabEvent, PanelPages, SignedInTest } from './service';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
-import { grantTestHook, liveTurnHook } from './test-hooks';
+import { grantTestHook, liveTurnHook, panelTestHook } from './test-hooks';
 import { BrowserTools } from './toolset';
 import { WatchPages } from './watch-pages';
 
@@ -110,6 +109,12 @@ export default defineDomain('browser', {
         signedIn.add(test);
         return () => signedIn.delete(test);
       },
+      setPanelPages: (pages) => {
+        panelPages = pages;
+        return () => {
+          if (panelPages === pages) panelPages = null;
+        };
+      },
       allowSite: async (profile, origin) => {
         const site = webOrigin(origin);
         if (site === null) return;
@@ -126,6 +131,7 @@ export default defineDomain('browser', {
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const signedIn = new Set<SignedInTest>();
+    let panelPages: PanelPages | null = null;
     const browserTools = new BrowserTools({
       core,
       sites,
@@ -133,58 +139,28 @@ export default defineDomain('browser', {
       strings,
       rulesChanged: (profile) => ctx.emit('siteRulesChanged', { profile }),
       signedIn: (profile, url) => [...signedIn].some((test) => test(profile, url)),
+      panelPages: (threadId) => panelPages?.(threadId) ?? [],
     });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');
     const offToolset = tools.register(browserTools.definition());
+    const offPanel = tools.register(browserTools.panelDefinition());
 
-    // Code threads: the browser toolset in the person's browser, approvals asked in the thread.
-    const askInThread =
-      (threadId: string): ApprovalHandler =>
-      async (request, signal) => {
-        const s = strings();
-        const answer = await sessions.ask(
-          threadId,
-          {
-            id: '',
-            type: 'approval',
-            title: request.title,
-            detail:
-              request.detail === null
-                ? null
-                : { type: 'generic', input: request.detail, output: null },
-            questions: [],
-            choices: [
-              { id: 'allow', label: s.allow, role: 'allow' },
-              ...(request.origin === null
-                ? []
-                : [{ id: 'allowForSite', label: s.allowForSite, role: 'allowAlways' as const }]),
-              { id: 'deny', label: s.deny, role: 'deny', dismisses: true },
-            ],
-            state: 'pending',
-            answeredWith: null,
-            ...(request.address === undefined || request.address === null
-              ? {}
-              : { address: request.address }),
-          },
-          signal,
-        );
-        return answer.choiceId === 'allow' || answer.choiceId === 'allowForSite'
-          ? answer.choiceId
-          : 'deny';
-      };
+    // Code threads: the pages of the thread's own side panel. Looking goes through ahead of
+    // time; acting is asked for by the coding tool's own access mode, so no card of the app's.
     const offContributor = sessions.addContributor(async (thread) => {
       if (!core.available || thread.scope.kind === 'agent') return null;
-      if (!ctx.settings.get('browser.codeTools')) return null;
+      if (!ctx.settings.get('browser.codeLook')) return null;
       const grant = await tools.grant({
         sessionKey: `thread:${thread.id}`,
-        toolsets: ['browser'],
+        toolsets: ['panel'],
         label: thread.title,
         threadId: thread.id,
-        options: { browser: { profile: 'person', mode: ctx.settings.get('browser.codeMode') } },
-        requestApproval: askInThread(thread.id),
+        options: { panel: { thread: thread.id } },
+        requestApproval: null,
       });
-      return { toolServers: grant.servers };
+      // Offered up front: a tool that keeps tools behind a lookup calls these directly.
+      return { toolServers: grant.servers.map((server) => ({ ...server, preload: true })) };
     });
     const offSessions = sessions.subscribe((event: SessionsEvent) => {
       if (event.type === 'threadRemoved') tools.revoke(`thread:${event.threadId}`);
@@ -193,12 +169,14 @@ export default defineDomain('browser', {
     if (core.available) {
       void grantTestHook(tools, ctx.log);
       void liveTurnHook(sessions, ctx.log);
+      void panelTestHook(sessions, ctx.log);
     }
 
     ctx.onShutdown(() => {
       offContributor();
       offSessions();
       offToolset();
+      offPanel();
       core.stop();
     });
 

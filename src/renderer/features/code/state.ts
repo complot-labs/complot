@@ -75,7 +75,9 @@ export function adopt(thread: Thread, workspace: ThreadWorkspace): void {
 /** What the main area shows: the thread that has not started, or one thread. */
 export type View =
   | { readonly kind: 'new' }
-  | { readonly kind: 'thread'; readonly threadId: string };
+  | { readonly kind: 'thread'; readonly threadId: string }
+  /** One request sent to several tools: its runs side by side (`features/code/compare`). */
+  | { readonly kind: 'group'; readonly groupId: string };
 
 export const view = createStore<View>({ kind: 'new' });
 

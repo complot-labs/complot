@@ -25,7 +25,7 @@ import type {
 import { ToolError } from '../tools/types';
 import type { BrowserCore } from './core';
 import { clean, describeNode, findNodes, paginate, renderOutline } from './outline';
-import { delay, errorText, Pilot, type Settled, type Target } from './pilot';
+import { delay, errorText, type PageProblem, Pilot, type Settled, type Target } from './pilot';
 import {
   type ControlFacts,
   classify,
@@ -34,7 +34,7 @@ import {
   isLoopbackOrigin,
   sendsByKey,
 } from './policy';
-import type { BrowserCall, PartFound } from './service';
+import type { BrowserCall, PanelPage, PartFound } from './service';
 import { type SiteRules, siteOf } from './sites';
 import {
   ASK_FIRST,
@@ -77,6 +77,12 @@ export interface BrowserToolOptions {
    * on a signed-in site asks. Never set for the person's own browser in a coding thread.
    */
   readonly asksNothing: boolean;
+  /**
+   * The `panel` toolset of a Code thread: only that thread's side panel, which the person
+   * already opened, is seen and acted on; nothing is opened. The coding tool's own access mode
+   * asks before an act, so the app shows no card of its own. `null` for the `browser` toolset.
+   */
+  readonly thread: string | null;
 }
 
 export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
@@ -111,7 +117,46 @@ export function parseBrowserOptions(raw: unknown): BrowserToolOptions {
     evaluate,
     spending,
     asksNothing,
+    thread: null,
   };
+}
+
+/** The `panel` toolset's options (`options.panel`): the Code thread whose side panel it sees. */
+export function parsePanelOptions(raw: unknown): BrowserToolOptions {
+  const thread =
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>).thread : null;
+  if (typeof thread !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(thread)) {
+    throw new Error('The panel toolset needs options: { thread }');
+  }
+  return {
+    profile: 'person',
+    mode: 'guided',
+    uploadRoots: [],
+    evaluate: false,
+    spending: null,
+    asksNothing: false,
+    thread,
+  };
+}
+
+/**
+ * The `panel` toolset's tools that only look: the session lets them through ahead of time,
+ * by the coding tool's own per-tool means (`ToolServerRef.allowAhead`). Every other tool of
+ * the toolset acts on the person's page and follows the thread's access mode.
+ */
+export const PANEL_LOOKS = [
+  'tabs',
+  'read',
+  'text',
+  'find',
+  'wait',
+  'screenshot',
+  'console',
+] as const;
+
+/** A `panel` grant: its options name the Code thread whose side panel it sees. */
+function inPanel(options: BrowserToolOptions): options is BrowserToolOptions & { thread: string } {
+  return typeof options.thread === 'string';
 }
 
 type Strings = Translation<(typeof browserStrings)['en']>;
@@ -133,6 +178,8 @@ export interface BrowserToolsOptions {
   readonly signedIn?: (profile: ProfileId, url: string) => boolean;
   /** A profile's site rules changed here (a card's "Always allow"). */
   readonly rulesChanged?: (profile: ProfileId) => void;
+  /** What a Code thread's side panel holds to look at (`BrowserService.setPanelPages`). */
+  readonly panelPages?: (threadId: string) => readonly PanelPage[];
 }
 
 export { NO_CREDENTIALS };
@@ -146,7 +193,15 @@ const HOLD_WAIT_MS = 20_000;
 const PAGE_BUDGET = 16_000;
 const WAIT_MAX_MS = 55_000;
 const LOAD_WAIT_MS = 15_000;
+/** How long a look waits for a page of the side panel that is still loading. */
+const LOOK_LOAD_MS = 10_000;
+/** Lines of a console reading, at most: the earliest are what broke first. */
+const CONSOLE_LINES = 40;
 const BLOCKED = -20;
+
+/** Said when a Code thread's side panel holds no page: nothing is opened on its behalf. */
+const NO_PANEL_PAGE =
+  'No page is open in the side panel of this thread. The person opens one there (its browser tab); nothing opens one for you.';
 
 const HELD =
   'The person is using this page right now. Try again in a moment, or call ask_person if you need them to hand it over.';
@@ -318,6 +373,22 @@ export class BrowserTools {
       parseOptions: parseBrowserOptions,
       onRevoke: (grant) => this.#grants.delete(grant.id),
       tools: this.#tools(),
+    };
+  }
+
+  /**
+   * The `panel` toolset: what a Code thread's agent does with the pages of that thread's side
+   * panel. Looking (listing, reading, a picture, the console) is let through ahead of time;
+   * acting (going elsewhere, pressing, typing) is the coding tool's to ask about, by its own
+   * access mode. No fixed instructions: each tool's description says what it is for.
+   */
+  panelDefinition(): ToolsetDefinition<BrowserToolOptions> {
+    return {
+      id: 'panel',
+      parseOptions: parsePanelOptions,
+      allowAhead: PANEL_LOOKS,
+      onRevoke: (grant) => this.#grants.delete(grant.id),
+      tools: this.#panelTools(),
     };
   }
 
@@ -678,6 +749,92 @@ export class BrowserTools {
     ];
   }
 
+  /**
+   * The side panel's tools: the browser's own ways to read and act, on the thread's pages
+   * only. A tab id names one of the panel's tabs, so another kind of tab (the Device tab) can
+   * join the list, and a picture of it, under the same names.
+   */
+  #panelTools(): ToolDefinition<BrowserToolOptions>[] {
+    const tabId = {
+      type: 'string',
+      description: 'A tab id from tabs. Default: the page the side panel shows.',
+      maxLength: 64,
+    } as const;
+    const looks = new Set<string>(PANEL_LOOKS);
+    const own = new Map(this.#tools().map((tool) => [tool.name, tool]));
+    const reused = (name: string): ToolDefinition<BrowserToolOptions> => {
+      const tool = own.get(name);
+      if (tool === undefined) throw new Error(`No browser tool ${name}`);
+      const properties = { ...tool.inputSchema.properties };
+      if ('tabId' in properties) properties.tabId = tabId;
+      return {
+        ...tool,
+        inputSchema: { ...tool.inputSchema, properties },
+        // Looking is read only; acting is the access mode's to ask about.
+        annotations: looks.has(name) ? { readOnlyHint: true } : tool.annotations,
+      };
+    };
+    return [
+      {
+        name: 'tabs',
+        description:
+          'Lists the tabs of this thread’s side panel that can be looked at: the person’s pages beside the chat.',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+        run: async (_input, context) => this.#panelList(context),
+      },
+      reused('read'),
+      reused('text'),
+      reused('find'),
+      reused('wait'),
+      {
+        name: 'screenshot',
+        description:
+          'A picture of a side panel page: what is in view, one element, or another screenful of a long page.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            ref: {
+              type: 'string',
+              description: 'Only this element: a reference from read or find, like e7.',
+              maxLength: 16,
+            },
+            part: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 50,
+              description: 'A screenful of the page from its top: 1 is the first, 2 the one below.',
+            },
+            tabId,
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#screenshot(input, context),
+      },
+      {
+        name: 'console',
+        description:
+          'The errors and warnings in a side panel page’s console, and the requests that failed, since it loaded.',
+        inputSchema: { type: 'object', properties: { tabId }, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+        run: (input, context) => this.#console(input, context),
+      },
+      {
+        ...reused('navigate'),
+        description:
+          'Opens an address in a side panel page, or goes back, forward, or reloads. Waits for the page to load.',
+      },
+      reused('click'),
+      reused('hover'),
+      reused('type'),
+      reused('press'),
+      reused('select'),
+      reused('scroll'),
+      reused('drag'),
+    ];
+  }
+
   /** The person allows one purchase: one final action on that page, for a short time. */
   async #requestPurchase(input: Input, context: Context): Promise<string> {
     const spending = context.options.spending;
@@ -751,7 +908,7 @@ export class BrowserTools {
     if (action === 'switch' || action === 'close') {
       const tabId = str(input.tabId);
       if (tabId === null) throw new ToolError(`${action} needs a tabId.`);
-      const tab = this.#ownTab(tabId, profile);
+      const tab = this.#ownTab(tabId, context.options);
       if (action === 'switch') {
         state.tabId = tab.id;
         // Previews of this browser follow the agent to the tab it switched to.
@@ -769,9 +926,9 @@ export class BrowserTools {
       if (state.tabId === tab.id) state.tabId = null;
       return result(`Closed tab ${tab.id}.`, tab);
     }
-    const tabs = this.#agentTabs(profile);
+    const tabs = this.#agentTabs(context.options);
     if (tabs.length === 0) return 'No tabs are open. Call navigate with a url to open one.';
-    const current = state.tabId ?? this.#fallbackTab(profile)?.id ?? null;
+    const current = state.tabId ?? this.#fallbackTab(context.options)?.id ?? null;
     const lines = tabs
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((tab) => {
@@ -788,6 +945,24 @@ export class BrowserTools {
     return lines.join('\n');
   }
 
+  /** The side panel's tabs that can be looked at, the one it shows first. */
+  #panelList(context: Context): string {
+    const entries = this.#panelEntries(context.options);
+    if (entries.length === 0) return NO_PANEL_PAGE;
+    return entries
+      .map(({ page, tab }) => {
+        const marks = [
+          page.shown ? 'shown' : null,
+          tab.loading ? 'loading' : null,
+          tab.crashed ? 'crashed' : null,
+          tab.error === null ? null : 'did not load',
+        ].filter((mark): mark is string => mark !== null);
+        const title = clean(tab.title, 80) || '(untitled)';
+        return `- ${tab.id} page "${title}" ${tab.url}${marks.length > 0 ? ` (${marks.join(', ')})` : ''}`;
+      })
+      .join('\n');
+  }
+
   async #navigate(input: Input, context: Context): Promise<ToolResult> {
     const { core } = this.#o;
     const state = this.#state(context);
@@ -801,7 +976,8 @@ export class BrowserTools {
       const url = this.#address(rawUrl);
       await this.#gateNavigation(url, context);
       const existing = requested ?? state.tabId;
-      if (existing === null) {
+      // A side panel's page is the person's to open: the tool goes to an address in one of them.
+      if (existing === null && !inPanel(context.options)) {
         const tab = await core.open(context.options.profile, url, 'agent');
         state.tabId = tab.id;
         core.agentActing(tab.id, agentOf(context), `Opening ${hostOf(url)}`);
@@ -1280,6 +1456,26 @@ export class BrowserTools {
       const v = metrics.cssVisualViewport;
       const params: Record<string, unknown> = { format: 'jpeg', quality: 70, fromSurface: true };
       let what = 'what is in view';
+      const screen = Math.max(1, v.clientHeight);
+      const whole = Math.max(screen, metrics.cssContentSize.height);
+      const parts = Math.ceil(whole / screen - 0.01);
+      const part = num(input.part);
+      if (ref === null && part !== null) {
+        // Another screenful, taken where it is: the person's page does not scroll.
+        const index = Math.min(Math.max(1, Math.round(part)), parts);
+        const top = (index - 1) * screen;
+        params.clip = {
+          x: 0,
+          y: top,
+          width: Math.max(1, v.clientWidth),
+          height: Math.max(1, Math.min(screen, whole - top)),
+          scale: 1,
+        };
+        params.captureBeyondViewport = true;
+        what = `part ${index} of ${parts} of the page (one screen each, from its top)`;
+      } else if (ref === null && inPanel(context.options) && parts > 1) {
+        what = `what is in view (the page is ${parts} screens tall; part 2 is the screen below the first)`;
+      }
       if (ref !== null) {
         const point = await pilot.point(await pilot.target(ref));
         params.clip = {
@@ -1307,6 +1503,20 @@ export class BrowserTools {
         ],
         target: targetOf(tab),
       };
+    });
+  }
+
+  async #console(input: Input, context: Context): Promise<ToolResult> {
+    return this.#onTab(input, context, 'Reading the console', false, async (pilot, tab) => {
+      const found = await pilot.problems(context.signal);
+      const head = `Console of "${clean(tab.title, 100) || '(untitled)'}" ${tab.url}`;
+      if (found.length === 0) {
+        return result(
+          `${head}: no errors or warnings, and no failed requests, since the page loaded.`,
+          tab,
+        );
+      }
+      return result([`${head}:`, ...consoleLines(found)].join('\n'), tab);
     });
   }
 
@@ -1438,37 +1648,72 @@ export class BrowserTools {
     return state;
   }
 
-  #ownTab(tabId: string, profile: ProfileId): EngineTab {
+  #ownTab(tabId: string, options: BrowserToolOptions): EngineTab {
+    if (inPanel(options)) {
+      const entry = this.#panelEntries(options).find(({ tab }) => tab.id === tabId);
+      if (entry === undefined) {
+        throw new ToolError(
+          `There is no tab ${tabId} in the side panel of this thread. Call tabs to list them.`,
+        );
+      }
+      return entry.tab;
+    }
     const tab = this.#o.core.engineTab(tabId);
-    if (tab === null || tab.profile !== profile || tab.openedBy === 'watch') {
+    if (tab === null || tab.profile !== options.profile || tab.openedBy === 'watch') {
       throw new ToolError(`There is no tab ${tabId} in this browser. Call tabs to list them.`);
     }
     return tab;
   }
 
-  /** The agent's pages: a watch's own page is never one of them (`watch-pages.ts`). */
-  #agentTabs(profile: ProfileId): EngineTab[] {
-    return this.#o.core
-      .listSync()
-      .filter((tab) => tab.profile === profile && tab.openedBy !== 'watch');
+  /**
+   * The pages of a Code thread's side panel, as its dock lists them: only tabs of the person's
+   * own browser that are open now. Never an agent's page, a watch's, or another thread's.
+   */
+  #panelEntries(options: BrowserToolOptions): { page: PanelPage; tab: EngineTab }[] {
+    const thread = inPanel(options) ? options.thread : null;
+    if (thread === null) return [];
+    const entries: { page: PanelPage; tab: EngineTab }[] = [];
+    for (const page of this.#o.panelPages?.(thread) ?? []) {
+      const tab = this.#o.core.engineTab(page.tabId);
+      if (tab === null || tab.profile !== 'person' || tab.openedBy === 'watch') continue;
+      if (!entries.some((entry) => entry.tab.id === tab.id)) entries.push({ page, tab });
+    }
+    return entries;
   }
 
-  #fallbackTab(profile: ProfileId): EngineTab | null {
-    const tabs = this.#agentTabs(profile).sort((a, b) => b.createdAt - a.createdAt);
+  /** The agent's pages: a watch's own page is never one of them (`watch-pages.ts`). */
+  #agentTabs(options: BrowserToolOptions): EngineTab[] {
+    if (inPanel(options)) return this.#panelEntries(options).map(({ tab }) => tab);
+    return this.#o.core
+      .listSync()
+      .filter((tab) => tab.profile === options.profile && tab.openedBy !== 'watch');
+  }
+
+  #fallbackTab(options: BrowserToolOptions): EngineTab | null {
+    if (inPanel(options)) {
+      const entries = this.#panelEntries(options);
+      return (entries.find(({ page }) => page.shown) ?? entries.at(-1))?.tab ?? null;
+    }
+    const tabs = this.#agentTabs(options).sort((a, b) => b.createdAt - a.createdAt);
     return tabs[0] ?? null;
   }
 
   #tabFor(context: Context, requested: string | null): EngineTab {
     const state = this.#state(context);
-    const id = requested ?? state.tabId;
+    const panel = inPanel(context.options);
+    // In a side panel, "the page" is the one the person has in front of them.
+    const id = requested ?? (panel ? null : state.tabId);
     if (id !== null) {
-      const tab = this.#ownTab(id, context.options.profile);
+      const tab = this.#ownTab(id, context.options);
       state.tabId = tab.id;
       return tab;
     }
-    const fallback = this.#fallbackTab(context.options.profile);
-    if (fallback === null)
-      throw new ToolError('No tab is open. Call navigate with a url to open one.');
+    const fallback = this.#fallbackTab(context.options);
+    if (fallback === null) {
+      throw new ToolError(
+        panel ? NO_PANEL_PAGE : 'No tab is open. Call navigate with a url to open one.',
+      );
+    }
     state.tabId = fallback.id;
     return fallback;
   }
@@ -1500,8 +1745,15 @@ export class BrowserTools {
           });
         }
         core.agentActing(tab.id, agentOf(context), label);
+        // A side panel's page still loading is looked at once it has loaded, or as it is.
+        let loading = false;
+        if (!acts && inPanel(context.options) && current.loading) {
+          current = await this.#waitLoad(tab.id, context.signal, false, LOOK_LOAD_MS);
+          loading = current.loading;
+        }
         const outcome = await run(this.pilot(tab.id), current);
-        return typeof outcome === 'string' ? result(outcome, current) : outcome;
+        const done = typeof outcome === 'string' ? result(outcome, current) : outcome;
+        return loading ? stillLoading(done) : done;
       } catch (error) {
         if (error instanceof ToolError) throw error;
         throw new ToolError(errorText(error), { target: targetOf(current) });
@@ -1614,6 +1866,17 @@ export class BrowserTools {
     const profile = context.options.profile;
     const rule = call.origin === null ? null : this.#o.sites.rule(profile, call.origin);
     const site = call.origin === null ? null : siteOf(call.origin);
+    if (inPanel(context.options)) {
+      // The coding tool asked by its own access mode before this call ran: the app adds no
+      // card. A site the person blocked stays blocked.
+      if (rule === 'deny') {
+        throw new ToolError(`The person blocked ${hostOf(call.origin ?? '')} for this browser.`, {
+          denied: true,
+          target: call.origin ?? undefined,
+        });
+      }
+      return;
+    }
     const allowedHere =
       call.origin !== null &&
       site !== null &&
@@ -1774,9 +2037,14 @@ export class BrowserTools {
   }
 
   /** Waits for a tab to finish loading (bounded). `started`: the load was just asked for. */
-  async #waitLoad(tabId: string, signal: AbortSignal, started = false): Promise<EngineTab> {
+  async #waitLoad(
+    tabId: string,
+    signal: AbortSignal,
+    started = false,
+    within = LOAD_WAIT_MS,
+  ): Promise<EngineTab> {
     const { core } = this.#o;
-    const deadline = Date.now() + LOAD_WAIT_MS;
+    const deadline = Date.now() + within;
     // A navigation just requested may not have reported `loading` yet.
     if (started) await delay(120, signal);
     while (Date.now() < deadline) {
@@ -1905,6 +2173,35 @@ export function targetOf(tab: EngineTab | null): string | null {
 
 function result(text: string, tab: EngineTab | null): ToolResult {
   return { content: [{ type: 'text', text }], target: targetOf(tab) };
+}
+
+/** A look at a page that had not finished loading: said first, the look kept. */
+function stillLoading(done: ToolResult): ToolResult {
+  const note = 'The page is still loading: this is what it shows so far.';
+  const [first, ...rest] = done.content;
+  if (first?.type === 'text') {
+    return { ...done, content: [{ type: 'text', text: `${note}\n${first.text}` }, ...rest] };
+  }
+  return { ...done, content: [{ type: 'text', text: note }, ...done.content] };
+}
+
+/**
+ * A page's console as lines: in the order they came, each said once with how often, bounded.
+ * A failed request is named as such, with its address.
+ */
+export function consoleLines(found: readonly PageProblem[]): string[] {
+  const counted = new Map<string, number>();
+  for (const problem of found) {
+    const what = problem.source === 'network' ? 'failed request' : problem.level;
+    const text = clean(problem.text.replace(/^Failed to load resource:\s*/i, ''), 300);
+    const where = problem.where === null ? '' : ` (${clean(problem.where, 200)})`;
+    const line = `- ${what}: ${text}${where}`;
+    counted.set(line, (counted.get(line) ?? 0) + 1);
+  }
+  const lines = [...counted].map(([line, times]) => (times > 1 ? `${line} ×${times}` : line));
+  const shown = lines.slice(0, CONSOLE_LINES);
+  if (lines.length > shown.length) shown.push(`(${lines.length - shown.length} more not shown.)`);
+  return shown;
 }
 
 function pageLine(tab: EngineTab | null): string {
