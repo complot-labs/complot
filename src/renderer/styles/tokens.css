@@ -391,6 +391,15 @@
   --glass-heel: rgb(0 0 0 / 0.22);
   --glass-outline: rgb(0 0 0 / 0.42);
   --glass-sheen-top: rgb(255 255 255 / 0.045);
+  /*
+   * The message pill (docs/design.md §5.5): the light that falls on its top at its brightest,
+   * the shade its foot keeps, how it lifts off the page (a line of contact, then a soft drop),
+   * and the light on the top of Send.
+   */
+  --pill-light: rgb(255 255 255 / 0.08);
+  --pill-shade: rgb(0 0 0 / 0.12);
+  --pill-lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -16px rgb(0 0 0 / 0.72);
+  --pill-send-light: rgb(255 255 255 / 0.2);
   --dock-fade: 62%;
   --knob: var(--text-2);
   --on-bad: #000000;
@@ -467,6 +476,11 @@
   --glass-heel: rgb(0 0 0 / 0.03);
   --glass-outline: rgb(0 0 0 / 0.1);
   --glass-sheen-top: rgb(255 255 255 / 0.5);
+  /* On a light page the pill is the brightest thing already: its foot's shade and its drop say depth. */
+  --pill-light: rgb(255 255 255 / 0.6);
+  --pill-shade: rgb(0 0 0 / 0.024);
+  --pill-lift: 0 1px 2px rgb(0 0 0 / 0.06), 0 14px 34px -16px rgb(0 0 0 / 0.2);
+  --pill-send-light: rgb(255 255 255 / 0.24);
   --dock-fade: 70%;
   --knob: #ffffff;
   --on-bad: #ffffff;
@@ -546,6 +560,14 @@
   --selection: color-mix(in srgb, var(--seed-ink) 18%, transparent);
   --link: var(--text);
   --link-decoration: underline;
+  /*
+   * The accent as the message pill wears it (docs/design.md §5.5). With no accent chosen the
+   * accent is the ink, and ink is not light: Send asleep is the quiet fill, and there is no
+   * warmth. A chromatic accent swaps them below.
+   */
+  --pill-ember: var(--fill-2);
+  --pill-ember-ink: var(--text-2);
+  --pill-warmth: transparent;
 
   /* Diff. */
   --diff-add: var(--ok);
@@ -660,6 +682,10 @@
   --selection: color-mix(in srgb, var(--accent) 26%, transparent);
   --link: var(--accent-text);
   --link-decoration: none;
+  /* Send asleep is an ember of the accent, its arrow the accent toward the ink; the pill's warmth. */
+  --pill-ember: color-mix(in srgb, var(--accent) 18%, var(--fill-2));
+  --pill-ember-ink: color-mix(in srgb, var(--accent) 30%, var(--text));
+  --pill-warmth: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 /* ── Options ──────────────────────────────────────────────────────────── */

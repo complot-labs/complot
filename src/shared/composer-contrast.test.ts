@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  ACCENT_PRESETS,
   CONTRAST_STEPS,
   GLASS_WEIGHTS,
   type GlassWeight,
@@ -22,7 +23,8 @@ import {
  * drops its blur, so nothing tames what is behind it). Its own body carries the contrast: the
  * body the composer's sheet asks the material for, over the harshest backdrop of the mode taken
  * raw, keeps the text, the placeholder and the controls' second ink above their floors at every
- * step of Appearance → Contrast, at rest and under the pointer's fill.
+ * step of Appearance → Contrast, at rest and under the pointer's fill; and it keeps them where
+ * the pill's own light is at its brightest and where its foot's shade is at its darkest.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +36,8 @@ const THEMES: readonly ThemeName[] = ['dark', 'light'];
 const TEXT_FLOOR = 7;
 /** The placeholder, the effort beside the model, the glyphs: the level for body text. */
 const QUIET_FLOOR = 4.5;
+/** A glyph under the pill's light at full strength, which only its top edge has: a shape that reads. */
+const SHAPE_FLOOR = 3;
 
 /** The weight of glass the pill's body is painted in, as composer.css asks for it. */
 function pillWeight(css: string): GlassWeight {
@@ -44,6 +48,27 @@ function pillWeight(css: string): GlassWeight {
     throw new Error(`The pill asks for an unknown glass weight "${paint}"`);
   }
   return paint as GlassWeight;
+}
+
+/**
+ * What the pill lays over its body, as composer.css asks for it: its light and its shade. Each
+ * is a gradient from a token to nothing, so the token is the wash at its strongest.
+ */
+function pillWashes(css: string): string[] {
+  const card = /\.composer-card\s*\{([^}]*)/.exec(css)?.[1] ?? '';
+  const sheen = /--glass-sheen:([^;]*);/.exec(card)?.[1] ?? '';
+  return [...sheen.matchAll(/gradient\([^,]*,\s*var\((--[a-z0-9-]+)\)/g)].map(
+    (match) => match[1] ?? '',
+  );
+}
+
+/** Send with nothing to send, as composer.css draws it: its fill and the ink of its arrow. */
+function sleepingSend(css: string): { fill: string; ink: string } {
+  const found = /&:disabled \{\s*background: var\((--[\w-]+)\);\s*color: var\((--[\w-]+)\);/.exec(
+    css,
+  );
+  if (found === null) throw new Error('Send has no rule for the time it has nothing to send');
+  return { fill: found[1] ?? '', ink: found[2] ?? '' };
 }
 
 /** The ink of the placeholder, as composer.css draws it. */
@@ -70,22 +95,71 @@ function lowest(tokens: ReadonlyMap<string, string>, ink: string, under: Rgba): 
 describe('the message box reads over any background', () => {
   const weight = pillWeight(composerCss);
   const placeholder = placeholderInk(composerCss);
+  const washes = pillWashes(composerCss);
+
+  it('reads the light and the shade the pill asks for', () => {
+    expect(washes).toEqual(['--pill-light', '--pill-shade']);
+  });
 
   for (const theme of THEMES) {
     for (const step of CONTRAST_STEPS) {
       it(`${theme}, contrast ${step}: text, placeholder and controls on the pill's own body`, () => {
         const tokens = tokensFor(tokensCss, theme, 'mono', step);
-        const ground = body(tokens, weight, harshestBackdrop(theme));
-        expect(lowest(tokens, '--text', ground), 'the text').toBeGreaterThanOrEqual(TEXT_FLOOR);
-        expect(lowest(tokens, placeholder, ground), 'the placeholder').toBeGreaterThanOrEqual(
-          QUIET_FLOOR,
-        );
-        expect(lowest(tokens, '--text-2', ground), 'the second ink').toBeGreaterThanOrEqual(
-          QUIET_FLOOR,
-        );
+        const plain = body(tokens, weight, harshestBackdrop(theme));
+        // The body as it is, then under each wash at full strength (it only fades from there).
+        const grounds = [plain, ...washes.map((wash) => over(tokenColor(tokens, wash), plain))];
+        for (const ground of grounds) {
+          expect(lowest(tokens, '--text', ground), 'the text').toBeGreaterThanOrEqual(TEXT_FLOOR);
+          expect(lowest(tokens, placeholder, ground), 'the placeholder').toBeGreaterThanOrEqual(
+            QUIET_FLOOR,
+          );
+          expect(lowest(tokens, '--text-2', ground), 'the second ink').toBeGreaterThanOrEqual(
+            QUIET_FLOOR,
+          );
+        }
       });
     }
   }
+
+  /**
+   * Send asleep is an ember of the accent, so what its arrow stands on changes with the accent:
+   * every preset is measured, on the pill's body as it is and under its shade, where Send
+   * stands. Under the light at full strength, which only the pill's top edge has, it stays a
+   * shape that reads.
+   */
+  const send = sleepingSend(composerCss);
+  for (const theme of THEMES) {
+    for (const accent of ACCENT_PRESETS) {
+      it(`${theme}, ${accent}: Send asleep keeps its arrow on the pill`, () => {
+        for (const step of CONTRAST_STEPS) {
+          const tokens = tokensFor(tokensCss, theme, accent, step);
+          const plain = body(tokens, weight, harshestBackdrop(theme));
+          const ink = tokenColor(tokens, send.ink);
+          const on = (ground: Rgba): number => {
+            const fill = over(tokenColor(tokens, send.fill), ground);
+            return ratio(ink.a < 1 ? over(ink, fill) : ink, fill);
+          };
+          const shade = over(tokenColor(tokens, '--pill-shade'), plain);
+          const light = over(tokenColor(tokens, '--pill-light'), plain);
+          expect(on(plain), `contrast ${step}, on the body`).toBeGreaterThanOrEqual(QUIET_FLOOR);
+          expect(on(shade), `contrast ${step}, under the shade`).toBeGreaterThanOrEqual(
+            QUIET_FLOOR,
+          );
+          expect(on(light), `contrast ${step}, under the light`).toBeGreaterThanOrEqual(
+            SHAPE_FLOOR,
+          );
+        }
+      });
+    }
+  }
+
+  it('fails the third ink on the ember: the check of Send is not vacuous', () => {
+    const tokens = tokensFor(tokensCss, 'dark', 'mono', 0);
+    const plain = body(tokens, weight, harshestBackdrop('dark'));
+    const fill = over(tokenColor(tokens, send.fill), plain);
+    const quiet = tokenColor(tokens, '--text-3');
+    expect(ratio(quiet.a < 1 ? over(quiet, fill) : quiet, fill)).toBeLessThan(QUIET_FLOOR);
+  });
 
   it('fails the regular body the pill had: the check is not vacuous', () => {
     const tokens = tokensFor(tokensCss, 'dark', 'mono', 0);
