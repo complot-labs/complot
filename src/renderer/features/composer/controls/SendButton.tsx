@@ -11,8 +11,10 @@ export interface SendButtonProps {
   readonly kind: SendKind;
   /** A turn runs and may be stopped: with a message being written, Stop stands beside Send. */
   readonly stoppable?: boolean;
-  /** A send is on its way, or a picture is still being stored. */
+  /** A send is on its way. */
   readonly working: boolean;
+  /** Something attached is still being read: nothing can be sent for a moment, and nothing is said. */
+  readonly held?: boolean;
   readonly onSend: (whenBusy: 'auto' | 'queue' | 'steer') => void;
   readonly onStop: () => void;
 }
@@ -57,13 +59,13 @@ export function SendButton({ stoppable = false, ...props }: SendButtonProps) {
   );
 }
 
-function EndButton({ kind, working, onSend, onStop }: SendButtonProps) {
+function EndButton({ kind, working, held = false, onSend, onStop }: SendButtonProps) {
   const s = useStrings(composerStrings);
   const sendKey = useSetting('composer.sendKey');
   const whenBusy = useSetting('sessions.whenBusy');
   const keys = sendKey === 'enter' ? 'Enter' : 'Shift+Enter';
 
-  if (kind === 'split' && !working) {
+  if (kind === 'split' && !working && !held) {
     const usual = whenBusy === 'steer' ? s.steer : s.queue;
     return (
       <span className="composer-send-split">
@@ -108,7 +110,7 @@ function EndButton({ kind, working, onSend, onStop }: SendButtonProps) {
   // signs share one place, so one is seen to give way to the next: the arrow leaves upward as the
   // message does, the square stands where it was, and at the turn's end the arrow comes back.
   const stop = !working && kind === 'stop';
-  const asleep = working || kind === 'none';
+  const asleep = working || kind === 'none' || (held && !stop);
   const label = working ? s.sending : stop ? s.stop : kind === 'queue' ? s.queue : s.send;
   return (
     <Tooltip label={label} side="top" disabled={asleep} {...(stop ? {} : { keys })}>
@@ -121,13 +123,22 @@ function EndButton({ kind, working, onSend, onStop }: SendButtonProps) {
         aria-label={label}
         onClick={stop ? onStop : () => onSend('auto')}
       >
-        <span className="composer-send-face" data-face="send" data-on={!working && !stop}>
+        <span
+          className="composer-send-face"
+          data-face="send"
+          data-on={!stop}
+          data-sending={working ? '' : undefined}
+        >
           <Icon name="arrow-up" filled />
         </span>
         <span className="composer-send-face" data-face="stop" data-on={stop}>
           <StopGlyph />
         </span>
-        {working && <WorkingMark size={14} pattern="think" />}
+        {working && (
+          <span className="composer-send-face" data-face="sending">
+            <WorkingMark size={14} pattern="think" />
+          </span>
+        )}
       </button>
     </Tooltip>
   );

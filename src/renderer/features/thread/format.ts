@@ -28,17 +28,6 @@ export function formatElapsed(ms: number): string {
   return `${hours} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
-/**
- * The widest an elapsed time gets while it stays in the unit it is in, in tabular numerals:
- * the room it is given, so a line does not move each time the seconds take one more figure.
- */
-export function elapsedRoom(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return '00 s';
-  if (seconds < 600) return '0 min 00 s';
-  return seconds < 3600 ? '00 min 00 s' : formatElapsed(ms);
-}
-
 /** `3:45 pm` (or the language's own short clock): the app's one clock. */
 export function formatClock(at: number, language: string): string {
   return clockTime(at, language === 'es' ? 'es' : 'en');

@@ -2074,24 +2074,11 @@
       color: var(--warn);
     }
   }
-  /*
-   * The seconds stand in the room of their widest reading in the unit they are in, so the chip and
-   * what follows it keep their place while they count.
-   */
   .th-status-time,
   .th-clock {
-    display: inline-grid;
     flex: none;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    & > span,
-    &::after {
-      grid-area: 1 / 1;
-    }
-    &::after {
-      visibility: hidden;
-      content: attr(data-room);
-    }
   }
   /* The turn's clock at the head of its line, in the type its footer will say the time in. */
   .th-clock {

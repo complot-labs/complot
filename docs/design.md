@@ -188,7 +188,7 @@ Choreography:
 | Section switch | the switch thumb slides 200 ms; sidebar content slides 24 px with a crossfade 180 ms; the main area only crossfades 120 ms |
 | Thread switch | by keyboard: instant. By pointer: content opacity 0.4 → 1 in 100 ms |
 | Message sent | the composer clears instantly, its arrow leaves upward and the square takes its place; the message rises 6 px with a fade, 200 ms |
-| A turn under way | one line, from Send to the end: what changes on it comes last and fades in over 150 ms, in place; a step stands at least 420 ms, however fast the next ones come (`MOTION.calmWords`); numbers have the room of their widest reading |
+| A turn under way | one line, from Send to the end: what changes on it comes last and fades in over 150 ms, in place; a step stands at least 420 ms, however fast the next ones come (`MOTION.calmWords`); numbers are tabular |
 | A turn ends | the sign becomes the state's mark in its own slot, 0.4 → 1 on the snap spring, once; a turn that ended well lands in `--ok` and rests in the line's quiet ink; the clock beside it becomes the turn's time |
 | A picture attached | its tile is there at once, 0.86 → 1 on the snap spring with a 150 ms fade; the picture comes in over it as soon as it can be drawn; one taken out: the others close the gap in 200 ms |
 | Streaming text | words fade in over 150 ms (opacity only) in the live block; no caret |

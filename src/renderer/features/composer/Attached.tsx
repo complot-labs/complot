@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { mediaKindOf } from '../../../shared/media';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
@@ -165,7 +166,7 @@ function Entry({
         tip={path === '' ? name : path}
         name={name}
         kind={folder ? s.folder : endingOf(name) === '' ? s.file : endingOf(name)}
-        icon={folder ? 'folder' : fileGlyph(name, null)}
+        icon={folder ? 'folder' : fileGlyph(name, mediaKindOf(name))}
       />
     );
   }

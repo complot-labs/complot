@@ -5,7 +5,7 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { useSeconds } from './clock';
-import { elapsedRoom, formatElapsed } from './format';
+import { formatElapsed } from './format';
 import { threadStrings } from './strings';
 
 export interface StatusLineProps {
@@ -132,10 +132,7 @@ export const StatusLine = memo(function StatusLine({
         {counting && since !== null && (
           <>
             <i aria-hidden="true">·</i>
-            {/* Its widest reading stands behind it, unseen: the line keeps its width as it counts. */}
-            <span className="th-status-time" data-room={elapsedRoom(now - since)}>
-              <span>{formatElapsed(now - since)}</span>
-            </span>
+            <span className="th-status-time">{formatElapsed(now - since)}</span>
           </>
         )}
         {queued.length > 0 && (

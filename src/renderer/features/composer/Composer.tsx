@@ -30,11 +30,13 @@ import { MOTION } from '../../styles/motion';
 import { Button } from '../../ui/Button';
 import { cx } from '../../ui/cx';
 import { toast } from '../../ui/Toast';
+import { keepTile } from '../../ui/tile-memory';
 import { ComposerSignIn, SignInOr } from '../accounts';
 import { ImageViewer } from '../thread/ProseImage';
 import { Attached } from './Attached';
 import {
   baseName,
+  clipLength,
   type Incoming,
   type IncomingKind,
   kindOf,
@@ -45,6 +47,7 @@ import {
   pictureOf,
   planAttachments,
   type RefusalReason,
+  tileOf,
 } from './attachments';
 import { notReadyWords } from './blocked';
 import { ChipBody } from './Chip';
@@ -713,8 +716,15 @@ export function Composer(props: ComposerProps) {
       }
       // Taken back while it was read, or the person went to another thread: it is no one's.
       const wanted = !takenBack.current.delete(id) && thread.current === owner;
-      if (chip !== null && wanted) changeAttached([...attachedNow.current, chip]);
-      else release(id);
+      if (chip !== null && wanted) {
+        // Kept for the sent message: its tile is this one, there as soon as the message is.
+        const src = tileOf(chip);
+        const seconds = chip.kind === 'file' ? (chip.clip?.seconds ?? null) : null;
+        if (src !== null && (chip.kind === 'image' || chip.kind === 'file')) {
+          keepTile(chip.path, { src, length: seconds === null ? null : clipLength(seconds) });
+        }
+        changeAttached([...attachedNow.current, chip]);
+      } else release(id);
       setArrivals((now) => now.filter((entry) => entry.id !== id));
       setStoring((n) => n - 1);
     }
@@ -1287,7 +1297,8 @@ export function Composer(props: ComposerProps) {
                     can(provider, 'interrupt') &&
                     props.onStop !== undefined
                   }
-                  working={sending || storing > 0}
+                  working={sending}
+                  held={storing > 0}
                   onSend={submit}
                   onStop={stop}
                 />

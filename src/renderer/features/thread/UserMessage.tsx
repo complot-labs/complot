@@ -10,6 +10,7 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MiddleTruncate } from '../../ui/Row';
 import { endingOf, FileTile, PictureTile } from '../../ui/Tile';
+import { keptTile } from '../../ui/tile-memory';
 import { ChecksNote } from '../code/checks/ChecksNote';
 import { useThread } from './context';
 import { formatClock } from './format';
@@ -31,7 +32,10 @@ type ImageAttachment = Extract<Attachment, { kind: 'image' }>;
 type SelectionAttachment = Extract<Attachment, { kind: 'selection' }>;
 
 function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
-  const src = useImageSrc(attachment.path, thumbPixels('tile'));
+  // The box's own small picture when it was attached in this window: the tile does not blink.
+  const own = keptTile(attachment.path);
+  const read = useImageSrc(own === null ? attachment.path : '', thumbPixels('tile'));
+  const src = own?.src ?? read;
   const full = useImageSrc(attachment.path);
   const [failed, setFailed] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -127,6 +131,19 @@ function FileChip({ attachment }: { readonly attachment: Extract<Attachment, { k
   const open = actions.onOpenFile;
   // A clip the person sent: a frame of it, the size its tile had in the box, played in the thread's viewer.
   const { name, path } = attachment;
+  const own = keptTile(path);
+  if (own !== null) {
+    const kind = mediaKindOf(path) === 'video' ? 'video' : 'image';
+    return (
+      <PictureTile
+        label={name}
+        src={own.src}
+        clip={kind === 'video'}
+        length={own.length}
+        {...(view === null ? {} : { onPress: () => view({ path, name, kind, stored: false }) })}
+      />
+    );
+  }
   if (view !== null && mediaKindOf(path) === 'video') {
     return <MediaThumb path={path} name={name} kind="video" size="tile" />;
   }

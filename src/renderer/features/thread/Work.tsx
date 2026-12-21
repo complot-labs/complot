@@ -14,7 +14,7 @@ import { useCalm } from './calm';
 import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
-import { elapsedRoom, formatDuration, formatElapsed, MINUS } from './format';
+import { formatDuration, formatElapsed, MINUS } from './format';
 import { useItemText } from './live';
 import { CallMedia, GroupMedia } from './media/Parts';
 import { type ReasoningItem, stepCount, type WorkItem, type WorkNode } from './model';
@@ -48,14 +48,14 @@ export function Elapsed({ since }: { readonly since: number }) {
 /**
  * The clock of a running turn: right after the sign at the head of its line, where the turn's
  * own time stands once it has ended, so it is read in one place from the first second to the
- * last. Its widest reading stands behind it unseen, and nothing after it moves as it counts.
+ * last. In tabular figures, so nothing after it moves as it counts.
  */
 export function TurnClock({ since }: { readonly since: number }) {
-  const passed = useSeconds(true) - since;
+  const now = useSeconds(true);
   return (
     // Not read out: a clock in a status line would be said again every second.
-    <span className="th-clock" data-room={elapsedRoom(passed)} aria-hidden="true">
-      <span>{formatElapsed(passed)}</span>
+    <span className="th-clock" aria-hidden="true">
+      {formatElapsed(now - since)}
     </span>
   );
 }
