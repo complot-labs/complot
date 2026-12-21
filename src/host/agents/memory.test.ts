@@ -14,7 +14,7 @@ import {
   clampTools,
   safeControls,
 } from './access';
-import { composeInstructions, type InstructionInput } from './instructions';
+import { composeInstructions, type InstructionInput, localTime } from './instructions';
 import { ftsQuery, MemoryStore } from './memory';
 import { agentsMigrations } from './migrations';
 import { AgentStore } from './store';
@@ -132,8 +132,6 @@ const agent: InstructionInput['agent'] = {
 function compose(overrides: Partial<InstructionInput> = {}): string {
   return composeInstructions({
     agent,
-    now: Date.parse('2026-12-05T13:05:00Z'),
-    timeZone: 'Europe/Madrid',
     language: 'en',
     tools: { memory: true, browser: true, routines: true, agents: true, person: true, apps: [] },
     toolsMissing: null,
@@ -143,11 +141,14 @@ function compose(overrides: Partial<InstructionInput> = {}): string {
 }
 
 describe('instructions', () => {
-  it('says who the agent is, the date in its zone, its folders and how to use its tools', () => {
+  it('says who the agent is, its folders and how to use its tools, and no time', () => {
     const text = compose();
     expect(text).toContain('You are Planner, keeps the week in order.');
     expect(text).toContain("# The person's instructions\nBe brief.");
-    expect(text).toMatch(/Saturday,? 5 December 2026,? (at )?14:05 \(Europe\/Madrid\)/);
+    expect(text).not.toMatch(/\b20\d\d\b|\d\d:\d\d/);
+    expect(localTime(Date.parse('2026-12-05T13:05:00Z'), 'Europe/Madrid')).toMatch(
+      /Saturday,? 5 December 2026,? (at )?14:05 \(Europe\/Madrid\)/,
+    );
     expect(text).toContain('C:\\data\\agents\\a1\\workspace');
     expect(text).toContain('C:\\code\\site');
     expect(text).toContain('recall');

@@ -64,6 +64,8 @@ export interface AgentsState {
   readonly statuses: Readonly<Record<string, AgentStatus>>;
   /** Each agent's conversations that are not archived. */
   readonly conversations: Readonly<Record<string, readonly AgentConversation[]>>;
+  /** An archived conversation the person opened (an earlier run of a routine), while it is chosen. */
+  readonly archivedShown: AgentConversation | null;
   readonly providers: readonly ProviderStatus[];
   /** Questions that outlived the call that asked them, by id. */
   readonly questions: Readonly<Record<string, AgentQuestion>>;
@@ -129,6 +131,7 @@ export const agentsStore = createStore<AgentsState>({
   agents: [],
   statuses: {},
   conversations: {},
+  archivedShown: null,
   providers: [],
   questions: {},
   selectedId: start.selectedId,
@@ -264,6 +267,9 @@ function threadChanged(thread: Thread): void {
   if (thread.scope.kind !== 'agent') return;
   const { agentId } = thread.scope;
   const state = agentsStore.get();
+  if (state.archivedShown?.thread.id === thread.id) {
+    patch({ archivedShown: { ...state.archivedShown, thread } });
+  }
   const list = state.conversations[agentId];
   if (list === undefined) return;
   const index = list.findIndex((entry) => entry.thread.id === thread.id);
@@ -356,6 +362,20 @@ export function selectRoom(id: string | null): void {
 export function chooseThread(agentId: string, threadId: string | null): void {
   const { [agentId]: _before, ...rest } = agentsStore.get().chosenThread;
   patch({ chosenThread: threadId === null ? rest : { ...rest, [agentId]: threadId } });
+  if (threadId === null) return;
+  const listed = agentsStore.get().conversations[agentId] ?? [];
+  if (!listed.some((entry) => entry.thread.id === threadId)) void readArchived(agentId, threadId);
+}
+
+/** A conversation out of the list (an earlier run of a routine) is read when it is opened. */
+async function readArchived(agentId: string, threadId: string): Promise<void> {
+  const list = await host
+    .call('agents.conversations', { agentId, archived: true })
+    .catch((): AgentConversation[] => []);
+  const found = list.find((entry) => entry.thread.id === threadId);
+  if (found !== undefined && agentsStore.get().chosenThread[agentId] === threadId) {
+    patch({ archivedShown: found });
+  }
 }
 
 export function openCreate(preset: CreatePreset = BLANK_PRESET): void {
@@ -394,6 +414,7 @@ export function shownConversation(state: AgentsState, agent: Agent): AgentConver
   if (chosen !== undefined) {
     const found = list.find((entry) => entry.thread.id === chosen);
     if (found !== undefined) return found;
+    if (state.archivedShown?.thread.id === chosen) return state.archivedShown;
   }
   return list.find((entry) => entry.main) ?? null;
 }

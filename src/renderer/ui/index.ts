@@ -84,6 +84,7 @@ export { Slider, type SliderProps } from './Slider';
 export { Spinner, type SpinnerProps } from './Spinner';
 export { SplitButton, type SplitButtonProps } from './SplitButton';
 export { Splitter, type SplitterProps } from './Splitter';
+export { type MarkedState, StateMark, type StateMarkProps } from './StateMark';
 export { Stepper, type StepperProps } from './Stepper';
 export { Switch, type SwitchProps } from './Switch';
 export {

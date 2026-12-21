@@ -7,6 +7,36 @@
     pointer-events: none;
   }
 
+  /* ── A state's mark: the shape says which, the color agrees ───────────── */
+  .ui-state {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-2);
+    &[data-state="unread"] {
+      color: var(--text);
+    }
+    &[data-state="needs"] {
+      color: var(--warn-mark);
+    }
+    &[data-state="failed"] {
+      color: var(--bad);
+    }
+    &[data-state="done"] {
+      color: var(--ok);
+    }
+    /* What was nine dots and a light is one mark now: it opens to its size once, and rests. */
+    &[data-landing] {
+      animation:
+        ui-tile-fade var(--dur-2) var(--ease-out),
+        ui-state-lands var(--dur-grow) var(--spring-snap);
+    }
+  }
+  @keyframes ui-state-lands {
+    from {
+      scale: calc(1 - 0.6 * var(--move));
+    }
+  }
+
   /* ── Button: a capsule; a glyph alone is a circle ─────────────────────── */
   .ui-btn {
     --btn-h: var(--h-control);
@@ -222,6 +252,8 @@
   .ui-turning {
     display: inline-flex;
     flex: none;
+    /* The set is drawn around a pixel, half of one before the middle of its box: it turns there. */
+    transform-origin: calc(50% - 0.5px) calc(50% - 0.5px);
   }
 
   /* ── Chevron control: a word and a chevron, no box ────────────────────── */

@@ -146,29 +146,6 @@
   .code-del {
     color: var(--diff-del);
   }
-  .code-dot {
-    width: var(--space-6);
-    height: var(--space-6);
-    border-radius: var(--r-full);
-    &[data-tone="warn"] {
-      background: var(--warn-mark);
-    }
-    &[data-tone="accent"] {
-      background: var(--accent);
-    }
-    &[data-tone="bad"] {
-      background: var(--bad);
-    }
-    /* What was nine dots and a light is one dot now: it opens to its size once, and rests. */
-    &[data-landing] {
-      animation: code-dot-lands var(--dur-grow) var(--spring-snap);
-    }
-  }
-  @keyframes code-dot-lands {
-    from {
-      scale: calc(1 - 0.75 * var(--move));
-    }
-  }
   .code-none {
     padding: var(--space-4) var(--space-8) var(--space-4)
       calc(var(--space-16) + var(--icon) + var(--space-8));

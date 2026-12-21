@@ -5,6 +5,7 @@ import { useStrings } from '../../lib/i18n';
 import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
+import { StateMark } from '../../ui/StateMark';
 import { Tooltip } from '../../ui/Tooltip';
 import { TurnChecks } from '../code/checks/TurnChecks';
 import { FooterPreview } from '../code/preview/FooterPreview';
@@ -92,8 +93,12 @@ export const TurnFooter = memo(function TurnFooter({
 
   // How the turn ended, in the slot its working sign stood in: what was light is now a mark.
   const mark = (
-    <span className="th-row-lead th-ended" data-landing={landing ? '' : undefined}>
-      <Icon name={failed ? 'circle-x' : stopped ? 'circle-slash' : 'check'} size={14} />
+    <span className="th-row-lead th-ended">
+      <StateMark
+        state={failed ? 'failed' : stopped ? 'stopped' : 'done'}
+        size={14}
+        landing={landing}
+      />
     </span>
   );
   const footer = (

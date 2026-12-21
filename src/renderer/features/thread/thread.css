@@ -1883,7 +1883,7 @@
     font-variant-numeric: tabular-nums;
     user-select: none;
     /* Only what went wrong is in the failure color; the rest of the line stays quiet. */
-    &[data-tone="bad"] :is([data-status], [data-reason], .th-ended) {
+    &[data-tone="bad"] :is([data-status], [data-reason]) {
       color: var(--bad);
     }
     /* What went wrong stands on its own line above, with the mark: the facts line up under it. */
@@ -1892,21 +1892,27 @@
     }
   }
   /*
-   * How a turn ended, at the head of its last line: a check, a cross, a stop, in the slot where
-   * the sign of its work stood, so a thread reads down one edge. The mark of a turn that ended
-   * just now is drawn once, from its first point to its last; every other one is simply there.
+   * How a turn ended, at the head of its last line, in the slot where the sign of its work stood,
+   * so a thread reads down one edge. A turn that ended well asks for nothing: its mark is in the
+   * quiet ink of the line, and only the one that ended just now is in its own color as it lands.
    */
   .th-ended {
     height: var(--h-control-xs);
     margin-inline-end: var(--space-2);
-    &[data-landing] > .ui-icon {
-      animation: th-mark-drawn var(--dur-4) var(--ease-move) both;
+    & > [data-state="done"] {
+      color: inherit;
+    }
+    & > [data-state="done"][data-landing] {
+      animation:
+        ui-tile-fade var(--dur-2) var(--ease-out),
+        ui-state-lands var(--dur-grow) var(--spring-snap),
+        th-ended-well calc(var(--dur-4) * 5) var(--ease-out);
     }
   }
-  @keyframes th-mark-drawn {
-    from {
-      clip-path: inset(0 calc(100% * var(--move)) 0 0);
-      opacity: calc(1 - var(--move));
+  @keyframes th-ended-well {
+    from,
+    60% {
+      color: var(--ok);
     }
   }
   .th-footer-text {
@@ -1992,9 +1998,7 @@
     & > .th-ended {
       height: var(--type-ui-line);
       margin-inline-end: 0;
-      color: var(--text-2);
     }
-    &[data-tone="bad"] > .th-ended,
     &[data-tone="bad"] [data-status] {
       color: var(--bad);
     }

@@ -108,6 +108,8 @@ interface Draft {
   readonly url: string;
   readonly part: string;
   readonly test: WatchTestKind;
+  /** The person picked the test: left as it opens, a list wakes the agent on a new item alone. */
+  readonly testChosen: boolean;
   readonly words: string;
   readonly value: string;
   readonly instruction: string;
@@ -158,6 +160,7 @@ function draftOf(watch: Watch | null, shape: WatchShape, apps: readonly Connecte
     url: target !== null && target.kind !== 'app' ? target.url : '',
     part,
     ...testFields(watch?.test ?? null),
+    testChosen: false,
     instruction: watch?.instruction ?? '',
     everySeconds: watch?.everySeconds ?? (shape === 'mail' ? 60 : 300),
     quietOn: watch?.quiet != null,
@@ -327,7 +330,7 @@ function WatchForm({
       refuse(s.watchAddress, 'url');
       return;
     }
-    const test = mail ? null : testOf(draft);
+    const test = mail || (draft.test === 'changes' && !draft.testChosen) ? null : testOf(draft);
     if (test === 'words' || test === 'value') {
       refuse(test === 'words' ? s.watchTestWords : s.watchTestNumber, 'test');
       return;
@@ -507,7 +510,7 @@ function WatchForm({
               size={28}
               labelledBy={`${ids}wake`}
               value={draft.test}
-              onValueChange={(test) => change({ test })}
+              onValueChange={(test) => change({ test, testChosen: true })}
               options={[
                 { value: 'changes', label: s.watchTestChanges },
                 { value: 'appears', label: s.watchTestAppears },

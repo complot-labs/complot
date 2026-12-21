@@ -44,6 +44,7 @@ import {
   type RoutinePatch,
   type RoutineRun,
   type RoutineSchedule,
+  type RoutineTarget,
   type SchedulerStatus,
   type ToolWait,
   type Watch,
@@ -175,6 +176,7 @@ import type { Waits } from './supervise';
 import { chiefWords } from './team-lead/strings';
 import { ToolWaits } from './tool-waits';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
+import { TurnNotes } from './turn-notes';
 import { WatchDuties } from './watch-duties';
 import { WatchReaders, type WatchReadersOptions } from './watch-readers';
 import { WatchLookError } from './watch-sources';
@@ -192,6 +194,8 @@ interface RoomWake {
 }
 
 const ROOM_NAME_LIMIT = 80;
+/** The most earlier messages of a room a member is given when it is woken. */
+const ROOM_EARLIER = 20;
 
 /** A refusal with a code the interface can act on; the message is for people and models. */
 export class AgentsError extends Error {
@@ -560,7 +564,7 @@ export class AgentsCore {
         routines: () => this.routines.schedulable(this.#clock.now()),
         get: (id) => this.routines.get(id),
         save: (record) => this.routines.save(record),
-        addRun: (run) => this.routines.addRun(run),
+        addRun: (run) => this.#dropRunConversations(this.routines.addRun(run)),
         saveRun: (run) => this.routines.saveRun(run),
         run: (routine, run, progress) => this.#runRoutine(routine, run, progress),
         catchUp: () => options.settings.catchUp(),
@@ -600,8 +604,10 @@ export class AgentsCore {
       note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
       notify: (agentId, threadId, text) => void this.#notify(agentId, threadId, text, 'normal'),
       changed: (record) => this.#o.emit('routineChanged', this.#routine(record)),
-      removed: (record) =>
-        this.#o.emit('routineRemoved', { id: record.id, agentId: record.agentId }),
+      removed: (record, conversations) => {
+        this.#dropRunConversations(conversations);
+        this.#o.emit('routineRemoved', { id: record.id, agentId: record.agentId });
+      },
       refresh: () => this.scheduler.refresh(),
     });
     this.lead = new TeamLead({
@@ -732,6 +738,7 @@ export class AgentsCore {
   async start(): Promise<void> {
     const sessions = this.#o.sessions;
     this.#offs.push(sessions.subscribe((event) => this.#onSessions(event)));
+    this.#offs.push(sessions.addTurnNote?.((thread) => this.turnNote(thread)) ?? (() => {}));
     // A paused agent refuses every message, whichever way it comes in.
     this.#offs.push(sessions.addSendGuard((thread) => this.#refusal(thread)));
     const browser = this.#browser();
@@ -1012,6 +1019,8 @@ export class AgentsCore {
     return chief;
   }
 
+  readonly #turnNotes = new TurnNotes();
+
   /** Hooks other parts of the engine add for a change of lead (the briefing routine moves). */
   readonly #onLeadChange: ((from: string | null, to: string | null) => void)[] = [];
 
@@ -1019,7 +1028,7 @@ export class AgentsCore {
     this.#onLeadChange.push(hook);
   }
 
-  /** The team as the chief of staff is told about it when its session starts. */
+  /** The team as the chief of staff is told about it when its session starts: what lasts of it. */
   teamOf(chief: Agent): TeamMember[] {
     return this.store
       .list()
@@ -1028,14 +1037,35 @@ export class AgentsCore {
         name: agent.name,
         role: agent.role,
         purpose: purposeOf(agent.instructions),
-        state: stateWords(this.status.get(agent.id)),
       }));
   }
 
+  /** What the chief's agents do now, in a line: the ones that are not free. */
+  #teamNow(chief: Agent): string {
+    const team = this.store.list().filter((agent) => agent.id !== chief.id);
+    const busy = team.flatMap((agent) => {
+      const status = this.status.get(agent.id);
+      // What a working agent does this second is `team_status`'s to say: here it only works.
+      const state = stateWords(status === null ? null : { ...status, activity: null });
+      return state === 'free' ? [] : [`${agent.name} ${state}`];
+    });
+    if (busy.length === 0) return 'everyone is free';
+    return [...busy, ...(busy.length < team.length ? ['the rest free'] : [])].join('; ');
+  }
+
+  /** What goes to the tool behind each message to an agent (`turn-notes.ts`). */
+  turnNote(thread: Thread): string | null {
+    if (thread.scope.kind !== 'agent') return null;
+    const agent = this.store.get(thread.scope.agentId);
+    if (agent === null) return null;
+    const team = agent.primary && this.store.list().length > 1 ? this.#teamNow(agent) : null;
+    return this.#turnNotes.note(thread.id, this.#clock.now(), systemTimeZone(), team);
+  }
+
   /**
-   * The roster changed (an agent came, went, was renamed or reshaped, paused
-   * or resumed): the chief's sessions restart at their next message so its
-   * instructions carry the team as it is.
+   * The roster changed (an agent came, went, was renamed or reshaped): the
+   * chief's sessions restart at their next message so its instructions carry
+   * the team as it is. A pause changes no roster: the next message says it.
    */
   #teamChanged(changedId: string): void {
     const chief = this.store.primary();
@@ -1083,6 +1113,7 @@ export class AgentsCore {
       controls,
       browserMode: patch.browserMode ?? agent.browserMode,
       spending: patch.spending ?? agent.spending,
+      personSetup: patch.personSetup ?? agent.personSetup ?? false,
       tools,
       folders: patch.folders === null ? agent.folders : this.#folders(patch.folders),
       pinned: patch.pinned ?? agent.pinned,
@@ -1119,6 +1150,7 @@ export class AgentsCore {
       patch.tools !== null ||
       patch.browserMode !== null ||
       (patch.spending ?? null) !== null ||
+      (patch.personSetup ?? null) !== null ||
       patch.folders !== null;
     // A level that moved also changes how the chief gets new agents (`lead.creates`).
     if (reshaped) {
@@ -1145,7 +1177,7 @@ export class AgentsCore {
   async duplicate(id: string): Promise<Agent> {
     const agent = this.require(id);
     const creator = agent.createdBy === null ? null : this.store.get(agent.createdBy);
-    return this.create(
+    const copy = await this.create(
       {
         name: `${agent.name} 2`.slice(0, NAME_LIMIT),
         role: agent.role,
@@ -1161,6 +1193,11 @@ export class AgentsCore {
       // A copy of an agent made by an agent keeps the same ceiling.
       creator,
     );
+    if (agent.personSetup !== true) return copy;
+    const same: Agent = { ...copy, personSetup: true };
+    this.store.save(same);
+    this.#changed(same);
+    return same;
   }
 
   async remove(id: string, workspace: 'keep' | 'trash', clearBrowser: boolean): Promise<void> {
@@ -1215,7 +1252,6 @@ export class AgentsCore {
       this.#o.emit('routineChanged', this.#routine(routine));
     }
     this.#changed(paused);
-    this.#teamChanged(id);
     return this.store.get(id) ?? paused;
   }
 
@@ -1231,7 +1267,6 @@ export class AgentsCore {
       this.#o.emit('routineChanged', this.#routine(scheduled));
     }
     this.#changed(resumed);
-    this.#teamChanged(id);
     return this.store.get(id) ?? resumed;
   }
 
@@ -1298,6 +1333,12 @@ export class AgentsCore {
       threadId === null
         ? (await this.#ensureMain(agent)).id
         : this.#requireThreadOf(agentId, threadId);
+    // Written in by the person, a run's conversation is the agent's: listed, and no longer
+    // deleted with the run.
+    if (this.routines.keepConversation(target)) {
+      const archived = this.#o.sessions.thread({ id: target })?.archivedAt ?? null;
+      if (archived !== null) await this.#archive(target, false);
+    }
     const sent = await this.#o.sessions.send({ threadId: target, text, attachments, whenBusy });
     return { threadId: target, ...sent };
   }
@@ -1321,11 +1362,16 @@ export class AgentsCore {
     return { threadId: thread.id, turnId: sent.turnId };
   }
 
-  /** The instructions the agent's next session gets. */
+  /**
+   * The instructions the agent's next session gets: the same words until something the person set
+   * changes (`composeInstructions` says why). `threadId`: the conversation it opens, which keeps
+   * the facts it was opened with while it is warm (`turn-notes.ts`).
+   */
   instructionsOf(
     agent: Agent,
     subject: string | null,
     level: PolicyMode = agent.browserMode,
+    threadId: string | null = null,
   ): string {
     const provider = this.#providers.get(agent.providerId) ?? null;
     const abilities = abilitiesOf(
@@ -1353,13 +1399,17 @@ export class AgentsCore {
             url: app.transport.kind === 'site' ? app.transport.url : '',
           }))
       : [];
-    const memories = can('memory')
+    const facts = can('memory')
       ? this.memories.forInstructions(agent.id, subject, this.#o.settings.memoryBudget())
       : { included: [], omitted: 0 };
+    const memories =
+      threadId === null
+        ? facts
+        : this.#turnNotes.memories(threadId, facts, this.#clock.now(), (id) =>
+            can('memory') ? this.memories.get(id) : null,
+          );
     return composeInstructions({
       agent,
-      now: this.#clock.now(),
-      timeZone: systemTimeZone(),
       language: this.#o.settings.language(),
       tools: {
         memory: can('memory'),
@@ -1417,17 +1467,21 @@ export class AgentsCore {
     const agent = this.store.get(thread.scope.agentId);
     if (agent === null) return null;
     this.#threadAgent.set(thread.id, agent.id);
-    const subject = [thread.title, thread.preview ?? ''].join(' ').trim();
+    // Its name alone: the last message (`preview`) would pick other facts at every opening.
+    const subject = thread.title.trim();
     // The level the person chose rules every ask of the app (`shared/levels.ts`).
     const level = await this.#levelOf(agent);
     // How the chief gets a new agent, so its instructions and tools say it as it is.
     const creates = agent.primary ? await this.lead.creates(agent) : 'ask';
     const instructions =
       provider?.capabilities.includes('instructions') === true
-        ? this.instructionsOf(agent, subject === '' ? null : subject, level)
+        ? this.instructionsOf(agent, subject === '' ? null : subject, level, thread.id)
         : null;
     const additionalDirectories = agent.folders.map((folder) => folder.path);
-    if (!toolsOk || agent.paused) return { instructions, additionalDirectories };
+    const withoutPersonSetup = agent.personSetup !== true;
+    if (!toolsOk || agent.paused) {
+      return { instructions, additionalDirectories, withoutPersonSetup };
+    }
     const browser = this.#browser();
     const toolsets = ['person'];
     if (agent.tools.memory) toolsets.push('memory');
@@ -1496,6 +1550,7 @@ export class AgentsCore {
         ...apps.servers,
       ],
       additionalDirectories,
+      withoutPersonSetup,
     };
   }
 
@@ -1790,7 +1845,7 @@ export class AgentsCore {
       instruction: clean(draft.instruction, ROUTINE_TEXT_LIMIT, 'The instruction'),
       schedule,
       timeZone: this.#zone(draft.timeZone),
-      target: draft.target === 'own' ? 'own' : 'main',
+      target: draft.target,
       threadId: null,
       active: true,
       pausedReason: null,
@@ -1841,7 +1896,8 @@ export class AgentsCore {
       schedule: patch.schedule === null ? current.schedule : this.#schedule(patch.schedule),
       timeZone: patch.timeZone === null ? current.timeZone : this.#zone(patch.timeZone),
       target,
-      threadId: target === 'main' ? null : current.threadId,
+      // Its conversation is kept only by a routine that goes on in it: a run's is that run's.
+      threadId: target === 'main' || target !== current.target ? null : current.threadId,
       updatedAt: this.#clock.now(),
       reason:
         patch.reason === undefined || patch.reason === null
@@ -1858,6 +1914,9 @@ export class AgentsCore {
         // A new life is a new start: "keep it?" may be asked again, from now.
         ...(lifeChanged ? { asked: null, quiet: { since: record.updatedAt, runs: 0 } } : {}),
       });
+    }
+    if (current.target === 'each' && target !== 'each') {
+      void this.#putAwayRuns(current.agentId, id, null);
     }
     if (current.ended !== null) {
       // An ended routine is edited, not started: "Start again" does that.
@@ -1924,9 +1983,58 @@ export class AgentsCore {
   removeRoutine(id: string): void {
     const routine = this.routines.get(id);
     if (routine === null) return;
-    this.routines.remove(id);
+    this.#dropRunConversations(this.routines.remove(id));
     this.scheduler.refresh();
     this.#o.emit('routineRemoved', { id, agentId: routine.agentId });
+  }
+
+  /**
+   * Deletes conversations that the app made for one run each of a routine that starts anew every
+   * time, when that run leaves the history (`RUNS_KEPT`) or its routine is deleted. Never any
+   * other: only a run marks a conversation as its own (`markFresh`), and the mark goes the moment
+   * the person writes in it (`send`). Files the agent wrote stay in its folder.
+   */
+  #dropRunConversations(threadIds: readonly string[]): void {
+    for (const id of threadIds) {
+      void this.#o.sessions
+        .removeThread({ id })
+        .catch((error: unknown) => this.#o.log.warn('a run was not removed', { error }));
+    }
+  }
+
+  /**
+   * The agent's list holds a routine's last run alone: the conversations of the ones before it are
+   * archived, and open from the routine. One that works, or holds a question for the person, stays.
+   */
+  async #putAwayRuns(agentId: string, routineId: string, last: string | null): Promise<void> {
+    const runs = new Set(this.routines.freshOf(routineId));
+    const asked = new Set(this.questions.pending(agentId).map((question) => question.threadId));
+    for (const thread of this.#threads(agentId, false)) {
+      if (!runs.has(thread.id) || thread.id === last || asked.has(thread.id)) continue;
+      if (thread.state === 'running' || thread.state === 'waiting') continue;
+      await this.#archive(thread.id, true).catch((error: unknown) =>
+        this.#o.log.warn('a run was not put away', { error }),
+      );
+    }
+  }
+
+  /** The conversation a run goes in: the main one, the routine's own, or a new one. */
+  async #routineThread(agent: Agent, routine: RoutineRecord, run: RoutineRun): Promise<string> {
+    if (routine.target === 'main') return (await this.#ensureMain(agent)).id;
+    if (routine.target === 'own' && routine.threadId !== null) {
+      const existing = this.#o.sessions.thread({ id: routine.threadId });
+      if (existing !== null && existing.archivedAt === null) return existing.id;
+    }
+    const thread = await this.#createThread(agent, this.#words().routineStarted(routine.name));
+    if (routine.target === 'each') this.routines.markFresh(run.id, thread.id);
+    const current = this.routines.get(routine.id);
+    if (current !== null) {
+      const saved = { ...current, threadId: thread.id };
+      this.routines.save(saved);
+      this.#o.emit('routineChanged', this.#routine(saved));
+    }
+    if (routine.target === 'each') await this.#putAwayRuns(agent.id, routine.id, thread.id);
+    return thread.id;
   }
 
   setRoutineActive(id: string, active: boolean, by: 'person' | 'agent' = 'person'): Routine {
@@ -2174,7 +2282,7 @@ export class AgentsCore {
             instruction: proposal.routine.instruction,
             schedule: proposal.routine.schedule,
             timeZone: proposal.routine.timeZone,
-            target: 'main',
+            target: proposal.routine.target ?? 'main',
           },
           'person',
         );
@@ -2856,6 +2964,7 @@ export class AgentsCore {
       readonly prompt: string;
       readonly schedule: RoutineSchedule | null;
       readonly timeZone: string | null;
+      readonly conversation: RoutineTarget | null;
     },
   ): string {
     this.require(agentId);
@@ -2867,7 +2976,9 @@ export class AgentsCore {
     const schedule = this.#schedule(input.schedule);
     const timeZone = this.#zone(input.timeZone);
     this.#checkRuns({ schedule, timeZone } as RoutineRecord);
-    this.#addProposal(agentId, threadId, 'routine', { name, instruction, schedule, timeZone }, []);
+    const target = input.conversation === null ? {} : { target: input.conversation };
+    const routine = { name, instruction, schedule, timeZone, ...target };
+    this.#addProposal(agentId, threadId, 'routine', routine, []);
     return 'Suggested. The person will see it as a card and decide; nothing is created until they accept. Do not create it yourself.';
   }
 
@@ -3250,7 +3361,7 @@ export class AgentsCore {
     try {
       outcome = await this.#o.sessions.sendAndWait({
         threadId: thread.id,
-        text: input?.text ?? this.#roomPrompt(room, agent, trigger),
+        text: input?.text ?? this.#roomPrompt(room, agent, trigger, thread.id),
         // What the person attached reaches the member with the message that woke it, never
         // again with a later answer of theirs.
         ...(input === null && trigger.attachments !== undefined
@@ -3337,22 +3448,35 @@ export class AgentsCore {
     return thread;
   }
 
-  /** What a woken member reads: the room so far, quoted as data, then what woke it. */
-  #roomPrompt(room: RoomRecord, agent: Agent, trigger: RoomMessageRecord): string {
+  /**
+   * What a woken member reads: what was said since it last answered here, quoted as data, then
+   * what woke it. Its own conversation holds everything before that, its own answers included.
+   */
+  #roomPrompt(
+    room: RoomRecord,
+    agent: Agent,
+    trigger: RoomMessageRecord,
+    threadId: string,
+  ): string {
     const host = hostOf(room, this.store.primary()?.id ?? null);
     const members = room.memberIds.flatMap((id) => {
       const member = this.store.get(id);
       return member === null ? [] : [`${member.name}${id === host ? ' (host)' : ''}`];
     });
-    const earlier = this.roomStore.messages(room.id, 20, trigger.seq).messages.map((m) => ({
-      who: m.kind === 'notice' ? 'notice' : (m.name ?? 'Person'),
-      text: m.text,
-    }));
+    const heard = this.roomStore.heardUpTo(room.id, agent.id, threadId, trigger.seq);
+    const earlier = this.roomStore
+      .messages(room.id, ROOM_EARLIER, trigger.seq)
+      .messages.filter((m) => heard === null || (m.seq > heard && m.threadId !== threadId))
+      .map((m) => ({
+        who: m.kind === 'notice' ? 'notice' : (m.name ?? 'Person'),
+        text: m.text,
+      }));
     return roomForModel({
       room: room.name,
       members,
       you: agent.name,
       earlier,
+      again: heard !== null,
       from: trigger.agentId === null ? null : (trigger.name ?? 'A member'),
       text: trigger.text,
     });
@@ -4239,7 +4363,9 @@ export class AgentsCore {
     return {
       thread,
       main: thread.id === agent.mainThreadId,
-      routineId: routines.find((r) => r.threadId === thread.id)?.id ?? null,
+      routineId:
+        routines.find((r) => r.threadId === thread.id)?.id ??
+        (thread.archivedAt === null ? null : this.routines.routineOfRun(thread.id)),
       roomId: this.roomStore.roomOfThread(thread.id)?.roomId ?? null,
     };
   }
@@ -4637,7 +4763,7 @@ export class AgentsCore {
       instruction: clean(input.instruction, ROUTINE_TEXT_LIMIT, 'The instruction'),
       schedule,
       timeZone,
-      target: input.ownConversation === true ? 'own' : 'main',
+      target: input.conversation ?? 'main',
       reason: input.reason,
       life: input.life,
     };
@@ -4686,12 +4812,7 @@ export class AgentsCore {
           ? null
           : this.#schedule(input.schedule),
       timeZone: input.timeZone ?? null,
-      target:
-        input.ownConversation === undefined || input.ownConversation === null
-          ? null
-          : input.ownConversation
-            ? 'own'
-            : 'main',
+      target: input.conversation ?? null,
       ...(input.reason === undefined || input.reason === null ? {} : { reason: input.reason }),
       ...(input.life === undefined || input.life === null ? {} : { life: input.life }),
     };
@@ -4731,25 +4852,7 @@ export class AgentsCore {
       };
     }
     if (routine.briefing) return this.#briefingRun(agent, routine, run, progress);
-    let threadId: string;
-    if (routine.target === 'main') {
-      threadId = (await this.#ensureMain(agent)).id;
-    } else {
-      const existing =
-        routine.threadId === null ? null : this.#o.sessions.thread({ id: routine.threadId });
-      if (existing !== null && existing.archivedAt === null) {
-        threadId = existing.id;
-      } else {
-        const title = this.#words().routineStarted(routine.name);
-        threadId = (await this.#createThread(agent, title)).id;
-        const current = this.routines.get(routine.id);
-        if (current !== null) {
-          const saved = { ...current, threadId };
-          this.routines.save(saved);
-          this.#o.emit('routineChanged', this.#routine(saved));
-        }
-      }
-    }
+    const threadId = await this.#routineThread(agent, routine, run);
     progress({ threadId });
     const outcome = await this.#o.sessions.sendAndWait({
       threadId,
@@ -5152,6 +5255,7 @@ export class AgentsCore {
         const agentId = this.#threadAgent.get(event.threadId) ?? null;
         this.#threadAgent.delete(event.threadId);
         this.#lastTurn.delete(event.threadId);
+        this.#turnNotes.forget(event.threadId);
         this.status.forgetThread(event.threadId);
         if (agentId !== null) this.#o.tools.revoke(`thread:${event.threadId}`);
         this.#o.tools.revoke(`apps:thread:${event.threadId}`);
@@ -5167,6 +5271,7 @@ export class AgentsCore {
           this.status.update(agentId);
         }
         if (agentId !== null) {
+          if (event.ops.some(compacts)) this.#turnNotes.forget(event.threadId);
           this.#steered.itemsChanged(event.threadId, event.ops);
           this.#writtenPast(agentId, event.threadId, event.ops);
           this.#delegationsStarted(event.threadId, event.ops);
@@ -5177,6 +5282,7 @@ export class AgentsCore {
       }
       case 'turnEnded': {
         this.#lastTurn.set(event.outcome.threadId, event.outcome.status);
+        this.#turnNotes.turnEnded(event.outcome.threadId, this.#clock.now());
         this.questions.turnEnded(event.outcome.threadId);
         this.#turnFailed(event.outcome);
         this.lead.turnEnded(event.outcome);
@@ -5212,6 +5318,10 @@ export class AgentsCore {
     }
   }
 }
+
+/** The tool compacted the conversation: what its maker had stored of it is gone. */
+const compacts = (op: ItemOp): boolean =>
+  op.op !== 'append' && op.item.kind === 'notice' && op.item.notice.code === 'compacted';
 
 /** The one line that counts a routine's skipped fires: its check-in, and the first fire it told. */
 interface SkipLine {

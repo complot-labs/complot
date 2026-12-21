@@ -76,7 +76,7 @@ function EndButton({ kind, working, onSend, onStop }: SendButtonProps) {
             aria-label={usual}
             onClick={() => onSend('auto')}
           >
-            <Icon name="arrow-up" />
+            <Icon name="arrow-up" filled />
           </button>
         </Tooltip>
         <Menu
@@ -122,7 +122,7 @@ function EndButton({ kind, working, onSend, onStop }: SendButtonProps) {
         onClick={stop ? onStop : () => onSend('auto')}
       >
         <span className="composer-send-face" data-face="send" data-on={!working && !stop}>
-          <Icon name="arrow-up" />
+          <Icon name="arrow-up" filled />
         </span>
         <span className="composer-send-face" data-face="stop" data-on={stop}>
           <StopGlyph />

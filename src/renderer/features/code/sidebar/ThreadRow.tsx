@@ -8,6 +8,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { Menu } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { Row } from '../../../ui/Row';
+import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { renameThread } from '../actions';
 import { activityOf, attentionOf, titleOf } from '../derive';
@@ -35,39 +36,28 @@ interface GlyphProps {
 export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const s = useStrings(codeStrings);
   const attention = attentionOf(thread, workspace);
-  // Its nine dots become one, once, as the turn ends or stops for the person: seen from the corner
-  // of the eye. A dot that was already there when the row came on screen is simply there.
+  // Its nine dots become one mark, once, as the turn ends or stops for the person: seen from the
+  // corner of the eye. A mark that was already there when the row came on screen is simply there.
   const before = useRef(attention);
   const landed = useRef(false);
   if (before.current !== attention) {
     landed.current = before.current === 'working';
     before.current = attention;
   }
-  const landing = landed.current ? '' : undefined;
   if (attention === 'working') return <WorkingIndicator size={12} label={s.working} />;
   if (attention === 'needs') {
-    // A failure needs the person too, but it is not a question: it reads in the tone of what failed.
+    // A failure needs the person too, but it is not a question: it has the mark of what failed.
     const failed = thread.state === 'failed' || workspace?.state === 'failed';
     return (
-      <span
-        className="code-dot"
-        data-tone={failed ? 'bad' : 'warn'}
-        data-landing={landing}
-        role="img"
-        aria-label={failed ? s.failed : s.needsYou}
+      <StateMark
+        state={failed ? 'failed' : 'needs'}
+        label={failed ? s.failed : s.needsYou}
+        landing={landed.current}
       />
     );
   }
   if (thread.unread && thread.archivedAt === null) {
-    return (
-      <span
-        className="code-dot"
-        data-tone="accent"
-        data-landing={landing}
-        role="img"
-        aria-label={s.unread}
-      />
-    );
+    return <StateMark state="unread" label={s.unread} landing={landed.current} />;
   }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
   if (pullRequest !== undefined) return <Icon name={PULL_REQUEST_ICON[pullRequest]} size={12} />;
