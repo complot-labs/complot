@@ -282,6 +282,16 @@ describe('a page’s console, in words', () => {
     expect(error).toEqual({ level: 'error', source: 'console', text: 'boom 3', where: null });
     expect(problemOf('Runtime.consoleAPICalled', { type: 'info', args: [] })).toBeNull();
     expect(problemOf('Log.entryAdded', { entry: { level: 'verbose', text: 'x' } })).toBeNull();
+    // The engine's notes about its own setup are not the page's.
+    expect(
+      problemOf('Runtime.consoleAPICalled', {
+        type: 'warning',
+        args: [
+          { value: '%cElectron Security Warning (Insecure Content-Security-Policy)' },
+          { value: 'font-weight: bold;' },
+        ],
+      }),
+    ).toBeNull();
     const warning = problemOf('Runtime.consoleAPICalled', {
       type: 'warning',
       args: [{ value: 'w' }],
