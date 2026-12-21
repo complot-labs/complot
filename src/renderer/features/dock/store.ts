@@ -167,9 +167,10 @@ export function dropRequest(threadId: string, tabId: string): void {
  * press on it, the `+` menu, a request) — a tab that costs something to
  * start (a shell, a page) starts only with this, never because a layout came
  * back from storage. `focus`: the keyboard moved to it, so its body takes
- * the focus and starts nothing.
+ * the focus and starts nothing. `show`: it came by itself (the preview of a
+ * turn): it starts as asked, but nothing in it takes the keyboard.
  */
-export type Intent = 'ask' | 'focus';
+export type Intent = 'ask' | 'focus' | 'show';
 
 interface Given {
   readonly intent: Intent;
