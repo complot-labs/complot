@@ -47,8 +47,8 @@ export const sessionStrings = defineStrings({
     nowOn: (what: string) => `Now on ${what}`,
     /** The same, said while a turn runs: the change applies to the next message. */
     nextOn: (what: string) => `From the next message: ${what}`,
-    /** A request's title: a side panel page tool's in words, any other as the tool wrote it. */
-    panelAsk: (title: string, input: string | null) => panelAskTitle(title, input, 'en') ?? title,
+    /** A request for a side panel page tool (`name`, its input as JSON), titled in words. */
+    panelAsk: (name: string, input: string | null) => panelAskTitle(name, input, 'en') ?? name,
   },
   es: {
     interrupted: 'Detenido',
@@ -89,7 +89,7 @@ export const sessionStrings = defineStrings({
     renewedMessage: 'El mensaje nuevo',
     nowOn: (what: string) => `Ahora con ${what}`,
     nextOn: (what: string) => `Desde el próximo mensaje: ${what}`,
-    panelAsk: (title: string, input: string | null) => panelAskTitle(title, input, 'es') ?? title,
+    panelAsk: (name: string, input: string | null) => panelAskTitle(name, input, 'es') ?? name,
   },
 });
 

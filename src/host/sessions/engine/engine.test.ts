@@ -376,6 +376,38 @@ describe('session engine: requests', () => {
     ).toThrow(/already answered/);
   });
 
+  it('asks for a side panel page tool in words, without its input as data', async () => {
+    const { harness, driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const input = '{"ref":"e1"}';
+    driver.last.emit({
+      type: 'tool',
+      id: 'p1',
+      tool: tool('complot-panel_click', {
+        category: 'browser',
+        detail: { type: 'generic', input, output: null },
+      }),
+    });
+    // Never answered here: the turn's end closes them.
+    void driver.last
+      .ask({
+        toolId: 'p1',
+        title: 'complot-panel_click',
+        detail: { type: 'generic', input, output: null },
+      })
+      .catch(() => null);
+    void driver.last.ask({ title: 'Run it?' }).catch(() => null);
+    const asked = items(harness, thread.id).flatMap((i) =>
+      i.kind === 'request' ? [i.request] : [],
+    );
+    expect(asked.map((request) => [request.title, request.detail])).toEqual([
+      ['Press on the page', null],
+      ['Run it?', null],
+    ]);
+  });
+
   it('validates question answers and records what was picked', async () => {
     const { harness, driver, engine } = await setup();
     const thread = await engine.createThread(threadParams());
