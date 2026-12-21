@@ -36,6 +36,7 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     shots: { type: 'string' },
     modes: { type: 'string', default: 'ask,config' },
+    pages: { type: 'string', default: 'light' },
   },
 });
 if (values.model === undefined || !values.model.endsWith('free')) {
@@ -80,9 +81,14 @@ let n = 0; document.getElementById('check').onclick = () => { n++; document.getE
 </body></html>`;
 const server = createServer((request, response) => {
   const path = (request.url ?? '/').split('?')[0];
-  if (path === '/' || path === '/shop.html') {
+  if (path === '/' || path === '/shop.html' || path === '/dark.html') {
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(SHOP);
+    // The same page on a black ground: the pointer must part from both.
+    response.end(
+      path === '/dark.html'
+        ? SHOP.replace('color:#1d1d1f;background:#fff', 'color:#ececec;background:#0b0b0c')
+        : SHOP,
+    );
     return;
   }
   response.statusCode = 404;
@@ -95,7 +101,10 @@ const site = `http://shop.test:${port}`;
 const LOOK = 'Look at the page in the side panel and tell me its heading and any console error.';
 const PRESS = 'Press the button on the page in the side panel.';
 const modes = values.modes.split(',').filter((mode) => mode === 'ask' || mode === 'config');
-const THREADS = modes.map((mode) => ({ mode, turns: [LOOK, PRESS] }));
+const pages = values.pages.split(',').filter((name) => name === 'light' || name === 'dark');
+const THREADS = modes.flatMap((mode) =>
+  pages.map((shade) => ({ mode, shade, turns: [LOOK, PRESS] })),
+);
 
 const { app, page } = await launchApp({
   dataDir: join(work, 'data'),
@@ -211,28 +220,16 @@ interface Probe {
   idle: boolean;
   x: number;
   y: number;
+  /** The pointer layer's opacity as drawn now: 1 is fully in view. */
+  opacity: number;
 }
 const PROBE = `(() => {
   const p = document.querySelector('.ly-pointer');
   const l = document.querySelector('.ly-pointer-layer');
   if (p === null || l === null) return null;
   const m = /translate\\(([-\\d.]+)px, ([-\\d.]+)px\\)/.exec(p.style.transform) || [];
-  return { kind: p.dataset.kind, idle: l.hasAttribute('data-idle'), x: Number(m[1]), y: Number(m[2]) };
+  return { kind: p.dataset.kind, idle: l.hasAttribute('data-idle'), x: Number(m[1]), y: Number(m[2]), opacity: Number(getComputedStyle(l).opacity) };
 })()`;
-const freeze = (at: number) => `(() => {
-  if (document.querySelector('.ly-pointer') === null) return null;
-  const list = document.getAnimations();
-  for (const a of list) {
-    if (a instanceof CSSTransition) { a.finish(); continue; }
-    const d = Number(a.effect?.getTiming().duration) || 0;
-    a.currentTime = d * ${at};
-    a.pause();
-  }
-  return list.length;
-})()`;
-const thaw =
-  "(() => { if (document.querySelector('.ly-pointer') === null) return null; for (const a of document.getAnimations()) a.play(); return 0; })()";
-
 /** Where the side panel's page sits in the window. */
 async function pageRect(): Promise<{ x: number; y: number; width: number; height: number }> {
   return page
@@ -265,31 +262,30 @@ async function allow(): Promise<string> {
 }
 
 /**
- * Waits for the pointer to show a press over the side panel's page, holds it still and takes
- * its picture, the part around it too. Gives up a few seconds after the turn ended.
+ * Waits for the pointer to show a press over the side panel's page and takes its picture as it
+ * is drawn (nothing held still), then another two seconds later: the part around it, and the
+ * whole window. Gives up a few seconds after the turn ended.
  */
 async function catchPointer(name: string, ended: () => boolean): Promise<Probe | null> {
   let endedAt = 0;
   for (;;) {
     const seen = await layerEval<Probe>(PROBE).catch(() => null);
     if (seen !== null && seen.kind === 'click' && !seen.idle) {
-      await layerEval(freeze(0.22));
+      const at = Date.now();
       const rect = await pageRect();
-      const held = (await layerEval<Probe>(PROBE)) ?? seen;
-      await shot(app, name, {
-        x: rect.x + held.x - 220,
-        y: rect.y + held.y - 140,
-        width: 480,
-        height: 300,
-      });
-      await layerEval(thaw);
-      return held;
+      const near = { x: rect.x + seen.x - 220, y: rect.y + seen.y - 140, width: 480, height: 300 };
+      await shot(app, name, near);
+      await new Promise((done) => setTimeout(done, Math.max(0, 2000 - (Date.now() - at))));
+      const later = await layerEval<Probe>(PROBE).catch(() => null);
+      await shot(app, `${name}-2s`, near);
+      say(`  2 s later (${Date.now() - at} ms): ${JSON.stringify(later)}`);
+      return seen;
     }
     if (ended()) {
       endedAt ||= Date.now();
       if (Date.now() - endedAt > 6000) return null;
     }
-    await new Promise((done) => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 50));
   }
 }
 
@@ -314,7 +310,10 @@ try {
 
   for (const [t, wanted] of THREADS.entries()) {
     const threadId = record().threads?.[t]?.id ?? '';
-    const tag = wanted.mode;
+    const tag =
+      pages.length === 1 && wanted.shade === 'light'
+        ? wanted.mode
+        : `${wanted.shade}-${wanted.mode}`;
     say(`thread ${t + 1} (${tag}) ${threadId}`);
     await page.locator(`[data-thread="${threadId}"]`).first().click();
     await page.waitForTimeout(1200);
@@ -330,7 +329,7 @@ try {
     const address = page.locator('#dock-body').getByLabel('Address');
     await address.waitFor({ timeout: 30_000 });
     await address.click();
-    await address.fill(`${site}/shop.html`);
+    await address.fill(`${site}/${wanted.shade === 'dark' ? 'dark' : 'shop'}.html`);
     await page.keyboard.press('Enter');
     await page.waitForFunction(
       () =>
