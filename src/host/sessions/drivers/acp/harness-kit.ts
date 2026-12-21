@@ -9,6 +9,7 @@
  *   turn --cwd <dir> --prompt "Reply with: ok" [--model m] [--effort e] [--mode m] [--agent a]
  *        [--answer <role or choice id>,…] [--interrupt-on-text] [--interrupt-after <ms>]
  *        [--next <prompt>] [--again <prompt>] [--resume <id>] [--fork] [--image <path>]
+ *        [--selections <file.json>]   (noted lines: a JSON array of `selection` attachments)
  *        [--instructions <text>] [--record <file.jsonl>] [--tool-arg <arg>]…
  *   session --cwd <dir> [--hold <ms>] [--resume <id> [--fork]]   (no prompt: opens, holds, closes)
  *   limits [--record <file.jsonl>]   (plan usage, through the tool's own way; never a turn)
@@ -22,7 +23,7 @@
  * line the tool writes to its error stream is shown there, cleaned.
  */
 
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -61,6 +62,7 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
       resume: { type: 'string' },
       fork: { type: 'boolean', default: false },
       image: { type: 'string' },
+      selections: { type: 'string' },
       instructions: { type: 'string' },
       record: { type: 'string' },
       hold: { type: 'string', default: '0' },
@@ -159,6 +161,10 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
   const attachments: Attachment[] = values.image
     ? [{ kind: 'image', path: resolve(values.image), name: basename(values.image) }]
     : [];
+  // Noted lines, as the app sends them: a JSON array of `selection` attachments.
+  if (values.selections) {
+    attachments.push(...(JSON.parse(readFileSync(resolve(values.selections), 'utf8')) as Attachment[]));
+  }
 
   try {
     if (command === 'probe') {
