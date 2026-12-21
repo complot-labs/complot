@@ -92,12 +92,6 @@ describe('whose a connector is', () => {
     expect(isTheService('acme', 'acme.vercel.app', 'acme.vercel.app')).toBe(false);
     expect(isTheService('replit', 'mcp.replit.app', 'mcp.replit.app')).toBe(false);
   });
-
-  it('takes a service the app knows only at the domain it knows', () => {
-    expect(isTheService('linear', 'linear.app', 'mcp.linear.app')).toBe(true);
-    expect(isTheService('linear', 'linear.xyz', 'mcp.linear.xyz')).toBe(false);
-    expect(isTheService('instagram', 'instagram.dev', 'mcp.instagram.dev')).toBe(false);
-  });
 });
 
 describe('an entry of the registry', () => {
@@ -181,6 +175,12 @@ describe('an entry of the registry', () => {
       entry('com.hubtools/acme', 'https://acme.hubtools.com/mcp', { title: 'Acme ✨ (Hub)' }),
       'acme',
     );
+    expect(
+      connectorOf(
+        entry('com.acme/mcp', 'https://mcp.acme.com/mcp', { title: 'Acme MCP Server' }),
+        'acme',
+      )?.title,
+    ).toBe('Acme');
     expect(other?.origin).toEqual({
       name: 'com.hubtools/acme',
       publisher: 'hubtools.com',
@@ -216,6 +216,8 @@ describe('a search of the registry', () => {
     ),
     entry('app.linear/linear', 'https://mcp.linear.app/mcp', { title: 'Linear' }),
     entry('com.dramacme/mcp', 'https://mcp.dramacme.com/mcp', { title: 'Drama' }),
+    entry('com.copies/stripe', 'https://stripe.copies.com/mcp', { title: 'Stripe' }),
+    entry('com.copies/instagram', 'https://ig.copies.com/mcp', { title: 'Instagram' }),
   ];
 
   it('puts the service first, few from each publisher, and none the app lists already', async () => {
@@ -224,9 +226,16 @@ describe('a search of the registry', () => {
       'com.acme/mcp true',
       'com.hubtools/acme-0 false',
       'com.hubtools/acme-1 false',
-      'com.dramacme/mcp false',
     ]);
-    expect(await registry(entries).find('linear', signal())).toEqual([]);
+  });
+
+  it('offers nobody’s connector under the name of a service the app knows, and asks nothing', async () => {
+    const asked: string[] = [];
+    const all = registry(entries, asked);
+    for (const words of ['linear', 'Stripe', 'instagram', 'Cal.com', 'google drive']) {
+      expect(await all.find(words, signal()), words).toEqual([]);
+    }
+    expect(asked).toEqual([]);
   });
 
   it('sends the words typed and nothing else', async () => {

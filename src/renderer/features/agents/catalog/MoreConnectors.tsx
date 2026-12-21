@@ -7,6 +7,7 @@
  */
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import type { AppKeyResult, FoundConnector } from '../../../../shared/agents';
+import { namesKnownService } from '../../../../shared/app-catalog';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
@@ -39,7 +40,7 @@ export function MoreConnectors({ query }: { readonly query: string }) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` is the person's Try again
   useEffect(() => {
-    if (!on || words.length < 2) {
+    if (!on || words.length < 2 || namesKnownService(words)) {
       setAnswer(null);
       return;
     }
@@ -62,7 +63,8 @@ export function MoreConnectors({ query }: { readonly query: string }) {
     };
   }, [on, words, asked]);
 
-  if (words.length < 2) return null;
+  // A service the catalogue answers for is not looked for anywhere else.
+  if (words.length < 2 || namesKnownService(words)) return null;
   if (!on || answer === null) {
     return (
       <button

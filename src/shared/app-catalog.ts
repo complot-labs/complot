@@ -953,6 +953,28 @@ export const APP_CATALOG: readonly CatalogApp[] = [
   server('composio', 'Composio', 'hubs', 'https://connect.composio.dev/mcp'),
 ];
 
+/** Letters and digits only, in small letters: how two spellings of a name are compared. */
+export function plainName(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+const KNOWN: ReadonlySet<string> = new Set(
+  [...APP_CATALOG, ...SET_ASIDE].flatMap((one) => [plainName(one.name), plainName(one.id)]),
+);
+
+/**
+ * Whether the words name a service the app lists or sets aside. The catalogue
+ * has the answer for it (its own way in, or why there is none), so a search
+ * of the public registry offers nobody else's connector under that name.
+ */
+export function namesKnownService(words: string): boolean {
+  return KNOWN.has(plainName(words));
+}
+
 export function catalogApp(id: string): CatalogApp | null {
   return APP_CATALOG.find((app) => app.id === id) ?? null;
 }

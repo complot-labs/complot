@@ -14,8 +14,10 @@
  * - An entry is the service's own (`service`) only when the publisher's
  *   checked domain is the one the words name (`canva` → canva.com), and the
  *   server is under that same domain. A site on shared hosting is not that
- *   domain. A service the app lists or sets aside is its own only at the
- *   domain the app knows for it.
+ *   domain.
+ * - A service the app lists or sets aside is not looked for here at all: the
+ *   catalogue has its one true way in, or why there is none, and nobody
+ *   else's connector is offered under its name.
  * - Everything else says who publishes it, and is connected only after the
  *   person said yes to that name (`confirmed`, checked here and not only on
  *   the screen); its server's word that a tool only reads is not believed, so
@@ -27,7 +29,7 @@
  * person asks for this search.
  */
 import type { AppKeyResult, ConnectorOrigin, FoundConnector } from '../../shared/agents';
-import { APP_CATALOG, SET_ASIDE } from '../../shared/app-catalog';
+import { APP_CATALOG, namesKnownService, plainName } from '../../shared/app-catalog';
 import type { Accounts } from './accounts';
 import { checkedKey } from './app-keys';
 import { AppError, type AppStore } from './apps';
@@ -39,7 +41,7 @@ const SEARCH_MS = 12_000;
 /** The registry's own page size. */
 const PAGE = 100;
 const SERVICES_SHOWN = 4;
-const OTHERS_SHOWN = 6;
+const OTHERS_SHOWN = 4;
 /** One publisher does not fill the list with its copies. */
 const PER_PUBLISHER = 2;
 const KEEP_MS = 10 * 60_000;
@@ -104,14 +106,6 @@ export function registeredDomain(host: string): string | null {
   return labels.slice(country ? -3 : -2).join('.');
 }
 
-/** Letters and digits only, in small letters: how two spellings of a name are compared. */
-const plain = (text: string): string =>
-  text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-
 const hostOf = (address: string): string | null => {
   try {
     return new URL(address).hostname;
@@ -119,26 +113,6 @@ const hostOf = (address: string): string | null => {
     return null;
   }
 };
-
-/** The domains the app itself knows for the services it lists. */
-const LISTED: ReadonlyMap<string, ReadonlySet<string>> = (() => {
-  const out = new Map<string, Set<string>>();
-  for (const entry of APP_CATALOG) {
-    const domains = [entry.url, entry.ownApp?.url, entry.site?.signIn]
-      .map((address) => (address === undefined ? null : hostOf(address)))
-      .map((host) => (host === null ? null : registeredDomain(host)))
-      .filter((domain): domain is string => domain !== null);
-    for (const name of [plain(entry.name), plain(entry.id)]) {
-      out.set(name, new Set([...(out.get(name) ?? []), ...domains]));
-    }
-  }
-  // A service set aside is its own only at its plain name's .com, never at a look-alike.
-  for (const aside of SET_ASIDE) {
-    const name = plain(aside.name);
-    if (!out.has(name)) out.set(name, new Set([`${name}.com`]));
-  }
-  return out;
-})();
 
 /** The servers the app lists already: a search does not show them again. */
 const LISTED_HOSTS: ReadonlySet<string> = new Set(
@@ -149,18 +123,16 @@ const LISTED_HOSTS: ReadonlySet<string> = new Set(
 
 /**
  * Whether the words name the publisher itself: its checked domain is
- * `<words>.<ending>` (or that domain's own `mcp.` name), its server is under
- * it, and, for a service the app knows, it is the domain the app knows.
+ * `<words>.<ending>` (or that domain's own `mcp.` name) and its server is
+ * under it.
  */
 export function isTheService(words: string, publisher: string, host: string): boolean {
   const domain = registeredDomain(publisher);
   if (domain === null) return false;
   if (publisher !== domain && publisher !== `mcp.${domain}`) return false;
   if (host !== domain && !host.endsWith(`.${domain}`)) return false;
-  const name = plain(words);
-  if (name === '' || plain(domain.split('.')[0] ?? '') !== name) return false;
-  const known = LISTED.get(name);
-  return known === undefined || known.has(domain);
+  const name = plainName(words);
+  return name !== '' && plainName(domain.split('.')[0] ?? '') === name;
 }
 
 // ---------------------------------------------------------------- entries
@@ -255,7 +227,7 @@ export function connectorOf(value: unknown, words: string, local = false): Conne
   const service = github === null && isTheService(words, publisher, url.hostname);
   const domain = registeredDomain(publisher);
   const title =
-    line(server.title, 48) ||
+    line(server.title, 48).replace(/\s+(?:(?:remote|hosted)\s+)?mcp(?:\s+server)?$/i, '') ||
     (service && domain !== null
       ? capital(domain.split('.')[0] ?? '')
       : capital((name.split('/')[1] ?? '').replace(/[-_.]+/g, ' ').slice(0, 48)));
@@ -332,7 +304,7 @@ export class ConnectorRegistry {
 
   async find(typed: string, signal: AbortSignal): Promise<readonly FoundConnector[]> {
     const terms = searchTerms(typed);
-    if (terms.length === 0) return [];
+    if (terms.length === 0 || namesKnownService(typed)) return [];
     const key = terms.join(' ');
     const now = this.#o.now();
     const kept = this.#kept.get(key);
@@ -398,7 +370,7 @@ export class ConnectorRegistry {
 function rank(entries: readonly unknown[], typed: string, local: boolean): readonly Connector[] {
   const words = typed
     .split(/\s+/)
-    .map(plain)
+    .map(plainName)
     .filter((word) => word !== '');
   const byName = new Map<string, Connector>();
   for (const entry of entries) {
@@ -406,8 +378,11 @@ function rank(entries: readonly unknown[], typed: string, local: boolean): reado
     if (connector === null || byName.has(connector.origin.name)) continue;
     // Listed already: the catalogue has it, with its own page.
     if (LISTED_HOSTS.has(new URL(connector.url).hostname)) continue;
-    const text = plain(`${connector.origin.name}${connector.title}`);
-    if (!words.every((word) => text.includes(word))) continue;
+    // The words themselves, not a longer name they happen to begin.
+    const said = new Set(
+      `${connector.origin.name} ${connector.title}`.split(/[^\p{L}\p{N}]+/u).map(plainName),
+    );
+    if (!connector.origin.service && !words.every((word) => said.has(word))) continue;
     byName.set(connector.origin.name, connector);
   }
   const all = [...byName.values()];
@@ -422,7 +397,7 @@ function rank(entries: readonly unknown[], typed: string, local: boolean): reado
     .slice(0, SERVICES_SHOWN);
   const joined = words.join('');
   const near = (connector: Connector): number => {
-    const title = plain(connector.title);
+    const title = plainName(connector.title);
     if (title === joined) return 0;
     return title.startsWith(joined) ? 1 : title.includes(joined) ? 2 : 3;
   };
