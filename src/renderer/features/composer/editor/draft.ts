@@ -1,4 +1,5 @@
-import type { ComposerChip, ComposerDraft, NoteChip } from '../types';
+import { parseMediaUrl } from '../../../../shared/media';
+import type { ComposerChip, ComposerDraft, DraftEdit, NoteChip } from '../types';
 import { type Doc, fromDraft, newChipId } from './doc';
 
 /**
@@ -22,6 +23,11 @@ function str(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.length <= max ? value : null;
 }
 
+/** A picture a chip may show: one of our small ones, or a file of a thread, which the host checks. */
+function isPicture(thumb: string | null): thumb is string {
+  return thumb !== null && (thumb.startsWith('data:image/') || parseMediaUrl(thumb) !== null);
+}
+
 function parseChip(value: unknown): ComposerChip | null {
   if (!isRecord(value)) return null;
   const id = str(value.id, 64);
@@ -35,7 +41,7 @@ function parseChip(value: unknown): ComposerChip | null {
       const folder = value.folder === true;
       // A picture sent as its path keeps the picture its chip shows.
       const thumb = value.kind === 'file' && !folder ? str(value.thumb, MAX_THUMB) : null;
-      if (thumb?.startsWith('data:image/')) return { kind: 'file', id, path, name, folder, thumb };
+      if (isPicture(thumb)) return { kind: 'file', id, path, name, folder, thumb };
       return { kind: value.kind, id, path, name, folder };
     }
     case 'image': {
@@ -43,13 +49,7 @@ function parseChip(value: unknown): ComposerChip | null {
       const name = str(value.name, MAX_NAME);
       if (path === null || path === '' || name === null) return null;
       const thumb = str(value.thumb, MAX_THUMB);
-      return {
-        kind: 'image',
-        id,
-        path,
-        name,
-        thumb: thumb?.startsWith('data:image/') ? thumb : null,
-      };
+      return { kind: 'image', id, path, name, thumb: isPicture(thumb) ? thumb : null };
     }
     case 'text': {
       const text = str(value.text, MAX_TEXT);
@@ -95,8 +95,23 @@ function parseSelection(value: unknown): NoteChip['selection'] | null {
   };
 }
 
+/** Edits opened one over another that are read back; nobody opens as many. */
+const MAX_EDITS = 8;
+
+/** What an edit left open keeps. A part that cannot be read is let go; the message stays. */
+function parseEdit(value: unknown, depth: number): DraftEdit | null {
+  if (!isRecord(value) || depth >= MAX_EDITS) return null;
+  const kept = readDraft(value.kept, depth + 1);
+  const queuedId = str(value.queuedId, 128);
+  return kept === null && queuedId === null ? null : { kept, queuedId };
+}
+
 /** A saved draft, checked. `null` when it is not one. */
 export function parseDraft(value: unknown): ComposerDraft | null {
+  return readDraft(value, 0);
+}
+
+function readDraft(value: unknown, depth: number): ComposerDraft | null {
   if (!isRecord(value)) return null;
   const text = str(value.text, MAX_TEXT);
   if (text === null || !Array.isArray(value.chips) || value.chips.length > MAX_CHIPS) return null;
@@ -111,7 +126,8 @@ export function parseDraft(value: unknown): ComposerDraft | null {
     chips.push(unique);
   }
   const doc = fromDraft({ text, chips });
-  return { text: doc.text, chips: doc.chips };
+  const edit = parseEdit(value.edit, depth);
+  return { text: doc.text, chips: doc.chips, ...(edit === null ? {} : { edit }) };
 }
 
 /** The clipboard format that keeps chips when a piece of a draft is copied inside the app. */

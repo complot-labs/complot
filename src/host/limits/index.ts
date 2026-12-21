@@ -135,9 +135,13 @@ export default defineDomain('limits', {
     });
     continuations.start();
 
-    // A thread that is removed takes its continuation with it.
+    // A thread that is removed or archived takes its continuation with it; so does the person
+    // going on by hand before the reset.
     const off = sessions.subscribe((event) => {
       if (event.type === 'threadRemoved') continuations.cancel(event.threadId);
+      else if (event.type === 'threadChanged' && event.thread.archivedAt !== null) {
+        continuations.cancel(event.thread.id);
+      } else if (event.type === 'turnEnded') continuations.turnEnded(event.outcome.threadId);
     });
     ctx.onShutdown(() => {
       stopped = true;

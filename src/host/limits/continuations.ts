@@ -9,12 +9,15 @@
 import type { Logger } from '../../node/log';
 import type { Continuation, ContinuationRun } from '../../shared/limits';
 import { RpcError } from '../../shared/rpc/errors';
+import type { Item } from '../../shared/sessions';
 import type { SessionsService } from '../sessions/engine/service';
 
 /** The longest delay a timer takes; later times re-arm when it fires. */
 const MAX_DELAY = 2_147_000_000;
 /** A continuation is for a reset the tool announced: at most this far ahead. */
 export const MAX_AHEAD_MS = 8 * 24 * 3_600_000;
+/** Items read at a time to see whether the person went on by hand. */
+const PAGE = 200;
 /** How long a continuation waits for its tool to be ready after the app starts. */
 export const READY_WAIT_MS = 3 * 60_000;
 
@@ -33,7 +36,7 @@ export interface ContinuationsOptions {
   readonly store: ContinuationStore;
   readonly sessions: Pick<
     SessionsService,
-    'thread' | 'send' | 'sendQueued' | 'isReady' | 'subscribe' | 'note'
+    'thread' | 'items' | 'send' | 'sendQueued' | 'isReady' | 'subscribe' | 'note'
   >;
   readonly text: () => string;
   /** Words for the thread when it sent on, or could not. */
@@ -107,6 +110,40 @@ export class Continuations {
     this.#changed();
   }
 
+  /**
+   * A turn of the thread ended: when it was the person going on by hand, there is nothing left to
+   * continue and the continuation goes. One that failed (at the same limit, most likely) leaves
+   * it: the reset is still what the thread waits for.
+   */
+  turnEnded(threadId: string): void {
+    const entry = this.#o.store.all().find((other) => other.threadId === threadId);
+    if (entry === undefined || this.#running.has(threadId)) return;
+    if (this.#wentOn(entry)) this.cancel(threadId);
+  }
+
+  /** Whether a message the person sent after scheduling ran in a turn that did not fail. */
+  #wentOn(entry: Continuation): boolean {
+    const failed = new Set<string>();
+    let before: number | null = null;
+    for (;;) {
+      const page: { readonly items: readonly Item[]; readonly hasMore: boolean } =
+        this.#o.sessions.items({ threadId: entry.threadId, beforeSeq: before, limit: PAGE });
+      for (let at = page.items.length - 1; at >= 0; at--) {
+        const item = page.items[at] as Item;
+        if (item.at <= entry.createdAt) return false;
+        if (item.kind === 'turnEnd' && item.summary.status === 'failed' && item.turnId !== null) {
+          failed.add(item.turnId);
+        }
+        // Another agent, a routine or a room moves the thread on too, but it is not the person.
+        if (item.kind !== 'user' || (item.origin ?? null) !== null) continue;
+        if (item.turnId !== null && !failed.has(item.turnId)) return true;
+      }
+      const first = page.items[0];
+      if (!page.hasMore || first === undefined) return false;
+      before = first.seq;
+    }
+  }
+
   #changed(): void {
     if (this.#stopped) return;
     this.#arm();
@@ -143,16 +180,24 @@ export class Continuations {
   async #run(entry: Continuation): Promise<void> {
     const { sessions } = this.#o;
     const words = this.#o.words();
-    const thread = sessions.thread({ id: entry.threadId });
+    const known = sessions.thread({ id: entry.threadId });
+    if (known !== null) await this.#ready(known.providerId);
+    // That may take minutes: cancelled meanwhile, it is over; and the thread is read as it is now.
+    if (this.#stopped || !this.#stands(entry)) return;
+    const thread = known === null ? null : sessions.thread({ id: entry.threadId });
     if (thread === null) {
       this.#finish(entry, { threadId: entry.threadId, ok: false, error: words.threadGone });
       return;
     }
-    await this.#ready(thread.providerId);
-    if (this.#stopped) return;
     try {
-      // The person came back first: the thread already runs or asks, and its queue follows by itself.
-      if (thread.state === 'running' || thread.state === 'waiting') {
+      // The person came back first: the thread already runs or asks (and its queue follows by
+      // itself), they went on by hand and finished, or they put the thread away.
+      if (
+        thread.state === 'running' ||
+        thread.state === 'waiting' ||
+        thread.archivedAt !== null ||
+        this.#wentOn(entry)
+      ) {
         this.#finish(entry, { threadId: entry.threadId, ok: true, error: null });
         return;
       }
@@ -191,12 +236,15 @@ export class Continuations {
     }
   }
 
+  /** Whether this very continuation is still stored: not cancelled, nor scheduled again since. */
+  #stands(entry: Continuation): boolean {
+    const current = this.#o.store.all().find((other) => other.threadId === entry.threadId);
+    return current !== undefined && current.createdAt === entry.createdAt;
+  }
+
   #finish(entry: Continuation, run: ContinuationRun): void {
     // Only the continuation that ran is removed: one scheduled again meanwhile stays.
-    const current = this.#o.store.all().find((other) => other.threadId === entry.threadId);
-    if (current !== undefined && current.createdAt === entry.createdAt) {
-      this.#o.store.remove(entry.threadId);
-    }
+    if (this.#stands(entry)) this.#o.store.remove(entry.threadId);
     if (this.#stopped) return;
     this.#o.onChange(this.list());
     this.#o.onRan(run);
