@@ -4,7 +4,6 @@ import { useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
-import { Input } from '../../ui/Input';
 import { useSeconds } from './clock';
 import { elapsedRoom, formatElapsed } from './format';
 import { WorkingIndicator } from './motif';
@@ -25,7 +24,8 @@ export interface StatusLineProps {
   readonly queued?: readonly QueuedMessage[];
   /** "Stop", the one action word on the right. Without it the word is not there. */
   readonly onStop?: () => void;
-  readonly onEditQueued?: (id: string, text: string) => void;
+  /** Takes the message up in the box under the line, as it was written. Without it: no pencil. */
+  readonly onEditQueued?: (message: QueuedMessage) => void;
   readonly onRemoveQueued?: (id: string) => void;
   /** Sends a queued message at once, ahead of the turn's end. */
   readonly onSendQueuedNow?: (id: string) => void;
@@ -40,50 +40,13 @@ export interface StatusLineProps {
 
 interface QueuedRowProps {
   readonly message: QueuedMessage;
-  readonly onEdit: ((id: string, text: string) => void) | undefined;
+  readonly onEdit: ((message: QueuedMessage) => void) | undefined;
   readonly onRemove: ((id: string) => void) | undefined;
   readonly onSendNow: ((id: string) => void) | undefined;
 }
 
 function QueuedRow({ message, onEdit, onRemove, onSendNow }: QueuedRowProps) {
   const s = useStrings(threadStrings);
-  const [draft, setDraft] = useState<string | null>(null);
-  if (draft !== null && onEdit !== undefined) {
-    const save = (): void => {
-      const text = draft.trim();
-      if (text !== '' && text !== message.text) onEdit(message.id, text);
-      setDraft(null);
-    };
-    return (
-      <li className="th-queued" data-editing="">
-        <Input
-          size={28}
-          value={draft}
-          autoFocus
-          aria-label={s.editQueued}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              save();
-            } else if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              setDraft(null);
-            }
-          }}
-        />
-        <span className="th-queued-tools">
-          <Button size={28} onClick={() => setDraft(null)}>
-            {s.cancelEdit}
-          </Button>
-          <Button size={28} variant="outline" onClick={save}>
-            {s.saveQueued}
-          </Button>
-        </span>
-      </li>
-    );
-  }
   return (
     <li className="th-queued">
       <Icon name="corner-down-left" size={14} />
@@ -107,7 +70,7 @@ function QueuedRow({ message, onEdit, onRemove, onSendNow }: QueuedRowProps) {
             icon="pencil"
             size={24}
             tooltipSide="top"
-            onClick={() => setDraft(message.text)}
+            onClick={() => onEdit(message)}
           />
         )}
         {onRemove !== undefined && (

@@ -71,6 +71,8 @@ export const composerStrings = defineStrings({
     viewPicture: (name: string) => `Open ${name}`,
     file: 'File',
     folder: 'Folder',
+    editing: 'Editing message',
+    stopEditing: 'Stop editing',
 
     dropHere: 'Drop to attach',
     noImages: (tool: string) => `${tool} cannot take images`,
@@ -177,6 +179,8 @@ export const composerStrings = defineStrings({
     viewPicture: (name: string) => `Abrir ${name}`,
     file: 'Archivo',
     folder: 'Carpeta',
+    editing: 'Editando el mensaje',
+    stopEditing: 'Dejar de editar',
 
     dropHere: 'Soltar para adjuntar',
     noImages: (tool: string) => `${tool} no admite imágenes`,

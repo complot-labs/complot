@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { withRecentModel } from '../../../shared/composer';
+import { wholePicture } from '../../../shared/media';
 import type {
   ContextUsage,
   ProviderId,
@@ -54,6 +55,7 @@ import { can, sendKind, splitControls, whyNot } from './controls/model';
 import type { ControlScope } from './controls/parts';
 import { SendButton } from './controls/SendButton';
 import { Editor } from './Editor';
+import { beginEdit, sameDoc, savedDraft } from './editing';
 import { onThreadChange } from './editor/carry';
 import type { CoreListener, EditorCore } from './editor/core';
 import {
@@ -102,6 +104,7 @@ import type {
   ComposerHandle,
   ComposerMessage,
   ContextStripProps,
+  DraftEdit,
   FileHit,
   FileSearch,
   ProviderPick,
@@ -351,6 +354,15 @@ export function Composer(props: ComposerProps) {
   /** What was just handed over and is still being read (`Attached`), and which of it was taken back. */
   const [arrivals, setArrivals] = useState<readonly Arrival[]>([]);
   const takenBack = useRef(new Set<string>());
+  /** A message taken up again: what the box gives back after it, and what its send rewrites. */
+  const [edit, setEditState] = useState<DraftEdit | null>(null);
+  const editNow = useRef<DraftEdit | null>(null);
+  /** That message as it was put in the box, to tell whether the person changed it. */
+  const taken = useRef<Doc | null>(null);
+  const setEdit = useCallback((next: DraftEdit | null): void => {
+    editNow.current = next;
+    setEditState(next);
+  }, []);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const draftDirty = useRef(false);
   const loading = useRef(false);
@@ -366,7 +378,7 @@ export function Composer(props: ComposerProps) {
     if (!draftDirty.current) return;
     draftDirty.current = false;
     const doc = joinAttached(attachedNow.current, docNow.current);
-    live.current.onDraftChange?.(doc.text === '' ? null : toDraft(doc), owner);
+    live.current.onDraftChange?.(savedDraft(doc, editNow.current), owner);
   }, []);
 
   /** The message changed: its draft is reported once it rests. */
@@ -396,6 +408,37 @@ export function Composer(props: ComposerProps) {
     },
     [setAttached],
   );
+
+  /** Everything the box holds now, its edit included. */
+  const boxNow = useCallback((): ComposerDraft => {
+    const doc = joinAttached(attachedNow.current, core.current?.state.doc ?? docNow.current);
+    return savedDraft(doc, editNow.current) ?? toDraft(EMPTY_DOC);
+  }, []);
+
+  /** Puts a whole draft in the box, with the edit it is part of, or none. */
+  const putDraft = useCallback(
+    (draft: ComposerDraft | null): void => {
+      setEdit(draft?.edit ?? null);
+      loadDoc(fromDraft(draft));
+      taken.current = null;
+      recall.current = NOT_RECALLING;
+      touchDraft();
+    },
+    [setEdit, loadDoc, touchDraft],
+  );
+
+  /** The edit is over, sent or dropped: what the box held before it comes back. */
+  const dropEdit = useCallback((): void => {
+    // Pictures added to the edit go with it.
+    for (const chip of attachedNow.current) {
+      const url = wholes.current.get(chip.id);
+      if (url === undefined) continue;
+      URL.revokeObjectURL(url);
+      wholes.current.delete(chip.id);
+    }
+    putDraft(editNow.current?.kept ?? null);
+    core.current?.focus();
+  }, [putDraft]);
 
   // --------------------------------------------------------------- commands
 
@@ -484,7 +527,10 @@ export function Composer(props: ComposerProps) {
       return () => flushDraft(threadId);
     }
     loading.current = true;
-    loadDoc(fromDraft(parseDraft(live.current.initialDraft)), editor);
+    const draft = parseDraft(live.current.initialDraft);
+    setEdit(draft?.edit ?? null);
+    taken.current = null;
+    loadDoc(fromDraft(draft), editor);
     loading.current = false;
     draftDirty.current = false;
     recall.current = NOT_RECALLING;
@@ -795,16 +841,24 @@ export function Composer(props: ComposerProps) {
   const kind = sendKind({
     state,
     empty: blank && attached.length === 0,
-    canSteer: can(provider, 'steer'),
+    // A message that waits is rewritten where it waits: there is no joining the turn with it.
+    canSteer: can(provider, 'steer') && (edit?.queuedId ?? null) === null,
     canInterrupt: can(provider, 'interrupt') && props.onStop !== undefined,
     atOnce: props.sendsAtOnce,
   });
 
-  const putBack = (draft: ComposerDraft, error: unknown): void => {
+  const putBack = (draft: ComposerDraft, error: unknown, edited: DraftEdit | null): void => {
     toast({ text: s.sendFailed(messageOf(error)), tone: 'error' });
     sent.current = sent.current.filter((entry) => entry !== draft);
     const editor = core.current;
     if (editor === null || thread.current !== threadId) return;
+    if (edited !== null) {
+      // It is being edited again, over what came back to the box when it was sent.
+      const box = boxNow();
+      const kept = isBlankDoc(box) && box.edit === undefined ? null : box;
+      putDraft({ ...draft, edit: { kept, queuedId: edited.queuedId } });
+      return;
+    }
     const failed = splitAttached(fromDraft(draft));
     const typed = editor.state.doc;
     if (isBlankDoc(typed) && attachedNow.current.length === 0) {
@@ -840,8 +894,9 @@ export function Composer(props: ComposerProps) {
     sent.current = [draft, ...sent.current].slice(0, SENT_KEPT);
     say(null);
     for (const chip of doc.chips) release(chip.id);
-    setAttached([]);
-    editor.reset(EMPTY_DOC);
+    const edited = editNow.current;
+    // An edit gives back what the box held before it; any other message leaves it empty.
+    putDraft(edited?.kept ?? null);
     flushDraft(threadId);
     const model = splitControls(controls).model;
     if (provider !== null && model !== null) {
@@ -851,9 +906,16 @@ export function Composer(props: ComposerProps) {
     }
     let result: void | Promise<void>;
     try {
-      result = props.onSend({ text: out.text, attachments: out.attachments, whenBusy, draft });
+      const replaces = edited?.queuedId ?? null;
+      result = props.onSend({
+        text: out.text,
+        attachments: out.attachments,
+        whenBusy,
+        draft,
+        ...(replaces === null ? {} : { replaces }),
+      });
     } catch (error) {
-      putBack(draft, error);
+      putBack(draft, error, edited);
       return;
     }
     if (result instanceof Promise) {
@@ -862,7 +924,7 @@ export function Composer(props: ComposerProps) {
         () => setSending(false),
         (error: unknown) => {
           setSending(false);
-          putBack(draft, error);
+          putBack(draft, error, edited);
         },
       );
     }
@@ -1010,6 +1072,20 @@ export function Composer(props: ComposerProps) {
       getDraft: () =>
         toDraft(joinAttached(attachedNow.current, core.current?.state.doc ?? EMPTY_DOC)),
       setDraft: (draft) => loadDoc(fromDraft(parseDraft(draft))),
+      edit: (message, queuedId) => {
+        const editor = core.current;
+        if (editor === null) return false;
+        // Asked again for the one being edited: it is in the box already.
+        if (queuedId === undefined || editNow.current?.queuedId !== queuedId) {
+          const doc = joinAttached(attachedNow.current, editor.state.doc);
+          const touched = taken.current === null || !sameDoc(taken.current, doc);
+          const checked = parseDraft(message) ?? toDraft(EMPTY_DOC);
+          putDraft(beginEdit(boxNow(), touched, checked, queuedId ?? null));
+          taken.current = joinAttached(attachedNow.current, editor.state.doc);
+        }
+        editor.focus();
+        return true;
+      },
       attach: (files) => {
         void attachNow.current(files.map((file) => ({ file, directory: false })));
       },
@@ -1021,7 +1097,7 @@ export function Composer(props: ComposerProps) {
         void attachNow.current(picked);
       },
     }),
-    [loadDoc],
+    [loadDoc, boxNow, putDraft],
   );
 
   const removeChip = useCallback((id: string) => {
@@ -1036,7 +1112,8 @@ export function Composer(props: ComposerProps) {
   const viewChip = useCallback((id: string) => {
     const chip = attachedNow.current.find((entry) => entry.id === id);
     if (chip === undefined) return;
-    const src = wholes.current.get(id) ?? pictureOf(chip);
+    const shown = pictureOf(chip);
+    const src = wholes.current.get(id) ?? (shown === null ? null : wholePicture(shown));
     if (src !== null && (chip.kind === 'image' || chip.kind === 'file')) {
       setViewing({ src, name: chip.name });
     }
@@ -1138,7 +1215,7 @@ export function Composer(props: ComposerProps) {
         ref={card}
         className="composer-card ui-glass"
         data-drop={dropping ? '' : undefined}
-        data-attached={attached.length > 0 || arriving.length > 0 ? '' : undefined}
+        data-attached={attached.length > 0 || arriving.length > 0 || edit !== null ? '' : undefined}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
@@ -1148,6 +1225,7 @@ export function Composer(props: ComposerProps) {
           arriving={arriving}
           onRemove={removeAttached}
           onView={viewChip}
+          onStopEditing={edit === null ? undefined : dropEdit}
         />
         <Editor
           ref={core}

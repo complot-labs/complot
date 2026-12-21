@@ -299,6 +299,26 @@
     min-width: 0;
     padding: var(--pill-edge) var(--pill-edge) 0;
   }
+  /*
+   * A message taken up again (editing.ts): the pill says so on its first line, from its own left
+   * edge, and the cross that lets it go stands over Send, which is the other way to end it.
+   */
+  .composer-editing {
+    display: flex;
+    flex: 0 0 100%;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    margin-top: calc(-1 * var(--space-6));
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+    & > .ui-btn {
+      margin-inline: auto
+        calc(var(--pill-inset) + (var(--h-control-sm) - var(--h-control-xs)) / 2 - var(--pill-edge));
+    }
+  }
 
   /* A clip under the pointer: its frame, large enough to recognize. */
   .composer-preview {

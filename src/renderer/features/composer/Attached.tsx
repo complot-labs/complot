@@ -1,5 +1,7 @@
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { useStrings } from '../../lib/i18n';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
 import { endingOf, FileTile, PictureTile } from '../../ui/Tile';
 import { fileGlyph } from '../thread/media/FileCard';
 import { clipLength, isClip, tileOf } from './attachments';
@@ -16,6 +18,8 @@ export interface AttachedProps {
   readonly onRemove: (id: string) => void;
   /** A picture pressed: shown large. */
   readonly onView: (id: string) => void;
+  /** A message taken up again is in the box: one quiet line says so, and its cross lets it go. */
+  readonly onStopEditing?: (() => void) | undefined;
 }
 
 /**
@@ -30,7 +34,11 @@ export const Attached = memo(function Attached({
   arriving,
   onRemove,
   onView,
+  onStopEditing,
 }: AttachedProps) {
+  const s = useStrings(composerStrings);
+  /** Pictures that could not be drawn (the file is gone): each is the tile of any other file. */
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
   const row = useRef<HTMLDivElement>(null);
   const places = useRef(new Map<Element, { readonly x: number; readonly y: number }>());
   const count = chips.length + arriving.length;
@@ -49,12 +57,13 @@ export const Attached = memo(function Attached({
     }
     places.current = next;
   }, [count]);
-  if (count === 0) return null;
+  if (count === 0 && onStopEditing === undefined) return null;
+  const onBroken = (id: string): void => setBroken((now) => new Set(now).add(id));
   // One list, keyed by the file: what was arriving becomes a chip in the element it already has.
   const entries: EntryProps[] = [];
   for (const chip of chips) {
     if (chip.kind !== 'file' && chip.kind !== 'image') continue;
-    const src = tileOf(chip);
+    const src = broken.has(chip.id) ? null : tileOf(chip);
     entries.push({
       id: chip.id,
       name: chip.name,
@@ -66,6 +75,7 @@ export const Attached = memo(function Attached({
       arriving: false,
       onRemove,
       onView,
+      onBroken,
     });
   }
   for (const entry of arriving) {
@@ -74,16 +84,30 @@ export const Attached = memo(function Attached({
       name: entry.name,
       path: '',
       src: entry.src,
-      kind: entry.kind === 'folder' ? 'file' : entry.kind,
+      kind: entry.kind === 'folder' || broken.has(entry.id) ? 'file' : entry.kind,
       folder: entry.kind === 'folder',
       seconds: null,
       arriving: true,
       onRemove,
       onView,
+      onBroken,
     });
   }
   return (
     <div ref={row} className="composer-attached">
+      {onStopEditing !== undefined && (
+        <span className="composer-editing">
+          <Icon name="pencil" size={14} />
+          <span>{s.editing}</span>
+          <IconButton
+            label={s.stopEditing}
+            icon="x"
+            size={24}
+            tooltipSide="top"
+            onClick={onStopEditing}
+          />
+        </span>
+      )}
       {entries.map((entry) => (
         <Entry key={entry.id} {...entry} />
       ))}
@@ -104,6 +128,7 @@ interface EntryProps {
   readonly arriving: boolean;
   readonly onRemove: (id: string) => void;
   readonly onView: (id: string) => void;
+  readonly onBroken: (id: string) => void;
 }
 
 /**
@@ -122,6 +147,7 @@ function Entry({
   arriving,
   onRemove,
   onView,
+  onBroken,
 }: EntryProps) {
   const s = useStrings(composerStrings);
   const remove = (): void => onRemove(id);
@@ -151,6 +177,7 @@ function Entry({
       tip={name}
       src={src}
       clip={clip}
+      onFailed={() => onBroken(id)}
       length={seconds === null ? null : clipLength(seconds)}
       {...(clip ? {} : { onPress: () => onView(id), onKeyDown: removeOnKey(remove) })}
     />

@@ -420,8 +420,10 @@ export class CodeService {
       });
     }
     for (const waiting of message.next ?? []) {
-      // Behind the turn that just began: they wait their turn as queued messages do.
+      // Behind the turn that just began: they wait their turn as queued messages do, under the
+      // same id, so one being edited meanwhile is still the one its edit rewrites.
       await sessions.send({
+        id: waiting.id,
         threadId,
         text: waiting.text,
         attachments: waiting.attachments,
@@ -471,15 +473,30 @@ export class CodeService {
     return this.#save({ ...workspace, pending: { ...pending, next: [...next, waiting] } });
   }
 
-  /** Rewrites a message that waits for the copy, or takes it out (`text: null`). */
-  editLater(threadId: string, id: string, text: string | null): ThreadWorkspace {
+  /**
+   * Rewrites a message that waits for the copy (`attachments` left out: those it had), or takes
+   * it out (`text: null`). Rewriting one that no longer waits is refused: the words would be lost.
+   */
+  editLater(
+    threadId: string,
+    id: string,
+    text: string | null,
+    attachments?: PendingMessage['attachments'],
+  ): ThreadWorkspace {
     const workspace = this.#require(threadId);
     const pending = workspace.pending;
+    if (text !== null && pending?.next?.some((waiting) => waiting.id === id) !== true) {
+      throw new RpcError('code.not_found', 'That message no longer waits');
+    }
     if (pending === null || pending.next === undefined) return workspace;
     const next =
       text === null
         ? pending.next.filter((waiting) => waiting.id !== id)
-        : pending.next.map((waiting) => (waiting.id === id ? { ...waiting, text } : waiting));
+        : pending.next.map((waiting) =>
+            waiting.id === id
+              ? { ...waiting, text, attachments: attachments ?? waiting.attachments }
+              : waiting,
+          );
     return this.#save({ ...workspace, pending: { ...pending, next } });
   }
 

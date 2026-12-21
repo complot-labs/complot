@@ -188,10 +188,8 @@ export function ThreadConversation() {
                 setStopped(true);
                 setReplying(null);
               }}
-              onEditQueued={(id, text) =>
-                setQueued((list) =>
-                  list.map((entry) => (entry.id === id ? { ...entry, text } : entry)),
-                )
+              onEditQueued={({ id }) =>
+                setQueued((list) => list.filter((entry) => entry.id !== id))
               }
               onRemoveQueued={(id) => setQueued((list) => list.filter((entry) => entry.id !== id))}
               onSendQueuedNow={(id) => setQueued((list) => list.filter((entry) => entry.id !== id))}
