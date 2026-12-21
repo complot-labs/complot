@@ -979,7 +979,7 @@ export class SessionEngine {
   // ---------------------------------------------------------------- turns
 
   async send(
-    params: Params<'send'> & { readonly origin?: MessageOrigin | null },
+    params: Params<'send'> & { readonly origin?: MessageOrigin | null; readonly id?: string },
   ): Promise<Result<'send'>> {
     return this.#send(params, null, params.origin ?? null);
   }
@@ -1020,19 +1020,28 @@ export class SessionEngine {
       const turnId = this.#startTurn(runtime, record.id, queued, waiters, origin);
       return { turnId, queuedId: null };
     }
-    // The tool waits for the person: the message is the answer, in words.
-    if (this.#answerWith(runtime, queued.text)) {
+    // The tool waits for the person: the message is the answer, in words. An answer carries
+    // words alone, so a message with files or pictures stops the turn instead and goes next, whole.
+    const whole = runtime.turn.requests.size > 0 && queued.attachments.length > 0;
+    if (!whole && this.#answerWith(runtime, queued.text)) {
       const turn = runtime.turn;
       this.#store.removeQueued(record.id, queued.id);
       this.#resolveQueuedIntoTurn(queued.id, turn);
       this.#emitThread(record.id);
       return { turnId: turn?.id ?? null, queuedId: null };
     }
-    if (await this.#steer(runtime, record, queued, origin)) {
+    const joined = runtime.turn;
+    if (!whole && (await this.#steer(runtime, record, queued, origin))) {
       this.#store.removeQueued(record.id, queued.id);
       this.#resolveQueuedIntoTurn(queued.id, runtime.turn);
       this.#emitThread(record.id);
       return { turnId: runtime.turn?.id ?? null, queuedId: null };
+    }
+    if (runtime.turn !== joined) {
+      // That turn ended meanwhile: the queue sent this one already, or it is sent now.
+      const waits = this.#store.listQueue(record.id).some((q) => q.id === queued.id);
+      if (waits) return this.sendQueued(params);
+      return { turnId: this.#runtimes.get(record.id)?.turn?.id ?? null, queuedId: null };
     }
     // The tool cannot take it mid-turn: stop at its next safe point and send this one first.
     this.#store.moveQueuedFirst(record.id, queued.id);
@@ -1197,7 +1206,12 @@ export class SessionEngine {
     const done =
       params.text === null
         ? this.#store.removeQueued(params.threadId, params.queuedId)
-        : this.#store.updateQueued(params.threadId, params.queuedId, params.text);
+        : this.#store.updateQueued(
+            params.threadId,
+            params.queuedId,
+            params.text,
+            params.attachments ?? null,
+          );
     if (!done) throw new RpcError('sessions.not_found', this.#o.strings().queuedMissing);
     if (params.text === null) this.#resolveQueued(params.queuedId, params.threadId);
     this.#emitThread(params.threadId);
@@ -1365,7 +1379,7 @@ export class SessionEngine {
   // ============================================================ internals
 
   async #send(
-    params: Params<'send'>,
+    params: Params<'send'> & { readonly id?: string },
     waiter: ((outcome: TurnOutcome) => void) | null,
     origin: MessageOrigin | null = null,
   ): Promise<Result<'send'>> {
@@ -1382,8 +1396,12 @@ export class SessionEngine {
         if (turn !== null && waiter !== null) turn.waiters.push(waiter);
         return { turnId: turn?.id ?? null, queuedId: null };
       }
+    }
+    // Asked again: the turn may have ended while the message was on its way into it, and a
+    // message queued behind no turn would wait for ever. It starts the next one.
+    if (runtime.turn !== null) {
       const queued: QueuedMessage = {
-        id: crypto.randomUUID(),
+        id: params.id ?? crypto.randomUUID(),
         text: params.text,
         attachments: params.attachments,
         ...(origin === null ? {} : { origin }),
@@ -1396,9 +1414,14 @@ export class SessionEngine {
         ...order.filter((q) => isFire(q.origin)).map((q) => q.id),
       ]);
       if (waiter !== null) this.#queuedWaiters.set(queued.id, [waiter]);
+      // Written by the person after they pressed Stop: what comes next, not one more that waits.
+      else if (origin === null && runtime.turn.interrupting) runtime.sendNow ??= queued.id;
       this.#emitThread(record.id);
       return { turnId: null, queuedId: queued.id };
     }
+    // Read again after that wait: a thread removed meanwhile takes no message.
+    this.#requireRunning();
+    this.#requireThread(record.id);
     const turnId = this.#startTurn(
       runtime,
       record.id,

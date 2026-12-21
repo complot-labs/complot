@@ -292,6 +292,7 @@ function handlers(engine: SessionEngine): Handlers {
         threadId: v.id(p.threadId, 'threadId'),
         queuedId: v.id(p.queuedId, 'queuedId'),
         text: p.text === null || p.text === undefined ? null : v.str(p.text, 'text', v.MAX_TEXT),
+        ...(p.attachments === undefined ? {} : { attachments: v.attachments(p.attachments) }),
       });
     },
     limits: () => engine.limits(),

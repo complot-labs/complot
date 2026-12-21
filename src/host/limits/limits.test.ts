@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Logger } from '../../node/log';
-import type { Item, Thread } from '../../shared/sessions';
+import type { Item, MessageOrigin, Thread } from '../../shared/sessions';
 import { type Database, openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import type { SessionsEvent } from '../sessions/engine/service';
@@ -97,10 +97,13 @@ function database(dir?: string): { db: Database; dir: string } {
 
 function sessions(current: Thread, ready = true) {
   const sent: string[] = [];
+  /** The conversation, as the thread's items are read. */
+  const items: Item[] = [];
   const listeners = new Set<(event: SessionsEvent) => void>();
   let isReady = ready;
   return {
     sent,
+    items,
     setReady(value: boolean) {
       isReady = value;
       for (const listener of listeners) {
@@ -109,6 +112,10 @@ function sessions(current: Thread, ready = true) {
     },
     api: {
       thread: ({ id }: { id: string }) => (id === current.id ? current : null),
+      items: (params: { beforeSeq: number | null; limit: number }) => {
+        const before = items.filter((item) => item.seq < (params.beforeSeq ?? Infinity));
+        return { items: before.slice(-params.limit), hasMore: before.length > params.limit };
+      },
       send: async (params: { threadId: string; text: string }) => {
         sent.push(`send ${params.threadId} ${params.text}`);
         return { turnId: 'turn', queuedId: null };
@@ -252,6 +259,95 @@ describe('continue at the reset', () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
     expect(rig.sent).toHaveLength(1);
     expect(READY_WAIT_MS).toBeGreaterThan(0);
+  });
+
+  /** A message and the end of the turn it ran in, after everything the thread holds. */
+  function turn(
+    items: Item[],
+    at: number,
+    status: 'completed' | 'failed' | 'interrupted',
+    options: { origin?: MessageOrigin; steps?: number } = {},
+  ): void {
+    const turnId = `turn-${items.length}`;
+    const base = () => ({ id: `i${items.length + 1}`, seq: items.length + 1, turnId, at });
+    items.push({
+      ...base(),
+      kind: 'user',
+      text: 'Go on',
+      attachments: [],
+      origin: options.origin ?? null,
+    });
+    for (let step = 0; step < (options.steps ?? 0); step++) {
+      items.push({ ...base(), kind: 'text', text: 'Working', streaming: false });
+    }
+    items.push({ ...base(), kind: 'turnEnd', summary: { status } } as Item);
+  }
+
+  it('is off once the person went on by hand and the turn finished', async () => {
+    const time = clock();
+    const { db } = database();
+    const rig = sessions(thread());
+    const { unit } = continuations(db, rig.api, time);
+    unit.start();
+    // The turn that met the limit is not one of them.
+    turn(rig.items, NOW - 1000, 'failed');
+    unit.schedule('t1', NOW + HOUR);
+    unit.turnEnded('t1');
+    expect(unit.list()).toHaveLength(1);
+
+    // Tried again before the reset, and the limit said no again: it still waits for the reset.
+    turn(rig.items, NOW + 1000, 'failed');
+    unit.turnEnded('t1');
+    expect(unit.list()).toHaveLength(1);
+    // A routine's turn is not the person's.
+    turn(rig.items, NOW + 2000, 'completed', {
+      origin: { kind: 'routine', routineId: 'r1', name: 'Check' },
+    });
+    unit.turnEnded('t1');
+    expect(unit.list()).toHaveLength(1);
+
+    // A long turn: its message is far above its end.
+    turn(rig.items, NOW + 3000, 'completed', { steps: 450 });
+    unit.turnEnded('t1');
+    expect(unit.list()).toEqual([]);
+    await time.advance(HOUR);
+    expect(rig.sent).toEqual([]);
+  });
+
+  it('sends nothing when the person went on while nobody was looking, or put the thread away', async () => {
+    const time = clock();
+    const { db } = database();
+    const rig = sessions(thread());
+    const { unit, ran } = continuations(db, rig.api, time);
+    unit.start();
+    unit.schedule('t1', NOW + HOUR);
+    turn(rig.items, NOW + 1000, 'interrupted');
+    await time.advance(HOUR);
+    expect(rig.sent).toEqual([]);
+    expect(ran).toEqual([{ threadId: 't1', ok: true, error: null }]);
+    expect(unit.list()).toEqual([]);
+
+    const away = sessions(thread({ archivedAt: NOW }));
+    const second = continuations(database().db, away.api, time);
+    second.unit.start();
+    second.unit.schedule('t1', time.now() + 1000);
+    await time.advance(1000);
+    expect(away.sent).toEqual([]);
+    expect(second.unit.list()).toEqual([]);
+  });
+
+  it('cancelled while it waits for its tool, it does not send', async () => {
+    const time = clock();
+    const { db } = database();
+    const rig = sessions(thread(), false);
+    const { unit } = continuations(db, rig.api, time);
+    unit.start();
+    unit.schedule('t1', NOW + 1000);
+    await time.advance(1000);
+    unit.cancel('t1');
+    rig.setReady(true);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(rig.sent).toEqual([]);
   });
 
   it('refuses a time that is not a reset', () => {
