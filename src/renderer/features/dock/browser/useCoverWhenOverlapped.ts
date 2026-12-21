@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
-import { type Edges, type Layer, overlapped } from './overlap';
+import { type Edges, type Layer, overlapped, surfaceOf } from './overlap';
 
 /** The kit portals every floating surface into its own element under the body. */
 const PORTAL = 'data-base-ui-portal';
@@ -28,7 +28,7 @@ function layersNow(): Layer[] {
     }
     // Tooltips are left out: they come and go under the pointer, and a swap for each would flicker.
     for (const positioner of portal.querySelectorAll('.ui-positioner:not([data-layer="tip"])')) {
-      layers.push({ rect: edgesOf(positioner.firstElementChild ?? positioner), modal: false });
+      layers.push({ rect: surfaceOf(positioner), modal: false });
     }
   }
   for (const toast of document.querySelectorAll('.ui-toasts > .ui-toast')) {
