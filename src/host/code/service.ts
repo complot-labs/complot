@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
   CodeDomain,
   PendingMessage,
+  RemovalFailure,
   RemovalPreview,
   StartedThread,
   StartThreadParams,
@@ -35,11 +36,13 @@ import type { Language } from '../../shared/i18n';
 import { mediaKindOf } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
+import { parsePorcelainV2 } from '../git/parse';
 import type { SpareWorktree } from '../git/worktrees';
 import type { HostServices } from '../services';
 import type { CarryContext, SessionsEvent } from '../sessions/engine/service';
 import { carryOf } from './carry';
 import { type GroupStore, Groups } from './groups';
+import { type RemovalEntry, type RemovalStore, Removals } from './removals';
 import { repoKeyOf, Spares } from './spares';
 import type { CodeStore } from './store';
 import { codeHostStrings } from './strings';
@@ -90,6 +93,12 @@ export interface CodeServiceOptions {
   readonly accounts?: () => HostServices['accounts'];
   /** Where requests sent to several tools are kept. Absent in tests that start none. */
   readonly groups?: GroupStore;
+  /** What deleted and archived threads leave to do on disk, kept across starts. */
+  readonly removals: RemovalStore;
+  /** How long after the start what an earlier run left to delete is finished. */
+  readonly finishRemovalsAfterMs?: number;
+  /** The waits between tries of a folder that could not be deleted. */
+  readonly removalWaits?: readonly number[];
   /** Null when the hosting domain is not there (tests). */
   readonly hosting: () => Pick<HostServices['hosting'], 'links' | 'summary'> | null;
   /** Times and waits, replaceable in tests. */
@@ -114,6 +123,8 @@ const SNAPSHOT_FRESH_MS = 2000;
 const BUSY_RETRIES = 40;
 const BUSY_WAIT_MS = 250;
 const REFRESH_EVERY_MS = 10_000;
+/** How many worktrees are read at once for the question before a deletion. */
+const PREVIEW_AT_ONCE = 6;
 /**
  * How long the name a model writes keeps the repository's turn for the branch's
  * rename, ahead of the next spare; one that comes later waits its turn in line.
@@ -171,6 +182,8 @@ export class CodeService {
   readonly #spares: Spares;
   /** Requests sent to several tools at once; null where no store for them was given (tests). */
   readonly #groups: Groups | null;
+  /** What deleted and archived threads leave to do on disk, worked through behind the screen. */
+  readonly #removals: Removals;
   #unsubscribe: (() => void) | null = null;
   #offProjects: (() => void) | null = null;
   #stopped = false;
@@ -186,6 +199,24 @@ export class CodeService {
       inRepo: (key, work) => this.#inRepo(key, work),
       whenFree: (signal, work) => this.#whenFree(signal, work),
       recoverAfterMs: options.recoverSparesAfterMs,
+    });
+    this.#removals = new Removals({
+      dataDir: options.dataDir,
+      store: options.removals,
+      log: options.log,
+      git: options.git,
+      now: this.#now,
+      waits: options.removalWaits,
+      dropThread: (threadId) => this.#dropThread(threadId),
+      settled: async (threadId) => {
+        await this.#chains.get(threadId);
+      },
+      inUse: (folder) => this.#inUse(folder),
+      whenFree: (work) => this.#whenFree(null, work),
+      tidy: (threadId) => this.#tidy(threadId),
+      failed: (failure) => {
+        if (!this.#stopped) this.#o.emit('removalFailed', failure);
+      },
     });
     this.#groups =
       options.groups === undefined
@@ -226,6 +257,7 @@ export class CodeService {
     });
     this.#spares.start();
     this.#groups?.start();
+    this.#removals.start(this.#o.finishRemovalsAfterMs ?? 4000);
     // Turns a previous run left open get their closing snapshot now.
     for (const turn of this.#store.openTurns()) this.#closeTurn(turn.threadId, turn.turnId);
   }
@@ -239,6 +271,7 @@ export class CodeService {
     this.#offProjects = null;
     this.#spares.stop();
     this.#groups?.stop();
+    this.#removals.stop();
     for (const release of this.#holds.values()) release();
     this.#holds.clear();
     for (const preparation of this.#preparing.values()) preparation.controller.abort();
@@ -1016,15 +1049,18 @@ export class CodeService {
     });
   }
 
+  /**
+   * Archives or restores threads. Every one of them is archived before anything else is
+   * done, so the list answers at once; stopping a turn and the worktree's cleanup follow
+   * behind (`removals.ts`).
+   */
   async archive(threadIds: readonly string[], archived: boolean): Promise<void> {
     const sessions = this.#o.sessions();
-    const all = new Set(threadIds);
+    let tidying = false;
     for (const threadId of threadIds) {
       const thread = sessions.thread({ id: threadId });
       if (thread === null) continue;
-      if (archived && thread.state !== 'idle' && thread.state !== 'failed') {
-        await sessions.interrupt({ threadId }).catch(() => undefined);
-      }
+      const busy = thread.state !== 'idle' && thread.state !== 'failed';
       if (archived) this.stopPreparation(threadId, false);
       await sessions.updateThread({
         id: threadId,
@@ -1034,103 +1070,238 @@ export class CodeService {
         cwd: null,
         unread: archived ? false : null,
       });
+      if (archived && busy) void sessions.interrupt({ threadId }).catch(() => undefined);
       const workspace = this.#store.workspace(threadId);
       if (workspace === null) continue;
       if (archived) {
-        await this.#cleanup(workspace, all);
-      } else if (workspace.folder !== null && !existsSync(workspace.folder)) {
-        // The worktree was cleaned up while the thread was archived.
-        this.#save({
-          ...workspace,
-          state: 'failed',
-          step: null,
-          changes: null,
-          failure: { code: 'code.folder_missing', message: workspace.folder },
+        if (workspace.kind !== 'worktree' || workspace.folder === null) continue;
+        this.#removals.note({
+          threadId,
+          mode: 'tidy',
+          kind: workspace.kind,
+          folder: workspace.folder,
+          repository: workspace.repository,
+          dropFolder: true,
         });
+        tidying = true;
+      } else {
+        // Back before its worktree was looked at: it keeps it.
+        this.#removals.keep(threadId);
+        if (workspace.folder !== null && !existsSync(workspace.folder)) {
+          this.#missing(workspace);
+        }
       }
     }
+    if (tidying) this.#removals.run();
   }
 
-  /** The cleanup policy of the git domain: a worktree goes only when nothing would be lost. */
-  async #cleanup(workspace: ThreadWorkspace, leaving: ReadonlySet<string>): Promise<void> {
-    if (workspace.kind !== 'worktree' || workspace.folder === null) return;
-    if (this.#sharers(workspace, leaving).length > 0) return;
+  /** A turn that ended because its thread was archived marks nothing unread. */
+  #quiet(threadId: string): void {
+    queueMicrotask(() => {
+      if (this.#stopped) return;
+      const sessions = this.#o.sessions();
+      const thread = sessions.thread({ id: threadId });
+      if (thread === null || thread.archivedAt === null || !thread.unread) return;
+      void sessions
+        .updateThread({
+          id: threadId,
+          archived: null,
+          title: null,
+          controls: null,
+          cwd: null,
+          unread: false,
+        })
+        .catch(() => undefined);
+    });
+  }
+
+  /** The worktree was cleaned up while the thread was archived. */
+  #missing(workspace: ThreadWorkspace): void {
+    if (workspace.folder === null) return;
+    this.#save({
+      ...workspace,
+      state: 'failed',
+      step: null,
+      changes: null,
+      failure: { code: 'code.folder_missing', message: workspace.folder },
+    });
+  }
+
+  /**
+   * The cleanup policy of the git domain for an archived thread: its worktree goes only when
+   * nothing would be lost. `later`: its turn is still being stopped.
+   */
+  async #tidy(threadId: string): Promise<'done' | 'later'> {
+    const sessions = this.#o.sessions();
+    const archived = (): boolean => sessions.thread({ id: threadId })?.archivedAt != null;
+    const workspace = this.#store.workspace(threadId);
+    if (workspace === null || !archived()) return 'done';
+    if (workspace.kind !== 'worktree' || workspace.folder === null) return 'done';
+    if (this.#sharers(workspace, new Set()).length > 0) return 'done';
+    const state = sessions.thread({ id: threadId })?.state;
+    if (state === 'running' || state === 'waiting') return 'later';
     const folder = workspace.folder;
-    try {
-      await this.#chains.get(workspace.threadId);
-      const result = await this.#whenFree(null, () => this.#o.git().cleanupWorktree(folder, null));
-      if (this.#stopped || !result.removed) return;
-      const current = this.#store.workspace(workspace.threadId);
-      if (current !== null) this.#save({ ...current, changes: null });
-    } catch (error) {
-      if (!this.#stopped) {
-        this.#o.log.info('worktree cleanup skipped', { error: errorText(error) });
-      }
-    }
+    await this.#chains.get(threadId);
+    if (!archived()) return 'done';
+    const result = await this.#whenFree(null, () => this.#o.git().cleanupWorktree(folder, null));
+    if (this.#stopped || !result.removed) return 'done';
+    const current = this.#store.workspace(threadId);
+    if (current === null) return 'done';
+    // Restored while git was at it: the thread says its folder is gone, as a restore would.
+    if (archived()) this.#save({ ...current, changes: null });
+    else this.#missing(current);
+    return 'done';
   }
 
+  /** Whether a thread that is not archived works in the folder now. */
+  #inUse(folder: string): boolean {
+    const sessions = this.#o.sessions();
+    return this.#store.workspaces().some((other) => {
+      if (other.folder === null || other.folder.toLowerCase() !== folder.toLowerCase()) {
+        return false;
+      }
+      const thread = sessions.thread({ id: other.threadId });
+      return thread !== null && thread.archivedAt === null;
+    });
+  }
+
+  /**
+   * How many files of a worktree are not committed. One git command: the whole status (its
+   * line counts, the branch, the stash) is three, and the question waits for this.
+   */
+  async #uncommitted(folder: string): Promise<number> {
+    const git = await this.#o.git().git();
+    const text = await git.text(
+      folder,
+      ['status', '--porcelain=v2', '-z', '--untracked-files=all', '--find-renames'],
+      { noOptionalLocks: true },
+    );
+    return parsePorcelainV2(text).entries.filter((entry) => entry.kind !== 'ignored').length;
+  }
+
+  /** What deleting these threads would lose besides the conversations. Changes nothing. */
   async removalPreview(threadIds: readonly string[]): Promise<RemovalPreview[]> {
     const leaving = new Set(threadIds);
     const seen = new Set<string>();
-    const previews: RemovalPreview[] = [];
-    for (const threadId of threadIds) {
+    // Which worktrees go is settled in order; what each holds is then read side by side.
+    const previews = threadIds.map((threadId) => {
       const workspace = this.#store.workspace(threadId);
-      let worktree: RemovalPreview['worktree'] = null;
       const folder = workspace?.folder ?? null;
-      if (
+      const own =
         workspace !== null &&
         workspace.kind === 'worktree' &&
         folder !== null &&
         !seen.has(folder.toLowerCase()) &&
         existsSync(folder) &&
-        this.#sharers(workspace, leaving).length === 0
-      ) {
-        seen.add(folder.toLowerCase());
+        this.#sharers(workspace, leaving).length === 0;
+      if (!own || folder === null) return { threadId, worktree: null };
+      seen.add(folder.toLowerCase());
+      return { threadId, worktree: { path: folder, branch: workspace.branch, uncommitted: 0 } };
+    });
+    const counted: RemovalPreview[] = new Array(previews.length);
+    let next = 0;
+    const count = async (): Promise<void> => {
+      for (let at = next++; at < previews.length; at = next++) {
+        const preview = previews[at];
+        if (preview === undefined) continue;
+        const worktree = preview.worktree;
+        if (worktree === null) {
+          counted[at] = preview;
+          continue;
+        }
         let uncommitted = 0;
         try {
-          uncommitted = (await this.#o.git().status(folder)).files.length;
+          uncommitted = await this.#uncommitted(worktree.path);
         } catch {
           uncommitted = 0;
         }
-        worktree = { path: folder, branch: workspace.branch, uncommitted };
+        counted[at] = { threadId: preview.threadId, worktree: { ...worktree, uncommitted } };
       }
-      previews.push({ threadId, worktree });
-    }
-    return previews;
+    };
+    await Promise.all(Array.from({ length: Math.min(PREVIEW_AT_ONCE, previews.length) }, count));
+    return counted;
   }
 
-  async remove(threadIds: readonly string[]): Promise<void> {
-    const sessions = this.#o.sessions();
-    const git = this.#o.git();
+  /** Writes down what each of these threads leaves to do on disk. Nothing is touched yet. */
+  #noteRemovals(threadIds: readonly string[]): void {
     const leaving = new Set(threadIds);
+    const seen = new Set<string>();
     for (const threadId of threadIds) {
       const workspace = this.#store.workspace(threadId);
-      this.stopPreparation(threadId, false);
-      await sessions.removeThread({ id: threadId });
-      this.#release(threadId);
-      await this.#chains.get(threadId);
-      if (workspace !== null) {
-        const folder = workspace.folder;
-        const shared = this.#sharers(workspace, leaving).length > 0;
-        if (folder !== null && workspace.repository && existsSync(folder)) {
-          await git.pruneSnapshots(folder, [threadId]).catch(() => undefined);
-        }
-        if (folder !== null && !shared) {
-          try {
-            if (workspace.kind === 'worktree') {
-              await this.#whenFree(null, () => git.removeWorktree(folder, true, 'ifMerged'));
-            } else if (workspace.kind === 'scratch') {
-              await rm(folder, { recursive: true, force: true, maxRetries: 3 });
-            }
-          } catch (error) {
-            this.#o.log.warn('a deleted thread left its folder behind', {
-              error: errorText(error),
-            });
-          }
-        }
-      }
-      this.#forget(threadId);
+      const folder = workspace?.folder ?? null;
+      // The thread's own folder goes with it, once, and only when nobody else works there.
+      const own =
+        workspace !== null &&
+        workspace.kind !== 'root' &&
+        folder !== null &&
+        !seen.has(folder.toLowerCase()) &&
+        this.#sharers(workspace, leaving).length === 0;
+      if (own && folder !== null) seen.add(folder.toLowerCase());
+      const entry: RemovalEntry = {
+        threadId,
+        mode: 'delete',
+        kind: workspace?.kind ?? null,
+        folder,
+        repository: workspace?.repository ?? false,
+        dropFolder: own,
+      };
+      this.#removals.note(entry);
     }
+  }
+
+  /** Takes a thread out of every list: its session ends, its rows go. Its folder is not touched. */
+  async #dropThread(threadId: string): Promise<void> {
+    this.stopPreparation(threadId, false);
+    await this.#o.sessions().removeThread({ id: threadId });
+    this.#release(threadId);
+    this.#forget(threadId);
+  }
+
+  /**
+   * Deletes threads. What they leave on disk is written down, then the threads leave every
+   * list, and this answers; the folders are deleted behind (`removals.ts`), and at the next
+   * start when the app stops before that.
+   */
+  async remove(threadIds: readonly string[]): Promise<void> {
+    this.#noteRemovals(threadIds);
+    for (const threadId of threadIds) await this.#dropThread(threadId);
+    this.#removals.run();
+  }
+
+  /** Forgets a project and deletes every thread of it. The project's own folder is never touched. */
+  async removeProject(projectId: string): Promise<void> {
+    const sessions = this.#o.sessions();
+    const ids = new Set<string>();
+    for (const workspace of this.#store.workspaces()) {
+      if (workspace.projectId === projectId) ids.add(workspace.threadId);
+    }
+    for (const archived of [false, true]) {
+      const scope = { kind: 'project', projectId } as const;
+      for (const thread of sessions.threads({ scope, archived })) ids.add(thread.id);
+    }
+    const threadIds = [...ids];
+    this.#noteRemovals(threadIds);
+    try {
+      this.#o.projects().remove(projectId);
+    } catch (error) {
+      // Gone already: what is left of its threads still goes. Anything else: nothing goes.
+      if (!(error instanceof RpcError) || error.code !== 'projects.not_found') {
+        this.#removals.forget(threadIds);
+        throw error;
+      }
+    }
+    for (const threadId of threadIds) await this.#dropThread(threadId);
+    this.#removals.run();
+  }
+
+  /** The folders that could not be deleted and were not told yet; each comes back once. */
+  removalFailures(): RemovalFailure[] {
+    return this.#removals.takeFailures();
+  }
+
+  /** For tests: resolves once nothing is being deleted behind. */
+  removalsIdle(): Promise<void> {
+    return this.#removals.idle();
   }
 
   #forget(threadId: string): void {
@@ -1220,6 +1391,7 @@ export class CodeService {
       if (event.outcome.turnId !== null) {
         this.#closeTurn(event.outcome.threadId, event.outcome.turnId);
       }
+      this.#quiet(event.outcome.threadId);
     } else if (event.type === 'threadRemoved') {
       this.#release(event.threadId);
       this.#forget(event.threadId);

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ThreadWorkspace } from '../../shared/code';
 import type { Contract } from '../../shared/contract';
@@ -130,6 +131,29 @@ function follow(client: Client) {
         `the thread to pass ${test} (its state is ${threads.get(threadId)?.state})`,
       ),
   };
+}
+
+/**
+ * Resolves once nothing a deleted or archived thread left on disk is waiting to be done: the
+ * calls answer before that, and the folders go behind (`removals.ts`). Read beside the host.
+ */
+async function behind(dataDir: string): Promise<void> {
+  const deadline = Date.now() + 45_000;
+  for (;;) {
+    const db = new DatabaseSync(join(dataDir, 'complot.db'), { readOnly: true });
+    let waiting: number;
+    try {
+      const row = db
+        .prepare("SELECT COUNT(*) AS n FROM code_removals WHERE state = 'waiting'")
+        .get() as { n: number };
+      waiting = row.n;
+    } finally {
+      db.close();
+    }
+    if (waiting === 0) return;
+    if (Date.now() > deadline) throw new Error('Timed out waiting for the folders to be deleted');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 async function itemsOf(client: Client, threadId: string): Promise<readonly Item[]> {
@@ -296,7 +320,7 @@ describe('code over RPC', { timeout: 120_000 }, () => {
   });
 
   it('makes the copy from what the folder shows, with its environment files and uncommitted work, and keeps what is written meanwhile', async () => {
-    const { client } = await boot();
+    const { client, dataDir } = await boot();
     const seen = follow(client);
     const steps: string[] = [];
     client.on('code.workspaceChanged', (workspace) => {
@@ -381,6 +405,8 @@ describe('code over RPC', { timeout: 120_000 }, () => {
       null,
     );
     await client.call('code.remove', { threadIds: [threadId] });
+    // The thread is gone when the call answers; its folder is deleted behind.
+    await behind(dataDir);
     expect(existsSync(folder)).toBe(false);
   });
 
@@ -443,17 +469,22 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     ]);
 
     await client.call('code.remove', { threadIds: [one.thread.id] });
+    // Out of every list by the time the call answers; the folder is looked at behind.
+    expect(await client.call('sessions.thread', { id: one.thread.id })).toBeNull();
+    expect(seen.removed.has(one.thread.id)).toBe(true);
+    await behind(dataDir);
     expect(existsSync(folder)).toBe(true);
     await client.call('code.remove', { threadIds: [fork.thread.id] });
+    await behind(dataDir);
     expect(existsSync(folder)).toBe(false);
-    expect(seen.removed.has(one.thread.id)).toBe(true);
+    expect(await client.call('code.removalFailures')).toEqual([]);
     const left = await client.call('code.workspaces');
     expect(left.map((workspace) => workspace.threadId)).toEqual([two.thread.id]);
     expect(await client.call('sessions.thread', { id: one.thread.id })).toBeNull();
   });
 
   it('keeps the thread when the worktree cannot be made and starts in the project folder instead', async () => {
-    const { client } = await boot();
+    const { client, dataDir } = await boot();
     const seen = follow(client);
     const repo = box.repo('gamma');
     const plain = join(box.dir, 'plain-folder');
@@ -493,11 +524,12 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     await seen.thread(scratch.thread.id, (thread) => thread.state === 'idle' && thread.unread);
     expect(await client.call('code.turns', { threadId: scratch.thread.id })).toEqual([]);
     await client.call('code.remove', { threadIds: [scratch.thread.id] });
+    await behind(dataDir);
     expect(existsSync(scratchFolder)).toBe(false);
   });
 
   it('archiving removes a worktree only when nothing would be lost', async () => {
-    const { client } = await boot();
+    const { client, dataDir } = await boot();
     const seen = follow(client);
     const repo = box.repo('delta');
     const project = await client.call('projects.add', { path: repo, name: null });
@@ -517,11 +549,13 @@ describe('code over RPC', { timeout: 120_000 }, () => {
       threadIds: [clean.thread.id, dirty.thread.id],
       archived: true,
     });
+    // Both archived by the time the call answers; the worktrees are looked at behind.
+    for (const id of [clean.thread.id, dirty.thread.id]) {
+      expect((await client.call('sessions.thread', { id }))?.archivedAt).not.toBeNull();
+    }
+    await behind(dataDir);
     expect(existsSync(cleanFolder)).toBe(false);
     expect(existsSync(dirtyFolder)).toBe(true);
-    expect(
-      (await client.call('sessions.thread', { id: clean.thread.id }))?.archivedAt,
-    ).not.toBeNull();
 
     await client.call('code.archive', {
       threadIds: [clean.thread.id, dirty.thread.id],
@@ -657,6 +691,91 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     await client.call('projects.remove', { id: added.id });
     await seen.until(async () => ((await spares()).length === 0 ? true : undefined), 'no spare');
     expect(existsSync(last ?? '')).toBe(false);
+    expect(existsSync(join(repo, 'README.md'))).toBe(true);
+  });
+
+  it('removes a project at once, deletes its threads and their worktrees behind, and leaves its folder alone', async () => {
+    const { client, dataDir } = await boot();
+    const seen = follow(client);
+    const repo = box.repo('eta');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const other = await client.call('projects.add', { path: box.repo('theta'), name: null });
+    const one = await start(client, project.id, 'worktree', 'A first piece');
+    const two = await start(client, project.id, 'worktree', 'A second piece');
+    const inFolder = await start(client, project.id, 'root', 'In the folder itself');
+    const stays = await start(client, other.id, 'worktree', 'Another project');
+    const all = [one, two, inFolder, stays].map((started) => started.thread.id);
+    for (const id of all) {
+      await seen.thread(id, (thread) => thread.state === 'idle' && thread.unread);
+      await seen.until(async () =>
+        (await client.call('code.turns', { threadId: id }))[0]?.after != null ? true : undefined,
+      );
+    }
+    const folderOne = seen.workspaces.get(one.thread.id)?.folder ?? '';
+    const folderTwo = seen.workspaces.get(two.thread.id)?.folder ?? '';
+    const folderStays = seen.workspaces.get(stays.thread.id)?.folder ?? '';
+    writeFileSync(join(folderOne, 'work.txt'), 'not committed\n');
+    writeFileSync(join(repo, 'mine.txt'), 'the person’s own, not committed\n');
+    const tracked = box.git(repo, 'ls-files');
+
+    await client.call('code.removeProject', { projectId: project.id });
+    // By the time the call answers the project and its threads are out of every list.
+    expect((await client.call('projects.list')).map((item) => item.id)).toEqual([other.id]);
+    expect((await client.call('code.workspaces')).map((item) => item.threadId)).toEqual([
+      stays.thread.id,
+    ]);
+    for (const id of [one.thread.id, two.thread.id, inFolder.thread.id]) {
+      expect(await client.call('sessions.thread', { id })).toBeNull();
+    }
+
+    await behind(dataDir);
+    expect(existsSync(folderOne)).toBe(false);
+    expect(existsSync(folderTwo)).toBe(false);
+    expect(await client.call('code.removalFailures')).toEqual([]);
+    const listed = box.git(repo, 'worktree', 'list', '--porcelain');
+    expect(listed).not.toContain(folderOne.replaceAll('\\', '/'));
+    expect(listed).not.toContain(folderTwo.replaceAll('\\', '/'));
+    // The project's own folder is never touched: what was there is there, committed or not.
+    expect(box.git(repo, 'ls-files')).toBe(tracked);
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toContain('first line');
+    expect(readFileSync(join(repo, 'mine.txt'), 'utf8')).toContain('not committed');
+    // And nothing of another project went with it.
+    expect(existsSync(join(folderStays, 'README.md'))).toBe(true);
+    expect(await client.call('sessions.thread', { id: stays.thread.id })).not.toBeNull();
+  });
+
+  it('finishes at the next start a deletion the app stopped in the middle of', async () => {
+    const first = await boot();
+    const { client, dataDir } = first;
+    const seen = follow(client);
+    const repo = box.repo('iota');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const started = await start(client, project.id, 'worktree', 'Cut short');
+    await seen.thread(started.thread.id, (thread) => thread.state === 'idle' && thread.unread);
+    await seen.until(async () =>
+      (await client.call('code.turns', { threadId: started.thread.id }))[0]?.after != null
+        ? true
+        : undefined,
+    );
+    const folder = seen.workspaces.get(started.thread.id)?.folder ?? '';
+    writeFileSync(join(folder, 'work.txt'), 'not committed\n');
+    await first.kernel.stop();
+
+    // What the app writes down before a thread goes, and nothing after it: it stopped there.
+    const db = new DatabaseSync(join(dataDir, 'complot.db'));
+    db.prepare(
+      `INSERT INTO code_removals (thread_id, mode, kind, folder, repository, drop_folder, created_at)
+       VALUES (?, 'delete', 'worktree', ?, 1, 1, ?)`,
+    ).run(started.thread.id, folder, Date.now());
+    db.close();
+    expect(existsSync(join(folder, 'work.txt'))).toBe(true);
+
+    const again = await boot(dataDir);
+    await behind(dataDir);
+    expect(existsSync(folder)).toBe(false);
+    expect(await again.client.call('sessions.thread', { id: started.thread.id })).toBeNull();
+    expect(await again.client.call('code.workspaces')).toEqual([]);
+    expect(await again.client.call('code.removalFailures')).toEqual([]);
     expect(existsSync(join(repo, 'README.md'))).toBe(true);
   });
 

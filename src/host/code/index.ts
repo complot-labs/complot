@@ -15,6 +15,7 @@ import { SESSION_ID } from '../sessions/earlier';
 import * as v from '../sessions/engine/validate';
 import { GroupStore } from './groups';
 import { codeMigrations } from './migrations';
+import { RemovalStore } from './removals';
 import { CodeService } from './service';
 import { CodeStore } from './store';
 
@@ -51,6 +52,7 @@ export default defineDomain('code', {
       dataDir: ctx.dataDir,
       store: new CodeStore(ctx.db),
       groups: new GroupStore(ctx.db),
+      removals: new RemovalStore(ctx.db),
       log: ctx.log,
       emit: (event, payload) => ctx.emit(event, payload),
       language: () => ctx.settings.get('general.language'),
@@ -168,6 +170,9 @@ export default defineDomain('code', {
       },
       removalPreview: (params) => service.removalPreview(threadIds(params)),
       remove: (params) => service.remove(threadIds(params)),
+      removeProject: (params) =>
+        service.removeProject(idSegment(record(params).projectId, 'projectId')),
+      removalFailures: () => service.removalFailures(),
 
       turns: (params) => service.turns(threadId(params)),
       turnChanges: (params) =>

@@ -11,21 +11,25 @@ import { caretIsElsewhere } from '../../lib/caret';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
-import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
 import { shell } from '../shell';
 import { withoutModes } from './controls';
 import { titleOf } from './derive';
+import { askRemoval, type Lost, type RemovalAsk } from './sidebar/RemovalQuestion';
 import {
   activeThreadId,
   adopt,
   choices,
   clearSelection,
   codeData,
+  dismiss,
   NEW_DRAFT,
   resolveChoices,
   setView,
+  showProjects,
+  showThread,
+  showWorkspace,
 } from './state';
 import { codeStrings } from './strings';
 import { messageTarget } from './workbench';
@@ -54,6 +58,24 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   } catch (error) {
     report(error);
     return undefined;
+  }
+}
+
+/**
+ * Shows at once what a press makes true, then asks the host. When the host refuses, what was
+ * shown is taken back and the reason is said.
+ */
+async function ahead(
+  show: () => void,
+  undo: () => void,
+  work: () => Promise<unknown>,
+): Promise<void> {
+  show();
+  try {
+    await work();
+  } catch (error) {
+    undo();
+    report(error);
   }
 }
 
@@ -207,33 +229,48 @@ function threadTitle(thread: Thread): string {
 export async function renameThread(threadId: string, title: string): Promise<void> {
   const next = title.trim();
   if (next === '') return;
-  await attempt(() =>
-    host.call('sessions.updateThread', {
-      id: threadId,
-      title: next,
-      controls: null,
-      cwd: null,
-      archived: null,
-      unread: null,
-    }),
+  const before = codeData.get().threads.get(threadId);
+  await ahead(
+    () => showThread(threadId, { title: next, titleSource: 'person' }),
+    () => {
+      if (before !== undefined) {
+        showThread(threadId, { title: before.title, titleSource: before.titleSource });
+      }
+    },
+    () =>
+      host.call('sessions.updateThread', {
+        id: threadId,
+        title: next,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread: null,
+      }),
   );
 }
 
 export async function setUnread(threadId: string, unread: boolean): Promise<void> {
-  await attempt(() =>
-    host.call('sessions.updateThread', {
-      id: threadId,
-      title: null,
-      controls: null,
-      cwd: null,
-      archived: null,
-      unread,
-    }),
+  await ahead(
+    () => showThread(threadId, { unread }),
+    () => showThread(threadId, { unread: !unread }),
+    () =>
+      host.call('sessions.updateThread', {
+        id: threadId,
+        title: null,
+        controls: null,
+        cwd: null,
+        archived: null,
+        unread,
+      }),
   );
 }
 
 export async function pinThread(threadId: string, pinned: boolean): Promise<void> {
-  await attempt(() => host.call('code.pin', { threadId, pinned }));
+  await ahead(
+    () => showWorkspace(threadId, { pinned }),
+    () => showWorkspace(threadId, { pinned: !pinned }),
+    () => host.call('code.pin', { threadId, pinned }),
+  );
 }
 
 export async function archiveThreads(
@@ -247,7 +284,86 @@ export async function archiveThreads(
   if (archived && open !== null && threadIds.includes(open) && !getSetting('code.showArchived')) {
     setView(null);
   }
-  await attempt(() => host.call('code.archive', { threadIds: [...threadIds], archived }));
+  const data = codeData.get();
+  const before = threadIds.flatMap((id) => {
+    const thread = data.threads.get(id);
+    return thread === undefined ? [] : [thread];
+  });
+  const now = Date.now();
+  await ahead(
+    () => {
+      for (const thread of before) {
+        showThread(
+          thread.id,
+          archived ? { archivedAt: thread.archivedAt ?? now, unread: false } : { archivedAt: null },
+        );
+      }
+    },
+    () => {
+      for (const thread of before) {
+        showThread(thread.id, { archivedAt: thread.archivedAt, unread: thread.unread });
+      }
+    },
+    () => host.call('code.archive', { threadIds: [...threadIds], archived }),
+  );
+}
+
+/**
+ * The worktrees the app knows these threads take with them: each thread's own, once, and not
+ * one another thread still works in.
+ */
+function ownWorktrees(threadIds: readonly string[]): number {
+  const data = codeData.get();
+  const leaving = new Set(threadIds);
+  const kept = new Set<string>();
+  for (const workspace of data.workspaces.values()) {
+    if (workspace.folder === null || leaving.has(workspace.threadId)) continue;
+    const thread = data.threads.get(workspace.threadId);
+    if (thread !== undefined && thread.archivedAt === null)
+      kept.add(workspace.folder.toLowerCase());
+  }
+  const own = new Set<string>();
+  for (const id of threadIds) {
+    const workspace = data.workspaces.get(id);
+    if (workspace === undefined || workspace.kind !== 'worktree' || workspace.folder === null) {
+      continue;
+    }
+    const folder = workspace.folder.toLowerCase();
+    if (!kept.has(folder)) own.add(folder);
+  }
+  return own.size;
+}
+
+/** What those worktrees hold, read from disk now. */
+async function readLoss(threadIds: readonly string[]): Promise<Lost> {
+  const previews = await host.call('code.removalPreview', { threadIds: [...threadIds] });
+  let worktrees = 0;
+  let files = 0;
+  for (const preview of previews) {
+    if (preview.worktree === null) continue;
+    worktrees += 1;
+    files += preview.worktree.uncommitted;
+  }
+  return { worktrees, files };
+}
+
+/**
+ * What the question about these threads starts from and waits for. Only a worktree can hold
+ * files that go with a thread, so only then is the disk read and its answer waited for.
+ */
+function lossOf(
+  threadIds: readonly string[],
+): Pick<RemovalAsk, 'worktrees' | 'check' | 'lost' | 'checking'> {
+  const s = words();
+  const worktrees = ownWorktrees(threadIds);
+  const said = {
+    lost: (lost: Lost) => s.uncommittedLost(lost.files, lost.worktrees),
+    checking: s.checkingFiles,
+  };
+  if (worktrees === 0) return { worktrees, check: null, ...said };
+  const check = readLoss(threadIds);
+  check.catch(report);
+  return { worktrees, check, ...said };
 }
 
 /** Deletes threads after saying exactly what goes with them. */
@@ -258,27 +374,63 @@ export async function deleteThreads(threadIds: readonly string[]): Promise<void>
     .map((id) => data.threads.get(id))
     .filter((thread) => thread !== undefined);
   if (threads.length === 0) return;
-  const previews = await attempt(() =>
-    host.call('code.removalPreview', { threadIds: threads.map((thread) => thread.id) }),
-  );
-  if (previews === undefined) return;
-  const worktrees = previews.filter((preview) => preview.worktree !== null);
-  const files = worktrees.reduce((sum, preview) => sum + (preview.worktree?.uncommitted ?? 0), 0);
+  const ids = threads.map((thread) => thread.id);
   const only = threads[0];
-  const confirmed = await confirm({
+  const confirmed = await askRemoval({
     title:
       threads.length === 1 && only !== undefined
         ? s.deleteThreadTitle(threadTitle(only))
         : s.deleteThreadsTitle(threads.length),
-    body: s.deleteLost(threads.length, worktrees.length, files),
+    body: (worktrees) => s.deleteLost(threads.length, worktrees, 0),
+    ...lossOf(ids),
     confirmLabel: s.delete,
-    danger: true,
   });
   if (!confirmed) return;
   clearSelection();
   const open = activeThreadId();
-  if (open !== null && threads.some((thread) => thread.id === open)) setView(null);
-  await attempt(() => host.call('code.remove', { threadIds: threads.map((thread) => thread.id) }));
+  if (open !== null && ids.includes(open)) setView(null);
+  // Off the screen now; the host closes the sessions and deletes the folders behind.
+  const settle = dismiss(null, ids);
+  try {
+    await host.call('code.remove', { threadIds: ids });
+    settle(false);
+  } catch (error) {
+    settle(true);
+    report(error);
+  }
+}
+
+let toldRemovals = false;
+
+/**
+ * Says which folders a deletion left behind (something still held them), once each: when it
+ * happens, and when the window starts for what happened while it was closed.
+ */
+export function followRemovals(): void {
+  if (toldRemovals) return;
+  toldRemovals = true;
+  const tell = (): void => {
+    host
+      .call('code.removalFailures')
+      .then((failures) => {
+        const s = words();
+        for (const { folder } of failures) {
+          toast({
+            text: s.folderLeft,
+            about: folder.split(/[\\/]/).slice(-2).join('\\'),
+            tone: 'error',
+            sticky: true,
+            action: { label: s.showFolder, run: () => revealFolder(folder) },
+          });
+        }
+      })
+      .catch(() => undefined);
+  };
+  host.on('code.removalFailed', tell);
+  host.onStatus((status) => {
+    if (status === 'connected') tell();
+  });
+  if (host.status === 'connected') tell();
 }
 
 // --------------------------------------------------------------- projects
@@ -316,15 +468,42 @@ export async function addProject(): Promise<Project | undefined> {
 export async function renameProject(id: string, name: string): Promise<void> {
   const next = name.trim();
   if (next === '') return;
-  await attempt(() => host.call('projects.rename', { id, name: next }));
+  const before = codeData.get().projects.find((project) => project.id === id);
+  await ahead(
+    () => showProjects((project) => (project.id === id ? { name: next } : null)),
+    () => {
+      if (before !== undefined) {
+        showProjects((project) => (project.id === id ? { name: before.name } : null));
+      }
+    },
+    () => host.call('projects.rename', { id, name: next }),
+  );
 }
 
 export async function pinProject(id: string, pinned: boolean): Promise<void> {
-  await attempt(() => host.call('projects.pin', { id, pinned }));
+  await ahead(
+    () => showProjects((project) => (project.id === id ? { pinned } : null)),
+    () => showProjects((project) => (project.id === id ? { pinned: !pinned } : null)),
+    () => host.call('projects.pin', { id, pinned }),
+  );
 }
 
 export async function reorderProjects(ids: readonly string[]): Promise<void> {
-  await attempt(() => host.call('projects.reorder', { ids: [...ids] }));
+  const before = new Map(codeData.get().projects.map((project) => [project.id, project.order]));
+  const place = new Map(ids.map((id, index) => [id, index]));
+  await ahead(
+    () =>
+      showProjects((project) => {
+        const order = place.get(project.id);
+        return order === undefined || order === project.order ? null : { order };
+      }),
+    () =>
+      showProjects((project) => {
+        const order = before.get(project.id);
+        return order === undefined ? null : { order };
+      }),
+    () => host.call('projects.reorder', { ids: [...ids] }),
+  );
 }
 
 /** Forgets a project and deletes its threads, after saying what goes with them. The folder stays. */
@@ -339,27 +518,29 @@ export async function removeProject(project: Project): Promise<void> {
       return projectId === project.id;
     })
     .map((thread) => thread.id);
-  let body = s.removeProjectKeeps;
-  if (threadIds.length > 0) {
-    const previews = await attempt(() => host.call('code.removalPreview', { threadIds }));
-    if (previews === undefined) return;
-    const worktrees = previews.filter((preview) => preview.worktree !== null);
-    const files = worktrees.reduce((sum, preview) => sum + (preview.worktree?.uncommitted ?? 0), 0);
-    body = s.removeProjectLost(threadIds.length, worktrees.length, files);
-  }
-  const confirmed = await confirm({
+  const confirmed = await askRemoval({
     title: s.removeProjectTitle(project.name),
-    body,
+    body: (worktrees) =>
+      threadIds.length === 0
+        ? s.removeProjectKeeps
+        : s.removeProjectLost(threadIds.length, worktrees, 0),
+    ...lossOf(threadIds),
     confirmLabel: s.remove,
-    danger: true,
   });
   if (!confirmed) return;
   const open = activeThreadId();
   if (open !== null && threadIds.includes(open)) setView(null);
-  if (threadIds.length > 0) await attempt(() => host.call('code.remove', { threadIds }));
-  await attempt(() => host.call('projects.remove', { id: project.id }));
   if (choices.get().projectId === project.id) {
     choices.set((current) => ({ ...current, projectId: undefined }));
+  }
+  // The project and its threads leave the list now; the host does the rest behind.
+  const settle = dismiss(project.id, threadIds);
+  try {
+    await host.call('code.removeProject', { projectId: project.id });
+    settle(false);
+  } catch (error) {
+    settle(true);
+    report(error);
   }
 }
 

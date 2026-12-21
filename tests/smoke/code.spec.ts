@@ -344,9 +344,9 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText('Delete the thread “Retries”?');
-    await expect(confirm).toContainText(
-      'The conversation and its worktree are deleted, with 1 uncommitted file.',
-    );
+    await expect(confirm).toContainText('The conversation and its worktree are deleted.');
+    // What the worktree holds is read from disk and said on its own line.
+    await expect(confirm).toContainText('1 uncommitted file is lost with it.');
     // Saying no keeps everything.
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(threadRow(page, 'Retries')).toBeVisible();
