@@ -20,7 +20,8 @@ function wheel(teeth: number, outer: number, inner: number, width: number, radiu
   return shape(points.join(', '), radius);
 }
 
-const COG = wheel(6, 6.4, 4.7, 0.3, 1.1);
+/** Six teeth, the upper and the lower one level on a whole pixel. */
+const COG = wheel(6, 6 / Math.cos(0.3), 4.7, 0.3, 1.1);
 const HUB = ring(7.5, 7.5, 2);
 
 const SCREEN = box(1.5, 2.5, 13.5, 10.5, 2.5);
@@ -30,7 +31,7 @@ const TABLET = box(2.5, 1.5, 12.5, 13.5, 2.5);
 const PENCIL = shape('10.5 1.9 1, 13.1 4.5 1, 5.4 12.2 0.8, 1.6 13.4 0.4, 2.8 9.6 0.8', 0);
 const PIN = shape('5.5 1.5 1, 9.5 1.5 1, 9.5 5.5 1, 11.5 8.5 1, 3.5 8.5 1, 5.5 5.5 1');
 const BOLT = path(
-  'M8.9 1.7 L3 8.1 C2.6 8.6 2.9 9.2 3.5 9.2 L6.5 9.2 L5.6 12.9 C5.5 13.5 6.1 13.8 6.5 13.3 L12.1 6.9 C12.5 6.4 12.2 5.8 11.6 5.8 L8.7 5.8 L9.7 2.1 C9.8 1.5 9.3 1.2 8.9 1.7 Z',
+  'M8.9 1.7 L2.9 8.2 C2.4 8.8 2.8 9.5 3.5 9.5 L6.5 9.5 L5.6 12.9 C5.5 13.5 6.1 13.8 6.5 13.3 L12.1 6.8 C12.6 6.2 12.2 5.5 11.5 5.5 L8.7 5.5 L9.7 2.1 C9.8 1.5 9.3 1.2 8.9 1.7 Z',
 );
 const SPARK = path(
   'M6.5 2.5 C6.9 6.2 7.8 7.1 11.5 7.5 C7.8 7.9 6.9 8.8 6.5 12.5 C6.1 8.8 5.2 7.9 1.5 7.5 C5.2 7.1 6.1 6.2 6.5 2.5 Z',
@@ -55,8 +56,9 @@ const RAYS = [0, 45, 90, 135, 180, 225, 270, 315].map((bearing) => {
   const angle = (bearing * Math.PI) / 180;
   const spot = (reach: number): string =>
     `${7.5 + reach * Math.sin(angle)} ${7.5 - reach * Math.cos(angle)}`;
-  return line(`${spot(5.4)}, ${spot(6.6)}`);
+  return line(`${spot(5.2)}, ${spot(6.4)}`);
 });
+const SHELL = box(4.5, 5.5, 10.5, 13.5, 3);
 const LOCK = box(2.5, 6.5, 12.5, 13.5, 2.5);
 const EYE = path(
   'M1.3 7.5 C2.6 4.8 4.8 3.2 7.5 3.2 C10.2 3.2 12.4 4.8 13.7 7.5 C12.4 10.2 10.2 11.8 7.5 11.8 C4.8 11.8 2.6 10.2 1.3 7.5 Z',
@@ -65,7 +67,7 @@ const PAGE = box(2.5, 2.5, 12.5, 12.5, 2.5);
 const OPEN_PAGE = line('7.5 2.5, 2.5 2.5, 2.5 12.5, 12.5 12.5, 12.5 7.5', 2.5);
 const PEN = shape('11.6 1.5 1, 13.5 3.4 1, 7.7 9.2 0.5, 5.4 9.6 0.3, 5.8 7.3 0.5');
 const LEAF = box(1.5, 2.5, 13.5, 13.5, 2.5);
-const WARNING = shape('7.5 1.6 1.4, 14 13.4 1.4, 1 13.4 1.4');
+const WARNING = shape('7.5 1.6 1.4, 14 13.5 1.4, 1 13.5 1.4');
 const BINDING = [line('1.5 6.5, 13.5 6.5'), line('4.5 1.5, 4.5 3.5'), line('10.5 1.5, 10.5 3.5')];
 const FLASK = path(
   'M5.5 1.5 L5.5 5 L2 11.4 C1.4 12.5 2.1 13.5 3.3 13.5 L11.7 13.5 C12.9 13.5 13.6 12.5 13 11.4 L9.5 5 L9.5 1.5',
@@ -115,7 +117,7 @@ export const THINGS = {
     kind: 'sign',
     line: [ring(3.5, 11.5, 2), line('8.5 3.5, 13.5 3.5'), line('8.5 11.5, 13.5 11.5')],
     tone: [ring(3.5, 11.5, 2)],
-    ink: [ring(3.5, 3.5, 2.6)],
+    ink: [ring(3.5, 3.5, 2.5)],
     solid: {
       body: [ring(3.5, 3.5, 2), ring(3.5, 11.5, 2)],
       line: [line('8.5 3.5, 13.5 3.5'), line('8.5 11.5, 13.5 11.5')],
@@ -150,9 +152,9 @@ export const THINGS = {
   zap: { kind: 'sign', line: [BOLT], tone: [BOLT], solid: { body: [BOLT] } },
   sparkles: {
     kind: 'sign',
-    line: [SPARK, line('12.5 1.5, 12.5 4.5'), line('11 3, 14 3')],
+    line: [SPARK, line('12.5 1.5, 12.5 3.5'), line('11.5 2.5, 13.5 2.5')],
     tone: [SPARK],
-    solid: { body: [SPARK], line: [line('12.5 1.5, 12.5 4.5'), line('11 3, 14 3')] },
+    solid: { body: [SPARK], line: [line('12.5 1.5, 12.5 3.5'), line('11.5 2.5, 13.5 2.5')] },
   },
   brain: {
     line: [
@@ -300,7 +302,7 @@ export const THINGS = {
     tone: [SCREEN],
     solid: { body: [SCREEN], line: [line('7.5 10.5, 7.5 13.5'), line('4.5 13.5, 10.5 13.5')] },
   },
-  laptop: { line: [LID, line('0.5 12.5, 14.5 12.5')], tone: [LID] },
+  laptop: { line: [LID, line('1.5 12.5, 13.5 12.5')], tone: [LID] },
   smartphone: {
     line: [PHONE, line('6.5 11.5, 8.5 11.5')],
     tone: [PHONE],
@@ -337,6 +339,17 @@ export const THINGS = {
   },
   moon: { line: [CRESCENT], tone: [CRESCENT], solid: { body: [CRESCENT] } },
 
+  bug: {
+    line: [
+      SHELL,
+      line('5.5 5.5, 5.5 2.5, 9.5 2.5, 9.5 5.5', 2),
+      line('1.5 9.5, 4.5 9.5'),
+      line('10.5 9.5, 13.5 9.5'),
+      line('2.5 4.5, 4.8 6.6'),
+      line('12.5 4.5, 10.2 6.6'),
+    ],
+    tone: [SHELL],
+  },
   bookmark: {
     kind: 'sign',
     line: [shape('3.5 1.5 2, 11.5 1.5 2, 11.5 13.4 0.8, 7.5 10.5 0.6, 3.5 13.4 0.8')],
