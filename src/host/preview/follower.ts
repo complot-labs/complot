@@ -39,6 +39,8 @@ export interface FollowerOptions {
   readonly save: (state: PreviewState) => void;
   readonly emit: (change: PreviewChange) => void;
   readonly warn: (what: string, error: unknown) => void;
+  /** One line for the log: what a turn's end showed, and where its address came from. */
+  readonly note?: (fields: Readonly<Record<string, unknown>>) => void;
   readonly now?: () => number;
   readonly wait?: (ms: number) => Promise<void>;
   /** A server that printed its address may take this long to answer. */
@@ -54,6 +56,12 @@ export interface HeldLook {
   readonly startedAt: number;
   /** Only threads of this folder were working at that moment. */
   readonly alone: (at: number) => boolean;
+  /**
+   * Addresses the turn named without a server printing them (a command's own
+   * text, the answer): a port of one counts when its holder cannot be traced
+   * but began in this turn, while this folder alone was worked on.
+   */
+  readonly named: readonly string[];
 }
 
 interface TurnRecord {
@@ -63,11 +71,15 @@ interface TurnRecord {
   readonly startedAt: number;
   /** Addresses the turn's commands printed, newest last. */
   readonly printed: PrintedAddress[];
+  /** Addresses the turn named: in a command's text or in its answer. */
+  readonly named: string[];
   /** Files the turn's edit steps wrote, absolute. */
   readonly edited: string[];
   filesChanged: number;
   /** What was last said while the turn worked. */
   said: string | null;
+  /** What the preview showed when the turn began: the end tells what is new against it. */
+  readonly before: string | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -167,7 +179,7 @@ export class PreviewFollower {
         if (record !== undefined) this.#collect(record, op.item);
       }
     } else if (event.type === 'turnEnded') {
-      this.#end(event.outcome.threadId, event.outcome.status);
+      this.#end(event.outcome.threadId, event.outcome.status, event.outcome.text);
     } else if (event.type === 'threadRemoved') {
       const record = this.#turns.get(event.threadId);
       if (record?.timer != null) clearTimeout(record.timer);
@@ -193,9 +205,11 @@ export class PreviewFollower {
       cwd: thread.cwd,
       startedAt: now,
       printed: [],
+      named: [],
       edited: [],
       filesChanged: 0,
       said: null,
+      before: keyOf(this.#o.load(threadId).target),
       timer: null,
     });
   }
@@ -219,6 +233,9 @@ export class PreviewFollower {
     const detail = item.tool.detail;
     if (detail?.type === 'command') {
       if (!ranInFolder(record.cwd, detail.cwd)) return;
+      // Recorded: OpenCode 2.6 moves `npm run dev` to a shell of its own and prints only that;
+      // the address shows up in the next command (`curl http://localhost:4318/`) and the answer.
+      this.#name(record, detail.command);
       let fresh = false;
       for (const address of addressesIn(detail.output)) {
         const at = record.printed.findIndex((known) => known.url === address.url);
@@ -236,7 +253,15 @@ export class PreviewFollower {
     }
   }
 
-  #end(threadId: string, status: string): void {
+  #name(record: TurnRecord, text: string): void {
+    for (const address of addressesIn(text)) {
+      if (!record.named.includes(address.url) && record.named.length < 20) {
+        record.named.push(address.url);
+      }
+    }
+  }
+
+  #end(threadId: string, status: string, text: string | null): void {
     const now = this.#now();
     for (const window of this.#windows) {
       if (window.threadId === threadId && window.end === null) window.end = now;
@@ -245,6 +270,7 @@ export class PreviewFollower {
     if (record === undefined) return;
     this.#turns.delete(threadId);
     if (record.timer !== null) clearTimeout(record.timer);
+    this.#name(record, text ?? '');
     record.timer = null;
     if (status === 'cancelled') return;
     setTimeout(() => {
@@ -301,12 +327,11 @@ export class PreviewFollower {
     if (this.#stopped) return;
 
     const printedNow = [...record.printed].reverse().map((item) => item.url);
+    const named = record.named.filter((url) => !printedNow.includes(url));
     const shown = previous?.kind === 'server' ? [previous.url] : [];
-    let url = await this.#firstPage([
-      ...printedNow,
-      ...terminalAddresses(this.#o.terminals(), threadId, cwd),
-      ...shown,
-    ]);
+    const fromTerminals = terminalAddresses(this.#o.terminals(), threadId, cwd);
+    let url = await this.#firstPage([...printedNow, ...fromTerminals, ...shown]);
+    let held: string[] = [];
     // A server prints its address a moment before it answers; one already shown may be busy.
     const waitMs = this.#o.answerWaitMs ?? 15_000;
     const deadline = this.#now() + (printedNow.length > 0 ? waitMs : Math.min(waitMs, 3000));
@@ -320,14 +345,15 @@ export class PreviewFollower {
       url === null &&
       phase === 'end' &&
       !this.#stopped &&
-      (project !== null || shownChange || printedNow.length > 0)
+      (project !== null || shownChange || printedNow.length > 0 || named.length > 0)
     ) {
-      const held = await this.#o
+      held = await this.#o
         .heldBy({
           threadId,
           cwd,
           startedAt: record.startedAt,
           alone: (at) => this.#alone(record, at),
+          named,
         })
         .catch((error: unknown) => {
           this.#o.warn('the ports could not be read', error);
@@ -365,7 +391,7 @@ export class PreviewFollower {
         });
         if (address !== null) target = { kind: 'file', url: address, root: cwd, path };
       }
-    } else if (phase === 'end' && (changedAny || printedNow.length > 0)) {
+    } else if (phase === 'end' && (changedAny || printedNow.length > 0 || named.length > 0)) {
       // The turn changed the project, or ran its server and the server is gone.
       target = {
         kind: 'start',
@@ -396,14 +422,36 @@ export class PreviewFollower {
       record.said = key;
     }
     const moved = keyOf(previous) !== key;
-    const newServer = target.kind === 'server' && moved;
+    // Found while the turn worked, it was there quietly: at the end it is still new.
+    const newServer = target.kind === 'server' && key !== record.before;
     // A turn that ran the project's server and lost it offers the start at once.
-    const lostServer = target.kind === 'start' && moved && printedNow.length > 0;
+    const lostServer =
+      target.kind === 'start' && moved && (printedNow.length > 0 || named.length > 0);
     const news = phase === 'progress' || newServer || lostServer || (shownChange && changedAny);
     const reload =
       phase === 'end' &&
       shownChange &&
       (target.kind === 'file' || (target.kind === 'server' && !target.refreshes));
+    if (phase === 'end') {
+      const from =
+        url === null
+          ? null
+          : printedNow.includes(url)
+            ? 'printed'
+            : fromTerminals.includes(url)
+              ? 'terminal'
+              : held.includes(url)
+                ? 'held'
+                : 'shown';
+      this.#o.note?.({
+        kind: target.kind,
+        from,
+        news,
+        reload,
+        printed: printedNow.length,
+        held: held.length,
+      });
+    }
     this.#o.save({ ...before, target, turnId: record.turnId ?? before.turnId });
     this.#o.emit({ threadId, turnId: record.turnId, target, phase, reload, news });
   }

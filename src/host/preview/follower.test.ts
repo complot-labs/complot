@@ -6,7 +6,13 @@ import type { PreviewChange, PreviewState } from '../../shared/preview';
 import type { Item, ItemOp } from '../../shared/sessions';
 import type { TerminalInfo } from '../../shared/terminal';
 import type { SessionsEvent } from '../sessions/engine/service';
-import { type FollowerOptions, PreviewFollower, ranInFolder, terminalAddresses } from './follower';
+import {
+  type FollowerOptions,
+  type HeldLook,
+  PreviewFollower,
+  ranInFolder,
+  terminalAddresses,
+} from './follower';
 
 /*
  * The preview's rules on whole turns: the engine's events go in, what the side
@@ -35,8 +41,10 @@ interface Setup {
   readonly code?: boolean;
   readonly pages?: Record<string, 'page' | 'other'>;
   readonly terminals?: TerminalInfo[];
-  readonly held?: string[];
+  readonly held?: string[] | ((look: HeldLook) => string[]);
   readonly stored?: Partial<PreviewState>;
+  /** How soon a look is taken while the turn works (by default, never in a test). */
+  readonly progressMs?: number;
 }
 
 function follow(setup: Setup) {
@@ -52,7 +60,8 @@ function follow(setup: Setup) {
     thread: (id) => (id === 't1' ? { cwd: setup.cwd, code: setup.code ?? true } : null),
     terminals: () => setup.terminals ?? [],
     probe: async (url) => setup.pages?.[url] ?? null,
-    heldBy: async () => setup.held ?? [],
+    heldBy: async (look) =>
+      typeof setup.held === 'function' ? setup.held(look) : (setup.held ?? []),
     pageUrl: async (_root, file) => `http://127.0.0.1:1234/${file.split(/[\\/]/).at(-1)}`,
     load: () => state,
     save: (next) => {
@@ -64,7 +73,7 @@ function follow(setup: Setup) {
     },
     wait: async () => undefined,
     answerWaitMs: 0,
-    progressMs: 60_000,
+    progressMs: setup.progressMs ?? 60_000,
     endMs: 0,
   };
   const follower = new PreviewFollower(options);
@@ -78,9 +87,18 @@ function follow(setup: Setup) {
     };
     return { type: 'itemsChanged', threadId: 't1', ops: [op] };
   };
-  const turn = async (...steps: SessionsEvent[]): Promise<PreviewChange | undefined> => {
+  /** One turn of the thread; 'pause' lets the looks taken while it works run. */
+  const turn = async (
+    ...steps: (SessionsEvent | 'pause')[]
+  ): Promise<PreviewChange | undefined> => {
     follower.onEvent(add({ kind: 'user', text: 'make it', attachments: [] } as never));
-    for (const step of steps) follower.onEvent(step);
+    for (const step of steps) {
+      if (step !== 'pause') follower.onEvent(step);
+      else {
+        await new Promise((done) => setTimeout(done, 40));
+        await Promise.all([...follower.settled]);
+      }
+    }
     follower.onEvent({
       type: 'turnEnded',
       outcome: { threadId: 't1', turnId: 'turn1', status: 'completed', text: '', error: null },
@@ -89,17 +107,17 @@ function follow(setup: Setup) {
     await Promise.all([...follower.settled]);
     return said.at(-1);
   };
-  const command = (output: string, cwd: string | null = null) =>
+  const command = (output: string, cwd: string | null = null, text = 'npm run dev') =>
     add({
       kind: 'tool',
       tool: {
         name: 'bash',
         category: 'command',
-        title: 'npm run dev',
+        title: text,
         status: 'done',
         detail: {
           type: 'command',
-          command: 'npm run dev',
+          command: text,
           cwd,
           output,
           truncated: false,
@@ -209,6 +227,38 @@ describe('a turn that started a server', () => {
       kind: 'server',
       url: 'http://localhost:5173/',
       refreshes: true,
+    });
+  });
+
+  it('is there quietly when found while the turn works, and comes forward at its end', async () => {
+    const cwd = folder({ 'package.json': '{"scripts":{"dev":"vite"}}' });
+    const run = follow({ cwd, progressMs: 1, pages: { 'http://localhost:5173/': 'page' } });
+    const change = await run.turn(run.command('  ➜  Local:   http://localhost:5173/'), 'pause');
+    expect(run.said.map((said) => [said.phase, said.news])).toEqual([
+      ['progress', true],
+      ['end', true],
+    ]);
+    expect(change?.target).toMatchObject({ kind: 'server', url: 'http://localhost:5173/' });
+  });
+
+  it('finds a server a command left in a shell of its own, by the address the turn named', async () => {
+    const cwd = folder({
+      'package.json': '{"scripts":{"dev":"node server.js"}}',
+      'index.html': '',
+    });
+    const run = follow({
+      cwd,
+      pages: { 'http://localhost:4318/': 'page' },
+      held: (look) => look.named.filter((url) => url === 'http://localhost:4318/'),
+    });
+    // Recorded with OpenCode 2.6: the server's own words go to a file of the tool's.
+    const change = await run.turn(
+      run.command('Command moved to the background (shell ID: sh_1).\nPID: 7144'),
+      run.command('200', null, 'curl -s -o /dev/null -w "%{http_code}" http://localhost:4318/'),
+    );
+    expect(change).toMatchObject({
+      news: true,
+      target: { kind: 'server', url: 'http://localhost:4318/' },
     });
   });
 

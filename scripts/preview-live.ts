@@ -32,12 +32,16 @@ const { values } = parseArgs({
     work: { type: 'string' },
     shots: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
+    /** Some of the three only, by name: page, start, server. */
+    only: { type: 'string' },
   },
 });
 if (values.model === undefined || !values.model.endsWith('free')) {
   throw new Error('--model must name a free model (its id ends in "free")');
 }
 if (values.work === undefined) throw new Error('--work names the scratch folder');
+const wanted = (name: string): boolean =>
+  values.only === undefined || values.only.split(',').includes(name);
 const say = (text: string): void => void process.stdout.write(`${text}\n`);
 if (!values['no-build']) buildApp();
 
@@ -155,6 +159,31 @@ function holders(port: number): number[] {
   return [...pids];
 }
 
+/** The programs from a port's holder up to the app: how the server was started. */
+function chainOf(port: number): string[] {
+  const [holder] = holders(port);
+  if (holder === undefined) return [];
+  const script =
+    'Get-CimInstance Win32_Process | ForEach-Object { "{0} {1} {2}" -f $_.ProcessId, $_.ParentProcessId, $_.Name }';
+  const text = execFileSync('powershell.exe', ['-NoProfile', '-Command', script], {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  const rows = new Map<number, { parent: number; name: string }>();
+  for (const line of text.split(/\r?\n/)) {
+    const [pid, parent, ...name] = line.trim().split(/\s+/);
+    rows.set(Number(pid), { parent: Number(parent), name: name.join(' ') });
+  }
+  const chain: string[] = [];
+  let at: number | undefined = holder;
+  while (at !== undefined && rows.has(at) && chain.length < 12) {
+    const row = rows.get(at);
+    chain.push(`${row?.name} ${at}`);
+    at = row?.parent;
+  }
+  return chain;
+}
+
 // ------------------------------------------------------------------ the app
 
 const { app, page } = await launchApp({
@@ -237,10 +266,10 @@ async function threadIn(folder: string, prompt: string, step: string): Promise<s
 }
 
 async function untilTurnEnds(before: string | null): Promise<string> {
-  const deadline = Date.now() + 300_000;
+  const deadline = Date.now() + 600_000;
   await page.waitForTimeout(2000);
   for (;;) {
-    if (Date.now() > deadline) throw new Error('the turn did not end in 300 s');
+    if (Date.now() > deadline) throw new Error('the turn did not end in 600 s');
     // A request of the tool is allowed once (a throwaway home and project).
     const allow = page
       .locator('.code-main .th-request .th-request-actions button:enabled')
@@ -276,6 +305,8 @@ interface PanelLook {
   readonly start: boolean;
   readonly typingStays: boolean;
   readonly pages: { url: string; title: string; focused: boolean }[];
+  /** The app's own page holds the keyboard (no page view took it). */
+  readonly appFocused: boolean;
 }
 
 /** What the side panel shows now, and which page the app's own browser has loaded. */
@@ -300,7 +331,10 @@ async function panel(): Promise<PanelLook> {
         focused: contents.isFocused(),
       })),
   );
-  return { ...look, pages };
+  const appFocused = await app.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.isFocused() ?? false,
+  );
+  return { ...look, pages, appFocused };
 }
 
 async function untilPanel(test: (look: PanelLook) => boolean, ms: number): Promise<PanelLook> {
@@ -328,55 +362,62 @@ try {
   await page.waitForTimeout(1500);
 
   // 1. A small page, no server: the panel opens by itself on it.
-  say('1. bakery: make a small page');
-  ran.bakery = await threadIn(
-    bakery,
-    'Make a small one-page website for a bakery called Harbor Bakery in this folder: an index.html with a heading and a short paragraph, and a style.css it links to. Do not start any server.',
-    'preview 1 page',
-  );
-  ran.bakerySteps = await steps();
-  ran.bakeryPanel = await untilPanel((look) => onPage(look, '127.0.0.1'), 20_000);
-  await page.waitForTimeout(1500);
-  await shot(app, '01-page-opens-by-itself');
+  if (wanted('page')) {
+    say('1. bakery: make a small page');
+    ran.bakery = await threadIn(
+      bakery,
+      'Make a small one-page website for a bakery called Harbor Bakery in this folder: an index.html with a heading and a short paragraph, and a style.css it links to. Write only these two files, then stop: no server, no other checks.',
+      'preview 1 page',
+    );
+    ran.bakerySteps = await steps();
+    ran.bakeryPanel = await untilPanel((look) => onPage(look, '127.0.0.1'), 20_000);
+    await page.waitForTimeout(1500);
+    await shot(app, '01-page-opens-by-itself');
+  }
 
   // 2. A web project whose server is not running: one Start, then the page.
-  say('2. menu: a change, no server');
-  ran.menu = await threadIn(
-    menu,
-    "In index.html, change the heading text to 'Today's menu'. Only edit the file: do not run any command and do not start any server.",
-    'preview 2 start',
-  );
-  ran.menuSteps = await steps();
-  ran.menuPanel = await untilPanel((look) => look.panelOpen && look.start, 20_000);
-  await shot(app, '02-start-offered');
-  if ((ran.menuPanel as PanelLook).start) {
-    await page.locator('#dock-body .pv-root button', { hasText: 'Start' }).click();
-    await page.locator('.dock-tab[data-kind="terminal"]').first().waitFor({ timeout: 30_000 });
-    await page.waitForTimeout(2500);
-    await shot(app, '03-start-runs-in-a-terminal');
-    ran.menuAfterStart = await untilPanel((look) => onPage(look, `:${PORTS.menu}`), 40_000);
-    await page.waitForTimeout(1500);
-    await shot(app, '04-start-then-page');
+  if (wanted('start')) {
+    say('2. menu: a change, no server');
+    ran.menu = await threadIn(
+      menu,
+      "In index.html, change the heading text to 'Today's menu'. Only edit the file: do not run any command and do not start any server.",
+      'preview 2 start',
+    );
+    ran.menuSteps = await steps();
+    ran.menuPanel = await untilPanel((look) => look.panelOpen && look.start, 20_000);
+    await shot(app, '02-start-offered');
+    if ((ran.menuPanel as PanelLook).start) {
+      await page.locator('#dock-body .pv-root button', { hasText: 'Start' }).click();
+      await page.locator('.dock-tab[data-kind="terminal"]').first().waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(2500);
+      await shot(app, '03-start-runs-in-a-terminal');
+      ran.menuAfterStart = await untilPanel((look) => onPage(look, `:${PORTS.menu}`), 40_000);
+      await page.waitForTimeout(1500);
+      await shot(app, '04-start-then-page');
+    }
   }
 
   // 3. The agent starts the project's server itself.
-  say('3. harbor: the agent starts the server');
-  ran.harbor = await threadIn(
-    harbor,
-    "Start this project's dev server (npm run dev) so I can see the page, then tell me its address.",
-    'preview 3 server',
-  );
-  ran.harborSteps = await steps();
-  ran.harborPanel = await untilPanel(
-    (look) => look.panelOpen && (onPage(look, `:${PORTS.harbor}`) || look.start),
-    25_000,
-  );
-  await shot(app, '05-agent-server-at-turn-end');
-  ran.harborAliveAtEnd = await listening(PORTS.harbor);
-  await page.waitForTimeout(20_000);
-  ran.harborAliveAfter20s = await listening(PORTS.harbor);
-  ran.harborPanelAfter20s = await panel();
-  await shot(app, '06-agent-server-20s-later');
+  if (wanted('server')) {
+    say('3. harbor: the agent starts the server');
+    ran.harbor = await threadIn(
+      harbor,
+      "Start this project's dev server (npm run dev) so I can see the page, then tell me its address.",
+      'preview 3 server',
+    );
+    ran.harborSteps = await steps();
+    ran.harborPanel = await untilPanel(
+      (look) => look.panelOpen && (onPage(look, `:${PORTS.harbor}`) || look.start),
+      25_000,
+    );
+    await shot(app, '05-agent-server-at-turn-end');
+    ran.harborAliveAtEnd = await listening(PORTS.harbor);
+    ran.harborChain = chainOf(PORTS.harbor);
+    await page.waitForTimeout(20_000);
+    ran.harborAliveAfter20s = await listening(PORTS.harbor);
+    ran.harborPanelAfter20s = await panel();
+    await shot(app, '06-agent-server-20s-later');
+  }
 } catch (error) {
   failed = true;
   say(`FAIL ${(error as Error).message}`);
