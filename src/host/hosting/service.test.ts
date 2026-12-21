@@ -244,6 +244,24 @@ describe('pull requests', { timeout: 20_000 }, () => {
   });
 });
 
+describe('open issues', { timeout: 20_000 }, () => {
+  it('lists the repository’s issues and none of the pull requests that come with them', async () => {
+    const { service } = await connected();
+    fake.addPull('acme', 'widgets', 'feature', SHA, { title: 'A pull request' });
+    fake.addIssue('acme', 'widgets', { title: 'It breaks', body: 'Here is how', labels: ['bug'] });
+    fake.addIssue('acme', 'widgets', { title: 'No words' });
+    const issues = await service.openIssues(repo);
+    expect(issues.map(({ title, body, labels }) => [title, body, labels])).toEqual([
+      ['It breaks', 'Here is how', ['bug']],
+      ['No words', '', []],
+    ]);
+    expect(issues[0]).toMatchObject({
+      author: 'someone',
+      url: expect.stringContaining('/issues/'),
+    });
+  });
+});
+
 describe('watching linked pull requests', { timeout: 30_000 }, () => {
   it('reports what changed after the first look, then stops when merged', async () => {
     const test = await connected({ watchTiming: { fastMs: 40, maxMs: 120, offlineMs: 100 } });

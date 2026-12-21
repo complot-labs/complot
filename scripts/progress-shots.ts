@@ -150,6 +150,7 @@ function repo(name: string, hosted: boolean): string {
   box.write(root, 'README.md', `# ${name}\n`);
   box.write(root, 'src/app.ts', "export const name = 'shop';\nexport const items = [];\n");
   box.write(root, 'check.cjs', CHECK);
+  box.write(root, '.gitignore', 'node_modules\n');
   box.write(
     root,
     'package.json',
@@ -306,7 +307,9 @@ async function seed(): Promise<void> {
           Array.from({ length: 24 }, (_, at) => `export const v${at} = ${at};`).join('\n'),
         );
       }
-      if (state === 'broken' || state === 'folder') {
+      // The project's checks run only where its packages are.
+      if (!talk) mkdirSync(join(folder, 'node_modules'), { recursive: true });
+      if (state === 'broken' || state === 'folder' || state === 'committed') {
         // A turn that ends over changed files: it is measured, and the project's checks run.
         await client.call('sessions.send', {
           threadId: id,
