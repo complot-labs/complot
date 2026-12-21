@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft } from '../../shared/agents';
 import type { Attachment } from '../../shared/sessions';
-import { makeCore } from './testing';
+import { makeCore, until } from './testing';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -45,6 +45,39 @@ describe('a message to an agent with what the person attached', () => {
     const said = items(thread).find((item) => item.kind === 'user');
     expect(said).toMatchObject({ text: 'What is in these?', attachments: attached });
   });
+
+  it('in a room: kept with the message, and each member it wakes gets the pictures', async () => {
+    const test = await makeCore();
+    cleanup.push(test.dispose);
+    const { core, items } = test;
+    const writer = await core.create({ ...draft, name: 'Writer' });
+    const scout = await core.create({ ...draft, name: 'Scout' });
+    const room = core.createRoom({
+      name: 'Launch',
+      memberIds: [writer.id, scout.id],
+      hostId: null,
+    });
+    const picture = join(test.harness.dir, 'shot.png');
+    writeFileSync(picture, Buffer.from('89504e470d0a1a0a', 'hex'));
+    const attached: Attachment[] = [{ kind: 'image', path: picture, name: 'shot.png' }];
+    // A picture alone is a message too.
+    const posted = await core.postToRoom(room.id, '', ['everyone'], null, attached);
+    expect(posted.woken).toBe(2);
+    expect(posted.message).toMatchObject({ text: '', attachments: attached });
+    const messages = () => core.roomMessages(room.id, 100, null).messages;
+    await until(() => messages().length >= 3 && !core.roomBusy(room.id));
+    // Read back from the store, as the room draws it after a restart.
+    expect(messages()[0]).toMatchObject({ agentId: null, attachments: attached });
+    const answers = messages().filter((m) => m.agentId !== null);
+    expect(answers).toHaveLength(2);
+    for (const answer of answers) {
+      expect(answer.attachments).toBeUndefined();
+      const said = items(answer.threadId as string).find((item) => item.kind === 'user');
+      expect(said).toMatchObject({ attachments: attached });
+    }
+    // Without anything attached, the room still wants words.
+    await expect(core.postToRoom(room.id, ' ', [], null)).rejects.toThrow('The message is empty');
+  }, 30_000);
 
   it('sends none when none were given', async () => {
     const test = await makeCore();

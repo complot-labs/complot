@@ -585,4 +585,12 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_drafts ADD COLUMN source TEXT;
     `,
   },
+  {
+    // What the person attached to a message in a room (JSON, the `Attachment`s; NULL: nothing):
+    // the room draws the pictures, and each member the message goes to gets them its tool's way.
+    name: 'room-attachments',
+    up: `
+      ALTER TABLE agents_room_messages ADD COLUMN attachments TEXT;
+    `,
+  },
 ];
