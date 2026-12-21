@@ -17,7 +17,7 @@ import { addressKind, type PolicyMode, type SiteRuleKind } from '../../shared/br
  * A site the person blocked is refused in every mode; a site they always
  * allow never asks. On a site the person signed in to in this browser, an
  * action that sends, deletes, buys or changes the account asks in every
- * mode, whatever rule the site has: it acts as the person. Only an agent
+ * mode, whatever rule the site has: it acts as the person. So does a script. Only an agent
  * whose level asks nothing (`asksNothing` with `free`) acts there without
  * asking: the person chose that level for it. On WhatsApp and Discord
  * (`asksEverySend`) not even that one: a send, a script or an upload asks
@@ -60,6 +60,8 @@ export function decide(input: GateInput): GateDecision {
   ) {
     return 'ask';
   }
+  // A script can send, delete or buy: on a signed-in site it is never less than those.
+  if (input.kind === 'evaluate' && input.signedIn === true) return 'ask';
   if (input.mode === 'free' || input.rule === 'allow') return 'allow';
   switch (input.kind) {
     case 'navigate': {
@@ -134,9 +136,9 @@ export function isLoopbackOrigin(origin: string): boolean {
   }
 }
 
-// Words on a control that say what it does, in English and Spanish. Matched as
-// whole words; a heuristic that errs toward asking.
-const words = (list: readonly string[]): RegExp =>
+// Words on a control that say what it does, in English, Spanish, Portuguese, French, German and
+// Italian. Matched as whole words; a heuristic that errs toward asking.
+export const words = (list: readonly string[]): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}])(${list.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 
 const PURCHASE = words([
@@ -165,6 +167,44 @@ const PURCHASE = words([
   'suscribirme',
   'suscríbete',
   'donar',
+  // Portuguese
+  'compre',
+  'fazer pedido',
+  'finalizar pedido',
+  'encomendar',
+  'assinar',
+  'assine',
+  'doar',
+  // French
+  'acheter',
+  'achetez',
+  'payer',
+  '^commander$',
+  'commander maintenant',
+  'passer (?:la |ma )?commande',
+  '(?:valider|confirmer|finaliser) (?:la |ma )?commande',
+  "s['’]abonner",
+  'abonnez-vous',
+  'faire un don',
+  // German
+  'kaufen',
+  'bezahlen',
+  '^zahlen$',
+  'jetzt zahlen',
+  'bestellen',
+  'zur kasse',
+  'abonnieren',
+  'spenden',
+  // Italian
+  'acquista',
+  'acquistare',
+  'paga',
+  'pagare',
+  'ordina ora',
+  "(?:effettua|invia|conferma|completa) (?:l['’])?ordine",
+  'abbonati',
+  'dona ora',
+  'fai una donazione',
 ]);
 const DELETE = words([
   'delete',
@@ -175,6 +215,7 @@ const DELETE = words([
   'unsubscribe',
   'close account',
   'deactivate',
+  'move to (?:the )?(?:trash|bin)',
   'eliminar',
   'borrar',
   'quitar',
@@ -182,21 +223,103 @@ const DELETE = words([
   'desactivar',
   'darse de baja',
   'darme de baja',
+  'mover a la papelera',
+  // Portuguese
+  'excluir',
+  'apagar',
+  'remover',
+  'deletar',
+  'desativar',
+  'cancelar (?:a )?(?:inscrição|subscrição|assinatura)',
+  'encerrar (?:a )?conta',
+  // French
+  'supprimer',
+  'effacer',
+  'retirer',
+  'enlever',
+  'désactiver',
+  'désabonner',
+  'fermer le compte',
+  '(?:mettre à|déplacer vers) la corbeille',
+  // German
+  'löschen',
+  'entfernen',
+  'verwerfen',
+  'deaktivieren',
+  'abbestellen',
+  'kündigen',
+  'konto schließen',
+  'in den papierkorb',
+  // Italian
+  'elimina',
+  'eliminare',
+  'cancella',
+  'cancellare',
+  'rimuovi',
+  'rimuovere',
+  'scarta',
+  'disattiva',
+  'disattivare',
+  'disiscriviti',
+  "(?:chiudi|chiudere) (?:l['’])?account",
+  'sposta nel cestino',
 ]);
-const SEND = words([
+/** What a control beside a box says when it sends what is written in the box. */
+const WRITTEN = [
   'send',
   'post',
   'publish',
   'reply',
-  'share',
   'comment',
-  'invite',
   'enviar',
   'publicar',
   'responder',
-  'compartir',
   'comentar',
+  // Portuguese
+  'mandar',
+  'postar',
+  // French
+  'envoyer',
+  'publier',
+  'répondre',
+  'commenter',
+  // German
+  'senden',
+  'absenden',
+  'abschicken',
+  'verschicken',
+  'posten',
+  'veröffentlichen',
+  'antworten',
+  'kommentieren',
+  // Italian
+  'invia',
+  'inviare',
+  'pubblica',
+  'pubblicare',
+  'rispondi',
+  'rispondere',
+  'commenta',
+  'commentare',
+];
+const SEND_WRITTEN = words(WRITTEN);
+const SEND = words([
+  ...WRITTEN,
+  'share',
+  'invite',
+  'compartir',
   'invitar',
+  'compartilhar',
+  'partilhar',
+  'convidar',
+  'partager',
+  'inviter',
+  'teilen',
+  'einladen',
+  'condividi',
+  'condividere',
+  'invita',
+  'invitare',
 ]);
 const ACCOUNT = words([
   'change password',
@@ -215,15 +338,46 @@ const ACCOUNT = words([
   'seguridad',
   'transferir',
   'cambiar correo',
+  // Portuguese
+  'senha',
+  'segurança',
+  '(?:excluir|apagar|eliminar) (?:a )?conta',
+  '(?:alterar|mudar) (?:o )?e-?mail',
+  // French
+  'mot de passe',
+  'sécurité',
+  'supprimer (?:le |mon )?compte',
+  "(?:changer|modifier) l['’](?:adresse )?e-?mail",
+  'virement',
+  // German
+  'passwort',
+  'kennwort',
+  'sicherheit',
+  'konto löschen',
+  'e-?mail(?:-adresse)? ändern',
+  'überweisen',
+  'überweisung',
+  // Italian
+  '(?:cambia|modifica|reimposta) (?:la )?password',
+  'nuova password',
+  'sicurezza',
+  "elimina (?:l['’])?account",
+  "(?:cambia|modifica) (?:l['’])?e-?mail",
+  'trasferisci',
+  'bonifico',
 ]);
 
 /** Field facts that make a form "personal or payment data". */
 const SENSITIVE_FIELD =
-  /(password|passwd|cc-|card|cvc|cvv|csc|iban|account.?number|routing|tel|phone|email|e-mail|address|postal|zip|bday|birth|ssn|national|passport|one-time-code|contraseña|tarjeta|teléfono|telefono|correo|dirección|direccion|nacimiento)/i;
+  /(password|passwd|cc-|card|cvc|cvv|csc|iban|account.?number|routing|tel|phone|email|e-mail|address|postal|zip|bday|birth|ssn|national|passport|one-time-code|contraseña|tarjeta|teléfono|telefono|correo|dirección|direccion|nacimiento|senha|cartão|cartao|endereço|endereco|nascimento|mot.?de.?passe|carte.?(bancaire|de.?cr[eé]dit)|téléphone|adresse|courriel|naissance|passwort|kennwort|kreditkarte|kartennummer|geburt|postleitzahl|carta.?di.?credito|indirizzo|nascita)/i;
 
 export interface ControlFacts {
   /** The control's accessible name (what the person reads on it). */
   readonly name: string;
+  /** What else the page calls it: what it shows under a label of its own, a tooltip. */
+  readonly also?: readonly string[];
+  /** A control with no words at all: the marks of the control and of its drawing, lowercased. */
+  readonly icon?: string;
   /** Activating it submits a form. */
   readonly submits: boolean;
   /** `autocomplete type name id` of each field of that form, lowercased. */
@@ -235,13 +389,117 @@ export interface ControlFacts {
   readonly marks?: string;
 }
 
+/** Words as they are compared: accents in one form, nothing in them that does not show. */
+export function plain(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/\u00AD|\u200B|\u200C|\u200D|\u2060|\uFEFF/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Every way the page names a control, the name first. */
+export function namesOf(facts: ControlFacts): string[] {
+  return [facts.name, ...(facts.also ?? [])].map(plain).filter((name) => name !== '');
+}
+
 /** What activating a control is likely to do, or `null` when it looks ordinary. */
 export function classify(facts: ControlFacts): Consequence | null {
-  const name = facts.name;
-  if (ACCOUNT.test(name)) return 'account';
-  if (PURCHASE.test(name)) return 'purchase';
-  if (DELETE.test(name)) return 'delete';
-  if (SEND.test(name)) return 'send';
+  const names = namesOf(facts);
+  // A control that says nothing (a drawing alone) is told by the page's marks on it.
+  const says = names.length > 0 ? names : [facts.icon ?? ''];
+  const any = (list: RegExp): boolean => says.some((name) => list.test(name));
+  if (any(ACCOUNT)) return 'account';
+  if (any(PURCHASE)) return 'purchase';
+  if (any(DELETE) || (names.length === 0 && TRASH.test(facts.icon ?? ''))) return 'delete';
+  if (any(SEND)) return 'send';
   if (!facts.submits) return null;
   return facts.fields.some((field) => SENSITIVE_FIELD.test(field)) ? 'submitSensitive' : 'submit';
+}
+
+/** A place where what is dropped is thrown away. */
+export const TRASH = words([
+  'trash',
+  'bin',
+  'recycle bin',
+  'papelera',
+  'basura',
+  'lixeira',
+  'lixo',
+  'corbeille',
+  'poubelle',
+  'papierkorb',
+  'cestino',
+]);
+
+/** A field that searches, by how the page names it: its first word, or no word of a message. */
+const SEARCHES = [
+  'search',
+  'find',
+  'filter',
+  'buscar',
+  'busca',
+  'búsqueda',
+  'filtrar',
+  'pesquisar',
+  'pesquisa',
+  'procurar',
+  'rechercher',
+  'recherche',
+  'chercher',
+  'filtrer',
+  'suchen',
+  'suche',
+  'durchsuchen',
+  'filtern',
+  'cerca',
+  'cercare',
+  'ricerca',
+  'filtra',
+];
+const SEARCH = words(SEARCHES);
+const SEARCH_FIRST = new RegExp(`^[^\\p{L}\\p{N}]*(${SEARCHES.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+
+/** A box for a message, by how the page names it. */
+const MESSAGE = words([
+  'messages?',
+  'msg',
+  'chat',
+  'dm',
+  'replies',
+  'comments?',
+  'mensajes?',
+  'respuesta',
+  'comentarios?',
+  'mensagem',
+  'mensagens',
+  'resposta',
+  'comentários?',
+  'réponse',
+  'commentaires?',
+  'nachricht(?:en)?',
+  'antwort',
+  'kommentare?',
+  'messaggi[oi]?',
+  'risposta',
+  'commenti?o?',
+]);
+
+/** Whether the page names a field as one that searches. */
+export function namedSearch(names: readonly string[]): boolean {
+  const said = names.map(plain);
+  return (
+    said.some((name) => SEARCH_FIRST.test(name)) ||
+    (said.some((name) => SEARCH.test(name)) && !said.some((name) => MESSAGE.test(name)))
+  );
+}
+
+/** Whether the page names a field, or marks it, as one where a message is written. */
+export function namedMessage(names: readonly string[], marks: string): boolean {
+  return MESSAGE.test(marks) || names.map(plain).some((n) => MESSAGE.test(n) || SEND.test(n));
+}
+
+/** Whether a control beside a field sends what is written in it. */
+export function sendsWritten(name: string): boolean {
+  return SEND_WRITTEN.test(plain(name));
 }

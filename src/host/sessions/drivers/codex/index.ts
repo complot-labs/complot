@@ -27,6 +27,7 @@ import type {
 } from '../../driver.ts';
 import { toMillis } from '../../earlier.ts';
 import { DISPOSE_GRACE_MS, DriverLife, KILL_WAIT_MS, settlesWithin } from '../lifecycle.ts';
+import { silentMinutes, type UnattendedTimes } from '../unattended.ts';
 import {
   type ClientIdentity,
   Connection,
@@ -79,6 +80,8 @@ export interface CodexDriverContext extends DriverContext {
   /** Replaces the version read (tests). */
   readonly readVersion?: (executable: Executable, signal?: AbortSignal) => Promise<string | null>;
   readonly platform?: NodeJS.Platform;
+  /** How long a turn nobody watches may be silent (tests shorten it). */
+  readonly silence?: UnattendedTimes;
 }
 
 interface Catalog {
@@ -573,6 +576,8 @@ export class CodexDriver implements ProviderDriver {
         starter: this.starter(executable),
         client: this.client,
         strings: this.strings,
+        silentWords: (ms) => this.strings.silent(silentMinutes(ms)),
+        silence: this.context.silence,
         log: this.context.log,
         // A session in an added account keeps that account's usage, apart from the tool's own.
         limits: this.homeLimitsStore(options.env),

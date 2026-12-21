@@ -264,6 +264,17 @@ describe('an app that acts', () => {
     expect(server.sent).toHaveLength(2);
   });
 
+  it('asks under the top level when a careful agent’s message started the turn', async () => {
+    const { core, say, server, asked, switchOn } = await signedIn();
+    const chosen = await core.create(draft('Chosen', { browserMode: 'free' }));
+    switchOn(chosen.id);
+    const careful = await core.create(draft('Careful'));
+    const message = JSON.stringify({ to: 'Chosen', text: SEND });
+    await say(careful.id, `call complot-agents.send_message ${message}`);
+    expect(asked).toEqual(['Let Mail send mail?']);
+    expect(server.sent).toHaveLength(1);
+  });
+
   it('asks first at a careful level, as before', async () => {
     const { core, say, server, asked, switchOn } = await signedIn();
     const careful = await core.create(draft('Careful', { controls: { access: 'edits' } }));

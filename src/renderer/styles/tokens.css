@@ -89,28 +89,35 @@
   --pointer-rim: #ffffff;
   --pointer-outline: #000000;
 
-  /* Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). */
+  /*
+   * Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). Every
+   * step lands on the pixel grid at every text size, or the letters and the glyphs beside them
+   * are drawn between two pixels: a size stands on a half pixel, a line on an even number of
+   * pixels (the controls and the glyphs a line is centred in are even too, so the middle of one
+   * is the middle of the other). Lines of code only stack: whole pixels. The small steps have a
+   * floor, under which they stop reading. The comments give the value at 100 % and at 85 %.
+   */
   --text-scale: 1;
-  --type-micro: 0.6875rem; /* 11 */
-  --type-micro-line: 0.875rem; /* 14 */
-  --type-meta: 0.75rem; /* 12 */
-  --type-meta-line: 1rem; /* 16 */
-  --type-ui: 0.875rem; /* 14: names, values, explanations */
-  --type-ui-line: 1.25rem; /* 20 */
-  --type-prose: 0.875rem; /* 14 */
-  --type-prose-line: 1.375rem; /* 22 */
-  --type-code: 0.78125rem; /* 12.5 */
-  --type-code-line: 1.1875rem; /* 19 */
-  --type-term: 0.8125rem; /* 13 */
-  --type-term-line: 1.125rem; /* 18 */
-  --type-title: 1.125rem; /* 18 */
-  --type-title-line: 1.5rem; /* 24 */
+  --type-micro: max(10.5px, round(nearest, 0.6875rem, 0.5px)); /* 11 · 10.5 */
+  --type-micro-line: max(14px, round(nearest, 0.875rem, 2px)); /* 14 · 14 */
+  --type-meta: max(11px, round(nearest, 0.75rem, 0.5px)); /* 12 · 11 */
+  --type-meta-line: max(14px, round(nearest, 1rem, 2px)); /* 16 · 14 */
+  --type-ui: round(nearest, 0.875rem, 0.5px); /* 14 · 12: names, values, explanations */
+  --type-ui-line: round(nearest, 1.25rem, 2px); /* 20 · 18 */
+  --type-prose: round(nearest, 0.875rem, 0.5px); /* 14 · 12 */
+  --type-prose-line: round(nearest, 1.4rem, 2px); /* 22 · 20: long lines, so air */
+  --type-code: max(11px, round(nearest, 0.78125rem, 0.5px)); /* 12.5 · 11 */
+  --type-code-line: max(16px, round(nearest, 1.1875rem, 1px)); /* 19 · 16 */
+  --type-term: max(11px, round(nearest, 0.8125rem, 0.5px)); /* 13 · 11 */
+  --type-term-line: max(15px, round(nearest, 1.125rem, 1px)); /* 18 · 15 */
+  --type-title: round(nearest, 1.125rem, 0.5px); /* 18 · 15.5 */
+  --type-title-line: round(nearest, 1.5rem, 2px); /* 24 · 20 */
   --type-title-track: -0.01em;
-  --type-hero: 1.375rem; /* 22 */
-  --type-hero-line: 1.75rem; /* 28 */
+  --type-hero: round(nearest, 1.375rem, 0.5px); /* 22 · 18.5 */
+  --type-hero-line: round(nearest, 1.75rem, 2px); /* 28 · 24 */
   --type-hero-track: -0.015em;
-  --type-display: 1.875rem; /* 30 */
-  --type-display-line: 2.25rem; /* 36 */
+  --type-display: round(nearest, 1.875rem, 0.5px); /* 30 · 25.5 */
+  --type-display-line: round(nearest, 2.25rem, 2px); /* 36 · 30 */
   --type-display-track: -0.02em;
   --weight-regular: 400;
   --weight-medium: 500;
@@ -189,6 +196,11 @@
   --panel-min: 340px;
   --card-gap: var(--space-6);
   --column-w: 736px; /* the reading column */
+  /*
+   * Half of a box, on a whole pixel: what brings a thing placed at 50 % back over its middle
+   * (`translate: var(--half)`). A plain -50 % of an odd width draws the thing between two pixels.
+   */
+  --half: round(nearest, -50%, 1px);
   --menu-min-w: 180px;
   --popover-max-w: 360px;
   --tooltip-max-w: 280px;

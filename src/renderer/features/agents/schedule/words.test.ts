@@ -102,6 +102,33 @@ describe('a routine’s line', () => {
     expect(line(paused)).toBe('Every day at 9:00 am · paused since yesterday at 6:00 pm');
     expect(line(paused, 'es')).toBe('Cada día a las 9:00 · en pausa desde ayer a las 18:00');
   });
+
+  it('says what its run waits for, and until when', () => {
+    const waits = (until: number | null, wait: 'limit' | 'signIn' = 'limit') =>
+      routine({ waits: { for: wait, until } });
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
+    expect(line(waits(at(14, 15)))).toBe('Every day at 9:00 am · waits until 3:00 pm');
+    expect(line(waits(at(14, 15)), 'es')).toBe('Cada día a las 9:00 · espera hasta las 15:00');
+    expect(line(waits(at(15, 3)))).toBe('Every day at 9:00 am · waits until tomorrow at 3:00 am');
+    expect(line(waits(at(17, 3)), 'es')).toBe(
+      'Cada día a las 9:00 · espera hasta el jueves a las 3:00',
+    );
+    expect(line(waits(null))).toBe('Every day at 9:00 am · waits for the plan limit to reset');
+    expect(line(waits(null, 'signIn'))).toBe('Every day at 9:00 am · waits for the sign-in');
+    // Run by hand meanwhile, it runs: nothing waits.
+    expect(line({ ...waits(null), running: true })).toBe('Every day at 9:00 am');
+  });
+
+  it('a one-time item that was missed is not said to be finished', () => {
+    const missed = routine({
+      schedule: { kind: 'once', at: '2026-12-14T09:00' },
+      active: false,
+      pausedReason: 'finished',
+      lastOutcome: 'missed',
+      nextRunAt: null,
+    });
+    expect(line(missed)).toBe('Once');
+  });
 });
 
 describe('the field’s next run', () => {

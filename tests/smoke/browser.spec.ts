@@ -102,7 +102,7 @@ test('agents read and act on local pages through the tool hub', async () => {
         expect(result).not.toContain('•');
       }
       const found = (await demo.call('find', { query: 'create account button' })).text;
-      expect(found.split('\n')[0]).toMatch(/- button "Create account" \[e\d+\]/);
+      expect(found.split('\n')[1]).toMatch(/- button "Create account" \[e\d+\]/);
     });
 
     await test.step('every action', async () => {
@@ -155,7 +155,7 @@ test('agents read and act on local pages through the tool hub', async () => {
       const files = await demo.call('evaluate', {
         expression: `document.querySelector('input[type=file]').files[0].name`,
       });
-      expect(files.text).toBe('"notes.txt"');
+      expect(files.text).toMatch(/\n"notes\.txt"$/);
 
       // Free mode asks nothing, even for a purchase.
       await demo.call('click', { ref: refIn(outline, 'Buy now') });
