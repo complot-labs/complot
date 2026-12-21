@@ -1,8 +1,8 @@
 /**
  * The services the Apps page lists, and the one way each connects that is
  * true for it. Every address is the one the service's own documentation
- * gives, checked against its published sign-in metadata on 2026-12-13
- * (D:/Complot/research/reports/agents2/apps-truth.md holds the page each
+ * gives, checked against its published sign-in metadata and its own pages on
+ * 2026-12-21 (D:/Complot/research/reports/tools22/apps.md holds the page each
  * claim comes from). Nothing here is guessed: a service whose server could
  * not be checked that way is not listed that way.
  *
@@ -10,8 +10,11 @@
  * - a mailbox, through the app's own small mail connector over the service's
  *   own IMAP and SMTP servers (`mail`), signed in with an app password the
  *   person makes on the service's own page and types here;
+ * - a calendar, through the app's own small reader of the address the
+ *   service gives each person for their calendar (`feed`): it only reads;
  * - its own tool server with its own sign-in, where any app may register
  *   itself;
+ * - its own tool server that asks nobody to sign in (`open`);
  * - its own tool server with its own sign-in, through an app the person
  *   registers once in their own account with the service (`ownApp`), for a
  *   service that lets in only apps registered with it. Offered only where the
@@ -35,24 +38,35 @@
  */
 
 /** The groups the catalogue is shown in. */
-export type AppKind = 'marketing' | 'data' | 'money' | 'messages' | 'work' | 'software' | 'hubs';
+export type AppKind =
+  | 'messages'
+  | 'work'
+  | 'notes'
+  | 'marketing'
+  | 'money'
+  | 'data'
+  | 'software'
+  | 'hubs';
 
+/** In the order most people need them: what a day is made of first. */
 export const APP_KINDS: readonly AppKind[] = [
-  'marketing',
-  'data',
-  'money',
   'messages',
   'work',
+  'notes',
+  'marketing',
+  'money',
+  'data',
   'software',
   'hubs',
 ];
 
 /**
  * How a listed service connects: the app's own mail connector, its own
- * sign-in, the person's own app, a pasted key, the agent's browser, or the
- * app's own connector to a store.
+ * calendar reader, the service's own sign-in, the person's own app, a pasted
+ * key, the agent's browser, the app's own connector to a store, or nothing at
+ * all (its server answers anyone).
  */
-export type AppWay = 'mail' | 'signIn' | 'ownApp' | 'key' | 'browser' | 'store';
+export type AppWay = 'mail' | 'feed' | 'signIn' | 'ownApp' | 'key' | 'browser' | 'store' | 'open';
 
 /**
  * The port of the address a service sends the person back to after signing
@@ -94,6 +108,33 @@ export interface CatalogApp {
   readonly store?: StoreWay;
   /** Set for a mailbox reached through the app's own mail connector with an app password. */
   readonly mail?: MailWay;
+  /** Set for a calendar read at the address the service gives the person for it. */
+  readonly feed?: FeedWay;
+  /** Its server answers anyone: connecting it asks for nothing. */
+  readonly open?: true;
+}
+
+/**
+ * A calendar read through the app's own reader, at the address the service
+ * gives a person for their own calendar in iCal format. It is read-only by the
+ * service's own word, and whoever has it can read the calendar, so it is kept
+ * as a key is: sealed, never shown again, sent to that service alone. Pages,
+ * read 2026-12-21:
+ * - support.google.com/calendar/answer/37648, "Get your calendar (view only)":
+ *   the "Secret address in iCal format" in the calendar's settings; a work or
+ *   school account may not show it;
+ * - support.microsoft.com, "Share your calendar in Outlook.com", "Publish your
+ *   calendar": the ICS link under Shared calendars.
+ */
+export interface FeedWay {
+  /** Where the person finds the address (opened in the system browser). */
+  readonly page: string;
+  readonly help: string;
+  /** The only hosts an address may be at, and what its path begins with. */
+  readonly hosts: readonly string[];
+  readonly path: string;
+  /** The service's own words the steps quote. */
+  readonly terms: readonly string[];
 }
 
 /**
@@ -169,6 +210,11 @@ export interface OwnAppWay {
    * case), in its own language: the steps' words put them in place.
    */
   readonly terms: readonly string[];
+  /**
+   * `page` opens with the whole app filled in, so making it takes a minute:
+   * this way goes before the agent's browser. Absent: the browser goes first.
+   */
+  readonly filled?: true;
 }
 
 /**
@@ -188,11 +234,11 @@ export const SET_ASIDE: readonly SetAside[] = [
   { id: 'salesforce', name: 'Salesforce', instead: [] },
   { id: 'zoom', name: 'Zoom', instead: ['zoom'] },
   { id: 'xero', name: 'Xero', instead: ['xero'] },
-  { id: 'mailchimp', name: 'Mailchimp', instead: ['brevo', 'klaviyo', 'kit'] },
-  { id: 'instagram', name: 'Instagram', maker: 'Meta', instead: ['buffer', 'meta-ads'] },
-  { id: 'facebook-pages', name: 'Facebook Pages', maker: 'Meta', instead: ['buffer', 'meta-ads'] },
-  { id: 'tiktok-ads', name: 'TikTok Ads', maker: 'TikTok', instead: [] },
-  { id: 'linkedin-ads', name: 'LinkedIn Ads', maker: 'LinkedIn', instead: [] },
+  { id: 'box', name: 'Box', instead: ['google-drive', 'dropbox'] },
+  { id: 'instagram', name: 'Instagram', maker: 'Meta', instead: ['metricool', 'buffer'] },
+  { id: 'facebook-pages', name: 'Facebook Pages', maker: 'Meta', instead: ['metricool', 'buffer'] },
+  { id: 'tiktok-ads', name: 'TikTok Ads', maker: 'TikTok', instead: ['windsor'] },
+  { id: 'linkedin-ads', name: 'LinkedIn Ads', maker: 'LinkedIn', instead: ['windsor'] },
   { id: 'youtube', name: 'YouTube', instead: [] },
   { id: 'whatsapp-business', name: 'WhatsApp Business', maker: 'Meta', instead: ['whatsapp'] },
   { id: 'square', name: 'Square', instead: [] },
@@ -293,25 +339,301 @@ const googleApp = (url: string): OwnAppWay => ({
 const MICROSOFT = ['microsoft.com', 'microsoftonline.com', 'live.com', 'office.com'] as const;
 const MICROSOFT_SIGN_IN = ['https://login.microsoftonline.com', 'https://login.live.com'] as const;
 
+/** What Slack's own page for its tool server names for reading, searching and sending. */
+const SLACK_SCOPES = [
+  'search:read.public',
+  'search:read.private',
+  'search:read.im',
+  'search:read.mpim',
+  'search:read.files',
+  'search:read.users',
+  'channels:read',
+  'channels:history',
+  'groups:read',
+  'groups:history',
+  'im:read',
+  'im:history',
+  'mpim:read',
+  'mpim:history',
+  'files:read',
+  'users:read',
+  'reactions:read',
+  'reactions:write',
+  'chat:write',
+  'canvases:read',
+  'canvases:write',
+] as const;
+
+/**
+ * Slack's page for a new app, with the whole app filled in (docs.slack.dev,
+ * "Configuring apps with app manifests", the link that shares a manifest):
+ * the return address of this computer, PKCE on, its tool server on, and the
+ * scopes above.
+ */
+const SLACK_APP = `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(
+  JSON.stringify({
+    display_information: { name: 'Complot' },
+    oauth_config: {
+      redirect_urls: [ownAppRedirect()],
+      scopes: { user: SLACK_SCOPES },
+      pkce_enabled: true,
+    },
+    settings: {
+      org_deploy_enabled: false,
+      socket_mode_enabled: false,
+      token_rotation_enabled: false,
+      is_mcp_enabled: true,
+    },
+  }),
+)}`;
+
 export const APP_CATALOG: readonly CatalogApp[] = [
-  // ------------------------------------------------- ads and marketing
+  // ----------------------------------------------- mail, calendar and messages
   {
-    // developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started:
-    // your own Meta app with the ads MCP use case, its app ID as the client ID, no secret.
-    // Its scopes: ads_mcp_management plus ads_read or ads_management.
-    ...server('meta-ads', 'Meta Ads', 'marketing', 'https://mcp.facebook.com/ads'),
-    ownApp: {
-      page: 'https://developers.facebook.com/apps',
-      secret: false,
-      scope: 'ads_mcp_management ads_read ads_management',
-      idLabel: 'App ID',
-      terms: [
-        'Meta for Developers',
-        'Create & manage ads with ads MCP server',
-        'Valid OAuth Redirect URIs',
-      ],
+    // Gmail's own tool server takes only clients registered beforehand: no app can
+    // register itself there. The person's own Google client is one; its own page,
+    // signed in to in an agent's browser, is the other way in.
+    id: 'gmail',
+    name: 'Gmail',
+    kind: 'messages',
+    url: 'https://mail.google.com/mail/',
+    watchable: true,
+    site: {
+      signIn:
+        'https://accounts.google.com/ServiceLogin?service=mail&continue=https%3A%2F%2Fmail.google.com%2Fmail%2F',
+      origins: ['https://mail.google.com', 'https://accounts.google.com'],
+      domains: ['google.com'],
+      signedIn: { host: 'mail.google.com', path: '/mail/u/' },
+      // Documented for Workspace accounts read with OAuth
+      // (developers.google.com/workspace/gmail/gmail_inbox_feed, read 2026-12-07);
+      // not for a browser's own sign-in, nor for personal accounts.
+      feed: 'https://mail.google.com/mail/feed/atom',
+      feedDocumented: false,
+    },
+    ownApp: googleApp('https://gmailmcp.googleapis.com/mcp/v1'),
+    // First of its three ways: the person's own app password, as a mail program uses it.
+    mail: {
+      maker: 'Google',
+      imap: { host: 'imap.gmail.com', port: 993 },
+      smtp: { host: 'smtp.gmail.com', port: 465 },
+      twoStep: 'https://myaccount.google.com/signinoptions/two-step-verification',
+      appPasswords: 'https://myaccount.google.com/apppasswords',
+      help: 'https://support.google.com/accounts/answer/185833',
     },
   },
+  {
+    ...browser(
+      'google-calendar',
+      'Google Calendar',
+      'messages',
+      'https://calendar.google.com/calendar/',
+      'https://calendar.google.com/calendar/',
+      ['https://calendar.google.com', GOOGLE_SIGN_IN],
+      ['google.com'],
+    ),
+    ownApp: googleApp('https://calendarmcp.googleapis.com/mcp/v1'),
+    // First of its three ways, and the one anybody has: it only reads.
+    feed: {
+      page: 'https://calendar.google.com/calendar/r/settings',
+      help: 'https://support.google.com/calendar/answer/37648',
+      hosts: ['calendar.google.com', 'www.google.com'],
+      path: '/calendar/ical/',
+      terms: ['Settings for my calendars', 'Secret address in iCal format'],
+    },
+  },
+  {
+    ...browser(
+      'slack',
+      'Slack',
+      'messages',
+      'https://app.slack.com/',
+      'https://app.slack.com/',
+      ['https://app.slack.com', 'https://slack.com'],
+      ['slack.com'],
+    ),
+    // docs.slack.dev/ai/slack-mcp-server/: internal apps may use it, once MCP is on for them; docs.slack.dev/authentication/using-pkce:
+    // with PKCE on, a localhost return address is a desktop one and the exchange carries no secret.
+    ownApp: {
+      page: SLACK_APP,
+      filled: true,
+      scope: SLACK_SCOPES.join(' '),
+      url: 'https://mcp.slack.com/mcp',
+      secret: false,
+      idLabel: 'Client ID',
+      terms: ['Create', 'Basic Information'],
+    },
+  },
+  browser(
+    'outlook',
+    'Outlook',
+    'messages',
+    'https://outlook.live.com/mail/',
+    'https://outlook.live.com/mail/',
+    [
+      'https://outlook.live.com',
+      'https://outlook.office.com',
+      'https://outlook.cloud.microsoft',
+      ...MICROSOFT_SIGN_IN,
+    ],
+    [...MICROSOFT, 'cloud.microsoft'],
+  ),
+  {
+    id: 'outlook-calendar',
+    name: 'Outlook Calendar',
+    kind: 'messages',
+    url: 'https://outlook.live.com/calendar/',
+    watchable: false,
+    feed: {
+      page: 'https://outlook.live.com/calendar/0/options/calendar/SharedCalendars',
+      help: 'https://support.microsoft.com/en-us/office/share-your-calendar-in-outlook-com-0fc1cb48-569d-4d1e-ac20-5a9b3f5e6ff2',
+      hosts: ['outlook.live.com', 'outlook.office365.com', 'outlook.office.com'],
+      path: '/owa/calendar/',
+      terms: ['Publish a calendar', 'Can view all details', 'Publish', 'ICS'],
+    },
+  },
+  // web.whatsapp.com: the person links it with their phone there. Its address does not change
+  // once linked, so the person says they did when they hand the page back.
+  browser(
+    'whatsapp',
+    'WhatsApp',
+    'messages',
+    'https://web.whatsapp.com/',
+    'https://web.whatsapp.com/',
+    ['https://web.whatsapp.com'],
+    ['whatsapp.com'],
+  ),
+  {
+    // discord.com/login takes a signed-in person to the app under discord.com/channels/.
+    id: 'discord',
+    name: 'Discord',
+    kind: 'messages',
+    url: 'https://discord.com/channels/@me',
+    watchable: false,
+    site: {
+      signIn: 'https://discord.com/login',
+      origins: ['https://discord.com'],
+      domains: ['discord.com'],
+      signedIn: { host: 'discord.com', path: '/channels/' },
+      feed: null,
+      feedDocumented: false,
+    },
+  },
+  browser(
+    'teams',
+    'Microsoft Teams',
+    'messages',
+    'https://teams.microsoft.com/v2/',
+    'https://teams.microsoft.com/v2/',
+    ['https://teams.microsoft.com', 'https://teams.live.com', ...MICROSOFT_SIGN_IN],
+    [...MICROSOFT],
+  ),
+  {
+    id: 'fastmail',
+    name: 'Fastmail',
+    kind: 'messages',
+    url: 'https://api.fastmail.com/mcp',
+    watchable: true,
+  },
+  server('intercom', 'Intercom', 'messages', 'https://mcp.intercom.com/mcp'),
+  browser(
+    'zendesk',
+    'Zendesk',
+    'messages',
+    'https://www.zendesk.com/login/',
+    'https://www.zendesk.com/login/',
+    ['https://www.zendesk.com'],
+    ['zendesk.com'],
+  ),
+  browser(
+    'zoom',
+    'Zoom',
+    'messages',
+    'https://zoom.us/signin',
+    'https://zoom.us/signin',
+    ['https://zoom.us'],
+    ['zoom.us'],
+  ),
+  {
+    ...server('resend', 'Resend', 'messages', 'https://mcp.resend.com/mcp'),
+    key: bearer('https://resend.com/api-keys'),
+  },
+  browser(
+    'freshdesk',
+    'Freshdesk',
+    'messages',
+    'https://www.freshworks.com/freshdesk/login/',
+    'https://www.freshworks.com/freshdesk/login/',
+    ['https://www.freshworks.com'],
+    ['freshworks.com', 'freshdesk.com'],
+  ),
+  browser(
+    'helpscout',
+    'Help Scout',
+    'messages',
+    'https://secure.helpscout.net/',
+    'https://secure.helpscout.net/members/login/',
+    ['https://secure.helpscout.net'],
+    ['helpscout.net'],
+  ),
+
+  // ---------------------------------------------------------------------- work
+  {
+    ...server('linear', 'Linear', 'work', 'https://mcp.linear.app/mcp'),
+    key: bearer('https://linear.app/docs/mcp'),
+  },
+  server('atlassian', 'Atlassian', 'work', 'https://mcp.atlassian.com/v2/mcp'),
+  server('trello', 'Trello', 'work', 'https://mcp.trello.com/v1'),
+  server('todoist', 'Todoist', 'work', 'https://ai.todoist.net/mcp'),
+  server('clickup', 'ClickUp', 'work', 'https://mcp.clickup.com/mcp'),
+  server('monday', 'monday.com', 'work', 'https://mcp.monday.com/mcp'),
+  server('calcom', 'Cal.com', 'work', 'https://mcp.cal.com/mcp'),
+  server('calendly', 'Calendly', 'work', 'https://mcp.calendly.com'),
+  server('ticktick', 'TickTick', 'work', 'https://mcp.ticktick.com'),
+  server('basecamp', 'Basecamp', 'work', 'https://mcp.basecamp.com/mcp'),
+  {
+    ...server('smartsheet', 'Smartsheet', 'work', 'https://mcp.smartsheet.com'),
+    key: bearer('https://help.smartsheet.com/articles/2482389-generate-API-key'),
+    signIn: false,
+  },
+  {
+    // developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server: an MCP app made at
+    // app.asana.com/0/my-apps (client ID and secret); localhost return addresses in its examples.
+    ...server('asana', 'Asana', 'work', 'https://mcp.asana.com/v2/mcp'),
+    ownApp: {
+      page: 'https://app.asana.com/0/my-apps',
+      secret: true,
+      idLabel: 'Client ID',
+      secretLabel: 'Client secret',
+      terms: ['MCP app', 'Redirect URLs', 'Manage distribution'],
+    },
+  },
+
+  // ----------------------------------------------- documents, design and sites
+  server('notion', 'Notion', 'notes', 'https://mcp.notion.com/mcp'),
+  browser(
+    'figma',
+    'Figma',
+    'notes',
+    'https://www.figma.com/files/',
+    'https://www.figma.com/login',
+    ['https://www.figma.com'],
+    ['figma.com'],
+  ),
+  server('gamma', 'Gamma', 'notes', 'https://mcp.gamma.app/mcp'),
+  server('miro', 'Miro', 'notes', 'https://mcp.miro.com'),
+  server('evernote', 'Evernote', 'notes', 'https://mcp.evernote.com/mcp'),
+  server('fathom', 'Fathom', 'notes', 'https://api.fathom.ai/mcp'),
+  server('granola', 'Granola', 'notes', 'https://mcp.granola.ai/mcp'),
+  server('fireflies', 'Fireflies', 'notes', 'https://api.fireflies.ai/mcp'),
+  server('framer', 'Framer', 'notes', 'https://mcp.framer.com/mcp'),
+  server('webflow', 'Webflow', 'notes', 'https://mcp.webflow.com/mcp'),
+  server('wordpress', 'WordPress.com', 'notes', 'https://public-api.wordpress.com/wpcom/v2/mcp/v1'),
+  server('tally', 'Tally', 'notes', 'https://api.tally.so/mcp'),
+  server('typeform', 'Typeform', 'notes', 'https://api.typeform.com/mcp'),
+  server('jotform', 'Jotform', 'notes', 'https://mcp.jotform.com'),
+  server('readwise', 'Readwise', 'notes', 'https://mcp2.readwise.io/mcp'),
+
+  // ------------------------------------------------------- marketing and sales
   browser(
     'google-ads',
     'Google Ads',
@@ -321,48 +643,7 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     ['https://ads.google.com', GOOGLE_SIGN_IN],
     ['google.com'],
   ),
-  browser(
-    'google-analytics',
-    'Google Analytics',
-    'marketing',
-    'https://analytics.google.com/analytics/web/',
-    'https://analytics.google.com/analytics/web/',
-    ['https://analytics.google.com', GOOGLE_SIGN_IN],
-    ['google.com'],
-  ),
-  browser(
-    'search-console',
-    'Search Console',
-    'marketing',
-    'https://search.google.com/search-console',
-    'https://search.google.com/search-console',
-    ['https://search.google.com', GOOGLE_SIGN_IN],
-    ['google.com'],
-  ),
-  server('klaviyo', 'Klaviyo', 'marketing', 'https://mcp.klaviyo.com/mcp'),
-  {
-    ...server('semrush', 'Semrush', 'marketing', 'https://mcp.semrush.com/v2/mcp'),
-    key: {
-      page: 'https://developer.semrush.com/api/v3/introduction/semrush-mcp/',
-      header: 'authorization',
-      prefix: 'Apikey ',
-    },
-  },
-  server('similarweb', 'Similarweb', 'marketing', 'https://mcp.similarweb.com'),
-  {
-    ...server('brevo', 'Brevo', 'marketing', 'https://mcp.brevo.com/v1/brevo/mcp'),
-    key: bearer('https://developers.brevo.com/docs/mcp-protocol'),
-  },
-  server('customerio', 'Customer.io', 'marketing', 'https://mcp.customer.io/mcp'),
-  server('kit', 'Kit', 'marketing', 'https://app.kit.com/mcp'),
-  server('buffer', 'Buffer', 'marketing', 'https://mcp.buffer.com/mcp'),
-  {
-    ...server('apollo', 'Apollo', 'marketing', 'https://mcp.apollo.io/mcp'),
-    key: { page: 'https://docs.apollo.io/docs/create-api-key', header: 'x-api-key', prefix: '' },
-  },
-  server('close', 'Close', 'marketing', 'https://mcp.close.com/mcp'),
-  server('attio', 'Attio', 'marketing', 'https://mcp.attio.com/mcp'),
-  server('pipedrive', 'Pipedrive', 'marketing', 'https://mcp.pipedrive.ai/mcp'),
+  server('windsor', 'Windsor.ai', 'marketing', 'https://mcp.windsor.ai/'),
   {
     ...browser(
       'hubspot',
@@ -384,96 +665,79 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       terms: ['Development', 'MCP Connectors', 'Redirect URL'],
     },
   },
-
-  // ------------------------------------------------- data and backends
-  server('supabase', 'Supabase', 'data', 'https://mcp.supabase.com/mcp'),
-  {
-    ...server('neon', 'Neon', 'data', 'https://mcp.neon.tech/mcp'),
-    key: bearer('https://neon.com/docs/manage/api-keys'),
-  },
-  server('prisma', 'Prisma', 'data', 'https://mcp.prisma.io/mcp'),
-  server('planetscale', 'PlanetScale', 'data', 'https://mcp.pscale.dev/mcp/planetscale'),
-  server('airtable', 'Airtable', 'data', 'https://mcp.airtable.com/mcp'),
-  {
-    ...server('exa', 'Exa', 'data', 'https://mcp.exa.ai/mcp'),
-    key: bearer('https://dashboard.exa.ai/api-keys'),
-  },
-  server('firecrawl', 'Firecrawl', 'data', 'https://mcp.firecrawl.dev/v2/mcp-oauth'),
-  {
-    ...server('apify', 'Apify', 'data', 'https://mcp.apify.com'),
-    key: bearer('https://docs.apify.com/mcp'),
-  },
-  {
-    ...browser(
-      'google-drive',
-      'Google Drive',
-      'data',
-      'https://drive.google.com/',
-      'https://drive.google.com/',
-      ['https://drive.google.com', GOOGLE_SIGN_IN],
-      ['google.com'],
-    ),
-    ownApp: googleApp('https://drivemcp.googleapis.com/mcp/v1'),
-  },
-  {
-    // help.dropbox.com/integrations/connect-dropbox-mcp-server: any other client uses its own
-    // Dropbox app (app key and secret); a new app "will only be authorized for you".
-    ...server('dropbox', 'Dropbox', 'data', 'https://mcp.dropbox.com/mcp'),
-    ownApp: {
-      page: 'https://www.dropbox.com/developers/apps',
-      secret: true,
-      idLabel: 'App key',
-      secretLabel: 'App secret',
-      terms: ['App Console', 'Scoped access', 'Full Dropbox', 'Redirect URIs'],
-    },
-  },
-  {
-    // developer.box.com/guides/box-mcp/remote/: credentials from the Admin Console's
-    // Custom Box MCP Server; docs.box.com's Claude Code page returns to http://localhost:PORT/callback.
-    ...server('box', 'Box', 'data', 'https://mcp.box.com'),
-    ownApp: {
-      page: 'https://developer.box.com/guides/box-mcp/remote/',
-      secret: true,
-      idLabel: 'Client ID',
-      secretLabel: 'Client secret',
-      terms: ['Admin Console', 'Integrations', 'Custom Box MCP Server', 'Box Enterprise'],
-    },
-  },
+  server('mailchimp', 'Mailchimp', 'marketing', 'https://mcp.mailchimp.com/mcp'),
   browser(
-    'google-sheets',
-    'Google Sheets',
-    'data',
-    'https://docs.google.com/spreadsheets/',
-    'https://docs.google.com/spreadsheets/',
-    ['https://docs.google.com', GOOGLE_SIGN_IN],
+    'google-analytics',
+    'Google Analytics',
+    'marketing',
+    'https://analytics.google.com/analytics/web/',
+    'https://analytics.google.com/analytics/web/',
+    ['https://analytics.google.com', GOOGLE_SIGN_IN],
     ['google.com'],
   ),
+  browser(
+    'search-console',
+    'Search Console',
+    'marketing',
+    'https://search.google.com/search-console',
+    'https://search.google.com/search-console',
+    ['https://search.google.com', GOOGLE_SIGN_IN],
+    ['google.com'],
+  ),
+  server('metricool', 'Metricool', 'marketing', 'https://ai.metricool.com/mcp'),
+  server('buffer', 'Buffer', 'marketing', 'https://mcp.buffer.com/mcp'),
+  server('klaviyo', 'Klaviyo', 'marketing', 'https://mcp.klaviyo.com/mcp'),
+  {
+    ...server('brevo', 'Brevo', 'marketing', 'https://mcp.brevo.com/v1/brevo/mcp'),
+    key: bearer('https://developers.brevo.com/docs/mcp-protocol'),
+  },
+  server('beehiiv', 'beehiiv', 'marketing', 'https://mcp.beehiiv.com/mcp'),
+  server('kit', 'Kit', 'marketing', 'https://app.kit.com/mcp'),
+  server('attio', 'Attio', 'marketing', 'https://mcp.attio.com/mcp'),
+  server('pipedrive', 'Pipedrive', 'marketing', 'https://mcp.pipedrive.ai/mcp'),
+  server('close', 'Close', 'marketing', 'https://mcp.close.com/mcp'),
+  {
+    ...server('apollo', 'Apollo', 'marketing', 'https://mcp.apollo.io/mcp'),
+    key: { page: 'https://docs.apollo.io/docs/create-api-key', header: 'x-api-key', prefix: '' },
+  },
+  {
+    ...server('semrush', 'Semrush', 'marketing', 'https://mcp.semrush.com/v2/mcp'),
+    key: {
+      page: 'https://developer.semrush.com/api/v3/introduction/semrush-mcp/',
+      header: 'authorization',
+      prefix: 'Apikey ',
+    },
+  },
+  server('similarweb', 'Similarweb', 'marketing', 'https://mcp.similarweb.com'),
+  server('customerio', 'Customer.io', 'marketing', 'https://mcp.customer.io/mcp'),
+  {
+    ...server('x', 'X', 'marketing', 'https://api.x.com/mcp'),
+    key: bearer('https://docs.x.com/tools/mcp'),
+    signIn: false,
+  },
+  {
+    // developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started:
+    // your own Meta app with the ads MCP use case, its app ID as the client ID, no secret.
+    // Its scopes: ads_mcp_management plus ads_read or ads_management.
+    ...server('meta-ads', 'Meta Ads', 'marketing', 'https://mcp.facebook.com/ads'),
+    ownApp: {
+      page: 'https://developers.facebook.com/apps',
+      secret: false,
+      scope: 'ads_mcp_management ads_read ads_management',
+      idLabel: 'App ID',
+      terms: [
+        'Meta for Developers',
+        'Create & manage ads with ads MCP server',
+        'Valid OAuth Redirect URIs',
+      ],
+    },
+  },
 
-  // ------------------------------------------------- selling and money
+  // --------------------------------------------------------- selling and money
   {
     ...server('stripe', 'Stripe', 'money', 'https://mcp.stripe.com'),
     key: bearer('https://docs.stripe.com/mcp'),
   },
-  server('paypal', 'PayPal', 'money', 'https://mcp.paypal.com/mcp'),
-  server('mercadopago', 'Mercado Pago', 'money', 'https://mcp.mercadopago.com/mcp'),
-  server('wix', 'Wix', 'money', 'https://mcp.wix.com/mcp'),
-  server('razorpay', 'Razorpay', 'money', 'https://mcp.razorpay.com/mcp'),
-  browser(
-    'mercadolibre',
-    'Mercado Libre',
-    'money',
-    'https://www.mercadolibre.com/',
-    'https://www.mercadolibre.com/',
-    ['https://www.mercadolibre.com'],
-    [
-      'mercadolibre.com',
-      'mercadolibre.com.ar',
-      'mercadolibre.com.mx',
-      'mercadolibre.com.co',
-      'mercadolibre.cl',
-      'mercadolivre.com.br',
-    ],
-  ),
   {
     // shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard and
     // .../authentication-authorization/access-tokens (read 2026-12-14): no tool server of
@@ -513,15 +777,9 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       ],
     },
   },
-  browser(
-    'tiendanube',
-    'Tiendanube',
-    'money',
-    'https://www.tiendanube.com/login',
-    'https://www.tiendanube.com/login',
-    ['https://www.tiendanube.com'],
-    ['tiendanube.com', 'mitiendanube.com'],
-  ),
+  server('paypal', 'PayPal', 'money', 'https://mcp.paypal.com/mcp'),
+  server('mercadopago', 'Mercado Pago', 'money', 'https://mcp.mercadopago.com/mcp'),
+  server('mercury', 'Mercury', 'money', 'https://mcp.mercury.com/mcp'),
   browser(
     'quickbooks',
     'QuickBooks',
@@ -540,245 +798,107 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     ['https://go.xero.com', 'https://login.xero.com'],
     ['xero.com'],
   ),
+  server('paddle', 'Paddle', 'money', 'https://mcp.paddle.com/mcp'),
+  {
+    // revenuecat.com/docs/tools/mcp/setup: its sign-in is open to a list of clients; an API v2
+    // secret key is "supported by all MCP clients".
+    ...server('revenuecat', 'RevenueCat', 'money', 'https://mcp.revenuecat.ai/mcp'),
+    key: bearer('https://www.revenuecat.com/docs/projects/authentication'),
+    signIn: false,
+  },
+  browser(
+    'mercadolibre',
+    'Mercado Libre',
+    'money',
+    'https://www.mercadolibre.com/',
+    'https://www.mercadolibre.com/',
+    ['https://www.mercadolibre.com'],
+    [
+      'mercadolibre.com',
+      'mercadolibre.com.ar',
+      'mercadolibre.com.mx',
+      'mercadolibre.com.co',
+      'mercadolibre.cl',
+      'mercadolivre.com.br',
+    ],
+  ),
+  browser(
+    'tiendanube',
+    'Tiendanube',
+    'money',
+    'https://www.tiendanube.com/login',
+    'https://www.tiendanube.com/login',
+    ['https://www.tiendanube.com'],
+    ['tiendanube.com', 'mitiendanube.com'],
+  ),
+  server('wix', 'Wix', 'money', 'https://mcp.wix.com/mcp'),
+  server('razorpay', 'Razorpay', 'money', 'https://mcp.razorpay.com/mcp'),
 
-  // ------------------------------------------------------------ messages
-  {
-    // Gmail's own tool server takes only clients registered beforehand: no app can
-    // register itself there. The person's own Google client is one; its own page,
-    // signed in to in an agent's browser, is the other way in.
-    id: 'gmail',
-    name: 'Gmail',
-    kind: 'messages',
-    url: 'https://mail.google.com/mail/',
-    watchable: true,
-    site: {
-      signIn:
-        'https://accounts.google.com/ServiceLogin?service=mail&continue=https%3A%2F%2Fmail.google.com%2Fmail%2F',
-      origins: ['https://mail.google.com', 'https://accounts.google.com'],
-      domains: ['google.com'],
-      signedIn: { host: 'mail.google.com', path: '/mail/u/' },
-      // Documented for Workspace accounts read with OAuth
-      // (developers.google.com/workspace/gmail/gmail_inbox_feed, read 2026-12-07);
-      // not for a browser's own sign-in, nor for personal accounts.
-      feed: 'https://mail.google.com/mail/feed/atom',
-      feedDocumented: false,
-    },
-    ownApp: googleApp('https://gmailmcp.googleapis.com/mcp/v1'),
-    // First of its three ways: the person's own app password, as a mail program uses it.
-    mail: {
-      maker: 'Google',
-      imap: { host: 'imap.gmail.com', port: 993 },
-      smtp: { host: 'smtp.gmail.com', port: 465 },
-      twoStep: 'https://myaccount.google.com/signinoptions/two-step-verification',
-      appPasswords: 'https://myaccount.google.com/apppasswords',
-      help: 'https://support.google.com/accounts/answer/185833',
-    },
-  },
-  {
-    id: 'fastmail',
-    name: 'Fastmail',
-    kind: 'messages',
-    url: 'https://api.fastmail.com/mcp',
-    watchable: true,
-  },
+  // --------------------------------------------------- files, data and the web
   {
     ...browser(
-      'google-calendar',
-      'Google Calendar',
-      'messages',
-      'https://calendar.google.com/calendar/',
-      'https://calendar.google.com/calendar/',
-      ['https://calendar.google.com', GOOGLE_SIGN_IN],
+      'google-drive',
+      'Google Drive',
+      'data',
+      'https://drive.google.com/',
+      'https://drive.google.com/',
+      ['https://drive.google.com', GOOGLE_SIGN_IN],
       ['google.com'],
     ),
-    ownApp: googleApp('https://calendarmcp.googleapis.com/mcp/v1'),
+    ownApp: googleApp('https://drivemcp.googleapis.com/mcp/v1'),
   },
   browser(
-    'outlook',
-    'Outlook',
-    'messages',
-    'https://outlook.live.com/mail/',
-    'https://outlook.live.com/mail/',
-    [
-      'https://outlook.live.com',
-      'https://outlook.office.com',
-      'https://outlook.cloud.microsoft',
-      ...MICROSOFT_SIGN_IN,
-    ],
-    [...MICROSOFT, 'cloud.microsoft'],
+    'google-sheets',
+    'Google Sheets',
+    'data',
+    'https://docs.google.com/spreadsheets/',
+    'https://docs.google.com/spreadsheets/',
+    ['https://docs.google.com', GOOGLE_SIGN_IN],
+    ['google.com'],
   ),
-  browser(
-    'teams',
-    'Microsoft Teams',
-    'messages',
-    'https://teams.microsoft.com/v2/',
-    'https://teams.microsoft.com/v2/',
-    ['https://teams.microsoft.com', 'https://teams.live.com', ...MICROSOFT_SIGN_IN],
-    [...MICROSOFT],
-  ),
+  server('airtable', 'Airtable', 'data', 'https://mcp.airtable.com/mcp'),
+  server('supabase', 'Supabase', 'data', 'https://mcp.supabase.com/mcp'),
   {
-    ...browser(
-      'slack',
-      'Slack',
-      'messages',
-      'https://app.slack.com/',
-      'https://app.slack.com/',
-      ['https://app.slack.com', 'https://slack.com'],
-      ['slack.com'],
-    ),
-    // docs.slack.dev/ai/slack-mcp-server/: internal apps may use it; docs.slack.dev/authentication/using-pkce:
-    // with PKCE on, a localhost return address is a desktop one and the exchange carries no secret.
+    // exa.ai/docs/get-started/exa-mcp: `?login` asks for the sign-in at once; a key goes without it.
+    ...server('exa', 'Exa', 'data', 'https://mcp.exa.ai/mcp?login'),
+    key: { ...bearer('https://dashboard.exa.ai/api-keys'), url: 'https://mcp.exa.ai/mcp' },
+  },
+  server('tavily', 'Tavily', 'data', 'https://mcp.tavily.com/mcp/'),
+  server('firecrawl', 'Firecrawl', 'data', 'https://mcp.firecrawl.dev/v2/mcp-oauth'),
+  {
+    ...server('apify', 'Apify', 'data', 'https://mcp.apify.com'),
+    key: bearer('https://docs.apify.com/mcp'),
+  },
+  server('consensus', 'Consensus', 'data', 'https://mcp.consensus.app/mcp'),
+  {
+    ...server('neon', 'Neon', 'data', 'https://mcp.neon.tech/mcp'),
+    key: bearer('https://neon.com/docs/manage/api-keys'),
+  },
+  server('planetscale', 'PlanetScale', 'data', 'https://mcp.pscale.dev/mcp/planetscale'),
+  server('prisma', 'Prisma', 'data', 'https://mcp.prisma.io/mcp'),
+  {
+    // help.dropbox.com/integrations/connect-dropbox-mcp-server: any other client uses its own
+    // Dropbox app (app key and secret); a new app "will only be authorized for you".
+    ...server('dropbox', 'Dropbox', 'data', 'https://mcp.dropbox.com/mcp'),
     ownApp: {
-      page: 'https://api.slack.com/apps',
-      url: 'https://mcp.slack.com/mcp',
-      secret: false,
-      idLabel: 'Client ID',
-      terms: ['Redirect URLs', 'PKCE'],
-    },
-  },
-  // web.whatsapp.com: the person links it with their phone there. Its address does not change
-  // once linked, so the person says they did when they hand the page back.
-  browser(
-    'whatsapp',
-    'WhatsApp',
-    'messages',
-    'https://web.whatsapp.com/',
-    'https://web.whatsapp.com/',
-    ['https://web.whatsapp.com'],
-    ['whatsapp.com'],
-  ),
-  {
-    // discord.com/login takes a signed-in person to the app under discord.com/channels/.
-    id: 'discord',
-    name: 'Discord',
-    kind: 'messages',
-    url: 'https://discord.com/channels/@me',
-    watchable: false,
-    site: {
-      signIn: 'https://discord.com/login',
-      origins: ['https://discord.com'],
-      domains: ['discord.com'],
-      signedIn: { host: 'discord.com', path: '/channels/' },
-      feed: null,
-      feedDocumented: false,
-    },
-  },
-  browser(
-    'zoom',
-    'Zoom',
-    'messages',
-    'https://zoom.us/signin',
-    'https://zoom.us/signin',
-    ['https://zoom.us'],
-    ['zoom.us'],
-  ),
-  server('intercom', 'Intercom', 'messages', 'https://mcp.intercom.com/mcp'),
-  {
-    ...server('resend', 'Resend', 'messages', 'https://mcp.resend.com/mcp'),
-    key: bearer('https://resend.com/api-keys'),
-  },
-  browser(
-    'zendesk',
-    'Zendesk',
-    'messages',
-    'https://www.zendesk.com/login/',
-    'https://www.zendesk.com/login/',
-    ['https://www.zendesk.com'],
-    ['zendesk.com'],
-  ),
-  browser(
-    'freshdesk',
-    'Freshdesk',
-    'messages',
-    'https://www.freshworks.com/freshdesk/login/',
-    'https://www.freshworks.com/freshdesk/login/',
-    ['https://www.freshworks.com'],
-    ['freshworks.com', 'freshdesk.com'],
-  ),
-  browser(
-    'helpscout',
-    'Help Scout',
-    'messages',
-    'https://secure.helpscout.net/',
-    'https://secure.helpscout.net/members/login/',
-    ['https://secure.helpscout.net'],
-    ['helpscout.net'],
-  ),
-
-  // ---------------------------------------------------------------- work
-  {
-    ...server('linear', 'Linear', 'work', 'https://mcp.linear.app/mcp'),
-    key: bearer('https://linear.app/docs/mcp'),
-  },
-  server('notion', 'Notion', 'work', 'https://mcp.notion.com/mcp'),
-  {
-    // developers.asana.com/docs/connecting-mcp-clients-to-asanas-v2-server: an MCP app made at
-    // app.asana.com/0/my-apps (client ID and secret); localhost return addresses in its examples.
-    ...server('asana', 'Asana', 'work', 'https://mcp.asana.com/v2/mcp'),
-    ownApp: {
-      page: 'https://app.asana.com/0/my-apps',
+      page: 'https://www.dropbox.com/developers/apps',
       secret: true,
-      idLabel: 'Client ID',
-      secretLabel: 'Client secret',
-      terms: ['MCP app', 'Redirect URLs', 'Manage distribution'],
+      idLabel: 'App key',
+      secretLabel: 'App secret',
+      terms: ['App Console', 'Scoped access', 'Full Dropbox', 'Redirect URIs'],
     },
   },
-  server('atlassian', 'Atlassian', 'work', 'https://mcp.atlassian.com/v2/mcp'),
-  server('monday', 'monday.com', 'work', 'https://mcp.monday.com/mcp'),
-  server('clickup', 'ClickUp', 'work', 'https://mcp.clickup.com/mcp'),
-  server('todoist', 'Todoist', 'work', 'https://ai.todoist.net/mcp'),
-  server('miro', 'Miro', 'work', 'https://mcp.miro.com'),
-  {
-    ...server('smartsheet', 'Smartsheet', 'work', 'https://mcp.smartsheet.com'),
-    key: bearer('https://help.smartsheet.com/articles/2482389-generate-API-key'),
-    signIn: false,
-  },
-  server('calendly', 'Calendly', 'work', 'https://mcp.calendly.com'),
-  server('webflow', 'Webflow', 'work', 'https://mcp.webflow.com/mcp'),
-  server('jotform', 'Jotform', 'work', 'https://mcp.jotform.com'),
-  server('typeform', 'Typeform', 'work', 'https://api.typeform.com/mcp'),
-  server('fireflies', 'Fireflies', 'work', 'https://api.fireflies.ai/mcp'),
-  server('granola', 'Granola', 'work', 'https://mcp.granola.ai/mcp'),
-  browser(
-    'figma',
-    'Figma',
-    'work',
-    'https://www.figma.com/files/',
-    'https://www.figma.com/login',
-    ['https://www.figma.com'],
-    ['figma.com'],
-  ),
 
-  // ---------------------------------------------------- building software
+  // --------------------------------------------------------- building software
   {
     ...server('github', 'GitHub', 'software', 'https://api.githubcopilot.com/mcp/'),
-    key: bearer('https://github.com/settings/personal-access-tokens/new'),
+    // docs.github.com, "Managing your personal access tokens": the page opens with the token
+    // filled in by its address, so the person only presses Generate.
+    key: bearer(
+      'https://github.com/settings/personal-access-tokens/new?name=Complot&description=Complot+agents&expires_in=90&contents=read&issues=write&pull_requests=write&actions=read',
+    ),
     signIn: false,
   },
-  server('gitlab', 'GitLab', 'software', 'https://gitlab.com/api/v4/mcp'),
-  server('netlify', 'Netlify', 'software', 'https://mcp.netlify.com/mcp'),
-  {
-    ...server('cloudflare', 'Cloudflare', 'software', 'https://mcp.cloudflare.com/mcp'),
-    key: bearer('https://dash.cloudflare.com/profile/api-tokens'),
-  },
-  {
-    ...server('render', 'Render', 'software', 'https://mcp.render.com/mcp'),
-    key: bearer('https://dashboard.render.com/u/settings?add-api-key'),
-    signIn: false,
-  },
-  server('sentry', 'Sentry', 'software', 'https://mcp.sentry.dev/mcp'),
-  server('posthog', 'PostHog', 'software', 'https://mcp.posthog.com/mcp'),
-  server('amplitude', 'Amplitude', 'software', 'https://mcp.amplitude.com/mcp'),
-  server('mixpanel', 'Mixpanel', 'software', 'https://mcp.mixpanel.com/mcp'),
-  server('postman', 'Postman', 'software', 'https://mcp.postman.com/mcp'),
-  {
-    ...server('huggingface', 'Hugging Face', 'software', 'https://huggingface.co/mcp'),
-    key: bearer('https://huggingface.co/settings/tokens'),
-  },
-  server('grafana', 'Grafana', 'software', 'https://mcp.grafana.com/mcp'),
-  server('datadog', 'Datadog', 'software', 'https://mcp.datadoghq.com/api/unstable/mcp-server/mcp'),
-  server('clerk', 'Clerk', 'software', 'https://mcp.clerk.com/mcp'),
-  server('context7', 'Context7', 'software', 'https://mcp.context7.com/mcp'),
   browser(
     'vercel',
     'Vercel',
@@ -788,15 +908,46 @@ export const APP_CATALOG: readonly CatalogApp[] = [
     ['https://vercel.com'],
     ['vercel.com'],
   ),
-
-  // ------------------------------------------- marketing: X, last of it
+  server('sentry', 'Sentry', 'software', 'https://mcp.sentry.dev/mcp'),
   {
-    ...server('x', 'X', 'marketing', 'https://api.x.com/mcp'),
-    key: bearer('https://docs.x.com/tools/mcp'),
+    ...server('cloudflare', 'Cloudflare', 'software', 'https://mcp.cloudflare.com/mcp'),
+    key: bearer('https://dash.cloudflare.com/profile/api-tokens'),
+  },
+  server('expo', 'Expo', 'software', 'https://mcp.expo.dev/mcp'),
+  server('railway', 'Railway', 'software', 'https://mcp.railway.com'),
+  server('netlify', 'Netlify', 'software', 'https://mcp.netlify.com/mcp'),
+  server('gitlab', 'GitLab', 'software', 'https://gitlab.com/api/v4/mcp'),
+  {
+    ...server('render', 'Render', 'software', 'https://mcp.render.com/mcp'),
+    key: bearer('https://dashboard.render.com/u/settings?add-api-key'),
     signIn: false,
   },
+  server('posthog', 'PostHog', 'software', 'https://mcp.posthog.com/mcp'),
+  server('mixpanel', 'Mixpanel', 'software', 'https://mcp.mixpanel.com/mcp'),
+  server('amplitude', 'Amplitude', 'software', 'https://mcp.amplitude.com/mcp'),
+  server('grafana', 'Grafana', 'software', 'https://mcp.grafana.com/mcp'),
+  // docs.datadoghq.com/mcp_server/setup: the US1 site's address; other sites have their own.
+  server('datadog', 'Datadog', 'software', 'https://mcp.datadoghq.com/v1/mcp'),
+  server('incidentio', 'incident.io', 'software', 'https://mcp.incident.io/mcp'),
+  server('postman', 'Postman', 'software', 'https://mcp.postman.com/mcp'),
+  server('clerk', 'Clerk', 'software', 'https://mcp.clerk.com/mcp'),
+  {
+    ...server('huggingface', 'Hugging Face', 'software', 'https://huggingface.co/mcp?login'),
+    key: { ...bearer('https://huggingface.co/settings/tokens'), url: 'https://huggingface.co/mcp' },
+  },
+  server('context7', 'Context7', 'software', 'https://mcp.context7.com/mcp/oauth'),
+  {
+    // learn.microsoft.com/en-us/training/support/mcp: public documentation, no sign-in.
+    ...server(
+      'microsoft-learn',
+      'Microsoft Learn',
+      'software',
+      'https://learn.microsoft.com/api/mcp',
+    ),
+    open: true,
+  },
 
-  // ----------------------------------------------------------------- hubs
+  // ---------------------------------------------------------------------- hubs
   server('zapier', 'Zapier', 'hubs', 'https://mcp.zapier.com/api/v1/connect'),
   server('make', 'Make', 'hubs', 'https://mcp.make.com/v2'),
   server('composio', 'Composio', 'hubs', 'https://connect.composio.dev/mcp'),
@@ -807,17 +958,30 @@ export function catalogApp(id: string): CatalogApp | null {
 }
 
 /**
- * How a listed service connects first: the app's own mail connector, the
- * person's own app, the agent's browser, its own sign-in, or a key. A service
- * with its own app and a browser way offers the browser as its second way;
- * one with a mailbox offers both after it.
+ * How a listed service connects first: the way that asks least of the person.
+ * An app of the person's own takes several steps on the service's pages, so it
+ * is first only where there is nothing else, or where its page opens filled
+ * in; the agent's browser goes before it otherwise, and the page offers it
+ * after.
  */
 export function wayOf(app: CatalogApp): AppWay {
   if (app.mail !== undefined) return 'mail';
+  if (app.feed !== undefined) return 'feed';
   if (app.store !== undefined) return 'store';
-  if (app.ownApp !== undefined) return 'ownApp';
+  if (app.ownApp?.filled) return 'ownApp';
   if (app.site !== undefined) return 'browser';
+  if (app.ownApp !== undefined) return 'ownApp';
+  if (app.open) return 'open';
   return app.signIn === false && app.key !== undefined ? 'key' : 'signIn';
+}
+
+/**
+ * Whether connecting it means setting an app up on the service's own pages
+ * first and nothing less: such an entry goes after the others of its group.
+ */
+export function needsOwnApp(app: CatalogApp): boolean {
+  const way = wayOf(app);
+  return way === 'ownApp' && app.ownApp?.filled !== true;
 }
 
 /** Whether a page's address shows the signed-in state a service describes (`SiteService.signedIn`). */

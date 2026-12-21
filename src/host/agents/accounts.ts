@@ -10,7 +10,8 @@
  * person's own app: its client ID travels with the app, its secret only in
  * memory until the sign-in worked, then sealed with the tokens. A mailbox
  * reached through the app's own mail connector is kept as a key is: its app
- * password sealed once the service took it, a refusal later lapsing it.
+ * password sealed once the service took it, a refusal later lapsing it. So is
+ * a calendar's private address, which is the key to it.
  */
 import { randomBytes } from 'node:crypto';
 import type { Logger } from '../../node/log';
@@ -26,6 +27,7 @@ import type {
 import { catalogApp, OWN_APP_PORT } from '../../shared/app-catalog';
 import type { RemoteApp, RemoteTool } from '../tools/remote';
 import { AppError, type AppStore } from './apps';
+import { FeedClient, feedOf } from './calendar-feed';
 import {
   MAIL_LAPSES,
   MailClient,
@@ -55,6 +57,7 @@ import {
   type Tokens,
 } from './oauth';
 import { type CallResult, RemoteClient, RemoteError } from './remote-client';
+import { systemTimeZone } from './schedule';
 import { ShopifyClient, type StoreCredential, StoreError, storeOf } from './shopify';
 
 /** What the host calls an app through: a service's tool server, or the app's own connector. */
@@ -218,21 +221,24 @@ export class Accounts {
     const app = this.#require(appId);
     if (app.transport.kind !== 'key') throw new AppError('This app does not take a key');
     const given = key.trim();
-    const probe = new RemoteClient(
-      app.transport.url,
-      {
-        token: async () => given,
-        renew: async () => {
-          throw new RemoteError('lapsed', 'The service refused the key');
-        },
-      },
-      {
-        ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
-        now: this.#o.now,
-        header: { name: app.transport.header, prefix: app.transport.prefix },
-        timeoutMs: this.#o.keyCheckMs ?? KEY_CHECK_MS,
-      },
-    );
+    const probe: Pick<AppClient, 'tools'> =
+      feedOf(app) !== null
+        ? this.#feed(async () => given)
+        : new RemoteClient(
+            app.transport.url,
+            {
+              token: async () => given,
+              renew: async () => {
+                throw new RemoteError('lapsed', 'The service refused the key');
+              },
+            },
+            {
+              ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
+              now: this.#o.now,
+              header: { name: app.transport.header, prefix: app.transport.prefix },
+              timeoutMs: this.#o.keyCheckMs ?? KEY_CHECK_MS,
+            },
+          );
     const started = this.#o.now();
     let tools: readonly RemoteTool[];
     try {
@@ -370,13 +376,22 @@ export class Accounts {
     this.#pending.clear();
   }
 
-  /** The app's tools, for a test from the Apps page. */
+  /**
+   * The app's tools, for a session, a watch or a test from the Apps page. A
+   * connector someone else made is not believed when it says a tool only
+   * reads: without that word every use of it asks, and no watch runs on it.
+   */
   async tools(
     app: ConnectedApp,
     signal: AbortSignal,
     fresh = false,
   ): Promise<readonly RemoteTool[]> {
-    return this.#guard(app, () => this.#client(app).tools(signal, fresh));
+    const tools = await this.#guard(app, () => this.#client(app).tools(signal, fresh));
+    const kind = app.transport.kind;
+    const from = kind === 'account' || kind === 'key' ? app.transport.from : undefined;
+    return from === undefined || from.service
+      ? tools
+      : tools.map(({ annotations: _said, ...tool }) => tool);
   }
 
   async call(
@@ -461,18 +476,34 @@ export class Accounts {
         throw error;
       });
       const sealed: Sealed = { discovery: pick(discovery), client, tokens };
+      const now = this.#o.apps.get(app.id)?.transport;
       try {
+        // It answered anyone before, and asks for a sign-in now.
+        if (now?.kind === 'account' && now.open) {
+          this.#o.apps.setOpen(app.id, false, this.#o.now());
+        }
         await this.#o.apps.sealSignIn(app.id, sealed);
       } catch {
         throw new SignInError('storage', 'The sign-in could not be stored safely');
       }
       this.#open.set(app.id, sealed);
       this.#clients.get(app.id)?.reset();
+      this.#clients.delete(app.id);
       this.#set(app.id, 'connected', null, null, discovery.hosts);
       // Its tools, counted once as a key's first answer is: the interface says how many.
       void this.#count(app.id);
     } catch (error) {
       if (this.#o.apps.get(app.id) === null) return;
+      // A server that asks nobody to sign in is connected as it is.
+      if (own === null && error instanceof SignInError && error.open) {
+        this.#open.delete(app.id);
+        this.#clients.get(app.id)?.reset();
+        this.#clients.delete(app.id);
+        this.#o.apps.setOpen(app.id, true, this.#o.now());
+        this.#set(app.id, 'connected', null, null, [new URL(url).host]);
+        void this.#count(app.id);
+        return;
+      }
       const reason: AppSignReason =
         error instanceof SignInError ? error.reason : signal.aborted ? 'cancelled' : 'refused';
       const detail =
@@ -541,6 +572,10 @@ export class Accounts {
       client = this.#mailClient(app.id, mailbox.address, mailbox.service);
       this.#clients.set(app.id, client);
     }
+    if (client === undefined && feedOf(app) !== null) {
+      client = this.#feed(() => this.#key(app.id));
+      this.#clients.set(app.id, client);
+    }
     const store = storeOf(app);
     if (client === undefined && store !== null) {
       client = this.#storeClient(app.id, store);
@@ -565,14 +600,26 @@ export class Accounts {
               },
               { ...options, header: { name: transport.header, prefix: transport.prefix } },
             )
-          : new RemoteClient(
-              transport.kind === 'account' ? transport.url : '',
-              {
-                token: (signal) => this.#token(app.id, signal),
-                renew: (signal) => this.#renew(app.id, signal),
-              },
-              options,
-            );
+          : transport.kind === 'account' && transport.open
+            ? new RemoteClient(
+                transport.url,
+                {
+                  // Nothing to send. A refusal means it asks for a sign-in now.
+                  token: async () => '',
+                  renew: async () => {
+                    throw new RemoteError('lapsed', 'The service asks for a sign-in now');
+                  },
+                },
+                options,
+              )
+            : new RemoteClient(
+                transport.kind === 'account' ? transport.url : '',
+                {
+                  token: (signal) => this.#token(app.id, signal),
+                  renew: (signal) => this.#renew(app.id, signal),
+                },
+                options,
+              );
       this.#clients.set(app.id, client);
     }
     return client;
@@ -615,6 +662,15 @@ export class Accounts {
       call: (name, input, signal) => mail.call(name, input, signal).catch(said),
       reset: () => mail.reset(),
     };
+  }
+
+  /** A calendar's reader, at the private address kept as its key. */
+  #feed(address: () => Promise<string>): FeedClient {
+    return new FeedClient(address, {
+      ...(this.#o.fetch === undefined ? {} : { fetch: this.#o.fetch }),
+      now: this.#o.now,
+      zone: systemTimeZone,
+    });
   }
 
   #mailServers(service: string): MailServers {
@@ -665,9 +721,11 @@ export class Accounts {
         ? mailLapsedWords(current.name)
         : storeOf(current) !== null
           ? storeLapsedWords(current.name)
-          : current.transport.kind === 'key'
-            ? keyLapsedWords(current.name)
-            : lapsedWords(current.name);
+          : feedOf(current) !== null
+            ? feedLapsedWords(current.name)
+            : current.transport.kind === 'key'
+              ? keyLapsedWords(current.name)
+              : lapsedWords(current.name);
     if (current.signIn?.state !== 'connected') throw new Error(words());
     try {
       return await work();
@@ -798,6 +856,11 @@ export class Accounts {
 /** What an agent's call reads when the app's key is no longer taken. */
 export function keyLapsedWords(name: string): string {
   return `${name} no longer takes its key. Tell the person it needs a new key in Settings › Apps; until then ${name} cannot be used.`;
+}
+
+/** What an agent's call reads when a calendar no longer answers at its private address. */
+export function feedLapsedWords(name: string): string {
+  return `${name} no longer answers at the address the person gave. Tell the person to connect it again in Settings › Apps with its new address; until then ${name} cannot be read.`;
 }
 
 /** What an agent's call reads when a mailbox no longer takes its app password. */

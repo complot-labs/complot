@@ -95,6 +95,7 @@ import {
   safeControls,
 } from './access';
 import { Accounts } from './accounts';
+import { AppLapses, stoppedWords } from './app-lapses';
 import { AppError, AppStore, connectedServerName, type SecretBox } from './apps';
 import { agentApprovals, appDetail, lateAnswerText, TaskAllowances, waitOf } from './asks';
 import { attentionCounts, attentionItems, proposalLine, proposalSummary } from './attention';
@@ -352,6 +353,7 @@ export class AgentsCore {
   readonly roomStore: RoomStore;
   readonly apps: AppStore;
   readonly accounts: Accounts;
+  readonly #appLapses: AppLapses;
   readonly sites: SiteSignIns;
   readonly watches: WatchStore;
   readonly watchRunner: WatchRunner;
@@ -635,6 +637,19 @@ export class AgentsCore {
       },
       this.#clock,
     );
+    this.#appLapses = new AppLapses({
+      items: (threadId, limit) =>
+        this.#o.sessions.items({ threadId, beforeSeq: null, limit }).items,
+      note: (threadId, notice, replace) => this.#note(threadId, notice, replace),
+      threadsOf: (app) =>
+        app.grants.flatMap((grant) =>
+          grant.kind === 'agent'
+            ? this.#threads(grant.agentId, false).map((thread) => thread.id)
+            : [],
+        ),
+      resume: (threadId, app) => this.#appIsBack(threadId, app),
+      words: () => this.#words(),
+    });
     this.drafts = new DraftDesk({
       clock: this.#clock,
       db: options.db,
@@ -1501,11 +1516,43 @@ export class AgentsCore {
         let name = connectedServerName(app);
         if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
         used.add(name);
-        return this.accounts.remote(app, name, {
+        const remote = this.accounts.remote(app, name, {
           actsFreely: () => free || this.#watchMayAct(threadId, app.id),
           approvalTitle: (tool) => this.#words().appApproval(app.name, tool),
         });
+        // An agent whose app lapses under it leaves the way to renew it right there.
+        if (this.#agentOfThread(threadId) === null) return remote;
+        return {
+          ...remote,
+          failed: () => {
+            const now = this.apps.get(app.id);
+            if (now?.signIn?.state !== 'lapsed') return null;
+            this.#appLapses.met(threadId, now);
+            return stoppedWords(now.name);
+          },
+        };
       });
+  }
+
+  /** An app an agent was waiting for works again: its conversation goes on by itself. */
+  async #appIsBack(threadId: string, app: ConnectedApp): Promise<void> {
+    const agentId = this.#agentOfThread(threadId);
+    if (agentId === null || this.store.get(agentId)?.paused !== false) return;
+    try {
+      await this.#o.sessions.send({
+        threadId,
+        text: `${app.name} works again: the person renewed its sign-in. Go on with what you were doing with it when it stopped, from where you left it. If nothing is left to do with it, say so in one short line.`,
+        attachments: [],
+        whenBusy: 'queue',
+        origin: {
+          kind: 'answer',
+          questionId: `app:${app.id}`,
+          said: this.#words().appBack(app.name),
+        },
+      });
+    } catch (error) {
+      this.#o.log.warn('an agent was not told its app is back', { threadId, error });
+    }
   }
 
   /** The turn running in this thread is a watch's wake on this app that may act without asking. */
@@ -1554,7 +1601,7 @@ export class AgentsCore {
     const existing = this.apps.ofService(service);
     const app =
       existing === null
-        ? this.apps.addAccount(listed.name, url, service, this.#clock.now(), clientId)
+        ? this.apps.addAccount(listed.name, url, service, this.#clock.now(), { clientId })
         : this.apps.setClient(existing.id, url, clientId, this.#clock.now());
     this.#o.emit('appsChanged', this.apps.list());
     return this.accounts.beginOwn(app.id, listed.ownApp.secret ? secret : null);
@@ -1606,6 +1653,7 @@ export class AgentsCore {
         );
       }
     }
+    if (state === 'connected' && before !== 'connected') void this.#appLapses.renewed(app);
     // One notice when a sign-in lapses, not one per call; signing out was the person's own doing.
     if (state === 'lapsed' && before !== 'lapsed' && app.signIn?.reason !== 'signedOut') {
       const service = this.#o.notify;
