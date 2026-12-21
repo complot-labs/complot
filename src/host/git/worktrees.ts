@@ -609,13 +609,13 @@ export async function cleanupWorktree(
     okCodes: [0, 1, 128],
   });
   if (tip.stdout.toString('utf8').trim() !== risk.head)
-    return { removed: true, reason: null, branchDeleted: false };
+    return { removed: true, reason: null, branchDeleted: false, branch };
   const deleted = await git.run({
     cwd: record.repoRoot,
     args: ['branch', mergedHead !== null ? '-D' : '-d', '--', branch],
     okCodes: [0, 1],
   });
-  return { removed: true, reason: null, branchDeleted: deleted.code === 0 };
+  return { removed: true, reason: null, branchDeleted: deleted.code === 0, branch };
 }
 
 // --------------------------------------------------------------- disk use

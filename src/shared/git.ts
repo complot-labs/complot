@@ -368,6 +368,8 @@ export interface CleanupResult {
    */
   readonly reason: 'policyOff' | 'unsafe' | 'notManaged' | 'missing' | 'inUse' | null;
   readonly branchDeleted: boolean;
+  /** The branch the folder was on when it went, whatever it was made on. */
+  readonly branch?: string;
 }
 
 export interface WorktreeUsage {

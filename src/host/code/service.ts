@@ -1016,15 +1016,15 @@ export class CodeService {
 
   /**
    * The thread's worktree is not there any more, and that stops nothing: the thread rests with no
-   * folder until its next message, which makes it again (`#folderReady`). `branchGone`: its
+   * folder until its next message, which makes it again (`#folderReady`) on `branch`; null: its
    * branch went with it after a merge, so the next one starts from the project's base.
    */
-  #rest(workspace: ThreadWorkspace, branchGone = false): ThreadWorkspace {
+  #rest(workspace: ThreadWorkspace, branch: string | null = workspace.branch): ThreadWorkspace {
     this.#lastSnapshot.delete(workspace.threadId);
     return this.#save({
       ...workspace,
       folder: null,
-      branch: branchGone ? null : workspace.branch,
+      branch,
       state: 'ready',
       step: null,
       failure: null,
@@ -1295,7 +1295,11 @@ export class CodeService {
       if (result.reason === 'inUse') return 'inUse';
       if (this.#stopped || (!result.removed && result.reason !== 'missing')) return 'kept';
       const current = this.#store.workspace(threadId);
-      if (current !== null) this.#rest(current, mergedHead !== null && result.branchDeleted);
+      if (current !== null) {
+        const merged = mergedHead !== null && result.branchDeleted;
+        // The tool may have moved to a branch of its own there: that one is the thread's.
+        this.#rest(current, merged ? null : (result.branch ?? current.branch));
+      }
       return result.removed ? 'gone' : 'kept';
     });
   }

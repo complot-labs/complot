@@ -142,6 +142,22 @@ describe('a worktree that goes and comes back', { timeout: 180_000 }, () => {
     expect(readFileSync(join(back.path, 'wip.txt'), 'utf8')).toBe('being written\n');
   });
 
+  it('comes back to where it stood last: a branch the tool moved to, or a commit of no branch', async () => {
+    const { box, root, service } = setup();
+    const { worktree } = await create(service, root, 'first');
+    box.git(worktree.path, 'switch', '--quiet', '-c', 'moved');
+    commit(box, worktree.path, 'moved.txt', 'moved\n');
+    rmSync(worktree.path, { recursive: true, force: true });
+    expect(await remake(service, root, worktree.path, 'first')).toMatchObject({ branch: 'moved' });
+
+    box.git(worktree.path, 'switch', '--quiet', '--detach');
+    const loose = commit(box, worktree.path, 'loose.txt', 'on no branch\n');
+    rmSync(worktree.path, { recursive: true, force: true });
+    const back = await remake(service, root, worktree.path, 'moved');
+    expect(back).toMatchObject({ branch: 'next-step', own: true });
+    expect(box.git(back.path, 'rev-parse', 'HEAD')).toBe(loose);
+  });
+
   it('comes back from the remote when only the remote holds its branch', async () => {
     const { box, root, service } = setup();
     const { worktree } = await create(service, root, 'pushed');

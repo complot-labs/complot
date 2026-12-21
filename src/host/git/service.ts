@@ -2040,9 +2040,10 @@ export class GitService {
    * empty one is replaced. A worktree another thread sharing the path made again meanwhile is
    * taken as it is.
    *
-   * On what: its own branch, here or as the remote holds it; a new branch at that branch's commit
-   * when it is checked out somewhere else; with no branch left, a new one from `newBase`, the
-   * project's base, or the remote's default branch, fetched first.
+   * On what: the branch it was last on, here or as the remote holds it; a new branch at that
+   * commit when it was on none, or when its branch is checked out somewhere else; with no branch
+   * left, a new one from `newBase`, the project's base, or the remote's default branch, fetched
+   * first.
    *
    * Deletes an empty folder at `path` and git's notes on the worktree that was there; and, when
    * it is stopped or fails half way, what this very call had begun to make (`undoAdd`).
@@ -2075,6 +2076,17 @@ export class GitService {
           setup: 'none',
         };
       }
+      // What git still notes of the one that was there says where it stood last.
+      let last = there?.branch ?? params.branch;
+      if (there !== undefined && there.branch === null && there.head !== null) {
+        const tip = last === null ? '' : await this.#headOf(git, mainRoot, `refs/heads/${last}`);
+        if (tip !== there.head) {
+          // On a commit of no branch, which nothing else may hold: a branch keeps it, made before
+          // git forgets where it was.
+          last = await this.#newBranchName(git, mainRoot, params.text, remote);
+          await git.run({ cwd: mainRoot, args: ['branch', '--no-track', '--', last, there.head] });
+        }
+      }
       const path = await this.#emptyPlace(git, mainRoot, params.path, there !== undefined);
       const add = async (args: readonly string[]): Promise<void> => {
         try {
@@ -2097,30 +2109,26 @@ export class GitService {
         }
       };
       const refs =
-        params.branch === null
+        last === null
           ? new Set<string>()
           : await existingRefs(git, mainRoot, [
-              `refs/heads/${params.branch}`,
-              ...(remote === null ? [] : [`refs/remotes/${remote}/${params.branch}`]),
+              `refs/heads/${last}`,
+              ...(remote === null ? [] : [`refs/remotes/${remote}/${last}`]),
             ]);
       let branch: string;
       let baseRef = params.baseRef;
       let own = true;
-      if (params.branch !== null && refs.has(`refs/heads/${params.branch}`)) {
+      if (last !== null && refs.has(`refs/heads/${last}`)) {
         // The worktree that was at the path is forgotten by now, unless its place was not free.
-        const elsewhere = listed.some(
-          (item) => item.branch === params.branch && !samePath(item.path, path),
-        );
+        const elsewhere = listed.some((item) => item.branch === last && !samePath(item.path, path));
         params.onStep?.('worktree');
-        branch = elsewhere
-          ? await freeBranchName(git, mainRoot, params.branch, remote)
-          : params.branch;
+        branch = elsewhere ? await freeBranchName(git, mainRoot, last, remote) : last;
         if (elsewhere) {
-          await add(['--no-track', '-b', branch, '--', path, `refs/heads/${params.branch}`]);
+          await add(['--no-track', '-b', branch, '--', path, `refs/heads/${last}`]);
         } else await add(['--', path, branch]);
-      } else if (params.branch !== null && remote !== null && refs.size > 0) {
+      } else if (last !== null && remote !== null && refs.size > 0) {
         params.onStep?.('worktree');
-        branch = params.branch;
+        branch = last;
         await add(['--track', '-b', branch, '--', path, `${remote}/${branch}`]);
       } else {
         // The base the thread first started from, as the remote holds it: what was merged is
