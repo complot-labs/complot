@@ -61,6 +61,12 @@ export interface ModelControlProps {
   readonly align?: 'start' | 'end';
   /** The type of the chip: the message box's row reads it in the type of names; a foot in `meta`. */
   readonly text?: 'ui' | 'meta';
+  /**
+   * A new thread: the same picker behind a glyph of its own, where a model picked is one more
+   * run of the same request instead of the thread's model. `providers` are then the tools a run
+   * may use; nothing is chosen here, so nothing is checked and no effort is set.
+   */
+  readonly adding?: { readonly label: string; readonly onAdd: (pick: ProviderPick) => void };
 }
 
 /**
@@ -126,6 +132,18 @@ export function ModelControl(props: ModelControlProps) {
       className="composer-picker"
       initialFocus={search}
       trigger={
+        props.adding !== undefined ? (
+          <TipControl
+            text={props.text ?? 'meta'}
+            tip={props.adding.label}
+            tipSide="left"
+            tipOff={open}
+            aria-label={props.adding.label}
+            data-control="add-run"
+            icon="git-compare"
+            chevron={false}
+          />
+        ) : (
         <TipControl
           text={props.text ?? 'meta'}
           className="composer-model"
@@ -141,6 +159,7 @@ export function ModelControl(props: ModelControlProps) {
           {...(level < 3 ? { label: model } : {})}
           {...(level === 0 && effort !== null ? { detail: effort } : {})}
         />
+        )
       }
     >
       <ModelPicker {...props} search={search} chosen={chosen} close={() => setOpen(false)} />
@@ -180,6 +199,7 @@ function ModelPicker({
   loadControls,
   onOpenProviderSettings,
   onHandOff,
+  adding,
   search,
   chosen,
   close,
@@ -241,7 +261,9 @@ function ModelPicker({
   // thread holds the chosen tool). A hand-off moves the conversation away: the picker closes.
   const choose = (option: ControlOption | undefined): void => {
     if (option === undefined || option.unavailable !== null || model === null) return;
-    if (own) {
+    if (adding !== undefined) {
+      adding.onAdd({ providerId: browsing, modelId: option.id });
+    } else if (own) {
       // The same model again changes nothing, its effort included.
       if (option.id !== model.value)
         chosen.current = { providerId: provider.id, modelId: option.id };
@@ -294,7 +316,7 @@ function ModelPicker({
         ...(onHandOff === undefined || scope.busy ? [] : otherTools(providers, provider.id)),
       ];
   const browsingName = rail.find((entry) => entry.id === browsing)?.name ?? null;
-  const effort = own ? ownSets.effort : null;
+  const effort = own && adding === undefined ? ownSets.effort : null;
   const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));
   // A short list has nothing to search: the field keeps the keyboard and is not drawn.
   const searchable = (model?.options.length ?? 0) > SEARCH_ABOVE;
@@ -395,7 +417,7 @@ function ModelPicker({
                   const mine = index;
                   const tip = option.unavailable ?? option.hint;
                   // The check says what the thread uses: another tool's list has none.
-                  const chosen = own && option.id === model?.value;
+                  const chosen = adding === undefined && own && option.id === model?.value;
                   const row = (
                     // biome-ignore lint/a11y/useKeyWithClickEvents: the search field holds the keyboard and picks the active row with Enter
                     <div
