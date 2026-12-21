@@ -5,21 +5,25 @@
  *
  * Everything is throwaway and local: repositories in a temp folder with a git config of their
  * own, bare repositories as remotes, the fake code host the tests use, the scripted tool, and a
- * data folder filled beforehand by the app's own host (run here, without a window).
+ * data folder filled beforehand by the app's own host (run here, without a window) and kept under
+ * `.tmp/progress-world-kept`: delete that folder to fill it again.
  *
  *   node scripts/progress-shots.ts --out <folder> [--no-build] [--acts board,list,merge,base,find]
  *     [--theme dark|light] [--language en|es] [--size 1920x1032] [--text 85] [--keep]
  */
 import './lib/ts-hooks.ts';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
 import type { ThreadWorkspace } from '../src/shared/code.ts';
 import type { Contract } from '../src/shared/contract.ts';
 import type { Project } from '../src/shared/projects.ts';
 import type { Thread } from '../src/shared/sessions.ts';
-import { buildApp, launchApp, removeDir } from './lib/app.ts';
+import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+
+type Entry = typeof import('./lib/sidebar-entry.ts');
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -33,6 +37,8 @@ const { values } = parseArgs({
     text: { type: 'string', default: '85' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    /** Fills the data folder and stops: what the script itself does, without the app. */
+    'seed-only': { type: 'boolean', default: false },
   },
 });
 if (values.out === undefined) {
@@ -47,20 +53,42 @@ const OUT = resolve(
   `${values.theme}-${LANGUAGE}-${WIDTH}${values.text === '85' ? '' : `-${values.text}`}`,
 );
 mkdirSync(OUT, { recursive: true });
-if (!values['no-build']) buildApp();
+if (!values['no-build'] && !values['seed-only']) buildApp();
 
 const say = (text: string): void => void process.stdout.write(`${text}\n`);
 const TOKEN = 'made-up-token-for-the-fake-server';
 
-const { sandbox, silent } = await import('../src/host/git/testing/sandbox.ts');
+const { silent } = await import('../src/host/git/testing/sandbox.ts');
 const { FakeGitHub } = await import('../src/host/hosting/testing/fake-github.ts');
 const fake = await FakeGitHub.start();
 fake.addToken(TOKEN, 'pat');
-const box = sandbox();
-const dataDir = resolve('.tmp', `progress-${Date.now().toString(36)}`);
-mkdirSync(dataDir, { recursive: true });
+
+/**
+ * The folder everything of a run is in: the repositories, their remotes and the data folder.
+ * Filling it takes minutes, so it is kept as it was filled (`kept`) and every run starts from a
+ * fresh copy at the same place, where the worktrees' own paths still hold.
+ */
+const world = resolve('.tmp', 'progress-world');
+const kept = resolve('.tmp', 'progress-world-kept');
+const dataDir = join(world, 'data');
+const config = join(world, 'gitconfig');
+const box = {
+  dir: world,
+  git: (cwd: string, ...args: string[]): string =>
+    execFileSync('git', args, {
+      cwd,
+      env: { ...process.env, ...env },
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).replace(/\n$/, ''),
+  write: (root: string, path: string, text: string): void => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  },
+};
 const env = {
-  GIT_CONFIG_GLOBAL: box.env.GIT_CONFIG_GLOBAL ?? '',
+  GIT_CONFIG_GLOBAL: config,
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0',
   GCM_INTERACTIVE: 'never',
@@ -79,8 +107,47 @@ if (text.includes('BROKEN')) {
 }
 `;
 
+/** What the fake code host is told at every start: it keeps nothing itself. */
+interface Told {
+  readonly repos: { readonly name: string; readonly bare: string }[];
+  readonly pulls: {
+    readonly name: string;
+    readonly branch: string;
+    readonly sha: string;
+    readonly title: string;
+    readonly state: NonNullable<Seed['pull']>;
+  }[];
+}
+const told: Told = { repos: [], pulls: [] };
+
+function tellHost({ repos, pulls }: Told): void {
+  for (const { name, bare } of repos) fake.addRepo('acme', name, { bare });
+  for (const { name, branch, sha, title, state } of pulls) {
+    const made = fake.addPull('acme', name, branch, sha, {
+      title,
+      draft: state === 'draft',
+      mergeable: state !== 'conflicts',
+      mergeable_state: state === 'conflicts' ? 'dirty' : 'clean',
+    });
+    fake.addCheckRun('acme', name, sha, {
+      name: 'test',
+      ...(state === 'pending' ? { status: 'in_progress' as const } : {}),
+      ...(state === 'failed'
+        ? { conclusion: 'failure', summary: '1 test failed', log: 'expected 3, got 2\n' }
+        : {}),
+    });
+    if (state === 'review') {
+      const body = 'The switch forgets its value after a restart.';
+      fake.addReview('acme', name, made.number, 'ana', 'CHANGES_REQUESTED', body);
+    }
+  }
+}
+
 function repo(name: string, hosted: boolean): string {
-  const root = box.repo(name);
+  const root = join(world, name);
+  mkdirSync(root, { recursive: true });
+  box.git(root, 'init', '--quiet', '--initial-branch=main');
+  box.write(root, 'README.md', `# ${name}\n`);
   box.write(root, 'src/app.ts', "export const name = 'shop';\nexport const items = [];\n");
   box.write(root, 'check.cjs', CHECK);
   box.write(
@@ -91,8 +158,10 @@ function repo(name: string, hosted: boolean): string {
   box.git(root, 'add', '--all');
   box.git(root, 'commit', '--quiet', '-m', 'Set up');
   if (hosted) {
-    const bare = box.bare('acme', name);
-    fake.addRepo('acme', name, { bare });
+    const bare = join(world, 'remotes', 'acme', `${name}.git`);
+    mkdirSync(bare, { recursive: true });
+    box.git(bare, 'init', '--quiet', '--bare', '--initial-branch=main');
+    told.repos.push({ name, bare });
     box.git(root, 'remote', 'add', 'origin', bare);
     box.git(root, 'push', '--quiet', '-u', 'origin', 'main');
   }
@@ -156,11 +225,19 @@ const PROJECTS: readonly { name: string; hosted: boolean; threads: readonly Seed
 ];
 
 async function seed(): Promise<void> {
-  const { startKernel } = await import('../src/host/kernel/kernel.ts');
-  const { RpcClient } = await import('../src/shared/rpc/client.ts');
-  const { createMemoryTransportPair } = await import('../src/shared/rpc/transport.ts');
-  const { setDriverLoadersForTests } = await import('../src/host/sessions/index.ts');
-  const { createDemoDriver } = await import('../src/host/sessions/drivers/demo/index.ts');
+  // The app's own host, in one module graph, as `sidebar-measure.ts` fills its folder.
+  const { createServer } = await import('vite');
+  const vite = await createServer({
+    root: ROOT,
+    configFile: false,
+    appType: 'custom',
+    logLevel: 'error',
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  const entry = (await vite.ssrLoadModule(join(ROOT, 'scripts/lib/sidebar-entry.ts'))) as Entry;
+  const { startKernel, RpcClient, createMemoryTransportPair } = entry;
+  const { setDriverLoadersForTests, createDemoDriver } = entry;
   setDriverLoadersForTests({
     demo: async () => ({ default: (context) => createDemoDriver(context, { delayMs: 1 }) }),
   });
@@ -257,33 +334,12 @@ async function seed(): Promise<void> {
       if (state === 'pull') {
         box.git(folder, 'push', '--quiet', '-u', 'origin', branch);
         const sha = box.git(folder, 'rev-parse', 'HEAD');
-        const made = fake.addPull('acme', name, branch, sha, {
-          title,
-          draft: pull === 'draft',
-          mergeable: pull !== 'conflicts',
-          mergeable_state: pull === 'conflicts' ? 'dirty' : 'clean',
-        });
-        fake.addCheckRun('acme', name, sha, {
-          name: 'test',
-          ...(pull === 'pending' ? { status: 'in_progress' as const } : {}),
-          ...(pull === 'failed'
-            ? { conclusion: 'failure', summary: '1 test failed', log: 'expected 3, got 2\n' }
-            : {}),
-        });
-        if (pull === 'review') {
-          fake.addReview(
-            'acme',
-            name,
-            made.number,
-            'ana',
-            'CHANGES_REQUESTED',
-            'The switch forgets its value after a restart.',
-          );
-        }
+        const numbered = told.pulls.filter((entry) => entry.name === name).length + 1;
+        told.pulls.push({ name, branch, sha, title, state: pull ?? 'ready' });
         await client.call('hosting.link', {
           threadId: id,
           repo: { host: 'github', owner: 'acme', name },
-          number: made.number,
+          number: numbered,
         });
       }
       await client.call('code.recountChanges', { threadId: id });
@@ -294,9 +350,29 @@ async function seed(): Promise<void> {
   await new Promise((done) => setTimeout(done, 4000));
   await kernel.stop();
   setDriverLoadersForTests(null);
+  await vite.close();
 }
 
-await seed();
+if (!existsSync(join(kept, 'told.json'))) {
+  if (existsSync(kept)) removeDir(kept);
+  if (existsSync(world)) removeDir(world);
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(
+    config,
+    '[user]\n\tname = Test Person\n\temail = person@example.invalid\n[core]\n\tautocrlf = false\n\tfsmonitor = false\n[gc]\n\tauto = 0\n[protocol "file"]\n\tallow = always\n',
+  );
+  await seed();
+  writeFileSync(join(world, 'told.json'), JSON.stringify(told));
+  cpSync(world, kept, { recursive: true });
+} else {
+  if (existsSync(world)) removeDir(world);
+  cpSync(kept, world, { recursive: true });
+}
+if (values['seed-only']) {
+  await fake.close();
+  process.exit(0);
+}
+tellHost(JSON.parse(readFileSync(join(world, 'told.json'), 'utf8')) as Told);
 fake.addIssue('acme', 'storefront', {
   title: 'The coupon field loses its text',
   body: 'Type a code, change the address, and it is gone.',
@@ -552,11 +628,8 @@ try {
   if (problems.length > 0) say(`\nPROBLEMS\n${problems.join('\n')}`);
   await app.close().catch(() => undefined);
   await fake.close();
-  if (values.keep) say(`kept  ${dataDir}\nkept  ${box.dir}`);
-  else {
-    removeDir(dataDir);
-    removeDir(box.dir);
-  }
+  if (values.keep) say(`kept  ${world}`);
+  else removeDir(world);
 }
 void c;
 void l;
