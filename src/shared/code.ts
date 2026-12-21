@@ -9,6 +9,12 @@
  * Optional values are `null`; times are epoch milliseconds.
  */
 
+import type {
+  DiscardPreview,
+  RunGroup,
+  RunResult,
+  StartGroupParams,
+} from './code-groups';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
 import type { Attachment, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
@@ -245,12 +251,40 @@ export interface CodeDomain {
      * counted when its turn ends.
      */
     recountChanges: { params: { readonly threadId: string }; result: void };
+
+    /**
+     * One request on several tools at once: one thread per choice, each in a
+     * worktree of its own cut from the same commit, all started together. A
+     * choice that cannot start is kept in the group with its reason; the
+     * others start. Needs a project with a git repository.
+     */
+    startGroup: { params: StartGroupParams; result: RunGroup };
+    /** Every group that is not over. */
+    groups: { params: undefined; result: readonly RunGroup[] };
+    /** What each started run of a group changed since the group's commit, and how long it worked. */
+    groupResults: { params: { readonly groupId: string }; result: readonly RunResult[] };
+    /** What keeping these runs would delete: the other runs' worktrees and branches. */
+    discardPreview: {
+      params: { readonly groupId: string; readonly keep: readonly string[] };
+      result: readonly DiscardPreview[];
+    };
+    /**
+     * Keeps these runs as ordinary threads; every other run is stopped, archived,
+     * and its worktree and branch deleted. The group is then over. Nothing is
+     * merged anywhere: commit, pull request and merge stay each thread's own.
+     */
+    keepRuns: {
+      params: { readonly groupId: string; readonly keep: readonly string[] };
+      result: void;
+    };
   };
   events: {
     workspaceChanged: ThreadWorkspace;
     workspaceRemoved: { readonly threadId: string };
     /** A thread's turn snapshots changed: read `turns` again. */
     turnsChanged: { readonly threadId: string };
+    /** A group started, changed (a run answered, was kept) or is over (`settledAt`). */
+    groupChanged: RunGroup;
   };
 }
 

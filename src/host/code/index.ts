@@ -1,8 +1,10 @@
+import { MAX_RUNS } from '../../shared/code-groups';
 import { RpcError } from '../../shared/rpc/errors';
 import { bool, idSegment, oneOf, record, refName, str, strArray } from '../git/validate';
 import { defineDomain } from '../kernel/domain';
 import { SESSION_ID } from '../sessions/earlier';
 import * as v from '../sessions/engine/validate';
+import { GroupStore } from './groups';
 import { codeMigrations } from './migrations';
 import { CodeService } from './service';
 import { CodeStore } from './store';
@@ -39,6 +41,7 @@ export default defineDomain('code', {
     const service = new CodeService({
       dataDir: ctx.dataDir,
       store: new CodeStore(ctx.db),
+      groups: new GroupStore(ctx.db),
       log: ctx.log,
       emit: (event, payload) => ctx.emit(event, payload),
       language: () => ctx.settings.get('general.language'),
@@ -65,6 +68,8 @@ export default defineDomain('code', {
       strArray(record(params).threadIds, 'threadIds', MAX_THREADS).map((id) =>
         idSegment(id, 'threadIds'),
       );
+    const runIds = (raw: unknown): string[] =>
+      strArray(raw, 'keep', MAX_RUNS).map((id) => idSegment(id, 'keep'));
 
     return {
       workspaces: () => service.workspaces(),
@@ -155,6 +160,40 @@ export default defineDomain('code', {
         service.suggestions(idSegment(record(params).projectId, 'projectId')),
       refreshChanges: () => service.refreshChanges(),
       recountChanges: (params) => service.recountChanges(threadId(params)),
+
+      startGroup: (params) => {
+        const p = record(params);
+        const text = p.firstMessage;
+        if (typeof text !== 'string' || text.length > v.MAX_TEXT || text.includes('\0')) {
+          throw new RpcError('invalid_params', 'firstMessage must be text');
+        }
+        if (!Array.isArray(p.runs) || p.runs.length < 2 || p.runs.length > MAX_RUNS) {
+          throw new RpcError('invalid_params', `runs must list 2 to ${MAX_RUNS} tools`);
+        }
+        return service.startGroup({
+          projectId: idSegment(p.projectId, 'projectId'),
+          baseRef: p.baseRef === null || p.baseRef === undefined ? null : refName(p.baseRef),
+          runs: p.runs.map((raw) => {
+            const run = record(raw);
+            return {
+              providerId: v.id(run.providerId, 'providerId'),
+              controls: v.stringMap(run.controls ?? {}, 'controls'),
+            };
+          }),
+          firstMessage: text,
+          attachments: v.attachments(p.attachments ?? []),
+        });
+      },
+      groups: () => service.groups(),
+      groupResults: (params) =>
+        service.groupResults(idSegment(record(params).groupId, 'groupId')),
+      discardPreview: (params) =>
+        service.discardPreview(
+          idSegment(record(params).groupId, 'groupId'),
+          runIds(record(params).keep),
+        ),
+      keepRuns: (params) =>
+        service.keepRuns(idSegment(record(params).groupId, 'groupId'), runIds(record(params).keep)),
     };
   },
 });
