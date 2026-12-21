@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { intersects, type Layer, NEAR, overlapped } from './overlap';
+import {
+  type Boxed,
+  FOCUS_GUARD,
+  intersects,
+  type Layer,
+  NEAR,
+  overlapped,
+  surfaceOf,
+} from './overlap';
 
 const rect = (left: number, top: number, width: number, height: number) => ({
   left,
@@ -55,5 +63,46 @@ describe('what lies over the page', () => {
     expect(overlapped(page, [{ rect: null, modal: false }])).toBe(false);
     expect(overlapped(rect(0, 0, 0, 0), [menu(rect(0, 0, 100, 100))])).toBe(false);
     expect(overlapped(rect(0, 0, 0, 0), [{ rect: null, modal: true }])).toBe(false);
+  });
+});
+
+describe('where a floating surface is', () => {
+  const box = (edges: ReturnType<typeof rect>, children: Boxed[] = [], guard = false): Boxed => ({
+    getBoundingClientRect: () => ({
+      ...edges,
+      width: edges.right - edges.left,
+      height: edges.bottom - edges.top,
+    }),
+    hasAttribute: (name) => guard && name === FOCUS_GUARD,
+    children,
+  });
+  // The Device tab's room, and its menu of phones as it opens over the phone's top right.
+  const room = rect(1205, 182, 692, 811);
+  const popup = rect(1636, 170, 179, 195);
+
+  it('is the popup a menu holds, not the focus guard at its corner', () => {
+    const guard = box(rect(1635, 168, 1, 1), [], true);
+    const positioner = box(popup, [guard, box(popup), box(rect(1635, 168, 1, 1), [], true)]);
+    expect(surfaceOf(positioner)).toEqual(popup);
+    expect(overlapped(room, [menu(surfaceOf(positioner) ?? rect(0, 0, 0, 0))])).toBe(true);
+    // What was measured before: the guard alone, which never reaches the phone.
+    expect(overlapped(room, [menu(rect(1635, 168, 1, 1))])).toBe(false);
+  });
+
+  it('takes in every part a positioner holds', () => {
+    const arrow = rect(1700, 160, 12, 10);
+    expect(surfaceOf(box(popup, [box(arrow), box(popup)]))).toEqual({
+      left: 1636,
+      top: 160,
+      right: 1815,
+      bottom: 365,
+    });
+  });
+
+  it('falls back to the positioner itself, and is nowhere while nothing has a size', () => {
+    expect(surfaceOf(box(popup, [box(rect(0, 0, 0, 0))]))).toEqual(
+      box(popup).getBoundingClientRect(),
+    );
+    expect(surfaceOf(box(rect(0, 0, 0, 0), [box(rect(5, 5, 1, 1), [], true)]))).toBeNull();
   });
 });

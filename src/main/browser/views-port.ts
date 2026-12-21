@@ -11,10 +11,18 @@ const MAX_PREVIEW_PX = 4096;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Quality of the still image shown while an overlay covers a view. */
 const STILL_QUALITY = 90;
+/**
+ * How long a covered live view waits for its still to be painted before it
+ * gives way anyway. A still is painted in tens of milliseconds; one that fails,
+ * hangs or is never painted must not leave the page over the app's surface.
+ */
+export const STILL_MS = 600;
 
 interface Cover {
   covered: boolean;
   token: number;
+  /** While covered and not yet given way: when the live view gives way whatever happens. */
+  deadline: ReturnType<typeof setTimeout> | null;
 }
 
 /**
@@ -74,6 +82,7 @@ export class ViewsPort {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    for (const cover of this.#covers.values()) clearDeadline(cover);
     this.#previews.stopAll(this.#send);
     this.#layer.dispose();
     this.#sideLayer.dispose();
@@ -104,13 +113,9 @@ export class ViewsPort {
           message.radius ?? 0,
         );
         return;
-      case 'stillShown': {
-        const cover = this.#covers.get(message.tabId);
-        if (cover?.covered && cover.token === message.token) {
-          this.#engine.find(message.tabId)?.setLiveVisible(false);
-        }
+      case 'stillShown':
+        this.#giveWay(message.tabId, message.token);
         return;
-      }
       case 'preview':
         if (this.#engine.find(message.tabId ?? '') === undefined && message.tabId !== null) return;
         this.#previews.start(
@@ -181,27 +186,45 @@ export class ViewsPort {
     this.#engine.place(tabId, rect, rest, foot);
     if (focus) tab.focus();
 
-    const cover = this.#covers.get(tabId) ?? { covered: false, token: 0 };
+    const cover = this.#covers.get(tabId) ?? { covered: false, token: 0, deadline: null };
     this.#covers.set(tabId, cover);
     const wantCover = rect !== null && covered;
     if (wantCover === cover.covered) return;
     cover.covered = wantCover;
     const token = ++cover.token;
+    clearDeadline(cover);
     if (!wantCover) {
       tab.setLiveVisible(true);
       this.#send({ type: 'still', tabId, token, dataUrl: null });
       return;
     }
-    // The live view stays until the renderer has painted the still in its place.
+    // The live view stays until the renderer has painted the still in its place, and no longer
+    // than `STILL_MS`. A picture that cannot be taken gives way at once: the box's own surface
+    // (a phone's dark glass) shows under the app's surface, never the live page over it.
+    cover.deadline = setTimeout(() => this.#giveWay(tabId, token), STILL_MS);
     void tab.capture().then((image) => {
       if (this.#closed || cover.token !== token) return;
-      const dataUrl =
-        image === null
-          ? ''
-          : `data:image/jpeg;base64,${image.toJPEG(STILL_QUALITY).toString('base64')}`;
+      if (image === null) {
+        this.#giveWay(tabId, token);
+        return;
+      }
+      const dataUrl = `data:image/jpeg;base64,${image.toJPEG(STILL_QUALITY).toString('base64')}`;
       this.#send({ type: 'still', tabId, token, dataUrl });
     });
   }
+
+  /** The covered live view gives way: its still is painted, or it is late or will never come. */
+  #giveWay(tabId: string, token: number): void {
+    const cover = this.#covers.get(tabId);
+    if (this.#closed || cover === undefined || !cover.covered || cover.token !== token) return;
+    clearDeadline(cover);
+    this.#engine.find(tabId)?.setLiveVisible(false);
+  }
+}
+
+function clearDeadline(cover: Cover): void {
+  if (cover.deadline !== null) clearTimeout(cover.deadline);
+  cover.deadline = null;
 }
 
 function parse(raw: unknown): ViewsToMain | null {
