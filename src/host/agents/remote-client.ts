@@ -188,6 +188,24 @@ export class RemoteClient {
     await this.#send({ jsonrpc: '2.0', method: 'notifications/initialized' }, signal);
   }
 
+  /**
+   * A request with the credential in it, sent to the app's own address and
+   * nowhere else: a redirect is followed once, and only within that address's
+   * own origin (a slash added at the end), never to another host with the key.
+   */
+  async #post(init: RequestInit): Promise<Response> {
+    const response = await this.#fetch(this.#url, { ...init, redirect: 'manual' });
+    if (response.status !== 307 && response.status !== 308) return response;
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    const from = new URL(this.#url);
+    const next = location === null ? null : new URL(location, from);
+    if (next === null || next.origin !== from.origin) {
+      throw new Error('The app’s server sent the request elsewhere');
+    }
+    return this.#fetch(next.href, { ...init, redirect: 'error' });
+  }
+
   /** One message; renews the token once on a 401. Returns the `result` of a request. */
   async #send(message: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     // The keeper shares one renewal per app: this call waits for it only as long as it may.
@@ -196,10 +214,11 @@ export class RemoteClient {
       let response: Response;
       const timeout = AbortSignal.timeout(this.#timeoutMs);
       try {
-        response = await this.#fetch(this.#url, {
+        response = await this.#post({
           method: 'POST',
           headers: {
-            [this.#header.name]: `${this.#header.prefix}${token}`,
+            // A server that asks for no sign-in gets no credential at all.
+            ...(token === '' ? {} : { [this.#header.name]: `${this.#header.prefix}${token}` }),
             'content-type': 'application/json',
             accept: 'application/json, text/event-stream',
             'mcp-protocol-version': '2025-06-18',
