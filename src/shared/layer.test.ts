@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  catchUpAct,
+  FRESH_ACT_MS,
   LAYER,
   type LayerModel,
   layerPlace,
@@ -176,5 +178,31 @@ describe('the pointer', () => {
     expect(zoomed).toMatchObject({ x: 75, y: 60, box: { x: 15, y: 30, width: 150, height: 45 } });
     const plain = { kind: 'read' as const, x: null, y: null, box: null, label: 'Read' };
     expect(onScreen(plain, 1.25)).toEqual(plain);
+  });
+});
+
+describe('a pointer that comes to its page after the act', () => {
+  const click = { kind: 'click', x: 120, y: 80, box: null, label: 'Click' } as const;
+
+  it('shows an act that has just happened as it happens: its mark, and the pointer kept in view', () => {
+    const late = catchUpAct({ action: click, at: 1000 }, 1000 + 300);
+    expect(late.replay).toBeUndefined();
+    const state = pointerAfter(null, late);
+    expect(state).toMatchObject({ kind: 'click', x: 120, y: 80, quiet: false });
+  });
+
+  it('places an older act quietly, and rests where nothing was done', () => {
+    expect(catchUpAct({ action: click, at: 1000 }, 1000 + FRESH_ACT_MS)).toMatchObject({
+      kind: 'click',
+      replay: true,
+    });
+    expect(pointerAfter(null, catchUpAct({ action: click, at: 0 }, 60_000))?.quiet).toBe(true);
+    expect(catchUpAct(null, 5)).toEqual({
+      kind: 'rest',
+      x: null,
+      y: null,
+      box: null,
+      replay: true,
+    });
   });
 });

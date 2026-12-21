@@ -3,6 +3,7 @@ import { WebContentsView } from 'electron';
 import type { Logger } from '../../node/log';
 import type { MainToViews, PreviewAction } from '../../shared/browser';
 import {
+  catchUpAct,
   LAYER_IPC,
   type LayerModel,
   layerPlace,
@@ -15,7 +16,7 @@ import type { Tab } from './tab';
 /** Where the agents' acts come from, on screen pixels, and each page's latest. */
 export interface LayerActs {
   onAct(listener: (tabId: string, action: PreviewAction) => void): () => void;
-  lastAct(tabId: string): PreviewAction | null;
+  lastAct(tabId: string): { readonly action: PreviewAction; readonly at: number } | null;
 }
 
 /** Unused this long, the layer's document goes: it costs a renderer process while it lives. */
@@ -135,16 +136,11 @@ export class StageLayer {
     contents.send(LAYER_IPC.action, action);
   }
 
-  /** The page's latest act again, placed without its mark; at rest where there is none. */
+  /** The page's latest act again (`catchUpAct`); at rest where there is none. */
   #catchUp(): void {
     const tabId = this.#tabId;
     if (tabId === null) return;
-    const last = this.#acts.lastAct(tabId);
-    this.#point(
-      last === null
-        ? { kind: 'rest', x: null, y: null, box: null, replay: true }
-        : { ...last, replay: true },
-    );
+    this.#point(catchUpAct(this.#acts.lastAct(tabId), Date.now()));
   }
 
   #ensure(): WebContentsView {
