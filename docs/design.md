@@ -105,6 +105,10 @@ Fonts are bundled (variable, latin + latin-ext), self-hosted, `font-display: blo
 
 Rules: weights are 400, 500, 600 and nothing else. Tracking is 0 except titles. `font-variant-numeric: tabular-nums` on every number that changes or sits in a column. `font-synthesis: none`. `text-wrap: balance` on titles, `pretty` on prose. Sentence case everywhere; no trailing periods on labels; never all caps. Appearance → Text size scales the root (85 – 125 %).
 
+Type stands on the pixel grid at every text size (`src/shared/type-grid.test.ts` holds it from 85 to 125 %): a size is rounded to a half pixel, a line to an even number of pixels, because the controls and the glyphs a line is centred in are even too and then the middle of one is the middle of the other; lines of code only stack, so whole pixels. The small steps have a floor under which they stop reading: micro 10.5, meta 11, code and terminal 11. At 85 % the scale is micro 10.5 / 14 · meta 11 / 14 · ui 12 / 18 · prose 12 / 20 · code 11 / 16 · terminal 11 / 15 · title 15.5 / 20 · hero 18.5 / 24. A size in `em` or `rem` outside the tokens is rounded where it is written.
+
+What is centred stands on a whole pixel as well: a column takes its left edge from `round(down, …, 1px)`, never `auto` (in a room of an odd width `auto` puts every line of it between two pixels), and a thing brought back over the middle of its place uses `translate: var(--half)`, never `-50%`.
+
 ### 2.3 Space, size, shape
 
 - **Space:** 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48. Nothing else.

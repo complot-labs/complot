@@ -92,8 +92,18 @@ export const agentStrings = defineStrings({
     checkInWaiting: (name: string, minutes: number, text: string) =>
       `${name} has waited ${minutes} min for you: ${text}`,
     checkInFailed: (name: string, error: string) => `${name} failed: ${error}`,
-    checkInSkipped: (name: string, routine: string) =>
-      `${name}: the routine “${routine}” was skipped because its previous run was still going`,
+    // One line for every fire skipped of a routine: it counts them.
+    checkInSkipped: (name: string, routine: string, count: number, waiting: boolean) =>
+      `${name}: the routine “${routine}” was skipped${count === 1 ? '' : ` ${count} times`} because its previous run ${waiting ? 'waits for your answer' : 'was still going'}`,
+    // Runs whose time passed with the app closed or the computer asleep: one line for them all.
+    missedRun: (name: string, when: string) => `Missed “${name}” ${when}`,
+    missedRuns: (list: string) => `Missed: ${list}`,
+    missedItem: (name: string, when: string, count: number) =>
+      count === 1 ? `“${name}” ${when}` : `“${name}” ${count} times, the last ${when}`,
+    missedAt: (time: string, day: string | null) =>
+      day === null ? `at ${time}` : `on ${day} at ${time}`,
+    routineResume: (agent: string, name: string) =>
+      `${agent} wants to turn the routine “${name}” back on`,
     checkInMany: (count: number) => `${count} things need a look:`,
     // Rooms: the engine's notices about a member.
     roomRequest: (name: string, title: string) =>
@@ -193,8 +203,16 @@ export const agentStrings = defineStrings({
     checkInWaiting: (name: string, minutes: number, text: string) =>
       `${name} lleva ${minutes} min esperando respuesta: ${text}`,
     checkInFailed: (name: string, error: string) => `${name} falló: ${error}`,
-    checkInSkipped: (name: string, routine: string) =>
-      `${name}: la rutina «${routine}» se saltó porque la ejecución anterior seguía en marcha`,
+    checkInSkipped: (name: string, routine: string, count: number, waiting: boolean) =>
+      `${name}: la rutina «${routine}» se saltó${count === 1 ? '' : ` ${count} veces`} porque la ejecución anterior ${waiting ? 'espera una respuesta' : 'seguía en marcha'}`,
+    missedRun: (name: string, when: string) => `No se ejecutó «${name}» ${when}`,
+    missedRuns: (list: string) => `No se ejecutaron: ${list}`,
+    missedItem: (name: string, when: string, count: number) =>
+      count === 1 ? `«${name}» ${when}` : `«${name}» ${count} veces, la última ${when}`,
+    missedAt: (time: string, day: string | null) =>
+      `${day === null ? '' : `el ${day} `}a ${time.startsWith('1:') ? 'la' : 'las'} ${time}`,
+    routineResume: (agent: string, name: string) =>
+      `${agent} quiere volver a activar la rutina «${name}»`,
     checkInMany: (count: number) => `${count} cosas requieren atención:`,
     roomRequest: (name: string, title: string) =>
       `${name} requiere atención en su conversación de esta sala: ${title}`,
@@ -273,6 +291,8 @@ export const watchStrings = defineStrings({
       `The watch “${name}” failed: what it checked is no longer there. Ask ${agent} to watch it again.`,
     stoppedFailing: (name: string) =>
       `The watch “${name}” failed 3 checks in a row. Turn it on to try again.`,
+    stoppedTurns: (name: string, agent: string) =>
+      `The watch “${name}” saw a change and ${agent} failed 3 times with it. Turn it on to try again.`,
     ceiling: (name: string, perHour: number) =>
       `The watch “${name}” changed more than ${perHour === 1 ? 'once' : `${perHour} times`} this hour. The rest waits for the next hour.`,
     endedByDate: 'Its end date came',
@@ -292,6 +312,8 @@ export const watchStrings = defineStrings({
       `La vigilancia «${name}» falló: lo que revisaba ya no está. Se le puede pedir a ${agent} que lo vigile de nuevo.`,
     stoppedFailing: (name: string) =>
       `La vigilancia «${name}» falló 3 revisiones seguidas. Se puede volver a activar para probar de nuevo.`,
+    stoppedTurns: (name: string, agent: string) =>
+      `La vigilancia «${name}» vio un cambio y ${agent} falló 3 veces con él. Se puede volver a activar para probar de nuevo.`,
     ceiling: (name: string, perHour: number) =>
       `La vigilancia «${name}» cambió más de ${perHour === 1 ? 'una vez' : `${perHour} veces`} en esta hora. El resto espera a la hora siguiente.`,
     endedByDate: 'Llegó su fecha de fin',

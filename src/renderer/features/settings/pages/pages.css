@@ -324,13 +324,13 @@
 @layer components {
   /* ── Shortcuts ────────────────────────────────────────────────────────── */
   .settings-shortcut-filter {
-    width: 12.5rem;
+    width: round(12.5rem, 1px);
   }
   .settings-recorder {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 5.5rem;
+    min-width: round(5.5rem, 1px);
     height: var(--h-control-sm);
     padding-inline: var(--space-8);
     border-radius: var(--r-md);
@@ -489,7 +489,7 @@
   }
   .settings-fact {
     display: grid;
-    grid-template-columns: 11rem minmax(0, 1fr);
+    grid-template-columns: round(11rem, 1px) minmax(0, 1fr);
     gap: var(--space-12);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -548,7 +548,7 @@
   }
   .settings-script-row {
     display: grid;
-    grid-template-columns: 9rem minmax(0, 1fr) auto;
+    grid-template-columns: round(9rem, 1px) minmax(0, 1fr) auto;
     gap: var(--space-6);
     width: 100%;
   }

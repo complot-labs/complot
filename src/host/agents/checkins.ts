@@ -167,6 +167,20 @@ export class CheckInStore {
       .run(CHECK_INS_KEPT);
   }
 
+  get(id: string): CheckIn | null {
+    const row = this.#db.prepare('SELECT * FROM agents_checkins WHERE id = ?').get(id) as
+      | Row
+      | undefined;
+    return row === undefined ? null : toCheckIn(row);
+  }
+
+  /** One of its lines says more now (`facts` is the whole list). */
+  setFacts(id: string, facts: readonly CheckInFact[]): void {
+    this.#db
+      .prepare('UPDATE agents_checkins SET facts = ? WHERE id = ?')
+      .run(JSON.stringify(facts), id);
+  }
+
   /** Newest first. */
   list(limit: number): CheckIn[] {
     const rows = this.#db

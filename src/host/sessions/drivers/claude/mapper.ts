@@ -100,6 +100,8 @@ export class ClaudeMapper {
   readonly #blocks = new Map<number, Block>();
   readonly #tools = new Map<string, ToolCall>();
   readonly #denied = new Set<string>();
+  /** The turn's own calls with no result yet, also those not drawn (a sub-agent is one call). */
+  readonly #calls = new Set<string>();
   #contextTokens: number | null = null;
   #counter = 0;
   /** The session's slash commands by name, once it said; null before. */
@@ -114,6 +116,11 @@ export class ClaudeMapper {
 
   get sessionId(): string | null {
     return this.#sessionId;
+  }
+
+  /** A command, a call or a sub-agent of the turn still runs. */
+  get working(): boolean {
+    return this.#calls.size > 0;
   }
 
   /** The person asked to stop: the next result ends the turn as interrupted. */
@@ -347,6 +354,10 @@ export class ClaudeMapper {
       }
       return;
     }
+    for (const block of content.map(obj)) {
+      const id = block?.type === 'tool_use' ? str(block.id) : null;
+      if (id !== null) this.#calls.add(id);
+    }
     const messageId = str(message.id) ?? `m${++this.#counter}`;
     // The full message can arrive before its stream closes the block: when
     // this message was streamed, its text and thinking are already covered.
@@ -421,6 +432,7 @@ export class ClaudeMapper {
     for (const block of results) {
       const id = str(block.tool_use_id);
       if (id === null) continue;
+      this.#calls.delete(id);
       const call = this.#tools.get(id);
       if (call === undefined || call.status !== 'running') continue;
       const failed = block.is_error === true;
@@ -473,6 +485,7 @@ export class ClaudeMapper {
     this.#interrupting = false;
     this.#tools.clear();
     this.#denied.clear();
+    this.#calls.clear();
     this.#blocks.clear();
   }
 

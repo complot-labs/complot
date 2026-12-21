@@ -297,7 +297,18 @@ export type RunOutcome =
   /** Its time passed while the app was not running or the computer slept. */
   | 'missed'
   /** Its time came while the previous run still ran. */
-  | 'skipped';
+  | 'skipped'
+  /** Its tool was at its plan's limit or signed out: it runs again, once, when that is over. */
+  | 'postponed';
+
+/**
+ * What an agent's tool makes its work wait for: its plan's limit, or the person signing in.
+ * `until`: when it is over, if the tool said.
+ */
+export interface ToolWait {
+  readonly for: 'limit' | 'signIn';
+  readonly until: number | null;
+}
 
 export interface Routine {
   readonly id: string;
@@ -325,6 +336,10 @@ export interface Routine {
   readonly lastOutcome: RunOutcome | null;
   /** `lastOutcome` is `skipped`: what held that fire back (the fire's own time is `lastRunAt`). */
   readonly lastHold?: RunHold | null;
+  /** `lastOutcome` is `missed`: the last time that passed with the app closed or asleep. */
+  readonly missedAt?: number | null;
+  /** A run of it waits for its tool: it runs once, by itself, when that is over. */
+  readonly waits?: ToolWait | null;
   /** Failures in a row; three pause the routine. */
   readonly failures: number;
   readonly running: boolean;
@@ -969,6 +984,8 @@ export type WatchOutcome =
 
 /** Why a look failed, for an interface to word. */
 export type WatchFailure =
+  /** The look saw a change and the turn that told it failed: it is told again. */
+  | 'turn'
   | 'lapsed'
   | 'noLister'
   | 'unreachable'
@@ -997,9 +1014,10 @@ export interface WatchLook {
   readonly threadId: string | null;
   /**
    * For `held`: what held the change back: the last wake still running or waiting for the
-   * person, or it came less than a minute ago (`window`).
+   * person, it came less than a minute ago (`window`), or the agent's tool is at its plan's
+   * limit (`limit`) or signed out (`signIn`).
    */
-  readonly held?: 'running' | 'waiting' | 'window' | null;
+  readonly held?: 'running' | 'waiting' | 'window' | 'limit' | 'signIn' | null;
 }
 
 /** A new connected app, with its secret values (stored encrypted, never returned). */
@@ -1125,6 +1143,8 @@ export const DELEGATION_REASONS = [
   'cancelled',
   'failed',
   'appStopped',
+  /** It waited behind a turn that failed or was stopped, and never started. */
+  'notStarted',
 ] as const;
 export type DelegationReason = (typeof DELEGATION_REASONS)[number];
 

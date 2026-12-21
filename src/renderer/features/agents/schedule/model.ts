@@ -44,8 +44,9 @@ export interface ScheduleParts {
 
 /** Ended (by its date, its agent or the person). A one-time routine that ran is not: it is done, and reads under Before with its run. */
 const isEnded = (routine: Routine): boolean => routine.ended != null && routine.ended.by !== 'ran';
-/** A one-time routine that ran: under Before only. */
-const ranOnce = (routine: Routine): boolean => routine.ended?.by === 'ran';
+/** A one-time routine whose time has passed, whether it ran or was missed: under Before only. */
+const ranOnce = (routine: Routine): boolean =>
+  routine.ended?.by === 'ran' || (!routine.active && routine.pausedReason === 'finished');
 
 /**
  * The groups of the schedule at `now`. A routine that runs now stands in Now only: Run now moves

@@ -30,6 +30,9 @@ export const claudeStrings = defineStrings({
     compacted: 'The conversation was compacted to free context',
     limitReached: 'The usage limit was reached',
     processExited: (code: string) => `Claude Code exited (${code})`,
+    /** Why a turn nobody watched was ended. */
+    silent: (minutes: number) =>
+      `Claude Code said nothing for ${minutes === 1 ? '1 minute' : `${minutes} minutes`}`,
   },
   es: {
     notInstalled: 'Claude Code no está instalado. Instalarlo y volver a verificar.',
@@ -58,6 +61,8 @@ export const claudeStrings = defineStrings({
     compacted: 'La conversación se compactó para liberar contexto',
     limitReached: 'Se alcanzó el límite de uso',
     processExited: (code: string) => `Claude Code terminó (${code})`,
+    silent: (minutes: number) =>
+      `Claude Code no dijo nada en ${minutes === 1 ? '1 minuto' : `${minutes} minutos`}`,
   },
 });
 
