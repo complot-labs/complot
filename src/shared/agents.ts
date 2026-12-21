@@ -108,6 +108,12 @@ export interface Agent {
    * puts it first. Set with `agents.setPrimary` or `agents.createPrimary`.
    */
   readonly primary: boolean;
+  /**
+   * Its sessions carry the person's own setup of the coding tool too: their plugins, tool servers,
+   * hooks and global notes. Off unless the person turns it on (a tool with the `ownSetup`
+   * capability; any other always loads what it finds).
+   */
+  readonly personSetup?: boolean;
 }
 
 /**
@@ -152,6 +158,8 @@ export interface AgentPatch {
   readonly pinned: boolean | null;
   /** Leave out (or `null`) to keep it. */
   readonly spending?: SpendingRule | null;
+  /** Leave out (or `null`) to keep it. */
+  readonly personSetup?: boolean | null;
 }
 
 // -------------------------------------------------------------------- state
@@ -299,6 +307,13 @@ export type RunOutcome =
   /** Its time came while the previous run still ran. */
   | 'skipped';
 
+/**
+ * Where a routine runs: the agent's main conversation, one of its own that goes on, or a new one
+ * for each run (the cheapest: no run carries what the ones before it said).
+ */
+export const ROUTINE_TARGETS = ['main', 'own', 'each'] as const;
+export type RoutineTarget = (typeof ROUTINE_TARGETS)[number];
+
 export interface Routine {
   readonly id: string;
   readonly agentId: string;
@@ -308,9 +323,8 @@ export interface Routine {
   readonly schedule: RoutineSchedule;
   /** IANA time zone, e.g. `Europe/Madrid`. */
   readonly timeZone: string;
-  /** Where it runs: the agent's main conversation, or a conversation of its own. */
-  readonly target: 'main' | 'own';
-  /** Its own conversation, once created (`target: 'own'`). */
+  readonly target: RoutineTarget;
+  /** Its own conversation, once created (`own`), or its last run's (`each`). */
   readonly threadId: string | null;
   readonly active: boolean;
   /**
@@ -353,7 +367,7 @@ export interface RoutineDraft {
   readonly schedule: RoutineSchedule;
   /** `null`: this computer's time zone. */
   readonly timeZone: string | null;
-  readonly target: 'main' | 'own';
+  readonly target: RoutineTarget;
   /** Why it exists; left out by older callers. */
   readonly reason?: string | null;
   /**
@@ -369,7 +383,7 @@ export interface RoutinePatch {
   readonly instruction: string | null;
   readonly schedule: RoutineSchedule | null;
   readonly timeZone: string | null;
-  readonly target: 'main' | 'own' | null;
+  readonly target: RoutineTarget | null;
   /** Left out (or `null`) to keep it. */
   readonly reason?: string | null;
   readonly life?: Life | null;
@@ -1149,6 +1163,8 @@ export interface ProposedRoutine {
   readonly instruction: string;
   readonly schedule: RoutineSchedule;
   readonly timeZone: string;
+  /** Where it would run; left out: the main conversation. */
+  readonly target?: RoutineTarget;
 }
 
 /**

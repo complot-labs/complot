@@ -42,7 +42,8 @@ export type Capability =
   | 'fork'
   | 'limits' // the tool reports plan usage and reset times
   | 'tools' // the tool accepts the app's tool servers (browser, memory…)
-  | 'instructions'; // extra instructions can be attached to a session
+  | 'instructions' // extra instructions can be attached to a session
+  | 'ownSetup'; // a session can start without the person's own setup of the tool
 
 export interface ProviderStatus {
   readonly id: ProviderId;

@@ -11,6 +11,7 @@ import {
   type BriefingTime,
   MEMORY_KINDS,
   type MemoryKind,
+  ROUTINE_TARGETS,
   type RoutineDraft,
   type RoutinePatch,
   SPENDING_RULES,
@@ -196,6 +197,7 @@ function patchOf(value: unknown): AgentPatch {
       p.controls === null || p.controls === undefined ? null : stringRecord(p.controls, 'controls'),
     browserMode: oneOfOrNull<PolicyMode>(p.browserMode, POLICY_MODES, 'browserMode'),
     spending: oneOfOrNull<SpendingRule>(p.spending, SPENDING_RULES, 'spending'),
+    personSetup: boolOrNull(p.personSetup, 'personSetup'),
     tools: toolsOf(p.tools),
     folders: p.folders === null || p.folders === undefined ? null : foldersOf(p.folders),
     pinned: boolOrNull(p.pinned, 'pinned'),
@@ -222,7 +224,7 @@ function routineDraftOf(value: unknown): RoutineDraft {
     instruction: str(p.instruction, 'instruction', 10_000),
     schedule: obj(p.schedule, 'schedule') as unknown as RoutineDraft['schedule'],
     timeZone: strOrNull(p.timeZone, 'timeZone', 64),
-    target: oneOf(p.target ?? 'main', ['main', 'own'] as const, 'target'),
+    target: oneOf(p.target ?? 'main', ROUTINE_TARGETS, 'target'),
     ...(p.reason === undefined ? {} : { reason: strOrNull(p.reason, 'reason', 1000) }),
     ...(life === undefined ? {} : { life }),
   };
@@ -238,7 +240,7 @@ function routinePatchOf(value: unknown): RoutinePatch {
         ? null
         : (obj(p.schedule, 'schedule') as unknown as RoutinePatch['schedule']),
     timeZone: strOrNull(p.timeZone, 'timeZone', 64),
-    target: oneOfOrNull(p.target, ['main', 'own'] as const, 'target'),
+    target: oneOfOrNull(p.target, ROUTINE_TARGETS, 'target'),
     reason: strOrNull(p.reason, 'reason', 1000),
     life: lifeParam(p.life) ?? null,
   };

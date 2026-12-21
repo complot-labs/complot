@@ -14,6 +14,7 @@ import type {
   Routine,
   RoutineRun,
   RoutineSchedule,
+  RoutineTarget,
   Weekday,
 } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
@@ -61,7 +62,7 @@ interface Draft {
   readonly hours: number;
   readonly days: readonly Weekday[];
   readonly cron: string;
-  readonly target: 'main' | 'own';
+  readonly target: RoutineTarget;
   /** Why it exists, in the person's words. */
   readonly reason: string;
   readonly lasts: Lasts;
@@ -543,6 +544,7 @@ function RoutineForm({
             options={[
               { value: 'main', label: s.routineWhereMain },
               { value: 'own', label: s.routineWhereOwn },
+              { value: 'each', label: s.routineWhereEach },
             ]}
           />
         </div>
@@ -786,7 +788,7 @@ function RoutineRow({
   const remove = (): void => {
     void confirm({
       title: s.routineDeleteTitle(routine.name),
-      body: s.routineDeleteBody,
+      body: routine.target === 'each' ? s.routineDeleteBodyEach : s.routineDeleteBody,
       confirmLabel: s.routineDelete,
       danger: true,
     }).then((yes) => {

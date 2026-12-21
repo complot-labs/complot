@@ -369,7 +369,7 @@ export class WatchStore {
         kind,
         draft.name.replace(/\s+/g, ' ').trim(),
         target === null ? null : JSON.stringify(target),
-        JSON.stringify(draft.test ?? { kind: 'changes' }),
+        JSON.stringify(draft.test ?? { kind: 'changes', byDefault: true }),
         draft.instruction.trim(),
         Math.ceil(every / 60),
         every,
@@ -475,6 +475,13 @@ export class WatchStore {
     this.#db
       .prepare('UPDATE agents_watches SET asked = ? WHERE id = ?')
       .run(JSON.stringify(asked), id);
+  }
+
+  /** What it follows is a list and nobody chose a test: a new item wakes the agent, nothing else. */
+  watchForNewItems(id: string): void {
+    this.#db
+      .prepare('UPDATE agents_watches SET test = ? WHERE id = ?')
+      .run(JSON.stringify({ kind: 'gains' } satisfies WatchTest), id);
   }
 
   /** A watch stops looking on its own, after failed looks. */
@@ -1253,6 +1260,9 @@ export class WatchRunner {
     if (watch.baseline === null) {
       // The first look learns what is there: only a change after it wakes the agent. A test
       // already true now does not fire until it was false once (the start said so).
+      if (watch.test.kind === 'changes' && watch.test.byDefault === true && now.ids !== null) {
+        store.watchForNewItems(watch.id);
+      }
       store.looked(watch.id, {
         at,
         last: now,

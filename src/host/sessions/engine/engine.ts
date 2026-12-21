@@ -69,6 +69,7 @@ import type {
   SessionContribution,
   SessionContributor,
   SessionsEvent,
+  TurnNote,
   TurnOutcome,
 } from './service';
 import type { SessionStore, ThreadRecord } from './store';
@@ -232,6 +233,7 @@ export class SessionEngine {
   readonly #runtimes = new Map<string, Runtime>();
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
+  readonly #turnNotes = new Set<TurnNote>();
   readonly #carrySources = new Set<CarrySource>();
   readonly #guards = new Set<SendGuard>();
   readonly #screens = new Set<RequestScreen>();
@@ -1154,6 +1156,21 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  addTurnNote(note: TurnNote): () => void {
+    this.#turnNotes.add(note);
+    return () => this.#turnNotes.delete(note);
+  }
+
+  /** What the thread's owner adds behind a message; nothing behind a command, which it would become part of. */
+  #noted(threadId: string, text: string): string {
+    if (this.#turnNotes.size === 0 || /^\s*\/\S/.test(text)) return text;
+    const thread = this.#toThread(this.#requireThread(threadId));
+    const notes = [...this.#turnNotes]
+      .map((note) => note(thread))
+      .filter((note): note is string => note !== null && note !== '');
+    return [text, ...notes].join('\n\n');
+  }
+
   addCarrySource(source: CarrySource): () => void {
     this.#carrySources.add(source);
     return () => this.#carrySources.delete(source);
@@ -1476,9 +1493,11 @@ export class SessionEngine {
     // What the tool closed unanswered since its last message, it hears before this one.
     const untold = runtime.untold.splice(0);
     try {
-      await session.send(
-        untold.length === 0 ? told : { ...told, text: `${untoldNote(untold)}\n\n${told.text}` },
-      );
+      const text = this.#noted(runtime.threadId, told.text);
+      await session.send({
+        ...told,
+        text: untold.length === 0 ? text : `${untoldNote(untold)}\n\n${text}`,
+      });
     } catch (error) {
       runtime.untold.unshift(...untold);
       if (turn.ended) return;
@@ -1525,6 +1544,9 @@ export class SessionEngine {
         instructions: extras.instructions,
         toolServers: extras.toolServers,
         additionalDirectories: extras.additionalDirectories,
+        ...(extras.withoutPersonSetup && status?.capabilities.includes('ownSetup') === true
+          ? { withoutPersonSetup: true }
+          : {}),
         onEvent: (event) => {
           if (runtime.generation !== generation && event.type !== 'session') return;
           this.#onEvent(runtime, event);
@@ -1559,6 +1581,7 @@ export class SessionEngine {
     toolServers: ToolServerRef[];
     env: Record<string, string>;
     additionalDirectories: string[];
+    withoutPersonSetup: boolean;
   }> {
     const thread = this.#toThread(record);
     const parts: SessionContribution[] = [];
@@ -1585,6 +1608,7 @@ export class SessionEngine {
       additionalDirectories: [
         ...new Set(parts.flatMap((part) => part.additionalDirectories ?? [])),
       ],
+      withoutPersonSetup: parts.some((part) => part.withoutPersonSetup === true),
     };
   }
 

@@ -382,13 +382,6 @@ export class BrowserTools {
   definition(): ToolsetDefinition<BrowserToolOptions> {
     return {
       id: 'browser',
-      instructions: [
-        'A web browser inside the app. Call read to see the page as an outline: each element you can use has a reference such as [e7].',
-        'Act with click, type, press, select, scroll, hover and drag using those references; after a page changes, read again (old references stop working).',
-        'Use find to locate one element by description and text for the readable text of a page. Results come in pages: ask for the next page when told there is more.',
-        'Some actions ask the person first; a "no" is final for that action. When a page needs the person (a sign-in, a captcha, a choice only they can make), call ask_person.',
-        'A sign-in is always theirs: never type a password or a code, never try credentials. Call ask_person with signIn true; they sign in on that page themselves, and you go on once they hand it back.',
-      ].join(' '),
       parseOptions: parseBrowserOptions,
       onRevoke: (grant) => this.#grants.delete(grant.id),
       tools: this.#tools(),
@@ -450,32 +443,24 @@ export class BrowserTools {
   // -------------------------------------------------------------- tools
 
   #tools(): ToolDefinition<BrowserToolOptions>[] {
-    const tabIdProp = {
-      type: 'string',
-      description: 'A tab id from tabs. Default: the current tab.',
-      maxLength: 64,
-    } as const;
-    const refProp = (what: string) =>
-      ({
-        type: 'string',
-        description: `${what}: a reference from read or find, like e7.`,
-        maxLength: 16,
-      }) as const;
+    // Said once, where it is first needed: `tabs` says what a tabId is and `read` what a
+    // reference is. Every session pays for each word of every tool.
+    const tabIdProp = { type: 'string', maxLength: 64 } as const;
+    const refProp = { type: 'string', maxLength: 16 } as const;
     return [
       {
         name: 'tabs',
         description:
-          'Lists the open tabs, opens a new one, switches the current tab, or closes a tab you opened.',
+          'Lists the open tabs (default), opens one, switches the current one, or closes one you opened. Every tool takes a tabId from this list; without it, the current tab.',
         inputSchema: {
           type: 'object',
           properties: {
             action: {
               type: 'string',
               enum: ['list', 'new', 'switch', 'close'],
-              description: 'Default list.',
             },
             tabId: tabIdProp,
-            url: { type: 'string', description: 'For new: the address to open.', maxLength: 4096 },
+            url: { type: 'string', description: 'For new.', maxLength: 4096 },
           },
           additionalProperties: false,
         },
@@ -484,15 +469,11 @@ export class BrowserTools {
       {
         name: 'navigate',
         description:
-          'Opens an address in the current tab (a new tab when none is open), or goes back, forward, or reloads. Waits for the page to load.',
+          'Opens an address (host:port means http), or goes back, forward, or reloads. Waits for the page to load.',
         inputSchema: {
           type: 'object',
           properties: {
-            url: {
-              type: 'string',
-              description: 'http or https address; host:port means http.',
-              maxLength: 4096,
-            },
+            url: { type: 'string', maxLength: 4096 },
             action: { type: 'string', enum: ['back', 'forward', 'reload'] },
             tabId: tabIdProp,
           },
@@ -504,19 +485,14 @@ export class BrowserTools {
       {
         name: 'read',
         description:
-          'The page as a compact outline of what a person sees: roles, names, values and references like [e7]. By default only what is in view; scope "page" reads it all. Filter "interactive" lists only what can be used.',
+          'The page as an outline of what a person sees: roles, names, values and references like [e7], which the other tools take as ref. After the page changes, read again: old references stop working. Default: all that is in view, in pages.',
         inputSchema: {
           type: 'object',
           properties: {
-            filter: { type: 'string', enum: ['all', 'interactive'], description: 'Default all.' },
-            scope: { type: 'string', enum: ['viewport', 'page'], description: 'Default viewport.' },
-            within: refProp('Only inside this element'),
-            page: {
-              type: 'integer',
-              minimum: 1,
-              maximum: 100,
-              description: 'Result page, from 1.',
-            },
+            filter: { type: 'string', enum: ['all', 'interactive'] },
+            scope: { type: 'string', enum: ['viewport', 'page'] },
+            within: { ...refProp, description: 'Only inside this element.' },
+            page: { type: 'integer', minimum: 1, maximum: 100 },
             tabId: tabIdProp,
           },
           additionalProperties: false,
@@ -526,13 +502,12 @@ export class BrowserTools {
       },
       {
         name: 'find',
-        description:
-          'Finds elements by a short description ("search box", "Save button") anywhere on the page.',
+        description: 'Finds elements anywhere on the page by a few words (“Save button”).',
         inputSchema: {
           type: 'object',
           properties: {
             query: { type: 'string', maxLength: 200 },
-            limit: { type: 'integer', minimum: 1, maximum: 30, description: 'Default 8.' },
+            limit: { type: 'integer', minimum: 1, maximum: 30 },
             tabId: tabIdProp,
           },
           required: ['query'],
@@ -547,7 +522,7 @@ export class BrowserTools {
         inputSchema: {
           type: 'object',
           properties: {
-            within: refProp('Only this element'),
+            within: refProp,
             page: { type: 'integer', minimum: 1, maximum: 200 },
             tabId: tabIdProp,
           },
@@ -558,13 +533,13 @@ export class BrowserTools {
       },
       {
         name: 'click',
-        description: 'Clicks an element the way a person would (scrolls it into view first).',
+        description: 'Clicks an element; scrolls it into view first.',
         inputSchema: {
           type: 'object',
           properties: {
-            ref: refProp('The element'),
+            ref: refProp,
             button: { type: 'string', enum: ['left', 'right', 'middle'] },
-            double: { type: 'boolean', description: 'Double click.' },
+            double: { type: 'boolean' },
             modifiers: {
               type: 'array',
               items: { type: 'string', enum: ['Control', 'Shift', 'Alt', 'Meta'] },
@@ -582,7 +557,7 @@ export class BrowserTools {
         description: 'Moves the pointer over an element (menus, tooltips).',
         inputSchema: {
           type: 'object',
-          properties: { ref: refProp('The element'), tabId: tabIdProp },
+          properties: { ref: refProp, tabId: tabIdProp },
           required: ['ref'],
           additionalProperties: false,
         },
@@ -591,13 +566,13 @@ export class BrowserTools {
       {
         name: 'type',
         description:
-          'Types text into a field. Replaces what is there unless clear is false. submit presses Enter afterwards.',
+          'Types text into a field, in place of what is there unless clear is false. submit presses Enter after.',
         inputSchema: {
           type: 'object',
           properties: {
-            ref: refProp('The field'),
+            ref: refProp,
             text: { type: 'string', maxLength: 20_000 },
-            clear: { type: 'boolean', description: 'Default true.' },
+            clear: { type: 'boolean' },
             submit: { type: 'boolean' },
             tabId: tabIdProp,
           },
@@ -609,12 +584,12 @@ export class BrowserTools {
       {
         name: 'press',
         description:
-          'Presses a key or a chord: Enter, Escape, Tab, ArrowDown, Control+A. With ref, focuses that element first.',
+          'Presses a key or a chord (Enter, ArrowDown, Control+A). With ref, focuses that element first.',
         inputSchema: {
           type: 'object',
           properties: {
             key: { type: 'string', maxLength: 40 },
-            ref: refProp('Element to focus first'),
+            ref: refProp,
             tabId: tabIdProp,
           },
           required: ['key'],
@@ -624,12 +599,11 @@ export class BrowserTools {
       },
       {
         name: 'select',
-        description:
-          'Chooses options in a list box (select element) by their visible text or value.',
+        description: 'Chooses options in a list box by their text or value.',
         inputSchema: {
           type: 'object',
           properties: {
-            ref: refProp('The list box'),
+            ref: refProp,
             values: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 50 },
             tabId: tabIdProp,
           },
@@ -641,18 +615,13 @@ export class BrowserTools {
       {
         name: 'scroll',
         description:
-          'Scrolls the page, or inside an element when ref is given with a direction. With only ref, scrolls that element into view.',
+          'Scrolls the page, by default most of a screen (amount: pixels); with ref and a direction, inside that element; with ref alone, brings it into view.',
         inputSchema: {
           type: 'object',
           properties: {
             direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
-            amount: {
-              type: 'integer',
-              minimum: 1,
-              maximum: 20_000,
-              description: 'Pixels. Default most of a screen.',
-            },
-            ref: refProp('The element'),
+            amount: { type: 'integer', minimum: 1, maximum: 20_000 },
+            ref: refProp,
             tabId: tabIdProp,
           },
           additionalProperties: false,
@@ -665,8 +634,8 @@ export class BrowserTools {
         inputSchema: {
           type: 'object',
           properties: {
-            from: refProp('What to drag'),
-            to: refProp('Where to drop it'),
+            from: refProp,
+            to: refProp,
             tabId: tabIdProp,
           },
           required: ['from', 'to'],
@@ -677,19 +646,14 @@ export class BrowserTools {
       {
         name: 'wait',
         description:
-          'Waits until a text appears (or, with gone, disappears) on the page, or for a number of milliseconds. Gives up after timeout.',
+          'Waits until a text appears (with gone, disappears), or for ms milliseconds. Gives up after timeout, default 10000.',
         inputSchema: {
           type: 'object',
           properties: {
             text: { type: 'string', maxLength: 500 },
             gone: { type: 'boolean' },
             ms: { type: 'integer', minimum: 1, maximum: WAIT_MAX_MS },
-            timeout: {
-              type: 'integer',
-              minimum: 100,
-              maximum: WAIT_MAX_MS,
-              description: 'Default 10000.',
-            },
+            timeout: { type: 'integer', minimum: 100, maximum: WAIT_MAX_MS },
             tabId: tabIdProp,
           },
           additionalProperties: false,
@@ -699,12 +663,12 @@ export class BrowserTools {
       },
       {
         name: 'screenshot',
-        description: 'A picture of what is in view, of one element, or of the whole page.',
+        description: 'A picture of what is in view, of one element, or of the full page.',
         inputSchema: {
           type: 'object',
           properties: {
-            ref: refProp('Only this element'),
-            full: { type: 'boolean', description: 'The whole page, up to 4000 pixels tall.' },
+            ref: refProp,
+            full: { type: 'boolean' },
             tabId: tabIdProp,
           },
           additionalProperties: false,
@@ -715,11 +679,11 @@ export class BrowserTools {
       {
         name: 'upload',
         description:
-          'Puts files into a file field. Only files inside the folders this session may upload from.',
+          'Puts files into a file field: only from the folders this session may upload from.',
         inputSchema: {
           type: 'object',
           properties: {
-            ref: refProp('The file field'),
+            ref: refProp,
             paths: { type: 'array', items: { type: 'string', maxLength: 1024 }, maxItems: 10 },
             tabId: tabIdProp,
           },
@@ -745,19 +709,16 @@ export class BrowserTools {
       {
         name: 'ask_person',
         description:
-          'Asks the person to take over the page (to sign in, solve a check, or decide something) and waits until they hand it back. Returns their note.',
+          'Asks the person to take over the page (to sign in, solve a check, decide something) and waits until they hand it back. A sign-in is always theirs: signIn true, and never type a password or a code yourself.',
         inputSchema: {
           type: 'object',
           properties: {
             reason: {
               type: 'string',
               maxLength: 300,
-              description: 'One sentence the person sees.',
+              description: 'One sentence they see.',
             },
-            signIn: {
-              type: 'boolean',
-              description: 'The page wants a sign-in: the person signs in themselves.',
-            },
+            signIn: { type: 'boolean' },
             tabId: tabIdProp,
           },
           required: ['reason'],
@@ -768,21 +729,13 @@ export class BrowserTools {
       {
         name: 'request_purchase',
         description:
-          'Asks the person before the one action that places an order, pays, transfers or bets on the current page. Give what is bought, from whom and the total with its currency, exactly as the page shows them. Once they allow it, make that one final click within two minutes; a second purchase needs a second request.',
+          'Asks the person before the one action that places an order, pays, transfers or bets. Give the item, the seller and the total with its currency exactly as the page shows them (42.50 EUR). Once they allow it, make that one final click within two minutes; another purchase needs another request.',
         inputSchema: {
           type: 'object',
           properties: {
-            item: { type: 'string', maxLength: 200, description: 'What is bought or paid for.' },
-            seller: {
-              type: 'string',
-              maxLength: 120,
-              description: 'Who is paid: the shop or person.',
-            },
-            total: {
-              type: 'string',
-              maxLength: 60,
-              description: 'The total with its currency, as the page shows it (42.50 EUR).',
-            },
+            item: { type: 'string', maxLength: 200 },
+            seller: { type: 'string', maxLength: 120 },
+            total: { type: 'string', maxLength: 60 },
             tabId: tabIdProp,
           },
           required: ['item', 'seller', 'total'],
@@ -800,12 +753,8 @@ export class BrowserTools {
    * join the list, and a picture of it, under the same names.
    */
   #panelTools(): ToolDefinition<BrowserToolOptions>[] {
-    const tabId = {
-      type: 'string',
-      description:
-        'A tab id from tabs (device: the Device tab). Default: the page the side panel shows.',
-      maxLength: 64,
-    } as const;
+    // What it means is said by `tabs`, once.
+    const tabId = { type: 'string', maxLength: 64 } as const;
     const looks = new Set<string>(PANEL_LOOKS);
     const own = new Map(this.#tools().map((tool) => [tool.name, tool]));
     const reused = (name: string): ToolDefinition<BrowserToolOptions> => {
@@ -833,7 +782,7 @@ export class BrowserTools {
       {
         name: 'tabs',
         description:
-          'Lists the tabs of this thread’s side panel that can be looked at: the person’s pages and its Device tab, beside the chat.',
+          'Lists the tabs of this thread’s side panel: the person’s pages and its Device tab, beside the chat. The other tools take a tabId from it (device: the Device tab); without one, the page the panel shows.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true },
         run: async (_input, context) => this.#panelList(context),
@@ -849,11 +798,7 @@ export class BrowserTools {
         inputSchema: {
           type: 'object',
           properties: {
-            ref: {
-              type: 'string',
-              description: 'Only this element: a reference from read or find, like e7.',
-              maxLength: 16,
-            },
+            ref: { type: 'string', description: 'Only this element.', maxLength: 16 },
             part: {
               type: 'integer',
               minimum: 1,
