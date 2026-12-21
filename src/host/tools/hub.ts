@@ -165,12 +165,16 @@ export class ToolHub implements ToolsService {
     this.#o.log.info('grant', { grant: record.info.id, toolsets, label: request.label });
     this.#grantsChanged();
 
-    const servers: ToolServerRef[] = toolsets.map((id) => ({
-      name: appServerName(id),
-      url: `${server.origin}/mcp/${id}`,
-      headers: { Authorization: `Bearer ${token}` },
-      own: true,
-    }));
+    const servers: ToolServerRef[] = toolsets.map((id) => {
+      const allowAhead = this.#toolsets.get(id)?.allowAhead;
+      return {
+        name: appServerName(id),
+        url: `${server.origin}/mcp/${id}`,
+        headers: { Authorization: `Bearer ${token}` },
+        // A toolset that asks nothing itself names what may go through ahead of time.
+        ...(allowAhead === undefined ? { own: true } : { allowAhead: [...allowAhead] }),
+      };
+    });
     // A connected app is someone else's server: it follows the access mode.
     relaySpecs.forEach((spec: RelaySpec, index) => {
       servers.push({

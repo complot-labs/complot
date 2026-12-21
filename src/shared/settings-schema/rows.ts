@@ -528,32 +528,17 @@ const browserRows: readonly RowSpec[] = [
     keywords: { en: ['ram', 'cpu'], es: ['ram', 'cpu'] },
   },
   {
-    id: 'code-tools',
+    id: 'code-look',
     page: 'browser',
     card: 'agents',
-    label: t('codeTools'),
-    setting: 'browser.codeTools',
-    tooltip: t('codeToolsTip'),
+    label: t('codeLook'),
+    setting: 'browser.codeLook',
+    tooltip: t('codeLookTip'),
     control: { kind: 'toggle' },
-    keywords: { en: ['agent', 'automation'], es: ['agente', 'automatización'] },
-  },
-  {
-    id: 'code-mode',
-    page: 'browser',
-    card: 'agents',
-    label: t('codeMode'),
-    setting: 'browser.codeMode',
-    control: {
-      kind: 'choice',
-      look: 'select',
-      options: [
-        { value: 'ask', label: t('codeModeAsk') },
-        { value: 'guided', label: t('codeModeGuided') },
-        { value: 'free', label: t('codeModeFree'), helper: t('codeModeFreeHelper') },
-      ],
+    keywords: {
+      en: ['agent', 'side panel', 'screenshot', 'console'],
+      es: ['agente', 'panel lateral', 'captura', 'consola'],
     },
-    visible: (context) => context.get('browser.codeTools'),
-    keywords: { en: ['permission', 'approve', 'policy'], es: ['permiso', 'aprobar', 'política'] },
   },
 ];
 

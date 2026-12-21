@@ -4,7 +4,7 @@
  */
 
 import type { ToolCall, ToolCategory, ToolDetail } from '../../../../shared/sessions.ts';
-import { appServerName } from '../../../../shared/tools.ts';
+import { isPageServer } from '../../../../shared/tools.ts';
 import type { DriverMedia } from '../../driver.ts';
 import { contentMedia, partMedia } from '../../media/wire.ts';
 import type { CommandAction, FileUpdateChange, ThreadItem } from './protocol.ts';
@@ -260,7 +260,7 @@ export function toolsFromItem(
               )
               .join('\n')
           : null;
-      const category: ToolCategory = item.server === appServerName('browser') ? 'browser' : 'other';
+      const category: ToolCategory = isPageServer(item.server) ? 'browser' : 'other';
       return [
         {
           id: item.id,
