@@ -3,6 +3,8 @@ import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Breadcrumb } from '../../ui/Breadcrumb';
 import { useNamedByHeader } from '../shell';
+import { groupTitle } from './compare/model';
+import { useGroups } from './compare/store';
 import { projectIdOf, titleOf } from './derive';
 import { useCodeData, useView } from './state';
 import { codeStrings } from './strings';
@@ -21,12 +23,24 @@ export function CodeBreadcrumb() {
   const data = useCodeData();
   const view = useView();
   const section = useSetting('workspace.section');
+  const groups = useGroups();
+  const group = view.kind === 'group' ? groups.get(view.groupId) : undefined;
   const thread = view.kind === 'thread' ? data.threads.get(view.threadId) : undefined;
   const workspace = thread === undefined ? undefined : data.workspaces.get(thread.id);
-  const projectId = thread === undefined ? null : projectIdOf(thread, workspace);
+  const projectId =
+    group !== undefined
+      ? group.projectId
+      : thread === undefined
+        ? null
+        : projectIdOf(thread, workspace);
   const project =
     projectId === null ? undefined : data.projects.find((entry) => entry.id === projectId);
-  const title = thread === undefined ? null : titleOf(thread, workspace, s.newThread);
+  const title =
+    group !== undefined
+      ? groupTitle(group, data.threads, s.newThread)
+      : thread === undefined
+        ? null
+        : titleOf(thread, workspace, s.newThread);
   const headed = useNamedByHeader('code');
 
   useEffect(() => {
