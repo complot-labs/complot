@@ -7,6 +7,11 @@
  * drift through the filled part, strongest at the highest. The streaks are
  * held pictures on the window's one pace and rest under reduced motion; the
  * picker unmounts it when it closes, so nothing moves then.
+ *
+ * A tool's mode of the control (`ControlOption.mode`: Codex's Persistent) is not a stop: it is
+ * one row under the track, a glyph and the tool's word, switched on and off. While it is on the
+ * track is held: the tool runs no level then, the knob rests where it will stand again, and the
+ * pair above reads the mode's name.
  */
 import './effort.css';
 import {
@@ -17,11 +22,20 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { SessionControl } from '../../../../shared/sessions';
+import { modeOption, type SessionControl } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { stepWhileSeen } from '../../../lib/pacer';
+import { Icon } from '../../../ui/Icon';
 import { composerStrings } from '../strings';
-import { DRIFT_PER_FRAME, endStop, lifeOf, nearestStop, stepStop, stopAt } from './effort';
+import {
+  DRIFT_PER_FRAME,
+  endStop,
+  levelsOf,
+  lifeOf,
+  nearestStop,
+  stepStop,
+  stopAt,
+} from './effort';
 import { valueLabel } from './model';
 import { type ControlScope, noteOf, useNoteText } from './parts';
 
@@ -31,15 +45,19 @@ const STREAK_FRAME_MS = 100;
 export interface EffortSliderProps {
   readonly control: SessionControl;
   readonly scope: ControlScope;
+  /** The level the knob stands on: the control's value, or where it rests while a mode is on. */
+  readonly rest: string;
   readonly onPick: (control: SessionControl, id: string) => void;
 }
 
-export function EffortSlider({ control, scope, onPick }: EffortSliderProps) {
+export function EffortSlider({ control, scope, rest, onPick }: EffortSliderProps) {
   const s = useStrings(composerStrings);
   const note = useNoteText()(noteOf(control, scope));
-  const { options } = control;
+  const options = levelsOf(control);
   const count = options.length;
-  const chosen = options.findIndex((option) => option.id === control.value);
+  const mode = modeOption(control);
+  const held = mode !== null && control.value === mode.id;
+  const chosen = options.findIndex((option) => option.id === rest);
   const travel = useRef<HTMLSpanElement>(null);
   const knob = useRef<HTMLSpanElement>(null);
   const streaks = useRef<HTMLSpanElement>(null);
@@ -48,8 +66,8 @@ export function EffortSlider({ control, scope, onPick }: EffortSliderProps) {
 
   const shown = drag === null ? chosen : nearestStop(options, drag);
   const at = drag ?? (chosen < 0 ? 0 : stopAt(chosen, count));
-  const life = lifeOf(shown, count);
-  const level = options[shown]?.label ?? valueLabel(control);
+  const life = held ? 0 : lifeOf(shown, count);
+  const level = held ? mode.label : (options[shown]?.label ?? valueLabel(control));
 
   // The streaks drift while the level is one of the two highest and the slider is on screen.
   useEffect(() => {
@@ -77,7 +95,7 @@ export function EffortSlider({ control, scope, onPick }: EffortSliderProps) {
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || held) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.focus({ preventScroll: true });
@@ -94,6 +112,7 @@ export function EffortSlider({ control, scope, onPick }: EffortSliderProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (held) return;
     const from = Math.max(0, chosen);
     let next: number | null = null;
     if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = stepStop(options, from, 1);
@@ -125,7 +144,9 @@ export function EffortSlider({ control, scope, onPick }: EffortSliderProps) {
         aria-valuenow={Math.max(0, shown)}
         aria-valuetext={level}
         aria-orientation="horizontal"
+        aria-disabled={held || undefined}
         className="effort-slider"
+        data-held={held ? '' : undefined}
         data-life={life}
         data-dragging={drag === null ? undefined : ''}
         style={style}
@@ -160,6 +181,25 @@ export function EffortSlider({ control, scope, onPick }: EffortSliderProps) {
           </span>
         </span>
       </div>
+      {mode !== null && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={held}
+          className="ui-menu-item effort-mode"
+          data-value={mode.id}
+          disabled={mode.unavailable !== null}
+          onClick={() => onPick(control, held ? rest : mode.id)}
+        >
+          <Icon name="infinity" />
+          <span className="ui-label">{mode.label}</span>
+          {held && (
+            <span className="ui-menu-trail">
+              <Icon name="check" />
+            </span>
+          )}
+        </button>
+      )}
     </div>
   );
 }
