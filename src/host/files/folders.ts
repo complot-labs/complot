@@ -52,7 +52,8 @@ export function folderPlace(base: string, raw: string): FolderPlace | null {
   if ((drive ? text.slice(2) : text).includes(':')) return null;
   if (/[<>"|?*]/.test(text)) return null;
   if (drive) return { path: normalizeRoot(text), bare: false };
-  if (/^~[\\/]/.test(text)) return { path: normalizeRoot(win32.join(homedir(), text.slice(2))), bare: false };
+  if (/^~[\\/]/.test(text))
+    return { path: normalizeRoot(win32.join(homedir(), text.slice(2))), bare: false };
   const relative = text.replace(/^[\\/]/, '');
   if (relative === '') return null;
   const bare = !/[\\/]/.test(relative) && relative !== '.' && relative !== '..';

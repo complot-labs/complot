@@ -54,7 +54,10 @@ describe('where a written path is on disk', () => {
 
   it('takes an absolute path as written, and the person’s own folder for a tilde', () => {
     expect(folderPlace(base, 'D:/notes/2026')).toEqual({ path: 'D:\\notes\\2026', bare: false });
-    expect(folderPlace(base, 'C:\\work\\notes\\')).toEqual({ path: 'C:\\work\\notes', bare: false });
+    expect(folderPlace(base, 'C:\\work\\notes\\')).toEqual({
+      path: 'C:\\work\\notes',
+      bare: false,
+    });
     expect(folderPlace(base, '~/projects')).toEqual({
       path: win32.join(homedir(), 'projects'),
       bare: false,
