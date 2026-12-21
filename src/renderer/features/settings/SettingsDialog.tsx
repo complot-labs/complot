@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { useStore } from '../../lib/store';
 import { Dialog } from '../../ui';
@@ -16,6 +16,8 @@ import { settingsStrings } from './strings';
 const workspace = fetchOnce(() => import('./SettingsWorkspace'));
 /** Opened before the fetch has ended, the dialog waits for its pages through this one. */
 const AwaitedWorkspace = lazy(workspace.load);
+/** The pages as an opening draws them: on hand, or waited for. */
+const pagesNow = () => workspace.ready() ?? AwaitedWorkspace;
 
 /** How long after the start the pages are fetched at the latest, when the window never rests. */
 const FETCH_WITHIN_MS = 4000;
@@ -39,10 +41,12 @@ export function SettingsDialog() {
       if (idle !== undefined) window.cancelIdleCallback(idle);
     };
   }, []);
-  // Chosen as the dialog opens and kept while it is open: pages that arrive meanwhile come in
-  // through the one that waits for them, and are not drawn a second time.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: chosen again at each opening
-  const Workspace = useMemo(() => workspace.ready() ?? AwaitedWorkspace, [open]);
+  // Chosen as the dialog opens and kept until the next opening, its way out included: pages
+  // that arrive meanwhile come in through the one that waits for them, and nothing that is
+  // open, or closing, is drawn a second time.
+  const [drawn, setDrawn] = useState(() => ({ open, Workspace: pagesNow() }));
+  if (drawn.open !== open) setDrawn({ open, Workspace: open ? pagesNow() : drawn.Workspace });
+  const Workspace = drawn.Workspace;
   return (
     <Dialog
       open={open}
