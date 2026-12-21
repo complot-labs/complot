@@ -7,10 +7,15 @@ import type { PeerInfo } from '../../shared/rpc/spec';
 import type { Transport } from '../../shared/rpc/transport';
 import { hostDomains } from '../domains';
 import { SettingsStore } from '../settings/store';
+import { Copies, DATABASE_FILE } from '../storage/copies';
+import { DailyCopy } from '../storage/daily';
+import { mayPass, storageErrorOf } from '../storage/fault';
+import { finishRestore } from '../storage/restore';
 import { BusyTracker } from './busy';
 import { type Database, openDatabase } from './database';
 import type { HostContext, HostDomain } from './domain';
-import { runMigrations } from './migrations';
+import { Launch } from './launch';
+import { hasPendingMigrations, runMigrations } from './migrations';
 import { ServiceRegistry } from './services';
 
 export interface KernelOptions {
@@ -19,6 +24,29 @@ export interface KernelOptions {
   /** Database file; defaults to `<dataDir>/complot.db`. */
   readonly databaseFile?: string;
   readonly onBusyChange?: (count: number) => void;
+  /**
+   * The app's version: with it, the database is copied before the first migration of a new
+   * version and once a day (`storage/copies.ts`). Without it (tests) no copy is made.
+   */
+  readonly version?: string;
+  /** Resolves once the window has shown its first picture; without it, work never waits. */
+  readonly launched?: Promise<void>;
+}
+
+/** How often a database that another program holds for a moment is tried again, and the pause. */
+const OPEN_TRIES = 4;
+const OPEN_PAUSE_MS = 400;
+
+async function openWhenFree(file: string, log: Logger): Promise<Database> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return openDatabase(file);
+    } catch (error) {
+      if (attempt >= OPEN_TRIES || !mayPass(error)) throw storageErrorOf(error, 'open');
+      log.warn('the database did not open; tried again', { attempt, error });
+      await new Promise((resolve) => setTimeout(resolve, OPEN_PAUSE_MS));
+    }
+  }
 }
 
 export interface Kernel {
@@ -40,25 +68,36 @@ type ErasedDomain = {
   ): Record<string, MethodHandler> | Promise<Record<string, MethodHandler>>;
 };
 
+/**
+ * Opens the database, brings it up to date and starts every domain. Rejects with a
+ * `StorageError` when the database is why it could not; no connection to it is then left open.
+ */
 export async function startKernel(options: KernelOptions): Promise<Kernel> {
   const { dataDir, log } = options;
   const started = performance.now();
-  const db = openDatabase(options.databaseFile ?? join(dataDir, 'complot.db'));
+  finishRestore(dataDir, log);
+  const db = await openWhenFree(options.databaseFile ?? join(dataDir, DATABASE_FILE), log);
 
   const names = Object.keys(hostDomains) as DomainName[];
-  const modules = await Promise.all(
-    names.map(async (name) => {
-      const module = await hostDomains[name]();
-      return [name, module.default as unknown as ErasedDomain] as const;
-    }),
+  const modules = names.map(
+    (name) => [name, hostDomains[name] as unknown as ErasedDomain] as const,
   );
 
   const loaded = performance.now();
-  runMigrations(
-    db,
-    modules.map(([domain, module]) => ({ domain, migrations: module.migrations ?? [] })),
-    log.child('migrations'),
-  );
+  const copies = new Copies({ dataDir, log: log.child('copies') });
+  try {
+    const plans = modules.map(([domain, module]) => ({
+      domain,
+      migrations: module.migrations ?? [],
+    }));
+    if (options.version !== undefined && hasPendingMigrations(db, plans)) {
+      await copies.beforeVersion(options.version);
+    }
+    runMigrations(db, plans, log.child('migrations'));
+  } catch (error) {
+    db.close();
+    throw storageErrorOf(error, 'migrate');
+  }
 
   const migrated = performance.now();
   const settings = new SettingsStore(db, log.child('settings'));
@@ -66,6 +105,7 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
   const services = new ServiceRegistry();
   const handlers = new Map<string, MethodHandler>();
   const shutdownTasks: { readonly domain: string; readonly run: () => void | Promise<void> }[] = [];
+  const launch = new Launch((error) => log.error('work after the launch failed', { error }));
   const server = new RpcServer({
     resolve: (method) => handlers.get(method),
     onInternalError: (error, method, peer) =>
@@ -87,6 +127,31 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
     }
   };
 
+  const stop = async (): Promise<void> => {
+    const stopping = performance.now();
+    launch.stop();
+    daily.stop();
+    for (const task of shutdownTasks.reverse()) {
+      const started = performance.now();
+      try {
+        await task.run();
+      } catch (error) {
+        log.error('shutdown task failed', { domain: task.domain, error });
+      }
+      // What quitting waited on, so a slow quit names its step.
+      const ms = Math.round(performance.now() - started);
+      if (ms >= 50) log.info('shutdown step', { domain: task.domain, ms });
+    }
+    log.info('shutdown done', { ms: Math.round(performance.now() - stopping) });
+    server.closeAll();
+    db.close();
+  };
+  const daily = new DailyCopy({
+    copies,
+    quiet: () => busy.count === 0,
+    log: log.child('copies'),
+  });
+
   for (const [domain, module] of modules) {
     const ctx: HostContext<DomainName> = {
       domain,
@@ -99,6 +164,7 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       onShutdown: (task) => {
         shutdownTasks.push({ domain, run: task });
       },
+      afterLaunch: (task, afterMs) => launch.after(task, afterMs),
       provide: (name, api) => services.provide(name, api, domain),
       service: (name) => services.resolve(name, domain),
       listen: (name, listener) => {
@@ -112,7 +178,14 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       },
     };
     const setupStarted = performance.now();
-    const domainHandlers = await module.setup(ctx);
+    let domainHandlers: Record<string, MethodHandler>;
+    try {
+      domainHandlers = await module.setup(ctx);
+    } catch (error) {
+      log.error('a domain did not start', { domain, error });
+      await stop();
+      throw storageErrorOf(error, 'setup') ?? error;
+    }
     for (const [method, handler] of Object.entries(domainHandlers)) {
       handlers.set(`${domain}.${method}`, handler);
     }
@@ -123,12 +196,15 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
 
   services.sealSetup();
   applyTestSettings(settings, log);
+  if (options.launched === undefined) launch.open();
+  else void options.launched.then(() => launch.open());
+  if (options.version !== undefined) launch.after(() => daily.start());
 
   log.info('kernel ready', {
     domains: names,
     methods: handlers.size,
     ms: Math.round(performance.now() - started),
-    // Of which: opening the database and loading the domains, then their migrations.
+    // Of which: opening the database, then the migrations (and the copy before them).
     loadMs: Math.round(loaded - started),
     migrateMs: Math.round(migrated - loaded),
   });
@@ -141,23 +217,7 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
       server.accept(transport, peer);
       log.info('peer connected', { peer: peer.id });
     },
-    stop: async () => {
-      const stopping = performance.now();
-      for (const task of shutdownTasks.reverse()) {
-        const started = performance.now();
-        try {
-          await task.run();
-        } catch (error) {
-          log.error('shutdown task failed', { domain: task.domain, error });
-        }
-        // What quitting waited on, so a slow quit names its step.
-        const ms = Math.round(performance.now() - started);
-        if (ms >= 50) log.info('shutdown step', { domain: task.domain, ms });
-      }
-      log.info('shutdown done', { ms: Math.round(performance.now() - stopping) });
-      server.closeAll();
-      db.close();
-    },
+    stop,
   };
 }
 

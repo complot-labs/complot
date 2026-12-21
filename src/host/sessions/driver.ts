@@ -162,6 +162,11 @@ export interface DriverSession {
   /** Ends the session and its processes. Idempotent. */
   close(): Promise<void>;
   /**
+   * Something the tool started goes on after the turn and would end with the session (a command
+   * or a sub-agent in the background), as the tool itself reports it. Absent: it cannot say.
+   */
+  background?(): boolean;
+  /**
    * After the person left the tool's one-time setup for later, asks it again before the next
    * message, in the tool's own words, as the first time. Never runs the setup: that stays the
    * person's choice in the question. False when there is nothing to offer (set up already, the

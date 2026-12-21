@@ -15,6 +15,11 @@ export const mainStrings = defineStrings({
       count === 1 ? '1 task is running and will stop' : `${count} tasks are running and will stop`,
     quitConfirm: 'Quit',
     quitCancel: 'Cancel',
+    windowStopped: 'The window stopped three times in a minute',
+    // Its agents and terminals live in another process.
+    windowStoppedDetail: 'What was running goes on',
+    windowAgain: 'Open it again',
+    windowQuit: 'Quit Complot',
   },
   es: {
     trayOpen: 'Abrir',
@@ -29,5 +34,9 @@ export const mainStrings = defineStrings({
         : `Hay ${count} tareas en marcha y se detendrán`,
     quitConfirm: 'Salir',
     quitCancel: 'Cancelar',
+    windowStopped: 'La ventana se detuvo tres veces en un minuto',
+    windowStoppedDetail: 'Lo que estaba en marcha sigue',
+    windowAgain: 'Abrirla de nuevo',
+    windowQuit: 'Salir de Complot',
   },
 });

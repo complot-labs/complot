@@ -310,7 +310,8 @@ export interface CodeDomain {
 
     suggestions: { params: { readonly projectId: string }; result: readonly Suggestion[] };
     /** Re-reads the change counts of every worktree thread (the window came back). */
-    refreshChanges: { params: undefined; result: void };
+    /** Reads the change counts again of these threads (the rows on screen), at most every few seconds. */
+    refreshChanges: { params: { readonly threadIds: readonly string[] }; result: void };
     /**
      * Re-reads one thread's change count now: its folder changed outside a turn
      * (a commit, a discard, an undo made from a panel). A running thread is

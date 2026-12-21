@@ -231,6 +231,8 @@ export interface CoreOptions {
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
   readonly box: SecretBox | null;
   readonly trash: ((path: string) => Promise<void>) | null;
+  /** Holds what the start does not need until the window shows; at once without it. */
+  readonly afterLaunch?: (task: () => void) => void;
   readonly clock?: SchedulerClock;
   /**
    * Opens a service's sign-in page in the person's own browser; `null` where
@@ -750,7 +752,8 @@ export class AgentsCore {
     this.scheduler.start();
     this.accounts.recover();
     this.sites.start();
-    this.watchRunner.start();
+    // Looking opens pages, mailboxes and programs: after the window shows.
+    (this.#o.afterLaunch ?? ((run) => run()))(() => this.watchRunner.start());
     this.checkInStore.load(this.#clock.now());
     this.#flush();
   }

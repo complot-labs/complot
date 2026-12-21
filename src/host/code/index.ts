@@ -56,6 +56,7 @@ export default defineDomain('code', {
       log: ctx.log,
       emit: (event, payload) => ctx.emit(event, payload),
       language: () => ctx.settings.get('general.language'),
+      afterLaunch: (task) => ctx.afterLaunch(task),
       sessions: () => sessions,
       git: () => git,
       projects: () => projects,
@@ -202,7 +203,7 @@ export default defineDomain('code', {
 
       suggestions: (params) =>
         service.suggestions(idSegment(record(params).projectId, 'projectId')),
-      refreshChanges: () => service.refreshChanges(),
+      refreshChanges: (params) => service.refreshChanges(threadIds(params)),
       recountChanges: (params) => service.recountChanges(threadId(params)),
 
       startGroup: (params) => {

@@ -79,6 +79,12 @@ export interface ScreenedCall {
 export type RequestScreen = (call: ScreenedCall) => Promise<string | null> | string | null;
 
 /**
+ * Whether something the thread's tool started still goes on after its turn (a server whose page
+ * is shown). The tool's process then stays open: closing it would end that too.
+ */
+export type BackgroundSource = (threadId: string) => Promise<boolean> | boolean;
+
+/**
  * Where a thread's work stands, said once to a new session that continues its conversation (a
  * move to another tool, a session the tool lost), beside the conversation so far. Each part is
  * left out when it is `null`.
@@ -235,6 +241,8 @@ export interface SessionsService {
   subscribe(listener: (event: SessionsEvent) => void, filter?: { threadId?: string }): () => void;
   /** Whether a provider is registered and ready. */
   isReady(providerId: ProviderId): boolean;
+  /** Asked before an idle session is closed. Returns the undo. Absent in tests that need none. */
+  addBackgroundSource?(source: BackgroundSource): () => void;
   /**
    * Who is signed in to the tool with its home moved by `env` (an added account); `null` when
    * its driver cannot say. Optional: test doubles of the service leave it out.

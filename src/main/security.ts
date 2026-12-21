@@ -4,6 +4,7 @@ import { app, protocol, type Session, shell, type WebContents } from 'electron';
 import type { Logger } from '../node/log';
 import { MEDIA_SCHEME } from '../shared/media';
 import { MEDIA_PRIVILEGES } from './media';
+import type { StartFiles } from './start-files';
 
 /**
  * The renderer is served from a privileged custom scheme instead of file://,
@@ -87,17 +88,27 @@ export function registerAppScheme(): void {
 }
 
 /** Serves the built renderer folder on `app://complot/`, with the CSP header. */
-export function serveRenderer(rendererDir: string, log: Logger): void {
+export function serveRenderer(
+  rendererDir: string,
+  log: Logger,
+  options: {
+    /** What the first picture needs, already read (`start-files.ts`). */
+    readonly ahead?: StartFiles;
+    /** The page asked for its document. */
+    readonly onPage?: () => void;
+  } = {},
+): void {
   const root = resolve(rendererDir);
   protocol.handle(APP_SCHEME, async (request) => {
     try {
       const url = new URL(request.url);
       if (url.host !== APP_HOST) return new Response(null, { status: 404 });
+      if (url.pathname === '/index.html') options.onPage?.();
       const pathname = decodeURIComponent(url.pathname);
       const file = resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);
       if (!file.startsWith(root + sep)) return new Response(null, { status: 403 });
-      const body = await readFile(file);
-      return new Response(body, {
+      const body = (await options.ahead?.take(file)) ?? (await readFile(file));
+      return new Response(new Uint8Array(body), {
         headers: {
           'content-type': MIME[extname(file)] ?? 'application/octet-stream',
           'content-security-policy': CSP,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { app, type BrowserWindow, type WebContents } from 'electron';
 import type { Logger } from '../../node/log';
 import {
@@ -13,6 +14,7 @@ import {
   parseProfile,
   type TabMemory,
 } from '../../shared/browser';
+import { trimCaches } from './cache-trim';
 import { Profiles } from './profiles';
 import { clampZoom, Tab } from './tab';
 
@@ -30,6 +32,9 @@ export interface EngineOptions {
 
 /** How often unseen tabs are checked for sleep. */
 const SLEEP_CHECK_MS = 60_000;
+/** The agents' caches are first measured this long after the start, then this often. */
+const TRIM_FIRST_MS = 12 * 60_000;
+const TRIM_EVERY_MS = 6 * 60 * 60_000;
 /** A tab id as the engine makes them, and as a kept one must be. */
 const TAB_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** The largest kept icon (a `data:` image) brought back with its tab. */
@@ -53,6 +58,7 @@ export class BrowserEngine {
   readonly #listeners = new Set<(event: EngineLocalEvent) => void>();
   readonly #pending = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #sleepTimer: ReturnType<typeof setInterval>;
+  #trimTimer: ReturnType<typeof setTimeout> | undefined;
   /** The app is quitting: its pages close without anyone closing them. */
   #stopping = false;
 
@@ -67,6 +73,35 @@ export class BrowserEngine {
     });
     this.#sleepTimer = setInterval(() => this.#sleepUnused(), SLEEP_CHECK_MS);
     this.#sleepTimer.unref();
+    this.#trimLater(TRIM_FIRST_MS);
+  }
+
+  /**
+   * The agents' browser caches are held to their ceiling (`cache-trim.ts`): well after the
+   * start, then a few times a day.
+   */
+  #trimLater(ms: number): void {
+    this.#trimTimer = setTimeout(() => {
+      void trimCaches({
+        root: join(app.getPath('sessionData'), 'Partitions'),
+        log: this.#o.log.child('caches'),
+        use: (partition) => {
+          const profile = parseProfile(`agent:${partition.slice('agent-'.length)}`);
+          if (profile === null || this.#stopping) return 'busy';
+          for (const tab of this.#tabs.values()) {
+            if (tab.profile === profile && !tab.asleep) return 'busy';
+          }
+          return this.profiles.isOpen(profile) ? 'resting' : 'closed';
+        },
+        clear: async (partition) => {
+          const profile = parseProfile(`agent:${partition.slice('agent-'.length)}`);
+          if (profile !== null) await this.profiles.clearCaches(profile);
+        },
+      }).finally(() => {
+        if (!this.#stopping) this.#trimLater(TRIM_EVERY_MS);
+      });
+    }, ms);
+    this.#trimTimer.unref?.();
   }
 
   /** Local listeners (the previews): tab changes, screencast frames. */
@@ -343,6 +378,7 @@ export class BrowserEngine {
   stop(): void {
     this.#stopping = true;
     clearInterval(this.#sleepTimer);
+    clearTimeout(this.#trimTimer);
     for (const timer of this.#pending.values()) clearTimeout(timer);
     // What a sign-in stored a moment ago goes to disk before the pages close.
     this.profiles.flushAll();

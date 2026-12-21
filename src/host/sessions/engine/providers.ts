@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Logger } from '../../../node/log';
 import type {
@@ -35,6 +35,8 @@ export interface ProviderRegistryOptions {
   readonly cacheFile?: string;
   /** Pauses before a failed look is tried again, quietly; the last failure is the one shown. */
   readonly retryDelaysMs?: readonly number[];
+  /** What tells one build of a tool's program from the next (its size and time); null: no file. */
+  readonly programMark?: (path: string) => string | null;
   readonly now?: () => number;
 }
 
@@ -44,6 +46,12 @@ interface Entry {
   status: ProviderStatus;
   /** Counts looks: a newer one makes the retries of an older one moot. */
   looks: number;
+  /** The look going on, up to its first answer (a retry comes later, on its own). */
+  looking: Promise<void> | null;
+  /** When its last look answered, in this run; null: not looked at yet. */
+  lookedAt: number | null;
+  /** The program as that look found it. */
+  mark: string | null;
   retry: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -57,8 +65,24 @@ const KEPT_STATES: ReadonlySet<string> = new Set([
   'signedOut',
   'unsupported',
 ]);
-/** Focus refreshes at most this often. */
+/** A tool that is not ready is looked at again on focus at most this often. */
 export const FOCUS_REFRESH_MS = 60_000;
+/** A tool that is ready is looked at again when it is used, or on focus, after this long. */
+export const LOOK_AGAIN_MS = 60 * 60_000;
+/** How many tools are looked at together when nobody waits for them: each look starts one or two programs. */
+const LOOK_TOGETHER = 2;
+/** What a tool offers waits for its first look at most this long, then is asked as it is. */
+const CONTROLS_WAIT_MS = 10_000;
+
+/** The program's size and time: another build of it has others. */
+function markOf(path: string): string | null {
+  try {
+    const { size, mtimeMs } = statSync(path);
+    return `${size}:${Math.round(mtimeMs)}`;
+  } catch {
+    return null;
+  }
+}
 
 class TimeoutError extends Error {}
 
@@ -98,8 +122,9 @@ export class ProviderRegistry {
   readonly #entries = new Map<ProviderId, Entry>();
   readonly #now: () => number;
   #probing: Promise<readonly ProviderStatus[]> | null = null;
-  #firstProbe: Promise<readonly ProviderStatus[]> | null = null;
-  #probedAt = 0;
+  #firstProbe: Promise<unknown> | null = null;
+  /** While the window is on its way: no tool is started to be looked at (`waitForStart`). */
+  #start: PromiseWithResolvers<void> | null = null;
   /** Set by `dispose`: nothing is probed or reported afterwards. */
   #disposed: Promise<void> | null = null;
   /** Tools whose account in use is another than their own, and signed in (`signedInElsewhere`). */
@@ -133,7 +158,7 @@ export class ProviderRegistry {
           if (module.enabled !== undefined && !module.enabled()) return null;
           const driver = module.default(this.#options.context(id));
           const status = kept.get(id) ?? { ...placeholder(id, driver.name), state: 'checking' };
-          return { id, driver, status, looks: 0, retry: undefined };
+          return entryOf(id, driver, status);
         } catch (error) {
           this.#options.log.error('driver failed to load', { provider: id, error });
           const status: ProviderStatus = {
@@ -141,7 +166,7 @@ export class ProviderRegistry {
             state: 'error',
             reason: this.#options.strings().driverFailed(errorText(error)),
           };
-          return { id, driver: null, status, looks: 0, retry: undefined };
+          return entryOf(id, null, status);
         }
       }),
     );
@@ -162,7 +187,6 @@ export class ProviderRegistry {
       .then(() => {
         // A probe that ends after dispose reports nothing.
         if (this.#disposed !== null) return this.statuses();
-        this.#probedAt = this.#now();
         const statuses = this.statuses();
         this.#options.log.info('providers probed', {
           ms: this.#now() - started,
@@ -177,11 +201,78 @@ export class ProviderRegistry {
     return this.#probing;
   }
 
-  /** Statuses once the first probe has finished. */
+  /** Statuses once every tool has been looked at once in this run. */
   async ready(): Promise<readonly ProviderStatus[]> {
+    // The first look waits for the window: what asks for it waits as well.
+    await this.#start?.promise;
     if (this.#firstProbe === null) return this.probe();
     await this.#firstProbe;
     return this.statuses();
+  }
+
+  /**
+   * Until `firstLook`, no tool is looked at by itself: what is known of each is what it said last
+   * time. A tool that is used before then is looked at there and then (`forUse`).
+   */
+  waitForStart(): void {
+    if (this.#firstProbe === null) this.#start ??= Promise.withResolvers<void>();
+  }
+
+  /**
+   * The first look at every tool of this run, two at a time, the one named first before the
+   * others. `after` runs for each once it has answered, before the next is started.
+   */
+  firstLook(first: ProviderId | null, after: (id: ProviderId) => Promise<void>): Promise<void> {
+    const ids = this.ids();
+    const order = first === null ? ids : [...ids].sort((a, b) => rank(a, first) - rank(b, first));
+    const round = this.#inTurn(order, after);
+    this.#firstProbe ??= round;
+    this.#start?.resolve();
+    this.#start = null;
+    return round;
+  }
+
+  /** Looks at these tools, `LOOK_TOGETHER` at a time, in this order. */
+  async #inTurn(
+    ids: readonly ProviderId[],
+    after?: (id: ProviderId) => Promise<void>,
+  ): Promise<void> {
+    const waiting = [...ids];
+    const next = async (): Promise<void> => {
+      for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
+        const entry = this.#entries.get(id);
+        if (entry === undefined || this.#disposed !== null) continue;
+        // The first round leaves out one that was used, and so looked at, before its turn came.
+        if (after === undefined || entry.lookedAt === null) {
+          await (entry.looking ?? this.#probeOne(entry));
+        }
+        if (this.#disposed === null) await after?.(id).catch(() => undefined);
+      }
+    };
+    await Promise.all(Array.from({ length: LOOK_TOGETHER }, next));
+  }
+
+  /**
+   * Before a tool is started for a conversation: it has been looked at in this run, and since
+   * its program last changed (an update from outside the app). One looked at long ago is looked
+   * at again beside it, without waiting.
+   */
+  async forUse(id: ProviderId): Promise<void> {
+    const entry = this.#entries.get(id);
+    if (entry === undefined || entry.driver === null || this.#disposed !== null) return;
+    if (entry.lookedAt === null || this.#changed(entry)) {
+      await (entry.looking ?? this.#probeOne(entry));
+      return;
+    }
+    if (this.#now() - entry.lookedAt >= LOOK_AGAIN_MS) void this.#probeOne(entry);
+  }
+
+  /** The tool's program is another one than its last look found. */
+  #changed(entry: Entry): boolean {
+    const path = entry.status.path;
+    if (entry.mark === null || path === null) return false;
+    const now = (this.#options.programMark ?? markOf)(path);
+    return now !== null && now !== entry.mark;
   }
 
   /**
@@ -221,11 +312,23 @@ export class ProviderRegistry {
     return this.#quiet.get(id)?.awake ?? Promise.resolve();
   }
 
-  /** Probes again when the last probe is older than `maxAgeMs`. */
-  refreshIfOlder(maxAgeMs: number): void {
-    if (this.#disposed !== null) return;
-    if (this.#probing !== null || this.#now() - this.#probedAt < maxAgeMs) return;
-    void this.probe();
+  /**
+   * The person came back to the window: only what may have changed meanwhile is looked at again,
+   * a tool that was not ready (just installed, just signed in), one whose program is another
+   * now, or one last looked at an hour ago. Nothing while the first look has not begun.
+   */
+  lookAfterAbsence(): Promise<void> {
+    if (this.#disposed !== null || this.#start !== null || this.#probing !== null) {
+      return Promise.resolve();
+    }
+    const now = this.#now();
+    const due = [...this.#entries.values()].filter((entry) => {
+      if (entry.driver === null || entry.lookedAt === null || entry.looking !== null) return false;
+      const age = now - entry.lookedAt;
+      if (this.#published(entry).state !== 'ready') return age >= FOCUS_REFRESH_MS;
+      return age >= LOOK_AGAIN_MS || this.#changed(entry);
+    });
+    return this.#inTurn(due.map((entry) => entry.id));
   }
 
   statuses(): readonly ProviderStatus[] {
@@ -281,6 +384,10 @@ export class ProviderRegistry {
     const driver = this.driver(id);
     if (driver === undefined) return [];
     await this.whenAwake(id);
+    // What a tool offers depends on which version it is: its first look comes before.
+    if (this.#entries.get(id)?.lookedAt === null) {
+      await Promise.race([this.#firstLookOf(id), pause(CONTROLS_WAIT_MS)]);
+    }
     // Every list a tool gives leaves the host written for reading: no raw id as a label.
     const controls = presentControls(id, await driver.controls(values));
     const model = controls.find((control) => control.role === 'model');
@@ -288,6 +395,14 @@ export class ProviderRegistry {
       this.#modelNames.set(id, new Map(model.options.map((option) => [option.id, option.label])));
     }
     return controls;
+  }
+
+  /** The tool's first look of this run is done; it is started now if the window already shows. */
+  async #firstLookOf(id: ProviderId): Promise<void> {
+    await this.#start?.promise;
+    const entry = this.#entries.get(id);
+    if (entry === undefined || entry.lookedAt !== null || this.#disposed !== null) return;
+    await (entry.looking ?? this.#probeOne(entry));
   }
 
   /** The name a tool's model list gave this model id, once its controls were read. */
@@ -305,6 +420,10 @@ export class ProviderRegistry {
     // What waits for a quiet tool goes on, and finds the drivers stopped.
     for (const entry of this.#quiet.values()) entry.wake();
     this.#quiet.clear();
+    // So does what waits for the first look.
+    this.#firstProbe ??= Promise.resolve();
+    this.#start?.resolve();
+    this.#start = null;
     for (const entry of this.#entries.values()) clearTimeout(entry.retry);
     this.#disposed ??= Promise.all(
       [...this.#entries.values()].map(async (entry) => {
@@ -343,7 +462,16 @@ export class ProviderRegistry {
     clearTimeout(entry.retry);
     entry.retry = undefined;
     entry.looks++;
-    await this.#look(entry, driver, entry.looks, 0);
+    const look = entry.looks;
+    const looking = this.#look(entry, driver, look, 0).finally(() => {
+      if (entry.looks !== look) return;
+      entry.looking = null;
+      entry.lookedAt = this.#now();
+      const path = entry.status.path;
+      entry.mark = path === null ? null : (this.#options.programMark ?? markOf)(path);
+    });
+    entry.looking = looking;
+    await looking;
   }
 
   async #look(entry: Entry, driver: ProviderDriver, look: number, attempt: number): Promise<void> {
@@ -438,6 +566,27 @@ export class ProviderRegistry {
       this.#options.log.warn('provider statuses could not be kept', { error });
     }
   }
+}
+
+function entryOf(id: ProviderId, driver: ProviderDriver | null, status: ProviderStatus): Entry {
+  return {
+    id,
+    driver,
+    status,
+    looks: 0,
+    looking: null,
+    lookedAt: null,
+    mark: null,
+    retry: undefined,
+  };
+}
+
+const rank = (id: ProviderId, first: ProviderId): number => (id === first ? 0 : 1);
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms).unref?.();
+  });
 }
 
 function isKeptStatus(value: unknown): value is ProviderStatus {

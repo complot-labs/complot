@@ -1,9 +1,11 @@
-import { dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain } from 'electron';
+import { dialog, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
 import type { Logger } from '../node/log';
 import { IPC, type RendererErrorReport, type WindowChrome } from '../shared/bridge';
+import { parseStorageAction } from '../shared/storage';
 import type { WindowAsker } from './ask';
 import { keepPicture, looksLikeJpeg, readPicture, removePicture } from './backdrop-picture';
 import type { HostSupervisor } from './host-supervisor';
+import { type LaunchTimes, parseMarks } from './launch';
 import type { MainWindow } from './main-window';
 import { originOf } from './security';
 
@@ -15,6 +17,8 @@ export interface IpcOptions {
   readonly asker: WindowAsker;
   /** Where the app keeps its own files (the background picture). */
   readonly dataDir: string;
+  /** The launch's milestones, for the log. */
+  readonly launch: LaunchTimes;
   readonly log: Logger;
 }
 
@@ -39,11 +43,27 @@ export function registerIpc(options: IpcOptions): void {
   };
 
   ipcMain.on(IPC.hostRequestPort, (event) => {
-    if (fromApp(event)) options.supervisor.attachWindow(event.sender);
+    if (!fromApp(event)) return;
+    options.launch.mark('script');
+    options.supervisor.attachWindow(event.sender);
   });
 
-  ipcMain.on(IPC.windowReady, (event) => {
-    if (fromApp(event)) isMain(event)?.markReady();
+  // The database cannot be opened: what the person chose, done by the host (or here, for its folder).
+  ipcMain.on(IPC.storageAct, (event, payload: unknown) => {
+    if (!fromApp(event) || isMain(event) === undefined) return;
+    const action = parseStorageAction(payload);
+    if (action === null) return;
+    if (action.type === 'folder') void shell.openPath(options.dataDir);
+    else options.supervisor.actOnStorage(action);
+  });
+
+  ipcMain.on(IPC.windowReady, (event, payload: unknown) => {
+    if (!fromApp(event)) return;
+    const main = isMain(event);
+    if (main === undefined) return;
+    options.launch.page(parseMarks(payload));
+    options.launch.mark('picture');
+    main.markReady();
   });
 
   ipcMain.on(IPC.windowChrome, (event, payload: unknown) => {
