@@ -101,6 +101,7 @@ No session was started to read them.
 | | `workspace-write` | Workspace write | `--help` |
 | | `danger-full-access` | Full access | `--help`; "Full Access" in the installed files |
 | Reasoning effort | as reported | Low, Medium, High, Extra high | reported by the tool per model |
+| Reasoning effort (0.179.0) | `persistent` | Persistent | a mode, not a level: the tool's name for it in its interface ("Persistent", `/persistent`), reported per model in `model/list`; drawn as a row under the levels with the tool's own sign for it (∞), never as a stop |
 | Plan (0.177.4) | `free`, `plus`, `prolite`, `pro`, `promax`, `team`, `business`… | Free, Plus, Pro 100, Pro 200, Pro 500, Business, Enterprise… | the labels of its status screen for each id of its account protocol (`business` is shown as Enterprise, `team` as Business); `unknown` names no plan, any other id is drawn as words |
 | Plan window | a 28 to 31 day window | Monthly credits | the tool counts that window in credits, not in messages |
 

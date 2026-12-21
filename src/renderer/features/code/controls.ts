@@ -14,6 +14,36 @@ const NONE: readonly SessionControl[] = [];
 const KEPT = 40;
 const cache = new Map<string, readonly SessionControl[]>();
 
+/**
+ * The values that are a mode of their control (`ControlOption.mode`), as the tools' lists have
+ * shown them: tool, control, value. A value is only ever picked from a list read here, so a mode
+ * that was picked is known.
+ */
+const modes = new Set<string>();
+const modeKey = (providerId: ProviderId, controlId: string, value: string): string =>
+  JSON.stringify([providerId, controlId, value]);
+
+function noteModes(providerId: ProviderId, list: readonly SessionControl[]): void {
+  for (const control of list) {
+    for (const option of control.options) {
+      if (option.mode === true) modes.add(modeKey(providerId, control.id, option.id));
+    }
+  }
+}
+
+/**
+ * The values without the ones that are a mode. A mode stays with the thread it was set in: it
+ * is left out of what the next new thread starts with.
+ */
+export function withoutModes(
+  providerId: ProviderId,
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([id, value]) => !modes.has(modeKey(providerId, id, value))),
+  );
+}
+
 const keyOf = (
   providerId: ProviderId,
   values: Readonly<Record<string, string>>,
@@ -58,6 +88,7 @@ export function useControls(
     let live = true;
     host.call('sessions.controls', { providerId, values }).then(
       (list) => {
+        noteModes(providerId, list);
         cache.delete(key);
         cache.set(key, list);
         if (cache.size > KEPT) {
@@ -92,6 +123,8 @@ export function controlsMark(
 }
 
 /** The controls a tool starts with, for the model picker's list of another tool. */
-export function loadControls(providerId: ProviderId): Promise<readonly SessionControl[]> {
-  return host.call('sessions.controls', { providerId, values: {} });
+export async function loadControls(providerId: ProviderId): Promise<readonly SessionControl[]> {
+  const list = await host.call('sessions.controls', { providerId, values: {} });
+  noteModes(providerId, list);
+  return list;
 }

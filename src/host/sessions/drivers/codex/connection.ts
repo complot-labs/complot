@@ -28,7 +28,6 @@ export const IGNORED_NOTIFICATIONS = [
   'thread/started',
   'thread/status/changed',
   'thread/readState/changed',
-  'thread/settings/updated',
   'account/updated',
   'turn/moderationMetadata',
   'model/verification',
