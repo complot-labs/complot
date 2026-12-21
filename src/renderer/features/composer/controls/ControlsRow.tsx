@@ -11,7 +11,7 @@ import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { ProgressRing } from '../../../ui/ProgressRing';
-import { Tooltip } from '../../../ui/Tooltip';
+import { type Side, Tooltip } from '../../../ui/Tooltip';
 import { composerStrings } from '../strings';
 import type { ProviderPick } from '../types';
 import { AccessControl } from './AccessControl';
@@ -54,6 +54,8 @@ export interface ControlsRowProps {
   readonly bare?: boolean;
   /** Drawn just before the model: the glyph that sends the same request to another tool too. */
   readonly addRun?: AddRun | undefined;
+  /** Where the model's tooltip stands (`ModelControl`). */
+  readonly modelTipSide?: Side;
 }
 
 /** One more tool for the same request: the model picker again, behind a glyph of its own. */
@@ -92,6 +94,7 @@ export function ControlsRow({
   recording,
   bare = false,
   addRun,
+  modelTipSide,
 }: ControlsRowProps) {
   const s = useStrings(composerStrings);
   const sets = splitControls(controls);
@@ -226,6 +229,7 @@ export function ControlsRow({
               onHandOff={onHandOff}
               anchor={plus.anchor}
               text="ui"
+              {...(modelTipSide === undefined ? {} : { tipSide: modelTipSide })}
             />
           ) : (
             // A tool with no model to choose and no other tool to switch to: its name, nothing to open.

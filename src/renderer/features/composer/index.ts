@@ -5,6 +5,7 @@
  *   import { Composer, type ComposerHandle } from '../composer';
  */
 
+export { ChatDrop } from './ChatDrop';
 export { Composer, type ComposerProps } from './Composer';
 export { ContextStrip, ProjectMenu } from './ContextStrip';
 export { AccessControl, type AccessControlProps } from './controls/AccessControl';

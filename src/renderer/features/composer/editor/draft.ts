@@ -32,7 +32,11 @@ function parseChip(value: unknown): ComposerChip | null {
       const path = str(value.path, MAX_PATH);
       const name = str(value.name, MAX_NAME);
       if (path === null || path === '' || name === null) return null;
-      return { kind: value.kind, id, path, name, folder: value.folder === true };
+      const folder = value.folder === true;
+      // A picture sent as its path keeps the picture its chip shows.
+      const thumb = value.kind === 'file' && !folder ? str(value.thumb, MAX_THUMB) : null;
+      if (thumb?.startsWith('data:image/')) return { kind: 'file', id, path, name, folder, thumb };
+      return { kind: value.kind, id, path, name, folder };
     }
     case 'image': {
       const path = str(value.path, MAX_PATH);

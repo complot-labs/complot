@@ -18,6 +18,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { PageThumb } from '../browser/PageThumb';
 import {
+  ChatDrop,
   Composer,
   type ComposerDraft,
   type ComposerHandle,
@@ -26,6 +27,7 @@ import {
   type ProviderPick,
   type RowLevel,
 } from '../composer';
+import { hostAttachSource } from '../composer/host-attach';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
@@ -796,7 +798,8 @@ export function AgentConversationView({
   );
 
   const send = useCallback(
-    (message: ComposerMessage) => sendToAgent(agent.id, threadId, message.text, message.whenBusy),
+    (message: ComposerMessage) =>
+      sendToAgent(agent.id, threadId, message.text, message.whenBusy, message.attachments),
     [agent.id, threadId],
   );
   const say = (text: string): void => {
@@ -1047,6 +1050,7 @@ export function AgentConversationView({
                   state={threadState}
                   started={threadId !== null}
                   files={searchFiles}
+                  attach={hostAttachSource}
                   initialDraft={conversationDrafts.get(key)}
                   onDraftChange={(draft, id) => {
                     if (draft === null) conversationDrafts.delete(id);
@@ -1063,6 +1067,8 @@ export function AgentConversationView({
               )
             }
           >
+            {/* Files dropped anywhere on the conversation go to its field, as in a Code thread. */}
+            <ChatDrop composer={composer} />
             {conversation.phase === 'ready' && threadId !== null && (
               <AgentTimeline
                 className="ag-thread"
