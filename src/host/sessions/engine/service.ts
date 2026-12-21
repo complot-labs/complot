@@ -62,6 +62,31 @@ export interface SendRefusal {
 export type SendGuard = (thread: Thread) => SendRefusal | null;
 
 /**
+ * Where a thread's work stands, said once to a new session that continues its conversation (a
+ * move to another tool, a session the tool lost), beside the conversation so far. Each part is
+ * left out when it is `null`.
+ */
+export interface CarryContext {
+  /** The folder the thread works in. */
+  readonly folder: string | null;
+  /** Its branch, when the folder is a repository on one. */
+  readonly branch: string | null;
+  /**
+   * The files the thread has changed so far, by name, as they stand on disk now (relative to
+   * the folder); `null`: the domain cannot tell, and the engine names the files the tool edited.
+   */
+  readonly files: readonly CarryFile[] | null;
+}
+
+export interface CarryFile {
+  readonly path: string;
+  readonly status: 'added' | 'modified' | 'deleted' | 'renamed';
+}
+
+/** Return `null` for threads that are not yours. Asked only when a carry is written. */
+export type CarrySource = (thread: Thread) => Promise<CarryContext | null> | CarryContext | null;
+
+/**
  * Where the usage a thread's tool reports goes when the thread runs in an added account: never
  * into the tool's own figure. `null` from a route: the tool's own account.
  */
@@ -233,6 +258,12 @@ export interface SessionsService {
     readonly providerId: ProviderId;
     readonly controls: Readonly<Record<string, string>>;
   }): Promise<Thread>;
+  /**
+   * Tells a new session that continues a thread's conversation (`moveThread`, a lost session)
+   * where its work stands: the Code section's folder, branch and changed files. Returns the
+   * remover. Optional: test doubles of the service leave it out.
+   */
+  addCarrySource?(source: CarrySource): () => void;
   /**
    * Adds files a turn made to its end (pictures under the answer, the rest as
    * cards): the Code section finds them in the turn's changes. Paths are

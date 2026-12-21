@@ -54,6 +54,8 @@ import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry, withTimeout } from 
 import type {
   AnswerParams,
   AskAnswer,
+  CarryContext,
+  CarrySource,
   CreateThreadInput,
   ForkListener,
   LimitsRoute,
@@ -157,6 +159,8 @@ const STOP_TIMEOUT_MS = 5_000;
 /** An added account's usage, read by starting the tool in its home, answers within this. */
 const ACCOUNT_LIMITS_TIMEOUT_MS = 25_000;
 const CLOSE_TIMEOUT_MS = 2_000;
+/** Where a moved thread's work stands (`addCarrySource`) is read within this, or left out. */
+const CARRY_SOURCE_TIMEOUT_MS = 5_000;
 const PREVIEW_LENGTH = 160;
 
 /** Nothing of the turn came from the tool yet: no text, no reasoning, no tool call. */
@@ -222,6 +226,7 @@ export class SessionEngine {
   readonly #runtimes = new Map<string, Runtime>();
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
+  readonly #carrySources = new Set<CarrySource>();
   readonly #guards = new Set<SendGuard>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
   readonly #forkListeners = new Set<ForkListener>();
@@ -680,25 +685,37 @@ export class SessionEngine {
     return this.#toThread(this.#requireThread(params.id));
   }
 
-  /** "Now on <tool> · <model>", in the names the tool gives itself and its model. */
+  /**
+   * "Now on <tool> · <model>", in the names the tool gives itself and its model. A thread with
+   * nothing in it yet gets no line (there is nothing to tell apart), and a change made right
+   * after another, with nothing between, rewrites that line instead of adding a second.
+   */
   #noteMoved(
     threadId: string,
     providerId: ProviderId,
     resolved: { values: Record<string, string>; list: readonly SessionControl[] },
     next: boolean,
   ): void {
+    this.#runtimes.get(threadId)?.log.write();
+    const last = this.#store.readItems(threadId, null, 1).items.at(-1);
+    if (last === undefined) return;
     const tool = this.#o.providers.status(providerId)?.name ?? providerId;
     const control = resolved.list.find((entry) => entry.role === 'model');
     const value = control === undefined ? undefined : resolved.values[control.id];
     const model = control?.options.find((option) => option.id === value)?.label ?? null;
     const what = model === null ? tool : `${tool} · ${model}`;
     const strings = this.#o.strings();
-    this.note(threadId, {
-      level: 'info',
-      code: 'continuedOn',
-      text: next ? strings.nextOn(what) : strings.nowOn(what),
-      resetsAt: null,
-    });
+    const replace = last.kind === 'notice' && last.notice.code === 'continuedOn' ? last.id : null;
+    this.note(
+      threadId,
+      {
+        level: 'info',
+        code: 'continuedOn',
+        text: next ? strings.nextOn(what) : strings.nowOn(what),
+        resetsAt: null,
+      },
+      replace,
+    );
   }
 
   /** The record now runs on another tool; its next new session hears what was said. */
@@ -1081,6 +1098,11 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  addCarrySource(source: CarrySource): () => void {
+    this.#carrySources.add(source);
+    return () => this.#carrySources.delete(source);
+  }
+
   addSendGuard(guard: SendGuard): () => void {
     this.#guards.add(guard);
     return () => this.#guards.delete(guard);
@@ -1354,6 +1376,10 @@ export class SessionEngine {
       return;
     }
     if (turn.ended) return;
+    // A moved thread's first message waits for where its work stands (the carry sources).
+    const carrying = this.#carried(runtime, turn, input);
+    const told = carrying instanceof Promise ? await carrying : carrying;
+    if (turn.ended) return;
     if (turn.interrupting) {
       this.#addNotice(runtime, turn, 'info', 'interrupted', strings.interrupted);
       this.#endTurn(runtime, 'interrupted', null, null);
@@ -1361,7 +1387,6 @@ export class SessionEngine {
     }
     // What the tool closed unanswered since its last message, it hears before this one.
     const untold = runtime.untold.splice(0);
-    const told = this.#carried(runtime, turn, input);
     try {
       await session.send(
         untold.length === 0 ? told : { ...told, text: `${untoldNote(untold)}\n\n${told.text}` },
@@ -1778,38 +1803,81 @@ export class SessionEngine {
     const strings = this.#o.strings();
     const from = this.#o.providers.status(record.providerId)?.name ?? record.providerId;
     // The same conversation so far a moved thread's new session hears (`#carried`).
-    const brief = this.#transcript(runtime, turn, strings.renewedIntro(from));
+    const renewed = (where: CarryContext | null): TurnInput => {
+      const brief = this.#transcript(runtime, turn, strings.renewedIntro(from), where);
+      return brief === null
+        ? input
+        : { ...input, text: `${brief}\n\n## ${strings.renewedMessage}\n\n${input.text}` };
+    };
     this.#addNotice(runtime, turn, 'info', 'sessionRenewed', strings.sessionRenewed);
     runtime.log.emit();
-    void this.#deliver(
-      runtime,
-      turn,
-      brief === null
-        ? input
-        : { ...input, text: `${brief}\n\n## ${strings.renewedMessage}\n\n${input.text}` },
-    );
+    const where = this.#where(runtime.threadId);
+    if (where === null) void this.#deliver(runtime, turn, renewed(null));
+    else {
+      void where.then((found) => {
+        if (!turn.ended) void this.#deliver(runtime, turn, renewed(found));
+      });
+    }
     return true;
   }
 
   /**
    * The first message after a move to another tool (`moveThread`): its new session hears the
-   * conversation so far in front of it, once. A session that resumed one of the new tool's own
-   * conversations heard it already.
+   * conversation so far in front of it, once, with where the work stands when a domain knows
+   * (`addCarrySource`). A session that resumed one of the new tool's own conversations heard it
+   * already.
    */
-  #carried(runtime: Runtime, turn: ActiveTurn, input: TurnInput): TurnInput {
+  #carried(runtime: Runtime, turn: ActiveTurn, input: TurnInput): TurnInput | Promise<TurnInput> {
     if (turn.carried || runtime.resumed !== null) return input;
     const from = this.#store.carryOf(runtime.threadId);
     if (from === null) return input;
     turn.carried = true;
     const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
     const name = this.#o.providers.status(from)?.name ?? limitsStrings[language].unknownTool;
-    const text = this.#transcript(runtime, turn, limitsStrings[language].carryIntro(name));
-    if (text === null) return input;
-    return { ...input, text: `${text}\n\n## ${this.#o.strings().renewedMessage}\n\n${input.text}` };
+    const told = (where: CarryContext | null): TurnInput => {
+      const text = this.#transcript(runtime, turn, limitsStrings[language].carryIntro(name), where);
+      if (text === null) return input;
+      return {
+        ...input,
+        text: `${text}\n\n## ${this.#o.strings().renewedMessage}\n\n${input.text}`,
+      };
+    };
+    const where = this.#where(runtime.threadId);
+    return where === null ? told(null) : where.then(told);
+  }
+
+  /**
+   * Where the thread's work stands, from the first carry source that answers for it; `null` at
+   * once when no domain gives one. A source that fails or is slow is passed over.
+   */
+  #where(threadId: string): Promise<CarryContext | null> | null {
+    if (this.#carrySources.size === 0) return null;
+    const record = this.#store.getThread(threadId);
+    if (record === undefined) return null;
+    const thread = this.#toThread(record);
+    const sources = [...this.#carrySources];
+    return (async () => {
+      for (const source of sources) {
+        try {
+          const found = await withTimeout(Promise.resolve(source(thread)), CARRY_SOURCE_TIMEOUT_MS);
+          if (found !== null) return found;
+        } catch (error) {
+          if (!this.#stopping) {
+            this.#o.log.warn('carry source failed', { thread: threadId, error: errorText(error) });
+          }
+        }
+      }
+      return null;
+    })();
   }
 
   /** The thread before this turn, as a new session hears it (`buildTranscript`). */
-  #transcript(runtime: Runtime, turn: ActiveTurn, intro: string): string | null {
+  #transcript(
+    runtime: Runtime,
+    turn: ActiveTurn,
+    intro: string,
+    where: CarryContext | null,
+  ): string | null {
     runtime.log.write();
     const pages: Item[][] = [];
     let before: number | null = null;
@@ -1825,6 +1893,7 @@ export class SessionEngine {
       items: pages.flat().filter((item) => item.turnId !== turn.id),
       words: limitsStrings[language],
       intro,
+      where,
     });
   }
 
