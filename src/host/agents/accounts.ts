@@ -379,7 +379,9 @@ export class Accounts {
   /**
    * The app's tools, for a session, a watch or a test from the Apps page. A
    * connector someone else made is not believed when it says a tool only
-   * reads: without that word every use of it asks, and no watch runs on it.
+   * reads: each of its tools is marked as one that acts, so every use of it
+   * asks. (Marked, not left unsaid: a tool that says nothing is judged by its
+   * name for a watch, and the name is theirs too.) No watch runs on it.
    */
   async tools(
     app: ConnectedApp,
@@ -391,7 +393,10 @@ export class Accounts {
     const from = kind === 'account' || kind === 'key' ? app.transport.from : undefined;
     return from === undefined || from.service
       ? tools
-      : tools.map(({ annotations: _said, ...tool }) => tool);
+      : tools.map((tool) => ({
+          ...tool,
+          annotations: { ...tool.annotations, readOnlyHint: false },
+        }));
   }
 
   async call(

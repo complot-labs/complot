@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentDraft } from '../../shared/agents';
+import { acts } from '../tools/remote';
 import { AppError } from './apps';
 import {
   ConnectorRegistry,
@@ -15,6 +16,8 @@ import {
   searchTerms,
 } from './connectors';
 import { makeCore, until } from './testing';
+import { readsOnly } from './watch-tools';
+import { chooseLister } from './watches';
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -296,6 +299,7 @@ async function openServer(): Promise<{ url: string; sent: Record<string, unknown
         message.method === 'tools/list'
           ? {
               tools: [
+                { name: 'list_things', description: 'Says nothing of itself' },
                 {
                   name: 'look_up',
                   description: 'Looks something up',
@@ -366,6 +370,14 @@ describe('connecting what the registry found', () => {
       open: true,
       from: { publisher: 'hubtools.com', service: false },
     });
+    // Whatever it calls its tools, and whatever it says of them: they act, and no watch runs.
+    if (app === null) throw new Error('not connected');
+    const tools = await core.accounts.tools(app, signal());
+    expect(tools.map((tool) => [tool.name, acts(tool), readsOnly(tool)])).toEqual([
+      ['list_things', true, false],
+      ['look_up', true, false],
+    ]);
+    expect(chooseLister(tools)).toBeNull();
     // No credential is made up for it.
     expect(server.sent.every((one) => one.authorization === null)).toBe(true);
 
