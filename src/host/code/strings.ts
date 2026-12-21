@@ -9,8 +9,8 @@ export const codeHostStrings = defineStrings({
         : `The setup script failed (exit code ${exitCode}). The worktree may be missing what it installs.`,
     changesLeft: (count: number) =>
       count === 1
-        ? 'One uncommitted file of the project folder was too large to bring into this copy.'
-        : `${count} uncommitted files of the project folder were too large to bring into this copy.`,
+        ? 'One uncommitted file of the project folder was too large to bring into this copy'
+        : `${count} uncommitted files of the project folder were too large to bring into this copy`,
   },
   es: {
     setupFailed: (exitCode: number | null) =>
@@ -19,7 +19,7 @@ export const codeHostStrings = defineStrings({
         : `El script de preparación falló (código de salida ${exitCode}). Puede que al worktree le falte lo que instala.`,
     changesLeft: (count: number) =>
       count === 1
-        ? 'Un archivo sin confirmar de la carpeta del proyecto era demasiado grande para traerlo a esta copia.'
-        : `${count} archivos sin confirmar de la carpeta del proyecto eran demasiado grandes para traerlos a esta copia.`,
+        ? 'Un archivo sin confirmar de la carpeta del proyecto era demasiado grande para traerlo a esta copia'
+        : `${count} archivos sin confirmar de la carpeta del proyecto eran demasiado grandes para traerlos a esta copia`,
   },
 });

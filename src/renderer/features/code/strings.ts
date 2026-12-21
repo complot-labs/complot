@@ -95,13 +95,11 @@ export const codeStrings = defineStrings({
     uncommittedLost: (files: number, worktrees: number) => {
       const them = worktrees === 1 ? 'it' : 'them';
       if (files === 0) {
-        return worktrees === 1
-          ? 'It holds no uncommitted files.'
-          : 'They hold no uncommitted files.';
+        return worktrees === 1 ? 'It holds no uncommitted files' : 'They hold no uncommitted files';
       }
       return files === 1
-        ? `1 uncommitted file is lost with ${them}.`
-        : `${files} uncommitted files are lost with ${them}.`;
+        ? `1 uncommitted file is lost with ${them}`
+        : `${files} uncommitted files are lost with ${them}`;
     },
     /** A deleted thread's folder that something still held: said once, with the folder named before it. */
     folderLeft: 'This folder could not be deleted',
@@ -276,11 +274,11 @@ export const codeStrings = defineStrings({
     checkingFiles: 'Buscando archivos sin commit…',
     uncommittedLost: (files: number, worktrees: number) => {
       if (files === 0) {
-        return worktrees === 1 ? 'No tiene archivos sin commit.' : 'No tienen archivos sin commit.';
+        return worktrees === 1 ? 'No tiene archivos sin commit' : 'No tienen archivos sin commit';
       }
       return files === 1
-        ? 'Se pierde 1 archivo sin commit.'
-        : `Se pierden ${files} archivos sin commit.`;
+        ? 'Se pierde 1 archivo sin commit'
+        : `Se pierden ${files} archivos sin commit`;
     },
     folderLeft: 'No se pudo eliminar esta carpeta',
     showFolder: 'Mostrar',
@@ -305,10 +303,10 @@ export const codeStrings = defineStrings({
     installFailed: 'La instalación no terminó',
     showInstall: 'Mostrar terminal',
     stepFetch: 'Trayendo la rama base',
-    stepWorktree: 'Creando tu copia del proyecto',
+    stepWorktree: 'Creando la copia del proyecto',
     stepFiles: 'Copiando los archivos de entorno',
     stepFilesChosen: 'Copiando los archivos que elegiste',
-    stepChanges: 'Trayendo tus cambios sin confirmar',
+    stepChanges: 'Trayendo los cambios sin confirmar',
     stepSetup: 'Ejecutando el script de preparación',
     stepTool: (tool: string) => `Iniciando ${tool}`,
     runningSetup: 'Ejecutando el script de preparación…',

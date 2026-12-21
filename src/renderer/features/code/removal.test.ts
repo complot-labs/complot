@@ -190,7 +190,7 @@ describe('removing from the sidebar', () => {
     expect(ask?.worktrees).toBe(1);
     expect(await ask?.check).toEqual({ worktrees: 1, files: 2 });
     expect(ask?.body(1)).toContain('Its 2 threads are deleted, with 1 worktree');
-    expect(ask?.lost({ worktrees: 1, files: 2 })).toBe('2 uncommitted files are lost with it.');
+    expect(ask?.lost({ worktrees: 1, files: 2 })).toBe('2 uncommitted files are lost with it');
 
     // A turn that ends as its thread goes, a reading that lands late: they stay gone.
     tell('sessions.threadChanged', { ...threads[0], state: 'failed' });
