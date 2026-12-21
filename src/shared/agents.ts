@@ -627,6 +627,12 @@ export type AppTransport =
        * lasts a day. Absent: the key is the store's access token itself.
        */
       readonly clientId?: string;
+      /**
+       * A mailbox reached through the app's own mail connector
+       * (`CatalogApp.mail`, `url` its IMAP server): the address it signs in
+       * as. The key is the app password the person made for it.
+       */
+      readonly account?: string;
     };
 
 /**
@@ -667,6 +673,32 @@ export type AppStoreFailure =
   | 'timeout'
   | 'status'
   | 'storage';
+
+/**
+ * Why connecting a mailbox did not work, for an interface to word in one
+ * line: the service did not take the address and app password (`refused`),
+ * it wants an app password and was given the account's own password
+ * (`appPassword`), IMAP is off for the account (`imapOff`), it wants the
+ * person to sign in on its website first (`webLogin`), it has too many
+ * connections open for the account (`busy`), the address is not one
+ * (`address`), or as for a key (`unreachable`, `timeout`, `storage`).
+ */
+export type AppMailFailure =
+  | 'refused'
+  | 'appPassword'
+  | 'imapOff'
+  | 'webLogin'
+  | 'busy'
+  | 'address'
+  | 'unreachable'
+  | 'timeout'
+  | 'storage';
+
+/** How connecting a mailbox ended: the app, or why it did not connect (nothing new is kept then). */
+export interface AppMailResult {
+  readonly app: ConnectedApp | null;
+  readonly failed: AppMailFailure | null;
+}
 
 /** How connecting a store ended: the app, or why it did not connect (nothing new is kept then). */
 export interface AppStoreResult {
@@ -1562,6 +1594,21 @@ export interface AgentsDomain {
         readonly store: string;
       } & ({ readonly clientId: string; readonly secret: string } | { readonly token: string });
       result: AppStoreResult;
+    };
+    /**
+     * Connects a mailbox through the app's own mail connector
+     * (`CatalogApp.mail`): the address and the app password the person
+     * typed. A listed service (`service`) or a mailbox connected before
+     * (`id`). The service is signed in to once first; when that fails
+     * nothing new is kept and the reason comes back. The password is sealed
+     * and never returned.
+     */
+    connectMail: {
+      params: ({ readonly service: string } | { readonly id: string }) & {
+        readonly address: string;
+        readonly password: string;
+      };
+      result: AppMailResult;
     };
     /**
      * Adds a tool server at an address the person typed that has its own

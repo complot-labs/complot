@@ -36,6 +36,8 @@ import {
   type Target,
 } from './pilot';
 import {
+  asksEachTime,
+  asksEverySend,
   type ControlFacts,
   classify,
   decide,
@@ -364,6 +366,8 @@ export class BrowserTools {
   readonly #allowed = new Map<string, Set<string>>();
   /** Allowed purchases waiting for their one final action, by conversation. */
   readonly #spends = new Map<string, SpendPass>();
+  /** Counts the asks of a site that asks every send: each one its own. */
+  #eachTime = 0;
 
   constructor(options: BrowserToolsOptions) {
     this.#o = options;
@@ -1316,7 +1320,9 @@ export class BrowserTools {
       }
       if (submit) {
         const facts = await pilot.call<ControlFacts>(target, CONTROL_FACTS, [true]);
-        await this.#gateAct(tab, facts, this.#o.strings().verbType, context);
+        // Enter sends what is written on a site that asks every send.
+        const sends = asksEverySend(webOrigin(tab.url)) ? 'send' : null;
+        await this.#gateAct(tab, facts, this.#o.strings().verbType, context, sends);
       }
       const point = await pilot.point(target);
       const label = kind.secret ? 'Typing (hidden)' : `Typing “${clean(text, 30)}”`;
@@ -1383,7 +1389,7 @@ export class BrowserTools {
           )
           .catch(() => null);
         // Control+Enter sends what is being written on many mail and chat pages.
-        const sends = sendsByKey(key);
+        const sends = sendsByKey(key, webOrigin(tab.url));
         if (facts !== null || sends) {
           await this.#gateAct(
             tab,
@@ -2019,8 +2025,9 @@ export class BrowserTools {
     sends: 'send' | null = null,
   ): Promise<void> {
     const signedIn = this.#o.signedIn?.(context.options.profile, tab.url) === true;
-    const consequence = sends !== null && signedIn ? sends : classify(facts);
     const origin = webOrigin(tab.url);
+    const consequence =
+      sends !== null && (signedIn || asksEverySend(origin)) ? sends : classify(facts);
     const s = this.#o.strings();
     // Money moves only on a purchase the person allowed: no mode or site rule loosens this.
     const spending = context.options.spending;
@@ -2068,7 +2075,14 @@ export class BrowserTools {
     const site = call.origin === null ? null : siteOf(call.origin);
     if (inPanel(context.options)) {
       // The coding tool asked by its own access mode before this call ran: the app adds no
-      // card. A site the person blocked stays blocked.
+      // card. A site the person blocked stays blocked; a send on a site that asks every send
+      // is the person's to make, since no card can ask it here.
+      if (asksEachTime(call)) {
+        throw new ToolError(
+          `On ${hostOf(call.origin ?? '')} the person sends their own messages: tell them what to send.`,
+          { denied: true, target: call.origin ?? undefined },
+        );
+      }
       if (rule === 'deny') {
         throw new ToolError(`The person blocked ${hostOf(call.origin ?? '')} for this browser.`, {
           denied: true,
@@ -2107,7 +2121,15 @@ export class BrowserTools {
         },
       );
     }
-    const answer = await ask(request, context.signal);
+    // A send on a site that asks every send: this answer is for this one call, never a later one.
+    const once = asksEachTime(call)
+      ? {
+          ...request,
+          key: `${request.key ?? request.title} #${++this.#eachTime}`,
+          repeatable: false,
+        }
+      : request;
+    const answer = await ask(once, context.signal);
     if (answer === 'deny') {
       throw new ToolError(
         'The person said no. Do not try this again another way; ask them what to do instead.',

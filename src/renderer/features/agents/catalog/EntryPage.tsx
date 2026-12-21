@@ -3,7 +3,8 @@
  * it: a listed service's entry, or an app the person added by its address.
  * In order: the mark and the name; one line saying how it connects; what the
  * agent will be able to do; the one next step (Connect, the key field, the
- * steps of the person's own app, or a sign-in on an agent's computer); and
+ * steps of the person's own app or of an app password, or a sign-in on an
+ * agent's computer); and
  * once connected, the tools, the agents that use it, Test, New key where
  * there is a key, and Remove or Sign out. Nothing floats over the list.
  */
@@ -19,7 +20,15 @@ import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
 import { KeyField, UseWith } from './EntryCard';
 import { entryStrings } from './entries/strings';
-import { connectedAs, entryLine, failedTest, storeAddressOf, wayLine } from './listing';
+import {
+  connectedAs,
+  entryLine,
+  failedTest,
+  mailAddressOf,
+  storeAddressOf,
+  wayLine,
+} from './listing';
+import { MailSetup } from './MailSetup';
 import { OwnAppSetup, ReturnAddress } from './OwnApp';
 import {
   AppState,
@@ -74,6 +83,8 @@ export function EntryPage({
       <p className="ag-page-what">{entryLine(entry.id, w)}</p>
       {held !== undefined ? (
         <Held app={held} entry={entry} />
+      ) : way === 'mail' ? (
+        <MailWay entry={entry} />
       ) : way === 'ownApp' ? (
         <OwnAppSetup entry={entry} />
       ) : way === 'store' ? (
@@ -81,7 +92,9 @@ export function EntryPage({
       ) : way === 'browser' ? null : (
         <ServerConnect entry={entry} />
       )}
-      {entry.site !== undefined && <BrowserWay entry={entry} apps={apps} also={way === 'ownApp'} />}
+      {entry.site !== undefined && (
+        <BrowserWay entry={entry} apps={apps} also={way === 'ownApp' || way === 'mail'} />
+      )}
     </div>
   );
 }
@@ -95,6 +108,34 @@ export function AddedAppPage({ app }: { readonly app: ConnectedApp }) {
       <PageHead name={app.name} service={serviceOf(app)} line={lineOf(app, s, w)} />
       <Held app={app} entry={null} />
     </div>
+  );
+}
+
+/**
+ * A mailbox's app password first; the person's own app with the service, where
+ * it has one, in its place on request.
+ */
+function MailWay({ entry }: { readonly entry: CatalogApp }) {
+  const w = useStrings(entryStrings);
+  const [own, setOwn] = useState(false);
+  return (
+    <section className="ag-page-step">
+      {own && entry.ownApp !== undefined ? (
+        <OwnAppSetup entry={entry} />
+      ) : (
+        <MailSetup entry={entry} />
+      )}
+      {entry.ownApp !== undefined && (
+        <Button
+          size={28}
+          variant="quiet"
+          data-action={own ? 'use-app-password' : 'use-own-app'}
+          onClick={() => setOwn(!own)}
+        >
+          {own ? w.mailUsePassword : w.mailOwnApp(entry.name)}
+        </Button>
+      )}
+    </section>
   );
 }
 
@@ -170,6 +211,9 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
   const clientId = kind === 'account' ? (app.transport.clientId ?? null) : null;
   // A store through the app's own connector: what it holds is given again in its own form.
   const store = entry !== null && storeAddressOf(app) !== null ? entry : null;
+  // A mailbox: its address, and a new app password in its own form.
+  const address = mailAddressOf(app);
+  const mailbox = entry !== null && address !== null ? entry : null;
   const test = (): void => {
     setTesting(true);
     host
@@ -213,7 +257,11 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
               <AppState
                 state={state}
                 words={
-                  state === 'connected' ? connectedWords(app, s) : accountStateWords(app, s, w)
+                  state !== 'connected'
+                    ? accountStateWords(app, s, w)
+                    : address === null
+                      ? connectedWords(app, s)
+                      : `${connectedWords(app, s)} · ${address}`
                 }
               />
             )}
@@ -237,10 +285,12 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
             <Button
               size={28}
               variant="quiet"
-              data-action={store === null ? 'new-key' : 'paste-again'}
+              data-action={
+                mailbox !== null ? 'new-app-password' : store === null ? 'new-key' : 'paste-again'
+              }
               onClick={() => setRenewing(true)}
             >
-              {store === null ? w.keyNew : s.pasteAgain}
+              {mailbox !== null ? w.mailNew : store === null ? w.keyNew : s.pasteAgain}
             </Button>
           )}
           {kind === 'account' && state === 'lapsed' && (
@@ -284,7 +334,9 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
         )}
         {kind === 'key' && (renewing || state === 'lapsed' || state === 'failed') && (
           <div className="ag-page-row" data-layout="stack">
-            {store === null ? (
+            {mailbox !== null ? (
+              <MailSetup entry={mailbox} app={app} onConnected={() => setRenewing(false)} />
+            ) : store === null ? (
               <KeyField
                 target={{ id: app.id }}
                 entry={entry}

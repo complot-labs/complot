@@ -6,7 +6,10 @@
  * claim comes from). Nothing here is guessed: a service whose server could
  * not be checked that way is not listed that way.
  *
- * Four ways in:
+ * The ways in:
+ * - a mailbox, through the app's own small mail connector over the service's
+ *   own IMAP and SMTP servers (`mail`), signed in with an app password the
+ *   person makes on the service's own page and types here;
  * - its own tool server with its own sign-in, where any app may register
  *   itself;
  * - its own tool server with its own sign-in, through an app the person
@@ -19,7 +22,12 @@
  * - in the agent's browser (`site`), for a service whose own server lets no
  *   app like this one in: the person signs in themselves, in one agent's own
  *   browser, and that agent uses the service there as the person would. Only
- *   a service whose terms do not forbid automated use is listed this way;
+ *   a service whose terms do not forbid automated use is listed this way,
+ *   with two exceptions the owner chose: WhatsApp and Discord forbid
+ *   automating a personal account, so on their pages the agent reads freely
+ *   but every send is asked of the person, each time, whatever the room's
+ *   level and whatever was answered before (`asksEverySend`,
+ *   src/host/browser/policy.ts), and nothing sends there unattended;
  * - a store, through the app's own small connector over the service's own
  *   API (`store`), for a service with no tool server for its admin: the
  *   person makes an app for their own store on the service's developer page
@@ -40,10 +48,11 @@ export const APP_KINDS: readonly AppKind[] = [
 ];
 
 /**
- * How a listed service connects: its own sign-in, the person's own app, a
- * pasted key, the agent's browser, or the app's own connector to a store.
+ * How a listed service connects: the app's own mail connector, its own
+ * sign-in, the person's own app, a pasted key, the agent's browser, or the
+ * app's own connector to a store.
  */
-export type AppWay = 'signIn' | 'ownApp' | 'key' | 'browser' | 'store';
+export type AppWay = 'mail' | 'signIn' | 'ownApp' | 'key' | 'browser' | 'store';
 
 /**
  * The port of the address a service sends the person back to after signing
@@ -83,6 +92,37 @@ export interface CatalogApp {
   readonly ownApp?: OwnAppWay;
   /** Set for a store reached through the app's own connector over the service's API. */
   readonly store?: StoreWay;
+  /** Set for a mailbox reached through the app's own mail connector with an app password. */
+  readonly mail?: MailWay;
+}
+
+/**
+ * A mailbox reached through the app's own mail connector, over the service's
+ * own IMAP and SMTP servers with an app password: a password the service
+ * makes for one program, which the person creates on its own page and types
+ * here. Google's pages, read 2026-12-21:
+ * - support.google.com/accounts/answer/185833: app passwords need 2-Step
+ *   Verification, and are made at myaccount.google.com/apppasswords; not
+ *   offered for work or school accounts, with Advanced Protection, or when
+ *   2-Step Verification uses security keys only;
+ * - support.google.com/mail/answer/7126229: IMAP is always on in Gmail;
+ * - developers.google.com/workspace/gmail/imap/imap-smtp: imap.gmail.com 993
+ *   and smtp.gmail.com 465, both over TLS;
+ * - developers.google.com/workspace/gmail/imap/imap-extensions: X-GM-RAW
+ *   takes Gmail's own search words, X-GM-MSGID is a message's lasting id,
+ *   labels change with X-GM-LABELS, and "All Mail" is the `\All` mailbox.
+ */
+export interface MailWay {
+  /** Whose account the app password is made in, as the steps name it. */
+  readonly maker: string;
+  readonly imap: { readonly host: string; readonly port: number };
+  readonly smtp: { readonly host: string; readonly port: number };
+  /** Where the person turns on 2-Step Verification (opened in the system browser). */
+  readonly twoStep: string;
+  /** Where the person creates an app password (opened in the system browser). */
+  readonly appPasswords: string;
+  /** The service's own page about app passwords. */
+  readonly help: string;
 }
 
 /**
@@ -154,7 +194,7 @@ export const SET_ASIDE: readonly SetAside[] = [
   { id: 'tiktok-ads', name: 'TikTok Ads', maker: 'TikTok', instead: [] },
   { id: 'linkedin-ads', name: 'LinkedIn Ads', maker: 'LinkedIn', instead: [] },
   { id: 'youtube', name: 'YouTube', instead: [] },
-  { id: 'whatsapp-business', name: 'WhatsApp Business', maker: 'Meta', instead: [] },
+  { id: 'whatsapp-business', name: 'WhatsApp Business', maker: 'Meta', instead: ['whatsapp'] },
   { id: 'square', name: 'Square', instead: [] },
 ];
 
@@ -524,6 +564,15 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       feedDocumented: false,
     },
     ownApp: googleApp('https://gmailmcp.googleapis.com/mcp/v1'),
+    // First of its three ways: the person's own app password, as a mail program uses it.
+    mail: {
+      maker: 'Google',
+      imap: { host: 'imap.gmail.com', port: 993 },
+      smtp: { host: 'smtp.gmail.com', port: 465 },
+      twoStep: 'https://myaccount.google.com/signinoptions/two-step-verification',
+      appPasswords: 'https://myaccount.google.com/apppasswords',
+      help: 'https://support.google.com/accounts/answer/185833',
+    },
   },
   {
     id: 'fastmail',
@@ -585,6 +634,33 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       secret: false,
       idLabel: 'Client ID',
       terms: ['Redirect URLs', 'PKCE'],
+    },
+  },
+  // web.whatsapp.com: the person links it with their phone there. Its address does not change
+  // once linked, so the person says they did when they hand the page back.
+  browser(
+    'whatsapp',
+    'WhatsApp',
+    'messages',
+    'https://web.whatsapp.com/',
+    'https://web.whatsapp.com/',
+    ['https://web.whatsapp.com'],
+    ['whatsapp.com'],
+  ),
+  {
+    // discord.com/login takes a signed-in person to the app under discord.com/channels/.
+    id: 'discord',
+    name: 'Discord',
+    kind: 'messages',
+    url: 'https://discord.com/channels/@me',
+    watchable: false,
+    site: {
+      signIn: 'https://discord.com/login',
+      origins: ['https://discord.com'],
+      domains: ['discord.com'],
+      signedIn: { host: 'discord.com', path: '/channels/' },
+      feed: null,
+      feedDocumented: false,
     },
   },
   browser(
@@ -731,11 +807,13 @@ export function catalogApp(id: string): CatalogApp | null {
 }
 
 /**
- * How a listed service connects first: the person's own app, the agent's
- * browser, its own sign-in, or a key. A service with its own app and a browser
- * way offers the browser as its second way.
+ * How a listed service connects first: the app's own mail connector, the
+ * person's own app, the agent's browser, its own sign-in, or a key. A service
+ * with its own app and a browser way offers the browser as its second way;
+ * one with a mailbox offers both after it.
  */
 export function wayOf(app: CatalogApp): AppWay {
+  if (app.mail !== undefined) return 'mail';
   if (app.store !== undefined) return 'store';
   if (app.ownApp !== undefined) return 'ownApp';
   if (app.site !== undefined) return 'browser';

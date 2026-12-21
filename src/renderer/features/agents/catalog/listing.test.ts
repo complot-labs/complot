@@ -21,6 +21,8 @@ import {
   groupLabel,
   keyFailureWords,
   keyHint,
+  mailAddressOf,
+  mailFailureWords,
   ownAppWords,
   searchCatalog,
   setAsideFor,
@@ -205,6 +207,70 @@ describe('the catalogue', () => {
     expect(line('zendesk')).toBe('In an agent’s browser, signed in as you');
     expect(line('hubspot')).toBe('HubSpot’s own server, through an app you register with HubSpot');
     expect(line('shopify')).toBe('Shopify’s own API, through an app you make for your store');
+    expect(line('gmail')).toBe('Gmail’s own mail servers, with an app password');
+    expect(line('whatsapp')).toBe('In an agent’s browser, signed in as you');
+    expect(line('discord')).toBe('In an agent’s browser, signed in as you');
+  });
+
+  it('words a mailbox’s refusals in one line each, with one action, never with the password', () => {
+    const gmail = catalogApp('gmail') as NonNullable<ReturnType<typeof catalogApp>>;
+    const say = (failed: Parameters<typeof mailFailureWords>[0]) =>
+      mailFailureWords(failed, gmail, en);
+    expect(say('address')).toEqual({
+      words: 'Enter your whole Gmail address',
+      action: 'address',
+    });
+    expect(say('refused')).toEqual({
+      words: 'Gmail did not take this address and app password',
+      action: 'password',
+    });
+    expect(say('appPassword')).toEqual({
+      words: 'Gmail wants an app password here, not your account’s password',
+      action: 'password',
+    });
+    expect(say('imapOff').action).toBe('again');
+    expect(say('webLogin').words).toBe('Gmail asks you to sign in on its website first');
+    expect(say('busy').words).toBe('Gmail has too many connections open. Try again in a minute.');
+    expect(say('unreachable')).toEqual({
+      words: 'Gmail did not answer. Try again.',
+      action: 'again',
+    });
+    for (const failed of [
+      'refused',
+      'appPassword',
+      'imapOff',
+      'webLogin',
+      'busy',
+      'address',
+      'unreachable',
+      'timeout',
+      'storage',
+    ] as const) {
+      expect(mailFailureWords(failed, gmail, es).words).not.toBe('');
+    }
+    // A mailbox connected before shows its address; any other key does not.
+    const mailbox = app(
+      'gmail',
+      {
+        kind: 'key',
+        url: 'imaps://imap.gmail.com:993',
+        service: 'gmail',
+        header: '',
+        prefix: '',
+        account: 'invented.person@example.com',
+      },
+      'connected',
+    );
+    expect(mailAddressOf(mailbox)).toBe('invented.person@example.com');
+    expect(
+      mailAddressOf(
+        app(
+          'gh',
+          { kind: 'key', url: 'https://example.com', service: 'github', header: 'a', prefix: '' },
+          'connected',
+        ),
+      ),
+    ).toBeNull();
   });
 
   it('words a store’s steps in Shopify’s own words, and each refusal with one action', () => {

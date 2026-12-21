@@ -23,6 +23,7 @@ export const entryStrings = defineStrings({
     wayOwnApp: (app: string) => `${app}’s own server, through an app you register with ${app}`,
     wayBrowser: 'In an agent’s browser, signed in as you',
     wayStore: (app: string) => `${app}’s own API, through an app you make for your store`,
+    wayMail: (app: string) => `${app}’s own mail servers, with an app password`,
     browserWhat: (agent: string, app: string) =>
       `${agent} uses ${app} in its own browser, signed in as you`,
     browserWhatMany: (app: string) => `An agent uses ${app} in its own browser, signed in as you`,
@@ -130,6 +131,29 @@ export const entryStrings = defineStrings({
     storeStorage: 'It could not be stored safely. Nothing was kept.',
     storeChangeAddress: 'Change the address',
 
+    // A mailbox, through the app's own connector: an app password the person makes for it.
+    mailStep1: (maker: string) => `Turn on 2-step verification in your ${maker} account`,
+    mailStep2: (maker: string) => `Create an app password on ${maker}’s page and copy it`,
+    mailStep3: (app: string) => `Enter your ${app} address and that app password below`,
+    mailOpenTwoStep: 'Open 2-step verification',
+    mailOpenPasswords: 'Open app passwords',
+    mailAddress: (app: string) => `${app} address`,
+    mailPassword: 'App password',
+    mailAddressWrong: (app: string) => `Enter your whole ${app} address`,
+    mailPasswordMissing: 'Paste the app password',
+    mailRefused: (app: string) => `${app} did not take this address and app password`,
+    mailAppPassword: (app: string) =>
+      `${app} wants an app password here, not your account’s password`,
+    mailImapOff: (app: string) => `${app} does not let mail programs into this account`,
+    mailWebLogin: (app: string) => `${app} asks you to sign in on its website first`,
+    mailBusy: (app: string) => `${app} has too many connections open. Try again in a minute.`,
+    mailUnreachable: (app: string) => `${app} did not answer. Try again.`,
+    mailChecking: 'Signing in…',
+    mailRefusedLine: (app: string) => `${app} no longer takes this app password`,
+    mailNew: 'New app password',
+    mailOwnApp: (app: string) => `Use an app you register with ${app} instead`,
+    mailUsePassword: 'Use an app password instead',
+
     // The key field.
     useKey: 'Use a key instead',
     useSignIn: 'Sign in instead',
@@ -232,6 +256,8 @@ export const entryStrings = defineStrings({
     lineOutlook: 'Mail and calendar',
     lineTeams: 'Chats, channels and meetings',
     lineSlack: 'Search, read and send messages',
+    lineWhatsapp: 'Read chats; each message sent asks you first',
+    lineDiscord: 'Read servers and chats; each message sent asks you first',
     lineZoom: 'Meetings, recordings and summaries',
     lineIntercom: 'Search conversations and contacts, write notes',
     lineResend: 'Sent email, domains and audiences',
@@ -292,6 +318,8 @@ export const entryStrings = defineStrings({
       `El servidor de ${app}, con una aplicación propia registrada en ${app}`,
     wayBrowser: 'En el navegador de un agente, con la sesión de la cuenta',
     wayStore: (app: string) => `La API de ${app}, con una app que se crea para la tienda`,
+    wayMail: (app: string) =>
+      `Los servidores de correo de ${app}, con una contraseña de aplicación`,
     browserWhat: (agent: string, app: string) =>
       `${agent} usa ${app} en su propio navegador, con la sesión de la cuenta`,
     browserWhatMany: (app: string) =>
@@ -402,6 +430,31 @@ export const entryStrings = defineStrings({
     storeStorage: 'No se pudo guardar de forma segura. No se guardó nada.',
     storeChangeAddress: 'Cambiar la dirección',
 
+    mailStep1: (maker: string) => `Activar la verificación en dos pasos en la cuenta de ${maker}`,
+    mailStep2: (maker: string) =>
+      `Crear una contraseña de aplicación en la página de ${maker} y copiarla`,
+    mailStep3: (app: string) =>
+      `Escribir abajo la dirección de ${app} y esa contraseña de aplicación`,
+    mailOpenTwoStep: 'Abrir la verificación en dos pasos',
+    mailOpenPasswords: 'Abrir las contraseñas de aplicación',
+    mailAddress: (app: string) => `Dirección de ${app}`,
+    mailPassword: 'Contraseña de aplicación',
+    mailAddressWrong: (app: string) => `Falta la dirección completa de ${app}`,
+    mailPasswordMissing: 'Falta pegar la contraseña de aplicación',
+    mailRefused: (app: string) => `${app} no aceptó esta dirección y contraseña de aplicación`,
+    mailAppPassword: (app: string) =>
+      `${app} pide una contraseña de aplicación, no la contraseña de la cuenta`,
+    mailImapOff: (app: string) => `${app} no deja entrar programas de correo en esta cuenta`,
+    mailWebLogin: (app: string) => `${app} pide iniciar sesión antes en su sitio web`,
+    mailBusy: (app: string) =>
+      `${app} tiene demasiadas conexiones abiertas. Se puede reintentar en un minuto.`,
+    mailUnreachable: (app: string) => `${app} no respondió. Se puede reintentar.`,
+    mailChecking: 'Iniciando sesión…',
+    mailRefusedLine: (app: string) => `${app} ya no acepta esta contraseña de aplicación`,
+    mailNew: 'Nueva contraseña de aplicación',
+    mailOwnApp: (app: string) => `Usar una aplicación propia registrada en ${app}`,
+    mailUsePassword: 'Usar una contraseña de aplicación',
+
     useKey: 'Usar una clave',
     useSignIn: 'Iniciar sesión con la cuenta',
     key: 'Clave',
@@ -500,6 +553,8 @@ export const entryStrings = defineStrings({
     lineOutlook: 'Correo y calendario',
     lineTeams: 'Chats, canales y reuniones',
     lineSlack: 'Buscar, leer y enviar mensajes',
+    lineWhatsapp: 'Leer chats; cada mensaje que se envía se pregunta antes',
+    lineDiscord: 'Leer servidores y chats; cada mensaje que se envía se pregunta antes',
     lineZoom: 'Reuniones, grabaciones y resúmenes',
     lineIntercom: 'Buscar conversaciones y contactos, escribir notas',
     lineResend: 'Correo enviado, dominios y audiencias',

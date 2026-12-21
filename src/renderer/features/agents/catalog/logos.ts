@@ -30,6 +30,7 @@ import context7 from '../../../assets/apps/context7.png';
 import customerio from '../../../assets/apps/customerio.svg';
 import datadogDark from '../../../assets/apps/datadog-dark.svg';
 import datadogLight from '../../../assets/apps/datadog-light.svg';
+import discord from '../../../assets/apps/discord.svg';
 import dropbox from '../../../assets/apps/dropbox.svg';
 import exaDark from '../../../assets/apps/exa-dark.svg';
 import exaLight from '../../../assets/apps/exa-light.svg';
@@ -105,6 +106,7 @@ import typeform from '../../../assets/apps/typeform.png';
 import vercelDark from '../../../assets/apps/vercel-dark.svg';
 import vercelLight from '../../../assets/apps/vercel-light.svg';
 import webflow from '../../../assets/apps/webflow.png';
+import whatsapp from '../../../assets/apps/whatsapp.svg';
 import wix from '../../../assets/apps/wix.png';
 import x from '../../../assets/apps/x.png';
 import xero from '../../../assets/apps/xero.svg';
@@ -142,6 +144,7 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   context7: same(context7),
   customerio: same(customerio),
   datadog: pair(datadogLight, datadogDark, 0.72),
+  discord: same(discord, 0.72),
   dropbox: same(dropbox),
   exa: pair(exaLight, exaDark, 0.6),
   fastmail: pair(fastmailLight, fastmailDark),
@@ -203,6 +206,7 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   typeform: same(typeform),
   vercel: pair(vercelLight, vercelDark, 0.56),
   webflow: same(webflow),
+  whatsapp: same(whatsapp, 0.72),
   wix: same(wix),
   x: same(x),
   xero: same(xero),

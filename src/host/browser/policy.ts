@@ -19,7 +19,9 @@ import { addressKind, type PolicyMode, type SiteRuleKind } from '../../shared/br
  * action that sends, deletes, buys or changes the account asks in every
  * mode, whatever rule the site has: it acts as the person. Only an agent
  * whose level asks nothing (`asksNothing` with `free`) acts there without
- * asking: the person chose that level for it.
+ * asking: the person chose that level for it. On WhatsApp and Discord
+ * (`asksEverySend`) not even that one: a send, a script or an upload asks
+ * there every time.
  */
 
 export type Consequence = 'purchase' | 'send' | 'delete' | 'account' | 'submit' | 'submitSensitive';
@@ -48,6 +50,7 @@ const AS_THE_PERSON: ReadonlySet<Consequence> = new Set(['purchase', 'send', 'de
 
 export function decide(input: GateInput): GateDecision {
   if (input.rule === 'deny') return 'deny';
+  if (asksEachTime(input)) return 'ask';
   if (input.mode === 'free' && input.asksNothing === true) return 'allow';
   if (
     input.kind === 'act' &&
@@ -79,9 +82,48 @@ export function decide(input: GateInput): GateDecision {
   }
 }
 
-/** A chord that sends what is being written on many mail and chat pages: Control or Meta with Enter. */
-export function sendsByKey(key: string): boolean {
-  return /(^|\+)\s*(control|ctrl|meta|cmd|command)\s*\+\s*(enter|return)\s*$/i.test(key.trim());
+/**
+ * Sites whose terms forbid automating a person's own account: WhatsApp and
+ * Discord. There a send asks the person every time, whatever the level, the
+ * site's rule or an earlier answer, and the answer is never kept for the next
+ * one (the toolset gives each its own key). Reading never asks.
+ */
+const EVERY_SEND: ReadonlySet<string> = new Set([
+  'web.whatsapp.com',
+  'discord.com',
+  'ptb.discord.com',
+  'canary.discord.com',
+]);
+
+export function asksEverySend(origin: string | null): boolean {
+  if (origin === null) return false;
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && EVERY_SEND.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** A call that asks every time on `asksEverySend`'s sites: a send, a script (it could send), an upload. */
+export function asksEachTime(input: Pick<GateInput, 'kind' | 'origin' | 'consequence'>): boolean {
+  return (
+    asksEverySend(input.origin) &&
+    ((input.kind === 'act' && input.consequence === 'send') ||
+      input.kind === 'evaluate' ||
+      input.kind === 'upload')
+  );
+}
+
+/**
+ * A key that sends what is being written: Control or Meta with Enter on many
+ * mail and chat pages, and Enter alone (without Shift) on `asksEverySend`'s
+ * sites, whose message box sends on Enter.
+ */
+export function sendsByKey(key: string, origin: string | null = null): boolean {
+  const text = key.trim();
+  if (asksEverySend(origin) && /^(enter|return)$/i.test(text)) return true;
+  return /(^|\+)\s*(control|ctrl|meta|cmd|command)\s*\+\s*(enter|return)\s*$/i.test(text);
 }
 
 export function isLoopbackOrigin(origin: string): boolean {
