@@ -154,6 +154,8 @@ interface Runtime {
   /** When its session was last left with nothing to do, and until when a message of the person's may still find it open. */
   idleSince: number;
   keepUntil: number;
+  /** Its last turn ended with a call still open (a sub-agent, a command): it may go on. */
+  leftOpen: boolean;
   restartAfterTurn: boolean;
   /** Send now on a tool that cannot take a message mid-turn: this one goes first when it stops. */
   sendNow: string | null;
@@ -180,8 +182,9 @@ const CLOSE_TIMEOUT_MS = 2_000;
 const IDLE_KEPT = 3;
 /** After a routine's or a watch's turn nobody is about to write. */
 const IDLE_FIRED_MS = 60_000;
-/** While the computer is short of memory, a tool waits no longer than this. */
+/** While the computer is short of memory, a tool waits no longer than this, the last one used a little more. */
 const IDLE_SHORT_MS = 30_000;
+const IDLE_SHORT_LAST_MS = 2 * 60_000;
 const MEMORY_LOOK_MS = 30_000;
 /** Short: less than this free, or less than this share of it all. */
 const MEMORY_SHORT = 1024 ** 3;
@@ -2291,9 +2294,11 @@ export class SessionEngine {
         runtime.log.replace({ ...item, streaming: false });
       }
     }
+    runtime.leftOpen = false;
     for (const itemId of turn.tools.values()) {
       const item = runtime.log.get(itemId);
       if (item?.kind === 'tool' && item.tool.status === 'running') {
+        if (status === 'completed') runtime.leftOpen = true;
         runtime.log.replace({
           ...item,
           tool: { ...item.tool, status: status === 'completed' ? 'done' : 'failed', endedAt: now },
@@ -2504,8 +2509,9 @@ export class SessionEngine {
    * before it allows). The ones over the `IDLE_KEPT` last used close now, and all of them soon
    * while the computer is short of memory. The next message opens it again where it was.
    */
-  #scheduleIdle(runtime: Runtime, fired = false): void {
+  #scheduleIdle(runtime: Runtime, unasked = false): void {
     this.#clearIdle(runtime);
+    const fired = unasked && !runtime.leftOpen;
     const minutes = this.#o.setting('sessions.idleCloseMinutes');
     if (minutes <= 0) return;
     const now = this.#now();
@@ -2542,9 +2548,11 @@ export class SessionEngine {
       .sort((a, b) => b.keepUntil - a.keepUntil);
   }
 
-  /** The sessions over the last few used are closed. */
+  /** The sessions over the last few used are closed; one that may still work waits its time. */
   #closeOver(): void {
-    for (const runtime of this.#waiting().slice(IDLE_KEPT)) void this.#closeIdle(runtime, 'over');
+    for (const runtime of this.#waiting().slice(IDLE_KEPT)) {
+      if (!runtime.leftOpen) void this.#closeIdle(runtime, 'over');
+    }
   }
 
   /** While some session waits, the computer's memory is looked at now and then. */
@@ -2559,8 +2567,9 @@ export class SessionEngine {
         memory !== undefined &&
         (memory.free < MEMORY_SHORT || memory.free < memory.total * MEMORY_SHORT_SHARE);
       if (short && this.#o.setting('sessions.idleCloseMinutes') > 0) {
-        for (const runtime of waiting) {
-          if (this.#now() - runtime.idleSince >= IDLE_SHORT_MS) {
+        for (const [index, runtime] of waiting.entries()) {
+          const longest = index === 0 ? IDLE_SHORT_LAST_MS : IDLE_SHORT_MS;
+          if (!runtime.leftOpen && this.#now() - runtime.idleSince >= longest) {
             void this.#closeIdle(runtime, 'memory');
           }
         }
@@ -2585,7 +2594,7 @@ export class SessionEngine {
   /** Closes a session that waits, unless something of it goes on: it is then looked at again. */
   async #closeIdle(runtime: Runtime, why: string): Promise<void> {
     if (!this.#isIdle(runtime)) return;
-    const generation = runtime.generation;
+    const { generation, idleSince } = runtime;
     if (runtime.session !== null && (await this.#inBackground(runtime))) {
       if (this.#isIdle(runtime) && runtime.idleTimer === null) {
         this.#closeIn(runtime, BACKGROUND_LOOK_MS, why);
@@ -2594,12 +2603,16 @@ export class SessionEngine {
     }
     // A message came while that was asked: the session is in use.
     if (!this.#isIdle(runtime) || runtime.generation !== generation) return;
+    if (runtime.idleSince !== idleSince) return;
     this.#clearIdle(runtime);
     const session = runtime.session;
     runtime.session = null;
     runtime.generation++;
     runtime.log.settle();
-    if (this.#runtimes.get(runtime.threadId) === runtime) this.#runtimes.delete(runtime.threadId);
+    // What the tool is still to hear with the next message is kept with the thread.
+    if (runtime.untold.length === 0 && this.#runtimes.get(runtime.threadId) === runtime) {
+      this.#runtimes.delete(runtime.threadId);
+    }
     if (session !== null) {
       this.#o.log.info('idle session closed', { thread: runtime.threadId, why });
       void this.#closeSession(session);
@@ -2711,6 +2724,7 @@ export class SessionEngine {
         idleTimer: null,
         idleSince: 0,
         keepUntil: 0,
+        leftOpen: false,
         restartAfterTurn: false,
         pendingMove: null,
         sendNow: null,

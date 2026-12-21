@@ -14,16 +14,10 @@ import { RpcClient } from '../shared/rpc/client';
 import type { PeerInfo } from '../shared/rpc/spec';
 import type { StorageAction, StorageFault } from '../shared/storage';
 import { answerOsRequest, isOsRequest } from './os-requests';
+import { Restarts } from './restarts';
 
 /** Process name of the host, as it appears in `app.getAppMetrics()`. */
 export const HOST_SERVICE_NAME = 'Complot Host';
-
-/** Delay before each consecutive restart; the last value repeats. */
-const BACKOFF_MS = [250, 1000, 2000, 5000, 10_000, 30_000];
-/** A host that lived this long resets the backoff. */
-const HEALTHY_AFTER_MS = 60_000;
-/** After this many in a row that did not, it is not started again by itself: the window says so. */
-const GIVE_UP_AFTER = 7;
 
 export interface HostSupervisorOptions {
   readonly dataDir: string;
@@ -52,11 +46,11 @@ export class HostSupervisor {
   readonly #options: HostSupervisorOptions;
   readonly #log: Logger;
   readonly #windows = new Set<WebContents>();
+  readonly #restarts = new Restarts();
   readonly #spawnListeners = new Set<(child: UtilityProcess) => void>();
   #child: UtilityProcess | undefined;
   #spawned = false;
   #startedAt = 0;
-  #failures = 0;
   #restartTimer: ReturnType<typeof setTimeout> | undefined;
   #stopping = false;
   /** Why the host does not run, while the window has to say it. */
@@ -91,7 +85,7 @@ export class HostSupervisor {
     if (this.#child !== undefined) {
       this.#child.postMessage({ type: 'storage-act', action } satisfies MainToHost);
     } else if (action.type === 'again') {
-      this.#failures = 0;
+      this.#restarts.reset();
       this.start();
     }
   }
@@ -194,7 +188,7 @@ export class HostSupervisor {
     }
     env.COMPLOT_DATA_DIR = this.#options.dataDir;
     env.COMPLOT_APP_VERSION = this.#options.version;
-    env.COMPLOT_HOST_ATTEMPT = String(this.#failures + 1);
+    env.COMPLOT_HOST_ATTEMPT = String(this.#restarts.attempt);
     return env;
   }
 
@@ -232,23 +226,18 @@ export class HostSupervisor {
       return;
     }
     if (code === HOST_START_AGAIN) {
-      this.#failures = 0;
+      this.#restarts.reset();
       this.start();
       return;
     }
-    if (Date.now() - this.#startedAt > HEALTHY_AFTER_MS) this.#failures = 0;
-    if (this.#failures + 1 >= GIVE_UP_AFTER) {
+    const attempt = this.#restarts.attempt;
+    const delay = this.#restarts.after(Date.now() - this.#startedAt);
+    if (delay === null) {
       this.#log.error('host stopped again and again; not started again', { code });
       this.#say({ kind: 'stopped', copies: [], refused: null });
       return;
     }
-    const delay = BACKOFF_MS[Math.min(this.#failures, BACKOFF_MS.length - 1)] ?? 30_000;
-    this.#failures++;
-    this.#log.error('host exited unexpectedly; restarting', {
-      code,
-      delay,
-      attempt: this.#failures,
-    });
+    this.#log.error('host exited unexpectedly; restarting', { code, delay, attempt });
     this.#restartTimer = setTimeout(() => this.start(), delay);
   }
 }

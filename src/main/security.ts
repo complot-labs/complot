@@ -108,7 +108,7 @@ export function serveRenderer(
       const file = resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);
       if (!file.startsWith(root + sep)) return new Response(null, { status: 403 });
       const body = (await options.ahead?.take(file)) ?? (await readFile(file));
-      return new Response(new Uint8Array(body), {
+      return new Response(body, {
         headers: {
           'content-type': MIME[extname(file)] ?? 'application/octet-stream',
           'content-security-policy': CSP,

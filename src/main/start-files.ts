@@ -9,7 +9,7 @@ import { join } from 'node:path';
  * asked for again, is read from the disk as always.
  */
 export class StartFiles {
-  readonly #files = new Map<string, Promise<Buffer | null>>();
+  readonly #files = new Map<string, Promise<Buffer<ArrayBuffer> | null>>();
   #known: Promise<void>;
 
   constructor(root: string) {
@@ -31,7 +31,7 @@ export class StartFiles {
   }
 
   /** The file as it was read ahead, once; null when it was not. */
-  async take(file: string): Promise<Buffer | null> {
+  async take(file: string): Promise<Buffer<ArrayBuffer> | null> {
     await this.#known;
     const read = this.#files.get(file);
     if (read === undefined) return null;

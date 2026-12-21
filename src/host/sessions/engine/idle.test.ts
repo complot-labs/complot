@@ -142,13 +142,18 @@ describe('sessions that wait for a next message', () => {
   it('close sooner while the computer is short of memory', async () => {
     let free = 8 * GB;
     const { turn, clock } = await setup({ memory: () => ({ free, total: 14 * GB }) });
-    const one = await turn();
-    await one.end();
-    await clock.pass(2 * MINUTE);
-    expect(one.session.closed).toBe(false);
-    free = GB / 2;
+    const before = await turn();
+    await before.end();
+    const last = await turn();
+    await last.end();
     await clock.pass(MINUTE);
-    expect(one.session.closed).toBe(true);
+    expect([before.session.closed, last.session.closed]).toEqual([false, false]);
+    free = GB / 2;
+    // The one just used stays a little: the person may be reading its answer.
+    await clock.pass(MINUTE / 2);
+    expect([before.session.closed, last.session.closed]).toEqual([true, false]);
+    await clock.pass(MINUTE);
+    expect(last.session.closed).toBe(true);
   });
 
   it('are never closed while something of theirs goes on in the background', async () => {
@@ -167,6 +172,32 @@ describe('sessions that wait for a next message', () => {
     serves = false;
     await clock.pass(2 * MINUTE);
     expect([one.session.closed, served.session.closed]).toEqual([true, true]);
+  });
+
+  it('are left their whole time when a call of theirs was still open at the end', async () => {
+    const { turn, clock } = await setup({});
+    const one = await turn(undefined, FIRE);
+    one.session.emit({
+      type: 'tool',
+      id: 'agent-1',
+      tool: {
+        name: 'spawn_agent',
+        category: 'agent',
+        title: 'Look into it',
+        status: 'running',
+        detail: null,
+        startedAt: clock.now,
+        endedAt: null,
+        parentItemId: null,
+      },
+    });
+    await one.end();
+    for (let i = 0; i < 3; i++) await (await turn()).end();
+    expect(one.session.closed).toBe(false);
+    await clock.pass(5 * MINUTE);
+    expect(one.session.closed).toBe(false);
+    await clock.pass(6 * MINUTE);
+    expect(one.session.closed).toBe(true);
   });
 
   it('stay open with the setting at never', async () => {

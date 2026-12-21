@@ -133,7 +133,8 @@ export default defineDomain('limits', {
       },
       log: ctx.log,
     });
-    continuations.start();
+    // One that came due while the app was closed starts its tool: once the window shows.
+    ctx.afterLaunch(() => continuations.start(), 1500);
 
     // A thread that is removed takes its continuation with it.
     const off = sessions.subscribe((event) => {

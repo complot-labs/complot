@@ -47,5 +47,7 @@ export function faultOf(
   copies: readonly DatabaseCopy[],
   refused: StorageFault['refused'] = null,
 ): StorageFault {
-  return { kind: error instanceof StorageError ? error.kind : 'stopped', copies, refused };
+  const kind = error instanceof StorageError ? error.kind : 'stopped';
+  // On a full disk the database is as it was: there is nothing to put back.
+  return { kind, copies: kind === 'full' ? [] : copies, refused };
 }
