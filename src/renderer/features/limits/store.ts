@@ -47,6 +47,11 @@ export function useContinuation(threadId: string): Continuation | null {
   return useContinuations().find((entry) => entry.threadId === threadId) ?? null;
 }
 
+/** The thread's continuation as the store holds it now (outside a component). */
+export function continuationOf(threadId: string): Continuation | null {
+  return store.get().find((entry) => entry.threadId === threadId) ?? null;
+}
+
 /** For development pages: holds these and stops reading the host. */
 export function freezeContinuations(list: readonly Continuation[]): void {
   frozen = true;

@@ -8,6 +8,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { selectionText } from '../../../../shared/line-notes.ts';
 import type { Attachment } from '../../../../shared/sessions.ts';
 import type { TurnInput } from '../../driver.ts';
 import type { ContentBlock } from './protocol.ts';
@@ -33,14 +34,6 @@ export interface ContentWords {
   readonly imageType: (name: string) => string;
   readonly imageTooLarge: (name: string, megabytes: number) => string;
   readonly unreadable: (name: string) => string;
-}
-
-/** A selection as plain text: where it is, the lines, and the person's note. */
-export function selectionText(attachment: Extract<Attachment, { kind: 'selection' }>): string {
-  const place = `${attachment.path}:${attachment.startLine}-${attachment.endLine}`;
-  const parts = [place, '```', attachment.text, '```'];
-  if (attachment.note !== null && attachment.note.trim() !== '') parts.push(attachment.note);
-  return parts.join('\n');
 }
 
 async function imageBlock(

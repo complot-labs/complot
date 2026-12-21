@@ -9,6 +9,7 @@ import { currentStrings } from '../../lib/i18n';
 import { commandPalette } from '../../ui';
 import { activeThread, registerHeaderItem, registerPanelTab } from '../code/workbench';
 import { ChangesPanel } from './changes/ChangesPanel';
+import { watchThreadNotes } from './changes/notes-store';
 import { GitAction } from './GitAction';
 import { PullRequestPanel } from './pr/PullRequestPanel';
 import { hasPrimary, primaryLabel, runPrimary } from './primary';
@@ -45,6 +46,8 @@ export function registerShip(): () => void {
   const offs: (() => void)[] = [];
 
   offs.push(registerHeaderItem({ id: 'ship.git', order: 100, Component: GitAction }));
+  // A deleted thread's notes go with it.
+  offs.push(watchThreadNotes());
 
   offs.push(
     registerPanelTab({

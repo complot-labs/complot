@@ -56,6 +56,13 @@ export default defineDomain('code', {
     });
     service.start();
     ctx.onShutdown(() => service.stop());
+    ctx.provide('code', {
+      onTurn: (listener) => service.onTurn(listener),
+      workspace: (id) => service.workspace(id),
+    });
+    // A thread that goes on with another tool tells it where the work stands (`carry.ts`).
+    const offCarry = sessions.addCarrySource?.((thread) => service.carry(thread));
+    if (offCarry !== undefined) ctx.onShutdown(offCarry);
     // Scratch folders and stored pictures are the app's own: the files domain may read them.
     const offRoots = files.addRootSource(() => [service.scratchDir, service.attachmentsDir]);
     ctx.onShutdown(offRoots);

@@ -17,7 +17,6 @@ import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
-import { Chip } from '../../ui/Badge';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
@@ -37,7 +36,7 @@ import {
   type ProviderPick,
 } from '../composer';
 import { EnvironmentCards } from '../environment';
-import { ContinuingLine, useContinuation } from '../limits';
+import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
@@ -102,7 +101,6 @@ import {
 } from './workbench';
 
 const NO_ITEMS: readonly Item[] = [];
-const NO_ATTACHMENTS: readonly Attachment[] = [];
 /** One U+FFFC stands for each chip in a draft's text. */
 const CHIP = String.fromCharCode(0xfffc);
 /** A file a card opens, in the side panel's file tab. */
@@ -222,14 +220,6 @@ function useClearZones(
   return zones;
 }
 
-function selectionLabel(attachment: Extract<Attachment, { kind: 'selection' }>): string {
-  const lines =
-    attachment.startLine === attachment.endLine
-      ? `${attachment.startLine}`
-      : `${attachment.startLine}–${attachment.endLine}`;
-  return `${baseName(attachment.path)}:${lines}`;
-}
-
 /**
  * The thread screen: the header, the conversation and the composer of the
  * thread on screen, or the empty thread that starts the next one. It is one
@@ -322,19 +312,26 @@ function Screen() {
       key,
       values: { ...(now.key === key ? now.values : {}), [controlId]: value },
     }));
-    host
-      .call('sessions.updateThread', {
-        id: thread.id,
-        controls: { [controlId]: value },
-        title: null,
-        cwd: null,
-        archived: null,
-        unread: null,
-      })
-      .catch((error: unknown) => {
-        setPicked({ key, values: {} });
-        report(error);
-      });
+    // Another model goes on in the same thread, which says so in one quiet line, as a change of
+    // tool does. Changes reach the host in the order they were made (a model, then its effort).
+    const model = controls.find((control) => control.id === controlId)?.role === 'model';
+    const change = model
+      ? () => requestMove(thread.id, thread.providerId, value)
+      : () =>
+          inOrder(thread.id, () =>
+            host.call('sessions.updateThread', {
+              id: thread.id,
+              controls: { [controlId]: value },
+              title: null,
+              cwd: null,
+              archived: null,
+              unread: null,
+            }),
+          );
+    change().catch((error: unknown) => {
+      setPicked({ key, values: {} });
+      report(error);
+    });
   };
 
   // The same controls are reachable from the command palette.
@@ -354,11 +351,6 @@ function Screen() {
   const background = useRef(false);
   const [hasText, setHasText] = useState(false);
   useEffect(() => setHasText(draftOf(key) !== undefined), [key]);
-  const [extras, setExtras] = useState<{ key: string; list: readonly Attachment[] }>({
-    key,
-    list: NO_ATTACHMENTS,
-  });
-  const attached = extras.key === key ? extras.list : NO_ATTACHMENTS;
   // The sub-agent shown in the thread's place, per thread: another thread opens on its own chat.
   const [agentView, setAgentView] = useState<{ key: string; id: string } | null>(null);
   const agentOpen = agentView !== null && agentView.key === key ? agentView.id : null;
@@ -382,13 +374,7 @@ function Screen() {
     }
     if (preparing) throw new Error(s.waitForWorkspace);
     if (undecided) throw new Error(s.chooseWorkspaceFirst);
-    await sendToThread(
-      thread.id,
-      message.text,
-      [...attached, ...message.attachments],
-      message.whenBusy,
-    );
-    setExtras({ key, list: NO_ATTACHMENTS });
+    await sendToThread(thread.id, message.text, message.attachments, message.whenBusy);
   };
 
   const onStop = async (): Promise<void> => {
@@ -523,33 +509,29 @@ function Screen() {
     () =>
       registerMessageTarget(key, {
         add: (attachment) => {
-          if (attachment.kind === 'selection') {
-            setExtras((now) => ({
-              key,
-              list: [...(now.key === key ? now.list : NO_ATTACHMENTS), attachment],
-            }));
-            return;
-          }
           const handle = composer.current;
           if (handle === null) return;
           const draft = handle.getDraft();
           const id = `seam-${Date.now().toString(36)}-${draft.chips.length}`;
+          // Picked lines, with or without a note, are a note chip: written around, sent as lines.
           const chip =
-            attachment.kind === 'image'
-              ? ({
-                  kind: 'image',
-                  id,
-                  path: attachment.path,
-                  name: attachment.name,
-                  thumb: null,
-                } as const)
-              : ({
-                  kind: 'file',
-                  id,
-                  path: attachment.path,
-                  name: attachment.name,
-                  folder: false,
-                } as const);
+            attachment.kind === 'selection'
+              ? ({ kind: 'note', id, selection: attachment } as const)
+              : attachment.kind === 'image'
+                ? ({
+                    kind: 'image',
+                    id,
+                    path: attachment.path,
+                    name: attachment.name,
+                    thumb: null,
+                  } as const)
+                : ({
+                    kind: 'file',
+                    id,
+                    path: attachment.path,
+                    name: attachment.name,
+                    folder: false,
+                  } as const);
           const next: ComposerDraft = {
             text: `${draft.text}${draft.text === '' || /\s$/.test(draft.text) ? '' : ' '}${CHIP} `,
             chips: [...draft.chips, chip],
@@ -1053,27 +1035,6 @@ function Screen() {
                   )}
                   <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
-                  {attached.length > 0 && (
-                    <div className="code-extras">
-                      {attached.map((attachment, index) =>
-                        attachment.kind === 'selection' ? (
-                          <Chip
-                            // biome-ignore lint/suspicious/noArrayIndexKey: the same lines can be added twice
-                            key={index}
-                            icon="file-code"
-                            onRemove={() =>
-                              setExtras({
-                                key,
-                                list: attached.filter((other) => other !== attachment),
-                              })
-                            }
-                          >
-                            {selectionLabel(attachment)}
-                          </Chip>
-                        ) : null,
-                      )}
-                    </div>
-                  )}
                 </>
               )
             }
@@ -1103,16 +1064,10 @@ function Screen() {
                 {...(thread === undefined
                   ? {}
                   : {
-                      // Another company's model: the conversation goes on there, with its brief.
+                      // Another tool's model: the same thread goes on there, in place. While a
+                      // turn runs, it finishes first and the thread's line says so.
                       onHandOff: ({ providerId, modelId }: ProviderPick) => {
-                        host
-                          .call('limits.handOff', {
-                            threadId: thread.id,
-                            providerId,
-                            model: modelId,
-                            reason: 'switch',
-                          })
-                          .then((result) => openThread(result.threadId), report);
+                        void moveThread(thread.id, providerId, modelId);
                       },
                     })}
                 onOpenProviderSettings={() => openSettings('accounts')}

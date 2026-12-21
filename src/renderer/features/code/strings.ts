@@ -132,6 +132,8 @@ export const codeStrings = defineStrings({
       `The checks on pull request #${number} are failing. Find out why and fix them.`,
 
     forkThread: 'Fork this thread',
+    // The named act: a new thread on another tool, opened with a brief of this one.
+    handOffTo: (tool: string) => `Hand off to ${tool} in a new thread`,
     archiveThread: 'Archive this thread',
     earlierSessions: 'Earlier sessions',
     noEarlierSessions: 'No earlier sessions in this project',
@@ -285,6 +287,7 @@ export const codeStrings = defineStrings({
       `Las verificaciones del pull request #${number} están fallando. Averigua por qué y arréglalas.`,
 
     forkThread: 'Bifurcar este hilo',
+    handOffTo: (tool: string) => `Pasar a ${tool} en un hilo nuevo`,
     archiveThread: 'Archivar este hilo',
     earlierSessions: 'Sesiones anteriores',
     noEarlierSessions: 'No hay sesiones anteriores en este proyecto',

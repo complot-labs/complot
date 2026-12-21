@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   memo,
+  type PointerEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -29,6 +30,7 @@ import { type HighlightToken, highlight } from '../../thread/highlight';
 import { Counts } from '../Counts';
 import type { ShipWords } from '../strings';
 import { statusGlyph } from './glyphs';
+import { type LineNote, noteTarget } from './notes';
 import {
   type FileModel,
   type FindMatch,
@@ -90,6 +92,10 @@ export interface DiffViewProps {
   readonly onExpand: (path: string, hunkIndex: number) => void;
   readonly onLoad: (path: string) => void;
   readonly onNote: (path: string, lines: readonly DiffLine[], note: string) => void;
+  /** A note on a file that has no lines to pick (a picture, a binary file). */
+  readonly onNoteFile: (path: string, note: string) => void;
+  readonly onEditNote: (id: string, note: string) => void;
+  readonly onRemoveNote: (id: string) => void;
   /** The file at the top of what is seen. */
   readonly onTopFile?: (path: string | null) => void;
 }
@@ -259,6 +265,77 @@ function code(
 
 const SIGN: Readonly<Record<DiffLine['kind'], string>> = { add: '+', del: '−', context: '' };
 
+/**
+ * The quiet control at a line's edge that starts a note: shown while the
+ * pointer is on the line. Pressed, it picks the line; dragged, the lines it
+ * passes. The keyboard reaches the same with the arrows and Enter.
+ */
+function AddMark({ side }: { readonly side: 'old' | 'new' | '' }) {
+  return (
+    <span className="ship-add" data-add={side} aria-hidden>
+      <Icon name="plus" size={12} />
+    </span>
+  );
+}
+
+/** Where a note points, in the words of the panel. */
+function placeOf(note: LineNote, s: ShipWords): string {
+  if (note.on === 'file') return note.path;
+  return note.on === 'removed'
+    ? s.noteOnRemoved(note.path, note.startLine, note.endLine)
+    : s.noteOn(note.path, note.startLine, note.endLine);
+}
+
+interface KeptRowProps {
+  readonly index: number;
+  readonly top: number;
+  readonly note: LineNote;
+  readonly cursor: boolean;
+  readonly words: ShipWords;
+  readonly onEdit: (id: string) => void;
+  readonly onRemove: (id: string) => void;
+}
+
+/** A kept note under its lines: its words on one line; pressed, it opens to be changed. */
+const KeptRow = memo(function KeptRow({
+  index,
+  top,
+  note,
+  cursor,
+  words: s,
+  onEdit,
+  onRemove,
+}: KeptRowProps) {
+  return (
+    <div
+      className="ship-row ship-kept"
+      data-row={index}
+      data-cursor={cursor ? '' : undefined}
+      data-ship="kept-note"
+      style={{ top }}
+    >
+      <button
+        type="button"
+        tabIndex={-1}
+        className="ship-kept-main"
+        title={note.note}
+        onClick={() => onEdit(note.id)}
+      >
+        <Icon name="message-square-text" size={14} />
+        <span className="ship-kept-text">{note.note}</span>
+      </button>
+      <IconButton label={s.editNote} icon="pencil" size={24} onClick={() => onEdit(note.id)} />
+      <IconButton
+        label={s.removeNote}
+        icon="trash"
+        size={24}
+        data-ship="kept-remove"
+        onClick={() => onRemove(note.id)}
+      />
+    </div>
+  );
+});
+
 interface LineRowProps {
   readonly index: number;
   readonly top: number;
@@ -299,7 +376,10 @@ const LineRow = memo(function LineRow({
       <span className="ship-num" data-num={canNote ? 'new' : undefined}>
         {line.newLine ?? ''}
       </span>
-      <span className="ship-sign">{SIGN[line.kind]}</span>
+      <span className="ship-sign">
+        {SIGN[line.kind]}
+        {canNote && <AddMark side="" />}
+      </span>
       <span className="ship-code">
         <span className="ship-code-in">{code(line, marks, finds, current)}</span>
       </span>
@@ -346,7 +426,10 @@ function Half({
       <span className="ship-num" data-num={canNote ? side : undefined}>
         {side === 'old' ? line.oldLine : line.newLine}
       </span>
-      <span className="ship-sign">{SIGN[line.kind]}</span>
+      <span className="ship-sign">
+        {SIGN[line.kind]}
+        {canNote && <AddMark side={side} />}
+      </span>
       <span className="ship-code">
         <span className="ship-code-in">{code(line, marks, finds, current)}</span>
       </span>
@@ -462,18 +545,36 @@ interface NoteBoxProps {
   /** Its height, as it grows with the text: the rows under it move down by it. */
   readonly onSize: (height: number) => void;
   readonly label: string;
+  /** The words of a kept note being changed. */
+  readonly initial?: string;
+  readonly submit: string;
   readonly words: ShipWords;
   readonly onAdd: (note: string) => void;
   readonly onCancel: () => void;
 }
 
-function NoteBox({ top, label, words: s, onAdd, onCancel, onSize }: NoteBoxProps) {
-  const [text, setText] = useState('');
+function NoteBox({
+  top,
+  label,
+  initial = '',
+  submit,
+  words: s,
+  onAdd,
+  onCancel,
+  onSize,
+}: NoteBoxProps) {
+  const [text, setText] = useState(initial);
   const field = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const sized = useRef(onSize);
   sized.current = onSize;
-  useEffect(() => field.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const element = field.current;
+    if (element === null) return;
+    element.focus({ preventScroll: true });
+    // A note being changed opens with the caret after its words.
+    element.setSelectionRange(element.value.length, element.value.length);
+  }, []);
   useLayoutEffect(() => {
     const element = box.current;
     if (element === null) return;
@@ -521,7 +622,7 @@ function NoteBox({ top, label, words: s, onAdd, onCancel, onSize }: NoteBoxProps
           data-ship="note-add"
           onClick={add}
         >
-          {s.noteAdd}
+          {submit}
         </Button>
       </span>
     </div>
@@ -555,6 +656,9 @@ export function DiffView({
   onExpand,
   onLoad,
   onNote,
+  onNoteFile,
+  onEditNote,
+  onRemoveNote,
   onTopFile,
 }: DiffViewProps) {
   const scroller = useRef<HTMLElement>(null);
@@ -563,6 +667,13 @@ export function DiffView({
   const [view, setView] = useState({ top: 0, height: 0, width: 0 });
   const [selection, setSelection] = useState<LineSelection | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
+  /** The kept note being changed, by id. */
+  const [editing, setEditing] = useState<string | null>(null);
+  /** The file being noted as a whole, by path. */
+  const [fileNote, setFileNote] = useState<string | null>(null);
+  /** Lines being picked by dragging from a line's add control. */
+  const drag = useRef<{ readonly anchor: number; readonly pointer: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
   // The height of the note being written: the rows under it stand that much lower.
   const [noteGap, setNoteGap] = useState(0);
   const [tint, setTint] = useState(0);
@@ -728,15 +839,105 @@ export function DiffView({
     return kind === 'line' || kind === 'pair';
   };
   const sameFile = (a: number, b: number): boolean => rows[a]?.path === rows[b]?.path;
+  /** A file with no lines to pick: the note is on the file. */
+  const isFileNotice = (index: number): boolean => {
+    const row = rows[index];
+    return row?.kind === 'note' && row.note === 'binary';
+  };
+  /** Where the arrows stop: lines, kept notes, and a file that can only be noted whole. */
+  const isStop = (index: number): boolean =>
+    isLine(index) || rows[index]?.kind === 'kept' || (canNote && isFileNotice(index));
+
+  /** The row of a kept note on exactly these lines, if there is one. */
+  const twinOf = (picked: LineSelection): number | null => {
+    const path = rows[picked.anchor]?.path;
+    const target = noteTarget(linesOf(rows, picked.anchor, picked.head, picked.side));
+    const start = path === undefined ? undefined : model.fileRows.get(path);
+    if (target === null || start === undefined) return null;
+    for (let index = start + 1; index < rows.length; index++) {
+      const row = rows[index] as Row;
+      if (row.path !== path) break;
+      if (
+        row.kind === 'kept' &&
+        row.kept.on === target.on &&
+        row.kept.startLine === target.startLine &&
+        row.kept.endLine === target.endLine
+      ) {
+        return index;
+      }
+    }
+    return null;
+  };
+
+  /** Opens the field on the picked lines; lines already noted open their note instead. */
+  const write = (picked: LineSelection): void => {
+    setFileNote(null);
+    const twin = twinOf(picked);
+    const row = twin === null ? undefined : rows[twin];
+    if (row?.kind === 'kept') {
+      setSelection(null);
+      setEditing(row.kept.id);
+      return;
+    }
+    setEditing(null);
+    setSelection({ ...picked, writing: true });
+  };
 
   const pick = (index: number, side: 'old' | 'new' | null, extend: boolean): void => {
     if (!canNote || !isLine(index)) return;
     setCursor(index);
-    setSelection((previous) =>
-      extend && previous !== null && sameFile(previous.anchor, index)
-        ? { ...previous, head: index, writing: true }
-        : { anchor: index, head: index, side, writing: true },
+    write(
+      extend && selection !== null && sameFile(selection.anchor, index)
+        ? { ...selection, head: index }
+        : { anchor: index, head: index, side, writing: false },
     );
+  };
+
+  // ------------------------------------------------- picking by dragging
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+    if (!canNote || event.button !== 0) return;
+    const mark = (event.target as HTMLElement).closest<HTMLElement>('[data-add]');
+    const row = mark?.closest<HTMLElement>('[data-row]');
+    if (mark === null || mark === undefined || row === null || row === undefined) return;
+    const index = Number(row.dataset.row);
+    if (!isLine(index)) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { anchor: index, pointer: event.pointerId };
+    setDragging(true);
+    setEditing(null);
+    setFileNote(null);
+    setCursor(index);
+    const side = layout === 'split' ? (mark.dataset.add as 'old' | 'new') : null;
+    setSelection({ anchor: index, head: index, side, writing: false });
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+    const held = drag.current;
+    const element = list.current;
+    if (held === null || held.pointer !== event.pointerId || element === null) return;
+    const index = rowAt(offsets, event.clientY - element.getBoundingClientRect().top);
+    if (!isLine(index) || !sameFile(held.anchor, index)) return;
+    setCursor(index);
+    setSelection((previous) =>
+      previous === null || previous.head === index ? previous : { ...previous, head: index },
+    );
+  };
+
+  const onPointerEnd = (event: PointerEvent<HTMLDivElement>): void => {
+    const held = drag.current;
+    if (held === null || held.pointer !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (event.type === 'pointercancel') {
+      setSelection(null);
+      return;
+    }
+    if (selection !== null) write(selection);
   };
 
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
@@ -779,10 +980,18 @@ export function DiffView({
 
   const step = (from: number, by: 1 | -1): number | null => {
     for (let index = from + by; index >= 0 && index < rows.length; index += by) {
-      if (isLine(index)) return index;
+      if (isStop(index)) return index;
     }
     return null;
   };
+
+  const editKept = useCallback((id: string): void => {
+    setSelection(null);
+    setFileNote(null);
+    setEditing(id);
+  }, []);
+
+  const focusDiff = (): void => scroller.current?.focus({ preventScroll: true });
 
   const jumpFile = (by: 1 | -1): void => {
     const at = topFile === null ? -1 : files.indexOf(topFile);
@@ -813,11 +1022,19 @@ export function DiffView({
       event.preventDefault();
       setCursor(next);
       if (event.shiftKey && canNote) {
-        setSelection((previous) =>
-          previous !== null && sameFile(previous.anchor, next)
-            ? { ...previous, head: next, writing: false }
-            : { anchor: cursor ?? next, head: next, side: null, writing: false },
-        );
+        // Only lines are picked; a kept note or a file passed on the way is stepped over.
+        if (isLine(next)) {
+          setSelection((previous) =>
+            previous !== null && sameFile(previous.anchor, next)
+              ? { ...previous, head: next, writing: false }
+              : {
+                  anchor: cursor !== null && isLine(cursor) ? cursor : next,
+                  head: next,
+                  side: null,
+                  writing: false,
+                },
+          );
+        }
       } else setSelection(null);
       const element = scroller.current;
       if (element !== null) {
@@ -828,13 +1045,27 @@ export function DiffView({
           element.scrollTop = bottom - element.clientHeight;
         }
       }
+    } else if (key === 'Enter' && cursor !== null && rows[cursor]?.kind === 'kept') {
+      event.preventDefault();
+      const row = rows[cursor];
+      if (row?.kind === 'kept') editKept(row.kept.id);
+    } else if (key === 'Enter' && canNote && cursor !== null && isFileNotice(cursor)) {
+      event.preventDefault();
+      setSelection(null);
+      setEditing(null);
+      setFileNote(rows[cursor]?.path ?? null);
     } else if (key === 'Enter' && canNote && cursor !== null && isLine(cursor)) {
       event.preventDefault();
-      setSelection((previous) =>
-        previous === null
-          ? { anchor: cursor, head: cursor, side: null, writing: true }
-          : { ...previous, writing: true },
-      );
+      write(selection ?? { anchor: cursor, head: cursor, side: null, writing: false });
+    } else if (
+      (key === 'Delete' || key === 'Backspace') &&
+      cursor !== null &&
+      rows[cursor]?.kind === 'kept'
+    ) {
+      event.preventDefault();
+      const row = rows[cursor];
+      if (row?.kind === 'kept') onRemoveNote(row.kept.id);
+      setCursor(step(cursor, -1));
     } else if (key === 'Escape' && (selection !== null || cursor !== null)) {
       event.preventDefault();
       setSelection(null);
@@ -865,6 +1096,11 @@ export function DiffView({
       previous !== null && sameLines(before, rows, previous, previous) ? previous : null,
     );
   }, [rows]);
+  // A note being changed or a file being noted goes with its row.
+  useEffect(() => {
+    setEditing((id) => (id !== null && keyIndex.has(`k:${id}`) ? id : null));
+    setFileNote((path) => (path !== null && keyIndex.has(`n:${path}`) ? path : null));
+  }, [keyIndex]);
 
   const low = selection === null ? -1 : Math.min(selection.anchor, selection.head);
   const high = selection === null ? -1 : Math.max(selection.anchor, selection.head);
@@ -873,21 +1109,98 @@ export function DiffView({
   const selectedRow = selection === null ? undefined : rows[high];
 
   const noteLabel = (): string => {
-    const numbers = selectedLines
-      .map((line) => line.newLine ?? line.oldLine)
-      .filter((n): n is number => n !== null);
-    if (selectedRow === undefined || numbers.length === 0) return '';
-    return s.noteOn(selectedRow.path, Math.min(...numbers), Math.max(...numbers));
+    const target = noteTarget(selectedLines);
+    if (selectedRow === undefined || target === null) return '';
+    return target.on === 'removed'
+      ? s.noteOnRemoved(selectedRow.path, target.startLine, target.endLine)
+      : s.noteOn(selectedRow.path, target.startLine, target.endLine);
   };
+
+  // The one field open, if any: where it stands, the row it replaces, and the rows it pushes down.
+  let field: ReactNode = null;
+  let fieldTop = 0;
+  let pushedFrom = -1;
+  let hidden = -1;
+  let replaced = 0;
+  const closeField = (): void => {
+    setSelection(null);
+    setEditing(null);
+    setFileNote(null);
+    focusDiff();
+  };
+  const editingAt = editing === null ? undefined : keyIndex.get(`k:${editing}`);
+  const editingRow = editingAt === undefined ? undefined : rows[editingAt];
+  const fileAt = fileNote === null ? undefined : keyIndex.get(`n:${fileNote}`);
+  if (selection?.writing && selectedRow !== undefined) {
+    pushedFrom = high;
+    fieldTop = offsets[high + 1] as number;
+    field = (
+      <NoteBox
+        key={`${low}:${high}`}
+        top={fieldTop}
+        onSize={setNoteGap}
+        label={noteLabel()}
+        submit={s.noteKeep}
+        words={s}
+        onCancel={closeField}
+        onAdd={(note) => {
+          onNote(selectedRow.path, selectedLines, note);
+          closeField();
+        }}
+      />
+    );
+  } else if (editingAt !== undefined && editingRow?.kind === 'kept') {
+    // The note opens where it stands: the field takes its row's place.
+    const kept = editingRow.kept;
+    pushedFrom = editingAt;
+    hidden = editingAt;
+    replaced = (offsets[editingAt + 1] as number) - (offsets[editingAt] as number);
+    fieldTop = offsets[editingAt] as number;
+    field = (
+      <NoteBox
+        key={`e:${kept.id}`}
+        top={fieldTop}
+        onSize={setNoteGap}
+        label={placeOf(kept, s)}
+        initial={kept.note}
+        submit={s.noteSave}
+        words={s}
+        onCancel={closeField}
+        onAdd={(note) => {
+          onEditNote(kept.id, note);
+          closeField();
+        }}
+      />
+    );
+  } else if (fileNote !== null && fileAt !== undefined) {
+    const path = fileNote;
+    pushedFrom = fileAt;
+    fieldTop = offsets[fileAt + 1] as number;
+    field = (
+      <NoteBox
+        key={`f:${path}`}
+        top={fieldTop}
+        onSize={setNoteGap}
+        label={path}
+        submit={s.noteKeep}
+        words={s}
+        onCancel={closeField}
+        onAdd={(note) => {
+          onNoteFile(path, note);
+          closeField();
+        }}
+      />
+    );
+  }
 
   // ------------------------------------------------------------------ render
 
-  const gap = selection?.writing ? noteGap : 0;
+  const gap = field === null ? 0 : noteGap - replaced;
   const shown: ReactNode[] = [];
   for (let index = first; index <= last; index++) {
     const row = rows[index];
-    if (row === undefined) continue;
-    const top = (offsets[index] as number) + (index > high ? gap : 0);
+    if (row === undefined || index === hidden) continue;
+    const top = (offsets[index] as number) + (pushedFrom >= 0 && index > pushedFrom ? gap : 0);
     const inSelection = index >= low && index <= high;
     switch (row.kind) {
       case 'line': {
@@ -992,9 +1305,30 @@ export function DiffView({
       case 'note': {
         const file = files[row.fileIndex];
         shown.push(
-          <div key={row.key} className="ship-row ship-notice" style={{ top }}>
+          <div
+            key={row.key}
+            className="ship-row ship-notice"
+            data-row={index}
+            data-cursor={cursor === index ? '' : undefined}
+            style={{ top }}
+          >
             {row.note === 'loading' && <Spinner size={14} />}
             {row.note === 'binary' && s.binaryFile}
+            {row.note === 'binary' && canNote && (
+              <Button
+                variant="quiet"
+                size={24}
+                icon="message-square-plus"
+                data-ship="note-file"
+                onClick={() => {
+                  setSelection(null);
+                  setEditing(null);
+                  setFileNote(row.path);
+                }}
+              >
+                {s.addNote}
+              </Button>
+            )}
             {row.note === 'empty' && s.noTextChanges}
             {row.note === 'failed' && s.fileFailed}
             {(row.note === 'large' || row.note === 'deferred') && (
@@ -1019,6 +1353,20 @@ export function DiffView({
         );
         break;
       }
+      case 'kept':
+        shown.push(
+          <KeptRow
+            key={row.key}
+            index={index}
+            top={top}
+            note={row.kept}
+            cursor={cursor === index}
+            words={s}
+            onEdit={editKept}
+            onRemove={onRemoveNote}
+          />,
+        );
+        break;
       default:
         break;
     }
@@ -1061,39 +1409,37 @@ export function DiffView({
       >
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard picks lines with the arrows and Enter on the region */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: one listener for every line number instead of one per row */}
-        <div ref={list} className="ship-rows" style={style} onClick={onClick} onMouseUp={onMouseUp}>
+        <div
+          ref={list}
+          className="ship-rows"
+          style={style}
+          data-dragging={dragging ? '' : undefined}
+          onClick={onClick}
+          onMouseUp={onMouseUp}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+        >
           {shown}
-          {selection !== null && !selection.writing && selectedRow !== undefined && (
-            <Button
-              variant="outline"
-              size={24}
-              icon="message-square-plus"
-              className="ship-note-offer"
-              style={{ top: offsets[high + 1] as number }}
-              data-ship="note-offer"
-              onClick={() => setSelection({ ...selection, writing: true })}
-            >
-              {s.addNote}
-            </Button>
-          )}
-          {selection?.writing && selectedRow !== undefined && (
-            <NoteBox
-              key={`${low}:${high}`}
-              top={offsets[high + 1] as number}
-              onSize={setNoteGap}
-              label={noteLabel()}
-              words={s}
-              onCancel={() => {
-                setSelection(null);
-                scroller.current?.focus({ preventScroll: true });
-              }}
-              onAdd={(note) => {
-                onNote(selectedRow.path, selectedLines, note);
-                setSelection(null);
-                scroller.current?.focus({ preventScroll: true });
-              }}
-            />
-          )}
+          {selection !== null &&
+            !selection.writing &&
+            !dragging &&
+            selectedRow !== undefined &&
+            field === null && (
+              <Button
+                variant="outline"
+                size={24}
+                icon="message-square-plus"
+                className="ship-note-offer"
+                style={{ top: offsets[high + 1] as number }}
+                data-ship="note-offer"
+                onClick={() => write(selection)}
+              >
+                {s.addNote}
+              </Button>
+            )}
+          {field}
         </div>
       </section>
       {overflow > 0 && (

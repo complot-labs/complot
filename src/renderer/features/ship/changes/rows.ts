@@ -1,5 +1,6 @@
 import type { DiffFile, DiffHunk, DiffLine, FileDiff } from '../../../../shared/git';
 import { wordDiff } from '../../thread/diff';
+import { anchoredAt, type LineNote } from './notes';
 
 /**
  * The diff as a flat list of rows of known height: what the viewer draws a
@@ -37,6 +38,8 @@ export interface Metrics {
   readonly hunk: number;
   readonly note: number;
   readonly space: number;
+  /** A kept review note under its lines. */
+  readonly kept: number;
 }
 
 export type NoteKind = 'loading' | 'binary' | 'large' | 'deferred' | 'empty' | 'failed';
@@ -71,6 +74,8 @@ export type Row =
       readonly rightMarks: Marks | null;
     })
   | (Base & { readonly kind: 'note'; readonly note: NoteKind })
+  /** A review note the person kept, under the line it was written on. */
+  | (Base & { readonly kind: 'kept'; readonly kept: LineNote })
   | (Base & { readonly kind: 'space' });
 
 export interface RowModel {
@@ -148,6 +153,8 @@ export interface RowOptions {
    * nothing to say, so it gets no row.
    */
   readonly hunkActions: (path: string) => boolean;
+  /** The review notes kept on a file: each is drawn under the line it was written on. */
+  readonly notes?: (path: string) => readonly LineNote[];
 }
 
 export function buildRows(
@@ -180,6 +187,23 @@ export function buildRows(
     push({ ...base, kind: 'file', key: `f:${path}` }, metrics.file);
     if (model.collapsed) return;
 
+    // Each kept note is drawn once, under the first line that is still its own.
+    const notes = options.notes?.(path) ?? [];
+    const placed = new Set<string>();
+    const keep = (note: LineNote): void => {
+      placed.add(note.id);
+      push({ ...base, kind: 'kept', key: `k:${note.id}`, kept: note }, metrics.kept);
+    };
+    const under = (line: DiffLine | null): void => {
+      if (line === null || notes.length === 0) return;
+      for (const note of notes) {
+        if (!placed.has(note.id) && note.on !== 'file' && anchoredAt(note, line)) keep(note);
+      }
+    };
+    const onFile = (): void => {
+      for (const note of notes) if (note.on === 'file') keep(note);
+    };
+
     const diff = model.diff;
     // What stands in for the lines when there are none to show.
     const instead: NoteKind | null =
@@ -198,8 +222,10 @@ export function buildRows(
                   : null;
     if (instead !== null || diff === null) {
       push({ ...base, kind: 'note', key: `n:${path}`, note: instead ?? 'loading' }, metrics.note);
+      onFile();
       return;
     }
+    onFile();
 
     diff.hunks.forEach((hunk, hunkIndex) => {
       const shown = model.expanded.get(hunkIndex);
@@ -227,6 +253,7 @@ export function buildRows(
             },
             metrics.line,
           );
+          under(line);
         }
         return;
       }
@@ -248,6 +275,7 @@ export function buildRows(
             },
             metrics.line,
           );
+          under(line);
           index++;
           continue;
         }
@@ -275,6 +303,8 @@ export function buildRows(
             },
             metrics.line,
           );
+          under(left);
+          under(right);
         }
       }
     });
@@ -381,35 +411,6 @@ export function linesOf(
     }
   }
   return lines;
-}
-
-export interface NoteTarget {
-  readonly startLine: number;
-  readonly endLine: number;
-  readonly text: string;
-}
-
-/**
- * What a note on these lines points at: line numbers of the file as it is
- * now where there are any, and the lines themselves. Changed lines keep their
- * `+` / `-` so the reader sees what was done.
- */
-export function noteTarget(lines: readonly DiffLine[]): NoteTarget | null {
-  if (lines.length === 0) return null;
-  const numbers = lines
-    .map((line) => line.newLine ?? line.oldLine)
-    .filter((n): n is number => n !== null);
-  const current = lines.map((line) => line.newLine).filter((n): n is number => n !== null);
-  const used = current.length > 0 ? current : numbers;
-  if (used.length === 0) return null;
-  const changed = lines.some((line) => line.kind !== 'context');
-  const mark = (line: DiffLine): string =>
-    !changed ? '' : line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' ';
-  return {
-    startLine: Math.min(...used),
-    endLine: Math.max(...used),
-    text: lines.map((line) => `${mark(line)}${line.text}`).join('\n'),
-  };
 }
 
 /** Unchanged lines `from..to` (1-based, inclusive) of a file's text, as context lines. */
