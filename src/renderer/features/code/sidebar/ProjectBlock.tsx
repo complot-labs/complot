@@ -18,6 +18,7 @@ import { type PullRequestGlyph, setRenaming } from '../state';
 import { codeStrings } from '../strings';
 import { InlineEdit } from './InlineEdit';
 import { ProjectMenuItems } from './menus';
+import { sameBlock } from './same-block';
 import { ThreadRow } from './ThreadRow';
 
 /** What a dragged project carries. */
@@ -178,4 +179,4 @@ export const ProjectBlock = memo(function ProjectBlock({
         ))}
     </div>
   );
-});
+}, sameBlock);
