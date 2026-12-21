@@ -120,6 +120,7 @@ export class TerminalService {
   readonly #bashHookFile: string;
   readonly #changeListeners = new Set<(info: TerminalInfo) => void>();
   readonly #exitListeners = new Set<(id: string, exitCode: number | null) => void>();
+  readonly #lineListeners = new Set<(id: string, text: string) => void>();
   #shells: { at: number; list: Promise<ShellSpec[]> } | null = null;
   #bashHookWritten = false;
   #stopping = false;
@@ -242,6 +243,9 @@ export class TerminalService {
           this.#options.emit('exited', { id: sessionId, exitCode });
           for (const listener of [...this.#exitListeners]) listener(sessionId, exitCode);
           this.#trimExited();
+        },
+        line: (sessionId, text) => {
+          for (const listener of this.#lineListeners) listener(sessionId, text);
         },
         holdBusy: (label) => this.#options.busy.hold(label),
         started: (pid, startedAt) => this.#ledger.add({ pid, startedAt }),
@@ -370,6 +374,15 @@ export class TerminalService {
   onExit(listener: (id: string, exitCode: number | null) => void): () => void {
     this.#exitListeners.add(listener);
     return () => this.#exitListeners.delete(listener);
+  }
+
+  /**
+   * Every line of output of every terminal once it ended. A listener is called on the output's
+   * path: it must be quick (a test of the line, no work).
+   */
+  onLine(listener: (id: string, text: string) => void): () => void {
+    this.#lineListeners.add(listener);
+    return () => this.#lineListeners.delete(listener);
   }
 
   setScrollback(lines: number): void {

@@ -105,10 +105,15 @@ export interface CreateTerminal {
 }
 
 /**
- * The variables a caller may give one terminal: where the Android SDK is, so a project's own
- * tool finds the debug bridge without anything set on the computer.
+ * The variables a caller may give one terminal, each a folder: where the Android SDK is, so a
+ * project's own tool finds the debug bridge, and the Java home its Android build runs on, without
+ * anything set on the computer.
  */
-export const TERMINAL_ENV_NAMES: readonly string[] = ['ANDROID_HOME', 'ANDROID_SDK_ROOT'];
+export const TERMINAL_ENV_NAMES: readonly string[] = [
+  'ANDROID_HOME',
+  'ANDROID_SDK_ROOT',
+  'JAVA_HOME',
+];
 
 export interface RunScriptParams {
   /** The project folder. */
