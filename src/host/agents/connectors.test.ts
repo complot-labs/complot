@@ -232,6 +232,15 @@ describe('a search of the registry', () => {
     ]);
   });
 
+  it('calls neither the service when two domains carry the name', async () => {
+    const twin = entry('xyz.acme/mcp', 'https://mcp.acme.xyz/mcp', { title: 'Acme' });
+    const found = await registry([...entries, twin]).find('acme', signal());
+    expect(found.some((one) => one.service)).toBe(false);
+    expect(found.map((one) => one.publisher)).toEqual(
+      expect.arrayContaining(['acme.com', 'acme.xyz']),
+    );
+  });
+
   it('offers nobody’s connector under the name of a service the app knows, and asks nothing', async () => {
     const asked: string[] = [];
     const all = registry(entries, asked);

@@ -16,7 +16,7 @@ import { closeSettings } from '../../settings/dialog-store';
 import { shell } from '../../shell';
 import { fail, sendToAgent } from '../actions';
 import { siteOf } from '../sites';
-import { selectAgent, useAgents } from '../store';
+import { focusDetails, selectAgent, useAgents } from '../store';
 import { asksFor } from './asks/families';
 import { askStrings } from './asks/strings';
 import { serviceOf, titleOf } from './parts';
@@ -34,28 +34,35 @@ async function give(app: ConnectedApp, agent: Agent): Promise<void> {
   });
 }
 
-function show(agent: Agent): void {
+/** Shows the agent the words went to; `watchId`: with the watch just made in its details. */
+function show(agent: Agent, watchId: string | null): void {
   closeSettings();
   shell.showSection('agents');
   selectAgent(agent.id);
+  if (watchId !== null) focusDetails('watches', watchId);
 }
 
-/** Has the agent keep an eye on the app: mail by the app's own watch, the rest set up by the agent. */
-async function watch(app: ConnectedApp, agent: Agent, words: string): Promise<void> {
+/**
+ * Has the agent keep an eye on the app: mail by the app's own watch, whose id
+ * comes back to be shown; anything else is asked of the agent, which knows the
+ * app's tools and sets the watch up in the conversation.
+ */
+async function watch(app: ConnectedApp, agent: Agent, words: string): Promise<string | null> {
   await give(app, agent);
   const service = serviceOf(app);
   const mail = service !== null && catalogApp(service)?.watchable === true;
   if (mail && siteOf(app) === null) {
-    await host.call('agents.createWatch', {
+    const made = await host.call('agents.createWatch', {
       agentId: agent.id,
       kind: 'app',
       appId: app.id,
       instruction: words,
       everySeconds: 60,
     });
-    return;
+    return made.id;
   }
   await sendToAgent(agent.id, null, words);
+  return null;
 }
 
 export function AskWith({ apps }: { readonly apps: readonly ConnectedApp[] }) {
@@ -83,15 +90,15 @@ export function AskWith({ apps }: { readonly apps: readonly ConnectedApp[] }) {
     apps.find((one) => siteOf(one)?.agentId === agent.id) ??
     first;
   const { asks, watch: eye } = asksFor(serviceOf(app), titleOf(app), w);
-  const press = (words: string, work: () => Promise<void>): void => {
+  const press = (words: string, work: () => Promise<string | null>): void => {
     if (busy !== null) return;
     setBusy(words);
     work()
-      .then(() => show(agent))
+      .then((watchId) => show(agent, watchId))
       .catch(fail)
       .finally(() => setBusy(null));
   };
-  const row = (words: string, glyph: 'arrow-up' | 'eye', work: () => Promise<void>) => (
+  const row = (words: string, glyph: 'arrow-up' | 'eye', work: () => Promise<string | null>) => (
     <li key={words}>
       <button
         type="button"
@@ -126,6 +133,7 @@ export function AskWith({ apps }: { readonly apps: readonly ConnectedApp[] }) {
             row(words, 'arrow-up', async () => {
               await give(app, agent);
               await sendToAgent(agent.id, null, words);
+              return null;
             }),
           )}
           {eye !== null && agent.tools.routines && row(eye, 'eye', () => watch(app, agent, eye))}

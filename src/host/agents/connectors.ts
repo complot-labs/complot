@@ -14,7 +14,7 @@
  * - An entry is the service's own (`service`) only when the publisher's
  *   checked domain is the one the words name (`canva` → canva.com), and the
  *   server is under that same domain. A site on shared hosting is not that
- *   domain.
+ *   domain, and when two domains carry the name, neither is.
  * - A service the app lists or sets aside is not looked for here at all: the
  *   catalogue has its one true way in, or why there is none, and nobody
  *   else's connector is offered under its name.
@@ -385,15 +385,19 @@ function rank(entries: readonly unknown[], typed: string, local: boolean): reado
     if (!connector.origin.service && !words.every((word) => said.has(word))) continue;
     byName.set(connector.origin.name, connector);
   }
-  const all = [...byName.values()];
-  // The same service at two endings: the shorter, older one first.
+  // Two domains that carry the name (`acme.com`, `acme.xyz`): which one is the service is not
+  // for the app to say, so neither is, and connecting either asks.
+  const claims = new Set(
+    [...byName.values()].filter((one) => one.origin.service).map((one) => one.origin.publisher),
+  );
+  const all = [...byName.values()].map((connector) =>
+    claims.size > 1 && connector.origin.service
+      ? { ...connector, origin: { ...connector.origin, service: false } }
+      : connector,
+  );
   const services = all
     .filter((connector) => connector.origin.service)
-    .sort(
-      (a, b) =>
-        Number(b.origin.publisher.endsWith('.com')) - Number(a.origin.publisher.endsWith('.com')) ||
-        a.origin.name.length - b.origin.name.length,
-    )
+    .sort((a, b) => a.origin.name.length - b.origin.name.length)
     .slice(0, SERVICES_SHOWN);
   const joined = words.join('');
   const near = (connector: Connector): number => {
