@@ -39,7 +39,7 @@ const create = (service: ReturnType<typeof setup>['service'], folder: string, sl
   });
 
 describe('worktrees', { timeout: 60_000 }, () => {
-  it('creates a worktree from the fetched default branch, copies files and runs the setup script', async () => {
+  it('creates a worktree from the project base, fetched, copies files and runs the setup script', async () => {
     let prefix = '';
     const { box, service, events } = setup({
       settings: {
@@ -50,7 +50,8 @@ describe('worktrees', { timeout: 60_000 }, () => {
       projects: () => ({
         forFolder: () => ({
           name: 'Widgets',
-          baseBranch: null,
+          // A base the project names is the remote's copy of it; with none, see bring.test.ts.
+          baseBranch: 'main',
           setupScript: 'echo setting up && echo %COMPLOT_WORKTREE%',
           copyFiles: ['.env*', 'config/local.json'],
         }),

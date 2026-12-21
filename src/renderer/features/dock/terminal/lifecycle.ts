@@ -273,14 +273,19 @@ const baseName = (path: string): string => {
 /**
  * A folder as the tool row names it: relative to the thread's folder when it
  * is inside it, the thread folder's own name when it is that folder, and the
- * whole path anywhere else.
+ * whole path anywhere else. `rootName`: what the thread's folder is called
+ * when its own name says nothing (a thread's copy of a project).
  */
-export function folderLabel(folder: string | null, root: string | null): string {
-  if (folder === null || folder === '') return root === null ? '' : baseName(root);
+export function folderLabel(
+  folder: string | null,
+  root: string | null,
+  rootName: string | null = null,
+): string {
+  if (folder === null || folder === '') return root === null ? '' : (rootName ?? baseName(root));
   if (root === null || root === '') return folder;
   const inside = comparable(folder);
   const base = comparable(root);
-  if (inside === base) return baseName(root);
+  if (inside === base) return rootName ?? baseName(root);
   if (inside.startsWith(`${base}/`)) {
     return folder.replace(/[\\/]+$/, '').slice(base.length + 1);
   }

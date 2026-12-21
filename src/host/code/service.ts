@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
@@ -13,6 +13,7 @@ import type {
   ThreadWorkspace,
   TurnChanges,
   TurnRecord,
+  WaitingMessage,
   WorkspaceFailure,
   WorkspaceStep,
 } from '../../shared/code';
@@ -22,7 +23,14 @@ import type {
   RunResult,
   StartGroupParams,
 } from '../../shared/code-groups';
-import type { CreateWorktreeResult, DiffFile, RestoreResult, Snapshot } from '../../shared/git';
+import { type Dependencies, readDependencies } from '../../shared/dependencies';
+import type {
+  CreateWorktreeResult,
+  DiffFile,
+  FolderHead,
+  RestoreResult,
+  Snapshot,
+} from '../../shared/git';
 import type { Language } from '../../shared/i18n';
 import { mediaKindOf } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
@@ -111,6 +119,8 @@ const REFRESH_EVERY_MS = 10_000;
  * rename, ahead of the next spare; one that comes later waits its turn in line.
  */
 const NAME_TURN_MS = 5000;
+/** How many messages may wait behind the first one while a copy is being made. */
+const MAX_WAITING = 20;
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -150,6 +160,8 @@ export class CodeService {
   readonly #store: CodeStore;
   readonly #now: () => number;
   readonly #preparing = new Map<string, Preparation>();
+  /** Per project, the threads between Send and their tool having the message. */
+  readonly #starting = new Map<string, Set<Promise<void>>>();
   /** Work per repository, one at a time, so two threads never race for its lock. */
   readonly #repoQueues = new Map<string, Promise<unknown>>();
   /** Snapshots per thread, one at a time and in order. */
@@ -361,14 +373,101 @@ export class CodeService {
     return { thread: sessions.thread({ id: thread.id }) ?? thread, workspace };
   }
 
+  /** The first message, then the ones written while the copy was made, in their order. */
   async #sendFirst(threadId: string, message: PendingMessage): Promise<void> {
-    if (message.text.trim() === '' && message.attachments.length === 0) return;
-    await this.#o.sessions().send({
-      threadId,
+    const sessions = this.#o.sessions();
+    const first = message.text.trim() !== '' || message.attachments.length > 0;
+    if (first) {
+      await sessions.send({
+        threadId,
+        text: message.text,
+        attachments: message.attachments,
+        whenBusy: 'auto',
+      });
+    }
+    for (const waiting of message.next ?? []) {
+      // Behind the turn that just began: they wait their turn as queued messages do.
+      await sessions.send({
+        threadId,
+        text: waiting.text,
+        attachments: waiting.attachments,
+        whenBusy: 'queue',
+      });
+    }
+  }
+
+  /**
+   * A message written while the thread's copy is being made: kept with the first
+   * one, sent after it. A thread that became ready meanwhile gets it as any message.
+   */
+  async sendLater(threadId: string, message: PendingMessage): Promise<ThreadWorkspace> {
+    const workspace = this.#require(threadId);
+    if (workspace.state === 'failed') {
+      throw new RpcError('code.not_ready', 'The thread has no folder to work in yet', {
+        state: workspace.state,
+      });
+    }
+    if (workspace.state === 'ready') {
+      await this.#o.sessions().send({
+        threadId,
+        text: message.text,
+        attachments: message.attachments,
+        whenBusy: 'queue',
+      });
+      return this.#require(threadId);
+    }
+    const pending = workspace.pending;
+    if (pending === null) {
+      return this.#save({
+        ...workspace,
+        pending: { text: message.text, attachments: message.attachments },
+      });
+    }
+    const next = pending.next ?? [];
+    if (next.length >= MAX_WAITING) {
+      throw new RpcError('code.not_ready', 'Too many messages are waiting already', {
+        state: workspace.state,
+      });
+    }
+    const waiting: WaitingMessage = {
+      id: randomUUID(),
       text: message.text,
       attachments: message.attachments,
-      whenBusy: 'auto',
-    });
+    };
+    return this.#save({ ...workspace, pending: { ...pending, next: [...next, waiting] } });
+  }
+
+  /** Rewrites a message that waits for the copy, or takes it out (`text: null`). */
+  editLater(threadId: string, id: string, text: string | null): ThreadWorkspace {
+    const workspace = this.#require(threadId);
+    const pending = workspace.pending;
+    if (pending === null || pending.next === undefined) return workspace;
+    const next =
+      text === null
+        ? pending.next.filter((waiting) => waiting.id !== id)
+        : pending.next.map((waiting) => (waiting.id === id ? { ...waiting, text } : waiting));
+    return this.#save({ ...workspace, pending: { ...pending, next } });
+  }
+
+  /**
+   * What a start in a folder would find of its packages: read from its
+   * `package.json` and the names beside it. Null when the folder is no package.
+   */
+  async dependencies(folder: string): Promise<Dependencies | null> {
+    const [manifest, names] = await Promise.all([
+      readFile(join(folder, 'package.json'), 'utf8').then(
+        (text) => {
+          try {
+            return JSON.parse(text) as unknown;
+          } catch {
+            return null;
+          }
+        },
+        () => null,
+      ),
+      readdir(folder).catch(() => [] as string[]),
+    ]);
+    return readDependencies({ manifest, names });
   }
 
   /** Runs `work` after everything queued for the same repository. */
@@ -414,6 +513,22 @@ export class CodeService {
       startNow: null,
     };
     this.#preparing.set(threadId, preparation);
+    // Until its tool has the message, what this thread asks of the folder goes first: the
+    // copy made ahead for the next thread waits (see `prepareSpare`).
+    const startingIn = this.#store.workspace(threadId)?.projectId ?? null;
+    const handover = Promise.withResolvers<void>();
+    if (startingIn !== null) {
+      const starting = this.#starting.get(startingIn) ?? new Set();
+      starting.add(handover.promise);
+      this.#starting.set(startingIn, starting);
+    }
+    const handed = (): void => {
+      handover.resolve();
+      if (startingIn === null) return;
+      const starting = this.#starting.get(startingIn);
+      starting?.delete(handover.promise);
+      if (starting?.size === 0) this.#starting.delete(startingIn);
+    };
     const { signal } = preparation.controller;
     const git = this.#o.git();
     const sessions = this.#o.sessions();
@@ -451,17 +566,31 @@ export class CodeService {
       let firstName = subject;
       const repoKey = repoKeyOf(project);
       const baseRef = this.#store.wantedBase(threadId);
+      // With no base chosen the copy is of what the project folder shows, its work in progress too.
+      const followsFolder = baseRef === null && project.settings.baseBranch === null;
       const onStep = (step: WorkspaceStep): void => {
         const current = this.#store.workspace(threadId);
         if (current === null || current.state !== 'preparing' || current.step === step) return;
+        timings[`${step}At`] = since();
         this.#save({ ...current, step });
       };
       // With no setup script to wait for, the thread takes its worktree before git makes
       // its branch: the tool starts at once, and the branch is made right after.
       const early = !project.settings.setupScript?.trim();
       let branching: SpareWorktree | null = null;
+      let folderNow: Awaited<ReturnType<typeof git.folderChanges>> = null;
       for (let attempt = 0; created === null; attempt++) {
-        const taken = await this.#spares.take(project, baseRef, signal, onStep);
+        // Read now, not when the screen opened: the person may have committed since. One
+        // call of git says what the folder is on and what is not committed there.
+        folderNow = followsFolder
+          ? await git.folderChanges(project.path, signal).catch(() => null)
+          : null;
+        const head: FolderHead | null =
+          folderNow === null || folderNow.head === null
+            ? null
+            : { head: folderNow.head, branch: folderNow.branch };
+        timings.folderMs = since();
+        const taken = await this.#spares.take(project, baseRef, signal, onStep, head);
         // The branch's later name has the repository's next turn, ahead of the next spare:
         // the branch settles within seconds, before anyone acts on it.
         if (nameTurn === null) {
@@ -517,7 +646,6 @@ export class CodeService {
         repository: true,
         branch: created.branch,
         baseRef: created.baseRef,
-        step: created.setup === 'running' ? 'setup' : 'worktree',
       });
       const branch =
         branching === null
@@ -528,7 +656,32 @@ export class CodeService {
       if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
       this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn ?? (() => undefined));
       nameTurn = null;
+      // What is not committed in the folder comes along before the tool reads a file,
+      // while git makes the branch: files copied by path, no call of git.
+      let left = 0;
+      if (spare !== null && folderNow !== null && folderNow.paths.length > 0) {
+        const bringing = performance.now();
+        try {
+          const brought = await git.bringChanges(
+            project.path,
+            path,
+            spare.head,
+            signal,
+            () => onStep('changes'),
+            folderNow,
+          );
+          left = brought.left;
+        } catch (error) {
+          if (signal.aborted) throw new Cancelled();
+          this.#o.log.warn('uncommitted work not brought', { error: errorText(error) });
+        }
+        timings.bringMs = Math.round(performance.now() - bringing);
+      }
+      if (signal.aborted) throw new Cancelled();
+      if (created.setup === 'running') onStep('setup');
       if (created.setup === 'running') {
+        // A setup script can run for minutes: the next copy is not held for it.
+        handed();
         const waiting = performance.now();
         const started = Promise.withResolvers<'now'>();
         preparation.startNow = () => started.resolve('now');
@@ -551,6 +704,8 @@ export class CodeService {
         }
       }
       if (this.#stopped) return;
+      // Read again: messages written meanwhile wait behind the first one.
+      const first = this.#require(threadId).pending ?? pending;
       current = this.#save({
         ...this.#require(threadId),
         state: 'ready',
@@ -559,7 +714,15 @@ export class CodeService {
         pending: null,
       });
       this.#o.log.info('worktree prepared', { ...timings, handoverMs: since() });
-      if (pending !== null) await this.#sendFirst(current.threadId, pending);
+      if (left > 0) {
+        sessions.note(threadId, {
+          level: 'info',
+          code: 'changesLeft',
+          text: codeHostStrings[this.#o.language()].changesLeft(left),
+          resetsAt: null,
+        });
+      }
+      if (first !== null) await this.#sendFirst(current.threadId, first);
     } catch (error) {
       if (this.#stopped) return;
       const cancelled = error instanceof Cancelled || signal.aborted;
@@ -586,6 +749,7 @@ export class CodeService {
     } finally {
       nameTurn?.();
       this.#preparing.delete(threadId);
+      handed();
     }
   }
 
@@ -776,9 +940,20 @@ export class CodeService {
   async prepareSpare(projectId: string, baseRef: string | null): Promise<void> {
     const projects = this.#o.projects();
     await projects.whenDetected(projectId);
+    // A thread of the project is between Send and its tool: it reads the folder first,
+    // alone, and this copy is for the thread after it.
+    await Promise.all([...(this.#starting.get(projectId) ?? [])]);
     if (this.#stopped) return;
     const project = await projects.get(projectId);
-    this.#spares.prepare(project, baseRef);
+    const head =
+      baseRef === null && project.settings.baseBranch === null && project.git.isRepository
+        ? await this.#o
+            .git()
+            .folderHead(project.path)
+            .catch(() => null)
+        : null;
+    if (this.#stopped) return;
+    this.#spares.prepare(project, baseRef, head);
   }
 
   /** The project's next thread will not start in a new worktree: its spare goes. */

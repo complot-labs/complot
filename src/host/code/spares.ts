@@ -1,25 +1,45 @@
 import type { Logger } from '../../node/log';
 import type { WorkspaceStep } from '../../shared/code';
+import type { FolderHead } from '../../shared/git';
 import type { Project } from '../../shared/projects';
 import { RpcError } from '../../shared/rpc/errors';
 import type { SpareWorktree } from '../git/worktrees';
 import type { HostServices } from '../services';
 
-/** What a spare is made for: the base the thread would use and the files copied in. */
-function keyOf(project: Project, baseRef: string | null): string {
-  return JSON.stringify([baseRef ?? project.settings.baseBranch, project.settings.copyFiles]);
+/**
+ * What a spare is made for: the base the thread would use and the files copied
+ * in. With no base chosen that is what the project folder shows (`head`: its
+ * branch and commit), so a spare is made again when either moves.
+ */
+function keyOf(project: Project, baseRef: string | null, head: FolderHead | null): string {
+  const base = baseRef ?? project.settings.baseBranch;
+  return JSON.stringify([
+    base ?? (head === null ? null : [head.branch, head.head]),
+    project.settings.copyFiles,
+  ]);
+}
+
+/** Whether a fetch comes before the worktree: only a base on the remote is fetched. */
+function fetches(project: Project, baseRef: string | null): boolean {
+  if (project.git.remotes.length === 0) return false;
+  if (baseRef === null) return project.settings.baseBranch !== null;
+  return project.git.remotes.some((remote) => baseRef.startsWith(`${remote.name}/`));
 }
 
 /** The key of the code domain's queue for a project's repository. */
 export const repoKeyOf = (project: Project): string =>
   (project.git.root ?? project.path).toLowerCase();
 
-export type SpareStep = Extract<WorkspaceStep, 'fetch' | 'worktree'>;
+export type SpareStep = Extract<WorkspaceStep, 'fetch' | 'worktree' | 'files'>;
+
+/** How often a spare that stepped aside for a thread's own action is made again. */
+const STEP_ASIDE_RETRIES = 4;
 
 interface Progress {
   /** The folder, once it is recorded (a failure or a quit leaves something there). */
   path: string | null;
-  step: SpareStep;
+  /** Every step so far, in order: a thread that takes it later hears them all. */
+  readonly steps: SpareStep[];
   ready: boolean;
   /** When its base was last fetched (made, or refreshed). */
   fetchedAt: number;
@@ -109,7 +129,10 @@ export class Spares {
    */
   readonly #taking = new Map<
     string,
-    { count: number; later: { project: Project; baseRef: string | null } | null }
+    {
+      count: number;
+      later: { project: Project; baseRef: string | null; head: FolderHead | null } | null;
+    }
   >();
 
   /** Resolves when the project's spare is ready (true) or could not be made (false). */
@@ -122,22 +145,25 @@ export class Spares {
     );
   }
 
-  /** Makes a spare for the project's next thread, unless one for the same base is there. */
-  prepare(project: Project, baseRef: string | null): void {
+  /**
+   * Makes a spare for the project's next thread, unless one for the same base is
+   * there. `head`: what the project folder shows now, the base when none is chosen.
+   */
+  prepare(project: Project, baseRef: string | null, head: FolderHead | null = null): void {
     if (this.#stopped || !project.exists || !project.git.isRepository) return;
     const taking = this.#taking.get(project.id);
     if (taking !== undefined) {
-      taking.later = { project, baseRef };
+      taking.later = { project, baseRef, head };
       return;
     }
-    const key = keyOf(project, baseRef);
+    const key = keyOf(project, baseRef, head);
     const current = this.#entries.get(project.id);
     if (current !== undefined && current.key === key) {
       this.#refresh(current);
       return;
     }
     if (current !== undefined) this.#discard(current);
-    this.#entries.set(project.id, this.#make(project, baseRef));
+    this.#entries.set(project.id, this.#make(project, baseRef, key, head));
   }
 
   /** The project's next thread will not use its spare (another choice, or the project went). */
@@ -153,23 +179,28 @@ export class Spares {
   /**
    * A worktree for a thread now: the project's spare when it was made for the
    * same base (waiting for it while it is still being made), otherwise one
-   * made at once. `onStep` hears what it is doing while the thread waits;
-   * `signal` stops it (the thread was stopped) and discards it. `ready` says
-   * whether the spare was already there. The caller then calls `taken` or `drop`.
+   * made at once. `onStep` hears every step of its making, in order (at once
+   * for the ones already done); `signal` stops it (the thread was stopped) and
+   * discards it. `ready` says whether the spare was already there. A spare
+   * made for another branch or commit than the folder shows now (`head`) is
+   * not this thread's: it goes, and one is made. The caller then calls
+   * `taken` or `drop`.
    */
   async take(
     project: Project,
     baseRef: string | null,
     signal: AbortSignal,
     onStep: (step: SpareStep) => void,
+    head: FolderHead | null = null,
   ): Promise<{ readonly spare: SpareWorktree; readonly ready: boolean }> {
     const taking = this.#taking.get(project.id) ?? { count: 0, later: null };
     taking.count++;
     this.#taking.set(project.id, taking);
     try {
+      const key = keyOf(project, baseRef, head);
       let entry = this.#entries.get(project.id);
       this.#entries.delete(project.id);
-      if (entry !== undefined && entry.key !== keyOf(project, baseRef)) {
+      if (entry !== undefined && entry.key !== key) {
         this.#discard(entry);
         entry = undefined;
       }
@@ -182,7 +213,7 @@ export class Spares {
           // It failed while it was made in the background: one more try, for this thread.
         }
       }
-      const fresh = this.#make(project, baseRef);
+      const fresh = this.#make(project, baseRef, key, head);
       return { spare: await this.#follow(fresh, signal, onStep), ready: false };
     } finally {
       taking.count--;
@@ -190,7 +221,9 @@ export class Spares {
         this.#taking.delete(project.id);
         const later = taking.later;
         // After the thread's own next step, which follows at once.
-        if (later !== null) setTimeout(() => this.prepare(later.project, later.baseRef), 0);
+        if (later !== null) {
+          setTimeout(() => this.prepare(later.project, later.baseRef, later.head), 0);
+        }
       }
     }
   }
@@ -218,7 +251,7 @@ export class Spares {
     if (signal.aborted) stop();
     signal.addEventListener('abort', stop, { once: true });
     entry.progress.listeners.add(onStep);
-    onStep(entry.progress.step);
+    for (const step of entry.progress.steps) onStep(step);
     try {
       return await entry.done;
     } finally {
@@ -246,36 +279,56 @@ export class Spares {
       .catch(() => undefined);
   }
 
-  #make(project: Project, baseRef: string | null): Entry {
+  #make(project: Project, baseRef: string | null, key: string, head: FolderHead | null): Entry {
     const controller = new AbortController();
     const repoKey = repoKeyOf(project);
     const progress: Progress = {
       path: null,
-      // Only a repository with a remote fetches its base first.
-      step: project.git.remotes.length > 0 ? 'fetch' : 'worktree',
+      // What it does first, said before git answers: the wait in line is part of it.
+      steps: [fetches(project, baseRef) ? 'fetch' : 'worktree'],
       ready: false,
       fetchedAt: (this.#o.now ?? Date.now)(),
       listeners: new Set(),
     };
-    const done = this.#o.inRepo(repoKey, () =>
+    const create = (): Promise<SpareWorktree> =>
       this.#o.whenFree(controller.signal, () =>
         this.#o.git().createSpare({
           folder: project.path,
           baseRef,
+          // What its key was made of: the spare is of that commit, read once.
+          head,
           signal: controller.signal,
           onPath: (path) => {
             progress.path = path;
           },
           onStep: (step) => {
-            progress.step = step;
+            if (progress.steps.at(-1) === step) return;
+            progress.steps.push(step);
             for (const listener of progress.listeners) listener(step);
           },
         }),
-      ),
-    );
+      );
+    const done = this.#o.inRepo(repoKey, async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await create();
+        } catch (error) {
+          // Work ahead of time steps aside for a thread's own action (git stops it half
+          // way). Nobody stopped this one: it is made again, what it left removed.
+          const steppedAside =
+            error instanceof RpcError &&
+            error.code === 'git.cancelled' &&
+            !controller.signal.aborted &&
+            !this.#stopped;
+          if (!steppedAside || attempt >= STEP_ASIDE_RETRIES) throw error;
+          if (progress.path !== null) this.#remove(repoKey, progress.path, []);
+          progress.path = null;
+        }
+      }
+    });
     const entry: Entry = {
       projectId: project.id,
-      key: keyOf(project, baseRef),
+      key,
       repoKey,
       controller,
       progress,
