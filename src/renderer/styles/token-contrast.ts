@@ -272,12 +272,48 @@ function colorWithShare(text: string): { color: Rgba; share: number | null } {
   return { color: parseColor(trimmed), share: null };
 }
 
+/**
+ * `oklch(L C H)` in sRGB, channels 0 – 255 (CSS Color 4's matrices). Not clipped: a color
+ * outside the sRGB gamut has a channel under 0 or over 255, so a test can tell.
+ */
+export function oklchToRgba(lightness: number, chroma: number, hue: number, alpha = 1): Rgba {
+  const angle = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(angle);
+  const b = chroma * Math.sin(angle);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const encode = (linear: number): number =>
+    255 *
+    (Math.abs(linear) <= 0.0031308
+      ? 12.92 * linear
+      : Math.sign(linear) * (1.055 * Math.abs(linear) ** (1 / 2.4) - 0.055));
+  return {
+    r: encode(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    g: encode(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    b: encode(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+    a: alpha,
+  };
+}
+
 /** A color value with every `var()` already substituted. */
 export function parseColor(value: string): Rgba {
   const text = value.trim();
   const named = NAMED[text];
   if (named !== undefined) return named;
   if (text.startsWith('#')) return parseHex(text);
+  const oklch = /^oklch\(([^)]+)\)$/.exec(text);
+  if (oklch) {
+    const [channels = '', alpha] = (oklch[1] ?? '').split('/');
+    const [l = '0', c = '0', h = '0'] = channels.trim().split(/\s+/);
+    const lightness = l.endsWith('%') ? Number.parseFloat(l) / 100 : Number.parseFloat(l);
+    return oklchToRgba(
+      lightness,
+      Number.parseFloat(c),
+      Number.parseFloat(h),
+      alpha === undefined ? 1 : Number.parseFloat(alpha),
+    );
+  }
   if (text.startsWith('color-mix(')) {
     const [space = '', first = '', second = ''] = splitTop(text.slice(10, -1), ',');
     if (space !== 'in srgb') throw new Error(`Only "in srgb" is read: ${text}`);
