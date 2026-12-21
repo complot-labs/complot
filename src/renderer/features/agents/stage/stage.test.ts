@@ -7,6 +7,7 @@ import {
   browserToolOf,
   followedPage,
   googleRefused,
+  keptStage,
   pickedByHand,
   shownPage,
   stageWords,
@@ -188,5 +189,20 @@ describe('the large view’s row of pages', () => {
     // A wider menu ("12 más") leaves room for one tab fewer.
     expect(tabsInRow(ids, 'a', 200, two, TAB_ROW.more + 1)).toEqual(['a', 'b']);
     expect(tabsInRow(ids, 'a', 200, two, TAB_ROW.more)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('the large view across a quit', () => {
+  it('comes back open on the agent’s page it was on, as the person left it', () => {
+    expect(
+      keptStage(JSON.stringify({ agentId: 'scout', tabId: 'a1b2c3d4', byHand: true })),
+    ).toEqual({ agentId: 'scout', tabId: 'a1b2c3d4', byHand: true });
+    expect(keptStage(JSON.stringify({ agentId: 'scout', tabId: 'a1b2c3d4' }))?.byHand).toBe(false);
+  });
+
+  it('stays closed when it was closed, or what was kept cannot be read', () => {
+    expect(keptStage(null)).toBeNull();
+    expect(keptStage('not json')).toBeNull();
+    expect(keptStage(JSON.stringify({ agentId: 'scout' }))).toBeNull();
   });
 });

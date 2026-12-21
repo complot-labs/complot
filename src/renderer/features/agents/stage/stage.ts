@@ -17,7 +17,42 @@ export interface StageOpen {
   readonly byHand: boolean;
 }
 
-const stage = createStore<StageOpen | null>(null);
+/** Where the large view is remembered across a quit, as the agent's tabs are. */
+const KEPT_KEY = 'complot.agents.stage';
+
+/** The large view as it was at the last quit: open on that agent's page, or not open. */
+export function keptStage(raw: string | null): StageOpen | null {
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<StageOpen> | null;
+    return typeof value?.agentId === 'string' && typeof value.tabId === 'string'
+      ? { agentId: value.agentId, tabId: value.tabId, byHand: value.byHand === true }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function readKept(): StageOpen | null {
+  try {
+    return keptStage(window.localStorage.getItem(KEPT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function keep(open: StageOpen | null): void {
+  try {
+    if (open === null) window.localStorage.removeItem(KEPT_KEY);
+    else window.localStorage.setItem(KEPT_KEY, JSON.stringify(open));
+  } catch {
+    // Without storage the large view lasts as long as the window.
+  }
+}
+
+// Open at launch as it was at the quit: the page comes back with its tab, and closes the view
+// itself if it did not (`AgentStage`).
+const stage = createStore<StageOpen | null>(readKept());
 
 /**
  * Opens an agent's page large, in place of its conversation. It follows the
@@ -25,7 +60,10 @@ const stage = createStore<StageOpen | null>(null);
  * page by hand (`byHand`).
  */
 export function openStage(agentId: string, tabId: string, byHand = false): void {
+  const before = stage.get();
+  if (before?.agentId === agentId && before.tabId === tabId && before.byHand === byHand) return;
   stage.set({ agentId, tabId, byHand });
+  keep({ agentId, tabId, byHand });
 }
 
 /** A pick of the agent's own page is following it again; any other is the person's. */
@@ -58,6 +96,7 @@ export function googleRefused(url: string): boolean {
 
 export function closeStage(): void {
   stage.set(null);
+  keep(null);
 }
 
 /** The page of this agent open large, or `null` while its conversation is shown. */

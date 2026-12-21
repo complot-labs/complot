@@ -15,6 +15,26 @@ export const browserMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // An agent's tabs kept across a quit (`kept-tabs.ts`): addresses and titles, never a page's state.
+    name: 'kept-tabs',
+    up: `
+      CREATE TABLE browser_kept_tabs (
+        tab_id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        opened_by TEXT NOT NULL,
+        opener_id TEXT,
+        created_at INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        favicon TEXT,
+        entries TEXT NOT NULL,
+        entry_index INTEGER NOT NULL,
+        front INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX browser_kept_tabs_profile ON browser_kept_tabs (profile, created_at);
+    `,
+  },
 ];
 
 /**

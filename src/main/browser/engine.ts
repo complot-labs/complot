@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { app, type BrowserWindow, type WebContents } from 'electron';
 import type { Logger } from '../../node/log';
-import type {
-  BrowserEngineContract,
-  DownloadEvent,
-  EngineTab,
-  HistoryAction,
-  PreviewAction,
-  ProfileId,
-  TabMemory,
+import {
+  type BrowserEngineContract,
+  type DownloadEvent,
+  type EngineTab,
+  type HistoryAction,
+  type KeptEntry,
+  type KeptTab,
+  type PreviewAction,
+  type ProfileId,
+  parseProfile,
+  type TabMemory,
 } from '../../shared/browser';
 import { Profiles } from './profiles';
 import { clampZoom, Tab } from './tab';
@@ -27,6 +30,10 @@ export interface EngineOptions {
 
 /** How often unseen tabs are checked for sleep. */
 const SLEEP_CHECK_MS = 60_000;
+/** A tab id as the engine makes them, and as a kept one must be. */
+const TAB_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** The largest kept icon (a `data:` image) brought back with its tab. */
+const FAVICON_KEPT_CHARS = 96 * 1024;
 /** Protocol events kept in main (the preview) rather than sent to the host. */
 const LOCAL_EVENTS = new Set(['Page.screencastFrame', 'Page.screencastVisibilityChanged']);
 
@@ -46,6 +53,8 @@ export class BrowserEngine {
   readonly #listeners = new Set<(event: EngineLocalEvent) => void>();
   readonly #pending = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #sleepTimer: ReturnType<typeof setInterval>;
+  /** The app is quitting: its pages close without anyone closing them. */
+  #stopping = false;
 
   constructor(options: EngineOptions) {
     this.#o = options;
@@ -86,31 +95,8 @@ export class BrowserEngine {
     openedBy: EngineTab['openedBy'],
     openerId: string | null,
   ): EngineTab {
-    const ses = this.profiles.session(profile);
     const id = randomUUID().slice(0, 8);
-    const tab = new Tab(id, profile, openedBy, openerId, {
-      log: this.#o.log.child('tab'),
-      session: ses,
-      refusal: (target, isMainFrame) => this.profiles.refusal(target, isMainFrame),
-      changed: (changed) => this.#changed(changed),
-      woke: (woken, contents) => this.#remember(woken, contents),
-      openFromPage: (opener, target) => {
-        // A watch's page reads one part of itself: what it would open is never a page of the agent.
-        if (opener.openedBy === 'watch') return;
-        const opened = this.open(opener.profile, target, 'page', opener.id);
-        // Opened from a page that holds the keyboard (a link to a new tab the person pressed):
-        // it takes the keyboard as it loads, as the page it came from would have.
-        if (opener.contents?.isFocused() === true) this.#tabs.get(opened.id)?.asked();
-      },
-      cdpEvent: (source, method, params, sessionId) => {
-        if (LOCAL_EVENTS.has(method)) {
-          this.#local({ type: 'cdp', tabId: source.id, method, params });
-          return;
-        }
-        this.#o.emit('cdp', { tabId: source.id, method, params, sessionId });
-      },
-      detached: (source, reason) => this.#o.emit('detached', { tabId: source.id, reason }),
-    });
+    const tab = this.#make(id, profile, openedBy, openerId);
     this.#tabs.set(id, tab);
     tab.wake();
     // An agent's tab, or a page an agent's tab opened, follows the agent's
@@ -144,7 +130,80 @@ export class BrowserEngine {
     if (this.#current.get(tab.profile) === tabId) this.#current.delete(tab.profile);
     tab.destroy();
     this.#local({ type: 'closed', tabId, profile: tab.profile });
-    this.#o.emit('closed', { tabId, profile: tab.profile });
+    // The app quitting closes every page, and none of them was closed by anyone: the host,
+    // which keeps an agent's tabs across a quit, never hears of these.
+    if (!this.#stopping) this.#o.emit('closed', { tabId, profile: tab.profile });
+  }
+
+  /**
+   * What is kept of these tabs across a quit: an agent's own, with a web address. Asked shortly
+   * after they change, so their profiles' sign-ins are written to disk then too.
+   */
+  kept(tabIds: readonly string[]): KeptTab[] {
+    const kept: KeptTab[] = [];
+    const profiles = new Set<ProfileId>();
+    for (const id of tabIds) {
+      const tab = this.#tabs.get(id);
+      if (tab === undefined || !tab.profile.startsWith('agent:') || tab.openedBy === 'watch') {
+        continue;
+      }
+      const history = webHistory(tab.history());
+      if (history === null) continue;
+      const snapshot = tab.snapshot();
+      profiles.add(tab.profile);
+      kept.push({
+        id,
+        profile: tab.profile,
+        openedBy: tab.openedBy,
+        openerId: tab.openerId,
+        createdAt: tab.createdAt,
+        title: snapshot.title,
+        favicon: snapshot.favicon,
+        entries: history.entries,
+        index: history.index,
+        front: false,
+      });
+    }
+    for (const profile of profiles) this.profiles.flush(profile);
+    return kept;
+  }
+
+  /**
+   * The agents' tabs kept from before a quit, back in their order and asleep: no page loads and
+   * no profile's storage opens until a tab is shown or used. A tab already open, of no agent, or
+   * on an address the engine refuses is left out.
+   */
+  restore(kept: readonly KeptTab[]): EngineTab[] {
+    const restored: EngineTab[] = [];
+    const at = (item: KeptTab): number =>
+      Number.isFinite(item.createdAt) ? item.createdAt : Date.now();
+    for (const item of [...kept].sort((a, b) => at(a) - at(b))) {
+      if (typeof item.id !== 'string' || !TAB_ID.test(item.id) || this.#tabs.has(item.id)) {
+        continue;
+      }
+      if (parseProfile(item.profile) === null || !item.profile.startsWith('agent:')) continue;
+      const history = webHistory(item, (url) => this.profiles.refusal(url, true) === null);
+      if (history === null) continue;
+      const openedBy =
+        item.openedBy === 'agent' || item.openedBy === 'page' ? item.openedBy : 'person';
+      // The tab that opened it may not have come back: it is not named.
+      const tab = this.#make(item.id, item.profile, openedBy, null, at(item));
+      tab.keep({
+        ...history,
+        title: typeof item.title === 'string' ? item.title.slice(0, 500) : '',
+        favicon:
+          typeof item.favicon === 'string' &&
+          item.favicon.startsWith('data:image/') &&
+          item.favicon.length <= FAVICON_KEPT_CHARS
+            ? item.favicon
+            : null,
+      });
+      this.#tabs.set(tab.id, tab);
+      if (item.front === true) this.#current.set(tab.profile, tab.id);
+      restored.push(tab.snapshot());
+    }
+    if (restored.length > 0) this.#o.log.info('tabs kept from before', { tabs: restored.length });
+    return restored;
   }
 
   navigate(tabId: string, url: string): void {
@@ -196,6 +255,15 @@ export class BrowserEngine {
     const tab = this.tab(tabId);
     this.#remember(tab, tab.wake());
     return tab.snapshot();
+  }
+
+  /**
+   * A card shows a page kept from before a quit, for the first time since: its page loads now,
+   * as its room is first shown. A page put to sleep for memory stays asleep.
+   */
+  seen(tabId: string): void {
+    const tab = this.#tabs.get(tabId);
+    if (tab?.untouched === true) this.#remember(tab, tab.wake());
   }
 
   async cdp(
@@ -273,12 +341,54 @@ export class BrowserEngine {
   }
 
   stop(): void {
+    this.#stopping = true;
     clearInterval(this.#sleepTimer);
     for (const timer of this.#pending.values()) clearTimeout(timer);
+    // What a sign-in stored a moment ago goes to disk before the pages close.
+    this.profiles.flushAll();
     for (const tabId of [...this.#tabs.keys()]) this.close(tabId);
   }
 
   // ------------------------------------------------------------ internals
+
+  #make(
+    id: string,
+    profile: ProfileId,
+    openedBy: EngineTab['openedBy'],
+    openerId: string | null,
+    createdAt?: number,
+  ): Tab {
+    return new Tab(
+      id,
+      profile,
+      openedBy,
+      openerId,
+      {
+        log: this.#o.log.child('tab'),
+        session: () => this.profiles.session(profile),
+        refusal: (target, isMainFrame) => this.profiles.refusal(target, isMainFrame),
+        changed: (changed) => this.#changed(changed),
+        woke: (woken, contents) => this.#remember(woken, contents),
+        openFromPage: (opener, target) => {
+          // A watch's page reads one part of itself: what it would open is never a page of the agent.
+          if (opener.openedBy === 'watch') return;
+          const opened = this.open(opener.profile, target, 'page', opener.id);
+          // Opened from a page that holds the keyboard (a link to a new tab the person pressed):
+          // it takes the keyboard as it loads, as the page it came from would have.
+          if (opener.contents?.isFocused() === true) this.#tabs.get(opened.id)?.asked();
+        },
+        cdpEvent: (source, method, params, sessionId) => {
+          if (LOCAL_EVENTS.has(method)) {
+            this.#local({ type: 'cdp', tabId: source.id, method, params });
+            return;
+          }
+          this.#o.emit('cdp', { tabId: source.id, method, params, sessionId });
+        },
+        detached: (source, reason) => this.#o.emit('detached', { tabId: source.id, reason }),
+      },
+      createdAt,
+    );
+  }
 
   #remember(tab: Tab, contents: WebContents): void {
     this.#byContents.set(contents.id, tab);
@@ -319,6 +429,32 @@ export class BrowserEngine {
   #local(event: EngineLocalEvent): void {
     for (const listener of [...this.#listeners]) listener(event);
   }
+}
+
+/**
+ * A tab's history with its web pages only (`allowed` may refuse more), the page shown kept in
+ * its place; `null` when the page shown is not one of them.
+ */
+function webHistory(
+  history: { readonly entries: readonly KeptEntry[]; readonly index: number },
+  allowed: (url: string) => boolean = () => true,
+): { entries: KeptEntry[]; index: number } | null {
+  if (!Array.isArray(history.entries) || !Number.isInteger(history.index)) return null;
+  const web = (entry: KeptEntry): boolean =>
+    typeof entry?.url === 'string' &&
+    entry.url.length <= 4096 &&
+    /^https?:\/\//i.test(entry.url) &&
+    allowed(entry.url);
+  const shown = history.entries[history.index];
+  if (shown === undefined || !web(shown)) return null;
+  const entries = history.entries.filter(web);
+  return {
+    entries: entries.map((entry) => ({
+      url: entry.url,
+      title: typeof entry.title === 'string' ? entry.title.slice(0, 500) : '',
+    })),
+    index: entries.indexOf(shown),
+  };
 }
 
 export type EngineLocalEvent =

@@ -12,6 +12,7 @@ import { defineDomain } from '../kernel/domain';
 import type { SessionsEvent } from '../sessions/engine/service';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
+import { KeptTabs } from './kept-tabs';
 import type { BrowserTabEvent, PanelDevices, PanelPages, SignedInTest } from './service';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
@@ -36,10 +37,24 @@ export default defineDomain('browser', {
     // A watch's own page is one of the computer's pages on screen, never one of the agent's
     // pages here: the app's own listeners and the agent's tools do not see it.
     const watchTabs = new Set<string>();
+    // An agent's tabs, kept across a quit as they change (`kept-tabs.ts`).
+    const keptTabs = new KeptTabs({
+      db: ctx.db,
+      log: ctx.log,
+      read: (tabIds) => core.call('kept', { tabIds }, 5000),
+      front: (profile) => core.front(profile),
+      open: (tabId) => core.engineTab(tabId) !== null,
+      blocked: (profile, origin) => sites.rule(profile, origin) === 'deny',
+      allowed: (profile, origin) => sites.rule(profile, origin) === 'allow',
+    });
     const core = new BrowserCore({
       engine: connectEngine(),
       sites,
       log: ctx.log,
+      kept: {
+        toRestore: (open) => keptTabs.toRestore(open),
+        started: () => keptTabs.start(),
+      },
       emit: (event, payload) => {
         ctx.emit(event, payload);
         if (event === 'tabChanged' && (payload as BrowserTab).openedBy === 'watch') {
@@ -47,6 +62,13 @@ export default defineDomain('browser', {
           return;
         }
         if (event === 'tabClosed' && watchTabs.delete((payload as { tabId: string }).tabId)) return;
+        if (event === 'tabChanged') {
+          const tab = payload as BrowserTab;
+          keptTabs.observe(tab.id, tab.profile, tab);
+        } else if (event === 'tabClosed') {
+          const { tabId, profile } = payload as { tabId: string; profile: ProfileId };
+          keptTabs.observe(tabId, profile, null);
+        }
         if (tabListeners.size === 0) return;
         const change: BrowserTabEvent | null =
           event === 'tabChanged'
@@ -82,6 +104,8 @@ export default defineDomain('browser', {
         await core.call('close', { tabId }).catch(() => undefined);
       },
       closeProfile: async (profile, options) => {
+        // Its tabs are not kept either: they never come back.
+        keptTabs.forget(profile);
         if (!core.available) return;
         if (options.clear) {
           await core.call('clearProfile', { profile });
@@ -189,7 +213,9 @@ export default defineDomain('browser', {
       });
     }
 
-    ctx.onShutdown(() => {
+    ctx.onShutdown(async () => {
+      // The last change to an agent's tabs is written before the host goes.
+      await keptTabs.stop();
       offContributor();
       offSessions();
       offScreen();
@@ -228,7 +254,12 @@ export default defineDomain('browser', {
         const profile = record(params).profile ?? null;
         return core.list(profile === null ? null : profileOf(profile));
       },
-      tab: (params) => core.get(tabOf(params)),
+      tab: async (params) => {
+        const tabId = tabOf(params);
+        // A tab kept from before a quit is known once the engine was first reached.
+        await core.whenSynced();
+        return core.get(tabId);
+      },
       open: async (params) => {
         const p = record(params);
         const profile = profileOf(p.profile);

@@ -4,6 +4,7 @@ import type {
   BrowserEngineContract,
   BrowserTab,
   EngineTab,
+  KeptTab,
   ProfileId,
   TabAgent,
 } from '../../shared/browser';
@@ -40,7 +41,18 @@ export interface CoreOptions {
   readonly sites: SiteRules;
   readonly log: Logger;
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
+  /**
+   * The agents' tabs kept from before a quit (`kept-tabs.ts`): brought back, asleep, when the
+   * engine is first reached; `started` once they are (changes are written from then on).
+   */
+  readonly kept?: {
+    readonly toRestore: (open: ReadonlySet<string>) => readonly KeptTab[];
+    readonly started: () => void;
+  };
 }
+
+/** How long a list of the tabs waits for the engine to be reached (and its kept tabs back). */
+const FIRST_SYNC_MS = 5000;
 
 /**
  * The browser as the host knows it: a mirror of the engine's tabs plus what
@@ -59,12 +71,26 @@ export class BrowserCore {
   readonly #cdpListeners = new Set<(event: EngineEvents['cdp']) => void>();
   readonly #tabListeners = new Set<(tab: EngineTab | null, tabId: string) => void>();
   readonly #detachListeners = new Set<(tabId: string) => void>();
+  /** The page in front of each agent's browser: the one its agent used last. */
+  readonly #front = new Map<ProfileId, string>();
   #ready: Promise<void> | null = null;
+  /** The first sync with the engine, the kept tabs brought back with it. */
+  #first: Promise<void> = Promise.resolve();
+  #synced = true;
+  #restored = false;
 
   constructor(options: CoreOptions) {
     this.#o = options;
     const engine = options.engine;
     if (engine === null) return;
+    this.#synced = false;
+    let firstDone = (): void => undefined;
+    this.#first = new Promise<void>((resolve) => {
+      firstDone = () => {
+        this.#synced = true;
+        resolve();
+      };
+    });
     engine.on('engine.tab', (tab) => this.#upsert(tab));
     engine.on('engine.closed', ({ tabId, profile }) => this.#closed(tabId, profile));
     engine.on('engine.cdp', (event) => {
@@ -75,8 +101,30 @@ export class BrowserCore {
     });
     engine.on('engine.download', (event) => options.emit('download', event));
     engine.onStatus((status) => {
-      if (status === 'connected') this.#ready = this.#sync();
+      if (status !== 'connected') return;
+      const sync = this.#sync();
+      this.#ready = sync;
+      void sync.finally(firstDone);
     });
+  }
+
+  /**
+   * Resolves once the engine was reached and the kept tabs are back (bounded): the tabs listed
+   * then are all of them, never an empty browser that fills a moment later.
+   */
+  whenSynced(): Promise<void> {
+    if (this.#synced) return Promise.resolve();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bound = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, FIRST_SYNC_MS);
+    });
+    return Promise.race([this.#first, bound]).finally(() => clearTimeout(timer));
+  }
+
+  /** The page in front of a profile's browser, if it is open. */
+  front(profile: ProfileId): string | null {
+    const id = this.#front.get(profile);
+    return id !== undefined && this.#tabs.has(id) ? id : null;
   }
 
   get available(): boolean {
@@ -127,6 +175,7 @@ export class BrowserCore {
   // ---------------------------------------------------------------- tabs
 
   async list(profile: ProfileId | null): Promise<BrowserTab[]> {
+    await this.whenSynced();
     await this.#ready;
     return [...this.#tabs.values()]
       .filter((tab) => profile === null || tab.profile === profile)
@@ -244,9 +293,16 @@ export class BrowserCore {
   agentActing(tabId: string, agent: Omit<TabAgent, 'action'>, action: string | null): void {
     const previous = this.#agents.get(tabId);
     this.#agents.set(tabId, { ...agent, action });
+    const tab = this.#tabs.get(tabId);
+    const moved = tab !== undefined && this.#toFront(tab);
     clearTimeout(this.#agentTimers.get(tabId));
     this.#agentTimers.delete(tabId);
-    if (previous === undefined || previous.action !== action || previous.label !== agent.label) {
+    if (
+      moved ||
+      previous === undefined ||
+      previous.action !== action ||
+      previous.label !== agent.label
+    ) {
       this.#changed(tabId);
     }
     clearTimeout(this.#driveTimers.get(tabId));
@@ -317,6 +373,7 @@ export class BrowserCore {
       for (const [tabId, tab] of [...this.#tabs]) {
         if (!seen.has(tabId)) this.#closed(tabId, tab.profile);
       }
+      await this.#restore(engine, seen);
       for (const profile of this.#o.sites.profiles()) {
         const rules = this.#o.sites.list(profile);
         await engine.call('engine.rules', {
@@ -332,13 +389,51 @@ export class BrowserCore {
     }
   }
 
-  #upsert(tab: EngineTab): void {
+  /**
+   * Once per host, at the first sync: the agents' tabs kept from before a quit come back,
+   * asleep, in their order, the page in front of each browser where it was. Nothing loads.
+   */
+  async #restore(engine: EngineClient, open: ReadonlySet<string>): Promise<void> {
+    const kept = this.#o.kept;
+    if (kept === undefined || this.#restored) return;
+    try {
+      const tabs = kept.toRestore(open);
+      const back = tabs.length === 0 ? [] : await engine.call('engine.restore', { tabs });
+      const fronts = new Set(tabs.filter((tab) => tab.front).map((tab) => tab.id));
+      for (const tab of back) {
+        if (fronts.has(tab.id)) this.#front.set(tab.profile, tab.id);
+        this.#upsert(tab, false);
+      }
+      this.#restored = true;
+      kept.started();
+    } catch (error) {
+      // Tried again at the next sync; nothing kept is written over meanwhile.
+      this.#o.log.warn('could not bring back the kept tabs', { error });
+    }
+  }
+
+  /** The page an agent used now is its browser's page in front. Returns whether it moved. */
+  #toFront(tab: EngineTab): boolean {
+    if (!tab.profile.startsWith('agent:') || tab.openedBy === 'watch') return false;
+    const before = this.#front.get(tab.profile);
+    if (before === tab.id) return false;
+    this.#front.set(tab.profile, tab.id);
+    // The page that was in front is no longer.
+    if (before !== undefined && this.#tabs.has(before)) this.#changed(before);
+    return true;
+  }
+
+  /** `fresh`: the engine just opened it (not one of the kept tabs brought back). */
+  #upsert(tab: EngineTab, fresh = true): void {
     const isNew = !this.#tabs.has(tab.id);
     this.#tabs.set(tab.id, tab);
     if (
+      fresh &&
       isNew &&
       (tab.openedBy === 'agent' || (tab.openerId !== null && this.#driving.has(tab.openerId)))
     ) {
+      // A page its agent opened, or one it made open, is the page in front now.
+      this.#toFront(tab);
       // Main drives these from their first load; hand them back after the linger.
       this.#driving.add(tab.id);
       clearTimeout(this.#driveTimers.get(tab.id));
@@ -364,6 +459,7 @@ export class BrowserCore {
     this.#holds.delete(tabId);
     if (hold !== undefined) this.#settle(hold, { kind: 'closed' });
     this.#agents.delete(tabId);
+    if (this.#front.get(profile) === tabId) this.#front.delete(profile);
     clearTimeout(this.#agentTimers.get(tabId));
     clearTimeout(this.#driveTimers.get(tabId));
     this.#agentTimers.delete(tabId);
@@ -427,6 +523,7 @@ export class BrowserCore {
       request: hold?.request ?? null,
       ...(hold?.signIn === true ? { signIn: true } : {}),
       agent: this.#agents.get(tab.id) ?? null,
+      ...(this.#front.get(tab.profile) === tab.id ? { front: true } : {}),
     };
   }
 }
