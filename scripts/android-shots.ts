@@ -357,7 +357,7 @@ const { app, page } = await launchApp({
     'appearance.accentColor': '#e07a3f',
     'appearance.backdropColor': 'accent',
   },
-  env: phoneWay ? { COMPLOT_DEVICE_SCREEN: 'video' } : {},
+  env: phoneWay ? { COMPLOT_TEST_DEVICE_SCREEN: 'video' } : {},
 });
 const problems: string[] = [];
 page.on('pageerror', (error) => problems.push(String(error)));
@@ -687,7 +687,7 @@ try {
         if (still >= 2) break;
       }
     }
-    await shot(app, page, name('18-project-first-screen'));
+    await shot(app, page, name('18-device-after-open'));
     await tab(page, 'terminal').last().click();
     await shot(app, page, name('19-terminal'), 1200);
     await tab(page, 'device').click();

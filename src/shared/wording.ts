@@ -70,6 +70,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Gmail',
   'Grok',
   'Inter',
+  'Java',
   'Mica',
   'OpenCode',
   'PowerShell',

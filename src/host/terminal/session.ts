@@ -28,6 +28,8 @@ export interface SessionHooks {
   output(chunk: TerminalOutput): void;
   changed(info: TerminalInfo): void;
   exited(id: string, exitCode: number | null): void;
+  /** Each line of output once it ended, as kept in the recent lines. */
+  line?(id: string, text: string): void;
   /** Holds the busy tracker while a foreground command runs; returns the release. */
   holdBusy(label: string): () => void;
   started(pid: number, startedAt: number): void;
@@ -575,6 +577,7 @@ export class TerminalSession {
     if (text.trim() !== '') {
       this.#recent.push(text.trimEnd());
       if (this.#recent.length > RECENT_LINES) this.#recent.shift();
+      this.#hooks.line?.(this.id, text.trimEnd());
     }
     if (this.#urls.feedLine(text)) this.#queueChanged();
   }

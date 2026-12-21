@@ -31,6 +31,7 @@ import type { IconName } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
 import { Loading } from '../parts/Waiting';
+import { useAndroidBuild } from './build';
 import type { WebSourceProps } from './DeviceTab';
 import { SourceMenu, useRoom, Waits } from './parts';
 import { useExpoServer } from './server';
@@ -39,6 +40,8 @@ import { deviceStrings } from './strings';
 
 /** Where the SDK is looked for, as the person would look (names and paths, never translated). */
 const SDK_PLACES = String.raw`ANDROID_HOME, ANDROID_SDK_ROOT, %LOCALAPPDATA%\Android\Sdk, \Android\Sdk`;
+/** Where a Java home for the build is looked for. */
+const JAVA_PLACES = String.raw`JAVA_HOME, Android Studio\jbr, \Android\jdk, %ProgramFiles%\Java`;
 
 /** How often the devices are looked at; closely while one starts. */
 const STATUS_MS = 3000;
@@ -46,6 +49,11 @@ const STARTING_MS = 1000;
 /** How often Expo Go is looked for while Expo installs it, and for how long. */
 const EXPO_GO_MS = 3000;
 const EXPO_GO_LIMIT_MS = 5 * 60_000;
+/**
+ * How long Open the app may take: the host builds the project's bundle first (`warm.ts`, at most
+ * ten minutes), then opens it in the device.
+ */
+const OPEN_MS = 11 * 60_000;
 /** After Expo Go arrives, how long Expo's own opening is left to happen first. */
 const AFTER_INSTALL_MS = 8000;
 /** The asked picture's size moves in these steps, so a small resize does not restart the stream. */
@@ -133,6 +141,22 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
   const server = useExpoServer({ tabId, state, context, project, remember, failed: s.startFailed });
   const ready = status?.running.filter((device) => device.state === 'device') ?? [];
   const device = ready.find((item) => item.serial === state.serial);
+  const own = useAndroidBuild({
+    tabId,
+    state,
+    context,
+    project,
+    serial: device?.serial ?? null,
+    active: shown,
+    remember,
+    words: { buildFailed: s.buildFailed, notJava: s.notJava, openFailed: s.openFailed },
+  });
+  const ownInfo = own.info;
+  const needsBuild = ownInfo !== undefined && ownInfo.reason !== null;
+  const building = ownInfo?.building === true;
+  // Open the app, while the project's bundle is built before the device asks for it.
+  const [preparing, setPreparing] = useState<{ serial: string; since: number } | null>(null);
+  const now = useNow(building || preparing !== null);
   const [installing, setInstalling] = useState<{
     serial: string;
     port: number;
@@ -175,7 +199,9 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
           // through the bridge, which always reaches it.
           const { serial, port } = installing;
           window.setTimeout(() => {
-            void host.call('device.androidOpenExpo', { serial, port }).catch(() => undefined);
+            void host
+              .call('device.androidOpenExpo', { serial, port }, { timeoutMs: OPEN_MS })
+              .catch(() => undefined);
           }, AFTER_INSTALL_MS);
         })
         .catch(() => {
@@ -223,9 +249,14 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
   };
   const port = server.status?.state === 'running' ? server.status.port : null;
   const openApp = async (serial: string) => {
-    if (port === null) return;
+    if (port === null || preparing !== null) return;
+    setPreparing({ serial, since: Date.now() });
     try {
-      const result = await host.call('device.androidOpenExpo', { serial, port });
+      const result = await host.call(
+        'device.androidOpenExpo',
+        { serial, port },
+        { timeoutMs: OPEN_MS },
+      );
       if (result === 'opened') return;
       // Expo Go is not there: Expo's own tool installs it when told to open the project on the
       // device, in the terminal it runs in. It picks the device itself, so only with this one up.
@@ -239,12 +270,54 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
     } catch (error) {
       reportError('error', error);
       toast({ text: s.openFailed, tone: 'error' });
+    } finally {
+      setPreparing(null);
     }
   };
 
   const notes: string[] = [];
   if (server.waiting || server.status?.state === 'starting') notes.push(s.starting);
   if (installing !== null && installing.serial === device?.serial) notes.push(s.installingExpoGo);
+  if (preparing !== null && preparing.serial === device?.serial) {
+    notes.push(s.preparingApp(clock(now - preparing.since)));
+  }
+  let words: readonly string[] = [];
+  if (ownInfo !== undefined && needsBuild) {
+    notes.push(s.ownBuild);
+    if (building) notes.push(s.buildingApp(clock(now - (ownInfo.since ?? now))));
+    else if (ownInfo.installed !== true && ownInfo.java === null) notes.push(s.noJava(JAVA_PLACES));
+    else if (ownInfo.words.length > 0) {
+      notes.push(s.buildStopped);
+      words = ownInfo.words;
+    }
+  }
+  // Only the controls that apply: a project in its own build opens that build, or builds it.
+  let ownControl: ReactNode = null;
+  if (device !== undefined && ownInfo !== undefined && needsBuild && !building && !own.waiting) {
+    if (ownInfo.installed === true) {
+      ownControl = port !== null && (
+        <IconButton
+          label={s.openBuild}
+          icon="play"
+          tooltipSide="top"
+          onClick={() => void own.open(device.serial, port)}
+        />
+      );
+    } else if (ownInfo.java === null) {
+      ownControl = (
+        <IconButton
+          label={s.pickJava}
+          icon="folder-open"
+          tooltipSide="top"
+          onClick={() => void own.pickJava()}
+        />
+      );
+    } else {
+      ownControl = (
+        <IconButton label={s.buildApp} icon="hammer" tooltipSide="top" onClick={own.build} />
+      );
+    }
+  }
 
   let body: ReactNode;
   if (status === undefined) body = <Loading label={s.android} />;
@@ -259,7 +332,9 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
       />
     );
   } else if (device !== undefined) {
-    body = <Screen key={device.serial} device={device} active={shown} notes={notes} />;
+    body = (
+      <Screen key={device.serial} device={device} active={shown} notes={notes} words={words} />
+    );
   } else {
     body = (
       <DeviceList status={status} onShow={(serial) => remember({ serial })} onStart={startDevice} />
@@ -281,23 +356,24 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
               tooltipSide="top"
               onClick={() => remember({ serial: null })}
             />
-            {port !== null ? (
+            {needsBuild
+              ? ownControl
+              : port !== null &&
+                preparing === null && (
+                  <IconButton
+                    label={s.openApp}
+                    icon="play"
+                    tooltipSide="top"
+                    onClick={() => void openApp(device.serial)}
+                  />
+                )}
+            {port === null && !server.waiting && server.status?.state === 'stopped' && (
               <IconButton
-                label={s.openApp}
-                icon="play"
+                label={s.startServer}
+                icon="server"
                 tooltipSide="top"
-                onClick={() => void openApp(device.serial)}
+                onClick={server.start}
               />
-            ) : (
-              !server.waiting &&
-              server.status?.state === 'stopped' && (
-                <IconButton
-                  label={s.startServer}
-                  icon="server"
-                  tooltipSide="top"
-                  onClick={server.start}
-                />
-              )
             )}
             {device.startedHere && (
               <IconButton
@@ -592,10 +668,13 @@ function Screen({
   device,
   active,
   notes,
+  words,
 }: {
   readonly device: AndroidDevice;
   readonly active: boolean;
   readonly notes: readonly string[];
+  /** A tool's own words, as it wrote them, under the notes. */
+  readonly words: readonly string[];
 }) {
   const s = useStrings(deviceStrings);
   const stage = useRef<HTMLDivElement>(null);
@@ -765,6 +844,7 @@ function Screen({
               {note}
             </p>
           ))}
+          {words.length > 0 && <pre className="dv-words">{words.join('\n')}</pre>}
         </div>
       )}
     </div>

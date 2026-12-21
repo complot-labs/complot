@@ -231,6 +231,65 @@ describe('device domain', () => {
     expect(status.words.some((line) => line.startsWith('Error: Cannot find module'))).toBe(true);
   }, 60_000);
 
+  it('knows a project that runs in its own build, and what its build said when it stopped', async () => {
+    const client = await boot();
+    const app = appFolder(await freePort(), {
+      scripts: { start: 'expo start', android: 'expo run:android' },
+    });
+    writeFileSync(
+      join(app, 'app.config.ts'),
+      "export default { name: 'Shop', slug: 'shop', android: { package: 'com.example.shop' } };\n",
+    );
+    const ask = (sessionId: string | null, buildId: string | null) =>
+      client.call('device.androidBuild', { cwd: app, sessionId, buildId, serial: null });
+    // Nothing certain yet: an app Expo Go may run.
+    const before = await ask(null, null);
+    expect(before.reason).toBeNull();
+    expect(before.build).toEqual({ kind: 'script', name: 'android', command: 'expo run:android' });
+
+    // The server's terminal prints the app's own complaint, as Metro forwards it, then a long
+    // stack that pushes it out of the recent lines: it is heard as it is printed.
+    const said = "ERROR  Error: The package 'react-native-compressor' doesn't seem to be linked.";
+    const server = await client.call('terminal.create', {
+      cwd: app,
+      command: `node -e "console.log(process.argv[1]); for (let i = 0; i < 120; i++) console.log('    at frame ' + i)" "${said}"`,
+      owner: 't1',
+    });
+    cleanup.push(() => client.call('terminal.close', { id: server.id }).catch(() => undefined));
+    let info = await ask(server.id, null);
+    const started = Date.now();
+    while (info.reason === null && Date.now() - started < 30_000) {
+      await new Promise((done) => setTimeout(done, 300));
+      info = await ask(server.id, null);
+    }
+    expect(info.reason).toBe('native-module');
+    expect(info.package).toBe('com.example.shop');
+    // Kept once seen: the line scrolls away, the project still needs its own build.
+    expect((await ask(null, null)).reason).toBe('native-module');
+
+    // A build that fails: building while its command runs, then the tool's words.
+    const build = await client.call('terminal.create', {
+      cwd: app,
+      command:
+        "node -e \"setTimeout(() => { console.log('FAILURE: Build failed with an exception.'); console.log('BUILD FAILED in 2s'); process.exit(1); }, 2500)\"",
+      owner: 't1',
+    });
+    cleanup.push(() => client.call('terminal.close', { id: build.id }).catch(() => undefined));
+    const seen: boolean[] = [];
+    let last = await ask(server.id, build.id);
+    const since = Date.now();
+    while (Date.now() - since < 40_000) {
+      last = await ask(server.id, build.id);
+      if (seen.at(-1) !== last.building) seen.push(last.building);
+      if (!last.building && last.words.length > 0) break;
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    expect(seen[0]).toBe(true);
+    expect(last.building).toBe(false);
+    expect(last.exitCode).toBe(1);
+    expect(last.words).toEqual(['FAILURE: Build failed with an exception.', 'BUILD FAILED in 2s']);
+  }, 90_000);
+
   it('remembers, per project, that the tab opened by itself or was closed', async () => {
     const client = await boot();
     expect(await client.call('device.seen', { project: 'p1' })).toBeNull();

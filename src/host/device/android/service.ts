@@ -13,6 +13,7 @@ import {
   panelPoint,
   recordSize,
 } from '../../../shared/android';
+import { devClientLink } from '../../../shared/android-build';
 import { RpcError } from '../../../shared/rpc/errors';
 import {
   adb,
@@ -24,6 +25,7 @@ import {
   spawnEmulator,
 } from './bridge';
 import { EmulatorLink, type Stream } from './grpc';
+import { findJava, JAVA_MIN, type JavaHome, javaAt } from './java';
 import { bytesAt, numberAt, ProtoWriter, readProto } from './proto';
 import {
   type AndroidSdk,
@@ -33,6 +35,7 @@ import {
   listEmulatorDevices,
   sdkAt,
 } from './sdk';
+import { warmBundle } from './warm';
 
 /** The bridge's server listens here; when the app started it, the app stops it on quit. */
 const BRIDGE_PORT = 5037;
@@ -127,6 +130,7 @@ function errorLines(lines: readonly string[]): string[] {
 export class AndroidService {
   readonly #options: AndroidServiceOptions;
   #sdk: AndroidSdk | null | undefined;
+  #java: JavaHome | null | undefined;
   #serverStartedHere = false;
   #serverReady: Promise<void> | null = null;
   readonly #started = new Map<string, Started>();
@@ -143,6 +147,8 @@ export class AndroidService {
   readonly #moves = new Map<string, { point: string | null; timer: NodeJS.Timeout }>();
   /** A phone's press not sent yet: released at once, it goes as one tap. */
   readonly #downs = new Map<string, { point: string; timer: NodeJS.Timeout }>();
+  /** Per device: the pictures sent to the page so far, said when its screen is watched or not. */
+  readonly #sent = new Map<string, number>();
   #stopped = false;
 
   constructor(options: AndroidServiceOptions) {
@@ -157,6 +163,26 @@ export class AndroidService {
       });
     }
     return this.#sdk;
+  }
+
+  /** A Java home for a project's Android build; looked for again while none is found. */
+  async java(): Promise<JavaHome | null> {
+    if (this.#java === undefined || this.#java === null) {
+      this.#java = await findJava({
+        env: this.#options.env,
+        sdkRoot: (await this.sdk())?.root ?? null,
+        picked: this.#options.memory.get('java.picked'),
+      });
+    }
+    return this.#java;
+  }
+
+  async pickJava(path: string): Promise<boolean> {
+    const java = await javaAt(path);
+    if (java === null || (java.version !== null && java.version < JAVA_MIN)) return false;
+    this.#options.memory.set('java.picked', path);
+    this.#java = java;
+    return true;
   }
 
   async pickSdk(path: string): Promise<AndroidSdkInfo | null> {
@@ -457,7 +483,12 @@ export class AndroidService {
       if (state.child !== null) await this.#endOwn(state.child);
     }
     for (const started of [...this.#started.values()]) {
-      if (mine(started)) await this.stop(started.serial).catch(() => undefined);
+      if (!mine(started)) continue;
+      this.#options.log.info('android: emulator released', {
+        serial: started.serial,
+        by: by.tabId !== undefined ? 'tab' : 'thread',
+      });
+      await this.stop(started.serial).catch(() => undefined);
     }
   }
 
@@ -512,6 +543,11 @@ export class AndroidService {
       stop: () => undefined,
     };
     this.#watches.set(serial, watch);
+    this.#options.log.info('android: screen watched', {
+      serial,
+      mode,
+      sent: this.#sent.get(serial) ?? 0,
+    });
     if (started !== undefined) this.#watchFrames(watch, started, box, screen);
     else this.#watchVideo(watch, box, screen);
     return mode;
@@ -581,6 +617,7 @@ export class AndroidService {
     }
     watch.seq += 1;
     watch.inFlight = true;
+    this.#sent.set(watch.serial, (this.#sent.get(watch.serial) ?? 0) + 1);
     this.#options.emit('androidFrame', { ...frame, seq: watch.seq });
   }
 
@@ -694,6 +731,7 @@ export class AndroidService {
     watch.inFlight = true;
     const reset = watch.pendingReset;
     watch.pendingReset = false;
+    this.#sent.set(watch.serial, (this.#sent.get(watch.serial) ?? 0) + 1);
     this.#options.emit('androidVideo', {
       serial: watch.serial,
       seq: watch.seq,
@@ -723,6 +761,10 @@ export class AndroidService {
     this.#watches.delete(serial);
     if (watch.quiet !== null) clearTimeout(watch.quiet);
     watch.stop();
+    this.#options.log.info('android: screen unwatched', {
+      serial,
+      sent: this.#sent.get(serial) ?? 0,
+    });
   }
 
   /** A shell kept open on a device for its input commands: each command no longer starts the bridge. */
@@ -887,11 +929,12 @@ export class AndroidService {
 
   /**
    * The emulator this app started, whose own interface shows and drives it; undefined for a phone.
-   * COMPLOT_DEVICE_SCREEN=video treats an emulator as a phone (its screen recording, its input
-   * commands): how the phone's way is tried where no phone is plugged in.
+   * COMPLOT_TEST_DEVICE_SCREEN=video treats an emulator as a phone (its screen recording, its
+   * input commands): how the phone's way is tried where no phone is plugged in. A development
+   * switch: the installable app does not hand it to the host.
    */
   #linked(serial: string): Started | undefined {
-    if (this.#options.env.COMPLOT_DEVICE_SCREEN === 'video') return undefined;
+    if (this.#options.env.COMPLOT_TEST_DEVICE_SCREEN === 'video') return undefined;
     return this.#started.get(serial);
   }
 
@@ -917,16 +960,95 @@ export class AndroidService {
    * device, then the link. False when Expo Go is not on it.
    */
   async hasExpoGo(serial: string): Promise<boolean> {
-    const installed = await this.#adb(
-      ['-s', serial, 'shell', 'pm', 'path', 'host.exp.exponent'],
-      10_000,
-    );
-    return installed.stdout.includes('package:');
+    return this.installed(serial, 'host.exp.exponent');
   }
 
+  /** Whether a package is installed on a device. */
+  async installed(serial: string, pkg: string): Promise<boolean> {
+    const found = await this.#adb(['-s', serial, 'shell', 'pm', 'path', pkg], 10_000);
+    return found.stdout.includes('package:');
+  }
+
+  /** The screen of a package that takes an intent, as `package/.Activity`; undefined when none. */
+  async #screenFor(
+    serial: string,
+    pkg: string,
+    intent: readonly string[],
+  ): Promise<string | undefined> {
+    const resolved = await this.#adb(
+      ['-s', serial, 'shell', 'cmd', 'package', 'resolve-activity', '--brief', ...intent, pkg],
+      10_000,
+    );
+    return resolved.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith(`${pkg}/`))
+      .at(-1);
+  }
+
+  /**
+   * Opens a project's own build on a device, loading the project from its server the way the
+   * tool does: the server's port carried to the device's loopback by the bridge. A development
+   * build is opened with its link when one of its screens takes it; a plain debug build looks
+   * for its server on the device's port 8081, so that port is carried to the server's too, and
+   * its launcher screen is opened. The app is stopped first, so it loads from the server now
+   * rather than showing what it held before (an emulator's snapshot keeps a running app).
+   */
+  async openBuild(
+    serial: string,
+    build: { readonly package: string; readonly scheme: string | null; readonly port: number },
+  ): Promise<void> {
+    const { package: pkg, scheme, port } = build;
+    if (!(await this.installed(serial, pkg))) {
+      throw new RpcError('device.no_build', 'The app is not installed on this device');
+    }
+    await this.#adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], 10_000);
+    if (port !== 8081)
+      await this.#adb(['-s', serial, 'reverse', 'tcp:8081', `tcp:${port}`], 10_000);
+    await this.#adb(['-s', serial, 'shell', 'am', 'force-stop', pkg], 10_000);
+    // Quoted for the device's shell: the link holds `?`.
+    const link = scheme === null ? null : `'${devClientLink(scheme, port)}'`;
+    const viewing = link === null ? [] : ['-a', 'android.intent.action.VIEW', '-d', link];
+    const linked = link === null ? undefined : await this.#screenFor(serial, pkg, viewing);
+    if (linked !== undefined) {
+      await this.#adb(['-s', serial, 'shell', 'am', 'start', ...viewing, '-n', linked], 15_000);
+      return;
+    }
+    const launcher = await this.#screenFor(serial, pkg, [
+      '-a',
+      'android.intent.action.MAIN',
+      '-c',
+      'android.intent.category.LAUNCHER',
+    ]);
+    if (launcher === undefined) {
+      throw new RpcError('device.no_build', 'The app has no screen to open');
+    }
+    await this.#adb(['-s', serial, 'shell', 'am', 'start', '-n', launcher], 15_000);
+  }
+
+  /**
+   * Opens the project in Expo Go the way Expo's own tool does: the server's port reversed to the
+   * device, Expo Go launched, then the project's link (Expo Go started by the link alone does not
+   * open it). Expo Go is stopped first: a link it already shows only brings back what it held,
+   * which may come from a server that is gone (an emulator's snapshot keeps a running app). The
+   * project's bundle is built before the link goes (`warm.ts`): Expo Go gives up on a long build.
+   */
   async openExpo(serial: string, port: number): Promise<'opened' | 'missing'> {
     if (!(await this.hasExpoGo(serial))) return 'missing';
+    const warmAt = Date.now();
+    const warmed = await warmBundle(port);
+    this.#options.log.info('android: bundle ready', { port, warmed, ms: Date.now() - warmAt });
     await this.#adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], 10_000);
+    await this.#adb(['-s', serial, 'shell', 'am', 'force-stop', 'host.exp.exponent'], 10_000);
+    const launcher = await this.#screenFor(serial, 'host.exp.exponent', [
+      '-a',
+      'android.intent.action.MAIN',
+      '-c',
+      'android.intent.category.LAUNCHER',
+    ]);
+    if (launcher !== undefined) {
+      await this.#adb(['-s', serial, 'shell', 'am', 'start', '-W', '-n', launcher], 20_000);
+    }
     await this.#adb(
       [
         '-s',
