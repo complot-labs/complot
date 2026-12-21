@@ -92,6 +92,9 @@ export function ModelControl(props: ModelControlProps) {
   useEffect(() => {
     const wanted = chosen.current;
     if (wanted === null || provider.id !== wanted.providerId || modelId !== wanted.modelId) return;
+    // A mode was on: whether the chosen model has it too is known once the tool has answered for
+    // that model. Until then the list is the one before it, with the model's name laid over.
+    if (wanted.held !== null && effortControl === wanted.held) return;
     chosen.current = null;
     if (effortControl === null) return;
     // A mode that is on is the thread's, not a level kept with a model: it stays where the
@@ -104,7 +107,10 @@ export function ModelControl(props: ModelControlProps) {
       effortControl.options.some((option) => option.id === last && option.unavailable === null)
         ? last
         : effortControl.defaultValue;
-    if (target !== '' && target !== effortControl.value) {
+    // A mode the chosen model does not have is over: the level is set in its place, so going
+    // back to a model that has it does not bring it back.
+    const over = wanted.held !== null;
+    if (target !== '' && (over || target !== effortControl.value)) {
       scope.onControlChange(effortControl.id, target);
     }
   }, [provider.id, modelId, effortControl]);
@@ -177,6 +183,8 @@ export function ModelControl(props: ModelControlProps) {
 interface Chosen {
   readonly providerId: string;
   readonly modelId: string;
+  /** The effort control as it stood when the model was picked with a mode of it on; else `null`. */
+  readonly held: SessionControl | null;
 }
 
 type Loaded =
@@ -272,11 +280,17 @@ function ModelPicker({
       adding.onAdd({ providerId: browsing, modelId: option.id });
     } else if (own) {
       // The same model again changes nothing, its effort included.
-      if (option.id !== model.value)
-        chosen.current = { providerId: provider.id, modelId: option.id };
+      if (option.id !== model.value) {
+        const held = ownSets.effort;
+        chosen.current = {
+          providerId: provider.id,
+          modelId: option.id,
+          held: held !== null && isModeValue(held, held.value) ? held : null,
+        };
+      }
       pick(model, option.id);
     } else if (canSwitchProvider) {
-      chosen.current = { providerId: browsing, modelId: option.id };
+      chosen.current = { providerId: browsing, modelId: option.id, held: null };
       onProviderChange?.({ providerId: browsing, modelId: option.id });
     } else {
       onHandOff?.({ providerId: browsing, modelId: option.id });

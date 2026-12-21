@@ -189,6 +189,15 @@ try {
   await shot(app, page, '4-codex-model-without-it');
   await close(page, '4-codex-model-without-it', '.composer-picker');
 
+  // Back on the model that has it: the mode that was dropped stays off.
+  await picker.locator('[data-option="gpt-6.3-astra"]').click();
+  await page.waitForTimeout(900);
+  await open();
+  await mode.waitFor({ timeout: 15_000 });
+  const back = await mode.getAttribute('aria-checked');
+  say(`back on the first model: checked=${back}`);
+  if (back !== 'false') throw new Error('a dropped mode came back with its model');
+
   // Another tool: no such row.
   await picker.locator('[data-provider="demo"]').click();
   await picker.locator('[data-option]').first().waitFor({ timeout: 15_000 });
