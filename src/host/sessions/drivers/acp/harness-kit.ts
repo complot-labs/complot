@@ -163,7 +163,9 @@ export async function runHarness(target: HarnessTarget, argv: readonly string[])
     : [];
   // Noted lines, as the app sends them: a JSON array of `selection` attachments.
   if (values.selections) {
-    attachments.push(...(JSON.parse(readFileSync(resolve(values.selections), 'utf8')) as Attachment[]));
+    attachments.push(
+      ...(JSON.parse(readFileSync(resolve(values.selections), 'utf8')) as Attachment[]),
+    );
   }
 
   try {
