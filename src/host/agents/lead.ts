@@ -472,9 +472,10 @@ export class TeamLead {
   statusChanged(status: AgentStatus): void {
     const h = this.#h;
     if (h.stopped()) return;
+    // One still in the queue too: what holds the turn ahead of it holds the task.
     const open = h.delegations
       .list(status.agentId)
-      .filter((d) => d.toAgentId === status.agentId && d.state === 'working');
+      .filter((d) => d.toAgentId === status.agentId && isOpen(d));
     if (open.length === 0) return;
     const agent = h.store.get(status.agentId);
     if (agent === null) return;
@@ -544,7 +545,7 @@ export class TeamLead {
   #stillTrue(news: News): boolean {
     const h = this.#h;
     const delegation = h.delegations.get(news.delegationId);
-    if (delegation === null || delegation.state !== 'working') return false;
+    if (delegation === null || !isOpen(delegation)) return false;
     const status = h.status.get(news.agentId);
     if (news.kind === 'limit') return status?.state === 'limited';
     if (news.key.startsWith('ask:')) {

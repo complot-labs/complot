@@ -239,6 +239,67 @@ describe('the queue when the turn does not complete', () => {
   });
 });
 
+describe('what nobody would see wait in the queue', () => {
+  const task: MessageOrigin = {
+    kind: 'agent',
+    agentId: 'chief',
+    name: 'Lead',
+    about: { kind: 'delegation', id: 'd1', direction: 'task' },
+  };
+  const watch: MessageOrigin = { kind: 'watch', watchId: 'w1', app: 'Mail', count: 1 };
+
+  it('leaves it when the turn ahead fails, and its sender hears why', async () => {
+    const { engine, thread, send, texts, driver } = await setup();
+    await send('mine');
+    await settle();
+    const ask = (text: string, origin: MessageOrigin) =>
+      engine.sendAndWait({ threadId: thread.id, text, origin });
+    const fire = ask('new mail', watch);
+    const work = ask('a task', task);
+    await send('an answer back', {
+      ...task,
+      about: { ...task.about, direction: 'answer' },
+    } as MessageOrigin);
+    await settle();
+    const resetsAt = Date.now() + 3_600_000;
+    driver.last.emit({
+      type: 'notice',
+      level: 'error',
+      code: 'limitReached',
+      text: 'The usage limit was reached',
+      resetsAt,
+    });
+    driver.last.emit({ type: 'turnEnded', status: 'failed', model: null, error: 'limit' });
+    const dropped = {
+      status: 'cancelled',
+      turnId: null,
+      dropped: 'failed',
+      waitsFor: { for: 'limit', until: resetsAt },
+    };
+    await expect(fire).resolves.toMatchObject(dropped);
+    await expect(work).resolves.toMatchObject(dropped);
+    // An answer is the conversation's: it waits, as the person's messages do.
+    expect(texts()).toEqual(['an answer back']);
+  });
+
+  it('a failed turn says when its tool waits for a sign-in, and nothing when it only failed', async () => {
+    const { engine, thread, driver } = await setup();
+    const ends = async (error: string) => {
+      const turn = engine.sendAndWait({ threadId: thread.id, text: 'go' });
+      await settle();
+      driver.last.emit({ type: 'turnEnded', status: 'failed', model: null, error });
+      return turn;
+    };
+    expect((await ends('Invalid API key · Please run /login')).waitsFor).toEqual({
+      for: 'signIn',
+      until: null,
+    });
+    const failed = await ends('Network down');
+    expect(failed).toMatchObject({ status: 'failed' });
+    expect(failed.waitsFor).toBeUndefined();
+  });
+});
+
 describe('the queue across a restart', () => {
   it('keeps who each message came from, says it waits, and drops a routine’s fire', async () => {
     const first = await setup();
