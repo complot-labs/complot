@@ -930,18 +930,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* The lines the branch changed, each in its diff color, the way a thread's row writes them. */
-  .composer-under-counts {
-    display: inline-flex;
-    gap: var(--space-4);
-    font-variant-numeric: tabular-nums;
-    & > [data-diff="add"] {
-      color: var(--diff-add);
-    }
-    & > [data-diff="del"] {
-      color: var(--diff-del);
-    }
-  }
 
   /*
    * ── A begun conversation: one calm line ────────────────────────────────

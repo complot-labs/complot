@@ -4,12 +4,9 @@ import { defineStrings } from '../../../shared/i18n';
 export const environmentStrings = defineStrings({
   en: {
     environment: 'Environment',
-    where: 'Where it runs',
     changes: 'Changes',
     working: 'Who is working',
     running: 'What is running',
-    thisComputer: 'This computer',
-    worktree: 'Worktree',
     more: (count: number) => `${count} more`,
     agentRunning: 'Working',
     agentDone: 'Done',
@@ -18,12 +15,9 @@ export const environmentStrings = defineStrings({
   },
   es: {
     environment: 'Entorno',
-    where: 'Dónde se ejecuta',
     changes: 'Cambios',
     working: 'Quién trabaja',
     running: 'Qué se ejecuta',
-    thisComputer: 'Este equipo',
-    worktree: 'Worktree',
     more: (count: number) => `${count} más`,
     agentRunning: 'Trabajando',
     agentDone: 'Hecho',

@@ -138,7 +138,7 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     const allow = page.getByRole('button', { name: 'Allow', exact: true });
     await expect(allow).toBeVisible({ timeout: 30_000 });
     const branch = 'demo-please-approve-the-status-check';
-    await expect(page.locator('.code-branch')).toContainText(branch);
+    await expect(page.locator('[data-control="place-branch"]')).toContainText(branch);
     // The worktree is real: a folder under the data folder, on a branch of the repository.
     expect(box.git(repo, 'worktree', 'list', '--porcelain')).toContain(`refs/heads/${branch}`);
     expect(existsSync(join(dataDir, 'worktrees'))).toBe(true);
@@ -147,10 +147,11 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     const tree = worktreeOf(box, repo, branch);
     await expect.poll(() => snapshotCount(box, repo), { timeout: 15_000 }).toBe(1);
     writeFileSync(join(tree, 'notes.md'), 'written during the turn\n');
-    // A thread that waits for the person is listed first, and the title bar names it.
-    const needs = sidebar(page).locator('section', { hasText: 'Needs you' });
-    await expect(needs.locator('[data-thread]')).toHaveCount(1);
-    await expect(page.locator('.shell-crumbs')).toContainText('storefront');
+    // A thread that waits for the person says so on its own row, in its project; the title bar repeats nothing.
+    const needs = sidebar(page).locator('[data-thread][data-attention="needs"]');
+    await expect(needs).toHaveCount(1);
+    await expect(threadRow(page, /status check/i)).toHaveCount(1);
+    await expect(page.locator('.shell-crumbs')).toHaveText('');
 
     // A message sent while the turn waits is queued, not lost and not sent over the request.
     await send(page, 'Then tell me what changed');
@@ -219,13 +220,12 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await expect(threadRow(page, 'Status check')).toBeVisible();
     // The thread that was open is open again, in its worktree, with its conversation and its draft.
     await expect(page.locator('.code-title')).toHaveText('Status check');
-    await expect(page.locator('.code-branch')).toContainText(branch);
+    await expect(page.locator('[data-control="place-branch"]')).toContainText(branch);
     await expect(page.getByText('Please approve the status check')).toBeVisible();
     await expect(page.getByText('That is all.')).toBeVisible();
     await expect(page.getByText('Stopped', { exact: true }).first()).toBeVisible();
     await expect(editor(page)).toContainText('half a thought');
-    await expect(sidebar(page).getByText('Needs you')).toHaveCount(0);
-    await expect(sidebar(page).getByText('Working')).toHaveCount(0);
+    await expect(sidebar(page).locator('[data-thread][data-attention]')).toHaveCount(0);
     expect(box.git(repo, 'worktree', 'list', '--porcelain')).toContain(`refs/heads/${branch}`);
   } finally {
     await app?.close();
@@ -270,7 +270,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await expect(page.getByRole('button', { name: /^Base branch:/ })).toHaveCount(0);
     await send(page, 'Summarize these notes');
     await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.code-branch')).toHaveCount(0);
+    await expect(page.locator('[data-control="place-branch"]')).toHaveCount(0);
 
     // Projects are put in the person's order by dragging one over another.
     await expect(page.locator('[data-project]').first()).toContainText('billing');
@@ -384,7 +384,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await expect(palette.getByRole('option', { name: 'New thread in notes' })).toBeVisible();
     await palette.getByRole('option', { name: /Summarize these notes/ }).click();
     await expect(page.getByText('Summarize these notes').first()).toBeVisible();
-    await expect(page.locator('.shell-crumbs')).toContainText('notes');
+    await expect(page.locator('[data-control="place-project"]')).toContainText('notes');
 
     // Removing a project says what goes with it and leaves the folder alone.
     await projectBlock(page, 'notes').locator('.code-project-head').click({ button: 'right' });
@@ -416,7 +416,7 @@ test('the side panel comes with a started thread, and each thread keeps its own'
     await send(page, 'Describe the gateway');
     await expect(page.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
     const branch = 'demo-describe-the-gateway';
-    await expect(page.locator('.code-branch')).toContainText(branch);
+    await expect(page.locator('[data-control="place-branch"]')).toContainText(branch);
     // The section registers its side panel: a started thread has the toggle, closed until asked for.
     const toggle = page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' });
     const panel = page.locator('.shell-panel');
@@ -522,8 +522,8 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await send(page, 'Please approve this command');
     const allow = page.getByRole('button', { name: 'Allow', exact: true });
     await expect(allow).toBeVisible({ timeout: 30_000 });
-    // The branch in the header is the one the folder is on.
-    await expect(page.locator('.code-branch')).toContainText('main');
+    // The branch under the box is the one the folder is on.
+    await expect(page.locator('[data-control="place-branch"]')).toContainText('main');
     // The snapshot that opens the turn exists; what is written from here on is the turn's.
     await expect.poll(() => snapshotCount(box, repo), { timeout: 15_000 }).toBe(1);
     writeFileSync(join(repo, 'ledger.md'), 'written during the turn');
@@ -537,18 +537,18 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await send(page, 'I have a question for you');
     const card = page.locator('.th-request').last();
     await expect(card).toContainText('Which color should the button be?', { timeout: 30_000 });
-    await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toBeVisible();
+    await expect(sidebar(page).locator('[data-thread][data-attention="needs"]')).toBeVisible();
     await card.getByRole('radio', { name: /Blue/ }).click();
     await card.getByRole('button', { name: 'Send answer' }).click();
     await expect(main.getByText(/You picked blue/i)).toBeVisible({ timeout: 30_000 });
-    await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toHaveCount(0);
+    await expect(sidebar(page).locator('[data-thread][data-attention="needs"]')).toHaveCount(0);
 
     // A turn that fails says why, the thread asks for the person, and Retry sends the message again.
     await send(page, 'Now fail on purpose');
     await expect(main.getByText('The demo tool failed on purpose')).toBeVisible({
       timeout: 30_000,
     });
-    await expect(sidebar(page).locator('section', { hasText: 'Needs you' })).toBeVisible();
+    await expect(sidebar(page).locator('[data-thread][data-attention="needs"]')).toBeVisible();
     await main.getByRole('button', { name: 'Retry' }).click();
     await expect(main.getByText('The demo tool failed on purpose')).toHaveCount(2, {
       timeout: 30_000,
@@ -592,7 +592,7 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await offer.click();
     await expect(threads).toHaveCount(3);
     await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.code-branch')).toContainText('main');
+    await expect(page.locator('[data-control="place-branch"]')).toContainText('main');
     expect(box.git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
   } finally {
     await app?.close();
@@ -684,7 +684,7 @@ test('a project is there at once, and a thread in a new worktree starts within a
     const trees = box.git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
     expect(trees.filter((block) => block.startsWith('worktree '))).toHaveLength(2);
     expect(trees.some((block) => block.includes('detached'))).toBe(false);
-    await expect(page.locator('.code-branch')).toContainText('explain-the-retry-policy');
+    await expect(page.locator('[data-control="place-branch"]')).toContainText('explain-the-retry-policy');
   } finally {
     await app?.close();
     removeDir(dataDir);
@@ -706,7 +706,7 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     await addProject(app, page, repo);
     const main = page.locator('.code-main');
     const threads = page.locator('[data-project] [data-thread]');
-    const needs = sidebar(page).locator('section', { hasText: 'Needs you' });
+    const needs = sidebar(page).locator('[data-thread][data-attention="needs"]');
     await expect(page.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Base branch: main' })).toBeVisible();
     await send(page, 'Fix the tests');
@@ -720,7 +720,7 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     const message = main.locator('.th-user-text', { hasText: 'Fix the tests' });
     await expect(message).toHaveCount(1);
     await expect(threads).toHaveCount(1);
-    await expect(needs.locator('[data-thread]')).toHaveCount(1);
+    await expect(needs).toHaveCount(1);
     await expect(main.getByText('That is all.')).toHaveCount(0);
 
     // In the project folder the same message goes out, and no worktree is left behind.
@@ -728,7 +728,7 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
     await expect(inFolder).toHaveCount(0);
     await expect(needs).toHaveCount(0);
-    await expect(page.locator('.code-branch')).toContainText('main');
+    await expect(page.locator('[data-control="place-branch"]')).toContainText('main');
     await expect(message).toHaveCount(1);
     expect(box.git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(1);
 
@@ -742,7 +742,7 @@ test('a worktree that cannot be made keeps the thread and offers the project fol
     await expect(page.getByRole('button', { name: /^Base branch:/ })).toHaveCount(0);
     await send(page, 'Just say hello');
     await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.code-branch')).toHaveCount(0);
+    await expect(page.locator('[data-control="place-branch"]')).toHaveCount(0);
     await expect(threads).toHaveCount(1);
     await expect(
       sidebar(page).locator('section', { hasText: 'No project' }).locator('[data-thread]'),

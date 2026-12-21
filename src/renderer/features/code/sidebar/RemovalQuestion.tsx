@@ -4,6 +4,7 @@ import { useStrings } from '../../../lib/i18n';
 import { createStore, useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
 import { useModalFlag } from '../../../ui/modal-state';
+import { useOverMain } from '../../../ui/over-main';
 import { uiStrings } from '../../../ui/strings';
 
 /** What goes with the threads besides their conversations, read from disk. */
@@ -84,6 +85,7 @@ export function RemovalQuestion() {
   const current = useStore(pending);
   const cancel = useRef<HTMLButtonElement>(null);
   useModalFlag(current?.open === true);
+  const place = useOverMain(current?.open === true);
   if (current === null) return null;
   const answer = (confirmed: boolean): void => close(current.resolve, confirmed);
   const waiting = current.check !== null && current.read === null;
@@ -97,7 +99,7 @@ export function RemovalQuestion() {
     >
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" />
-        <Base.Viewport className="ui-dialog-viewport">
+        <Base.Viewport className="ui-dialog-viewport" style={place}>
           <Base.Popup
             className="ui-dialog ui-glass"
             data-weight="dialog"

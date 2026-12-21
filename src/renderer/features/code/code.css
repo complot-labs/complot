@@ -67,11 +67,42 @@
   }
 
   /*
-   * A thread sits one step inside its project, and a thread is the same row in every list of
-   * the sidebar (Needs you, Working, its project, No project): one indent, one cut.
+   * Two columns run down the sidebar and nothing else: the glyphs (a project's folder, a thread's
+   * state) and the names. What tells a project from its threads is the voice: the project in the
+   * medium weight, its threads a step quieter until they are open, under the pointer, or have
+   * something new to say.
    */
-  .code-side .code-row > .ui-row {
-    padding-inline-start: var(--space-16);
+  .code-project-head {
+    min-width: 0;
+  }
+  .code-project-head .ui-row-title {
+    font-weight: var(--weight-medium);
+  }
+  .code-row {
+    min-width: 0;
+  }
+  .code-row .ui-row-title {
+    color: var(--text-2);
+    transition: color var(--dur-2) var(--ease-out);
+  }
+  .code-project-head[data-missing] .ui-row-title {
+    color: var(--text-3);
+  }
+  .code-row[data-unread] .ui-row-title {
+    font-weight: var(--weight-medium);
+  }
+  .code-row[data-archived] .ui-row-title {
+    color: var(--text-3);
+  }
+  .code-row:is([data-unread], [data-attention="needs"]) .ui-row-title,
+  .code-row > .ui-row:is([data-selected], :focus-within) .ui-row-title {
+    color: var(--text);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .code-row > .ui-row:hover .ui-row-title {
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
   }
   .code-project {
     position: relative;
@@ -80,8 +111,9 @@
     /* The gap of every other list of the sidebar: one rhythm of rows. */
     gap: var(--space-2);
     min-width: 0;
+    /* A project and its threads are one block: more air before the next than between its rows. */
     & + & {
-      margin-top: var(--space-2);
+      margin-top: var(--space-8);
     }
     /* Where a dragged project would land: a line, never a moving row. */
     &[data-drop]::after {
@@ -100,17 +132,44 @@
       bottom: calc(-1 * var(--space-2));
     }
   }
-  .code-project-head {
-    min-width: 0;
-    &[data-missing] .ui-row-title {
-      color: var(--text-3);
+  /* A pull request's glyph and its word: one tone for both, so the eye joins the two ends of the row. */
+  .code-mark {
+    display: inline-flex;
+    &[data-tone="ok"] {
+      color: var(--ok);
+    }
+    &[data-tone="warn"] {
+      color: var(--warn);
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
     }
   }
-  .code-row {
+  /* What a row has no room for, beside it (sidebar/RowTip.tsx). */
+  .ui-tip.code-tip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-4);
+    max-width: calc(var(--tooltip-max-w) + var(--space-40));
+    padding: var(--space-8) var(--space-12);
+  }
+  .code-tip-title {
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+  }
+  .code-tip-facts {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
     min-width: 0;
-    &[data-archived] .ui-row-title {
-      color: var(--text-3);
-    }
+    color: var(--text-2);
+  }
+  .code-tip-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
   }
   @media (hover: hover) and (pointer: fine) {
     :is(.code-row, .code-project-head)
@@ -134,18 +193,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .code-counts {
-    display: inline-flex;
-    flex: none;
-    gap: var(--space-4);
-    font-variant-numeric: tabular-nums;
-  }
-  .code-add {
-    color: var(--diff-add);
-  }
-  .code-del {
-    color: var(--diff-del);
-  }
   .code-dot {
     width: var(--space-6);
     height: var(--space-6);
@@ -153,17 +200,14 @@
     &[data-tone="warn"] {
       background: var(--warn-mark);
     }
-    &[data-tone="accent"] {
-      background: var(--accent);
-    }
     &[data-tone="bad"] {
       background: var(--bad);
     }
   }
   .code-none {
     padding: var(--space-4) var(--space-8) var(--space-4)
-      calc(var(--space-16) + var(--icon) + var(--space-8));
-    color: var(--text-2);
+      calc(var(--space-8) + var(--icon) + var(--space-8));
+    color: var(--text-3);
     /* An empty list says so in the size of the rows it stands for, like the list above it. */
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
@@ -183,7 +227,10 @@
       }
     }
   }
-  /* A name edited where it stands: the kit's field (a well, a hairline, the offset ring) at a row's size. */
+  /*
+   * A name edited where it stands: a well and one edge, which is the field and says it is being
+   * written in. No ring around it: the caret and the selection, in the accent, are the focus.
+   */
   .code-inline-edit {
     flex: 1;
     min-width: 0;
@@ -195,7 +242,9 @@
     box-shadow: inset 0 0 0 var(--hair) var(--line);
     color: var(--text);
     font: inherit;
+    caret-color: var(--accent);
     &:focus-visible {
+      outline: none;
       box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
     }
   }
@@ -296,49 +345,31 @@
     min-width: 0;
     overflow: hidden;
     color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
+    font-size: var(--type-head);
+    line-height: var(--type-head-line);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--type-title-track);
     text-overflow: ellipsis;
     white-space: nowrap;
     cursor: default;
     user-select: none;
   }
-  /* As wide as the title it stands for, so the branch beside it stays where it was. */
+  /* The title itself, in its own type and on its own letters, with a field under it. */
   .code-title-edit {
     flex: 0 1 auto;
-    min-width: var(--space-48);
+    min-width: calc(var(--space-48) * 3);
+    max-width: 100%;
     field-sizing: content;
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    font-weight: var(--weight-medium);
-  }
-  .code-branch {
-    display: inline-flex;
-    flex: 0 2 auto;
-    /* The name gives the baseline the title lines up with, not the glyph before it. */
-    align-items: baseline;
-    gap: var(--space-4);
-    min-width: var(--space-48);
-    color: var(--text-3);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    user-select: none;
-    & > .ui-icon {
-      flex: none;
-      align-self: center;
-    }
+    font-size: var(--type-head);
+    line-height: var(--type-head-line);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--type-title-track);
   }
   .code-head-tools {
     display: flex;
     flex: none;
     align-items: center;
     gap: var(--space-4);
-  }
-  @container card (width < 560px) {
-    .code-branch {
-      display: none;
-    }
   }
 
   /* ── A thread whose worktree is being made ────────────────────────────── */

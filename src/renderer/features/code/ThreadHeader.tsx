@@ -2,8 +2,6 @@ import { useState } from 'react';
 import type { ThreadWorkspace } from '../../../shared/code';
 import type { Thread } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
-import { Icon } from '../../ui/Icon';
-import { MiddleTruncate } from '../../ui/Row';
 import { PanelToggle, useHeaderNames } from '../shell';
 import { renameThread } from './actions';
 import { titleOf } from './derive';
@@ -15,8 +13,6 @@ export interface ThreadHeaderProps {
   readonly thread: Thread;
   readonly workspace: ThreadWorkspace | undefined;
   readonly context: ThreadContext;
-  /** The branch the thread works on, when it is known. */
-  readonly branch: string | null;
   /** A side panel exists for this thread: its toggle is drawn. */
   readonly hasPanel: boolean;
   /** The thread is scrolled: the header gets its line. */
@@ -24,15 +20,14 @@ export interface ThreadHeaderProps {
 }
 
 /**
- * The thread header: the title (double-click renames it) and, quiet, the
- * branch; on the right whatever is mounted through the seam, then the
- * side-panel toggle.
+ * The thread header: the title, the one thing that leads on this screen (double-click renames
+ * it); on the right whatever is mounted through the seam (what changed beside the Git button),
+ * then the side-panel toggle. Where the thread runs is written under its message box.
  */
 export function ThreadHeader({
   thread,
   workspace,
   context,
-  branch,
   hasPanel,
   scrolled,
 }: ThreadHeaderProps) {
@@ -61,12 +56,6 @@ export function ThreadHeader({
           <h1 className="code-title" onDoubleClick={() => setEditing(thread.id)}>
             {title}
           </h1>
-        )}
-        {branch !== null && (
-          <span className="code-branch">
-            <Icon name="git-branch" size={12} />
-            <MiddleTruncate text={branch} />
-          </span>
         )}
       </div>
       <div className="code-head-tools">

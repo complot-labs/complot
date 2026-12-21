@@ -471,8 +471,8 @@ async function answerRequest(
   say(`  the tool asks: ${text}`);
   say(`  its choices: ${choices.join(' | ')}`);
   if (requests.length === 1) {
-    const needs = sidebar().locator('section', { hasText: 'Needs you' });
-    check('the sidebar lists the thread under Needs you', (await needs.count()) > 0);
+    const needs = sidebar().locator('[data-thread][data-attention="needs"]');
+    check('the row of the thread says it needs the person', (await needs.count()) > 0);
     await shot(`${stepName}-request`);
   }
   const pick = answer(text, choices);
@@ -590,8 +590,8 @@ async function stepOne(): Promise<void> {
     return allowOnce(card, choices);
   };
   const turn = await runTurn(prompt, answer, async () => {
-    if (state.branch === undefined && (await page.locator('.code-branch').count()) > 0) {
-      state.branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+    if (state.branch === undefined && (await page.locator('[data-control="place-branch"]').count()) > 0) {
+      state.branch = ((await page.locator('[data-control="place-branch"]').textContent()) ?? '').trim();
       tree = worktreeOf(state.branch);
       state.worktree = tree;
       saveState();
@@ -886,8 +886,8 @@ async function seen(): Promise<void> {
     }
     await choose();
     turn = await runTurn(prompt, allowOnce, async () => {
-      if (state.branch === undefined && (await page.locator('.code-branch').count()) > 0) {
-        state.branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+      if (state.branch === undefined && (await page.locator('[data-control="place-branch"]').count()) > 0) {
+        state.branch = ((await page.locator('[data-control="place-branch"]').textContent()) ?? '').trim();
         state.worktree = worktreeOf(state.branch);
         saveState();
         say(`  branch ${state.branch} · worktree ${state.worktree}`);
@@ -956,8 +956,8 @@ async function sandboxStep(): Promise<void> {
     return allowOnce(card, choices);
   };
   const turn = await runTurn(prompt, answer, async () => {
-    if (state.branch === undefined && (await page.locator('.code-branch').count()) > 0) {
-      state.branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+    if (state.branch === undefined && (await page.locator('[data-control="place-branch"]').count()) > 0) {
+      state.branch = ((await page.locator('[data-control="place-branch"]').textContent()) ?? '').trim();
       state.worktree = worktreeOf(state.branch);
       saveState();
     }
@@ -1196,8 +1196,8 @@ async function send(text: string): Promise<void> {
 
 /** The new thread's branch and worktree, once the first send made them. */
 async function captureBranch(): Promise<void> {
-  if (state.branch !== undefined || (await page.locator('.code-branch').count()) === 0) return;
-  state.branch = flat(await page.locator('.code-branch').textContent());
+  if (state.branch !== undefined || (await page.locator('[data-control="place-branch"]').count()) === 0) return;
+  state.branch = flat(await page.locator('[data-control="place-branch"]').textContent());
   state.worktree = worktreeOf(state.branch);
   saveState();
   say(`  branch ${state.branch} · worktree ${state.worktree}`);

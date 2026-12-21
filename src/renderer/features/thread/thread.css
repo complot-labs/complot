@@ -120,9 +120,10 @@
   }
   /*
    * Where the thread goes under the dock it dissolves into the surface. With the glass on it
-   * thins out under the pill, which blurs what is left; with the glass off it is gone before it
-   * reaches the dock. A gradient over the scroller, never a mask on it: the rows keep their
-   * layers.
+   * slips under the pill and is gone by the pill's middle: past its lower edge there is only the
+   * surface, so nothing of the thread (a picture, a well, half a row of tiles) is ever seen again
+   * under the row of project and branch. With the glass off it is gone before it reaches the
+   * dock. A gradient over the scroller, never a mask on it: the rows keep their layers.
    */
   .th-root::after {
     content: "";
@@ -139,8 +140,7 @@
     --th-veil: linear-gradient(
       to bottom,
       transparent calc(100% - var(--th-pill-h, 0px)),
-      var(--dock-veil) calc(100% - var(--th-pill-h, 0px) * 0.45),
-      var(--bg-surface) calc(100% - var(--space-12))
+      var(--bg-surface) calc(100% - (var(--th-pill-h, 0px) + var(--th-foot-h, 0px)) / 2)
     );
   }
   /*
@@ -268,17 +268,17 @@
     }
   }
   /*
-   * The map of the scroll: one tick per message of the person, well to the left of the column
-   * with open space between it and the text (never hugging the messages). Longer where the
-   * exchange runs past a screen; the ones on screen in the first ink and a little longer, so the
-   * place reads at a glance; the rest in the third ink. A tick says the message's first words
-   * on hover and goes there on a press. Where the window leaves no room at the left, it goes.
+   * The map of the scroll: one tick per message of the person, one gap to the left of the column,
+   * so it reads as the thread's own edge and not as a stray mark in the room. At rest it only
+   * accompanies: fine and quiet, the ones on screen a little longer and one ink up. The full ink
+   * is for the tick under the pointer, which says the message's first words and goes there on a
+   * press. Where the window leaves no room at the left, it goes.
    */
   .th-map {
     position: absolute;
     top: calc(var(--th-head-h, 0px) + var(--space-24));
     bottom: calc(var(--th-dock-h, 0px) + var(--space-24));
-    left: calc(round(down, 50%, 1px) - var(--column-w) / 2 - var(--space-48) - var(--space-40));
+    left: calc(round(down, 50%, 1px) - var(--column-w) / 2 - var(--space-32) - var(--space-24));
     z-index: 1;
     display: flex;
     flex-direction: column;
@@ -295,23 +295,20 @@
     cursor: default;
     &::before {
       content: "";
-      width: var(--space-12);
-      height: calc(var(--space-2) * 1.5);
+      width: var(--space-8);
+      height: var(--space-2);
       border-radius: var(--r-full);
-      background: var(--text-3);
+      background: var(--text-4);
       transition:
         width var(--dur-2) var(--ease-out),
         background-color var(--dur-2) var(--ease-out);
     }
     &[data-long]::before {
-      width: var(--space-16);
+      width: var(--space-12);
     }
     &[data-seen]::before {
       width: var(--space-16);
-      background: var(--text);
-    }
-    &[data-seen][data-long]::before {
-      width: var(--space-20);
+      background: var(--text-3);
     }
     &:hover::before,
     &:focus-visible::before {
@@ -321,7 +318,7 @@
     }
   }
   /* No room at the left of the column: the map goes rather than touch the text. */
-  @container thread (width < 912px) {
+  @container thread (width < 880px) {
     .th-map {
       display: none;
     }
@@ -951,13 +948,25 @@
     font-family: inherit;
     font-size: inherit;
   }
-  /* A line that opens answers the pointer with a soft fill around it, not only a change of ink. */
+  /*
+   * A line that opens answers the pointer with a soft fill, not only a change of ink. The fill is
+   * the line's own height and a step wider than its words on both sides, so the glyph keeps the
+   * column and two lines never touch (the panel lets that step through, `.th-panel`).
+   */
+  .th-group button.th-row,
+  .th-footer-text button {
+    position: relative;
+    isolation: isolate;
+  }
   @media (hover: hover) and (pointer: fine) {
-    .th-group button.th-row:hover,
-    .th-footer-text button:hover {
-      border-radius: var(--r-xs);
-      background-color: var(--fill-2);
-      box-shadow: 0 0 0 var(--space-4) var(--fill-2);
+    .th-group button.th-row:hover::before,
+    .th-footer-text button:hover::before {
+      position: absolute;
+      inset: 0 calc(-1 * var(--space-4));
+      z-index: -1;
+      border-radius: var(--r-sm);
+      background: var(--fill-2);
+      content: "";
     }
   }
 
@@ -1115,6 +1124,8 @@
   .th-panel {
     height: var(--collapsible-panel-height);
     overflow: clip;
+    /* The fill of a line under the pointer is a step wider than the column. */
+    overflow-clip-margin: var(--space-4);
     transition:
       height var(--dur-slide) var(--ease-move),
       opacity var(--dur-2) var(--ease-out);
@@ -2395,10 +2406,14 @@
       rotate: calc(-12deg * var(--move));
     }
   }
-  /* Under the strip, in its type and at its height, each glyph over the strip's own column. */
+  /*
+   * The next steps, a group of their own under the strip: the screen starts all work, so what is
+   * already waiting reads as easily as the box's own controls, in the interface type. Each glyph
+   * stands in the strip's column.
+   */
   .th-suggestions {
     position: absolute;
-    top: calc(100% + var(--space-4));
+    top: calc(100% + var(--space-16));
     right: var(--th-gutter);
     left: var(--th-gutter);
     display: flex;
@@ -2408,15 +2423,15 @@
   .th-suggestion {
     display: flex;
     align-items: center;
-    gap: var(--space-6);
-    width: 100%;
+    gap: var(--space-8);
+    max-width: 100%;
     min-width: 0;
-    height: var(--h-control-xs);
-    padding-inline: calc(var(--space-8) + var(--space-6)) var(--space-8);
+    height: var(--h-control-sm);
+    padding-inline: calc(var(--space-12) + var(--hair)) var(--space-12);
     border-radius: var(--r-md);
     color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
     text-align: start;
     white-space: nowrap;
     user-select: none;
@@ -2427,17 +2442,29 @@
     & > .ui-icon {
       flex: none;
     }
-    & > span {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    &[data-tone="bad"] > :is(.ui-icon, .th-suggestion-note) {
+      color: var(--bad);
+    }
+    &[data-tone="warn"] > :is(.ui-icon, .th-suggestion-note) {
+      color: var(--warn);
     }
     &:hover {
       background: var(--fill-1);
       color: var(--text);
       transition-duration: var(--dur-0);
     }
+  }
+  .th-suggestion-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .th-suggestion-note {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
   }
   .th-greeting,
   .th-suggestions {

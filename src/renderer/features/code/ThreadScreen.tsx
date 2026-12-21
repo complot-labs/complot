@@ -81,13 +81,14 @@ import { RunsRow, startingValues } from './compare/RunsRow';
 import { addedRuns, addRun, useAddedRuns } from './compare/store';
 import { compareStrings } from './compare/strings';
 import { controlsMark, loadControls, useControls } from './controls';
-import { folderOf, orderedProjects, projectIdOf } from './derive';
+import { folderOf, orderedProjects, projectIdOf, titleOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
 import { folderMoves, headName, useFolderHead } from './folder-head';
 import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
+import { nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { useStartRows } from './PrepSteps';
 import { CodeTimeline } from './services';
@@ -883,24 +884,35 @@ function Screen({ current }: { readonly current: View }) {
 
   const suggestions = useMemo<readonly ThreadSuggestion[]>(() => {
     if (suggested === null || suggested.projectId !== projectId || project === null) return [];
-    return suggested.list.map((entry): ThreadSuggestion => {
-      if (entry.kind === 'continue') {
-        return {
-          id: `continue:${entry.threadId}`,
-          text: s.continueThread(data.threads.get(entry.threadId)?.title ?? entry.branch),
-          icon: 'message-square',
-        };
-      }
-      if (entry.kind === 'review') {
+    return nextSteps(data, project.id, suggested.list).map((step): ThreadSuggestion => {
+      if (step.kind === 'review') {
         return { id: 'review', text: s.reviewChanges(project.name), icon: 'file-diff' };
       }
+      if (step.kind === 'checks') {
+        return {
+          id: `checks:${step.threadId}:${step.number}`,
+          text: s.fixChecks(step.number),
+          icon: 'circle-x',
+          tone: 'bad',
+        };
+      }
+      const opened = data.threads.get(step.threadId);
       return {
-        id: `checks:${entry.threadId}:${entry.number}`,
-        text: s.fixChecks(entry.number),
-        icon: 'circle-x',
+        id: `continue:${step.threadId}`,
+        text:
+          opened === undefined
+            ? s.newThread
+            : titleOf(opened, data.workspaces.get(step.threadId), s.newThread),
+        ...(step.kind === 'failed'
+          ? { note: s.failed, tone: 'bad', icon: 'circle-x' }
+          : step.kind === 'asks'
+            ? { note: s.needsYou, tone: 'warn', icon: 'circle-alert' }
+            : step.kind === 'changed'
+              ? { note: s.stepChanged, icon: 'file-diff' }
+              : { note: s.stepLast, icon: 'message-square' }),
       };
     });
-  }, [suggested, projectId, project, s, data.threads]);
+  }, [suggested, projectId, project, s, data]);
 
   const onSuggestion = (suggestion: ThreadSuggestion): void => {
     const [kind, id, number] = suggestion.id.split(':');
@@ -1003,13 +1015,7 @@ function Screen({ current }: { readonly current: View }) {
     return {
       project: owner === undefined ? null : { name: owner.name, folder: folder ?? owner.path },
       branch:
-        branchName === null
-          ? null
-          : {
-              name: branchName,
-              worktree: workspace?.kind === 'worktree',
-              changes: workspace?.changes ?? null,
-            },
+        branchName === null ? null : { name: branchName, worktree: workspace?.kind === 'worktree' },
       ...(folder === null
         ? {}
         : {
@@ -1033,7 +1039,6 @@ function Screen({ current }: { readonly current: View }) {
           thread={thread}
           workspace={workspace}
           context={context}
-          branch={workspace?.branch ?? branch}
           hasPanel={hasPanel}
           scrolled={scrolled}
         />

@@ -16,8 +16,6 @@ export const codeStrings = defineStrings({
     searchPlaceholder: 'Search threads and projects',
     noResults: 'Nothing matches',
     needsYou: 'Needs you',
-    /** The group's label: over several rows the verb is plural in Spanish. */
-    needsYouOver: (_count: number) => 'Needs you',
     working: 'Working',
     failed: 'Failed',
     projects: 'Projects',
@@ -50,6 +48,12 @@ export const codeStrings = defineStrings({
     dropFolder: 'Drop a folder to add it as a project',
     copied: 'Copied',
     unread: 'Unread',
+    /** How a thread's pull request stands, at the end of its row: one or two words. */
+    pullConflicts: 'Conflicts',
+    pullFailed: 'Checks failed',
+    pullChanges: 'Changes requested',
+    pullReady: 'Ready to merge',
+    pullMerged: 'Merged',
     pullRequest: 'Pull request',
 
     deleteThreadTitle: (title: string) => `Delete the thread “${title}”?`,
@@ -148,7 +152,9 @@ export const codeStrings = defineStrings({
     prepFailed: 'The worktree could not be created',
 
     /** A new thread's suggestion: the last thread of the project, by its own title. */
-    continueThread: (title: string) => `Continue “${title}”`,
+    /** After a thread's name, on the new-thread screen: why it is offered. */
+    stepChanged: 'Changes to review',
+    stepLast: 'Last thread',
     reviewChanges: (project: string) => `Review the changes in ${project}`,
     fixChecks: (number: number) => `Fix the failing checks on #${number}`,
     reviewPrompt:
@@ -203,7 +209,6 @@ export const codeStrings = defineStrings({
     searchPlaceholder: 'Buscar hilos y proyectos',
     noResults: 'Nada coincide',
     needsYou: 'Requiere atención',
-    needsYouOver: (count: number) => (count === 1 ? 'Requiere atención' : 'Requieren atención'),
     working: 'Trabajando',
     failed: 'Falló',
     projects: 'Proyectos',
@@ -236,6 +241,11 @@ export const codeStrings = defineStrings({
     dropFolder: 'Soltar una carpeta para agregarla como proyecto',
     copied: 'Copiado',
     unread: 'No leído',
+    pullConflicts: 'Conflictos',
+    pullFailed: 'Fallaron verificaciones',
+    pullChanges: 'Cambios solicitados',
+    pullReady: 'Listo para fusionar',
+    pullMerged: 'Fusionado',
     pullRequest: 'Pull request',
 
     deleteThreadTitle: (title: string) => `¿Eliminar el hilo «${title}»?`,
@@ -324,7 +334,8 @@ export const codeStrings = defineStrings({
     prepNoRemote: 'El repositorio no tiene un remoto del que traer cambios',
     prepFailed: 'No se pudo crear el worktree',
 
-    continueThread: (title: string) => `Continuar «${title}»`,
+    stepChanged: 'Cambios por revisar',
+    stepLast: 'Último hilo',
     reviewChanges: (project: string) => `Revisar los cambios en ${project}`,
     fixChecks: (number: number) => `Arreglar las verificaciones fallidas de #${number}`,
     reviewPrompt:
