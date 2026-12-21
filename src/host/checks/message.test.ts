@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckResult } from '../../shared/checks';
+import { checksMessageStrings, readChecksMessage } from '../../shared/checks-message';
 import { failureMessage, fitLines, readableLines } from './message';
-import { checksHostStrings } from './strings';
 
-const en = checksHostStrings.en;
+const en = checksMessageStrings.en;
 const ESC = String.fromCharCode(27);
 
 function result(patch: Partial<CheckResult> & Pick<CheckResult, 'id' | 'command'>): CheckResult {
@@ -94,15 +94,15 @@ describe('failureMessage', () => {
     );
     expect(message).toBe(
       [
-        '2 checks of the project fail after the last changes. Fix them, then run them again to be sure:',
+        '2 checks of the project fail after the last changes. Fix them without running them again: the app runs them when your turn ends.',
         '',
-        '`pnpm run typecheck` failed (exit code 2):',
+        'script:typecheck: `pnpm run typecheck` failed (exit code 2):',
         '```',
         "src/cart.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.",
         "src/cart.ts(30,3): error TS2304: Cannot find name 'total'.",
         '```',
         '',
-        '`pnpm run test` did not finish in 10 min and was stopped. What it printed:',
+        'script:test: `pnpm run test` did not finish in 10 min and was stopped. What it printed:',
         '```',
         'RUN v2',
         '```',
@@ -110,6 +110,35 @@ describe('failureMessage', () => {
     );
     expect(message).not.toContain(ESC);
     expect(message).not.toContain('fine');
+    expect(readChecksMessage(message ?? '')).toEqual([
+      {
+        name: 'script:typecheck',
+        command: 'pnpm run typecheck',
+        exitCode: 2,
+        slowMinutes: null,
+        output: [
+          "src/cart.ts(12,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+          "src/cart.ts(30,3): error TS2304: Cannot find name 'total'.",
+        ].join('\n'),
+      },
+      {
+        name: 'script:test',
+        command: 'pnpm run test',
+        exitCode: null,
+        slowMinutes: 10,
+        output: 'RUN v2',
+      },
+    ]);
+  });
+
+  it('does not tell the tool to run the check again', () => {
+    for (const words of [checksMessageStrings.en, checksMessageStrings.es]) {
+      const message = failureMessage(
+        [{ result: result({ id: 'a', command: 'npm run lint' }), output: 'x', limitMs: 1 }],
+        words,
+      );
+      expect(message).not.toMatch(/again to be sure|para confirmar/);
+    }
   });
 
   it('keeps a flood within the budget, the first errors first', () => {
@@ -134,14 +163,18 @@ describe('failureMessage', () => {
     expect(message).toMatch(/… \d+ more lines/);
     // The second command still has its share.
     expect(message?.split('`npm run lint` failed')[1]).toContain('src/f0.ts(1,1)');
+    expect(readChecksMessage(message ?? '')?.length).toBe(2);
   });
 
-  it('is written in Spanish when the app is', () => {
+  it('is written in Spanish when the app is, and read back in any language', () => {
     const message = failureMessage(
-      [{ result: result({ id: 'a', command: 'npm run lint' }), output: '', limitMs: 1 }],
-      checksHostStrings.es,
+      [{ result: result({ id: 'lint', command: 'npm run lint' }), output: '', limitMs: 1 }],
+      checksMessageStrings.es,
     );
     expect(message).toContain('Una verificación del proyecto falla');
     expect(message).toContain('No mostró nada');
+    expect(readChecksMessage(message ?? '')).toEqual([
+      { name: 'lint', command: 'npm run lint', exitCode: 2, slowMinutes: null, output: '' },
+    ]);
   });
 });

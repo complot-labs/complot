@@ -5,8 +5,13 @@
  * so the first errors are kept and the end is what is cut.
  */
 import { CHECKS_LIMITS, type CheckResult, isBad } from '../../shared/checks';
+import {
+  type ChecksMessageWords,
+  checkHead,
+  type MessageCheck,
+  writeChecksMessage,
+} from '../../shared/checks-message';
 import { plainText } from '../toolUpdates/runner';
-import type { ChecksHostWords } from './strings';
 
 /** Lines a package manager prints around a script: not the check's own words. */
 const NOISE = [
@@ -45,7 +50,7 @@ export function readableLines(raw: string): string[] {
 export function fitLines(
   lines: readonly string[],
   budget: number,
-  words: Pick<ChecksHostWords, 'moreLines'>,
+  words: Pick<ChecksMessageWords, 'moreLines'>,
 ): string {
   const taken: string[] = [];
   let used = 0;
@@ -71,33 +76,37 @@ export interface FailedCheck {
   readonly limitMs: number;
 }
 
-/** The message for a turn's failures; null when nothing failed. */
+/**
+ * The message for a turn's failures; null when nothing failed. Written by
+ * `writeChecksMessage`, so the thread can read it back and draw it as a card.
+ */
 export function failureMessage(
   checks: readonly FailedCheck[],
-  words: ChecksHostWords,
+  words: ChecksMessageWords,
   budget: number = CHECKS_LIMITS.messageBudget,
 ): string | null {
   const failed = checks.filter((check) => isBad(check.result.status));
   if (failed.length === 0) return null;
-  const intro = words.intro(failed.length);
-  const heads = failed.map(({ result, limitMs }) =>
-    result.status === 'slow'
-      ? words.slow(result.command, Math.max(1, Math.round(limitMs / 60_000)))
-      : words.failed(result.command, result.exitCode),
+  const heads = failed.map(
+    ({ result, limitMs }): Omit<MessageCheck, 'output'> => ({
+      name: result.name,
+      command: result.command,
+      exitCode: result.status === 'slow' ? null : result.exitCode,
+      slowMinutes: result.status === 'slow' ? Math.max(1, Math.round(limitMs / 60_000)) : null,
+    }),
   );
   // What the words around the output take; the rest is shared by the outputs, a share a short
   // one does not use passing on to the ones after it.
-  const fence = '```';
   const frame =
-    intro.length + heads.reduce((sum, head) => sum + head.length + 2 * fence.length + 6, 0);
+    words.intro(failed.length).length +
+    heads.reduce((sum, head) => sum + checkHead({ ...head, output: '' }, words).length + 12, 0);
   let room = Math.max(400, budget - frame);
-  const parts = [intro];
-  failed.forEach((check, index) => {
+  const written = failed.map((check, index): MessageCheck => {
     const lines = readableLines(check.output);
     const share = Math.floor(room / (failed.length - index));
-    const body = lines.length === 0 ? words.noOutput : fitLines(lines, share, words);
-    room -= Math.min(share, body.length);
-    parts.push(`${heads[index]}\n${fence}\n${body}\n${fence}`);
+    const output = lines.length === 0 ? '' : fitLines(lines, share, words);
+    room -= Math.min(share, output.length);
+    return { ...(heads[index] as Omit<MessageCheck, 'output'>), output };
   });
-  return parts.join('\n\n');
+  return writeChecksMessage(written, words);
 }

@@ -25,6 +25,7 @@ import {
   type ProjectChecks,
   type TurnChecks,
 } from '../../shared/checks';
+import { checksMessageStrings } from '../../shared/checks-message';
 import type { Language } from '../../shared/i18n';
 import { RpcError } from '../../shared/rpc/errors';
 import type { CodeTurnEvent, CodeTurns } from '../code/service';
@@ -34,7 +35,6 @@ import { applyConfig, type Detected, detectChecks } from './detect';
 import { type FailedCheck, failureMessage } from './message';
 import { type CheckOptions, type CheckProcess, startCheck } from './runner';
 import type { ChecksStore, RunRecord } from './store';
-import { checksHostStrings } from './strings';
 
 type Events = ChecksDomain['events'];
 
@@ -178,7 +178,7 @@ export class ChecksService {
       output: record.output[result.id] ?? '',
       limitMs: result.tests ? this.#limits.testsMs : this.#limits.staticMs,
     }));
-    return failureMessage(failed, checksHostStrings[this.#o.language()]);
+    return failureMessage(failed, checksMessageStrings[this.#o.language()]);
   }
 
   #record(threadId: string, turnId: string): RunRecord {

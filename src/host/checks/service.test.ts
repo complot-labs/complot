@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CheckSpec, ChecksDomain } from '../../shared/checks';
+import { readChecksMessage } from '../../shared/checks-message';
 import type { CodeTurnEvent } from '../code/service';
 import { silent } from '../git/testing/sandbox';
 import { openDatabase } from '../kernel/database';
@@ -268,6 +269,10 @@ describe('ChecksService', () => {
     expect(h.sent[0]?.whenBusy).toBe('auto');
     expect(h.sent[0]?.text).toContain('`pnpm run typecheck` failed (exit code 2)');
     expect(h.sent[0]?.text).toContain('TS2322');
+    // The thread reads it back to draw it as a card.
+    expect(
+      readChecksMessage(h.sent[0]?.text ?? '')?.map((check) => [check.name, check.exitCode]),
+    ).toEqual([['typecheck', 2]]);
     expect(h.service.turns('t1')[0]?.sentAt).not.toBeNull();
   });
 
