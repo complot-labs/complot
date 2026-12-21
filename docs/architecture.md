@@ -55,6 +55,13 @@ export default defineDomain('notes', {
 
 `ctx` gives `db`, `log`, `settings` (the store), `busy.hold(label)` (returns release; feeds the quit prompt), `emit`, `onShutdown`, `provide`, `service`, `dataDir`. Services are typed in `src/host/services.ts` (`HostServices`); `ctx.service(name)` may be taken during setup and used later; using it throws a clear error if no domain provided it. Domains own their tables, named `<domain>_<thing>`.
 
+## A thread's folder
+
+- The Code domain owns where a thread works; nothing else removes that folder. A worktree that was removed (its pull request merged, the thread archived, or by hand) leaves the thread `ready` with `folder: null`, and the next message makes it again before the tool starts (`sessions.addBeforeMessage` → `CodeService.beforeMessage` → `GitService.remakeWorktree`): at the path it had, on its own branch while that exists here or on the remote, else on a new one from the project's base. Never the project's own folder unless the person chose it.
+- A worktree goes in one step (`cleanupWorktree`): the folder is moved out of the way, which fails as a whole while a process stands in it, and only then git forgets it. The idle tools of the thread are closed first.
+- Files of a folder go back to an earlier state in one way, `code.undoTurn` / `code.putBack` → `GitService.restoreSnapshots`: refused while a thread works there, and the folder as it stands is kept as a snapshot before the first file changes (`code_undos`). The tool hears of it with its next message.
+- One status read serves everyone (`GitService.status`). A followed folder where only files changed costs that one read per burst: what the next step needs besides it is kept until a commit, a fetch or the settings move it. The window follows folders and has its project fetched (`git.watch`) only while the Code section is on screen.
+
 ## Shared registries (append-only: add your line, never reorder or reformat others)
 
 | Registry | File |

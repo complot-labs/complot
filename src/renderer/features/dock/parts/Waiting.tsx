@@ -1,14 +1,23 @@
 import { useStrings } from '../../../lib/i18n';
 import { useLoadingGate } from '../../../ui/Skeleton';
+import { useCodeData } from '../../code/state';
+import { useActiveThread } from '../../code/workbench';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { dockStrings } from '../strings';
 
 /**
- * The thread's folder is not there yet (its workspace is being prepared):
- * one quiet line where the tab's content will be.
+ * The thread's folder is not there (its workspace is being prepared, or its
+ * worktree was cleaned up and comes back with the next message): one quiet
+ * line where the tab's content will be.
  */
 export function PreparingWorkspace() {
   const s = useStrings(dockStrings);
+  const threadId = useActiveThread()?.threadId;
+  const workspaces = useCodeData().workspaces;
+  const workspace = threadId === undefined ? undefined : workspaces.get(threadId);
+  if (workspace?.state === 'ready' && workspace.step === null) {
+    return <div className="dock-wait">{s.folderAtRest}</div>;
+  }
   return (
     <div className="dock-wait" role="status">
       <WorkingIndicator size={14} />

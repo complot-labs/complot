@@ -669,6 +669,9 @@
    * One line on screen of a line that wraps. Inline blocks and not blocks: what is copied is the
    * line as the file has it, with no break where the panel cut it.
    */
+  .ship-code[data-cut] {
+    white-space: normal;
+  }
   .ship-code-cut {
     display: inline-block;
     width: 100%;

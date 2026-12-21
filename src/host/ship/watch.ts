@@ -1,5 +1,5 @@
 import type { Logger } from '../../node/log';
-import type { CleanupResult, RepoInfo } from '../../shared/git';
+import type { RepoInfo } from '../../shared/git';
 import type { PullRequestLink, RepoRef, WatchNotice } from '../../shared/hosting';
 import type { Language } from '../../shared/i18n';
 import type { Item, Notice, Thread } from '../../shared/sessions';
@@ -31,8 +31,9 @@ type Events = ShipDomain['events'];
  * in an archived thread, and never by default.
  *
  * It also links a pull request to a thread when the thread's own command
- * output shows its address, and tidies up after a merge (the worktree per the
- * git policy, the thread per `ship.archiveOnMerge`).
+ * output shows its address, and tidies up after a merge (the worktree through
+ * the Code domain, which owns the thread's folder; the thread per
+ * `ship.archiveOnMerge`).
  */
 
 export const shipMigrations: readonly Migration[] = [
@@ -77,7 +78,6 @@ export interface WatchHosting {
 
 export interface WatchGit {
   inspect(folder: string): Promise<RepoInfo>;
-  cleanupWorktree(path: string, mergedHead: string | null): Promise<CleanupResult>;
 }
 
 export interface ShipWatchOptions {
@@ -92,8 +92,13 @@ export interface ShipWatchOptions {
   };
   readonly sessions: WatchSessions;
   readonly hosting: WatchHosting;
-  /** Null when git is not available: nothing is linked from output or cleaned up then. */
+  /** Null when git is not available: nothing is linked from output then. */
   readonly git: () => WatchGit | null;
+  /**
+   * The thread's worktree goes after its merge, when nothing would be lost with it; the thread
+   * gets it again when it is written in (`CodeTurns.leaveWorktree`). Whether it went.
+   */
+  readonly leaveWorktree: (threadId: string, mergedHead: string) => Promise<boolean>;
   /** How long after the last key press the person still counts as writing. */
   readonly typingQuietMs?: number;
   readonly now?: () => number;
@@ -455,15 +460,10 @@ export class ShipWatch {
   async #afterMerge(notice: WatchNotice, thread: Thread, mode: WatchMode): Promise<void> {
     const s = shipStrings[this.#o.settings.language()];
     let removed = false;
-    const git = this.#o.git();
-    if (git !== null && thread.state !== 'running' && thread.state !== 'waiting') {
-      try {
-        const result = await git.cleanupWorktree(thread.cwd, notice.pullRequest.headSha);
-        removed = result.removed;
-      } catch (error) {
-        if (!this.#stopped)
-          this.#o.log.info('worktree kept after merge', { error: message(error) });
-      }
+    try {
+      removed = await this.#o.leaveWorktree(notice.threadId, notice.pullRequest.headSha);
+    } catch (error) {
+      if (!this.#stopped) this.#o.log.info('worktree kept after merge', { error: message(error) });
     }
     if (this.#stopped) return;
     if (mode !== 'off') {

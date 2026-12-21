@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RestoreResult, Snapshot } from '../../shared/git';
@@ -173,22 +174,36 @@ export async function planRestore(
   snapshot: string,
   only: readonly string[] | null,
   tempDir: string,
-): Promise<RestoreResult & { readonly target: string }> {
-  const target = await snapshotTree(git, paths.root, snapshot);
+): Promise<RestoreResult> {
   const current = await captureWorkingTree(git, paths, tempDir);
+  return planFrom(git, paths, current.tree, snapshot, only);
+}
+
+/** `planRestore` from a tree already read of the folder. `unkept`: see `restoreSteps`. */
+async function planFrom(
+  git: GitRunner,
+  paths: RepoPaths,
+  current: string,
+  snapshot: string,
+  only: readonly string[] | null,
+): Promise<RestoreResult & { readonly target: string; readonly unkept: readonly string[] }> {
+  const target = await snapshotTree(git, paths.root, snapshot);
+  // No file named is no file: git would read an empty list as every one.
+  if (only !== null && only.length === 0) return { target, restored: [], removed: [], unkept: [] };
   const fields = await git.nulFields(paths.root, [
     'diff',
     '--raw',
     '-z',
     '--no-renames',
     '--no-ext-diff',
-    current.tree,
+    current,
     target,
     '--',
     ...(only ?? []).map((path) => `:(literal)${path}`),
   ]);
   const restore: string[] = [];
   const removed: string[] = [];
+  const unkept: string[] = [];
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i] ?? '';
     if (!field.startsWith(':')) continue;
@@ -198,44 +213,81 @@ export async function planRestore(
     // `D`: present now, absent in the snapshot.
     if (letter === 'D') removed.push(path);
     else restore.push(path);
+    // `A`: the folder's tree does not have it, yet something is there: too large for a
+    // snapshot, ignored since, or a folder where the file was.
+    if (letter === 'A' && existsSync(join(paths.root, path))) unkept.push(path);
   }
-  return { target, restored: restore, removed };
+  return { target, restored: restore, removed, unkept };
+}
+
+/** Some files, and the snapshot they go back to. */
+export interface RestoreStep {
+  readonly snapshot: string;
+  /** `null`: every file. */
+  readonly paths: readonly string[] | null;
 }
 
 /**
- * Brings files back to how they were in a snapshot. Files the snapshot did
- * not have are removed through `remove` (the recycle bin when possible).
- * Only the working tree changes; the index stays as it is. What it does is
- * what `planRestore` says it would do.
+ * Brings files back to how snapshots hold them. What this overwrites or takes away is kept
+ * first: the whole folder as it is now becomes a snapshot of `threadId`, its ref written before
+ * a file changes; when that fails, nothing is touched. Then, and nothing else:
+ *   - files the snapshots did not have go through `remove` (the recycle bin when possible);
+ *   - what stands where a file goes back and the kept snapshot could not hold (it is too large,
+ *     or git ignores it) goes through `remove` too, first of all: when it cannot be moved,
+ *     nothing is touched;
+ *   - the files the snapshots had are written.
+ * The index stays as it is. `kept` is null when there was nothing to put back. `keeping` is told
+ * what is about to change and where the state before it is kept, before the first of it.
  */
-export async function restoreSnapshot(
+export async function restoreSteps(
   git: GitRunner,
   paths: RepoPaths,
-  snapshot: string,
-  only: readonly string[] | null,
+  steps: readonly RestoreStep[],
+  threadId: string,
   tempDir: string,
   remove: (absolutePaths: readonly string[]) => Promise<void>,
-): Promise<RestoreResult> {
-  const {
-    target,
-    restored: restore,
-    removed,
-  } = await planRestore(git, paths, snapshot, only, tempDir);
+  keeping: (kept: Snapshot, planned: RestoreResult) => void = () => undefined,
+): Promise<RestoreResult & { readonly kept: Snapshot | null }> {
+  const { snapshot: kept, refWritten } = await takeSnapshot(git, paths, threadId, tempDir);
+  await refWritten;
+  const plans = [];
+  for (const step of steps) {
+    plans.push(await planFrom(git, paths, kept.tree, step.snapshot, step.paths));
+  }
+  const restored = plans.flatMap((plan) => plan.restored);
+  const removed = plans.flatMap((plan) => plan.removed);
+  if (restored.length === 0 && removed.length === 0) {
+    // Nothing to put back: the snapshot just taken holds nothing anyone would ask for.
+    await git.run({ cwd: paths.root, args: ['update-ref', '-d', kept.id], okCodes: [0, 1, 128] });
+    return { restored, removed, kept: null };
+  }
+  const unkept = plans.flatMap((plan) => plan.unkept).map((path) => join(paths.root, path));
+  if (unkept.length > 0) {
+    await remove(unkept);
+    const left = unkept.filter((path) => existsSync(path));
+    if (left.length > 0) {
+      throw new RpcError('git.failed', 'A file in the way could not be moved; nothing changed', {
+        files: left.slice(0, 5),
+      });
+    }
+  }
+  keeping(kept, { restored, removed });
   if (removed.length > 0) await remove(removed.map((path) => join(paths.root, path)));
-  if (restore.length > 0) {
+  for (const plan of plans) {
+    if (plan.restored.length === 0) continue;
     await git.run({
       cwd: paths.root,
       args: [
         'restore',
-        `--source=${target}`,
+        `--source=${plan.target}`,
         '--worktree',
         '--pathspec-from-file=-',
         '--pathspec-file-nul',
       ],
-      input: restore.map((path) => `:(literal)${path}`).join('\0'),
+      input: plan.restored.map((path) => `:(literal)${path}`).join('\0'),
     });
   }
-  return { restored: restore, removed };
+  return { restored, removed, kept };
 }
 
 export async function pruneSnapshots(

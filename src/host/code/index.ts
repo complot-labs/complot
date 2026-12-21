@@ -18,6 +18,7 @@ import { codeMigrations } from './migrations';
 import { RemovalStore } from './removals';
 import { CodeService } from './service';
 import { CodeStore } from './store';
+import { UndoStore } from './undos';
 
 const MAX_THREADS = 500;
 /** Base64 of the largest picture the composer accepts, with room for padding. */
@@ -53,6 +54,7 @@ export default defineDomain('code', {
       store: new CodeStore(ctx.db),
       groups: new GroupStore(ctx.db),
       removals: new RemovalStore(ctx.db),
+      undos: new UndoStore(ctx.db),
       log: ctx.log,
       emit: (event, payload) => ctx.emit(event, payload),
       language: () => ctx.settings.get('general.language'),
@@ -73,7 +75,12 @@ export default defineDomain('code', {
     ctx.provide('code', {
       onTurn: (listener) => service.onTurn(listener),
       workspace: (id) => service.workspace(id),
+      leaveWorktree: (id, mergedHead) => service.leaveWorktree(id, mergedHead),
     });
+    // Before a message reaches a thread's tool: its folder is there, and the tool knows what the
+    // person undid of its work.
+    const offBefore = sessions.addBeforeMessage?.((thread) => service.beforeMessage(thread));
+    if (offBefore !== undefined) ctx.onShutdown(offBefore);
     // A thread that goes on with another tool tells it where the work stands (`carry.ts`).
     const offCarry = sessions.addCarrySource?.((thread) => service.carry(thread));
     if (offCarry !== undefined) ctx.onShutdown(offCarry);
@@ -188,6 +195,8 @@ export default defineDomain('code', {
           idSegment(record(params).turnId, 'turnId'),
           bool(record(params).since, 'since', false),
         ),
+      putBack: (params) =>
+        service.putBack(threadId(params), idSegment(record(params).undoId, 'undoId')),
       undoPreview: (params) =>
         service.undoPreview(
           threadId(params),

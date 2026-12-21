@@ -418,7 +418,9 @@ const LineRow = memo(function LineRow({
         {SIGN[line.kind]}
         {canNote && <AddMark side="" />}
       </span>
-      <span className="ship-code">{lineCode(line, marks, finds, current, wrap)}</span>
+      <span className="ship-code" data-cut={wrap === null ? undefined : ''}>
+        {lineCode(line, marks, finds, current, wrap)}
+      </span>
     </div>
   );
 });
@@ -471,7 +473,9 @@ function Half({
         {SIGN[line.kind]}
         {canNote && <AddMark side={side} />}
       </span>
-      <span className="ship-code">{lineCode(line, marks, finds, current, wrap)}</span>
+      <span className="ship-code" data-cut={wrap === null ? undefined : ''}>
+        {lineCode(line, marks, finds, current, wrap)}
+      </span>
     </span>
   );
 }

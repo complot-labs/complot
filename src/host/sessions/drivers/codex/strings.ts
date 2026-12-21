@@ -18,6 +18,9 @@ export const codexStrings = defineStrings({
     missingMethod: (method: string) => `This Codex version has no ${method}`,
     limitsNeedPlan: 'Codex reports its usage only when signed in with ChatGPT',
     exited: (detail: string) => `Codex stopped unexpectedly (${detail})`,
+    /** Why a turn nobody watched was ended. */
+    silent: (minutes: number) =>
+      `Codex said nothing for ${minutes === 1 ? '1 minute' : `${minutes} minutes`}`,
     noFolder: (path: string) => `The folder ${path} does not exist. Choose an existing folder.`,
     turnRunning: 'A turn is already running. Steer it or wait for it to end.',
     noTurn: 'No turn is running',
@@ -108,6 +111,8 @@ export const codexStrings = defineStrings({
     missingMethod: (method: string) => `Esta versión de Codex no tiene ${method}`,
     limitsNeedPlan: 'Codex informa de su uso solo con la sesión iniciada en ChatGPT',
     exited: (detail: string) => `Codex se detuvo de forma inesperada (${detail})`,
+    silent: (minutes: number) =>
+      `Codex no dijo nada en ${minutes === 1 ? '1 minuto' : `${minutes} minutos`}`,
     noFolder: (path: string) => `La carpeta ${path} no existe. Elegir una carpeta que exista.`,
     turnRunning: 'Ya hay un turno en curso. Redirigirlo o esperar a que termine.',
     noTurn: 'No hay ningún turno en curso',

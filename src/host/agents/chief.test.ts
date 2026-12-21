@@ -120,8 +120,14 @@ describe('one agent leads', () => {
     expect(chief.instructions).toContain('one point of contact');
     // Careful access whatever was asked; the person widens it later if they want.
     expect(chief.controls.access).toBe('ask');
-    expect(chief.tools.agents).toBe(true);
-    expect(chief.tools.browser).toBe(false);
+    // The agents it makes take its tools: the browser and the apps are on, at its careful level.
+    expect(chief.tools).toEqual({
+      browser: true,
+      memory: true,
+      routines: true,
+      agents: true,
+      apps: true,
+    });
     expect(core.get(scout.id)?.primary).toBe(false);
     expect(core.list()[0]?.id).toBe(chief.id);
 

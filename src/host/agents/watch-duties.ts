@@ -13,6 +13,7 @@ import { cleanReason, type EndedBy, STALE_DAYS } from '../../shared/routine-life
 import type { MessageOrigin, Notice } from '../../shared/sessions';
 import { type AddressPart, watchShapeOf } from '../../shared/watch-kinds';
 import type { BrowserService } from '../browser/service';
+import type { TurnOutcome } from '../sessions/engine/service';
 import { ToolError } from '../tools/types';
 import type { Accounts } from './accounts';
 import type { AppStore } from './apps';
@@ -27,6 +28,8 @@ import {
   defaultName,
   isMailWatch,
   publicWatch,
+  type Sent,
+  type WakeEnd,
   WatchError,
   type WatchNews,
   type WatchRecord,
@@ -81,7 +84,9 @@ export interface WatchDutiesDeps {
   ): void;
   /** The agent's main conversation, made if it has none yet. */
   mainThread(agent: Agent): Promise<string>;
-  send(threadId: string, text: string, origin: MessageOrigin): Promise<unknown>;
+  send(threadId: string, text: string, origin: MessageOrigin): Promise<TurnOutcome>;
+  /** What the turn a watch started means for what the watch saw. */
+  wakeEnd(agentId: string, outcome: TurnOutcome): WakeEnd;
   /** The apps granted to this agent's conversation. */
   granted(agentId: string, threadId: string | null): readonly ConnectedApp[];
 }
@@ -238,10 +243,7 @@ export class WatchDuties {
   }
 
   /** A watch's wake, in the agent's main conversation, marked as the watch's. */
-  async wake(
-    watch: WatchRecord,
-    news: WatchNews,
-  ): Promise<{ readonly threadId: string | null; readonly done: Promise<unknown> }> {
+  async wake(watch: WatchRecord, news: WatchNews): Promise<Sent> {
     const d = this.#d;
     const agent = d.agent(watch.agentId);
     if (agent === null || agent.paused) throw d.refuse('agents.paused', 'The agent is paused');
@@ -287,16 +289,28 @@ export class WatchDuties {
       count = list ? news.added.length : 1;
       change = news.line;
     }
-    const done = d.send(threadId, text, {
-      kind: 'watch',
-      watchId: watch.id,
-      app: watch.name,
-      count,
-      said: watch.instruction,
-      on: watch.kind,
-      shape: watchShapeOf(watch),
-      change,
-    });
+    const done = d
+      .send(threadId, text, {
+        kind: 'watch',
+        watchId: watch.id,
+        app: watch.name,
+        count,
+        said: watch.instruction,
+        on: watch.kind,
+        shape: watchShapeOf(watch),
+        change,
+      })
+      .catch(
+        // Refused before a turn began (the agent was paused just then), or the tool's own words.
+        (error: unknown): TurnOutcome => ({
+          threadId,
+          turnId: null,
+          status: 'failed',
+          text: '',
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      )
+      .then((outcome) => d.wakeEnd(watch.agentId, outcome));
     return { threadId, done };
   }
 
@@ -335,7 +349,9 @@ export class WatchDuties {
           ? w.stoppedBlocked(watch.name, agent.name)
           : watch.stopped.reason === 'gone'
             ? w.stoppedGone(watch.name, agent.name)
-            : w.stoppedFailing(watch.name);
+            : watch.stopped.reason === 'turns'
+              ? w.stoppedTurns(watch.name, agent.name)
+              : w.stoppedFailing(watch.name);
     if (threadId !== null) {
       d.note(threadId, {
         level: 'warn',

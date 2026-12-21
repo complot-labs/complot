@@ -131,7 +131,7 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     text-wrap: balance;
-    translate: -50% 0;
+    translate: var(--half) 0;
     cursor: default;
   }
 

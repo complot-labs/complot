@@ -6,9 +6,9 @@
  *
  * How the final action is recognised, in this order (any one is enough):
  *
- * 1. Its accessible name, in the languages the app ships: "Place order",
- *    "Pay now", "Confirm purchase", "Realizar pedido", "Pagar ahora",
- *    "Apostar"… Words that only lead towards paying ("Checkout", "Add to
+ * 1. Its accessible name, in English, Spanish, Portuguese, French, German
+ *    and Italian: "Place order", "Pay now", "Confirm purchase", "Realizar
+ *    pedido", "Pagar ahora", "Apostar"… Words that only lead towards paying ("Checkout", "Add to
  *    cart", "Comprar" on a product) are not final: the page after them is.
  * 2. The form it submits holds payment-card fields (`cc-*`, card number,
  *    security code): whatever the button says, sending it pays.
@@ -19,7 +19,7 @@
  *
  * A heuristic that errs towards asking; an always-allowed site never loosens it.
  */
-import type { ControlFacts } from './policy';
+import { type ControlFacts, namesOf, plain, words } from './policy';
 
 /**
  * How an agent may spend money: ask every time (the default), never, or without asking (given
@@ -29,9 +29,6 @@ export type Spending = 'ask' | 'never' | 'without';
 
 /** How long an allowed purchase waits for its one final action. */
 export const SPEND_MS = 2 * 60_000;
-
-const words = (list: readonly string[]): RegExp =>
-  new RegExp(`(?<![\\p{L}\\p{N}])(${list.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 
 const FINAL = words([
   // English
@@ -80,6 +77,46 @@ const FINAL = words([
   'enviar dinero',
   'transferir dinero',
   'donar ahora',
+  // Portuguese
+  'fazer (?:o )?pedido',
+  '(?:finalizar|concluir|confirmar) (?:o )?pedido',
+  '(?:concluir|confirmar) (?:a )?compra',
+  '(?:comprar|compre) agora',
+  'pagar agora',
+  '(?:efetuar|efectuar|confirmar) (?:o )?pagamento',
+  '(?:enviar|transferir) dinheiro',
+  'fazer aposta',
+  'doar agora',
+  // French
+  'payer',
+  'passer (?:la |ma )?commande',
+  '(?:valider|confirmer|finaliser) (?:la |ma |votre )?commande',
+  "(?:valider|confirmer|finaliser) (?:l['’]|mon )achat",
+  '(?:acheter|achetez|commander) maintenant',
+  'commander et payer',
+  '(?:valider|confirmer|effectuer) le paiement',
+  'parier',
+  "envoyer de l['’]argent",
+  'donner maintenant',
+  // German
+  '(?:zahlungs|kosten)pflichtig (?:bestellen|kaufen)',
+  '(?:jetzt|sofort)[ -](?:kaufen|bestellen|bezahlen|zahlen|spenden)',
+  'bezahlen',
+  '^zahlen$',
+  'bestellung (?:abschicken|absenden|aufgeben|abschließen|bestätigen)',
+  'kauf (?:abschließen|bestätigen)',
+  'zahlung (?:abschließen|bestätigen|senden)',
+  'wette (?:abgeben|platzieren)',
+  'geld (?:senden|überweisen)',
+  // Italian
+  'paga',
+  'pagare',
+  '(?:acquista|compra|ordina|dona) (?:ora|adesso|subito)',
+  "(?:effettua|invia|conferma|completa|concludi) (?:l['’])?(?:ordine|acquisto)",
+  '(?:effettua|conferma|completa) (?:il )?pagamento',
+  'scommetti',
+  '(?:piazza|effettua) (?:la )?scommessa',
+  '(?:invia|trasferisci) denaro',
 ]);
 
 /** A page's own marks for the control that places the order or pays. */
@@ -88,16 +125,16 @@ const MARKS =
 
 /** A field for payment-card details, by its `autocomplete`, name, id or label. */
 const CARD_HINT =
-  /(\bcc-|card.?num|cardnumber|card.?no\b|credit.?card|debit.?card|\bcvc\b|\bcvv|\bcsc\b|security.?code|card.?code|card.?expir|exp.?date|expiry|expiration|n[uú]mero.?de.?(la.?)?tarjeta|tarjeta.?de.?cr[eé]dito|c[oó]digo.?de.?seguridad|caducidad)/i;
+  /(\bcc-|card.?num|cardnumber|card.?no\b|credit.?card|debit.?card|\bcvc\b|\bcvv|\bcsc\b|security.?code|card.?code|card.?expir|exp.?date|expiry|expiration|n[uú]mero.?de.?(la.?)?tarjeta|tarjeta.?de.?cr[eé]dito|c[oó]digo.?de.?seguridad|caducidad|n[uú]mero.?do.?cart[aã]o|cart[aã]o.?de.?cr[eé]dito|c[oó]digo.?de.?segurança|num[eé]ro.?de.?(la.?)?carte|carte.?(bancaire|de.?cr[eé]dit)|cryptogramme|code.?de.?s[eé]curit[eé]|kartennummer|kreditkarte|kartenpr[uü]f|sicherheitscode|numero.?(della.?)?carta|carta.?di.?credito|codice.?di.?sicurezza)/i;
 
 /** Whether one of a form's field facts (`autocomplete type name id`) is a payment-card field. */
 export function isCardHint(hint: string): boolean {
-  return CARD_HINT.test(hint);
+  return CARD_HINT.test(plain(hint));
 }
 
 /** Whether activating this control places an order, pays, transfers or bets. */
 export function paysOrOrders(facts: ControlFacts): boolean {
-  if (FINAL.test(facts.name)) return true;
+  if (namesOf(facts).some((name) => FINAL.test(name))) return true;
   if (facts.submits && facts.fields.some(isCardHint)) return true;
   return MARKS.test(facts.marks ?? '');
 }
