@@ -42,10 +42,10 @@ export function titleOf(
 ): string {
   const title = thread.title.trim();
   if (title !== '') return title;
+  // Its words, never the names of what it attaches: of pictures alone it is not named here.
   const message = workspace?.pending ?? null;
-  // Its words name it; the names of what it attaches only when it has none.
-  const words = message === null ? '' : ownWords(message.text, message.attachments).trim();
-  const line = (words === '' ? (message?.text ?? '') : words).trim().split('\n')[0]?.trim() ?? '';
+  const words = message === null ? '' : ownWords(message.text, message.attachments);
+  const line = words.trim().split('\n')[0]?.trim() ?? '';
   return line === '' ? placeholder : line.slice(0, TITLE_MAX);
 }
 

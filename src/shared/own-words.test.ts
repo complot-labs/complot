@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { ownWords } from './own-words';
+import { isNameless, ownWords, subjectOf } from './own-words';
 import type { Attachment } from './sessions';
 
 const picture = (name: string): Attachment => ({ kind: 'image', path: `C:/pics/${name}`, name });
 const file = (name: string): Attachment => ({ kind: 'file', path: `C:/docs/${name}`, name });
+
+describe('what a thread is named after', () => {
+  it('is the words, never the name of a file', () => {
+    expect(subjectOf('a.png Make it blue', [picture('a.png')], 'en')).toBe('Make it blue');
+  });
+
+  it('is "Pictures" or "Files" for a message that is only what it attaches', () => {
+    expect(subjectOf('a.png b.png', [picture('a.png'), picture('b.png')], 'en')).toBe('Pictures');
+    expect(subjectOf('clip.mp4', [file('clip.mp4')], 'es')).toBe('Imágenes');
+    expect(subjectOf('plan.pdf', [file('plan.pdf')], 'en')).toBe('Files');
+    expect(subjectOf('', [], 'en')).toBe('');
+  });
+
+  it('knows its stand-ins in every language, so the next message can replace them', () => {
+    expect(['Pictures', 'Imágenes', 'Files', 'Archivos'].every(isNameless)).toBe(true);
+    expect(isNameless('Pictures of the shop')).toBe(false);
+  });
+});
 
 describe('the words of a message without the names of what it attaches', () => {
   it('takes out the names that open the message, spaces in them included', () => {

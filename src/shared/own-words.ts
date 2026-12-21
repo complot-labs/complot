@@ -1,3 +1,5 @@
+import type { Language } from './i18n';
+import { mediaKindOf } from './media';
 import type { Attachment } from './sessions';
 
 /**
@@ -22,4 +24,39 @@ export function ownWords(text: string, attachments: readonly Attachment[] | unde
     while (at < text.length && /[ \t]/.test(text.charAt(at))) at++;
   }
   return at === 0 ? text : text.slice(at).replace(/^\s+/, '');
+}
+
+/** What a message with no words of its own is called, until the person writes some. */
+export const NAMELESS: Readonly<
+  Record<Language, { readonly pictures: string; readonly files: string }>
+> = {
+  en: { pictures: 'Pictures', files: 'Files' },
+  es: { pictures: 'Imágenes', files: 'Archivos' },
+};
+
+/**
+ * What a thread, or a branch, is named after: the message's own words, never the name of a file.
+ * A message of pictures alone is "Pictures", one of other files "Files"; empty when it says
+ * nothing at all. `isNameless` tells such a stand-in from a real name: the next message replaces it.
+ */
+export function subjectOf(
+  text: string,
+  attachments: readonly Attachment[] | undefined,
+  language: Language,
+): string {
+  const words = ownWords(text, attachments);
+  if (words.trim() !== '') return words;
+  const handed = (attachments ?? []).filter((attachment) => attachment.kind !== 'selection');
+  if (handed.length === 0) return '';
+  const seen = handed.some(({ kind, path }) => {
+    const media = mediaKindOf(path);
+    return kind === 'image' || media === 'image' || media === 'video';
+  });
+  return seen ? NAMELESS[language].pictures : NAMELESS[language].files;
+}
+
+export function isNameless(title: string): boolean {
+  return Object.values(NAMELESS).some(
+    ({ pictures, files }) => title === pictures || title === files,
+  );
 }

@@ -24,6 +24,8 @@ export interface MediaViewerProps {
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 16;
 const STEP = 1.2;
+/** A press that moves less than this is a press, not a drag. */
+const DRAG_PX = 4;
 
 function clamp(value: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
@@ -104,9 +106,25 @@ function Stage({
     element.scrollTop = (at.top + at.y) * at.ratio - at.y;
   }, [scale]);
 
-  // A zoomed picture is moved by dragging it.
-  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  // A zoomed picture is moved by dragging it; one that is seen whole takes its real size where it
+  // is pressed, and a press without a drag brings it back whole.
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(
+    null,
+  );
+  const pressed = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  /** The press that brought the picture back whole is not also the one that opens it again. */
+  const settled = useRef(false);
   const zoomed = scale !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the new scale is drawn
+  useLayoutEffect(() => {
+    const element = stage.current;
+    const picture = image.current;
+    const at = pressed.current;
+    if (element === null || picture === null || at === null) return;
+    pressed.current = null;
+    element.scrollLeft = picture.offsetLeft + picture.offsetWidth * at.x - element.clientWidth / 2;
+    element.scrollTop = picture.offsetTop + picture.offsetHeight * at.y - element.clientHeight / 2;
+  }, [scale]);
 
   if (src === undefined || failed === src) {
     return (
@@ -121,6 +139,7 @@ function Stage({
       className="md-viewer-stage"
       data-zoomed={zoomed ? '' : undefined}
       onPointerDown={(event) => {
+        settled.current = false;
         if (!zoomed || event.button !== 0 || entry.kind !== 'image') return;
         const element = event.currentTarget;
         element.setPointerCapture(event.pointerId);
@@ -129,19 +148,26 @@ function Stage({
           y: event.clientY,
           left: element.scrollLeft,
           top: element.scrollTop,
+          moved: false,
         };
       }}
       onPointerMove={(event) => {
         const from = drag.current;
         if (from === null) return;
+        if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > DRAG_PX) from.moved = true;
         event.currentTarget.scrollLeft = from.left - (event.clientX - from.x);
         event.currentTarget.scrollTop = from.top - (event.clientY - from.y);
       }}
       onPointerUp={() => {
+        if (drag.current !== null && !drag.current.moved) {
+          settled.current = true;
+          setScale(null);
+        }
         drag.current = null;
       }}
     >
       {entry.kind === 'image' && (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the keys 1 and 0 do the same, on the viewer
         <img
           ref={image}
           src={src}
@@ -149,6 +175,17 @@ function Stage({
           crossOrigin="anonymous"
           draggable={false}
           decoding="async"
+          onClick={(event) => {
+            const picture = event.currentTarget;
+            // Whole already at its real size: there is nothing larger to show.
+            if (zoomed || settled.current || picture.clientWidth >= picture.naturalWidth) return;
+            const box = picture.getBoundingClientRect();
+            pressed.current = {
+              x: (event.clientX - box.left) / box.width,
+              y: (event.clientY - box.top) / box.height,
+            };
+            setScale(1);
+          }}
           data-plate={plate ?? undefined}
           onLoad={(event) => setPlate(lookOfImage(event.currentTarget).plate)}
           onError={() => setFailed(src)}

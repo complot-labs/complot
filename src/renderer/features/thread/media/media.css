@@ -353,6 +353,10 @@
       border-radius: var(--r-xs);
       object-fit: contain;
       user-select: none;
+      cursor: zoom-in;
+      [data-zoomed] > & {
+        cursor: inherit;
+      }
       /* A picture with nothing behind it stands on the plate its ink reads on, as its tile does. */
       &[data-plate="light"] {
         background: var(--plate-light);

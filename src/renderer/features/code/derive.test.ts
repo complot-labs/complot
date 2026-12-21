@@ -108,6 +108,16 @@ describe('what the sidebar reads out of the data', () => {
     expect(titleOf(thread('a', { title: '' }), workspace('a', { pending }), 'New thread')).toBe(
       'Fix the login page',
     );
+    // Pictures alone: the thread is not called after a file.
+    const pictures = {
+      text: 'shot-1170x2532.png',
+      attachments: [
+        { kind: 'image' as const, path: 'C:/shot-1170x2532.png', name: 'shot-1170x2532.png' },
+      ],
+    };
+    expect(
+      titleOf(thread('a', { title: '' }), workspace('a', { pending: pictures }), 'New thread'),
+    ).toBe('New thread');
     expect(titleOf(thread('a', { title: '' }), undefined, 'New thread')).toBe('New thread');
     expect(titleOf(thread('a', { title: ' Named ' }), undefined, 'New thread')).toBe('Named');
   });

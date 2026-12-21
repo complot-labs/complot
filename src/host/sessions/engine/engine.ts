@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
-import { ownWords } from '../../../shared/own-words';
+import { isNameless, subjectOf } from '../../../shared/own-words';
 import { panelToolOf } from '../../../shared/panel/words';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
@@ -1491,13 +1491,16 @@ export class SessionEngine {
     record.state = 'running';
     record.pendingRequestId = null;
     record.updatedAt = now;
-    // The first message names a thread until its title is written; a fork's first one too.
+    // The first message names a thread until its title is written; a fork's first one too. One of
+    // pictures alone gives it a stand-in, which the first words that follow replace.
     if (
       record.titleSource === 'placeholder' &&
-      (record.title === '' || !this.#store.hasOtherTurn(threadId, turn.id))
+      (record.title === '' ||
+        isNameless(record.title) ||
+        !this.#store.hasOtherTurn(threadId, turn.id))
     ) {
-      const words = ownWords(input.text, input.attachments);
-      record.title = clip(firstLine(words === '' ? input.text : words), 60);
+      const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
+      record.title = clip(firstLine(subjectOf(input.text, input.attachments, language)), 60);
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);
