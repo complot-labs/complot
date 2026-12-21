@@ -29,6 +29,7 @@ import {
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
+import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -640,6 +641,8 @@ export function AgentConversationView({
   const language = useLanguage();
   const state = useAgents();
   const conversation = useConversation(thread?.id ?? null);
+  // On the way in, the window shows the room with its conversation, never empty first.
+  useHoldFirstPicture(conversation.phase === 'loading');
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
   // Its pages change on every action while it works: the conversation reads only what it draws.

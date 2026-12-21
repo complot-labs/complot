@@ -1,6 +1,7 @@
 import { type ComponentProps, Suspense } from 'react';
 import type { DockTab } from '../../../shared/dock';
 import { currentStrings } from '../../lib/i18n';
+import { fetchAhead } from '../../lib/parts';
 import { commandPalette } from '../../ui/palette-store';
 import { followPreview } from '../code/preview/follow';
 import {
@@ -10,6 +11,7 @@ import {
   registerPanelHost,
   type ThreadContext,
 } from '../code/workbench';
+import { FirstPictureHold } from '../shell/first-picture';
 import { answerRequest, canAnswer, followThreads, rememberTab, showKind } from './actions';
 import { browserKind } from './browser/kind';
 import { registerDevice } from './device/kind';
@@ -27,11 +29,20 @@ let hostLoading: Promise<unknown> | null = null;
 
 /** Loads the tab system once; the panel opens drawn when it was loaded before it opened. */
 function loadHost(): Promise<unknown> {
-  hostLoading ??= import('./DockHost').then((module) => {
-    Host = module.default;
-  });
+  hostLoading ??= import('./DockHost').then(
+    (module) => {
+      Host = module.default;
+    },
+    (error: unknown) => {
+      // Tried again by the next one who asks.
+      hostLoading = null;
+      throw error;
+    },
+  );
   return hostLoading;
 }
+// Read ahead while the window starts, with the other parts fetched apart (`lib/parts`).
+fetchAhead(loadHost);
 
 function HostBody({ context }: { readonly context: ThreadContext }) {
   // Suspends only when the panel opens before the tab system arrived.
@@ -40,8 +51,9 @@ function HostBody({ context }: { readonly context: ThreadContext }) {
 }
 
 function DockPanel({ context }: { readonly context: ThreadContext }) {
+  // On the way in, an open panel is part of the first picture: the window waits for it.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<FirstPictureHold />}>
       <HostBody context={context} />
     </Suspense>
   );
@@ -67,7 +79,7 @@ function Bridge({
   };
   const Body = extra.Component;
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<FirstPictureHold />}>
       <Body
         tab={tab}
         context={context}
@@ -97,8 +109,8 @@ const hasThread = (): boolean => activeThread.get() !== null;
  *  - "Follow the agent": while the setting is on, the file the agent edits shows in the viewer;
  *  - its commands in the palette (its shortcuts are in the shortcut registry).
  *
- * Nothing heavy loads here: the tab system loads once the window is idle, each
- * tab the first time it is shown. Returns the undo.
+ * Nothing heavy loads here: the tab system and each tab's body are read ahead
+ * while the window starts (`lib/parts`). Returns the undo.
  */
 export function registerDock(): () => void {
   const group = (language: 'en' | 'es'): string => dockStrings[language].group;
@@ -109,8 +121,6 @@ export function registerDock(): () => void {
     registerDockKind(browserKind.seam, browserKind.extra, BrowserBridge),
     registerDevice(DeviceBridge),
     registerPanelHost(DockPanel),
-    // The tab system loads while the window is idle, so the panel's first frame is drawn whole.
-    preloadHost(),
     panel.onOpen((request, context) => {
       // Nothing here shows this: the one who asked falls back to what it does without a panel.
       if (!canAnswer(request, context)) return false;
@@ -153,13 +163,6 @@ export function registerDock(): () => void {
   ];
   return () => {
     for (const off of undo.reverse()) off();
-  };
-}
-
-function preloadHost(): () => void {
-  const idle = window.requestIdleCallback?.(() => void loadHost(), { timeout: 3000 });
-  return () => {
-    if (idle !== undefined) window.cancelIdleCallback(idle);
   };
 }
 

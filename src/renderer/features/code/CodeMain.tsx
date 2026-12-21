@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { host } from '../../lib/host';
+import { getSetting } from '../../lib/settings';
 import { registerDock } from '../dock';
 import { shell, useSectionVisible } from '../shell';
+import { useFirstPictureShown, useHoldFirstPicture } from '../shell/first-picture';
 import './code.css';
 import './commands';
 import './snapshots';
@@ -9,13 +11,29 @@ import { CodeBreadcrumb } from './CodeBreadcrumb';
 import { CompareScreen } from './compare/CompareScreen';
 import { followGroups } from './compare/store';
 import { EarlierSessions } from './EarlierSessions';
+import { useThreadItems } from './items';
 import { CodeFoot, useCodeOpeners } from './services';
-import { followHost, useView } from './state';
+import { followHost, useCodeData, useView } from './state';
 import { ThreadScreen } from './ThreadScreen';
 import { TurnChangesDialog } from './TurnChangesDialog';
 
 // The path in the title bar is this section's: it is handed to the shell when the section loads.
 shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb, sidebarFoot: CodeFoot });
+
+/**
+ * On the way in, the window waits for the projects and threads and for the conversation of
+ * the thread that was open. That conversation is read alongside the lists, not after them:
+ * the thread named last time is asked for at once, and dropped if it is gone.
+ */
+function CodeFirstPicture() {
+  const data = useCodeData();
+  const view = useView();
+  const open = view.kind === 'thread' ? view.threadId : null;
+  const threadId = data.ready ? open : getSetting('code.lastThread') || null;
+  const items = useThreadItems(threadId);
+  useHoldFirstPicture(!data.ready || (threadId !== null && !items.loaded));
+  return null;
+}
 
 /** The Code section's content card: the thread on screen, or the thread that has not started. */
 export function CodeMain() {
@@ -23,6 +41,7 @@ export function CodeMain() {
   followGroups();
   useCodeOpeners();
   const view = useView();
+  const pictured = useFirstPictureShown();
   // The side panel's tabs (files, terminal, browser) belong to this section.
   useEffect(registerDock, []);
   const visible = useSectionVisible('code');
@@ -41,6 +60,7 @@ export function CodeMain() {
 
   return (
     <>
+      {!pictured && <CodeFirstPicture />}
       {view.kind === 'group' ? <CompareScreen groupId={view.groupId} /> : <ThreadScreen />}
       <TurnChangesDialog />
       <EarlierSessions />
