@@ -1,4 +1,10 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useRef } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useRef,
+} from 'react';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 
@@ -94,7 +100,18 @@ export function Segmented<T extends string>({
             tabIndex={selected ? 0 : -1}
             disabled={option.disabled}
             className="ui-seg-item"
-            onClick={() => onValueChange(option.value)}
+            // What is shown changes as the button goes down, as every tab of the system does: a
+            // press lasts about a tenth of a second, and waiting for its end is felt.
+            {...(tabs
+              ? {
+                  onPointerDown: (event: PointerEvent) => {
+                    if (event.button === 0 && !selected) onValueChange(option.value);
+                  },
+                }
+              : {})}
+            onClick={() => {
+              if (!tabs || !selected) onValueChange(option.value);
+            }}
           >
             {option.icon !== undefined && <Icon name={option.icon} />}
             <span className="ui-label">{option.label}</span>

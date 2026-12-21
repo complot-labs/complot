@@ -14,7 +14,6 @@ import type {
 } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { useWindowVisibility } from '../../lib/visibility';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { ChevronControl } from '../../ui/ChevronControl';
@@ -37,7 +36,14 @@ import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued } from '../composer/host-queue';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
+import {
+  isPanelOpen,
+  shell,
+  useHeaderNames,
+  usePanelOpen,
+  useSectionVisible,
+  useWhileVisible,
+} from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
@@ -653,8 +659,6 @@ export function AgentConversationView({
   const conversation = useRoomConversation(thread?.id ?? null);
   // On the way in, the window shows the room with its conversation, never empty first.
   useHoldFirstPicture(conversation.phase === 'loading');
-  const visible = useSectionVisible('agents');
-  const windowShown = useWindowVisibility() !== 'hidden';
   // Its pages change on every action while it works: the conversation reads only what it draws.
   useAgentTabsKept(agent.id);
   const held = useHolding(agent.id);
@@ -668,15 +672,15 @@ export function AgentConversationView({
 
   // Seen: the conversation on screen in a focused window is not unread.
   const unread = thread?.unread === true;
-  useEffect(() => {
-    if (threadId === null || !unread || !visible || !windowShown) return;
+  useWhileVisible('agents', () => {
+    if (threadId === null || !unread) return;
     const mark = (): void => {
       if (document.hasFocus()) markRead(threadId);
     };
     mark();
     window.addEventListener('focus', mark);
     return () => window.removeEventListener('focus', mark);
-  }, [threadId, unread, visible, windowShown]);
+  }, [threadId, unread]);
 
   const items = conversation.items;
   const itemsRef = useRef(items);
