@@ -3,7 +3,13 @@ import path from 'node:path';
 import type { Logger } from '../../node/log';
 import type { Item, ProviderId, SessionControl } from '../../shared/sessions';
 import type { SessionsService } from '../sessions/engine/service';
-import type { ApprovalDecision, ApprovalRequest, ToolsService } from '../tools/types';
+import type {
+  ApprovalDecision,
+  ApprovalRequest,
+  ToolDefinition,
+  ToolsService,
+} from '../tools/types';
+import { type BrowserToolOptions, parsePanelOptions } from './toolset';
 
 /**
  * Test hooks of the browser domain. Main never forwards `COMPLOT_TEST_*`
@@ -194,12 +200,99 @@ interface PanelCheck {
 }
 
 /**
+ * The side panel's tools called straight, with no model, for a run whose free models are at
+ * their limit: what the session would ask first (`screen`) and the tools themselves.
+ */
+export interface PanelDirect {
+  readonly screen: (threadId: string, name: string, input: string) => Promise<string | null>;
+  readonly tools: () => readonly ToolDefinition<BrowserToolOptions>[];
+}
+
+/** A direct call in a turn's place: `{"call": "click", "input": {...}}`, or `null`. */
+function directCall(text: string): { call: string; input: Record<string, unknown> } | null {
+  if (!text.startsWith('{')) return null;
+  try {
+    const value = JSON.parse(text) as { call?: unknown; input?: unknown };
+    if (typeof value.call !== 'string' || typeof value.input !== 'object' || value.input === null) {
+      return null;
+    }
+    return { call: value.call, input: value.input as Record<string, unknown> };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One direct call on a thread's side panel: a reference given as `@Words` is the one the last
+ * answer gave the control with those words. What the session would have done first (let it
+ * through without a card, or asked) and what the tool answered, with how long it took.
+ */
+async function runDirect(
+  direct: PanelDirect,
+  threadId: string,
+  spec: { call: string; input: Record<string, unknown> },
+  last: string,
+): Promise<{ steps: string[]; output: string }> {
+  const input = { ...spec.input };
+  if (typeof input.ref === 'string' && input.ref.startsWith('@')) {
+    const words = input.ref.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    input.ref = new RegExp(`"${words}" \\[([de]\\d+)\\]`).exec(last)?.[1] ?? input.ref;
+  }
+  const name = `complot-panel_${spec.call}`;
+  const screened = await direct.screen(threadId, name, JSON.stringify(input));
+  const tool = direct.tools().find((entry) => entry.name === spec.call);
+  if (tool === undefined) throw new Error(`no panel tool ${spec.call}`);
+  const context = {
+    grant: {
+      id: `direct-${threadId}`,
+      sessionKey: `thread:${threadId}`,
+      label: 'Direct',
+      threadId,
+    },
+    options: parsePanelOptions({ thread: threadId }),
+    signal: new AbortController().signal,
+    requestApproval: async () => 'deny' as const,
+  };
+  const started = Date.now();
+  let output: string;
+  let status: string;
+  try {
+    const result = await tool.run(input, context as never);
+    output =
+      typeof result === 'string'
+        ? result
+        : (result.content ?? [])
+            .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
+            .join('\n');
+    status = 'done';
+  } catch (error) {
+    output = error instanceof Error ? error.message : String(error);
+    status = 'failed';
+  }
+  const ms = Date.now() - started;
+  return {
+    steps: [
+      `direct ${name} ${JSON.stringify(input)}`,
+      `    asked first: ${screened === null ? 'yes, a card' : 'no card (acts on nothing)'}`,
+      `    ${status}, ${ms} ms`,
+      `    <= ${output.slice(0, 600)}`,
+    ],
+    output,
+  };
+}
+
+/**
  * `COMPLOT_TEST_PANEL` (JSON: providerId, model, cwd, threads, go, out): Code threads with no
  * project, one per access mode, made for a run that opens their side panel on a page and
  * watches. Each turn waits for the run's word (a file). Nothing is answered here: a card the
- * tool raises waits for the person's press, and every card that came is counted in `out`.
+ * tool raises waits for the person's press, and every card that came is counted in `out`. A
+ * turn written as a direct call (`directCall`) runs that tool straight, with no model.
  */
-export async function panelTestHook(sessions: SessionsService, log: Logger): Promise<void> {
+export async function panelTestHook(
+  sessions: SessionsService,
+  log: Logger,
+  direct: PanelDirect | null = null,
+): Promise<void> {
   const raw = process.env.COMPLOT_TEST_PANEL;
   if (raw === undefined || raw === '') return;
   let spec: PanelCheck;
@@ -246,8 +339,25 @@ export async function panelTestHook(sessions: SessionsService, log: Logger): Pro
     for (const [t, wanted] of spec.threads.entries()) {
       const entry = threads[t];
       if (entry === undefined) continue;
+      let last = '';
       for (const [n, text] of wanted.turns.entries()) {
         await wait(`${spec.go}.${t + 1}.${n + 1}`);
+        const call = direct === null ? null : directCall(text);
+        if (direct !== null && call !== null) {
+          report.status = `thread ${t + 1} turn ${n + 1}`;
+          write();
+          const done = await runDirect(direct, entry.id, call, last);
+          if (call.call === 'read' || call.call === 'find') last = done.output;
+          entry.turns.push({
+            status: 'completed',
+            error: null,
+            requests: 0,
+            steps: done.steps,
+            answer: '',
+          });
+          write();
+          continue;
+        }
         const before = sessions.items({ threadId: entry.id, beforeSeq: null, limit: 400 }).items
           .length;
         report.status = `thread ${t + 1} turn ${n + 1}`;
@@ -270,8 +380,10 @@ export async function panelTestHook(sessions: SessionsService, log: Logger): Pro
           requests: items.filter((item) => item.kind === 'request').length,
           steps: items.flatMap((item) => {
             if (item.kind === 'tool') {
+              const took =
+                item.tool.endedAt === null ? '' : `, ${item.tool.endedAt - item.tool.startedAt} ms`;
               return [
-                `${item.tool.name} [${item.tool.category}]: ${item.tool.title} (${item.tool.status})`,
+                `${item.tool.name} [${item.tool.category}]: ${item.tool.title} (${item.tool.status}${took})`,
                 // What a side panel tool returned: the evidence of what the agent was told.
                 ...(item.tool.name.includes('complot-panel') && item.tool.detail?.type === 'generic'
                   ? [`    <= ${(item.tool.detail.output ?? '').slice(0, 600)}`]

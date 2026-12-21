@@ -61,6 +61,8 @@ import type {
   ForkListener,
   LimitsRoute,
   LimitsSink,
+  RequestScreen,
+  ScreenedCall,
   SendGuard,
   SendRefusal,
   SessionContribution,
@@ -157,6 +159,8 @@ interface Runtime {
 type Listener = { readonly fn: (event: SessionsEvent) => void; readonly threadId?: string };
 
 const STOP_TIMEOUT_MS = 5_000;
+/** How long a request screen may look before the person is asked as usual. */
+const SCREEN_MS = 8_000;
 /** An added account's usage, read by starting the tool in its home, answers within this. */
 const ACCOUNT_LIMITS_TIMEOUT_MS = 25_000;
 const CLOSE_TIMEOUT_MS = 2_000;
@@ -229,6 +233,7 @@ export class SessionEngine {
   readonly #contributors = new Set<SessionContributor>();
   readonly #carrySources = new Set<CarrySource>();
   readonly #guards = new Set<SendGuard>();
+  readonly #screens = new Set<RequestScreen>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
   readonly #forkListeners = new Set<ForkListener>();
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
@@ -1109,6 +1114,38 @@ export class SessionEngine {
     return () => this.#guards.delete(guard);
   }
 
+  addRequestScreen(screen: RequestScreen): () => void {
+    this.#screens.add(screen);
+    return () => this.#screens.delete(screen);
+  }
+
+  /**
+   * The first screen's line for a call the person is about to be asked about: the call acts on
+   * nothing. `null` (ask as usual) when no screen says so in time, or a screen fails.
+   */
+  async #screened(call: ScreenedCall): Promise<string | null> {
+    for (const screen of this.#screens) {
+      let timer: unknown = null;
+      try {
+        const line = await Promise.race([
+          Promise.resolve(screen(call)),
+          new Promise<null>((resolve) => {
+            timer = this.#timers.setTimeout(() => resolve(null), SCREEN_MS);
+          }),
+        ]);
+        if (line !== null) return line;
+      } catch (error) {
+        this.#o.log.warn('request screen failed', {
+          thread: call.threadId,
+          error: errorText(error),
+        });
+      } finally {
+        if (timer !== null) this.#timers.clearTimeout(timer);
+      }
+    }
+    return null;
+  }
+
   /** The first guard's refusal for this thread, or null. A failing guard refuses nothing. */
   #refusal(record: ThreadRecord): SendRefusal | null {
     if (this.#guards.size === 0) return null;
@@ -1926,6 +1963,42 @@ export class SessionEngine {
         : shown.detail?.type === 'generic'
           ? shown.detail.input
           : null;
+    const allow = request.choices.find((choice) => choice.role === 'allow');
+    if (
+      source === 'tool' &&
+      call?.kind === 'tool' &&
+      allow !== undefined &&
+      this.#screens.size > 0
+    ) {
+      return this.#screened({ threadId: runtime.threadId, tool: name, input }).then((line) => {
+        if (runtime.turn !== turn || turn.ended || turn.interrupting || signal.aborted) {
+          throw abortError();
+        }
+        if (line === null)
+          return this.#ask(runtime, turn, shown, toolId, panel, name, input, signal, source);
+        // The call acts on nothing and answers in a line of its own: no card for it.
+        this.#o.log.info('request let through: the call acts on nothing', {
+          thread: runtime.threadId,
+          tool: name,
+        });
+        return { choiceId: allow.id, text: null, picks: {} };
+      });
+    }
+    return this.#ask(runtime, turn, shown, toolId, panel, name, input, signal, source);
+  }
+
+  /** Shows the request as a card in the turn and waits for its answer. */
+  #ask(
+    runtime: Runtime,
+    turn: ActiveTurn,
+    shown: Omit<DriverRequest, 'toolId'>,
+    toolId: string | undefined,
+    panel: boolean,
+    name: string,
+    input: string | null,
+    signal: AbortSignal,
+    source: 'tool' | 'app',
+  ): Promise<RequestAnswer> {
     const stored: PersonRequest = {
       ...shown,
       ...(panel ? { title: this.#o.strings().panelAsk(name, input), detail: null } : {}),

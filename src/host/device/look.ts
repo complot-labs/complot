@@ -9,7 +9,7 @@ import { ANDROID_KEYS } from '../../shared/android';
 import { type DeviceAgentPointer, phoneById } from '../../shared/device';
 import type { DeviceAct, PanelDevice, PanelDevices } from '../browser/service';
 import { ToolError } from '../tools/types';
-import { type ScreenRef, screenWords } from './android/screen-tree';
+import { type PressReach, pressReach, type ScreenRef, screenWords } from './android/screen-tree';
 import type { AndroidService } from './android/service';
 import { captureToPng, stillSize } from './android/still';
 
@@ -48,10 +48,39 @@ const KEYS: Readonly<Record<string, string>> = {
 const NO_DEVICE =
   'The Device tab shows no Android device: none is running. The person starts one there; nothing is started for you.';
 
+/** How long a refusal said before asking holds for the press it was said about. */
+const REFUSAL_HOLD_MS = 60_000;
+
+const noRef = (ref: string): string =>
+  `There is no ${ref} in the latest reading of the device: read it again.`;
+
+/** A press by reference that would not land on its control, in the words the page tools use. */
+function reachLine(ref: string, at: ScreenRef, reach: PressReach): string | null {
+  const named = at.name === '' ? ref : `${ref} “${at.name}”`;
+  if (reach.kind === 'gone') {
+    return `${named} is no longer where the latest reading saw it. Nothing was pressed: read the device again.`;
+  }
+  if (reach.kind === 'reaches') return null;
+  const other = reach.by === '' ? 'another control with no words' : `“${reach.by}”`;
+  if (reach.kind === 'under') {
+    return `${named} takes no press itself: a press at its middle would reach ${other} beneath it. Nothing was pressed: press a control inside it, or scroll it.`;
+  }
+  return `${named} is covered by ${other} where it would be pressed. Nothing was pressed: close what covers it, then read the device again.`;
+}
+
 export class DeviceLooks implements PanelDevices {
   readonly #o: DeviceLooksOptions;
   /** Per thread and Device tab: the references of its latest reading. */
   readonly #refs = new Map<string, ReadonlyMap<string, ScreenRef>>();
+  /**
+   * Refusals said before the person was asked (`screenPress`), per thread, tab and reference:
+   * each press let through without a card (`left` of them) is refused with its line, whatever
+   * the screen is by then. A reading in between changes nothing: they were never allowed.
+   */
+  readonly #refused = new Map<
+    string,
+    { readonly line: string; readonly until: number; readonly left: number }
+  >();
 
   constructor(options: DeviceLooksOptions) {
     this.#o = options;
@@ -181,14 +210,18 @@ export class DeviceLooks implements PanelDevices {
     const serial = this.#serial(device);
     switch (act.kind) {
       case 'press': {
+        if (act.ref !== null) this.#refusedAhead(threadId, id, act.ref);
         const at = await this.#pointOf(threadId, id, serial, act);
+        if (act.ref !== null) await this.#reaches(threadId, id, serial, act.ref);
         this.#point(threadId, device, 'click', at.share);
         await android.tap(serial, at.x, at.y);
         return `Pressed ${act.ref ?? `the point ${act.x},${act.y} of the picture`} on the device.`;
       }
       case 'type': {
         if (act.ref !== null) {
+          this.#refusedAhead(threadId, id, act.ref);
           const at = await this.#pointOf(threadId, id, serial, { ref: act.ref, x: null, y: null });
+          await this.#reaches(threadId, id, serial, act.ref);
           this.#point(threadId, device, 'type', at.share);
           await android.tap(serial, at.x, at.y);
         } else this.#point(threadId, device, 'type', null);
@@ -233,6 +266,56 @@ export class DeviceLooks implements PanelDevices {
     }
   }
 
+  async screenPress(
+    threadId: string,
+    id: string,
+    device: PanelDevice,
+    ref: string,
+  ): Promise<string | null> {
+    if (device.source !== 'android' || device.serial === null) return null;
+    const at = this.#refs.get(`${threadId}|${id}`)?.get(ref);
+    const line =
+      at === undefined
+        ? noRef(ref)
+        : await this.#o.android
+            .viewTree(device.serial)
+            .then((xml) => (xml === null ? null : reachLine(ref, at, pressReach(xml, at))));
+    if (line === null) return null;
+    const key = `${threadId}|${id}|${ref}`;
+    const held = this.#refused.get(key);
+    const left = held !== undefined && held.until > Date.now() ? held.left + 1 : 1;
+    this.#refused.set(key, { line, until: Date.now() + REFUSAL_HOLD_MS, left });
+    return line;
+  }
+
+  /** A refusal said about this press before the person was asked: it holds, whatever is shown. */
+  #refusedAhead(threadId: string, id: string, ref: string): void {
+    const key = `${threadId}|${id}|${ref}`;
+    const said = this.#refused.get(key);
+    if (said === undefined) return;
+    if (said.until <= Date.now() || said.left <= 1) this.#refused.delete(key);
+    else this.#refused.set(key, { ...said, left: said.left - 1 });
+    if (said.until > Date.now()) throw new ToolError(said.line);
+  }
+
+  /**
+   * Refuses a press by reference that a fresh tree shows would not land on its control (covered,
+   * or gone). Nothing is pressed then.
+   */
+  async #reaches(threadId: string, id: string, serial: string, ref: string): Promise<void> {
+    const at = this.#refs.get(`${threadId}|${id}`)?.get(ref);
+    if (at === undefined) return;
+    const xml =
+      (await this.#o.android.viewTree(serial)) ?? (await this.#o.android.viewTree(serial));
+    if (xml === null) {
+      throw new ToolError(
+        'The device’s screen could not be read just now to check where the press lands. Nothing was pressed: try again.',
+      );
+    }
+    const line = reachLine(ref, at, pressReach(xml, at));
+    if (line !== null) throw new ToolError(line);
+  }
+
   #serial(device: PanelDevice): string {
     if (device.serial === null) throw new ToolError(NO_DEVICE);
     return device.serial;
@@ -250,11 +333,7 @@ export class DeviceLooks implements PanelDevices {
     let y: number;
     if (at.ref !== null) {
       const found = this.#refs.get(`${threadId}|${id}`)?.get(at.ref);
-      if (found === undefined) {
-        throw new ToolError(
-          `There is no ${at.ref} in the latest reading of the device: read it again.`,
-        );
-      }
+      if (found === undefined) throw new ToolError(noRef(at.ref));
       x = found.x;
       y = found.y;
     } else if (at.x !== null && at.y !== null) {

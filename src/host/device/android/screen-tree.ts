@@ -17,7 +17,20 @@ export interface ScreenRef {
   readonly x: number;
   readonly y: number;
   readonly box: ScreenBox;
+  /** The control's words, as its line says them ('' when it has none). */
+  readonly name: string;
 }
+
+/**
+ * What a press at a control's middle reaches, by the system's own tree: `reaches` the control
+ * (or something inside it, or what holds it); `covered` by another control drawn over it there;
+ * `under` when the control takes no press itself and one drawn beneath it would take it (`by`:
+ * that control's words, '' when it has none); `gone` when no control is where the reading saw it.
+ */
+export type PressReach =
+  | { readonly kind: 'reaches' }
+  | { readonly kind: 'covered' | 'under'; readonly by: string }
+  | { readonly kind: 'gone' };
 
 export interface ScreenWords {
   readonly lines: readonly string[];
@@ -150,6 +163,77 @@ function quoted(name: string): string {
   return `"${name.replace(/"/g, "'")}"`;
 }
 
+/** A view the system hands a press to: it takes clicks, long clicks or a check. */
+function takesPress(node: ViewNode): boolean {
+  return on(node, 'clickable') || on(node, 'long-clickable') || on(node, 'checkable');
+}
+
+/**
+ * Children in the order they are drawn: the dump's `drawing-order`. The dump lists children in
+ * their own order, which is not always the order they are drawn in (a sheet listed before the
+ * app is drawn over it). Without that attribute, the dump's order.
+ */
+function drawn(children: readonly ViewNode[]): ViewNode[] {
+  return children
+    .map((child, index) => {
+      const order = Number.parseInt(child.attrs['drawing-order'] ?? '', 10);
+      return { child, index, order: Number.isNaN(order) ? index : order };
+    })
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .map((entry) => entry.child);
+}
+
+const sameBox = (a: ScreenBox, b: ScreenBox): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+const holds = (box: ScreenBox, x: number, y: number): boolean =>
+  x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+
+/**
+ * What a press at `ref`'s middle reaches on a tree: among the views that hold the point, the
+ * last one drawn that takes presses. A layer drawn later that takes no presses covers nothing.
+ */
+function reachOn(tree: ViewNode, ref: Pick<ScreenRef, 'x' | 'y' | 'box'>): PressReach {
+  const targets = new Set<ViewNode>();
+  /** The views that hold a target: a press they take reaches it. */
+  const holders = new Set<ViewNode>();
+  /** Where the last target is drawn, counted in the order views are drawn. */
+  let targetAt = -1;
+  let hit: { node: ViewNode; above: readonly ViewNode[]; at: number } | null = null;
+  let count = 0;
+  const walk = (node: ViewNode, above: readonly ViewNode[]): void => {
+    const at = count++;
+    const box = boxOf(node.attrs.bounds);
+    if (box !== null && sameBox(box, ref.box) && acts(node)) {
+      targets.add(node);
+      targetAt = at;
+      for (const holder of above) holders.add(holder);
+    }
+    if (box !== null && holds(box, ref.x, ref.y) && takesPress(node)) hit = { node, above, at };
+    const next = [...above, node];
+    for (const child of drawn(node.children)) walk(child, next);
+  };
+  for (const root of drawn(tree.children)) walk(root, []);
+  if (targets.size === 0) return { kind: 'gone' };
+  const found = hit as { node: ViewNode; above: readonly ViewNode[]; at: number } | null;
+  if (
+    found === null ||
+    targets.has(found.node) ||
+    found.above.some((node) => targets.has(node)) ||
+    holders.has(found.node)
+  ) {
+    return { kind: 'reaches' };
+  }
+  const by = ownName(found.node) || innerWords(found.node);
+  return { kind: found.at > targetAt ? 'covered' : 'under', by };
+}
+
+/** What a press at a control's middle reaches now, from a fresh dump (`PressReach`). */
+export function pressReach(xml: string, ref: Pick<ScreenRef, 'x' | 'y' | 'box'>): PressReach {
+  const tree = parseViewTree(xml);
+  return tree === null ? { kind: 'gone' } : reachOn(tree, ref);
+}
+
 /**
  * The screen in words: one line per text and per control, in the order the screen holds them;
  * a control's own label is said on its line and not again. `screen` is the screen's size as
@@ -195,11 +279,15 @@ export function screenWords(
       if (control) {
         const ref = `d${refs.size + 1}`;
         parts.push(`[${ref}]`);
-        refs.set(ref, {
+        const at = {
           x: Math.round(box.x + box.width / 2),
           y: Math.round(box.y + box.height / 2),
           box,
-        });
+          name,
+        };
+        refs.set(ref, at);
+        // Another control drawn over its middle takes a press meant for it.
+        if (tree !== null && reachOn(tree, at).kind === 'covered') parts.push('(covered)');
       }
       if (on(node, 'checkable')) parts.push(on(node, 'checked') ? 'checked' : 'not checked');
       if (on(node, 'selected')) parts.push('selected');

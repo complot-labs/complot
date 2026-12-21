@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { AndroidStatus } from '../../shared/android';
 import type { DeviceAgentPointer } from '../../shared/device';
@@ -34,12 +36,16 @@ const RUNNING: AndroidStatus = {
 
 const TREE = `<hierarchy rotation="0"><node class="android.widget.FrameLayout" package="host.exp.exponent" bounds="[0,0][1080,2400]"><node class="android.widget.TextView" text="Pressed 0 times" bounds="[380,1200][700,1250]" /><node class="android.view.ViewGroup" content-desc="Count" clickable="true" bounds="[440,1300][640,1400]"><node class="android.widget.TextView" text="Count" bounds="[480,1320][600,1380]" /></node></node></hierarchy>`;
 
+/** A tree the emulator dumped (`android/fixtures`). */
+const real = (name: string): string =>
+  readFileSync(join(import.meta.dirname, 'android', 'fixtures', `${name}.xml`), 'utf8');
+
 function looksOver(status: AndroidStatus = RUNNING) {
   const android = {
     status: vi.fn(async () => status),
     shownScreen: vi.fn(async () => ({ width: 1080, height: 2400, side: false })),
     bundlingSince: vi.fn(() => null as number | null),
-    viewTree: vi.fn(async () => TREE),
+    viewTree: vi.fn(async (): Promise<string | null> => TREE),
     still: vi.fn(async () => null),
     tap: vi.fn(async () => undefined),
     swipe: vi.fn(async () => undefined),
@@ -108,6 +114,51 @@ describe('the Device tab, as a Code thread’s agent sees it', () => {
     await expect(
       looks.act('a', 'device', DEVICE, { kind: 'press', ref: null, x: 900, y: 640 }),
     ).rejects.toThrow(/off the screen/);
+  });
+
+  it('never presses a control another one covers: refused before the person is asked, and held', async () => {
+    const { looks, android } = looksOver();
+    android.shownScreen.mockResolvedValue({ width: 1080, height: 2424, side: false });
+    android.viewTree.mockResolvedValue(real('menu-over-app'));
+    const words = await looks.read('a', 'device', DEVICE, null);
+    const count = /button "Count" \[(d\d+)\] \(covered\)/.exec(words)?.[1] ?? '';
+    expect(count).not.toBe('');
+    const press = { kind: 'press', ref: count, x: null, y: null } as const;
+    // Asked for with no card first: the line says what covers it.
+    const line = await looks.screenPress('a', 'device', DEVICE, count);
+    expect(line).toBe(
+      `${count} “Count” is covered by “Reload” where it would be pressed. Nothing was pressed: close what covers it, then read the device again.`,
+    );
+    // The press let through without a card is refused, even once the menu is gone.
+    android.viewTree.mockResolvedValue(real('app'));
+    await expect(looks.act('a', 'device', DEVICE, press)).rejects.toThrow(line ?? '');
+    expect(android.tap).not.toHaveBeenCalled();
+    // Pressed without asking first (a mode that does not ask): a fresh tree decides.
+    android.viewTree.mockResolvedValue(real('menu-over-app'));
+    await expect(looks.act('a', 'device', DEVICE, press)).rejects.toThrow(/covered by “Reload”/);
+    expect(android.tap).not.toHaveBeenCalled();
+    // A reference the reading never gave is refused before asking too.
+    expect(await looks.screenPress('a', 'device', DEVICE, 'd99')).toMatch(/There is no d99/);
+    await expect(
+      looks.act('a', 'device', DEVICE, { kind: 'press', ref: 'd99', x: null, y: null }),
+    ).rejects.toThrow(/There is no d99/);
+    // A point of the picture is the agent's own aim: pressed where it says.
+    await looks.act('a', 'device', DEVICE, { kind: 'press', ref: null, x: 288, y: 640 });
+    expect(android.tap).toHaveBeenCalledTimes(1);
+  });
+
+  it('presses a control on the plain screen, under full-screen layers that take no presses', async () => {
+    const { looks, android } = looksOver();
+    android.shownScreen.mockResolvedValue({ width: 1080, height: 2424, side: false });
+    android.viewTree.mockResolvedValue(real('app'));
+    const words = await looks.read('a', 'device', DEVICE, null);
+    const count = /button "Count" \[(d\d+)\]/.exec(words)?.[1] ?? '';
+    expect(await looks.screenPress('a', 'device', DEVICE, count)).toBe(null);
+    expect(
+      await looks.act('a', 'device', DEVICE, { kind: 'press', ref: count, x: null, y: null }),
+    ).toBe(`Pressed ${count} on the device.`);
+    // The middle of Count, [364,465][717,620] in the dump.
+    expect(android.tap).toHaveBeenCalledWith('emulator-5554', 541, 543);
   });
 
   it('types without repeating the text, presses keys by their names, turns only what turns', async () => {

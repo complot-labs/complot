@@ -15,6 +15,7 @@ import {
   webOrigin,
 } from '../../shared/browser';
 import type { Translation } from '../../shared/i18n';
+import { panelToolOf } from '../../shared/panel/words';
 import type {
   ApprovalRequest,
   ToolCallContext,
@@ -25,7 +26,15 @@ import type {
 import { ToolError } from '../tools/types';
 import type { BrowserCore } from './core';
 import { clean, describeNode, findNodes, namePressables, paginate, renderOutline } from './outline';
-import { delay, errorText, type PageProblem, Pilot, type Settled, type Target } from './pilot';
+import {
+  delay,
+  errorText,
+  type PageProblem,
+  type PhoneScroll,
+  Pilot,
+  type Settled,
+  type Target,
+} from './pilot';
 import {
   type ControlFacts,
   classify,
@@ -410,6 +419,41 @@ export class BrowserTools {
       onRevoke: (grant) => this.#grants.delete(grant.id),
       tools: this.#panelTools(),
     };
+  }
+
+  /**
+   * A side panel call about to be asked about that acts on nothing (`RequestScreen`): on the
+   * thread's Device tab, named by its tab id, a tool a phone has no use for (a hover, a drag, a
+   * press with another button or keys held), which answers its line at once; or an Android
+   * press by reference that would land on something else, refused before it is made. `null`
+   * for anything else: it is asked about as usual.
+   */
+  async screenPanel(threadId: string, name: string, input: string | null): Promise<string | null> {
+    const tool = panelToolOf(name);
+    if (tool === null || !['click', 'type', 'hover', 'drag'].includes(tool)) return null;
+    let fields: Input;
+    try {
+      const parsed: unknown = JSON.parse(input ?? '{}');
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+      fields = parsed as Input;
+    } catch {
+      return null;
+    }
+    let target: { id: string; device: PanelDevice; thread: string } | null;
+    try {
+      target = this.#deviceTarget(str(fields.tabId), parsePanelOptions({ thread: threadId }));
+    } catch {
+      return null;
+    }
+    if (target === null) return null;
+    const phone = phoneLine(tool, fields);
+    if (phone !== null) return phone;
+    const ref = str(fields.ref);
+    const devices = this.#o.panelDevices?.() ?? null;
+    if (target.device.source !== 'android' || ref === null || devices?.screenPress === undefined) {
+      return null;
+    }
+    return devices.screenPress(target.thread, target.id, target.device, ref);
   }
 
   /** The pilot of a tab, created on first use. */
@@ -909,6 +953,8 @@ export class BrowserTools {
       return null;
     }
     const { id, device, thread } = target;
+    const phone = phoneLine(name, input);
+    if (phone !== null) return phone;
     const devices = this.#o.panelDevices?.() ?? null;
     if (devices === null) throw new ToolError('The Device tab cannot be looked at here.');
     const agent = context.grant.sessionKey;
@@ -1308,6 +1354,8 @@ export class BrowserTools {
   async #click(input: Input, context: Context): Promise<ToolResult> {
     const ref = str(input.ref) ?? '';
     return this.#onTab(input, context, 'Clicking', true, async (pilot, tab) => {
+      const phone = tab.profile === 'device' ? phoneLine('click', input) : null;
+      if (phone !== null) return phone;
       const target = await pilot.target(ref);
       const facts = await pilot.call<ControlFacts>(target, CONTROL_FACTS, [false]);
       await this.#gateAct(tab, facts, this.#o.strings().verbClick, context);
@@ -1348,6 +1396,7 @@ export class BrowserTools {
   async #hover(input: Input, context: Context): Promise<ToolResult> {
     const ref = str(input.ref) ?? '';
     return this.#onTab(input, context, 'Pointing', true, async (pilot, tab) => {
+      if (tab.profile === 'device') return PHONE_HOVER;
       const target = await pilot.target(ref);
       const point = await pilot.point(target);
       this.#show(
@@ -1400,7 +1449,12 @@ export class BrowserTools {
         { kind: 'type', x: point.x, y: point.y, box: point.box, label },
         context,
       );
-      await pilot.focus(target).catch(async () => pilot.click(point.x, point.y, 'left', 1, 0));
+      await pilot.focus(target).catch(async () => {
+        if (tab.profile !== 'device') return pilot.click(point.x, point.y, 'left', 1, 0);
+        // A phone's field takes a finger, at the size the phone is drawn.
+        const shrink = this.#o.panelDevices?.()?.shrink(tab.id) ?? 1;
+        return pilot.tap(point.x * shrink, point.y * shrink, 1);
+      });
       const hadText = input.clear === false ? false : await pilot.call<boolean>(target, SELECT_ALL);
       if (input.clear === false) {
         await pilot.call(
@@ -1552,12 +1606,23 @@ export class BrowserTools {
         Math.round((direction === 'left' || direction === 'right' ? vw : vh) * 0.8);
       const deltaX = direction === 'left' ? -amount : direction === 'right' ? amount : 0;
       const deltaY = direction === 'up' ? -amount : direction === 'down' ? amount : 0;
-      this.#show(
-        pilot,
-        tab,
-        { kind: 'scroll', x, y, box: null, label: `Scrolling ${direction}` },
-        context,
-      );
+      const label = `Scrolling ${direction}`;
+      if (tab.profile === 'device') {
+        // A phone has no wheel: a finger's swipe moves the nearest list under it, else the page.
+        const swiped = await pilot.swipeScroll(
+          ref === null ? null : await pilot.target(ref),
+          x,
+          y,
+          deltaX,
+          deltaY,
+        );
+        // The pointer shows where the finger went (with no ref, maybe on the list, not the middle).
+        const at = ref === null ? { x: swiped.x, y: swiped.y } : { x, y };
+        this.#show(pilot, tab, { kind: 'scroll', ...at, box: null, label }, context);
+        await delay(250, context.signal);
+        return result(swipeLine(direction ?? 'down', swiped), tab);
+      }
+      this.#show(pilot, tab, { kind: 'scroll', x, y, box: null, label }, context);
       await pilot.mouse('mouseMoved', x, y);
       await pilot.mouse('mouseWheel', x, y, { deltaX, deltaY });
       await delay(250, context.signal);
@@ -1569,6 +1634,7 @@ export class BrowserTools {
     const from = str(input.from) ?? '';
     const to = str(input.to) ?? '';
     return this.#onTab(input, context, 'Dragging', true, async (pilot, tab) => {
+      if (tab.profile === 'device') return PHONE_DRAG;
       const source = await pilot.target(from);
       const destination = await pilot.target(to);
       const kind = await pilot.call<ElementKind>(source, ELEMENT_KIND);
@@ -2380,6 +2446,26 @@ function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+const PHONE_HOVER =
+  'A phone has no pointer to rest on a control. read gives its controls; click presses one.';
+const PHONE_DRAG =
+  'A phone is not dragged with a pointer here. scroll moves what a finger would move; click presses.';
+const PHONE_BUTTON = 'A phone has one kind of press: click with no button and no keys held.';
+
+/**
+ * What a tool that needs a pointer answers on a phone (the Device tab, either source), at once
+ * and without acting; `null` for the tools a phone takes.
+ */
+export function phoneLine(tool: string, input: Readonly<Record<string, unknown>>): string | null {
+  if (tool === 'hover') return PHONE_HOVER;
+  if (tool === 'drag') return PHONE_DRAG;
+  if (tool !== 'click') return null;
+  const button = str(input.button);
+  return (button !== null && button !== 'left') || modifierBits(input.modifiers) !== 0
+    ? PHONE_BUTTON
+    : null;
+}
+
 function modifierBits(value: unknown): number {
   if (!Array.isArray(value)) return 0;
   const bits: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
@@ -2456,6 +2542,16 @@ async function scrollLine(pilot: Pilot): Promise<string> {
   if (m === null) return '';
   const v = m.cssVisualViewport;
   return ` Now at ${Math.round(v.pageX)},${Math.round(v.pageY)} of ${Math.round(m.cssContentSize.width)}×${Math.round(m.cssContentSize.height)}.`;
+}
+
+/** What a swipe on a phone's page moved, and where it left it. */
+export function swipeLine(direction: string, swiped: PhoneScroll): string {
+  const what = swiped.list ? 'The list' : 'The page';
+  if (swiped.moved === 0) {
+    if (swiped.end === 0) return 'Nothing there scrolls: the page fits the screen.';
+    return `${what} did not move: it is at its ${swiped.at === 0 ? 'start' : 'end'} (${swiped.at} of ${swiped.end}).`;
+  }
+  return `Scrolled ${direction} ${Math.abs(swiped.moved)} pixels. ${what} is now at ${swiped.at} of ${swiped.end}.`;
 }
 
 /** Readable text as lines: no runs of blank lines, no trailing spaces. */

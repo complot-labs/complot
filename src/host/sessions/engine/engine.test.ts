@@ -408,6 +408,50 @@ describe('session engine: requests', () => {
     ]);
   });
 
+  it('lets a call that acts on nothing through without a card, and asks about the rest', async () => {
+    const { harness, driver, engine } = await setup();
+    const screened: unknown[] = [];
+    const remove = engine.addRequestScreen((call) => {
+      screened.push(call);
+      return call.input?.includes('"d14"') === true ? 'd14 is covered by “Reload”.' : null;
+    });
+    const thread = await engine.createThread(threadParams());
+    await engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
+    await settle();
+    const call = (id: string, input: string) => {
+      const detail = { type: 'generic' as const, input, output: null };
+      driver.last.emit({
+        type: 'tool',
+        id,
+        tool: tool('complot-panel_click', { category: 'browser', detail }),
+      });
+      return driver.last.ask({ toolId: id, title: 'complot-panel_click', detail });
+    };
+    const covered = '{"tabId":"device","ref":"d14"}';
+    await expect(call('p1', covered)).resolves.toEqual({
+      choiceId: 'allow',
+      text: null,
+      picks: {},
+    });
+    expect(items(harness, thread.id).filter((i) => i.kind === 'request')).toEqual([]);
+    expect(engine.thread({ id: thread.id })?.state).toBe('running');
+    // A press that lands where it should is asked about as usual.
+    void call('p2', '{"tabId":"device","ref":"d2"}').catch(() => null);
+    await sleep(20);
+    const asked = items(harness, thread.id).flatMap((i) =>
+      i.kind === 'request' ? [i.request.title] : [],
+    );
+    expect(asked).toEqual(['Press on the device']);
+    expect(screened).toEqual([
+      { threadId: thread.id, tool: 'complot-panel_click', input: covered },
+      { threadId: thread.id, tool: 'complot-panel_click', input: '{"tabId":"device","ref":"d2"}' },
+    ]);
+    // The app's own asks are never screened.
+    void engine.ask(thread.id, personRequest(), new AbortController().signal).catch(() => null);
+    expect(screened).toHaveLength(2);
+    remove();
+  });
+
   it('validates question answers and records what was picked', async () => {
     const { harness, driver, engine } = await setup();
     const thread = await engine.createThread(threadParams());

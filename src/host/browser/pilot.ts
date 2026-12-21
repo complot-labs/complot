@@ -152,6 +152,67 @@ const COVER_CHECK = `function (target) {
 }`;
 const LOAD_WAIT_MS = 10_000;
 
+/** Where a swipe on a phone's page left what it moved (`swipeScroll`). */
+export interface PhoneScroll {
+  /** A list (something inside the page that scrolls), not the page itself. */
+  readonly list: boolean;
+  /** Pixels it moved along the swipe's axis (negative: up or left). */
+  readonly moved: number;
+  /** Where it is now along that axis, and how far it goes. */
+  readonly at: number;
+  readonly end: number;
+  /** Where the finger went, in the page's viewport pixels. */
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Runs in the page (`this` is the element, or nothing): from the element (or what is at the
+ * point) up to the first box that scrolls on the swipe's axis, else the page; moved at once.
+ * With no element, where nothing at the point scrolls and the page fits, the finger goes where
+ * a person would put it: on the largest box in view that scrolls that way.
+ */
+export const PHONE_SCROLL = `function (x, y, dx, dy) {
+  const axis = dy !== 0 ? 'y' : 'x';
+  const page = document.scrollingElement || document.documentElement;
+  const room = (el) => axis === 'y' ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+  const scrolls = (el) => {
+    const style = getComputedStyle(el);
+    const overflow = axis === 'y' ? style.overflowY : style.overflowX;
+    return room(el) > 1 && /auto|scroll|overlay/.test(overflow);
+  };
+  const given = this && this.nodeType === 1;
+  let el = given ? this : document.elementFromPoint(x, y);
+  while (el && el !== page && el !== document.body && !scrolls(el)) {
+    const root = el.getRootNode ? el.getRootNode() : null;
+    el = el.parentElement || (root && root.host) || null;
+  }
+  let box = el && el !== page && el !== document.body ? el : page;
+  if (box === page && !given && room(page) <= 1) {
+    let best = 0;
+    for (const each of document.querySelectorAll('*')) {
+      if (!scrolls(each)) continue;
+      const r = each.getBoundingClientRect();
+      const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+      const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      if (w <= 0 || h <= 0 || w * h <= best) continue;
+      best = w * h;
+      box = each;
+      x = Math.max(r.left, 0) + w / 2;
+      y = Math.max(r.top, 0) + h / 2;
+    }
+  }
+  const before = axis === 'y' ? box.scrollTop : box.scrollLeft;
+  box.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+  const after = axis === 'y' ? box.scrollTop : box.scrollLeft;
+  return { list: box !== page, moved: Math.round(after - before), at: Math.round(after), end: Math.max(0, Math.round(room(box))), x, y };
+}`;
+
+/** The debugger's mouse input: a phone's page (the Device tab's web build) never takes it. */
+const MOUSE_INPUT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchDragEvent']);
+export const PHONE_NO_MOUSE =
+  'The device’s page is a phone: it takes a finger, not a mouse. click presses, scroll moves, type types.';
+
 /**
  * Drives one tab through its in-process debugger (never a debugging port):
  * reads the accessibility tree, keeps element references, and performs
@@ -202,6 +263,11 @@ export class Pilot {
     params: Record<string, unknown> | null = null,
     sessionId: string | null = null,
   ): Promise<T> {
+    // A page told it is a phone never answers a scripted mouse: the call would wait out the
+    // engine's limit. Refused here, at once, whatever path sent it.
+    if (MOUSE_INPUT.has(method) && this.#core.engineTab(this.tabId)?.profile === 'device') {
+      return Promise.reject(new ToolError(PHONE_NO_MOUSE));
+    }
     return this.#core.call('cdp', { tabId: this.tabId, method, params, sessionId }) as Promise<T>;
   }
 
@@ -522,6 +588,29 @@ export class Pilot {
       await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
+  }
+
+  /**
+   * What a finger's swipe moves on a phone's page, moved by the page's own scrolling: the
+   * nearest thing that scrolls on that axis from `target` (else from the point, in top-page
+   * viewport pixels), or the page itself; with no target, where neither moves, the largest
+   * box in view that scrolls. The answer says where the finger went (`PHONE_SCROLL`).
+   */
+  async swipeScroll(
+    target: Target | null,
+    x: number,
+    y: number,
+    deltaX: number,
+    deltaY: number,
+  ): Promise<PhoneScroll> {
+    const args = [x, y, deltaX, deltaY];
+    const moved =
+      target === null
+        ? await this.evaluate<PhoneScroll>(`(${PHONE_SCROLL}).apply(null, ${JSON.stringify(args)})`)
+        : await this.call<PhoneScroll>(target, PHONE_SCROLL, args);
+    if (moved === null || typeof moved !== 'object')
+      throw new ToolError('The page did not scroll.');
+    return moved;
   }
 
   /** Presses a chord such as `Enter` or `Control+A`. */
