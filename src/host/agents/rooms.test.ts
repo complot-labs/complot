@@ -143,7 +143,7 @@ describe('rooms', () => {
     expect(hosted).toMatchObject({ agentId: chief.id, mentions: [writer.id] });
     expect(answered).toMatchObject({ agentId: writer.id, replyTo: hosted?.id });
     const prompt = users(items(answered?.threadId as string)).at(-1)?.text ?? '';
-    expect(prompt).toContain('Lead mentioned you in the room:\n> ');
+    expect(prompt).toContain('Lead (an agent, not the person) mentioned you in the room:\n> ');
     const tools = hub.tools(`thread:${hosted?.threadId}`).map((t) => `${t.toolset}.${t.name}`);
     expect(tools).toContain('agents.mention');
     await say(chief.id, 'hello');
