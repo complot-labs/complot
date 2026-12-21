@@ -881,6 +881,8 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   // person picked by hand, or holds, stays in front. The page it showed closed: it follows the
   // agent again; with no page left, the conversation comes back.
   useEffect(() => {
+    // Opened at launch as it was at the quit: a browser that cannot be reached shows no page.
+    if (phase === 'error') closeStage();
     if (phase !== 'ready') return;
     if (pageId === null) {
       closeStage();

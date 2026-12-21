@@ -17,6 +17,8 @@ import {
 const PAGE_PRELOAD = join(import.meta.dirname, '../preload/page.cjs');
 const FETCH_MS = 20_000;
 const FETCH_REDIRECTS = 5;
+/** The least time between two writes of one profile's storage to disk. */
+const FLUSH_GAP_MS = 5000;
 /** What a sign-in may have stored for a site, besides its cookies. */
 const SITE_DATA = [
   'localStorage',
@@ -56,6 +58,10 @@ export class Profiles {
   readonly #o: ProfilesOptions;
   readonly #sessions = new Map<ProfileId, Session>();
   readonly #rules = new Map<ProfileId, Rules>();
+  readonly #flushes = new Map<
+    ProfileId,
+    { at: number; timer: ReturnType<typeof setTimeout> | null }
+  >();
   readonly #userAgent: string;
 
   constructor(options: ProfilesOptions) {
@@ -76,6 +82,36 @@ export class Profiles {
     this.#harden(profile, ses);
     this.#sessions.set(profile, ses);
     return ses;
+  }
+
+  /**
+   * Writes what a profile's pages stored (cookies, site storage) to disk now rather than when
+   * the engine gets round to it, at most every few seconds: a sign-in made a moment ago is still
+   * there after a crash or a forced close. A profile with no storage open has nothing to write.
+   */
+  flush(profile: ProfileId): void {
+    const ses = this.#sessions.get(profile);
+    if (ses === undefined) return;
+    const state = this.#flushes.get(profile) ?? { at: 0, timer: null };
+    this.#flushes.set(profile, state);
+    if (state.timer !== null) return;
+    const run = (): void => {
+      state.timer = null;
+      state.at = Date.now();
+      writeOut(ses);
+    };
+    const wait = state.at + FLUSH_GAP_MS - Date.now();
+    if (wait <= 0) run();
+    else state.timer = setTimeout(run, wait);
+  }
+
+  /** Every open profile's storage to disk now: the app is quitting. */
+  flushAll(): void {
+    for (const state of this.#flushes.values()) {
+      if (state.timer !== null) clearTimeout(state.timer);
+      state.timer = null;
+    }
+    for (const ses of this.#sessions.values()) writeOut(ses);
   }
 
   setRules(profile: ProfileId, allow: readonly string[], deny: readonly string[]): void {
@@ -299,6 +335,12 @@ export class Profiles {
     }
     return null;
   }
+}
+
+/** A profile's cookies and site storage, written to its folder on disk. */
+function writeOut(ses: Session): void {
+  void ses.cookies.flushStore().catch(() => undefined);
+  ses.flushStorageData();
 }
 
 function uniquePath(dir: string, name: string): string {

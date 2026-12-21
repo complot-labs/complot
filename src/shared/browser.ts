@@ -137,6 +137,38 @@ export interface BrowserTab extends EngineTab {
   readonly signIn?: boolean;
   /** Set while an agent acts on the tab (and briefly after). */
   readonly agent: TabAgent | null;
+  /**
+   * An agent's page in front: the one its agent used last (acted on, or opened), kept across a
+   * quit. Absent on every other page.
+   */
+  readonly front?: boolean;
+}
+
+/** One page of a tab's history, as it is kept across a quit: its address and its title. */
+export interface KeptEntry {
+  readonly url: string;
+  readonly title: string;
+}
+
+/**
+ * A tab of an agent's browser as it is kept across a quit (`src/host/browser/kept-tabs.ts`):
+ * where it is, its back and forward, and its place among the others. Never the page's own state
+ * (what was typed in it): only addresses and titles.
+ */
+export interface KeptTab {
+  readonly id: string;
+  readonly profile: ProfileId;
+  readonly openedBy: 'person' | 'agent' | 'page';
+  readonly openerId: string | null;
+  /** Its place among the profile's tabs: they are shown oldest first. */
+  readonly createdAt: number;
+  readonly title: string;
+  readonly favicon: string | null;
+  /** Its history, oldest first, and the page of it shown (`index`). */
+  readonly entries: readonly KeptEntry[];
+  readonly index: number;
+  /** The page its browser shows in front (`BrowserTab.front`). */
+  readonly front: boolean;
 }
 
 export interface TabMemory {
@@ -294,6 +326,16 @@ export type BrowserEngineContract = {
       devtools: { params: { readonly tabId: string }; result: void };
       /** Brings an asleep tab back. */
       wake: { params: { readonly tabId: string }; result: EngineTab };
+      /**
+       * What is kept of these tabs across a quit (`front` is the host's to say: always false
+       * here). Only an agent's tabs; a tab with no web address is left out.
+       */
+      kept: { params: { readonly tabIds: readonly string[] }; result: readonly KeptTab[] };
+      /**
+       * Brings back the tabs kept from before a quit, asleep: nothing loads until a tab is shown
+       * or used. A tab whose id is open already, or that the engine refuses, is left out.
+       */
+      restore: { params: { readonly tabs: readonly KeptTab[] }; result: readonly EngineTab[] };
       /** One protocol command on the tab's in-process debugger. */
       cdp: {
         params: {

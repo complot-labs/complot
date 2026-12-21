@@ -8,7 +8,7 @@ import {
   WebContentsView,
 } from 'electron';
 import type { Logger } from '../../node/log';
-import type { EngineTab, LoadError, ProfileId, Rect } from '../../shared/browser';
+import type { EngineTab, KeptEntry, LoadError, ProfileId, Rect } from '../../shared/browser';
 import { keepOwnNavigationRules } from '../security';
 import { LoadKeys } from './load-keys';
 
@@ -20,7 +20,8 @@ const ERR_ABORTED = -3;
 
 export interface TabHooks {
   readonly log: Logger;
-  readonly session: Session;
+  /** Its profile's storage, made on first use: a tab kept asleep makes none. */
+  readonly session: () => Session;
   /** Why a navigation to this URL is refused, or `null`. */
   readonly refusal: (url: string, isMainFrame: boolean) => string | null;
   readonly changed: (tab: Tab) => void;
@@ -57,8 +58,10 @@ export class Tab {
   readonly profile: ProfileId;
   readonly openedBy: EngineTab['openedBy'];
   readonly openerId: string | null;
-  readonly createdAt = Date.now();
+  readonly createdAt: number;
   readonly #hooks: TabHooks;
+  /** Brought back from before a quit and not shown or used since: nothing of it is loaded yet. */
+  #untouched = false;
   #view: WebContentsView | null = null;
   /**
    * What holds the view on the app window: it cuts what is drawn of the page
@@ -109,12 +112,58 @@ export class Tab {
     openedBy: EngineTab['openedBy'],
     openerId: string | null,
     hooks: TabHooks,
+    createdAt = Date.now(),
   ) {
     this.id = id;
     this.profile = profile;
     this.openedBy = openedBy;
     this.openerId = openerId;
     this.#hooks = hooks;
+    this.createdAt = createdAt;
+  }
+
+  /**
+   * Comes back as it was kept before a quit, asleep: its address, title and icon are known and
+   * its history waits for the first time it is shown or used, which loads its page.
+   */
+  keep(kept: {
+    readonly entries: readonly KeptEntry[];
+    readonly index: number;
+    readonly title: string;
+    readonly favicon: string | null;
+  }): void {
+    const entry = kept.entries[kept.index];
+    if (this.#view !== null || entry === undefined) return;
+    this.#history = {
+      entries: kept.entries.map(({ url, title }) => ({ url, title })),
+      index: kept.index,
+    };
+    this.#state.url = entry.url;
+    this.#state.title = kept.title;
+    this.#state.favicon = kept.favicon;
+    this.#untouched = true;
+  }
+
+  /** Kept from before a quit and not loaded since. */
+  get untouched(): boolean {
+    return this.#untouched;
+  }
+
+  /** Its history as it is kept across a quit: addresses and titles only, never a page's state. */
+  history(): { entries: KeptEntry[]; index: number } {
+    const contents = this.contents;
+    const source =
+      contents === null
+        ? this.#history
+        : {
+            entries: contents.navigationHistory.getAllEntries(),
+            index: contents.navigationHistory.getActiveIndex(),
+          };
+    if (source === null || source.entries.length === 0) return { entries: [], index: 0 };
+    return {
+      entries: source.entries.map((entry) => ({ url: entry.url, title: entry.title })),
+      index: Math.min(Math.max(0, source.index), source.entries.length - 1),
+    };
   }
 
   get contents(): Electron.WebContents | null {
@@ -172,9 +221,10 @@ export class Tab {
   wake(): Electron.WebContents {
     const current = this.contents;
     if (current !== null) return current;
+    this.#untouched = false;
     const view = new WebContentsView({
       webPreferences: {
-        session: this.#hooks.session,
+        session: this.#hooks.session(),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -686,7 +736,7 @@ export class Tab {
       if (url.startsWith('data:')) {
         if (url.length <= FAVICON_MAX_BYTES * 1.4) this.#state.favicon = url;
       } else {
-        const response = await this.#hooks.session.fetch(url, { credentials: 'include' });
+        const response = await this.#hooks.session().fetch(url, { credentials: 'include' });
         const type = response.headers.get('content-type') ?? 'image/x-icon';
         const body = Buffer.from(await response.arrayBuffer());
         if (!response.ok || !type.startsWith('image/') || body.length > FAVICON_MAX_BYTES) return;

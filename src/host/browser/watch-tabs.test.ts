@@ -35,6 +35,8 @@ function toolsOver(tabs: EngineTab[]) {
     onTab: () => () => undefined,
     listSync: () => tabs,
     engineTab: (id: string) => tabs.find((tab) => tab.id === id) ?? null,
+    // No page was used yet: none is in front.
+    front: () => null,
     held: () => false,
     agentActing: () => undefined,
     agentDone: () => undefined,
