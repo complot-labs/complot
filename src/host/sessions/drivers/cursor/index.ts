@@ -151,7 +151,9 @@ export function entryOf(path: string): { node: string; script: string; version: 
  * per-session flag approves whole servers (`--approve-mcps`, 2026.12.15): neither names one
  * tool of one session, so such a server would ask before every look.
  */
-export function withoutAhead(servers: SessionOptions['toolServers']): SessionOptions['toolServers'] {
+export function withoutAhead(
+  servers: SessionOptions['toolServers'],
+): SessionOptions['toolServers'] {
   return servers.filter((server) => server.allowAhead === undefined);
 }
 

@@ -226,7 +226,11 @@ export async function panelTestHook(sessions: SessionsService, log: Logger): Pro
     const pick = models?.options.find((option) => option.id.includes(spec.model));
     if (models === undefined || pick === undefined) throw new Error(`no model ${spec.model}`);
     for (const wanted of spec.threads) {
-      const controls = { ...cheapest(available), [models.id]: pick.id, permissionMode: wanted.mode };
+      const controls = {
+        ...cheapest(available),
+        [models.id]: pick.id,
+        permissionMode: wanted.mode,
+      };
       const thread = await sessions.createThread({
         scope: { kind: 'scratch' },
         cwd: spec.cwd,
@@ -266,7 +270,9 @@ export async function panelTestHook(sessions: SessionsService, log: Logger): Pro
           requests: items.filter((item) => item.kind === 'request').length,
           steps: items.flatMap((item) => {
             if (item.kind === 'tool') {
-              return [`${item.tool.name} [${item.tool.category}]: ${item.tool.title} (${item.tool.status})`];
+              return [
+                `${item.tool.name} [${item.tool.category}]: ${item.tool.title} (${item.tool.status})`,
+              ];
             }
             if (item.kind === 'request') {
               return [`request: ${item.request.title} -> ${item.request.answeredWith ?? '-'}`];

@@ -138,7 +138,8 @@ export const schemaStrings = defineStrings({
     tabMemory: 'In use',
     cardBrowserAgents: 'Code threads',
     codeLook: 'See side panel pages',
-    codeLookTip: 'Reading a page never asks; pressing, typing or going elsewhere asks as the thread’s mode does',
+    codeLookTip:
+      'Reading a page never asks; pressing, typing or going elsewhere asks as the thread’s mode does',
 
     // Privacy
     cardNetwork: 'What leaves this computer',
@@ -287,7 +288,8 @@ export const schemaStrings = defineStrings({
     tabMemory: 'En uso',
     cardBrowserAgents: 'Hilos de Código',
     codeLook: 'Ver páginas del panel lateral',
-    codeLookTip: 'Leer una página nunca pregunta; pulsar, escribir o ir a otra dirección pregunta según el modo del hilo',
+    codeLookTip:
+      'Leer una página nunca pregunta; pulsar, escribir o ir a otra dirección pregunta según el modo del hilo',
 
     cardNetwork: 'Qué sale de este equipo',
     cardSites: 'Permisos de sitios',

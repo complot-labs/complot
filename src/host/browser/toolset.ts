@@ -144,7 +144,15 @@ export function parsePanelOptions(raw: unknown): BrowserToolOptions {
  * by the coding tool's own per-tool means (`ToolServerRef.allowAhead`). Every other tool of
  * the toolset acts on the person's page and follows the thread's access mode.
  */
-export const PANEL_LOOKS = ['tabs', 'read', 'text', 'find', 'wait', 'screenshot', 'console'] as const;
+export const PANEL_LOOKS = [
+  'tabs',
+  'read',
+  'text',
+  'find',
+  'wait',
+  'screenshot',
+  'console',
+] as const;
 
 type Strings = Translation<(typeof browserStrings)['en']>;
 type Context = ToolCallContext<BrowserToolOptions>;

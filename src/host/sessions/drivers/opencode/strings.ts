@@ -51,7 +51,8 @@ export const openCodeStrings = defineStrings({
     model: 'Modelo',
     permissions: 'Permisos',
     askFirst: 'Preguntar antes',
-    askFirstHint: 'Pregunta antes de editar, ejecutar comandos, salir del proyecto o actuar en una página',
+    askFirstHint:
+      'Pregunta antes de editar, ejecutar comandos, salir del proyecto o actuar en una página',
     asConfigured: 'Según su configuración',
     asConfiguredHint: 'Los permisos de OpenCode, sin cambios',
     free: 'Gratis',

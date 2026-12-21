@@ -34,11 +34,7 @@ function tabOf(state: Partial<EngineTab> & { id: string }): EngineTab {
 
 type Cdp = (method: string, params: Record<string, unknown> | null) => unknown;
 
-function panelOver(
-  tabs: EngineTab[],
-  panels: Record<string, PanelPage[]>,
-  cdp: Cdp = () => ({}),
-) {
+function panelOver(tabs: EngineTab[], panels: Record<string, PanelPage[]>, cdp: Cdp = () => ({})) {
   const calls: { method: string; params: unknown }[] = [];
   const listeners = new Set<(event: unknown) => void>();
   const emit = (tabId: string, method: string, params: unknown): void => {
@@ -69,7 +65,15 @@ function panelOver(
     },
   };
   const log = { child: () => log, info() {}, warn() {}, error() {}, debug() {} };
-  const strings = new Proxy({}, { get: () => (...args: unknown[]) => args.join(' ') });
+  const strings = new Proxy(
+    {},
+    {
+      get:
+        () =>
+        (...args: unknown[]) =>
+          args.join(' '),
+    },
+  );
   const tools = new BrowserTools({
     core: core as unknown as BrowserCore,
     sites: { rule: () => null } as unknown as SiteRules,
@@ -262,7 +266,8 @@ describe('the side panel’s toolset', () => {
     expect(shots.at(-1)).toMatchObject({ clip: { y: 1800, height: 200 } });
     const scrolled = calls.some(
       (call) =>
-        call.method === 'cdp' && /scroll|dispatchMouse/i.test(String((call.params as { method: string }).method)),
+        call.method === 'cdp' &&
+        /scroll|dispatchMouse/i.test(String((call.params as { method: string }).method)),
     );
     expect(scrolled).toBe(false);
   });
@@ -277,7 +282,10 @@ describe('a page’s console, in words', () => {
     expect(error).toEqual({ level: 'error', source: 'console', text: 'boom 3', where: null });
     expect(problemOf('Runtime.consoleAPICalled', { type: 'info', args: [] })).toBeNull();
     expect(problemOf('Log.entryAdded', { entry: { level: 'verbose', text: 'x' } })).toBeNull();
-    const warning = problemOf('Runtime.consoleAPICalled', { type: 'warning', args: [{ value: 'w' }] });
+    const warning = problemOf('Runtime.consoleAPICalled', {
+      type: 'warning',
+      args: [{ value: 'w' }],
+    });
     if (error === null || warning === null) throw new Error('read nothing');
     expect(consoleLines([error, error, warning])).toEqual(['- error: boom 3 ×2', '- warning: w']);
   });

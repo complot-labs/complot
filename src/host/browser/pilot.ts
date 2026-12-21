@@ -67,7 +67,8 @@ export function problemOf(method: string, p: Record<string, unknown>): PageProbl
   switch (method) {
     case 'Runtime.consoleAPICalled': {
       const type = String(p.type ?? '');
-      const level = type === 'error' || type === 'assert' ? 'error' : type === 'warning' ? 'warning' : null;
+      const level =
+        type === 'error' || type === 'assert' ? 'error' : type === 'warning' ? 'warning' : null;
       if (level === null) return null;
       const args = Array.isArray(p.args) ? (p.args as Record<string, unknown>[]) : [];
       const text = args.map(remoteText).join(' ').trim() || type;
@@ -86,7 +87,8 @@ export function problemOf(method: string, p: Record<string, unknown>): PageProbl
     }
     case 'Log.entryAdded': {
       const entry = (p.entry ?? {}) as Record<string, unknown>;
-      const level = entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : null;
+      const level =
+        entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : null;
       if (level === null) return null;
       const network = entry.source === 'network';
       const url = typeof entry.url === 'string' && entry.url !== '' ? entry.url : null;

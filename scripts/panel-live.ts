@@ -13,7 +13,14 @@
  *
  * Spends free model turns only (four): run it by hand, never from a test.
  */
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -221,10 +228,13 @@ const thaw = '(() => { for (const a of document.getAnimations()) a.play(); retur
 
 /** Where the side panel's page sits in the window. */
 async function pageRect(): Promise<{ x: number; y: number; width: number; height: number }> {
-  return page.locator('.db-page').first().evaluate((element) => {
-    const r = element.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
-  });
+  return page
+    .locator('.db-page')
+    .first()
+    .evaluate((element) => {
+      const r = element.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
 }
 
 const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
@@ -239,10 +249,41 @@ const cards = () => page.locator('.th-request');
 async function allow(): Promise<string> {
   const buttons = cards().last().locator('.th-request-actions button');
   const labels = await buttons.allInnerTexts();
-  const index = labels.findIndex((label) => /allow|once|yes/i.test(label) && !/always|never/i.test(label));
+  const index = labels.findIndex(
+    (label) => /allow|once|yes/i.test(label) && !/always|never/i.test(label),
+  );
   const at = index >= 0 ? index : 0;
   await buttons.nth(at).click();
   return labels[at] ?? '';
+}
+
+/**
+ * Waits for the pointer to show a press over the side panel's page, holds it still and takes
+ * its picture, the part around it too. Gives up a few seconds after the turn ended.
+ */
+async function catchPointer(name: string, ended: () => boolean): Promise<Probe | null> {
+  let endedAt = 0;
+  for (;;) {
+    const seen = await layerEval<Probe>(PROBE).catch(() => null);
+    if (seen !== null && seen.kind === 'click' && !seen.idle) {
+      await layerEval(freeze(0.22));
+      const rect = await pageRect();
+      const held = (await layerEval<Probe>(PROBE)) ?? seen;
+      await shot(app, name, {
+        x: rect.x + held.x - 220,
+        y: rect.y + held.y - 140,
+        width: 480,
+        height: 300,
+      });
+      await layerEval(thaw);
+      return held;
+    }
+    if (ended()) {
+      endedAt ||= Date.now();
+      if (Date.now() - endedAt > 6000) return null;
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
 }
 
 const summary: string[] = [];
@@ -296,92 +337,46 @@ try {
 
     for (const [n, prompt] of wanted.turns.entries()) {
       const before = await cards().count();
+      const done = () => (record().threads?.[t]?.turns.length ?? 0) > n;
+      // The pointer on the press: watched from the turn's start, whether a card comes first or not.
+      const pointer =
+        n === 1 ? catchPointer(`${tag}-${n + 1}-pointer`, done) : Promise.resolve(null);
       writeFileSync(`${go}.${t + 1}.${n + 1}`, '');
       spent(`${tag} ${n + 1}`, prompt);
-      const done = () => (record().threads?.[t]?.turns.length ?? 0) > n;
-      let pressed = '';
-      let picturedCard = false;
-      // A card comes, or the turn ends without one.
+      const pressed: string[] = [];
+      let seen = before;
+      // Cards come, or the turn ends without one. Each waits for the person: pictured once,
+      // then answered with a real press on its allowing choice.
       for (;;) {
         await until(
           'a card or the end of the turn',
-          async () => ((await cards().count()) > before || done() ? true : null),
+          async () => ((await cards().count()) > seen || done() ? true : null),
           300_000,
         );
         if (done()) break;
-        // A card waits for the person: pictured, then answered with a real press.
         const pending = cards().last().locator('.th-request-actions button').first();
         if (!(await pending.isEnabled().catch(() => false))) {
           await page.waitForTimeout(300);
-          if (done()) break;
           continue;
         }
-        if (!picturedCard) {
+        if (pressed.length === 0) {
           await page.waitForTimeout(600);
           await shot(app, `${tag}-${n + 1}-card`);
-          picturedCard = true;
         }
-        pressed = await allow();
-        say(`  pressed "${pressed}" on the card`);
-        // The pointer, on the press that follows.
-        if (n === 1) {
-          const probe = await until(
-            'the pointer on the press',
-            async () => {
-              const seen = await layerEval<Probe>(PROBE);
-              return seen !== null && seen.kind === 'click' && !seen.idle ? seen : null;
-            },
-            60_000,
-          ).catch((error: Error) => {
-            say(`  ${error.message}`);
-            return null;
-          });
-          if (probe !== null) {
-            await layerEval(freeze(0.22));
-            const rect = await pageRect();
-            await shot(app, `${tag}-${n + 1}-pointer`, {
-              x: rect.x + probe.x - 220,
-              y: rect.y + probe.y - 140,
-              width: 480,
-              height: 300,
-            });
-            say(`  pointer: ${JSON.stringify(probe)}`);
-            await layerEval(thaw);
-          }
-        }
-        await until('the card answered', async () => ((await cards().count()) > before ? true : null), 5000).catch(
-          () => null,
-        );
-        break;
+        const label = await allow();
+        pressed.push(label);
+        say(`  pressed "${label}" on a card`);
+        await page.waitForTimeout(1000);
+        seen = await cards().count();
       }
-      // Without a card, the press still shows the pointer: caught while the turn runs.
-      if (n === 1 && pressed === '' && !done()) {
-        const probe = await until(
-          'the pointer on the press',
-          async () => {
-            const seen = await layerEval<Probe>(PROBE);
-            return seen !== null && seen.kind === 'click' && !seen.idle ? seen : null;
-          },
-          120_000,
-        ).catch(() => null);
-        if (probe !== null) {
-          await layerEval(freeze(0.22));
-          const rect = await pageRect();
-          await shot(app, `${tag}-${n + 1}-pointer`, {
-            x: rect.x + probe.x - 220,
-            y: rect.y + probe.y - 140,
-            width: 480,
-            height: 300,
-          });
-          await layerEval(thaw);
-        }
-      }
+      const probe = await pointer;
+      if (n === 1) say(`  pointer: ${probe === null ? 'not caught' : JSON.stringify(probe)}`);
       await until('the turn to end', () => (done() ? true : null), 300_000);
       await page.waitForTimeout(1500);
       await shot(app, `${tag}-${n + 1}-done`);
       const turn = record().threads?.[t]?.turns[n];
       summary.push(
-        `${tag} turn ${n + 1}: ${turn?.status} · requests ${turn?.requests}${pressed === '' ? '' : ` · pressed "${pressed}"`}`,
+        `${tag} turn ${n + 1}: ${turn?.status} · requests ${turn?.requests} · pressed ${pressed.length}${pressed.length === 0 ? '' : ` (${pressed.join(', ')})`}`,
       );
     }
   }
@@ -391,7 +386,9 @@ try {
   await shot(app, 'failed').catch(() => undefined);
 } finally {
   const r = record();
-  say(`model: ${r.model ?? '-'}  status: ${r.status ?? '-'}${r.error ? `  error: ${r.error}` : ''}`);
+  say(
+    `model: ${r.model ?? '-'}  status: ${r.status ?? '-'}${r.error ? `  error: ${r.error}` : ''}`,
+  );
   for (const thread of r.threads ?? []) {
     for (const [i, turn] of thread.turns.entries()) {
       say(`${thread.mode} turn ${i + 1}: ${turn.status} · requests ${turn.requests}`);
