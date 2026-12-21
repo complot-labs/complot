@@ -49,6 +49,7 @@ import {
   shownAddress,
 } from './address';
 import { CaptureLayer } from './CaptureLayer';
+import { LookReason, SidePointer } from './Looking';
 import { type Area, captureName, type Size } from './capture';
 import { forgetPage, putPage, usePage } from './pages';
 import { cropToPng } from './picture';
@@ -510,6 +511,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
           </Menu>
         )}
       </div>
+      <LookReason threadId={threadId} />
 
       {/* A page that did not load has nothing to look through. */}
       {finding && live !== null && live.error === null && (
@@ -542,6 +544,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
         >
           <div ref={box} className="db-page">
             <BrowserView tabId={live.id} covered={covered} addressShown />
+            <SidePointer tabId={live.id} threadId={threadId} agent={live.agent} covered={covered} />
             {capturing && (
               <CaptureLayer
                 busy={storing}
