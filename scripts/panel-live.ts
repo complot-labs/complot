@@ -193,12 +193,17 @@ async function shot(
   say(`  picture ${join(shots, `${name}.png`)}`);
 }
 
+/** Runs code in the pointer layers' views (Agents' and the side panel's): the first answer. */
 const layerEval = <T>(code: string): Promise<T | null> =>
   app.evaluate(async ({ webContents }, code) => {
-    const contents = webContents
+    const layers = webContents
       .getAllWebContents()
-      .find((c) => !c.isDestroyed() && c.getURL().includes('layer.html'));
-    return contents === undefined ? null : ((await contents.executeJavaScript(code)) as never);
+      .filter((c) => !c.isDestroyed() && c.getURL().includes('layer.html'));
+    for (const contents of layers) {
+      const value = await contents.executeJavaScript(code).catch(() => null);
+      if (value !== null && value !== undefined) return value as never;
+    }
+    return null;
   }, code) as Promise<T | null>;
 
 interface Probe {
@@ -215,6 +220,7 @@ const PROBE = `(() => {
   return { kind: p.dataset.kind, idle: l.hasAttribute('data-idle'), x: Number(m[1]), y: Number(m[2]) };
 })()`;
 const freeze = (at: number) => `(() => {
+  if (document.querySelector('.ly-pointer') === null) return null;
   const list = document.getAnimations();
   for (const a of list) {
     if (a instanceof CSSTransition) { a.finish(); continue; }
@@ -224,7 +230,8 @@ const freeze = (at: number) => `(() => {
   }
   return list.length;
 })()`;
-const thaw = '(() => { for (const a of document.getAnimations()) a.play(); return 0; })()';
+const thaw =
+  "(() => { if (document.querySelector('.ly-pointer') === null) return null; for (const a of document.getAnimations()) a.play(); return 0; })()";
 
 /** Where the side panel's page sits in the window. */
 async function pageRect(): Promise<{ x: number; y: number; width: number; height: number }> {
@@ -312,7 +319,8 @@ try {
     await page.locator(`[data-thread="${threadId}"]`).first().click();
     await page.waitForTimeout(1200);
     if (!(await page.locator('.shell-panel').isVisible())) {
-      await page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
+      await page.keyboard.press('Control+Alt+B');
+      await page.locator('.shell-panel').waitFor({ timeout: 10_000 });
     }
     const browserTab = page.locator('.dock-tab[data-kind="browser"]').first();
     if ((await browserTab.count()) === 0) {
