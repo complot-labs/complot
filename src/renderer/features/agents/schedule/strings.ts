@@ -98,6 +98,11 @@ export const scheduleStrings = defineStrings({
     deleteBody: 'It stops running. Its past runs stay in the conversation.',
     otherZone: (zone: string) => `in ${zone}`,
     pausedSince: (when: string) => `paused since ${when}`,
+    // A run that waits for its agent's tool, and happens by itself when that is over.
+    waitsUntilTime: (time: string) => `waits until ${time}`,
+    waitsUntilDay: (when: string) => `waits until ${when}`,
+    waitsLimit: 'waits for the plan limit to reset',
+    waitsSignIn: 'waits for the sign-in',
     reason: 'Why',
     reasonPlaceholder: 'What it is for',
     lasts: 'How long',
@@ -119,6 +124,8 @@ export const scheduleStrings = defineStrings({
     markNews: (when: string) => `Ran ${when} and had news`,
     markFailed: (when: string) => `Failed ${when}`,
     markSkipped: (when: string) => `Skipped ${when}`,
+    // Its time passed with the app closed or the computer asleep.
+    markMissed: (when: string) => `Missed ${when}`,
     heldRunning: (time: string, since: string, name: string) =>
       `Skipped at ${time} because the ${since} run of ${name} was still going`,
     heldWaiting: (time: string, since: string, name: string) =>
@@ -204,6 +211,10 @@ export const scheduleStrings = defineStrings({
     deleteBody: 'Deja de ejecutarse. Sus ejecuciones pasadas quedan en la conversación.',
     otherZone: (zone: string) => `en ${zone}`,
     pausedSince: (when: string) => `en pausa desde ${when}`,
+    waitsUntilTime: (time: string) => `espera hasta ${laHora(time)} ${time}`,
+    waitsUntilDay: (when: string) => `espera hasta ${when}`,
+    waitsLimit: 'espera a que se restablezca el límite del plan',
+    waitsSignIn: 'espera a que se inicie sesión',
     reason: 'Para qué',
     reasonPlaceholder: 'Para qué sirve',
     lasts: 'Duración',
@@ -224,6 +235,7 @@ export const scheduleStrings = defineStrings({
     markNews: (when: string) => `Se ejecutó ${when} con novedades`,
     markFailed: (when: string) => `Falló ${when}`,
     markSkipped: (when: string) => `Se omitió ${when}`,
+    markMissed: (when: string) => `No se ejecutó ${when}`,
     heldRunning: (time: string, since: string, name: string) =>
       `Se omitió la ejecución de ${laHora(time)} ${time} porque la de ${laHora(since)} ${since} de «${name}» seguía en curso`,
     heldWaiting: (time: string, since: string, name: string) =>

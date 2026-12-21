@@ -188,9 +188,16 @@ describe('removing from the sidebar', () => {
     // The question knew the worktree at once and read what it holds from disk.
     const ask = state.asked[0];
     expect(ask?.worktrees).toBe(1);
-    expect(await ask?.check).toEqual({ worktrees: 1, files: 2 });
+    expect(await ask?.check).toEqual({ worktrees: 1, files: 2, unknown: 0 });
     expect(ask?.body(1)).toContain('Its 2 threads are deleted, with 1 worktree');
-    expect(ask?.lost({ worktrees: 1, files: 2 })).toBe('2 uncommitted files are lost with it');
+    const lost = (files: number, unknown: number) =>
+      ask?.lost({ worktrees: 1 + unknown, files, unknown });
+    expect(lost(2, 0)).toBe('2 uncommitted files are lost with it');
+    // A worktree git cannot read is never said to hold nothing.
+    expect(lost(0, 1)).toBe('One worktree could not be read: it may hold uncommitted files');
+    expect(lost(2, 1)).toBe(
+      '2 uncommitted files are lost with them. One worktree could not be read: it may hold uncommitted files.',
+    );
 
     // A turn that ends as its thread goes, a reading that lands late: they stay gone.
     tell('sessions.threadChanged', { ...threads[0], state: 'failed' });

@@ -198,6 +198,8 @@ export interface TurnSnapshots {
   readonly before: string;
   /** Taken when it ended. Null while it runs: compare with the working tree as it is now. */
   readonly after: string | null;
+  /** The undo that took the turn's changes back, while it holds. */
+  readonly undone?: string | null;
 }
 
 /** Whoever records snapshots per turn (the thread screen's host side) answers through this. */

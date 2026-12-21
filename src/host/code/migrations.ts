@@ -96,4 +96,22 @@ export const codeMigrations: readonly Migration[] = [
       CREATE INDEX code_removals_thread ON code_removals (thread_id);
     `,
   },
+  {
+    // The undos of a thread's file changes and the snapshots of what each one overwrote
+    // (`undos.ts`). Added beside the tables above; nothing of theirs changes.
+    name: 'create-code-undos',
+    up: `
+      CREATE TABLE code_undos (
+        id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        turns TEXT NOT NULL,
+        kept TEXT NOT NULL,
+        paths TEXT NOT NULL,
+        reverses TEXT,
+        at INTEGER NOT NULL,
+        told INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
+      CREATE INDEX code_undos_thread ON code_undos (thread_id);
+    `,
+  },
 ];

@@ -11,6 +11,7 @@ import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toast';
 import { report } from './actions';
 import { codeStrings } from './strings';
+import { redoChanges, sayUndone } from './undo';
 
 interface Target {
   readonly threadId: string;
@@ -33,14 +34,22 @@ export function TurnChangesDialog() {
   const s = useStrings(codeStrings);
   const shown = useStore(target);
   const [changes, setChanges] = useState<TurnChanges | null | undefined>(undefined);
+  /** The undo that holds for the turn: what is undone is offered back, not undone again. */
+  const [undone, setUndone] = useState<string | null>(null);
 
   useEffect(() => {
     setChanges(undefined);
+    setUndone(null);
     if (shown === null) return;
     let live = true;
-    host.call('code.turnChanges', shown).then(
-      (found) => {
-        if (live) setChanges(found);
+    Promise.all([
+      host.call('code.turnChanges', shown),
+      host.call('code.turns', { threadId: shown.threadId }),
+    ]).then(
+      ([found, turns]) => {
+        if (!live) return;
+        setUndone(turns.find((turn) => turn.turnId === shown.turnId)?.undone ?? null);
+        setChanges(found);
       },
       (error: unknown) => {
         if (!live) return;
@@ -72,8 +81,7 @@ export function TurnChangesDialog() {
         danger: true,
       });
       if (!confirmed) return;
-      const result = await host.call('code.undoTurn', shown);
-      toast(s.filesPutBack(result.restored.length + result.removed.length));
+      sayUndone(shown.threadId, await host.call('code.undoTurn', shown));
     } catch (error) {
       report(error);
     }
@@ -92,9 +100,22 @@ export function TurnChangesDialog() {
           <Button size={32} onClick={() => target.set(null)}>
             {s.close}
           </Button>
-          {files.length > 0 && (
+          {files.length > 0 && undone === null && (
             <Button size={32} variant="outline" icon="undo" onClick={() => void undo()}>
               {s.undoChanges}
+            </Button>
+          )}
+          {shown !== null && undone !== null && (
+            <Button
+              size={32}
+              variant="outline"
+              icon="redo"
+              onClick={() => {
+                target.set(null);
+                void redoChanges(shown.threadId, undone);
+              }}
+            >
+              {s.redo}
             </Button>
           )}
         </>

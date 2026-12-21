@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CleanupResult, RepoInfo } from '../../shared/git';
+import type { RepoInfo } from '../../shared/git';
 import type {
   PullRequestLink,
   PullRequestSummary,
@@ -69,7 +69,9 @@ interface World {
   updates: { id: string; archived: boolean | null; unread: boolean | null }[];
   links: PullRequestLink[];
   unlinked: string[];
-  cleaned: { path: string; mergedHead: string | null }[];
+  cleaned: { threadId: string; mergedHead: string }[];
+  /** Whether the thread's worktree goes when it is asked to. */
+  leaves: boolean;
   acted: WatchAction[];
   changed: ThreadWatch[];
   clock: { now: number };
@@ -100,6 +102,7 @@ function world(options: { typingQuietMs?: number } = {}): World {
     links: [],
     unlinked: [],
     cleaned: [],
+    leaves: true,
     acted: [],
     changed: [],
     clock: { now: 1_000_000 },
@@ -154,11 +157,11 @@ function world(options: { typingQuietMs?: number } = {}): World {
     },
     git: () => ({
       inspect: async (folder) => ({ folder, repo }) as unknown as RepoInfo,
-      cleanupWorktree: async (path, mergedHead): Promise<CleanupResult> => {
-        state.cleaned.push({ path, mergedHead });
-        return { removed: true, reason: null, branchDeleted: true };
-      },
     }),
+    leaveWorktree: async (threadId, mergedHead) => {
+      state.cleaned.push({ threadId, mergedHead });
+      return made.leaves;
+    },
     typingQuietMs: options.typingQuietMs ?? 60,
     now: () => state.clock.now,
   });
@@ -345,7 +348,7 @@ describe('the watch in a thread', () => {
     const w = world();
     w.notice({ kind: 'merged' });
     await settle();
-    expect(w.cleaned).toEqual([{ path: 'C:/work/widgets', mergedHead: 'a'.repeat(40) }]);
+    expect(w.cleaned).toEqual([{ threadId: 't1', mergedHead: 'a'.repeat(40) }]);
     expect(w.notes.at(-1)?.notice).toMatchObject({
       level: 'info',
       code: 'pullRequest.merged',
@@ -360,12 +363,11 @@ describe('the watch in a thread', () => {
     expect(w.updates).toEqual([{ id: 't1', archived: true, unread: null }]);
   });
 
-  it('leaves the folder alone while the thread is working in it', async () => {
+  it('says only that it was merged when the thread keeps its worktree', async () => {
     const w = world();
-    w.threads.set('t1', thread({ state: 'running' }));
+    w.leaves = false;
     w.notice({ kind: 'merged' });
     await settle();
-    expect(w.cleaned).toEqual([]);
     expect(w.notes.at(-1)?.notice.text).toBe('Pull request #7 was merged');
   });
 

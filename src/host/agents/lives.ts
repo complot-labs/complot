@@ -98,20 +98,29 @@ export function lifeLine(life: Life, timeZone: string, language: Language): stri
   }
 }
 
-/** The contract's shape of a stored routine. A one-time routine that ran reads as ended. */
+/**
+ * The contract's shape of a stored routine. A one-time routine that ran reads as ended; one whose
+ * only time passed with the app closed did not run, and never reads as if it had.
+ */
 export function publicRoutine(
   record: RoutineRecord,
   running: boolean,
   agentPaused: boolean,
 ): Routine {
-  const { anchor: _anchor, quiet: _quiet, asked: _asked, ...rest } = record;
+  const { anchor: _anchor, quiet: _quiet, asked: _asked, waits, ...rest } = record;
   const ran =
-    record.ended === null && !record.active && record.pausedReason === 'finished'
+    record.ended === null &&
+    !record.active &&
+    record.pausedReason === 'finished' &&
+    record.lastOutcome !== 'missed'
       ? { at: record.lastRunAt ?? record.updatedAt, by: 'ran' as const, reason: '' }
       : null;
   return {
     ...rest,
-    nextRunAt: agentPaused || record.ended !== null ? null : record.nextRunAt,
+    // A run that waits for its tool is the next one, when that is known: its other times only pass.
+    nextRunAt: agentPaused || record.ended !== null ? null : (waits?.until ?? record.nextRunAt),
+    // A paused agent's runs do not wait for its tool: they are not wanted.
+    waits: agentPaused || waits == null ? null : { for: waits.for, until: waits.until },
     running,
     ended: record.ended ?? ran,
   };
@@ -206,6 +215,7 @@ export class RoutineLives {
       ...record,
       active: false,
       nextRunAt: null,
+      waits: null,
       ended: { at: now, by, reason: why },
       updatedAt: now,
     };
