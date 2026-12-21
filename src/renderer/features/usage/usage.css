@@ -13,9 +13,18 @@
   /* Named with the kit's class: the kit sizes a popover to its content, and its sheet can come
      after this one, so the width was never applied and the box followed its longest line. */
   .ui-popover.usage-popover {
+    display: flex;
+    flex-direction: column;
     /* A reset written whole fits one line in either language ("Se restablece el 22 de diciembre
        a las 23:53"). */
     width: calc(var(--space-48) * 6);
+  }
+  /*
+   * Above its ring the box grows upward, and its foot is the edge that stays: the marks stand
+   * there, under the tool they chose (switch.ts, rowPlace).
+   */
+  .ui-popover.usage-popover[data-row="bottom"] {
+    flex-direction: column-reverse;
   }
 
   .usage-list {
@@ -200,26 +209,31 @@
     background: var(--text);
     content: "";
   }
+  /* At the foot of the box the line is above the marks, and the underline sits on it there. */
+  [data-row="bottom"] > .usage-tools {
+    margin-block: var(--space-12) 0;
+    padding-block: var(--space-8) 0;
+    border-block-start: var(--hair) solid var(--line);
+    border-block-end: 0;
+    & > .tool-tab[aria-selected="true"]::before {
+      top: calc((var(--space-8) + var(--hair)) * -1);
+      bottom: auto;
+    }
+  }
 
   /*
-   * Every tool is laid out in one place and only the chosen one is shown: the box takes the
-   * tallest from the start and never changes size. The surface cuts; its content fades.
+   * Only the chosen tool is laid out: the box is as tall as what that tool shows, no taller.
+   * Another tool chosen, the surface takes its height in one step and what it holds fades in.
    */
-  .usage-panels {
-    display: grid;
-  }
   .usage-panel {
-    grid-area: 1 / 1;
     min-width: 0;
-    transition:
-      opacity var(--dur-1) var(--ease-out),
-      visibility 0s;
-    &:not([data-shown]) {
+    &[data-enter] {
+      animation: usage-panel-in var(--dur-1) var(--ease-out);
+    }
+  }
+  @keyframes usage-panel-in {
+    from {
       opacity: 0;
-      visibility: hidden;
-      transition:
-        opacity var(--dur-1) var(--ease-out),
-        visibility 0s linear var(--dur-1);
     }
   }
 

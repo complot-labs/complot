@@ -8,7 +8,8 @@
  * ring; while its figure is being read and another tool has one, the ring
  * says so with dots; while no tool has a figure, there is no ring. The ring reads the
  * account in use; a tool with more than one account shows each one in the popover, its plan and
- * its own usage, the one in use marked and Use on the others.
+ * its own usage, the one in use marked and Use on the others. The popover is as tall as what
+ * the chosen tool shows, and its row of marks stands at the edge it hangs from.
  */
 import './usage.css';
 import { Popover as Base } from '@base-ui/react/popover';
@@ -36,7 +37,7 @@ import { openSettings } from '../settings/dialog-store';
 import { clampPercent, type Staleness, staleness, toneOf, windowName } from './model';
 import { refreshUsage, USAGE_PERIOD_MS, useUsage } from './store';
 import { usageStrings } from './strings';
-import { openOn, ringOf, ringOpenChange, toolRow, toolUsage, underName } from './switch';
+import { openOn, ringOf, ringOpenChange, rowPlace, toolRow, toolUsage, underName } from './switch';
 
 const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
@@ -194,16 +195,25 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
             aria-label={s.usage}
             // The ring keeps the focus when it opens: Tab walks into the row, Tab again past it.
             initialFocus={false}
-          >
-            <UsageSwitch
-              providers={providers}
-              limits={limits}
-              shown={chosen ?? home}
-              now={now}
-              onChoose={choose}
-              onLeave={() => setOpen(false)}
-            />
-          </Base.Popup>
+            render={(props, state) => {
+              const place = rowPlace(state.side);
+              return (
+                <div {...props} data-row={place.edge}>
+                  <UsageSwitch
+                    providers={providers}
+                    limits={limits}
+                    shown={chosen ?? home}
+                    now={now}
+                    tipSide={place.tip}
+                    // What the box opens on comes in with the box; a tool chosen after fades in.
+                    entering={chosen !== null}
+                    onChoose={choose}
+                    onLeave={() => setOpen(false)}
+                  />
+                </div>
+              );
+            }}
+          />
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>
@@ -211,15 +221,17 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
 }
 
 /**
- * The popover's body: the row of tools and one tool's usage. Every tool's usage
- * is laid out in the same place, the one shown on top, so the box takes the
- * height of the tallest from the start and never changes size while open.
+ * The popover's body: the row of tools and the chosen tool's usage, alone. The
+ * box is as tall as what that tool shows: choosing another changes its height
+ * in one step, and what it holds fades in.
  */
 export function UsageSwitch({
   providers,
   limits,
   shown,
   now,
+  tipSide,
+  entering,
   onChoose,
   onLeave,
 }: {
@@ -227,6 +239,10 @@ export function UsageSwitch({
   readonly limits: readonly ProviderLimits[] | undefined;
   readonly shown: string;
   readonly now: number;
+  /** Where a mark's name opens: away from the box, over nothing being read. */
+  readonly tipSide: 'top' | 'bottom';
+  /** The tool was chosen in the open box: its usage fades in. */
+  readonly entering: boolean;
   readonly onChoose: (providerId: string) => void;
   /** The person went to Settings from inside it. */
   readonly onLeave: () => void;
@@ -234,28 +250,30 @@ export function UsageSwitch({
   const base = useId();
   // In the order of Settings › Accounts: a tool signed in before one that is not.
   const row = useInToolOrder(toolRow(providers, limits));
-  const ids = row.map((tool) => tool.id);
-  if (!ids.includes(shown)) ids.push(shown);
   const tabbed = row.length > 0;
   return (
     <>
       {tabbed && (
-        <ToolRow tools={row} shown={shown} base={base} onChoose={onChoose} onLeave={onLeave} />
+        <ToolRow
+          tools={row}
+          shown={shown}
+          base={base}
+          tipSide={tipSide}
+          onChoose={onChoose}
+          onLeave={onLeave}
+        />
       )}
-      <div className="usage-panels">
-        {ids.map((id) => (
-          <div
-            key={id}
-            id={`${base}-panel-${id}`}
-            className="usage-panel"
-            data-provider={id}
-            data-shown={id === shown ? '' : undefined}
-            inert={id !== shown}
-            {...(tabbed ? { role: 'tabpanel', 'aria-labelledby': `${base}-tab-${id}` } : {})}
-          >
-            <ToolPanel providerId={id} providers={providers} limits={limits} now={now} />
-          </div>
-        ))}
+      <div
+        // One tool at a time is laid out: a tool that is not shown takes no room.
+        key={shown}
+        id={`${base}-panel-${shown}`}
+        className="usage-panel"
+        data-provider={shown}
+        data-shown=""
+        data-enter={entering ? '' : undefined}
+        {...(tabbed ? { role: 'tabpanel', 'aria-labelledby': `${base}-tab-${shown}` } : {})}
+      >
+        <ToolPanel providerId={shown} providers={providers} limits={limits} now={now} />
       </div>
     </>
   );
@@ -266,12 +284,14 @@ function ToolRow({
   tools,
   shown,
   base,
+  tipSide,
   onChoose,
   onLeave,
 }: {
   readonly tools: readonly ProviderStatus[];
   readonly shown: string;
   readonly base: string;
+  readonly tipSide: 'top' | 'bottom';
   readonly onChoose: (providerId: string) => void;
   /** Closes the popover. */
   readonly onLeave: () => void;
@@ -360,9 +380,10 @@ function ToolRow({
           tool={tool}
           selected={tool.id === shown}
           // Its name on hover, as the composer's rail says it: the mark alone does not name it.
-          tipSide="top"
+          tipSide={tipSide}
           id={`${base}-tab-${tool.id}`}
-          aria-controls={`${base}-panel-${tool.id}`}
+          // Only the chosen tool's usage is there to name.
+          aria-controls={tool.id === shown ? `${base}-panel-${tool.id}` : undefined}
           tabIndex={tool.id === shown ? 0 : -1}
           onClick={() => {
             cancel();

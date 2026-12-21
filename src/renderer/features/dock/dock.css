@@ -85,6 +85,18 @@
       background: var(--fill-3);
       color: var(--text);
     }
+    /*
+     * A tab is shown when the press is let go (a press that moves is a drag): the press itself
+     * answers at once, one step up the fills as a row does.
+     */
+    &:active {
+      background: var(--fill-2);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+      &[aria-selected="true"] {
+        background: var(--fill-3);
+      }
+    }
   }
   /* The end of a tab: its state sign, which gives way to the close glyph under the pointer. */
   .dock-tab-end {
@@ -107,6 +119,10 @@
 
     &:focus-visible {
       opacity: 1;
+    }
+    &:active {
+      background: var(--fill-3);
+      color: var(--text);
     }
   }
   .dock-tab[aria-selected="true"] .dock-tab-close {
