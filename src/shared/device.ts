@@ -463,7 +463,7 @@ export interface DeviceDomain {
     androidRotate: { params: { readonly serial: string }; result: void };
     /**
      * Opens the Expo project's server in Expo Go on a device the way Expo's own tool does: the
-     * server's port reversed to the device, then its link. `missing` when Expo Go is not on
+     * server's port reversed to the device, then its link, Expo Go stopped first so it loads now. `missing` when Expo Go is not on
      * the device: Expo's tool installs it, from the terminal the server runs in.
      */
     androidOpenExpo: {

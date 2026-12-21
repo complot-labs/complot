@@ -968,11 +968,30 @@ export class AndroidService {
     return found.stdout.includes('package:');
   }
 
+  /** The screen of a package that takes an intent, as `package/.Activity`; undefined when none. */
+  async #screenFor(
+    serial: string,
+    pkg: string,
+    intent: readonly string[],
+  ): Promise<string | undefined> {
+    const resolved = await this.#adb(
+      ['-s', serial, 'shell', 'cmd', 'package', 'resolve-activity', '--brief', ...intent, pkg],
+      10_000,
+    );
+    return resolved.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith(`${pkg}/`))
+      .at(-1);
+  }
+
   /**
    * Opens a project's own build on a device, loading the project from its server the way the
    * tool does: the server's port carried to the device's loopback by the bridge. A development
-   * build is opened with its link; a plain debug build looks for its server on the device's
-   * port 8081, so that port is carried to the server's too, and its launcher screen is opened.
+   * build is opened with its link when one of its screens takes it; a plain debug build looks
+   * for its server on the device's port 8081, so that port is carried to the server's too, and
+   * its launcher screen is opened. The app is stopped first, so it loads from the server now
+   * rather than showing what it held before (an emulator's snapshot keeps a running app).
    */
   async openBuild(
     serial: string,
@@ -985,58 +1004,46 @@ export class AndroidService {
     await this.#adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], 10_000);
     if (port !== 8081)
       await this.#adb(['-s', serial, 'reverse', 'tcp:8081', `tcp:${port}`], 10_000);
-    if (scheme !== null) {
-      const link = devClientLink(scheme, port);
-      const out = await this.#adb(
-        [
-          '-s',
-          serial,
-          'shell',
-          'am',
-          'start',
-          '-a',
-          'android.intent.action.VIEW',
-          '-d',
-          `'${link}'`,
-          '-p',
-          pkg,
-        ],
-        15_000,
-      );
-      // Android answers a link no screen of the app takes with an error, not with a failure.
-      if (!/Error|unable to resolve/i.test(out.stdout)) return;
+    await this.#adb(['-s', serial, 'shell', 'am', 'force-stop', pkg], 10_000);
+    // Quoted for the device's shell: the link holds `?`.
+    const link = scheme === null ? null : `'${devClientLink(scheme, port)}'`;
+    const viewing = link === null ? [] : ['-a', 'android.intent.action.VIEW', '-d', link];
+    const linked = link === null ? undefined : await this.#screenFor(serial, pkg, viewing);
+    if (linked !== undefined) {
+      await this.#adb(['-s', serial, 'shell', 'am', 'start', ...viewing, '-n', linked], 15_000);
+      return;
     }
-    const resolved = await this.#adb(
-      [
-        '-s',
-        serial,
-        'shell',
-        'cmd',
-        'package',
-        'resolve-activity',
-        '--brief',
-        '-a',
-        'android.intent.action.MAIN',
-        '-c',
-        'android.intent.category.LAUNCHER',
-        pkg,
-      ],
-      10_000,
-    );
-    const component = resolved.stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.startsWith(`${pkg}/`))
-      .at(-1);
-    if (component === undefined) {
+    const launcher = await this.#screenFor(serial, pkg, [
+      '-a',
+      'android.intent.action.MAIN',
+      '-c',
+      'android.intent.category.LAUNCHER',
+    ]);
+    if (launcher === undefined) {
       throw new RpcError('device.no_build', 'The app has no screen to open');
     }
-    await this.#adb(['-s', serial, 'shell', 'am', 'start', '-n', component], 15_000);
+    await this.#adb(['-s', serial, 'shell', 'am', 'start', '-n', launcher], 15_000);
   }
 
+  /**
+   * Opens the project in Expo Go the way Expo's own tool does: the server's port reversed to the
+   * device, Expo Go launched, then the project's link (Expo Go started by the link alone does not
+   * open it). Expo Go is stopped first: a link it already shows only brings back what it held,
+   * which may come from a server that is gone (an emulator's snapshot keeps a running app).
+   */
   async openExpo(serial: string, port: number): Promise<'opened' | 'missing'> {
     if (!(await this.hasExpoGo(serial))) return 'missing';
     await this.#adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], 10_000);
+    await this.#adb(['-s', serial, 'shell', 'am', 'force-stop', 'host.exp.exponent'], 10_000);
+    const launcher = await this.#screenFor(serial, 'host.exp.exponent', [
+      '-a',
+      'android.intent.action.MAIN',
+      '-c',
+      'android.intent.category.LAUNCHER',
+    ]);
+    if (launcher !== undefined) {
+      await this.#adb(['-s', serial, 'shell', 'am', 'start', '-W', '-n', launcher], 20_000);
+    }
     await this.#adb(
       [
         '-s',
