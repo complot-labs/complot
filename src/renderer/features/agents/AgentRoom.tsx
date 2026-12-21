@@ -20,7 +20,6 @@ import { PageThumb } from '../browser/PageThumb';
 import {
   ChatDrop,
   Composer,
-  type ComposerDraft,
   type ComposerHandle,
   type ComposerMessage,
   type FileHit,
@@ -48,6 +47,9 @@ import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useRoomConversation } from './conversation';
+import { conversationDrafts } from './drafts';
+import { GoalChips } from './goals/GoalChips';
+import { withoutReadings } from './goals/model';
 import { headerState } from './header-state';
 import {
   faceStateOf,
@@ -568,9 +570,6 @@ function TakeOverCard({
 
 // ------------------------------------------------------------- conversation
 
-/** Drafts of every conversation field, by `draftKey`: the large view's fields keep theirs here too. */
-export const conversationDrafts = new Map<string, ComposerDraft>();
-
 function suggestionText(suggestion: Suggestion, s: AgentsStrings): { label: string; send: string } {
   switch (suggestion.kind) {
     case 'instructions':
@@ -716,7 +715,7 @@ export function AgentConversationView({
   const shownItems = useMemo(() => {
     const drawn = withoutAskedStep(
       withoutStandingRequest(
-        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        withoutSaidTwice(withoutMovedQuestions(withoutReadings(items), questions, threadId)),
         standing,
       ),
     ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
@@ -990,6 +989,7 @@ export function AgentConversationView({
                   }
                 />
                 {threadId !== null && <ContinuingLine threadId={threadId} />}
+                <GoalChips threadId={threadId} />
                 {queueLine && threadId !== null && (
                   <StatusLine
                     state="idle"

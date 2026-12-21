@@ -23,6 +23,7 @@ import { NewAgentsSection } from '../chief/NewAgentsSection';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
+import { CodeAccessSection } from '../goals/CodeAccessSection';
 import { detailSections, reasonOf, withProjectFolder } from '../model';
 import { PresenceSection } from '../presence/Setting';
 import { agentsStore, clearDetailsFocus, type DetailsSection, useAgents } from '../store';
@@ -483,7 +484,12 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
             {/* At a time and when something happens: one card (its watches answer 'watches'). */}
             {id === 'routines' && <OnItsOwnSection agent={agent} />}
             {id === 'computer' && <ComputerSection agent={agent} />}
-            {id === 'tools' && <ToolsSection agent={agent} status={status} />}
+            {id === 'tools' && (
+              <>
+                <ToolsSection agent={agent} status={status} />
+                <CodeAccessSection agent={agent} />
+              </>
+            )}
             {id === 'team' && (
               <>
                 <NewAgentsSection agent={agent} />

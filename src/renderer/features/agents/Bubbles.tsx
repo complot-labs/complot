@@ -855,6 +855,18 @@ function noticeBody(
           <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
+    case 'goal':
+      return (
+        <AgentAside place={place}>
+          <GoalCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'codeWork':
+      return (
+        <AgentAside place={place}>
+          <CodeWorkCard item={item} fallback={content} />
+        </AgentAside>
+      );
     case 'draft':
       return (
         <AgentAside place={place}>
@@ -885,6 +897,11 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
           return <HelloMarker at={row.item.at} />;
         // The app asking the chief to greet: the greeting itself is all that shows.
         case 'presence':
+          return null;
+        // The app waking the chief to read its plan, or an agent with what Code made: the plan
+        // and the work's own card say it, and the agent's words follow.
+        case 'goal':
+        case 'code':
           return null;
         case 'routine':
           return <RoutineMarker row={row} place={place} />;

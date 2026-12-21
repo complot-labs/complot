@@ -6,6 +6,7 @@ import type { SettingsSection } from '../settings/section';
 import { appsNow } from './apps';
 import { AppsPage, AppsTools, summary } from './catalog/AppsPage';
 import { newAgentRows } from './chief/settings';
+import { goalStrings } from './goals/strings';
 import { agentsStrings } from './strings';
 
 const wordsOf =
@@ -97,6 +98,13 @@ export const agentsChiefSection: SettingsSection = {
       label: wordsOf('settingsTasksAtOnce'),
       tooltip: wordsOf('settingsTasksTip'),
       control: { kind: 'stepper', min: 1, max: 10, unit: wordsOf('settingsTasksUnit') },
+    }),
+    settingRow({
+      id: 'plan-tasks-at-once',
+      setting: 'goals.atOnce',
+      label: (language) => goalStrings[language].settingsAtOnce,
+      tooltip: (language) => goalStrings[language].settingsAtOnceTip,
+      control: { kind: 'stepper', min: 1, max: 12 },
     }),
     ...newAgentRows,
     settingRow({

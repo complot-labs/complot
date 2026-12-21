@@ -11,12 +11,14 @@ import { SidePanelFrame, shell, useNamedByHeader } from '../shell';
 import { FirstPictureHold, useHoldFirstPicture } from '../shell/first-picture';
 import './agents.css';
 import './chief/chief.css';
+import './goals/goals.css';
 import { AgentFace } from './AgentFace';
 import { CreateAgentDialog } from './CreateAgent';
 import './commands';
 import { AgentRoom } from './AgentRoom';
 import { AgentDialogs } from './dialogs';
 import { FirstRun } from './FirstRun';
+import { ReadyTeamsDialog } from './goals/ReadyTeams';
 import { BrowserTab, BrowserTools } from './panel/BrowserTab';
 import { DetailsTab } from './panel/DetailsTab';
 import { RoomDialog } from './rooms/RoomDialog';
@@ -207,6 +209,7 @@ export function AgentsMain() {
       </div>
       <CreateAgentDialog />
       <RoomDialog />
+      <ReadyTeamsDialog />
       <AgentDialogs />
     </>
   );

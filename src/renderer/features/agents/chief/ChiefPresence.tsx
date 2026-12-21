@@ -10,6 +10,8 @@ import { IconButton } from '../../../ui/IconButton';
 import { Face } from '../../motif/face/Face';
 import { shell, useSectionVisible } from '../../shell';
 import { agentColor } from '../colors';
+import '../goals/goals.css';
+import '../goals/StartedBy';
 import { faceStateOf } from '../model';
 import { wirePresence } from '../presence/store';
 import { selectAgent, useAgents, wireAgents } from '../store';

@@ -28,6 +28,7 @@ export const chiefStrings = defineStrings({
     meetLine:
       'One agent to talk to: it knows your team, hands each task to the right agent and briefs you',
     meetCreate: 'Create your chief of staff',
+    meetOrTeam: 'Or start with a team',
     meetOr: 'Or start with a specialist',
     chiefDefaultName: 'Vera',
     createChiefTitle: 'New chief of staff',
@@ -206,6 +207,7 @@ export const chiefStrings = defineStrings({
     meetLine:
       'Un agente con quien hablar: conoce al equipo, da cada tarea al agente adecuado e informa',
     meetCreate: 'Crear el jefe de gabinete',
+    meetOrTeam: 'O empezar con un equipo',
     meetOr: 'O empezar con un especialista',
     chiefDefaultName: 'Vera',
     createChiefTitle: 'Nuevo jefe de gabinete',

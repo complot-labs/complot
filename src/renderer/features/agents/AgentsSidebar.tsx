@@ -23,6 +23,8 @@ import { ChiefTile } from './chief/ChiefTile';
 import { useWorkingForLine } from './chief/roster';
 import { openAgentDialog } from './dialogs';
 import { clock } from './format';
+import { openTeams } from './goals/ReadyTeams';
+import { goalStrings } from './goals/strings';
 import {
   lastActivity,
   latestConversation,
@@ -341,6 +343,7 @@ function RosterSkeleton() {
 /** The roster: every agent with its live face, grouped by who needs the person. */
 export function AgentsSidebar() {
   const s = useStrings(agentsStrings);
+  const g = useStrings(goalStrings);
   const state = useAgents();
   const [query, setQuery] = useState('');
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -455,6 +458,14 @@ export function AgentsSidebar() {
           <span className="ui-row-trail ui-row-reveal">
             <Keycap shortcut="agents.new" />
           </span>
+        </div>
+        <div className="ui-row" data-size="28" data-interactive="">
+          <button type="button" className="ui-row-hit" data-action="new-team" onClick={openTeams}>
+            <span className="ui-row-lead">
+              <Icon name="users" />
+            </span>
+            <span className="ui-row-title">{g.newTeam}</span>
+          </button>
         </div>
         {/* Search has something to find from the third agent on. */}
         {state.agents.length > 2 && (
