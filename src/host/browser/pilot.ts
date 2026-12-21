@@ -58,15 +58,21 @@ const PROBLEMS_SETTLE_MS = 250;
 /** The most entries one reading keeps: a page that logs in a loop does not flood the agent. */
 const PROBLEMS_MAX = 400;
 
+/** What the engine the app is built on writes into a page's console about its own setup. */
+const HOST_WARNING = /^\s*(?:%c)?\s*Electron (?:Security )?(?:Warning|Deprecation)/i;
+
 /**
  * A debugger event as a page problem, or `null`: console calls of kind error, warning or a
  * failed assertion; uncaught errors; the browser's own log entries of those levels (a failed
  * request is one, with its address).
  */
-/** What the engine the app is built on writes into a page's console about its own setup. */
-const HOST_WARNING = /^(?:%c)?Electron (?:Security )?(?:Warning|Deprecation)/;
-
 export function problemOf(method: string, p: Record<string, unknown>): PageProblem | null {
+  const problem = anyProblemOf(method, p);
+  // The app's own engine warns about itself in every page's console: not the page's problem.
+  return problem !== null && HOST_WARNING.test(problem.text) ? null : problem;
+}
+
+function anyProblemOf(method: string, p: Record<string, unknown>): PageProblem | null {
   switch (method) {
     case 'Runtime.consoleAPICalled': {
       const type = String(p.type ?? '');
@@ -75,8 +81,6 @@ export function problemOf(method: string, p: Record<string, unknown>): PageProbl
       if (level === null) return null;
       const args = Array.isArray(p.args) ? (p.args as Record<string, unknown>[]) : [];
       const text = args.map(remoteText).join(' ').trim() || type;
-      // The app's own engine warns about itself in every page's console: not the page's problem.
-      if (HOST_WARNING.test(text)) return null;
       const frame = (p.stackTrace as { callFrames?: Record<string, unknown>[] } | undefined)
         ?.callFrames?.[0];
       return { level, source: 'console', text, where: frameWhere(frame) };
