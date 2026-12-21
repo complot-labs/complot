@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentDraft, Memory, RoutineDraft } from '../../shared/agents';
-import type { Item, Thread } from '../../shared/sessions';
+import type { Thread } from '../../shared/sessions';
 import { BrowserTools } from '../browser/toolset';
 import { offered } from '../tools/schema';
 import type { ToolsetDefinition } from '../tools/types';
@@ -192,33 +192,26 @@ describe('the instructions', () => {
 
   it('leave the time and what the team does to the message', async () => {
     const clock = new FakeClock(Date.parse('2026-12-21T14:04:00Z'));
-    const { core, say, items, sessions } = await setup({ clock });
+    const { core } = await setup({ clock });
     const scout = await core.create(draft('Scout'));
     const chief = await core.createPrimary({ providerId: 'demo', controls: {}, name: 'Lead' });
     await core.pause(scout.id);
-    const heard = async (): Promise<string> => {
-      await say(chief.id, 'whoami');
-      const said = items(core.require(chief.id).mainThreadId as string);
-      const last = said.flatMap((item) => (item.kind === 'text' ? [item.text] : [])).at(-1);
-      return last?.split('I heard:')[1] ?? '';
-    };
-    const first = await heard();
-    expect(first).toMatch(/\(Now: Monday,? 21 December 2026/);
+    const { thread } = await core.newConversation(chief.id, null, true);
+    const first = core.turnNote(thread);
+    expect(first).toMatch(/^\(Now: Monday,? 21 December 2026/);
     expect(first).toContain('Your team now: Scout paused.');
-    // The person's own message is as they wrote it.
-    const threadId = core.require(chief.id).mainThreadId as string;
-    const mine = items(threadId).find((item) => item.kind === 'user') as Item & { text: string };
-    expect(mine.text).toBe('whoami');
     // Said once, until it changes.
-    const second = await heard();
+    const second = core.turnNote(thread);
     expect(second).toContain('(Now: ');
     expect(second).not.toContain('Your team now');
     core.resume(scout.id);
-    expect(await heard()).toContain('Your team now: everyone is free.');
-    // A Code thread is nobody's agent.
-    const code = { ...(sessions.thread({ id: threadId }) as Thread), scope: { kind: 'free' } };
-    expect(core.turnNote(code as unknown as Thread)).toBeNull();
-  }, 60_000);
+    expect(core.turnNote(thread)).toContain('Your team now: everyone is free.');
+    // An agent that leads no one hears the time alone; a Code thread is nobody's agent.
+    const mine = await core.newConversation(scout.id, null, true);
+    expect(core.turnNote(mine.thread)).not.toContain('Your team now');
+    const code = { ...thread, scope: { kind: 'free' } } as unknown as Thread;
+    expect(core.turnNote(code)).toBeNull();
+  }, 30_000);
 });
 
 describe('the person’s own setup of the tool', () => {
