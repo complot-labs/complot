@@ -1,4 +1,5 @@
 import type {
+  AbortableOperation,
   GitOperation,
   ShipAction,
   ShipPhase,
@@ -218,6 +219,10 @@ export interface MenuView {
   readonly newBranch: boolean;
   readonly discardAll: boolean;
   readonly askSync: boolean;
+  /** Hands it to the agent: conflicts to resolve, or an operation with none left to finish. */
+  readonly agent: 'resolve' | 'finish' | null;
+  /** The operation in progress, given up. */
+  readonly abort: AbortableOperation | null;
 }
 
 export function menuOf(plan: ShipPlan): MenuView {
@@ -231,9 +236,12 @@ export function menuOf(plan: ShipPlan): MenuView {
     newBranch: false,
     discardAll: false,
     askSync: false,
+    agent: null,
+    abort: null,
   };
   if (plan.reason === 'notRepository' || plan.reason === 'busy') return none;
   const blocked = facts.conflicts > 0 || facts.operation !== null;
+  const abort = facts.operation === 'bisect' ? null : facts.operation;
   const changed = facts.changes.files > 0;
   const onBranch = facts.branch !== null;
   const tracking = facts.upstream !== null && !facts.upstreamGone;
@@ -258,6 +266,8 @@ export function menuOf(plan: ShipPlan): MenuView {
     newBranch: !blocked && facts.head !== null,
     discardAll: !blocked && changed && facts.head !== null,
     askSync: !blocked && plan.action === 'sync',
+    agent: facts.conflicts > 0 ? 'resolve' : abort !== null ? 'finish' : null,
+    abort,
   };
 }
 
@@ -271,6 +281,21 @@ export function outcomeText(result: ShipResult, s: ShipWords): string | null {
   if (done('pushing')) return done('committing') ? s.didCommitPush : s.didPush;
   if (done('committing')) return s.didCommit;
   return null;
+}
+
+/** An operation as git writes it, the same in every language. */
+export function operationWord(operation: AbortableOperation): string {
+  return operation === 'cherryPick' ? 'cherry-pick' : operation;
+}
+
+/** What the agent is asked for the conflicts, or the unfinished operation, of the thread's folder. */
+export function resolveWords(facts: ShipPlan['facts'], s: ShipWords): string {
+  const word =
+    facts.operation === null || facts.operation === 'bisect'
+      ? null
+      : operationWord(facts.operation);
+  if (facts.conflicts > 0) return s.resolveHere(word);
+  return s.finishHere(word ?? '');
 }
 
 export type FailureFix = 'pull' | 'connect' | 'settings' | 'viewPullRequest' | null;

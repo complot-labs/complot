@@ -294,6 +294,17 @@
     min-width: 0;
     padding: var(--space-12) var(--space-6) 0;
   }
+  /* A message taken up again: said on a line of its own over what it attaches, with the way out. */
+  .composer-editing {
+    display: flex;
+    flex: 0 0 100%;
+    align-items: center;
+    gap: var(--space-4);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+  }
   .composer-tile {
     position: relative;
     flex: none;

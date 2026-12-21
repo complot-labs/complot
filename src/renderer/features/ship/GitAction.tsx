@@ -2,6 +2,7 @@ import { Counts } from './Counts';
 import './ship.css';
 import { useEffect, useRef, useState } from 'react';
 import type { CommitMessage, ShipPlan } from '../../../shared/git';
+import { RpcError } from '../../../shared/rpc/errors';
 import type { DefaultBranchChoice } from '../../../shared/ship';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
@@ -35,11 +36,13 @@ import {
   type FailureView,
   failureOf,
   menuOf,
+  operationWord,
   outcomeText,
   phaseLabel,
   projectKey,
   type QuietState,
   type RunnableAction,
+  resolveWords,
   withAction,
 } from './labels';
 import { setPrimary } from './primary';
@@ -299,6 +302,35 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     toast({ text: s.sentToAgent });
   };
 
+  const askAgent = (): void => {
+    if (plan === null) return;
+    target?.send(resolveWords(plan.facts, s));
+    toast({ text: s.sentToAgent });
+  };
+
+  /** Gives up the merge or rebase in progress, once the person has read what goes with it. */
+  const abort = (): void => {
+    const operation = menu?.abort ?? null;
+    if (operation === null) return;
+    const word = operationWord(operation);
+    void confirm({
+      title: s.abortTitle(word),
+      body: s.abortBody(word, operation === 'rebase'),
+      confirmLabel: s.abort,
+      danger: true,
+    }).then((yes) => {
+      if (!yes) return;
+      host
+        .call('git.abortOperation', { folder, operation, threadId })
+        .then(() => toast({ text: s.aborted(word) }))
+        .catch((error: unknown) => {
+          const held = error instanceof RpcError && error.code === 'git.folder_busy';
+          toast({ text: held ? s.folderBusy : s.couldNot, tone: 'error' });
+        })
+        .finally(() => void refresh(folder));
+    });
+  };
+
   if (state === null || plan === null || view === null || menu === null) {
     // The folder cannot be read (removed after a merge): say what is known of its pull request.
     return state?.planError != null ? <Finished threadId={threadId} /> : null;
@@ -320,6 +352,11 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   const items = (
     <>
+      {menu.agent !== null && target !== null && (
+        <MenuItem icon="send" onSelect={askAgent}>
+          {menu.agent === 'resolve' ? s.resolveWithAgent : s.menuFinish}
+        </MenuItem>
+      )}
       {menu.commit && (
         <MenuItem icon="git-commit" onSelect={() => setDialog('commit')}>
           {s.menuCommit}
@@ -369,9 +406,19 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           </MenuItem>
         </>
       )}
+      {menu.abort !== null && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon="undo" tone="danger" onSelect={abort}>
+            {s.menuAbort(operationWord(menu.abort))}
+          </MenuItem>
+        </>
+      )}
     </>
   );
   const hasItems =
+    (menu.agent !== null && target !== null) ||
+    menu.abort !== null ||
     menu.commit ||
     menu.push ||
     menu.pull ||

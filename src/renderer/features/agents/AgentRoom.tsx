@@ -5,7 +5,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
-import type { Item, RequestAnswer, Thread, ToolCall } from '../../../shared/sessions';
+import type {
+  Item,
+  QueuedMessage,
+  RequestAnswer,
+  Thread,
+  ToolCall,
+} from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { useWindowVisibility } from '../../lib/visibility';
@@ -27,6 +33,7 @@ import {
   type RowLevel,
 } from '../composer';
 import { hostAttachSource } from '../composer/host-attach';
+import { editableMessage, rewriteQueued } from '../composer/host-queue';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
@@ -800,8 +807,14 @@ export function AgentConversationView({
   );
 
   const send = useCallback(
-    (message: ComposerMessage) =>
-      sendToAgent(agent.id, threadId, message.text, message.whenBusy, message.attachments),
+    async (message: ComposerMessage) => {
+      // An edit of a message that waits rewrites it there; one that went out meanwhile is past
+      // rewriting, and the words go as a message of their own.
+      if (message.replaces !== undefined && threadId !== null) {
+        if (await rewriteQueued(threadId, message.replaces, message)) return;
+      }
+      await sendToAgent(agent.id, threadId, message.text, message.whenBusy, message.attachments);
+    },
     [agent.id, threadId],
   );
   const say = (text: string): void => {
@@ -827,7 +840,7 @@ export function AgentConversationView({
       }
       const again = retryOf(itemsRef.current);
       if (again === null || again.turnId !== turnId) return;
-      void sendToAgent(agent.id, threadId, again.text).catch(fail);
+      void sendToAgent(agent.id, threadId, again.text, 'auto', again.attachments).catch(fail);
     },
     [agent.id, threadId],
   );
@@ -996,11 +1009,13 @@ export function AgentConversationView({
                     queued={queued}
                     waitsFor={agent.name}
                     held={!working && threadState !== 'waiting' && !agent.paused}
-                    onEditQueued={(id, text) =>
-                      void host
-                        .call('sessions.editQueued', { threadId, queuedId: id, text })
-                        .catch(fail)
-                    }
+                    // In the field below, which a paused agent or a tool not ready takes away.
+                    {...(agent.paused || provider?.state !== 'ready'
+                      ? {}
+                      : {
+                          onEditQueued: (message: QueuedMessage) =>
+                            composer.current?.edit(editableMessage(threadId, message), message.id),
+                        })}
                     onRemoveQueued={(id) =>
                       void host
                         .call('sessions.editQueued', { threadId, queuedId: id, text: null })
