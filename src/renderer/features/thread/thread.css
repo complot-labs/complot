@@ -2080,8 +2080,11 @@
     flex: none;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    & > span,
     &::after {
       grid-area: 1 / 1;
+    }
+    &::after {
       visibility: hidden;
       content: attr(data-room);
     }

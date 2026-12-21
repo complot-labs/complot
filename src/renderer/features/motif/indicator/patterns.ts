@@ -45,14 +45,12 @@ interface Pattern {
 const PASS = [0.62, 1, 0.86, 0.66, 0.5, 0.38, 0.3] as const;
 /** The calmest one: up and down in steps of the same size. */
 const BREATH = [0.46, 0.74, 1, 1, 0.8, 0.58, 0.4, 0.3] as const;
-/** A dot of a line: it is written, stays, and the whole block goes out together (`write`). */
+/** A dot of a line: bright under the pen, then ink that has dried; the block goes out together. */
 const written = (at: number): readonly number[] => [
-  0.7,
-  ...Array.from({ length: 9 - at }, () => 1),
-  0.92,
-  0.7,
+  ...Array.from({ length: 12 - at }, (_, age) => [0.7, 1, 0.8][age] ?? 0.6),
   0.46,
-  0.3,
+  0.34,
+  0.26,
 ];
 
 const PATTERNS: Readonly<Record<IndicatorPattern, Pattern>> = {

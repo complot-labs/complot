@@ -134,7 +134,7 @@ export const StatusLine = memo(function StatusLine({
             <i aria-hidden="true">·</i>
             {/* Its widest reading stands behind it, unseen: the line keeps its width as it counts. */}
             <span className="th-status-time" data-room={elapsedRoom(now - since)}>
-              {formatElapsed(now - since)}
+              <span>{formatElapsed(now - since)}</span>
             </span>
           </>
         )}

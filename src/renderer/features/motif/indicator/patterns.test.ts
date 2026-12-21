@@ -85,7 +85,7 @@ describe('the sign of work: nine dots and one light', () => {
       frame('write', at).filter((level) => level > REST_LEVEL).length;
     expect([0, 1, 4, 8].map(lit)).toEqual([1, 2, 5, 9]);
     expect(new Set(frame('write', 11)).size).toBe(1);
-    expect(lit(14)).toBe(0);
+    expect(lit(15)).toBe(0);
   });
 
   it('small, it shows every other frame, on the grid of a second', () => {

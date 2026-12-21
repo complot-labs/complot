@@ -492,7 +492,12 @@
   }
   .th-stage[data-empty] .composer[data-presentation="card"] .composer-editor {
     --composer-big-line: round(calc(var(--type-prose-line) * 12 / 11), 2px);
-    min-height: calc(var(--composer-big-line) * 2 + var(--space-20) + var(--space-8));
+    min-height: calc(
+      var(--composer-big-line) *
+      var(--pill-rest-lines, 2) +
+      var(--pill-text-top, var(--space-20)) +
+      var(--space-8)
+    );
     padding: var(--pill-text-top, var(--space-20)) var(--pill-edge) var(--space-8);
     font-size: round(calc(var(--type-prose) * 8 / 7), 0.5px);
     line-height: var(--composer-big-line);
@@ -969,6 +974,7 @@
   }
   .composer-card[data-attached] {
     --pill-text-top: var(--space-12);
+    --pill-rest-lines: 1;
   }
   .composer[data-presentation="card"]:not([data-shape]) > .composer-card[data-attached] {
     grid-template-rows: auto auto auto auto;

@@ -55,7 +55,7 @@ export function TurnClock({ since }: { readonly since: number }) {
   return (
     // Not read out: a clock in a status line would be said again every second.
     <span className="th-clock" data-room={elapsedRoom(passed)} aria-hidden="true">
-      {formatElapsed(passed)}
+      <span>{formatElapsed(passed)}</span>
     </span>
   );
 }
