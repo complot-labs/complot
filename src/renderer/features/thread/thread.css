@@ -491,10 +491,20 @@
   }
 
   /*
-   * Words of the live block fade in; nothing else moves. Their opacity is written by the
-   * render, a step per reveal tick (Prose.tsx), not animated here: an animation would draw at
-   * the display's rate for as long as text streams.
+   * Words of the live block fade in; nothing else moves. Each new word is a span (Prose.tsx)
+   * whose ink comes in over the fade, in the frames the answer is drawn in anyway. The ink,
+   * not `opacity`: a word with an opacity of its own is a layer of its own, and the page's
+   * layers are put together again every time one comes or goes.
    */
+  .th-word {
+    animation: th-word-in var(--dur-2) var(--ease-out) both;
+  }
+  @keyframes th-word-in {
+    from {
+      color: color-mix(in srgb, currentColor 12%, transparent);
+      background-color: transparent;
+    }
+  }
   @keyframes th-word {
     from {
       opacity: 0;

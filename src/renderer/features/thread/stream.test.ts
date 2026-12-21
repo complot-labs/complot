@@ -9,7 +9,7 @@ import {
   tailRange,
   visibleRange,
 } from './pinning';
-import { REVEAL, RevealBuffer, snapToWord, TICK_MS, wordOpacity } from './reveal';
+import { REVEAL, RevealBuffer, snapToWord, WordAges } from './reveal';
 
 /** Plays a stream: `arrivals` are [time, characters added]; ticks run every `frame` ms. */
 function play(
@@ -122,46 +122,140 @@ describe('RevealBuffer', () => {
     expect(buffer.pending).toBe(false);
   });
 
-  it('keeps its limits at sixteen ticks a second, the pace the thread drives it at', () => {
-    expect(1000 / TICK_MS).toBeLessThanOrEqual(20);
-    // On the window's pace the text shares pictures with the indicator (250 ms) and the shimmer (125 ms).
-    expect(250 % TICK_MS).toBe(0);
-    expect(125 % TICK_MS).toBe(0);
-    const steady = Array.from({ length: 90 }, (_, index) => [index * 33, 10] as const);
-    const trace = play(steady, 90 * 33, TICK_MS);
-    expect(Math.max(...lags(steady, trace))).toBeLessThanOrEqual(REVEAL.maxLagMs + TICK_MS);
-    // A burst still comes in over several ticks, not in one.
-    const burst = play([[0, 400]], 2000, TICK_MS);
-    const steps = burst.map((entry, index) => entry.shown - (burst[index - 1]?.shown ?? 0));
-    expect(steps.filter((step) => step > 0).length).toBeGreaterThanOrEqual(4);
-    const flushed = play([[0, 2000]], 20, TICK_MS).find((entry) => entry.shown === 2000);
-    expect((flushed as { at: number }).at).toBeLessThanOrEqual(20 + REVEAL.flushMs + TICK_MS);
+  it('holds at the rate of any display: 165, 120 and 60 pictures a second', () => {
+    // A tool that writes: batches of about seventy characters, some sixteen times a second.
+    const steady = Array.from({ length: 60 }, (_, index) => [index * 62, 70] as const);
+    for (const frame of [1000 / 165, 1000 / 120, 1000 / 60]) {
+      const trace = play(steady, 60 * 62, frame);
+      const waited = lags(steady, trace);
+      expect(Math.max(...waited)).toBeLessThanOrEqual(REVEAL.maxLagMs + frame);
+      // On average a character waits less than the time to the next batch.
+      const mean = waited.reduce((sum, lag) => sum + lag, 0) / waited.length;
+      expect(mean).toBeLessThan(62);
+      // The text grows in most pictures while it streams: it flows, it does not step.
+      const during = trace.filter((entry) => entry.at > 200 && entry.at < 60 * 62);
+      const grew = during.filter((entry, index) => {
+        const before = during[index - 1];
+        return before !== undefined && entry.shown > before.shown;
+      });
+      expect(grew.length / during.length).toBeGreaterThan(0.9);
+    }
+  });
+
+  it('shows a tool that writes every few frames within a few frames', () => {
+    // Twenty characters every 47 ms: what the host hands over of a tool that writes fast.
+    const fast = Array.from({ length: 80 }, (_, index) => [index * 47, 19] as const);
+    const frame = 1000 / 165;
+    const trace = play(fast, 80 * 47, frame);
+    const waited = lags(fast, trace);
+    const mean = waited.reduce((sum, lag) => sum + lag, 0) / waited.length;
+    expect(mean).toBeLessThan(40);
+    // Once the pace is known nothing waits long: the time constant came down to the least.
+    const settled = lags(fast, trace).slice(19 * 20);
+    expect(Math.max(...settled)).toBeLessThan(100);
+  });
+
+  it('spreads the pieces of a tool that writes a line at a time over the wait for the next', () => {
+    // Forty characters every 130 ms: a real free model, as measured.
+    const lines = Array.from({ length: 40 }, (_, index) => [index * 130, 40] as const);
+    const frame = 1000 / 165;
+    const trace = play(lines, 40 * 130, frame);
+    const waited = lags(lines, trace);
+    const mean = waited.reduce((sum, lag) => sum + lag, 0) / waited.length;
+    // Less than the wait for the next piece, and less than the quarter second nothing may wait.
+    expect(mean).toBeLessThan(100);
+    expect(Math.max(...waited)).toBeLessThanOrEqual(REVEAL.maxLagMs + frame);
+    // The flow does not stop between two pieces, and no picture shows a whole word at once.
+    const during = trace.filter((entry) => entry.at > 500 && entry.at < 40 * 130);
+    const steps = during
+      .slice(1)
+      .map((entry, index) => entry.shown - (during[index] as { shown: number }).shown);
+    expect(steps.filter((step) => step > 0).length / steps.length).toBeGreaterThan(0.9);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(6);
+  });
+
+  it('follows the pace it is given: the time constant is a part of the gap, within its limits', () => {
+    const buffer = new RevealBuffer();
+    buffer.push(10, 0);
+    const first = buffer.shareMs;
+    for (let index = 1; index <= 40; index++) buffer.push(10 + index * 10, index * 20);
+    expect(buffer.shareMs).toBe(REVEAL.minShareMs);
+    for (let index = 1; index <= 40; index++) buffer.push(410 + index * 10, 800 + index * 100);
+    expect(buffer.shareMs).toBeCloseTo(100 * REVEAL.gapShare, 0);
+    // A long silence is not a pace: it counts for no more than a slow piece.
+    buffer.push(2000, 60_000);
+    for (let index = 1; index <= 40; index++) buffer.push(2000 + index, 60_000 + index * 3000);
+    expect(buffer.shareMs).toBe(REVEAL.maxShareMs);
+    expect(first).toBeGreaterThanOrEqual(REVEAL.minShareMs);
+    expect(first).toBeLessThanOrEqual(REVEAL.maxShareMs);
+  });
+
+  it('never shows a batch in one picture on a fast display', () => {
+    const frame = 1000 / 165;
+    const trace = play([[0, 80]], 2000, frame);
+    const steps = trace.map((entry, index) => entry.shown - (trace[index - 1]?.shown ?? 0));
+    expect(Math.max(...steps)).toBeLessThan(20);
+    expect(steps.filter((step) => step > 0).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('starts a burst that comes after a rest as gently as the first one', () => {
+    const buffer = new RevealBuffer();
+    buffer.push(40, 0);
+    for (let now = 0; now <= 600; now += 6) buffer.tick(now);
+    expect(buffer.pending).toBe(false);
+    // A second of nothing, then a hundred characters at once.
+    buffer.push(140, 1600);
+    expect(buffer.tick(1606) - 40).toBeLessThan(25);
+  });
+
+  it('lets the last characters of a burst out at a steady rate, not ever more slowly', () => {
+    const frame = 1000 / 165;
+    const trace = play([[0, 6]], 2000, frame);
+    const done = trace.find((entry) => entry.shown === 6);
+    expect((done as { at: number }).at).toBeLessThanOrEqual(60);
   });
 });
 
-describe('wordOpacity', () => {
+describe('the words that fade in', () => {
   const FADE = 150;
 
-  it('is part way in on the tick a word appears and fully in once the fade is over', () => {
-    expect(wordOpacity(0, FADE)).toBeGreaterThan(0.3);
-    expect(wordOpacity(0, FADE)).toBeLessThan(1);
-    expect(wordOpacity(FADE, FADE)).toBe(1);
-    expect(wordOpacity(FADE * 4, FADE)).toBe(1);
+  it('fades every word of a block drawn for the first time', () => {
+    const ages = new WordAges(FADE);
+    expect(ages.fadeFrom(1000)).toBe(0);
   });
 
-  it('only rises with age, one step a tick, and is in by the end of the fade', () => {
-    const levels = [0, 1, 2, 3].map((ticks) => wordOpacity(ticks * TICK_MS, FADE));
-    for (let index = 1; index < levels.length; index++) {
-      expect(levels[index] as number).toBeGreaterThanOrEqual(levels[index - 1] as number);
+  it('keeps a word fading for the length of the fade, then leaves it plain', () => {
+    const ages = new WordAges(FADE);
+    ages.note(1000, 4);
+    // Drawn again soon after with two more words: the first four are still coming in.
+    expect(ages.fadeFrom(1060)).toBe(0);
+    ages.note(1060, 6);
+    // Once the first drawing is older than the fade, its words are plain text.
+    expect(ages.fadeFrom(1000 + FADE)).toBe(4);
+    ages.note(1000 + FADE, 9);
+    expect(ages.fadeFrom(1060 + FADE)).toBe(6);
+    expect(ages.fadeFrom(5000)).toBe(9);
+  });
+
+  it('fades nothing of a text that was there from the start, and only what comes after', () => {
+    const ages = new WordAges(FADE);
+    ages.note(Number.NEGATIVE_INFINITY, 30);
+    expect(ages.fadeFrom(10)).toBe(30);
+    ages.note(10, 33);
+    expect(ages.fadeFrom(40)).toBe(30);
+    expect(ages.fadeFrom(10 + FADE)).toBe(33);
+  });
+
+  it('does not grow with drawings that add no word', () => {
+    const ages = new WordAges(FADE);
+    ages.note(0, 5);
+    for (let now = 6; now < 600; now += 6) {
+      ages.fadeFrom(now);
+      ages.note(now, 5);
     }
-    expect(levels.filter((level) => level < 1).length).toBeGreaterThanOrEqual(2);
-    expect(wordOpacity(FADE - 1, FADE)).toBe(1);
-  });
-
-  it('counts whole ticks: a draw a little early or late gives the same picture', () => {
-    expect(wordOpacity(TICK_MS - 6, FADE)).toBe(wordOpacity(TICK_MS + 6, FADE));
-    expect(wordOpacity(4, FADE)).toBe(wordOpacity(0, FADE));
-    expect(String(wordOpacity(TICK_MS, FADE)).length).toBeLessThanOrEqual(4);
+    expect(ages.fadeFrom(600)).toBe(5);
+    ages.note(600, 6);
+    expect(ages.fadeFrom(606)).toBe(5);
   });
 });
 

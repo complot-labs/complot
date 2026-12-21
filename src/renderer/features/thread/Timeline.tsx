@@ -12,6 +12,7 @@ import {
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -31,10 +32,11 @@ import {
   type ThreadContextValue,
   useStableActions,
 } from './context';
+import { LiveTextContext, type LiveTexts, useItemText } from './live';
 import { unshownMedia } from './media/derive';
 import { TurnMedia } from './media/Parts';
 import { MediaViewerProvider } from './media/viewer-context';
-import { buildRows, gapBefore, shareRows, type TimelineRow } from './model';
+import { buildRows, gapBefore, shareRows, type TextItem, type TimelineRow } from './model';
 import { NoticeGroup, NoticeLine } from './Notice';
 import { Prose } from './Prose';
 import {
@@ -51,7 +53,14 @@ import { useStage } from './stage';
 import { threadStrings } from './strings';
 import { TurnFooter } from './TurnFooter';
 import { taskProgress } from './tasks';
-import { messageRows, type ScrollTick, scrollTicks, seenMessages, tickStep } from './ticks';
+import {
+  keepTicks,
+  messageRows,
+  type ScrollTick,
+  scrollTicks,
+  seenMessages,
+  tickStep,
+} from './ticks';
 import { UserMessage } from './UserMessage';
 import { WorkGroup, WorkingRow } from './Work';
 
@@ -60,6 +69,13 @@ export interface TimelineProps extends ThreadActions {
   readonly threadId: string;
   /** Every loaded item of the thread, in order. */
   readonly items: readonly Item[];
+  /**
+   * The text of the items being written, when the caller keeps it beside the list (`live.ts`):
+   * the list then stays the same one while an answer grows, and only that answer's row draws.
+   * Left out, the one given around the timeline is used (`LiveTextContext`); with neither,
+   * the list's own text is what shows.
+   */
+  readonly liveTexts?: LiveTexts | null;
   /** A turn is running. */
   readonly running: boolean;
   /** What the tool says it is doing right now, in its own words. */
@@ -202,6 +218,11 @@ interface RowViewProps {
   readonly actions: ThreadActions;
 }
 
+/** An answer's text: the one row that draws while the answer grows. */
+function AnswerText({ item }: { readonly item: TextItem }) {
+  return <Prose text={useItemText(item)} streaming={item.streaming} />;
+}
+
 const RowView = memo(function RowView({
   row,
   activity,
@@ -225,7 +246,7 @@ const RowView = memo(function RowView({
       );
     }
     case 'text':
-      return <Prose text={row.item.text} streaming={row.item.streaming} />;
+      return <AnswerText item={row.item} />;
     case 'work':
       return (
         <WorkGroup
@@ -357,6 +378,49 @@ const Slot = memo(
     before.actions === after.actions,
 );
 
+interface ScrollMapProps {
+  readonly ticks: readonly ScrollTick[];
+  /** The ordinals of the first and the last exchange on screen. */
+  readonly seen: readonly [number, number];
+  /** The height the map may take. */
+  readonly room: number;
+  readonly onTick: (key: string) => void;
+}
+
+/**
+ * The map of the scroll. Its own component: a tick is a button under a tooltip, and a thread
+ * has dozens, so the map is drawn when its ticks or what is on screen change, not each time
+ * the timeline is.
+ */
+const ScrollMap = memo(function ScrollMap({ ticks, seen, room, onTick }: ScrollMapProps) {
+  const s = useStrings(threadStrings);
+  if (ticks.length === 0) return null;
+  return (
+    <nav
+      className="th-map"
+      aria-label={s.messagesMap}
+      style={{ '--th-tick-step': `${tickStep(ticks.length, room)}px` } as CSSProperties}
+    >
+      {ticks.map((tick) => {
+        const words = tick.words === '' ? s.yourMessage : tick.words;
+        return (
+          <Tooltip key={tick.key} label={words} side="right" align="center" offset={12}>
+            <button
+              type="button"
+              className="th-map-tick"
+              data-long={tick.long ? '' : undefined}
+              data-seen={tick.to >= seen[0] && tick.from <= seen[1] ? '' : undefined}
+              aria-label={words}
+              tabIndex={-1}
+              onClick={() => onTick(tick.key)}
+            />
+          </Tooltip>
+        );
+      })}
+    </nav>
+  );
+});
+
 interface RowWindow {
   readonly start: number;
   readonly end: number;
@@ -368,6 +432,7 @@ function TimelineView({
   threadId,
   items,
   running,
+  liveTexts,
   activity = null,
   showReasoning = true,
   foldSteps = false,
@@ -380,6 +445,7 @@ function TimelineView({
   ...callbacks
 }: TimelineProps) {
   const s = useStrings(threadStrings);
+  const around = useContext(LiveTextContext);
   const actions = useStableActions(callbacks);
   const context = useMemo<ThreadContextValue>(
     () => ({ actions, showReasoning, cwd, foldSteps }),
@@ -868,10 +934,15 @@ function TimelineView({
   // thread's own: another presentation of the rows (an agent's bubbles) has none.
   const viewport = state.current.viewport;
   const mapped = renderRow === undefined;
-  const ticks = useMemo<readonly ScrollTick[]>(
-    () => (mapped ? scrollTicks(rows, messages, layout, viewport, viewport * MAP_ROOM) : []),
-    [mapped, rows, messages, layout, viewport],
-  );
+  const drawnTicks = useRef<readonly ScrollTick[]>([]);
+  const ticks = useMemo<readonly ScrollTick[]>(() => {
+    const next = mapped ? scrollTicks(rows, messages, layout, viewport, viewport * MAP_ROOM) : [];
+    drawnTicks.current = keepTicks(drawnTicks.current, next);
+    return drawnTicks.current;
+  }, [mapped, rows, messages, layout, viewport]);
+  const going = useRef(goTo);
+  going.current = goTo;
+  const onTick = useCallback((key: string) => going.current(key), []);
 
   // ── Which rows are on the page ──────────────────────────────────────────
   const count = rows.length;
@@ -989,40 +1060,15 @@ function TimelineView({
           )}
           <div ref={origin} className="th-origin" />
           <ThreadContext.Provider value={context}>
-            <MediaViewerProvider threadId={threadId} items={items}>
-              {list}
-            </MediaViewerProvider>
+            <LiveTextContext.Provider value={liveTexts === undefined ? around : liveTexts}>
+              <MediaViewerProvider threadId={threadId} items={items}>
+                {list}
+              </MediaViewerProvider>
+            </LiveTextContext.Provider>
           </ThreadContext.Provider>
         </div>
       </div>
-      {ticks.length > 0 && (
-        <nav
-          className="th-map"
-          aria-label={s.messagesMap}
-          style={
-            {
-              '--th-tick-step': `${tickStep(ticks.length, viewport * MAP_ROOM)}px`,
-            } as CSSProperties
-          }
-        >
-          {ticks.map((tick) => {
-            const words = tick.words === '' ? s.yourMessage : tick.words;
-            return (
-              <Tooltip key={tick.key} label={words} side="right" align="center" offset={12}>
-                <button
-                  type="button"
-                  className="th-map-tick"
-                  data-long={tick.long ? '' : undefined}
-                  data-seen={tick.to >= seen[0] && tick.from <= seen[1] ? '' : undefined}
-                  aria-label={words}
-                  tabIndex={-1}
-                  onClick={() => goTo(tick.key)}
-                />
-              </Tooltip>
-            );
-          })}
-        </nav>
-      )}
+      <ScrollMap ticks={ticks} seen={seen} room={viewport * MAP_ROOM} onTick={onTick} />
       <button
         type="button"
         className="th-jump ui-glass"

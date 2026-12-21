@@ -1,14 +1,18 @@
 /**
  * The items of each thread that is, or lately was, on screen. A store is
  * filled from the newest page, follows the host's item changes, and reads
- * older pages when the person scrolls up. Changes are applied once per frame:
- * a streaming answer becomes one new list per frame, never one per token.
+ * older pages when the person scrolls up. Changes are applied once per frame,
+ * never once per token, and text that only grows does not change the list at
+ * all: it is kept beside it, by item (`thread/live.ts`), for the one row that
+ * shows it. The list is new when an item comes, ends or is replaced, and then
+ * it holds every text in full.
  */
 import type { Item, ItemOp } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
-import { applyItemOps as apply } from './item-ops';
+import { createLiveTexts, type LiveTextStore, type LiveTexts, withLiveTexts } from '../thread/live';
+import { applyItemOps as apply, mergeItemOps } from './item-ops';
 
 export interface ThreadItems {
   readonly items: readonly Item[];
@@ -28,6 +32,8 @@ const EMPTY: ThreadItems = { items: [], loaded: false, hasOlder: false, loadingO
 
 interface Entry {
   readonly store: Store<ThreadItems>;
+  /** The text of the items being written, newer than the list's. */
+  readonly live: LiveTextStore;
   /** Changes that arrived since the last frame. */
   queue: ItemOp[];
   scheduled: boolean;
@@ -44,7 +50,10 @@ function flush(threadId: string): void {
   const ops = entry.queue;
   if (ops.length === 0) return;
   entry.queue = [];
-  entry.store.set((state) => ({ ...state, items: apply(state.items, ops) }));
+  entry.store.set((state) => {
+    const items = mergeItemOps(state.items, ops, entry.live);
+    return items === state.items ? state : { ...state, items };
+  });
 }
 
 function schedule(threadId: string, entry: Entry): void {
@@ -68,6 +77,8 @@ function read(threadId: string, entry: Entry): void {
         hasOlder: page.hasMore,
         loadingOlder: false,
       });
+      // The page holds every text as it is now.
+      entry.live.clear();
     },
     (error: unknown) => {
       if (entry.reading !== reading) return;
@@ -80,7 +91,13 @@ function read(threadId: string, entry: Entry): void {
 function entryOf(threadId: string): Entry {
   let entry = entries.get(threadId);
   if (entry === undefined) {
-    entry = { store: createStore(EMPTY), queue: [], scheduled: false, reading: 0 };
+    entry = {
+      store: createStore(EMPTY),
+      live: createLiveTexts(),
+      queue: [],
+      scheduled: false,
+      reading: 0,
+    };
     entries.set(threadId, entry);
     read(threadId, entry);
   } else {
@@ -132,11 +149,19 @@ export function useThreadItems(threadId: string | null): ThreadItems {
 
 const NO_THREAD = createStore<ThreadItems>({ ...EMPTY, loaded: true });
 
-/** The items as they are now, without waiting for the next frame. Empty when the thread is not loaded. */
+/**
+ * The items as they are now, every text in full, without waiting for the next frame. Empty
+ * when the thread is not loaded.
+ */
 export function currentItems(threadId: string): readonly Item[] {
   const entry = entries.get(threadId);
   if (entry === undefined) return [];
-  return apply(entry.store.get().items, entry.queue);
+  return apply(withLiveTexts(entry.store.get().items, entry.live), entry.queue);
+}
+
+/** The text of a thread's items being written, for its timeline (see `thread/live.ts`). */
+export function liveTextsOf(threadId: string | null): LiveTexts | null {
+  return threadId === null ? null : (entries.get(threadId)?.live ?? null);
 }
 
 /** Reads the page before the first loaded item. */

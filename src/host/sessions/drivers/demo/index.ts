@@ -23,6 +23,7 @@ import type {
 } from '../../driver';
 import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
+import { type RecordedBlock, recordedStream } from './recorded';
 import { callSteps, chunks, type Step, saidAfterCall, scriptFor } from './script';
 import type { StandIn } from './stand-ins';
 import { type DemoStrings, demoWords } from './strings';
@@ -368,7 +369,14 @@ class DemoSession implements DriverSession {
       // A new session that heard the conversation so far plays the person's new message only.
       const own = newMessageOf(input.text);
       const scripted = scriptedCalls(own);
-      for (const step of scripted === '' ? [] : scriptFor(scripted ?? own)) {
+      // A recorded answer (`recorded.ts`) plays in place of the script.
+      const recorded = recordedStream(own);
+      for (const part of recorded ?? []) {
+        block++;
+        await this.#replay(part, `${block}`, signal);
+      }
+      const steps = recorded !== null || scripted === '' ? [] : scriptFor(scripted ?? own);
+      for (const step of steps) {
         block++;
         await this.#step(step, `${block}`, signal);
         while (this.#steered.length > 0) {
@@ -404,6 +412,20 @@ class DemoSession implements DriverSession {
       this.#steered = [];
       this.#started.clear();
     }
+  }
+
+  /** A recorded block, each piece at the moment it came. */
+  async #replay(part: RecordedBlock, block: string, signal: AbortSignal): Promise<void> {
+    const id = `${part.kind}-${block}`;
+    const started = performance.now();
+    let text = '';
+    for (const [at, delta] of part.deltas) {
+      await this.#wait(signal, started + at - performance.now());
+      text += delta;
+      this.#emit({ type: part.kind, id, delta });
+    }
+    if (part.kind === 'text') this.#emit({ type: 'textDone', id, text });
+    else this.#emit({ type: 'reasoningDone', id, text });
   }
 
   async #step(step: Step, block: string, signal: AbortSignal): Promise<void> {

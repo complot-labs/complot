@@ -1,34 +1,64 @@
 /**
- * The reveal buffer: text arrives from a tool in bursts, the thread shows it
- * as an even flow. Each tick reveals a share of what is waiting, so a burst is
- * spread over a few frames, while no character waits longer than `maxLagMs`.
- * When the stream ends, what is left is flushed within `flushMs`.
+ * The reveal buffer: text arrives from a tool in pieces, the thread shows it as an even flow.
+ * Each frame shows a share of what is waiting, so a piece is spread over the frames until the
+ * next one comes. How long that is, the tool says itself: the time between its pieces is
+ * followed, and the flow's time constant is a part of it. A tool that writes a little every
+ * few frames is shown within a few frames; one that hands over a line at a time, some eight
+ * times a second, has each line spread over the wait for the next, which is what keeps it from
+ * reading as eight pictures a second. No character waits longer than `maxLagMs`, and when the
+ * stream ends what is left is flushed within `flushMs`.
  *
- * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx
- * ticks it on the window's pace, sixteen times a second: each tick is one
- * picture, and a picture costs about the same however little changed in it.
+ * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx steps it in every
+ * frame of the display while text is waiting (`lib/frames.ts`), so on a fast display the text
+ * grows in every picture: stepped a few times a second, the same text reads as a low frame
+ * rate however fast the rest of the window draws.
  */
 export interface RevealOptions {
-  /** The share of the backlog revealed per tick follows this time constant. */
-  readonly shareMs: number;
+  /** The flow's time constant is this part of the time between two pieces… */
+  readonly gapShare: number;
+  /** …and stays within these. */
+  readonly minShareMs: number;
+  readonly maxShareMs: number;
   /** No character stays hidden longer than this while the stream runs. */
   readonly maxLagMs: number;
   /** After the stream ends, everything is on screen within this. */
   readonly flushMs: number;
 }
 
-export const REVEAL: RevealOptions = { shareMs: 90, maxLagMs: 250, flushMs: 200 };
-
-/** A tick never counts for more than this, so a stalled frame does not dump the backlog at once. */
-const MAX_STEP_MS = 50;
 /**
- * One tick of the reveal: sixteen a second. It divides the working indicator's
- * and the shimmer's steps (and the second), so on the window's pace their
- * pictures are the text's pictures.
+ * Measured on a real turn (a free model: a piece of some forty characters every 130 ms, with
+ * waits of a third of a second now and then) and on a tool that writes every few
+ * milliseconds: the first is on screen 80 ms after it came on average, the second 27 ms,
+ * and in both a word follows the one before within 50 ms nineteen times in twenty.
  */
-export const TICK_MS = 1000 / 16;
-/** The first tick of a burst counts as one display frame, so a burst starts gently. */
-const FIRST_STEP_MS = 16;
+export const REVEAL: RevealOptions = {
+  gapShare: 0.65,
+  minShareMs: 24,
+  maxShareMs: 90,
+  maxLagMs: 250,
+  flushMs: 120,
+};
+
+/** A frame never counts for more than this, so a stalled frame does not dump the backlog at once. */
+const MAX_STEP_MS = 50;
+/** The first frame of a burst counts as one frame of a fast display, so a burst starts gently. */
+const FIRST_STEP_MS = 8;
+/**
+ * What is waiting leaves at least this fast, in characters a millisecond: the share alone
+ * would take the last few characters of a burst ever more slowly.
+ */
+const MIN_RATE = 0.12;
+/** The time constant before two pieces have said how far apart they come. */
+const FIRST_SHARE_MS = 45;
+/** How fast the followed gap moves to a new one, and the longest wait that counts as a gap. */
+const GAP_FOLLOW = 0.25;
+const GAP_MOST_MS = 400;
+/**
+ * A piece is all on screen within this many time constants: by then a twentieth of it is
+ * left, and the share alone would take that ever more slowly.
+ */
+const LAG_SHARES = 3;
+const LAG_LEAST_MS = 60;
 
 interface Arrival {
   readonly at: number;
@@ -42,6 +72,9 @@ export class RevealBuffer {
   #arrivals: Arrival[] = [];
   #endedAt: number | null = null;
   #lastTick: number | null = null;
+  #lastArrival: number | null = null;
+  /** The time between two pieces, followed. */
+  #gap: number | null = null;
 
   constructor(options: RevealOptions = REVEAL) {
     this.#options = options;
@@ -62,6 +95,13 @@ export class RevealBuffer {
     return this.shown < this.#total;
   }
 
+  /** The flow's time constant now. */
+  get shareMs(): number {
+    const { gapShare, minShareMs, maxShareMs } = this.#options;
+    if (this.#gap === null) return Math.min(maxShareMs, Math.max(minShareMs, FIRST_SHARE_MS));
+    return Math.min(maxShareMs, Math.max(minShareMs, this.#gap * gapShare));
+  }
+
   /** Everything received so far is shown at once (text that was already there when the thread opened). */
   showAll(): void {
     this.#shown = this.#total;
@@ -74,7 +114,14 @@ export class RevealBuffer {
       this.#shown = Math.min(this.#shown, total);
       this.#arrivals = [];
     }
-    if (total > this.#total) this.#arrivals.push({ at: now, total });
+    if (total > this.#total) {
+      this.#arrivals.push({ at: now, total });
+      if (this.#lastArrival !== null) {
+        const gap = Math.min(Math.max(0, now - this.#lastArrival), GAP_MOST_MS);
+        this.#gap = this.#gap === null ? gap : this.#gap + (gap - this.#gap) * GAP_FOLLOW;
+      }
+      this.#lastArrival = now;
+    }
     this.#total = total;
     if (this.#endedAt !== null && total > this.shown) this.#endedAt = now;
   }
@@ -92,12 +139,21 @@ export class RevealBuffer {
   /** Advances to `now` and returns how many characters are on screen. */
   tick(now: number): number {
     const last = this.#lastTick;
-    this.#lastTick = now;
     const backlog = this.#total - this.#shown;
     if (backlog <= 0) {
       this.#arrivals = [];
+      // At rest: the frame that shows the next burst is that burst's first.
+      this.#lastTick = null;
       return this.shown;
     }
+    this.#lastTick = now;
+    const share = this.shareMs;
+    // Whatever arrived more than the allowed lag ago is on screen now: read before the step,
+    // so frames that stopped for a while (a hidden window) catch up in one.
+    const lag = Math.min(this.#options.maxLagMs, Math.max(LAG_LEAST_MS, share * LAG_SHARES));
+    const deadline = now - lag;
+    let due = 0;
+    while (due < this.#arrivals.length && (this.#arrivals[due] as Arrival).at <= deadline) due++;
     const elapsed = last === null ? FIRST_STEP_MS : Math.max(0, now - last);
     const step = Math.min(elapsed, MAX_STEP_MS);
     let next = this.#shown;
@@ -105,12 +161,8 @@ export class RevealBuffer {
       const left = this.#options.flushMs - (now - this.#endedAt);
       next += left <= step ? backlog : (backlog * step) / left;
     } else {
-      next += Math.max(1, backlog * (1 - Math.exp(-step / this.#options.shareMs)));
+      next += Math.max(step * MIN_RATE, backlog * (1 - Math.exp(-step / share)));
     }
-    // Whatever arrived more than the allowed lag ago is on screen now.
-    const deadline = now - this.#options.maxLagMs;
-    let due = 0;
-    while (due < this.#arrivals.length && (this.#arrivals[due] as Arrival).at <= deadline) due++;
     if (due > 0) {
       next = Math.max(next, (this.#arrivals[due - 1] as Arrival).total);
       this.#arrivals.splice(0, due);
@@ -136,16 +188,33 @@ export function snapToWord(text: string, shown: number, reach = 20): number {
 }
 
 /**
- * How far a word that appeared `age` ms ago has faded in: an ease-out over
- * `fadeMs`, one step per tick. A word is already part way in on the tick it
- * appears (it never spends a tick invisible) and fully in on the last tick of
- * the fade. Ages are counted in whole ticks, so a draw a little early or late
- * gives the same picture.
+ * Which words of a block are still fading in. A block is drawn again whenever more of it is
+ * shown; each drawing notes how many words it had and when. Words past the count of the last
+ * drawing older than the fade are the new ones: they are drawn as spans whose fade the style
+ * sheet runs (`.th-word`), one per word, kept by the word's place so a span lives through the
+ * drawings that follow and its fade is never started twice.
  */
-export function wordOpacity(age: number, fadeMs: number, tickMs = TICK_MS): number {
-  const steps = Math.max(1, Math.ceil(fadeMs / tickMs));
-  const ticks = Math.max(0, Math.round(age / tickMs));
-  if (age >= fadeMs || ticks + 1 >= steps) return 1;
-  const progress = (ticks + 1) / steps;
-  return Math.round((1 - (1 - progress) ** 2) * 100) / 100;
+export class WordAges {
+  readonly #fadeMs: number;
+  #seen: { at: number; words: number }[] = [];
+
+  constructor(fadeMs: number) {
+    this.#fadeMs = fadeMs;
+  }
+
+  /** The first word still fading in at `now`; every word before it is plain text. */
+  fadeFrom(now: number): number {
+    const seen = this.#seen;
+    const settledBefore = now - this.#fadeMs;
+    while (seen.length > 1 && (seen[1] as { at: number }).at <= settledBefore) seen.shift();
+    const first = seen[0];
+    return first !== undefined && first.at <= settledBefore ? first.words : 0;
+  }
+
+  /** A drawing at `now` had `words` words. `-Infinity` for words that were there from the start. */
+  note(now: number, words: number): void {
+    const last = this.#seen.at(-1);
+    if (last !== undefined && last.words === words && last.at <= now) return;
+    this.#seen.push({ at: now, words });
+  }
 }

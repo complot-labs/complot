@@ -24,7 +24,12 @@ export const realTimers: Timers = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-/** Renderer batches: at most ~30 a second per thread. */
+/**
+ * Renderer batches: at most ~30 a second per thread. The interval is counted from the batch
+ * before: what comes after a quiet moment leaves in the next turn of the loop (what the same
+ * turn brings still leaves together), so a tool that hands over a piece now and then is not
+ * held back for the length of an interval each time.
+ */
 export const EMIT_INTERVAL_MS = 33;
 /** Streaming text reaches the database at most this often (and at block end). */
 export const WRITE_INTERVAL_MS = 250;
@@ -101,7 +106,8 @@ export interface ItemLogOptions {
 /**
  * The live items of one thread: assigns sequence numbers, keeps streaming
  * text in memory, writes it to the database at most every 250 ms (and at
- * once when asked), and publishes batched ops at most every 33 ms.
+ * once when asked), and publishes batched ops at most every 33 ms: the first
+ * after a quiet moment at once, the next ones an interval apart.
  */
 export class ItemLog {
   readonly #options: ItemLogOptions;
@@ -113,6 +119,8 @@ export class ItemLog {
   readonly #pending = new PendingOps();
   #seq: number;
   #emitTimer: unknown = null;
+  /** When the last batch left, on the clock that only goes forward. */
+  #emittedAt = Number.NEGATIVE_INFINITY;
   #writeTimer: unknown = null;
   #closed = false;
 
@@ -195,7 +203,9 @@ export class ItemLog {
     }
     if (this.#pending.size === 0) return;
     const ops = this.#pending.take((id) => this.get(id));
-    if (ops.length > 0) this.#options.publish(ops);
+    if (ops.length === 0) return;
+    this.#emittedAt = performance.now();
+    this.#options.publish(ops);
   }
 
   /** Writes and publishes everything, then forgets the live copies (they are in the database). */
@@ -217,10 +227,12 @@ export class ItemLog {
 
   #scheduleEmit(): void {
     if (this.#closed || this.#emitTimer !== null) return;
+    const since = performance.now() - this.#emittedAt;
+    const wait = Math.min(EMIT_INTERVAL_MS, Math.max(0, EMIT_INTERVAL_MS - since));
     this.#emitTimer = this.#timers.setTimeout(() => {
       this.#emitTimer = null;
       this.emit();
-    }, EMIT_INTERVAL_MS);
+    }, wait);
   }
 
   #scheduleWrite(): void {
