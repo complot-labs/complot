@@ -6,6 +6,8 @@
  *
  *  1. A turn ends; the preview loads the page by itself while keys are being typed: the app keeps
  *     the keyboard right after the load and 3 s later, and every key lands in the message box.
+ *     Each key the app's own page hears is counted with where it went, and the first key the
+ *     box heard but does not hold is named: a key lost in the box is told apart from one taken.
  *  2. A second turn changes the page; the preview reloads it at the end, keys typed throughout:
  *     the same.
  *  3. A press inside the page (a real mouse message on the page's field): the page takes the
@@ -231,6 +233,36 @@ try {
     // The message box empties as the message is sent: the keys start in the empty box.
     await until(async () => ((await composer.textContent()) ?? '') === '', 5000, 'sent');
     const before = known === null ? 0 : await loads(known);
+    // Every key the app's own page hears, and where it went: the message box, or elsewhere.
+    await page.evaluate((c) => {
+      const g = window as unknown as { __heard: Record<string, [number, string][]> };
+      g.__heard ??= {};
+      const list: [number, string][] = [];
+      g.__heard[c] = list;
+      // Once each key is handled: how many of it the box on screen holds, and whether it is
+      // still the box that heard the first one. A box that holds fewer than it heard dropped one.
+      const held: [number, number, boolean][] = [];
+      const h = window as unknown as { __held: Record<string, [number, number, boolean][]> };
+      h.__held ??= {};
+      h.__held[c] = held;
+      let first: Element | null = null;
+      window.addEventListener(
+        'keypress',
+        (event) => {
+          if (event.key !== c) return;
+          const at = event.target as HTMLElement;
+          const box = at.closest?.('.code-main [role="textbox"]') !== null;
+          list.push([Date.now(), box ? 'box' : `${at.tagName}.${at.className}`.slice(0, 60)]);
+          setTimeout(() => {
+            const shown = document.querySelector('.code-main [role="textbox"]');
+            first ??= shown;
+            const count = (shown?.textContent ?? '').split(c).length - 1;
+            held.push([Date.now(), count, shown === first]);
+          }, 0);
+        },
+        true,
+      );
+    }, char);
     const keys = poster?.type(char, 140, 40) ?? Promise.resolve('');
     let pageId = known;
     await until(
@@ -245,6 +277,7 @@ try {
       `${step}: the preview's page loads`,
     );
     const id = pageId as unknown as number;
+    const loadedAt = Date.now();
     const right = await focus(id);
     await page.waitForTimeout(3000);
     const later = await focus(id);
@@ -252,12 +285,46 @@ try {
     await page.waitForTimeout(300);
     const box = await typed(char);
     const field = await fieldValue(id);
+    const heard = await page.evaluate(
+      (c) =>
+        (window as unknown as { __heard: Record<string, [number, string][]> }).__heard[c] ?? [],
+      char,
+    );
+    const away = heard
+      .filter(([, where]) => where !== 'box')
+      .map(([at, where]) => [at - loadedAt, where]);
+    const held = await page.evaluate(
+      (c) =>
+        (window as unknown as { __held: Record<string, [number, number, boolean][]> }).__held[c] ??
+        [],
+      char,
+    );
+    // The first key after which the box held fewer than it had heard: when, and in which box.
+    const behind = held.findIndex(([, count], index) => count < index + 1);
+    const fell = held[behind];
+    const dropped =
+      fell === undefined ? null : { key: behind + 1, at: fell[0] - loadedAt, sameBox: fell[2] };
+    if (dropped !== null)
+      say(`${step}: the box fell behind the keys it heard: ${JSON.stringify(dropped)}`);
+    const firstHeard = heard[0];
+    const lastHeard = heard[heard.length - 1];
+    const span =
+      firstHeard === undefined || lastHeard === undefined
+        ? null
+        : [firstHeard[0] - loadedAt, lastHeard[0] - loadedAt];
     results[step] = {
       rightAfter: right,
       after3s: later,
       keysInBox: `${box}/140`,
       pageField: field,
+      heardByApp: heard.length,
+      heardFromTo: span,
+      heardOutsideBox: away,
+      boxFellBehind: dropped,
     };
+    say(
+      `${step}: the app heard ${heard.length} keys, from ${span?.[0]} ms to ${span?.[1]} ms of the load; outside the box ${JSON.stringify(away)}`,
+    );
     say(`${step}: right after ${JSON.stringify(right)}; +3 s ${JSON.stringify(later)}`);
     say(
       `${step}: keys in the message box ${box}/140; in the page's field ${JSON.stringify(field)}`,
