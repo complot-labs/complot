@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type GroupRun, MAX_RUNS } from '../../../../shared/code-groups';
 import type { SessionControl } from '../../../../shared/sessions';
 import { modelName } from '../../composer';
 import { controlsMark } from '../controls';
 import { RUN_SLOTS, runModelNames } from './names';
+
+// The hooks beside these functions read the host; the functions tested here do not.
+vi.mock('../../../lib/bridge', () => ({ bridge: {} }));
+vi.mock('../../../lib/host', () => ({ host: {} }));
 
 const run = (id: string, model: string | null, threadId: string | null = `t-${id}`): GroupRun => ({
   id,
