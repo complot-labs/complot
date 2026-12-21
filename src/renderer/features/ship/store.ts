@@ -5,6 +5,7 @@ import type { ThreadState } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { codeData } from '../code/state';
 import { activeThread } from '../code/workbench';
+import { useSectionVisible } from '../shell/visible';
 import { phasesOf, type RunnableAction } from './labels';
 
 /**
@@ -41,7 +42,10 @@ export interface FolderState {
 
 const states = new Map<string, FolderState>();
 const listeners = new Map<string, Set<() => void>>();
-const refresher = new Map<string, ReturnType<typeof setTimeout>>();
+/** The reads about to be made, by folder: the next step alone, or the status with it. */
+const refresher = new Map<string, { whole: boolean }>();
+/** When the last whole read of a folder began. */
+const readAt = new Map<string, number>();
 const inFlight = new Map<string, Promise<void>>();
 const queued = new Map<string, Promise<void>>();
 
@@ -99,6 +103,19 @@ async function readStatusNow(folder: string): Promise<GitStatus> {
   return status;
 }
 
+/**
+ * Reads the next step alone: the status came with the event that asks for it. For a folder that
+ * is followed the host answers from what it holds while only files change (`GitService.nextStep`).
+ */
+async function readPlan(folder: string): Promise<void> {
+  try {
+    const plan = await host.call('git.nextStep', { folder });
+    if (folderState(folder).run === null) patch(folder, { plan, planError: null });
+  } catch {
+    // The next whole read says what is wrong with the folder.
+  }
+}
+
 /** Reads the status and the next step again, one read at a time for a folder. */
 export function refresh(folder: string): Promise<void> {
   const key = folderKey(folder);
@@ -117,6 +134,7 @@ export function refresh(folder: string): Promise<void> {
     }
     return next;
   }
+  readAt.set(key, Date.now());
   const work = (async () => {
     // The status is drawn the moment it arrives: the next step takes longer to read.
     const [plan, status] = await Promise.allSettled([
@@ -141,33 +159,62 @@ export function refresh(folder: string): Promise<void> {
   return work;
 }
 
-/** Soon, once: events arrive in bursts (a save touches many files). */
-function refreshSoon(folder: string, delay = 120): void {
+/**
+ * Soon, once: events arrive in bursts (a save touches many files). Only for a folder on screen:
+ * the others are read when they are shown again. `whole` false: the next step alone.
+ */
+function refreshSoon(folder: string, delay = 120, whole = true): void {
   const key = folderKey(folder);
-  if (refresher.has(key)) return;
-  refresher.set(
-    key,
-    setTimeout(() => {
-      refresher.delete(key);
-      void refresh(folder);
-    }, delay),
-  );
+  if (!watched.has(key)) return;
+  const waiting = refresher.get(key);
+  if (waiting !== undefined) {
+    waiting.whole ||= whole;
+    return;
+  }
+  const next = { whole };
+  refresher.set(key, next);
+  setTimeout(() => {
+    refresher.delete(key);
+    if (!watched.has(key)) return;
+    void (next.whole ? refresh(folder) : readPlan(folder));
+  }, delay);
 }
 
 // ------------------------------------------------------------ watched folders
 
 const watched = new Map<string, { folder: string; count: number }>();
-let watchSent = '';
+/** The folder of the project on screen: its remote is fetched now and then by the host. */
+let fetched: string | null = null;
+let watchSent = '\n';
 
 function sendWatch(): void {
   const folders = [...watched.values()].map((entry) => entry.folder);
-  const signature = folders.map(folderKey).sort().join('\n');
+  const fetch = fetched === null ? '' : folderKey(fetched);
+  const signature = `${folders.map(folderKey).sort().join('\n')}\n${fetch}`;
   if (signature === watchSent) return;
   watchSent = signature;
   // The host keeps one set per window: this is the whole set the shipping interface looks at.
-  void host.call('git.watch', { folders }).catch(() => {
+  void host.call('git.watch', { folders, fetch: fetched }).catch(() => {
     watchSent = '';
   });
+}
+
+/**
+ * The repository of the project on screen (null: none). While the section shows, its remote is
+ * fetched at the period Settings names; hidden, or with another section shown, nothing is.
+ */
+export function useFetched(folder: string | null): void {
+  const visible = useSectionVisible('code');
+  const wanted = visible ? folder : null;
+  useEffect(() => {
+    if (wanted === null) return;
+    fetched = wanted;
+    queueMicrotask(sendWatch);
+    return () => {
+      if (fetched === wanted) fetched = null;
+      queueMicrotask(sendWatch);
+    };
+  }, [wanted]);
 }
 
 /** Keeps a folder's status live while something on screen shows it. Returns the undo. */
@@ -236,7 +283,8 @@ function followTurnEnds(): void {
       const was = seen.get(thread.id);
       if (was === undefined || !BUSY.includes(was) || BUSY.includes(thread.state)) continue;
       const folder = data.workspaces.get(thread.id)?.folder ?? thread.cwd;
-      if (!states.has(folderKey(folder))) continue;
+      // One that is not on screen now is read whole when it is shown again.
+      if (!watched.has(folderKey(folder))) continue;
       // The count under the message box is the host's own: it is asked again with it.
       void readStatusNow(folder).then(
         () => recountSoon(folder),
@@ -254,6 +302,18 @@ function ensureEvents(): void {
   if (listening) return;
   listening = true;
   followTurnEnds();
+  // A host that started again follows nothing yet: it is told the set, and what is on screen is
+  // read once.
+  let connected = host.status === 'connected';
+  host.onStatus((status) => {
+    const now = status === 'connected';
+    if (now && !connected) {
+      watchSent = '';
+      sendWatch();
+      for (const { folder } of watched.values()) void refresh(folder);
+    }
+    connected = now;
+  });
   host.on('git.statusChanged', (status) => {
     const root = folderKey(status.root);
     for (const state of states.values()) {
@@ -264,7 +324,7 @@ function ensureEvents(): void {
       if (!mine || (state.status !== null && older(status, state.status))) continue;
       patch(state.folder, { status: { ...status, folder: state.folder } });
       recountSoon(state.folder);
-      if (state.run === null) refreshSoon(state.folder);
+      if (state.run === null) refreshSoon(state.folder, 120, false);
     }
   });
   host.on('git.shipProgress', (progress) => {
@@ -332,19 +392,30 @@ function finish(folder: string, result: ShipResult): void {
   void refresh(folder);
 }
 
-/** The folder's state, live while the component is mounted. */
+/** Several parts of a screen show one folder: the first asks for the read, the rest share it. */
+const SHARED_MS = 1000;
+
+/**
+ * The folder's state, live while the component is mounted and the section is on screen. While it
+ * is not (the window hidden, another section shown) nothing follows the folder and nothing is
+ * read; coming back reads it once.
+ */
 export function useFolder(folder: string | null): FolderState | null {
+  const visible = useSectionVisible('code');
   const state = useSyncExternalStore(
     (listener) => (folder === null ? () => undefined : subscribe(folder, listener)),
     () => (folder === null ? null : folderState(folder)),
   );
   useEffect(() => {
-    if (folder === null) return;
+    if (folder === null || !visible) return;
     ensureEvents();
+    const key = folderKey(folder);
+    const followed = watched.has(key);
     const unwatch = watchFolder(folder);
-    void refresh(folder);
+    const recent = Date.now() - (readAt.get(key) ?? 0) < SHARED_MS;
+    if (!(followed && (inFlight.has(key) || recent))) void refresh(folder);
     return unwatch;
-  }, [folder]);
+  }, [folder, visible]);
   return state;
 }
 

@@ -3,6 +3,8 @@ import { defineStrings } from '../../shared/i18n';
 /** The few words this domain writes into a thread itself. */
 export const codeHostStrings = defineStrings({
   en: {
+    /** Why a message did not go: the thread's worktree was removed and could not be made again. */
+    folderNotMade: 'This thread’s folder could not be made again',
     setupFailed: (exitCode: number | null) =>
       exitCode === null
         ? 'The setup script did not finish. The worktree may be missing what it installs.'
@@ -13,6 +15,7 @@ export const codeHostStrings = defineStrings({
         : `${count} uncommitted files of the project folder were too large to bring into this copy`,
   },
   es: {
+    folderNotMade: 'No se pudo volver a crear la carpeta de este hilo',
     setupFailed: (exitCode: number | null) =>
       exitCode === null
         ? 'El script de preparación no terminó. Puede que al worktree le falte lo que instala.'

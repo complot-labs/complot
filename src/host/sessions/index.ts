@@ -183,6 +183,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     restartSession: (threadId) => engine.restartSession(threadId),
     moveThread: (params) => engine.moveThread(params),
     addCarrySource: (source) => engine.addCarrySource(source),
+    addBeforeMessage: (before) => engine.addBeforeMessage(before),
     addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),
     setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
     quiet: (providerId) => engine.quiet(providerId),

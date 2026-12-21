@@ -105,6 +105,26 @@ export interface CarryFile {
 export type CarrySource = (thread: Thread) => Promise<CarryContext | null> | CarryContext | null;
 
 /**
+ * What a domain has to do or to say before a message reaches the tool of one of its threads: the
+ * folder it works in is made again when it is gone, or the tool is told what the person did to
+ * its files since it last answered.
+ */
+export interface MessageBefore {
+  /** Said to the tool in front of the message, in one line. The person never reads it. */
+  readonly note: string | null;
+  /** The thread's folder was made again: a tool still open in the one before is closed first. */
+  readonly folderMade: boolean;
+  /** Called once the tool took the message, so the note is not said twice. */
+  readonly taken?: () => void;
+}
+
+/**
+ * Return `null` for threads that are not yours. The turn is on screen while this works; a
+ * rejection ends it as a session that did not open, with the error's own words.
+ */
+export type BeforeMessage = (thread: Thread) => Promise<MessageBefore | null>;
+
+/**
  * Where the usage a thread's tool reports goes when the thread runs in an added account: never
  * into the tool's own figure. `null` from a route: the tool's own account.
  */
@@ -298,6 +318,12 @@ export interface SessionsService {
    * remover. Optional: test doubles of the service leave it out.
    */
   addCarrySource?(source: CarrySource): () => void;
+  /**
+   * Lets a domain act before a message reaches the tool of one of its threads (`MessageBefore`),
+   * whoever sent it and however it came to its turn. Returns the remover. Optional: test doubles
+   * of the service leave it out.
+   */
+  addBeforeMessage?(before: BeforeMessage): () => void;
   /**
    * Adds files a turn made to its end (pictures under the answer, the rest as
    * cards): the Code section finds them in the turn's changes. Paths are
