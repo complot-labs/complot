@@ -16,6 +16,8 @@ export const dockSettings = {
   searchEngine: text(DEFAULT_SEARCH_ENGINE, 100),
   /** Long lines wrap in the file viewer. */
   wrapLines: flag(false),
+  /** Web work a turn made or changed shows in the side panel by itself when the turn ends. */
+  autoPreview: flag(true),
 };
 
 /** One tab of the side panel, as a thread remembers it. */

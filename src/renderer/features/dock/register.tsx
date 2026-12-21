@@ -2,6 +2,7 @@ import { type ComponentProps, Suspense } from 'react';
 import type { DockTab } from '../../../shared/dock';
 import { currentStrings } from '../../lib/i18n';
 import { commandPalette } from '../../ui/palette-store';
+import { followPreview } from '../code/preview/follow';
 import {
   activeThread,
   type PanelTabKind,
@@ -118,6 +119,8 @@ export function registerDock(): () => void {
     }),
     followThreads(),
     followAgent(),
+    // Web work a turn made shows in the thread's panel by itself.
+    followPreview(),
     commandPalette.register(
       {
         id: 'dock.showFiles',

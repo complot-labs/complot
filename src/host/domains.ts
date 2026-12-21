@@ -35,4 +35,5 @@ export const hostDomains: {
   toolUpdates: () => import('./toolUpdates'),
   accounts: () => import('./accounts'),
   checks: () => import('./checks'),
+  preview: () => import('./preview'),
 };
