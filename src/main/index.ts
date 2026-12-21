@@ -14,6 +14,7 @@ import { DOWNLOAD_CACHE_LIMIT } from './browser/cache-trim';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
 import { LaunchTimes } from './launch';
+import { LaunchPriority } from './launch-priority';
 import { MainWindow, prepareTestScale } from './main-window';
 import { serveMedia } from './media';
 import { startMainNotify } from './notify';
@@ -205,8 +206,20 @@ async function start(startFiles: StartFiles): Promise<void> {
       settings.get('shortcuts.bindings')[FULL_SCREEN_SHORTCUT] ?? FULL_SCREEN_BINDING,
   });
   launch.mark('window');
+  const priority = new LaunchPriority([
+    () => process.pid,
+    () => supervisor.pid,
+    () => {
+      const contents = mainWindow?.window.webContents;
+      return contents === undefined || contents.isDestroyed()
+        ? undefined
+        : contents.getOSProcessId();
+    },
+  ]);
+  priority.raise();
   mainWindow.window.once('show', () => {
     launch.mark('shown');
+    priority.settle();
     startFiles.drop();
     // What only makes the window slower to come (a dozen tools asked who they are) starts now.
     supervisor.launched();
