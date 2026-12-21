@@ -246,7 +246,13 @@ describe('what nobody would see wait in the queue', () => {
     name: 'Lead',
     about: { kind: 'delegation', id: 'd1', direction: 'task' },
   };
-  const watch: MessageOrigin = { kind: 'watch', watchId: 'w1', app: 'Mail', count: 1 };
+  const watch: MessageOrigin = {
+    kind: 'watch',
+    watchId: 'w1',
+    app: 'Mail',
+    count: 1,
+    said: 'Tell me.',
+  };
 
   it('leaves it when the turn ahead fails, and its sender hears why', async () => {
     const { engine, thread, send, texts, driver } = await setup();
