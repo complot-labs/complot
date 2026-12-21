@@ -391,6 +391,7 @@ async function main(): Promise<void> {
     await page.keyboard.type('Round each line, not the sum: totals drift by a cent.');
     await shot('05-note-being-written');
     await page.click(ship('note-add'));
+    await page.click(ship('notes-add'));
     await page.waitForFunction(() => (window.__shipDev?.received().chips.length ?? 0) === 1);
     const got = await received();
     say(`      chip: ${JSON.stringify(got.chips[0])}`);

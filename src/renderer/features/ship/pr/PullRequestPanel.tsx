@@ -615,10 +615,7 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
               <span className="ship-check-name" title={check.name}>
                 {check.name}
               </span>
-              {/* A check that passed is said by its glyph: the word is for what still needs a look. */}
-              <span className={check.state === 'passed' ? 'sr-only' : 'ship-check-state'}>
-                {checkWord(check.state, s)}
-              </span>
+              {/* The offer stands before the state, so every state keeps one column. */}
               {check.state === 'failed' && onFix !== null && (
                 <IconButton
                   label={s.fixWithAgent}
@@ -628,6 +625,10 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
                   onClick={() => onFix(check)}
                 />
               )}
+              {/* A check that passed is said by its glyph: the word is for what still needs a look. */}
+              <span className={check.state === 'passed' ? 'sr-only' : 'ship-check-state'}>
+                {checkWord(check.state, s)}
+              </span>
               {check.url !== null && (
                 <a
                   className="ui-btn ship-out"

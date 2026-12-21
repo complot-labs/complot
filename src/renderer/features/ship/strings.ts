@@ -195,7 +195,7 @@ export const shipStrings = defineStrings({
     signIn: 'Sign in to GitHub',
     // What the press does: said on hover.
     signInHow: 'Uses the sign-in this computer already has, or opens the browser',
-    inBrowser: 'Finish signing in in the browser',
+    inBrowser: 'Continue in the browser',
     useToken: 'Use a token',
     back: 'Back',
     tokenField: 'Access token',
@@ -651,7 +651,7 @@ export const shipStrings = defineStrings({
     connectWhy: 'Hace falta para abrir, seguir y fusionar pull requests',
     signIn: 'Iniciar sesión en GitHub',
     signInHow: 'Usa la sesión que este equipo ya tiene, o abre el navegador',
-    inBrowser: 'Terminar de iniciar sesión en el navegador',
+    inBrowser: 'Continuar en el navegador',
     useToken: 'Usar un token',
     back: 'Atrás',
     tokenField: 'Token de acceso',

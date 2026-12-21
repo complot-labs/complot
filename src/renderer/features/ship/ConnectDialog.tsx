@@ -196,7 +196,8 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
       description={account === null ? s.connectWhy : undefined}
       initialFocus={account !== null ? undefined : byToken ? tokenField : signIn}
       actions={
-        account !== null ? (
+        account !== null || busy === 'browser' ? (
+          // The sign-in goes on in the browser: here there is only the way out.
           close
         ) : byToken ? (
           <>
@@ -244,7 +245,7 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
               <Button
                 ref={signIn}
                 variant="primary"
-                loading={busy === 'computer' || busy === 'browser'}
+                loading={busy === 'computer'}
                 data-ship="sign-in"
                 onClick={() => void connect('computer', null)}
               >

@@ -8,12 +8,13 @@ import {
   type PreviewState,
   type PreviewTarget,
   portOf,
+  readOwnServer,
   readWebProject,
 } from '../../shared/preview';
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
 import * as v from '../sessions/engine/validate';
-import { readFolder, webProjectFor } from './folder';
+import { readFolder } from './folder';
 import { keyOf, PreviewFollower, terminalAddresses } from './follower';
 import { PageServers } from './pages';
 import {
@@ -210,7 +211,9 @@ export default defineDomain('preview', {
         const answers = await Promise.all(urls.map((url) => look(url)));
         const running = urls.filter((_, index) => answers[index] === 'page');
         if (running.length > 0) return { running, start: null };
-        const project = await webProjectFor(thread.cwd, []);
+        const files = await readFolder(thread.cwd);
+        // The person asks and presses: a script named like a start is offered whatever it runs.
+        const project = files === null ? null : (readWebProject(files) ?? readOwnServer(files));
         return {
           running,
           start:

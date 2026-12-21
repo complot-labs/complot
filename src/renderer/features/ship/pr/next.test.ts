@@ -255,14 +255,15 @@ describe('the message that asks for all of it', () => {
       s,
     );
     expect(text).toContain('pull request #7 (https://github.com/acme/widgets/pull/7)');
-    expect(text).toContain('**The check “test” fails**\nhttps://github.com/acme/widgets/runs/test');
+    expect(text).toContain(
+      '1. The check “test” fails: https://github.com/acme/widgets/runs/test\n````\n',
+    );
     expect(text).toContain('expected 1 to be 2');
     // The log holds a fence of its own: the one around it is longer.
-    expect(text).toContain('````\n');
     expect(text.length).toBeLessThan(5000);
-    expect(text).toContain('**ines reviewed it**\n\n> Two things.\n> See below.');
-    expect(text).toContain('**ines on src/round.ts:2**\n\n> words 0');
-    expect(text).toContain('**teo commented**\n\n> The totals match.');
+    expect(text).toContain('2. ines reviewed it\n> Two things.\n> See below.');
+    expect(text).toContain('3. ines on src/round.ts:2\n> words 0');
+    expect(text).toContain('4. teo commented\n> The totals match.');
     expect(text.endsWith('Address it, then commit and push to the same branch.')).toBe(true);
   });
 });

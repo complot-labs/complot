@@ -153,6 +153,9 @@ test('a note on a line becomes a chip in the message', async () => {
   await ship('note').waitFor();
   await page.keyboard.type('Round each price, not the sum.');
   await ship('note-add').click();
+  // Kept under its line until the person says where it goes.
+  await expect(ship('kept-note')).toHaveCount(1);
+  await ship('notes-add').click();
   await expect.poll(async () => (await received()).chips.length).toBe(1);
   const [chip] = (await received()).chips;
   expect(chip).toMatchObject({

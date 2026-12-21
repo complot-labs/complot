@@ -232,22 +232,22 @@ export function workRequest(
   logs: ReadonlyMap<string, string>,
   s: ShipWords,
 ): string {
-  const parts: string[] = [s.workIntro(detail.number, detail.url)];
-  if (work.conflicts) parts.push(`**${s.workConflicts(detail.baseBranch)}**`);
+  // Plain text: a message shows what was typed, so no mark is written that would be read as one.
+  const items: { readonly head: string; readonly body: string }[] = [];
+  if (work.conflicts) items.push({ head: s.workConflicts(detail.baseBranch), body: '' });
   for (const check of work.checks) {
     const log = logs.get(check.id)?.trim() ?? '';
-    parts.push(
-      [
-        `**${s.workCheck(check.name)}**${check.url === null ? '' : `\n${check.url}`}`,
-        ...(log === '' ? [] : [fenced(log.slice(-LOG_TAIL))]),
-      ].join('\n\n'),
-    );
+    items.push({
+      head:
+        check.url === null ? s.workCheck(check.name) : `${s.workCheck(check.name)}: ${check.url}`,
+      body: log === '' ? '' : fenced(log.slice(-LOG_TAIL)),
+    });
   }
   for (const review of work.reviews) {
-    const body = review.body.trim();
-    parts.push(
-      `**${s.workReview(review.author ?? s.someone)}**${body === '' ? '' : `\n\n${quoted(body)}`}`,
-    );
+    items.push({
+      head: s.workReview(review.author ?? s.someone),
+      body: review.body.trim() === '' ? '' : quoted(review.body),
+    });
   }
   for (const thread of work.threads) {
     const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
@@ -258,11 +258,19 @@ export function workRequest(
         : thread.comments
             .map((comment) => `${comment.author ?? s.someone}: ${comment.body}`)
             .join('\n\n');
-    parts.push(`**${s.workThread(first?.author ?? s.someone, where)}**\n\n${quoted(said)}`);
+    items.push({ head: s.workThread(first?.author ?? s.someone, where), body: quoted(said) });
   }
   for (const comment of work.comments) {
-    parts.push(`**${s.workComment(comment.author ?? s.someone)}**\n\n${quoted(comment.body)}`);
+    items.push({ head: s.workComment(comment.author ?? s.someone), body: quoted(comment.body) });
   }
+  const parts = [
+    s.workIntro(detail.number, detail.url),
+    ...items.map(({ head, body }, index) =>
+      [items.length === 1 ? head : `${index + 1}. ${head}`, body]
+        .filter((part) => part !== '')
+        .join('\n'),
+    ),
+  ];
   parts.push(s.workEnd);
   return parts.join('\n\n');
 }

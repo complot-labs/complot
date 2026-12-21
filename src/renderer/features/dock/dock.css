@@ -17,7 +17,7 @@
   .dock-strip {
     /* Where a long name stops, and the one width of a tab named after what it holds. */
     --dock-tab-max: calc(var(--space-40) * 4);
-    --dock-tab-named: calc(var(--space-32) * 4);
+    --dock-tab-named: round(nearest, 10.5em, 1px);
     /* How much of an end fades while tabs are scrolled out behind it. */
     --dock-fade: var(--space-24);
     display: flex;

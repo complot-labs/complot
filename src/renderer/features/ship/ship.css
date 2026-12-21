@@ -1360,6 +1360,9 @@
     min-width: 0;
     user-select: text;
   }
+  .ship-pr-section > .ship-write {
+    margin-top: var(--space-8);
+  }
   .ship-write {
     display: flex;
     flex-direction: column;
