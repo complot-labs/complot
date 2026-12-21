@@ -5,7 +5,7 @@ import {
   type MessageCheck,
   readChecksMessage,
   writeChecksMessage,
-} from './checks-message';
+} from './message';
 
 const TYPECHECK: MessageCheck = {
   name: 'typecheck',

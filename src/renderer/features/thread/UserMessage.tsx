@@ -1,6 +1,6 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { readChecksMessage } from '../../../shared/checks-message';
+import { readChecksMessage } from '../../../shared/checks-message/message';
 import { mediaKindOf } from '../../../shared/media';
 import type { Attachment } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';

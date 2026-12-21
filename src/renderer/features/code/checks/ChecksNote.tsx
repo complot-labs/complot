@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import type { MessageCheck } from '../../../../shared/checks-message';
+import type { MessageCheck } from '../../../../shared/checks-message/message';
 import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
 import { checksStrings } from './strings';

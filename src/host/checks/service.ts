@@ -25,7 +25,7 @@ import {
   type ProjectChecks,
   type TurnChecks,
 } from '../../shared/checks';
-import { checksMessageStrings } from '../../shared/checks-message';
+import { checksMessageStrings } from '../../shared/checks-message/message';
 import type { Language } from '../../shared/i18n';
 import { RpcError } from '../../shared/rpc/errors';
 import type { CodeTurnEvent, CodeTurns } from '../code/service';

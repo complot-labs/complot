@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CheckSpec, ChecksDomain } from '../../shared/checks';
-import { readChecksMessage } from '../../shared/checks-message';
+import { readChecksMessage } from '../../shared/checks-message/message';
 import type { CodeTurnEvent } from '../code/service';
 import { silent } from '../git/testing/sandbox';
 import { openDatabase } from '../kernel/database';

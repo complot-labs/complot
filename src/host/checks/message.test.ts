@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckResult } from '../../shared/checks';
-import { checksMessageStrings, readChecksMessage } from '../../shared/checks-message';
+import { checksMessageStrings, readChecksMessage } from '../../shared/checks-message/message';
 import { failureMessage, fitLines, readableLines } from './message';
 
 const en = checksMessageStrings.en;

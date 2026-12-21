@@ -10,7 +10,7 @@ import {
   checkHead,
   type MessageCheck,
   writeChecksMessage,
-} from '../../shared/checks-message';
+} from '../../shared/checks-message/message';
 import { plainText } from '../toolUpdates/runner';
 
 /** Lines a package manager prints around a script: not the check's own words. */
