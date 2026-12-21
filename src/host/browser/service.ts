@@ -96,6 +96,18 @@ export interface PanelDevices {
     act: DeviceAct,
     agent: string,
   ): Promise<string>;
+  /**
+   * Before the person is asked about a press by reference on an Android device: the line that
+   * refuses it when something else lies over that control, or `null` (ask as usual). A refusal
+   * said here holds: the next press of that reference in that thread is refused with it, so a
+   * call let through without asking can never press.
+   */
+  screenPress?(
+    threadId: string,
+    id: string,
+    device: PanelDevice,
+    ref: string,
+  ): Promise<string | null>;
 }
 
 /** The tabs of a Code thread's side panel, in the panel's order; none for a thread never seen. */

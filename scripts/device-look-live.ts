@@ -14,10 +14,20 @@
  * `--shots`. The emulator is stopped with the tab's own control; the dev server and anything
  * else left are ended by their PIDs.
  *
- *   node scripts/device-look-live.ts --model <part of a free model's id> --project <folder>
- *     [--shots dir] [--no-build] [--parts web,android]
+ * Other parts: `scroll` (the web build: a list scrolled, then a pointer's hover, answered at
+ * once), `cover` (the emulator with Expo Go's own menu over the app: a press on Count refused
+ * before any card, then pressed once the menu is closed), `dumps` (no turns: the emulator's
+ * own trees with the menu over the app and without it, saved beside the pictures).
  *
- * Spends free model turns only (six): run it by hand, never from a test.
+ * With `--direct` (the free models at their limit), `scroll` and `cover` call the side panel's
+ * tools straight, with no model, through the same hook: each call says whether the session
+ * would have shown a card first, what the tool answered and how long it took.
+ *
+ *   node scripts/device-look-live.ts --model <part of a free model's id> --project <folder>
+ *     [--shots dir] [--no-build] [--direct] [--parts web,android,scroll,cover,dumps]
+ *
+ * Spends free model turns only (two per part at most, four for android; none with
+ * `--direct`): run it by hand, never from a test.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import {
@@ -43,8 +53,11 @@ const { values } = parseArgs({
     shots: { type: 'string' },
     parts: { type: 'string', default: 'web,android' },
     'no-build': { type: 'boolean', default: false },
+    // The free models at their limit: `scroll` and `cover` call the tools straight, no model.
+    direct: { type: 'boolean', default: false },
   },
 });
+const direct = values.direct;
 if (values.model === undefined || !values.model.endsWith('free')) {
   throw new Error('--model must name a free model (its id ends in "free")');
 }
@@ -173,9 +186,12 @@ function alive(pid: number): boolean {
 }
 
 /** The words on the device's screen, from its own accessibility tree (read-only). */
-async function screenWords(
-  serial: string,
-): Promise<{ words: string[]; packages: string[]; at: Map<string, { x: number; y: number }> }> {
+async function screenWords(serial: string): Promise<{
+  words: string[];
+  packages: string[];
+  at: Map<string, { x: number; y: number }>;
+  xml: string;
+}> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const xml = await adb(['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], 30_000);
     const words: string[] = [];
@@ -193,10 +209,10 @@ async function screenWords(
         at.set(said, { x: Math.round((a + c) / 2), y: Math.round((b + d) / 2) });
       }
     }
-    if (packages.size > 0) return { words, packages: [...packages].filter(Boolean), at };
+    if (packages.size > 0) return { words, packages: [...packages].filter(Boolean), at, xml };
     await new Promise((done) => setTimeout(done, 1500));
   }
-  return { words: [], packages: [], at: new Map() };
+  return { words: [], packages: [], at: new Map(), xml: '' };
 }
 
 // --- The app ---------------------------------------------------------------------------------
@@ -204,9 +220,26 @@ async function screenWords(
 const LOOK = 'Look at the device and tell me what its screen says.';
 const LOOK_NOW = 'Look at the device now and tell me what its screen says.';
 const PRESS = 'Press Count on the device.';
+const SCROLL = 'Scroll down the list on the device (its Device tab, tabId device).';
+const POINT = 'Hover over the Count button on the device (tabId device).';
+const PRESS_AGAIN = 'Press Count on the device again.';
+/** A tool called straight (`--direct`): `@Count` is the reference the last answer gave Count. */
+const call = (name: string, input: Record<string, unknown>): string =>
+  JSON.stringify({ call: name, input: { tabId: 'device', ...input } });
+const D_SCROLL = call('scroll', { direction: 'down' });
+const D_HOVER = call('hover', { ref: '@Count' });
+const D_RIGHT = call('click', { ref: '@Count', button: 'right' });
+const D_READ = call('read', {});
+const D_PRESS = call('click', { ref: '@Count' });
 const turns = [
   ...(parts.has('web') ? [LOOK, PRESS] : []),
   ...(parts.has('android') ? [LOOK_NOW, LOOK_NOW, PRESS, LOOK_NOW] : []),
+  ...(parts.has('scroll') ? (direct ? [D_READ, D_SCROLL, D_HOVER, D_RIGHT] : [SCROLL, POINT]) : []),
+  ...(parts.has('cover')
+    ? direct
+      ? [D_READ, D_PRESS, D_READ, D_PRESS]
+      : [PRESS, PRESS_AGAIN]
+    : []),
 ];
 const projectPorts = [8081, 8082, 8083, 8095, 8096, 8097];
 const portsBefore = listeners(projectPorts);
@@ -324,6 +357,28 @@ const phoneText = (): Promise<string | null> =>
     return null;
   });
 
+/** Where the phone page's list stands: each box that scrolls, and the first row in view. */
+const listAt = (): Promise<string | null> =>
+  app.evaluate(async ({ webContents }) => {
+    for (const contents of webContents.getAllWebContents()) {
+      if (contents.isDestroyed()) continue;
+      const url = contents.getURL();
+      if (!/^http:\/\/(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+):80(8|9)\d/.test(url)) continue;
+      const said = await contents
+        .executeJavaScript(`(() => {
+          const boxes = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+          if (boxes.length === 0) return null;
+          const list = boxes[boxes.length - 1];
+          const top = list.getBoundingClientRect().top;
+          const row = [...list.querySelectorAll('*')].find((e) => /^Row \\d+$/.test(e.textContent.trim()) && e.children.length === 0 && e.getBoundingClientRect().top >= top - 1);
+          return boxes.map((e) => e.scrollTop + ' of ' + (e.scrollHeight - e.clientHeight)).join(', ') + '; first row in view: ' + (row ? row.textContent.trim() : 'none');
+        })()`)
+        .catch(() => null);
+      if (typeof said === 'string') return said;
+    }
+    return null;
+  });
+
 interface Probe {
   kind: string;
   idle: boolean;
@@ -365,11 +420,12 @@ async function catchPointer(
   probe: () => Promise<Probe | null>,
   over: Locator,
   ended: () => boolean,
+  kind: string,
 ): Promise<Probe | null> {
   let endedAt = 0;
   for (;;) {
     const seen = await probe().catch(() => null);
-    if (seen !== null && seen.kind === 'click' && !seen.idle) {
+    if (seen !== null && seen.kind === kind && !seen.idle) {
       let full = seen;
       const seenAt = Date.now();
       while (full.opacity < 0.99 && Date.now() - seenAt < 1000) {
@@ -377,7 +433,7 @@ async function catchPointer(
         full = (await probe().catch(() => null)) ?? full;
       }
       say(
-        `  pointer on the press, in full view after ${Date.now() - seenAt} ms: ${JSON.stringify(full)}`,
+        `  pointer on the ${kind}, in full view after ${Date.now() - seenAt} ms: ${JSON.stringify(full)}`,
       );
       const rect = await rectOf(over);
       const near = { x: rect.x + seen.x - 220, y: rect.y + seen.y - 160, width: 480, height: 320 };
@@ -428,17 +484,20 @@ let turnAt = 0;
 async function turn(
   tag: string,
   prompt: string,
-  pointer: { probe: () => Promise<Probe | null>; over: Locator } | null,
+  pointer: { probe: () => Promise<Probe | null>; over: Locator; kind?: string } | null,
 ): Promise<{ requests: number; pressed: string[]; turn: Turn | undefined }> {
   const n = turnAt;
   turnAt += 1;
   const before = await cards().count();
   const done = () => (record().threads?.[0]?.turns.length ?? 0) > n;
   const caught =
-    pointer === null ? null : catchPointer(`${tag}-pointer`, pointer.probe, pointer.over, done);
+    pointer === null
+      ? null
+      : catchPointer(`${tag}-pointer`, pointer.probe, pointer.over, done, pointer.kind ?? 'click');
   say(`turn ${n + 1} (${tag}): "${prompt}"`);
   writeFileSync(`${go}.1.${n + 1}`, '');
-  spent(tag, prompt);
+  // A direct call spends no model turn.
+  if (!prompt.startsWith('{')) spent(tag, prompt);
   const pressed: string[] = [];
   let seen = before;
   for (;;) {
@@ -463,6 +522,7 @@ async function turn(
       await page.waitForTimeout(600);
       await shot(`${tag}-card`);
     }
+    say(`  card shown: "${(title ?? '').trim()}"`);
     const label = await answer(title ?? '').catch(() => null);
     if (label === null) {
       // The card changed under the press (answered, or asked again): looked at once more.
@@ -507,7 +567,8 @@ try {
     () => {
       const r = record();
       if (r.status === 'failed') throw new Error(r.error ?? 'the hook failed');
-      return r.status === 'ready' ? true : null;
+      // `done` at once when the run has no turns (`dumps`).
+      return r.status === 'ready' || r.status === 'done' ? true : null;
     },
     180_000,
   );
@@ -523,7 +584,7 @@ try {
   await tab('device').first().waitFor({ timeout: 30_000 });
   await tab('device').first().click();
 
-  if (parts.has('web')) {
+  if (parts.has('web') || parts.has('scroll')) {
     await body().getByRole('button', { name: 'Start' }).click();
     const pressedAt = Date.now();
     await page.locator('.dv-phone').waitFor({ timeout: 600_000 });
@@ -533,17 +594,33 @@ try {
     );
     await page.waitForTimeout(2000);
     await shot('01-web-running');
-    await turn('02-web-look', LOOK, null);
-    const press = await turn('03-web-press', PRESS, {
-      probe: layerProbe,
-      over: page.locator('.dv-phone'),
-    });
-    say(
-      `web: the phone says now: ${(await phoneText())?.replace(/\s+/g, ' ')}; cards answered ${press.pressed.length}`,
-    );
+    if (parts.has('web')) {
+      await turn('02-web-look', LOOK, null);
+      const press = await turn('03-web-press', PRESS, {
+        probe: layerProbe,
+        over: page.locator('.dv-phone'),
+      });
+      say(
+        `web: the phone says now: ${(await phoneText())?.replace(/\s+/g, ' ')}; cards answered ${press.pressed.length}`,
+      );
+    }
+    if (parts.has('scroll')) {
+      if (direct) await turn('10-web-read', D_READ, null);
+      say(`web: the list before: ${await listAt()}`);
+      await shot('11-web-scroll-before');
+      const scrolled = await turn('12-web-scroll', direct ? D_SCROLL : SCROLL, {
+        probe: layerProbe,
+        over: page.locator('.dv-phone'),
+        kind: 'scroll',
+      });
+      say(`web: the list after: ${await listAt()}; cards answered ${scrolled.pressed.length}`);
+      const hover = await turn('13-web-hover', direct ? D_HOVER : POINT, null);
+      say(`web: cards answered for the hover ${hover.pressed.length}`);
+      if (direct) await turn('14-web-right-click', D_RIGHT, null);
+    }
   }
 
-  if (parts.has('android')) {
+  if (parts.has('android') || parts.has('cover') || parts.has('dumps')) {
     await tab('device').first().click();
     await bar()
       .getByRole('button', { name: /^Shown: / })
@@ -553,14 +630,16 @@ try {
       .locator('.dv-row')
       .filter({ has: page.getByRole('button', { name: 'Start' }) });
     await row.first().waitFor({ timeout: 60_000 });
-    await shot('04-android-stopped');
-    const beforeLook = emulatorTree(appPid);
-    await turn('05-android-stopped-look', LOOK_NOW, null);
-    const afterLook = emulatorTree(appPid);
-    const busy = await body().locator('.dv-row[aria-busy]').count();
-    say(
-      `android stopped: emulator processes before ${beforeLook.length}, after ${afterLook.length}; rows starting ${busy}`,
-    );
+    if (parts.has('android')) {
+      await shot('04-android-stopped');
+      const beforeLook = emulatorTree(appPid);
+      await turn('05-android-stopped-look', LOOK_NOW, null);
+      const afterLook = emulatorTree(appPid);
+      const busy = await body().locator('.dv-row[aria-busy]').count();
+      say(
+        `android stopped: emulator processes before ${beforeLook.length}, after ${afterLook.length}; rows starting ${busy}`,
+      );
+    }
 
     const pressedAt = Date.now();
     await row.first().getByRole('button', { name: 'Start' }).click();
@@ -651,35 +730,124 @@ try {
     }
     await page.waitForTimeout(2000);
     await shot('06-android-app');
-    await turn('07-android-look', LOOK_NOW, null);
-    await turn('08-android-press', PRESS, {
-      probe: screenProbe,
-      over: page.locator('.dv-glass'),
-    });
-    say(`android: the screen says now: ${(await screenWords(serial)).words.join(' / ')}`);
+    if (parts.has('android')) {
+      await turn('07-android-look', LOOK_NOW, null);
+      await turn('08-android-press', PRESS, {
+        probe: screenProbe,
+        over: page.locator('.dv-glass'),
+      });
+      say(`android: the screen says now: ${(await screenWords(serial)).words.join(' / ')}`);
 
-    // Another tab in front: the screen's stream is the tab's, and the tab is behind.
-    const framesBefore = await page
-      .locator('.dv-live')
-      .getAttribute('data-frames')
-      .catch(() => null);
-    await tab('terminal').last().click();
-    await page.waitForTimeout(1500);
-    const mounted = async () => (await page.locator('.dv-live').count()) > 0;
-    const framesHidden = (await mounted())
-      ? await page.locator('.dv-live').getAttribute('data-frames')
-      : null;
-    say(
-      `android behind: frames before ${framesBefore}; the screen drawn while behind: ${await mounted()} (${framesHidden})`,
-    );
-    await turn('09-android-behind-look', LOOK_NOW, null);
-    const framesAfter = (await mounted())
-      ? await page.locator('.dv-live').getAttribute('data-frames')
-      : null;
-    say(`android behind, after the look: the screen drawn ${await mounted()} (${framesAfter})`);
-    await tab('device').first().click();
-    await page.waitForTimeout(2500);
-    await shot('10-android-front-again');
+      // Another tab in front: the screen's stream is the tab's, and the tab is behind.
+      const framesBefore = await page
+        .locator('.dv-live')
+        .getAttribute('data-frames')
+        .catch(() => null);
+      await tab('terminal').last().click();
+      await page.waitForTimeout(1500);
+      const mounted = async () => (await page.locator('.dv-live').count()) > 0;
+      const framesHidden = (await mounted())
+        ? await page.locator('.dv-live').getAttribute('data-frames')
+        : null;
+      say(
+        `android behind: frames before ${framesBefore}; the screen drawn while behind: ${await mounted()} (${framesHidden})`,
+      );
+      await turn('09-android-behind-look', LOOK_NOW, null);
+      const framesAfter = (await mounted())
+        ? await page.locator('.dv-live').getAttribute('data-frames')
+        : null;
+      say(`android behind, after the look: the screen drawn ${await mounted()} (${framesAfter})`);
+      await tab('device').first().click();
+      await page.waitForTimeout(2500);
+      await shot('10-android-front-again');
+    }
+
+    if (parts.has('dumps') || parts.has('cover')) {
+      // Expo Go's own menu over the app, as round 4 met it: opened with the menu key when the
+      // project came up without it.
+      const menuOpen = (words: readonly string[]) =>
+        words.includes('Reload') && words.includes('Go Home');
+      const key = (code: number) => adb(['-s', serial, 'shell', 'input', 'keyevent', String(code)]);
+      const tap = (x: number, y: number) =>
+        adb(['-s', serial, 'shell', 'input', 'tap', String(x), String(y)]);
+      // Above the menu's sheet: where a person taps to close it (its Back leaves the project).
+      const closeMenu = () => tap(540, 300);
+      let seen = await screenWords(serial);
+      // The emulator may come back with an older bundle of the project: the menu's Reload loads
+      // the project as it is now (its list), as a person would press it.
+      if (!seen.words.includes('Row 1')) {
+        if (!menuOpen(seen.words)) {
+          await key(82);
+          await page.waitForTimeout(4000);
+          seen = await screenWords(serial);
+        }
+        const reload = seen.at.get('Reload');
+        if (reload !== undefined) {
+          say('android: an older bundle is shown: the menu’s Reload loads the project as it is');
+          await tap(reload.x, reload.y);
+          await until(
+            'the project as it is now',
+            async () => ((await screenWords(serial)).words.includes('Row 1') ? true : null),
+            300_000,
+          );
+          await page.waitForTimeout(3000);
+          seen = await screenWords(serial);
+        }
+      }
+      if (!menuOpen(seen.words)) {
+        say('android: the menu is not over the app: opened with the menu key');
+        await key(82);
+        await page.waitForTimeout(4000);
+        seen = await screenWords(serial);
+      }
+      say(`android: the menu over the app ${menuOpen(seen.words)}: ${seen.words.join(' / ')}`);
+      // The system's own trees, kept beside the pictures: the menu over the app, then the app.
+      writeFileSync(join(shots, 'menu-over-app.xml'), seen.xml);
+      if (parts.has('dumps')) {
+        await closeMenu();
+        await page.waitForTimeout(3000);
+        const plain = await screenWords(serial);
+        writeFileSync(join(shots, 'app.xml'), plain.xml);
+        say(`android: the menu closed: ${plain.words.join(' / ')}`);
+      }
+      if (parts.has('cover')) {
+        await shot('21-android-menu-over-app');
+        if (direct) await turn('22-android-read', D_READ, null);
+        await turn('22-android-cover', direct ? D_PRESS : PRESS, {
+          probe: screenProbe,
+          over: page.locator('.dv-glass'),
+        });
+        const after = await screenWords(serial);
+        say(`android: the screen says now: ${after.words.join(' / ')}`);
+        if (menuOpen(after.words)) {
+          say('android: the menu is still over the app: closed above its sheet, as a person would');
+          await closeMenu();
+          await page.waitForTimeout(3000);
+        } else if (after.words.includes('Development servers')) {
+          say('android: Back left the project for Expo Go’s home: the tab opens it again');
+          await openApp.click();
+          await until(
+            'the project open again',
+            async () => {
+              const now = await screenWords(serial);
+              if (menuOpen(now.words)) await closeMenu();
+              return now.words.includes('Count') && !menuOpen(now.words) ? true : null;
+            },
+            300_000,
+          );
+        }
+        const plain = await screenWords(serial);
+        writeFileSync(join(shots, 'app.xml'), plain.xml);
+        say(`android: the menu closed: ${plain.words.join(' / ')}`);
+        await shot('23-android-menu-closed');
+        if (direct) await turn('24-android-read', D_READ, null);
+        await turn('24-android-press', direct ? D_PRESS : PRESS_AGAIN, {
+          probe: screenProbe,
+          over: page.locator('.dv-glass'),
+        });
+        say(`android: the screen says now: ${(await screenWords(serial)).words.join(' / ')}`);
+      }
+    }
 
     const stopAt = Date.now();
     await bar().getByRole('button', { name: 'Stop the emulator' }).click();

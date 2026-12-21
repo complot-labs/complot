@@ -1,5 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseViewTree, SCREEN_LINES, screenWords } from './screen-tree';
+import { parseViewTree, pressReach, SCREEN_LINES, screenWords } from './screen-tree';
+
+/** Trees the emulator dumped (`scripts/device-look-live.ts --parts dumps`), kept as they came. */
+const real = (name: string): string =>
+  readFileSync(join(import.meta.dirname, 'fixtures', `${name}.xml`), 'utf8');
+const SCREEN_SIZE = { width: 1080, height: 2424 };
+
+/** The reference a line gives a control, by its words. */
+function refOf(lines: readonly string[], words: string): string {
+  const line = lines.find((entry) => entry.includes(`"${words}" [`));
+  const ref = /\[(d\d+)\]/.exec(line ?? '')?.[1];
+  if (ref === undefined) throw new Error(`no control "${words}" in:\n${lines.join('\n')}`);
+  return ref;
+}
 
 const node = (attrs: Record<string, string>, children = ''): string => {
   const all = {
@@ -99,6 +114,7 @@ describe('screenWords', () => {
       x: 540,
       y: 1350,
       box: { x: 440, y: 1300, width: 200, height: 100 },
+      name: 'Count',
     });
     expect(words.more).toBe(0);
   });
@@ -118,5 +134,67 @@ describe('screenWords', () => {
   it('reads nothing from text that holds no hierarchy', () => {
     expect(parseViewTree('ERROR: could not get idle state.')).toBeNull();
     expect(screenWords('', { width: 1, height: 1 }).lines).toEqual([]);
+  });
+});
+
+describe('where a press by reference lands', () => {
+  it('Expo Go’s menu over the app: Count is covered by the menu’s Reload row, as round 4 met it', () => {
+    const tree = real('menu-over-app');
+    const words = screenWords(tree, SCREEN_SIZE);
+    const count = refOf(words.lines, 'Count');
+    expect(words.lines).toContain(`- button "Count" [${count}] (covered)`);
+    const at = words.refs.get(count);
+    if (at === undefined) throw new Error('no Count');
+    expect(pressReach(tree, at)).toEqual({ kind: 'covered', by: 'Reload' });
+    // The menu's own rows are what a press there reaches.
+    const reload = words.refs.get(refOf(words.lines, 'Reload'));
+    if (reload === undefined) throw new Error('no Reload');
+    expect(pressReach(tree, reload)).toEqual({ kind: 'reaches' });
+    expect(words.lines.filter((line) => line.endsWith('(covered)'))).toEqual([
+      `- button "Count" [${count}] (covered)`,
+    ]);
+  });
+
+  it('the plain app screen: Count is what a press at its middle reaches', () => {
+    const tree = real('app');
+    const words = screenWords(tree, SCREEN_SIZE);
+    const count = refOf(words.lines, 'Count');
+    expect(words.lines).toContain(`- button "Count" [${count}]`);
+    const at = words.refs.get(count);
+    if (at === undefined) throw new Error('no Count');
+    expect(pressReach(tree, at)).toEqual({ kind: 'reaches' });
+    expect(words.lines.some((line) => line.endsWith('(covered)'))).toBe(false);
+  });
+
+  it('full-screen layers drawn after the control that take no presses cover nothing', () => {
+    const tree = real('app');
+    // This app draws two such layers over everything, after Count (`drawing-order` 6 and 7
+    // against Count's 4): neither takes a press.
+    const layers = [...tree.matchAll(/<node [^>]*bounds="\[0,0\]\[1080,2424\]"[^>]*>/g)]
+      .map((match) => match[0])
+      .filter((tag) => /drawing-order="[67]"/.test(tag));
+    expect(layers).toHaveLength(2);
+    for (const tag of layers) expect(tag).toContain('clickable="false"');
+    const words = screenWords(tree, SCREEN_SIZE);
+    const at = words.refs.get(refOf(words.lines, 'Count'));
+    if (at === undefined) throw new Error('no Count');
+    expect(pressReach(tree, at)).toEqual({ kind: 'reaches' });
+  });
+
+  it('a control under the menu’s backdrop is covered by a control with no words', () => {
+    const tree = real('menu-over-header');
+    const words = screenWords(tree, SCREEN_SIZE);
+    const count = refOf(words.lines, 'Count');
+    expect(words.lines).toContain(`- button "Count" [${count}] (covered)`);
+    const at = words.refs.get(count);
+    if (at === undefined) throw new Error('no Count');
+    expect(pressReach(tree, at)).toEqual({ kind: 'covered', by: '' });
+  });
+
+  it('a control no longer where the reading saw it is gone', () => {
+    const tree = real('menu-over-app');
+    expect(
+      pressReach(tree, { x: 50, y: 50, box: { x: 0, y: 0, width: 100, height: 100 } }),
+    ).toEqual({ kind: 'gone' });
   });
 });

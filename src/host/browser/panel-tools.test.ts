@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EngineTab } from '../../shared/browser';
 import type { BrowserCore } from './core';
-import { problemOf } from './pilot';
+import { PHONE_NO_MOUSE, PHONE_SCROLL, type PhoneScroll, Pilot, problemOf } from './pilot';
 import type { DeviceAct, PanelDevice, PanelDevices, PanelPage } from './service';
 import type { SiteRules } from './sites';
 import { BrowserTools, consoleLines, PANEL_LOOKS, parsePanelOptions } from './toolset';
@@ -101,7 +101,7 @@ function panelOver(
     if (tool === undefined) throw new Error(`no ${name}`);
     return tool.run(input, contextOf(thread));
   };
-  return { definition, run, calls, core, requestApproval, emit };
+  return { definition, run, calls, core, requestApproval, emit, tools };
 }
 
 const text = (outcome: unknown): string =>
@@ -485,6 +485,178 @@ describe('the side panel’s toolset on the Device tab', () => {
     await expect(over.run('click', { tabId: 'device', x: 1, y: 2 })).rejects.toThrow(
       /by reference/,
     );
+  });
+
+  it('a phone has no pointer: hover, drag and another button answer one line at once, and are not asked about', async () => {
+    const { devices, acts } = devicesOf();
+    const { run, tools, calls } = panelOver([mine], withDevice(ANDROID), undefined, devices);
+    expect(await run('hover', { tabId: 'device', ref: 'd1' })).toMatch(/^A phone has no pointer/);
+    expect(await run('drag', { tabId: 'device', from: 'd1', to: 'd2' })).toMatch(/^A phone is not/);
+    expect(await run('click', { tabId: 'device', ref: 'd1', button: 'right' })).toMatch(
+      /one kind of press/,
+    );
+    expect(await run('click', { tabId: 'device', ref: 'd1', modifiers: ['Shift'] })).toMatch(
+      /one kind of press/,
+    );
+    expect(acts).toEqual([]);
+    // Said before the person is asked: no card for a call that acts on nothing.
+    const hover = JSON.stringify({ tabId: 'device', ref: 'd1' });
+    expect(await tools.screenPanel('a', 'complot-panel_hover', hover)).toMatch(/no pointer/);
+    expect(await tools.screenPanel('a', 'mcp__complot-panel__drag', '{"tabId":"device"}')).toMatch(
+      /not dragged/,
+    );
+    // A page, another thread, a plain press, another tool: asked about as usual.
+    expect(await tools.screenPanel('a', 'complot-panel_hover', '{"tabId":"p1","ref":"e1"}')).toBe(
+      null,
+    );
+    expect(await tools.screenPanel('b', 'complot-panel_hover', hover)).toBe(null);
+    expect(await tools.screenPanel('a', 'complot-panel_click', hover)).toBe(null);
+    expect(await tools.screenPanel('a', 'bash', hover)).toBe(null);
+    expect(calls.filter((call) => call.method === 'cdp')).toEqual([]);
+  });
+
+  it('an Android press by reference that would land elsewhere is refused before it is asked about', async () => {
+    const { devices } = devicesOf();
+    const screened: string[] = [];
+    devices.screenPress = async (_thread, _id, _device, ref) => {
+      screened.push(ref);
+      return ref === 'd14' ? 'd14 “Count” is covered by “Reload” where it would be pressed.' : null;
+    };
+    const { tools } = panelOver([mine], withDevice(ANDROID), undefined, devices);
+    const press = (input: Record<string, unknown>) =>
+      tools.screenPanel('a', 'complot-panel_click', JSON.stringify(input));
+    expect(await press({ tabId: 'device', ref: 'd14' })).toMatch(/covered by “Reload”/);
+    expect(await press({ tabId: 'device', ref: 'd2' })).toBe(null);
+    expect(
+      await tools.screenPanel(
+        'a',
+        'complot-panel_type',
+        '{"tabId":"device","ref":"d3","text":"a"}',
+      ),
+    ).toBe(null);
+    // A point of the picture is the agent's own aim: asked about as it is.
+    expect(await press({ tabId: 'device', x: 10, y: 20 })).toBe(null);
+    expect(screened).toEqual(['d14', 'd2', 'd3']);
+  });
+
+  it('on the phone’s page no scripted mouse is sent: a swipe moves the nearest list, a hover is one line', async () => {
+    const web: PanelDevice = { ...ANDROID, source: 'web', serial: null, pageTabId: 'w1' };
+    const inPhone = tabOf({ id: 'w1', profile: 'device', title: 'Expo Min' });
+    const page: Cdp = (method) => {
+      if (method === 'Page.getLayoutMetrics') {
+        return {
+          cssVisualViewport: { clientWidth: 402, clientHeight: 874, pageX: 0, pageY: 0 },
+          cssContentSize: { width: 402, height: 874 },
+        };
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 7 };
+      if (method === 'Runtime.evaluate') {
+        return {
+          result: { value: { list: true, moved: 699, at: 699, end: 1400, x: 201, y: 690 } },
+        };
+      }
+      return {};
+    };
+    const { devices } = devicesOf();
+    const { run, calls } = panelOver(
+      [mine, inPhone],
+      { a: [{ tabId: 'device', kind: 'device', shown: true, device: web }] },
+      page,
+      devices,
+    );
+    const started = Date.now();
+    expect(await run('scroll', { tabId: 'device', direction: 'down' })).toMatchObject({
+      content: [
+        { type: 'text', text: 'Scrolled down 699 pixels. The list is now at 699 of 1400.' },
+      ],
+    });
+    expect(await run('hover', { tabId: 'device', ref: 'e1' })).toMatch(/^A phone has no pointer/);
+    expect(Date.now() - started).toBeLessThan(1000);
+    const sent = calls.map((call) => String((call.params as { method?: unknown }).method));
+    expect(sent).not.toContain('Input.dispatchMouseEvent');
+    expect(sent).toContain('Runtime.evaluate');
+  });
+
+  it('a swipe with no ref where nothing scrolls goes to the largest list in view, as a finger would', () => {
+    // A screen 402×874: a heading at its middle, and under it a list that scrolls (1502 of room).
+    type Box = { scrollTop: number; scrollLeft: number; parentElement: Box | null } & Record<
+      string,
+      unknown
+    >;
+    const box = (rect: number[], height: number, overflow: string, parent: Box | null): Box => ({
+      nodeType: 1,
+      parentElement: parent,
+      scrollTop: 0,
+      scrollLeft: 0,
+      scrollHeight: height,
+      clientHeight: rect[3] ?? 0,
+      scrollWidth: 402,
+      clientWidth: 402,
+      overflow,
+      getBoundingClientRect: () => ({
+        left: rect[0],
+        top: rect[1],
+        right: (rect[0] ?? 0) + (rect[2] ?? 0),
+        bottom: (rect[1] ?? 0) + (rect[3] ?? 0),
+      }),
+      scrollBy(this: Box, to: { top: number }) {
+        const room = (this.scrollHeight as number) - (this.clientHeight as number);
+        this.scrollTop = Math.max(0, Math.min(room, this.scrollTop + to.top));
+      },
+    });
+    const page = box([0, 0, 402, 874], 874, 'visible', null);
+    const body = box([0, 0, 402, 874], 874, 'visible', page);
+    const heading = box([0, 400, 402, 60], 60, 'visible', body);
+    const small = box([0, 470, 402, 40], 90, 'auto', body);
+    const list = box([0, 520, 402, 354], 1856, 'auto', body);
+    const swipe = new Function(
+      'document',
+      'getComputedStyle',
+      'innerWidth',
+      'innerHeight',
+      'args',
+      `return (${PHONE_SCROLL}).apply(null, args);`,
+    ) as (...args: unknown[]) => PhoneScroll;
+    const document = {
+      scrollingElement: page,
+      documentElement: page,
+      body,
+      elementFromPoint: () => heading,
+      querySelectorAll: () => [page, body, heading, small, list],
+    };
+    const style = (el: Box) => ({ overflowY: el.overflow, overflowX: 'visible' });
+    expect(swipe(document, style, 402, 874, [201, 437, 0, 699])).toEqual({
+      list: true,
+      moved: 699,
+      at: 699,
+      end: 1502,
+      x: 201,
+      y: 697,
+    });
+    expect(small.scrollTop).toBe(0);
+    // A finger on the small list moves that one.
+    document.elementFromPoint = () => small;
+    expect(swipe(document, style, 402, 874, [201, 490, 0, 699])).toMatchObject({ moved: 50 });
+  });
+
+  it('one guard: no scripted mouse reaches a phone’s page, whatever path sends it; it fails at once', async () => {
+    const inPhone = tabOf({ id: 'w1', profile: 'device', title: 'Expo Min' });
+    const { core, calls } = panelOver([mine, inPhone], {});
+    const log = { child: () => log, info() {}, warn() {}, error() {}, debug() {} } as never;
+    const phone = new Pilot(core as unknown as BrowserCore, 'w1', log);
+    const started = Date.now();
+    await expect(phone.mouse('mouseMoved', 10, 10)).rejects.toThrow(PHONE_NO_MOUSE);
+    await expect(phone.click(10, 10, 'left', 1, 0)).rejects.toThrow(PHONE_NO_MOUSE);
+    await expect(phone.send('Input.dispatchDragEvent', { type: 'drop' })).rejects.toThrow(
+      PHONE_NO_MOUSE,
+    );
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(calls).toEqual([]);
+    // A person's page takes the mouse as before.
+    await new Pilot(core as unknown as BrowserCore, 'p1', log).mouse('mouseMoved', 10, 10);
+    expect(calls.map((call) => (call.params as { method: string }).method)).toEqual([
+      'Input.dispatchMouseEvent',
+    ]);
   });
 
   it('a web build with no page yet says the Device tab’s state; no page stands in for the device', async () => {

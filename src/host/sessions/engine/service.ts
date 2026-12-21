@@ -61,6 +61,23 @@ export interface SendRefusal {
 /** Return `null` to let the message through (and for threads that are not yours). */
 export type SendGuard = (thread: Thread) => SendRefusal | null;
 
+/** A tool's call that its tool is about to ask the person about. */
+export interface ScreenedCall {
+  readonly threadId: string;
+  /** The call's name as the tool reported it (`complot-panel_click`). */
+  readonly tool: string;
+  /** Its input as the tool reported it (JSON text), or `null`. */
+  readonly input: string | null;
+}
+
+/**
+ * Says that a call the person is about to be asked about acts on nothing whatever is answered:
+ * it is certain to answer in a line of its own and change nothing (a press that would land on
+ * another control, refused before it is made). The call then goes through without a card, and
+ * the line is only logged. Return `null` to ask as usual, and for calls that are not yours.
+ */
+export type RequestScreen = (call: ScreenedCall) => Promise<string | null> | string | null;
+
 /**
  * Where a thread's work stands, said once to a new session that continues its conversation (a
  * move to another tool, a session the tool lost), beside the conversation so far. Each part is
@@ -203,6 +220,11 @@ export interface SessionsService {
    * drain after a turn, which then leaves the message queued. Returns the remover.
    */
   addSendGuard(guard: SendGuard): () => void;
+  /**
+   * Lets a domain say, before its tool's call is asked about, that the call acts on nothing
+   * (`RequestScreen`). Optional: test doubles of the service leave it out. Returns the remover.
+   */
+  addRequestScreen?(screen: RequestScreen): () => void;
   /**
    * Asks the person inside the thread's running turn, as the tool's own
    * approvals are asked (a tool server's approval). Rejects with an AbortError
