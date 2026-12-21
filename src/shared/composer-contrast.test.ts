@@ -122,8 +122,8 @@ describe('the message box reads over any background', () => {
   }
 
   /**
-   * Send asleep is an ember of the accent, so what its arrow stands on changes with the accent:
-   * every preset is measured, on the pill's body as it is and under its shade, where Send
+   * Send asleep is the quiet fill; every accent preset is still measured, in case a theme ever
+   * tints what its arrow stands on: on the pill's body as it is and under its shade, where Send
    * stands. Under the light at full strength, which only the pill's top edge has, it stays a
    * shape that reads.
    */
@@ -153,7 +153,7 @@ describe('the message box reads over any background', () => {
     }
   }
 
-  it('fails the third ink on the ember: the check of Send is not vacuous', () => {
+  it('fails the third ink on Send asleep: the check of Send is not vacuous', () => {
     const tokens = tokensFor(tokensCss, 'dark', 'mono', 0);
     const plain = body(tokens, weight, harshestBackdrop('dark'));
     const fill = over(tokenColor(tokens, send.fill), plain);

@@ -14,7 +14,6 @@ import type { Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
 import { panelCallWords } from '../../../shared/panel/words';
 import type { Attachment, Item, RequestAnswer, ToolCall } from '../../../shared/sessions';
-import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
@@ -23,8 +22,8 @@ import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
 import {
-  type AttachSource,
   type BranchOption,
+  ChatDrop,
   Composer,
   type ComposerCommand,
   type ComposerDraft,
@@ -37,6 +36,7 @@ import {
   ProjectMenu,
   type ProviderPick,
 } from '../composer';
+import { hostAttachSource } from '../composer/host-attach';
 import { EnvironmentCards } from '../environment';
 import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
@@ -118,16 +118,6 @@ const showInPanel = (path: string): boolean => panel.open({ kind: 'file', path }
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
-async function toBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  const step = 0x8000;
-  for (let at = 0; at < bytes.length; at += step) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + step));
-  }
-  return btoa(binary);
-}
-
 async function sendToThread(
   threadId: string,
   text: string,
@@ -136,12 +126,6 @@ async function sendToThread(
 ): Promise<void> {
   await host.call('sessions.send', { threadId, text, attachments: [...attachments], whenBusy });
 }
-
-const attachSource: AttachSource = {
-  pathOf: (file) => bridge.files.pathOf(file),
-  storeImage: async (image, name) =>
-    host.call('code.storeImage', { name, data: await toBase64(image) }),
-};
 
 interface DictatingComposerProps extends Omit<ComposerProps, 'ref' | 'microphone' | 'recording'> {
   readonly handle: RefObject<ComposerHandle | null>;
@@ -1139,7 +1123,7 @@ function Screen() {
                 context={thread?.context ?? null}
                 {...(files === undefined ? {} : { files })}
                 commands={commands}
-                attach={attachSource}
+                attach={hostAttachSource}
                 recall={recall}
                 initialDraft={draftOf(key)}
                 {...(carriedFrom === undefined ? {} : { carriedFrom })}
@@ -1182,6 +1166,8 @@ function Screen() {
               />
             }
           >
+            {/* Files dropped anywhere on the chat go to its composer. */}
+            <ChatDrop composer={composer} />
             {thread !== undefined && timeline !== null && (
               // The list holds an answer's text as of its last change; what was written since
               // is kept beside it, for the row that shows it (`items.ts`).

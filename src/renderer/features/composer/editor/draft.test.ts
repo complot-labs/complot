@@ -54,6 +54,24 @@ describe('a saved draft', () => {
     });
   });
 
+  it('keeps the picture of a picture sent as its path, and no picture on a folder', () => {
+    const file = (extra: Record<string, unknown>) =>
+      parseDraft({
+        text: SLOT,
+        chips: [{ kind: 'file', id: 'f', path: 'C:/big.png', name: 'big.png', ...extra }],
+      })?.chips[0];
+    expect(file({ thumb: 'data:image/webp;base64,AA' })).toEqual({
+      kind: 'file',
+      id: 'f',
+      path: 'C:/big.png',
+      name: 'big.png',
+      folder: false,
+      thumb: 'data:image/webp;base64,AA',
+    });
+    expect(file({ thumb: 'https://example.invalid/a.png' })).not.toHaveProperty('thumb');
+    expect(file({ thumb: 'data:image/webp;base64,AA', folder: true })).not.toHaveProperty('thumb');
+  });
+
   it('never keeps two chips with one id, nor a slot without its chip', () => {
     const twin = { kind: 'text', id: 'same', text: 'x' };
     const draft = parseDraft({ text: `${SLOT}${SLOT}${SLOT}`, chips: [twin, twin] });

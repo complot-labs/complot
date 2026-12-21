@@ -633,8 +633,12 @@
     max-width: var(--column-w);
     min-height: var(--pill-h);
     padding: var(--pill-inset) var(--pill-inset) var(--pill-inset) var(--space-20);
-    /* The pill's shape and material (`ui-glass`), with a line in place of the field. */
-    --glass-drop: var(--drop-pill);
+    /* The message pill's shape and material at rest (`ui-glass`, composer.css), with a line in place of the field. */
+    --glass-drop: inset 0 0 0 var(--hair) var(--glass-ring), var(--pill-lift);
+    --glass-paint: var(--glass-body-dialog);
+    --glass-sheen:
+      linear-gradient(to bottom, var(--pill-light), transparent var(--pill-h)),
+      linear-gradient(to top, var(--pill-shade), transparent var(--space-20));
     border-radius: var(--r-3xl);
     color: var(--text-2);
     font-size: var(--type-ui);
@@ -2104,7 +2108,12 @@
     /* The message pill's measure: its capsules and its face inset alike from both ends. */
     min-height: var(--pill-h);
     padding: var(--pill-inset);
-    --glass-drop: var(--drop-pill);
+    /* The message pill's material at rest (composer.css). */
+    --glass-drop: inset 0 0 0 var(--hair) var(--glass-ring), var(--pill-lift);
+    --glass-paint: var(--glass-body-dialog);
+    --glass-sheen:
+      linear-gradient(to bottom, var(--pill-light), transparent var(--pill-h)),
+      linear-gradient(to top, var(--pill-shade), transparent var(--space-20));
     border-radius: var(--r-full);
   }
   /*

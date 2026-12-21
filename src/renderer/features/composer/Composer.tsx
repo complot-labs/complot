@@ -30,13 +30,16 @@ import { Button } from '../../ui/Button';
 import { cx } from '../../ui/cx';
 import { toast } from '../../ui/Toast';
 import { ComposerSignIn, SignInOr } from '../accounts';
+import { ImageViewer } from '../thread/ProseImage';
 import {
   baseName,
   type Incoming,
+  kindOf,
   LIMITS,
   MEDIA_ACCEPT,
   megabytes,
   pastedImageName,
+  pictureOf,
   planAttachments,
   type RefusalReason,
 } from './attachments';
@@ -222,6 +225,18 @@ function asDoc(item: string | ComposerDraft): Doc {
   return typeof item === 'string' ? textDoc(item) : fromDraft(parseDraft(item));
 }
 
+/** The files of a drop, folders marked as such; nothing for dragged text. */
+function picksOf(transfer: DataTransfer): Picked[] {
+  const picked: Picked[] = [];
+  for (const item of transfer.items) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (file === null) continue;
+    picked.push({ file, directory: item.webkitGetAsEntry()?.isDirectory === true });
+  }
+  return picked;
+}
+
 function openPicker(input: RefObject<HTMLInputElement | null>): void {
   const element = input.current;
   if (element === null) return;
@@ -298,6 +313,22 @@ export function Composer(props: ComposerProps) {
     if (text !== null) noteTimer.current = setTimeout(() => setNote(null), NOTE_LIFE);
   }, []);
   useEffect(() => () => clearTimeout(noteTimer.current), []);
+
+  /**
+   * Each picture attached here, whole, for its large view (the chip keeps only a thumbnail): an
+   * address of the file the person handed over, let go once it is sent or the box goes away.
+   */
+  const wholes = useRef(new Map<string, string>());
+  const [viewing, setViewing] = useState<{ readonly src: string; readonly name: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    const kept = wholes.current;
+    return () => {
+      for (const url of kept.values()) URL.revokeObjectURL(url);
+      kept.clear();
+    };
+  }, []);
 
   const docNow = useRef<Doc>(EMPTY_DOC);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -513,6 +544,14 @@ export function Composer(props: ComposerProps) {
     say(text);
   };
 
+  /** Lets go of the whole picture behind a chip. */
+  const release = (id: string): void => {
+    const url = wholes.current.get(id);
+    if (url === undefined) return;
+    URL.revokeObjectURL(url);
+    wholes.current.delete(id);
+  };
+
   const attachAll = async (picked: readonly Picked[]): Promise<void> => {
     const source: AttachSource | undefined = live.current.attach;
     const editor = core.current;
@@ -543,43 +582,56 @@ export function Composer(props: ComposerProps) {
       for (const { item, kind } of plan.accepted) {
         if (kind !== 'image') {
           const path = item.path ?? '';
+          const id = newChipId();
+          // A picture too large to go as one goes as its path, and its chip still shows it.
+          const picture =
+            kind === 'file' && kindOf(item) === 'image' ? await makeThumbnail(item.file) : null;
+          if (picture !== null) wholes.current.set(id, URL.createObjectURL(item.file));
           chips.push({
             kind: 'file',
-            id: newChipId(),
+            id,
             path,
             name: baseName(path) || item.name,
             folder: kind === 'folder',
             // A clip: a frame of it and its length on the chip; it is sent as its path.
             ...(kind === 'video' ? { clip: await makeClipPreview(item.file) } : {}),
+            ...(picture === null ? {} : { thumb: picture }),
           });
           continue;
         }
         const name = pastedImageName(item.type, item.name);
         try {
-          const thumb = makeThumbnail(item.file);
+          // A picture that cannot be read is not attached (nor kept): one short line says so.
+          const shown = await makeThumbnail(item.file);
+          if (shown === null) {
+            say(s.imageUnreadable(name));
+            continue;
+          }
           const stored =
             item.path === null
               ? await source.storeImage(item.file, name)
               : { path: item.path, name };
-          chips.push({
-            kind: 'image',
-            id: newChipId(),
-            path: stored.path,
-            name: stored.name,
-            thumb: await thumb,
-          });
+          const id = newChipId();
+          wholes.current.set(id, URL.createObjectURL(item.file));
+          chips.push({ kind: 'image', id, path: stored.path, name: stored.name, thumb: shown });
         } catch (error) {
-          toast({ text: s.imageFailed(name, messageOf(error)), tone: 'error' });
+          say(s.imageFailed(name, messageOf(error)));
         }
       }
     } finally {
       setStoring((n) => n - plan.accepted.length);
     }
     // The person moved to another thread while a picture was stored: it is not that thread's to receive.
-    if (thread.current === owner && chips.length > 0) core.current?.insertChips(chips);
+    if (thread.current === owner && chips.length > 0) {
+      core.current?.insertChips(chips);
+      return;
+    }
+    for (const chip of chips) release(chip.id);
   };
   const attachNow = useRef(attachAll);
   attachNow.current = attachAll;
+  const attachable = useRef(hasAttach);
+  attachable.current = hasAttach;
 
   const onPicked = (input: HTMLInputElement): void => {
     const files = [...(input.files ?? [])];
@@ -645,13 +697,7 @@ export function Composer(props: ComposerProps) {
     if (!carriesSomething(event)) return;
     event.preventDefault();
     setDropping(false);
-    const picked: Picked[] = [];
-    for (const item of event.dataTransfer.items) {
-      if (item.kind !== 'file') continue;
-      const file = item.getAsFile();
-      if (file === null) continue;
-      picked.push({ file, directory: item.webkitGetAsEntry()?.isDirectory === true });
-    }
+    const picked = picksOf(event.dataTransfer);
     core.current?.focus();
     if (picked.length > 0) {
       void attachAll(picked);
@@ -707,6 +753,7 @@ export function Composer(props: ComposerProps) {
     const whenBusy = kind === 'queue' ? 'queue' : choice;
     sent.current = [draft, ...sent.current].slice(0, SENT_KEPT);
     say(null);
+    for (const chip of doc.chips) release(chip.id);
     editor.reset(EMPTY_DOC);
     flushDraft(threadId);
     const model = splitControls(controls).model;
@@ -856,6 +903,13 @@ export function Composer(props: ComposerProps) {
       attach: (files) => {
         void attachNow.current(files.map((file) => ({ file, directory: false })));
       },
+      canAttach: () => attachable.current,
+      drop: (transfer) => {
+        const picked = picksOf(transfer);
+        if (picked.length === 0 || !attachable.current) return;
+        core.current?.focus();
+        void attachNow.current(picked);
+      },
     }),
     [],
   );
@@ -868,9 +922,20 @@ export function Composer(props: ComposerProps) {
     core.current?.expandChip(id);
     core.current?.focus();
   }, []);
+  // A picture pressed: shown large, whole where the file is still at hand, else its thumbnail.
+  const viewChip = useCallback((id: string) => {
+    const chip = core.current?.state.doc.chips.find((entry) => entry.id === id);
+    if (chip === undefined) return;
+    const src = wholes.current.get(id) ?? pictureOf(chip);
+    if (src !== null && (chip.kind === 'image' || chip.kind === 'file')) {
+      setViewing({ src, name: chip.name });
+    }
+  }, []);
   const renderChip = useCallback(
-    (chip: ComposerChip) => <ChipBody chip={chip} onRemove={removeChip} onExpand={expandChip} />,
-    [removeChip, expandChip],
+    (chip: ComposerChip) => (
+      <ChipBody chip={chip} onRemove={removeChip} onExpand={expandChip} onView={viewChip} />
+    ),
+    [removeChip, expandChip, viewChip],
   );
 
   // ----------------------------------------------------------------- render
@@ -997,6 +1062,8 @@ export function Composer(props: ComposerProps) {
           context={line ? null : context}
           recording={isRecording}
           bare={pill}
+          // On the line the model stands beside the text: its tooltip opens above the pill.
+          {...(line ? { modelTipSide: 'top' as const } : {})}
           {...(props.runs === undefined ? {} : { addRun: props.runs.add })}
           onAttach={images ? () => openPicker(imageInput) : undefined}
           plus={{
@@ -1066,6 +1133,16 @@ export function Composer(props: ComposerProps) {
             onChange={(event) => onPicked(event.currentTarget)}
           />
         </>
+      )}
+      {viewing !== null && (
+        <ImageViewer
+          open
+          onOpenChange={(open) => {
+            if (!open) setViewing(null);
+          }}
+          src={viewing.src}
+          name={viewing.name}
+        />
       )}
     </div>
   );
