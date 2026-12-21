@@ -129,7 +129,9 @@ test('the catalogue lists services by group, searches, and ends with any server'
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
   await expect(dialog()).toBeVisible();
 
-  // Every group is a section with its count; the first entries of each, one mark and one name.
+  // First what most people connect first; then every group is a section with its count and its
+  // first entries, one mark and one name.
+  await expect(dialog().locator('[data-block="starters"] .ag-cell')).toHaveCount(6);
   const groups = dialog().locator('section[data-kind]');
   await expect(groups).toHaveCount(8);
   await expect(dialog().locator('section[data-kind="work"] .ag-kind-count')).toHaveText('12');

@@ -1,6 +1,7 @@
 /**
  * Settings › Apps: the apps the person connected, then every listed service
- * by group, each one mark and one name with its state; pressing one opens its
+ * by group, what most people connect first before the kinds, each one mark and
+ * one name with its state; pressing one opens its
  * page in place of the list, with the way back above it. A service connects
  * through its own server with the person's sign-in, a key they paste, or an
  * app they register with it, or in an agent's browser, signed in by the
@@ -10,7 +11,7 @@
  * the public registry of tool servers for what is not listed.
  */
 import { useEffect } from 'react';
-import { catalogApp } from '../../../../shared/app-catalog';
+import { catalogApp, STARTERS } from '../../../../shared/app-catalog';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
@@ -142,11 +143,18 @@ export function AppsPage() {
   const shownMine = new Set(
     (state.show === 'all' ? mine : []).map(serviceOf).filter((id): id is string => id !== null),
   );
+  // The page opens with what most people connect first; those show once, there.
+  const starting = state.show === 'all' && !searching;
+  const starters = (starting ? STARTERS : [])
+    .filter((id) => !shownMine.has(id))
+    .map((id) => catalogApp(id))
+    .filter((entry) => entry !== null);
+  const first = new Set(starters.map((entry) => entry.id));
   const groups = searchCatalog(state.query, w, language)
     .filter((group) => state.show === 'all' || group.kind === state.show)
     .map((group) => ({
       ...group,
-      entries: group.entries.filter((entry) => !shownMine.has(entry.id)),
+      entries: group.entries.filter((entry) => !shownMine.has(entry.id) && !first.has(entry.id)),
     }))
     .filter((group) => group.entries.length > 0);
   const asides = state.show === 'all' ? setAsideFor(state.query) : [];
@@ -199,6 +207,16 @@ export function AppsPage() {
                 ))}
             </ul>
           )}
+        </section>
+      )}
+      {starters.length > 0 && (
+        <section className="ag-apps-group" data-block="starters" aria-label={s.toBegin}>
+          <h3 className="ui-settings-label">{s.toBegin}</h3>
+          <ul className="ag-cells">
+            {starters.map((entry) => (
+              <EntryCell key={entry.id} entry={entry} apps={apps.apps} />
+            ))}
+          </ul>
         </section>
       )}
       {groups.map((group) => {

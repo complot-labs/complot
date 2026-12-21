@@ -6,10 +6,12 @@
  * calendar at its private address, a connector from the public registry (the
  * service's own, and somebody else's with its question), and an app that
  * lapses in the middle of an agent's work, renewed from the card where it
- * stopped. In the owner's look: 1920 × 1032, dark, Translucent, warm accent.
+ * stopped. In the owner's look: 1920 × 1032, dark, Translucent, warm accent,
+ * text at 85 %.
  *
  *   node scripts/apps-connect-shots.ts --out <folder> [--no-build] [--theme dark|light]
  *                                      [--language en|es] [--width 1920 --height 1032]
+ *                                      [--text 85]
  */
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -29,6 +31,7 @@ const { values } = parseArgs({
     language: { type: 'string', default: 'en' },
     width: { type: 'string', default: '1920' },
     height: { type: 'string', default: '1032' },
+    text: { type: 'string', default: '85' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -184,6 +187,7 @@ const { app, page } = await launchApp({
     'appearance.material': 'translucent',
     'appearance.accent': 'custom',
     'appearance.accentColor': '#e07a3f',
+    'appearance.textSize': Number(values.text),
     'general.language': values.language,
     'workspace.section': 'agents',
   },
@@ -242,8 +246,13 @@ try {
     },
     { width: Number(values.width), height: Number(values.height) },
   );
-  await createAgent('Mora', 'Keeps the product moving');
-  await createAgent('Ledger', 'Keeps the books');
+  for (const [name, role] of [
+    ['Mora', 'Keeps the product moving'],
+    ['Ledger', 'Keeps the books'],
+    ['Scout', 'Finds and checks facts'],
+    ['Courier', 'Keeps the inbox in order'],
+  ] as const)
+    await createAgent(name, role);
 
   await openApps();
   await shot('catalogue');
@@ -251,6 +260,27 @@ try {
     .locator('.ag-apps')
     .evaluate((el) => el.scrollIntoView({ block: 'end' }));
   await shot('catalogue-end');
+  // Every group whole: each mark in the same tile, at one size.
+  const kinds = await settings(page)
+    .locator('section[data-kind]')
+    .evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.kind ?? ''));
+  for (const kind of kinds) {
+    const more = settings(page).locator(`section[data-kind="${kind}"] [data-action="see-all"]`);
+    if ((await more.count()) === 0) continue;
+    await more.click();
+    await shot(`group-${kind}`);
+    await settings(page).locator('.ag-apps-back').click();
+  }
+  // A service that takes a key; one used in an agent's browser, whose agent is chosen there.
+  await openEntry('github', 'GitHub');
+  await shot('github-key');
+  await settings(page).locator('.ag-apps-back').click();
+  await openEntry('whatsapp', 'WhatsApp');
+  await shot('whatsapp-before');
+  await settings(page).locator('.ag-apps-back').click();
+  await openEntry('gmail', 'Gmail');
+  await shot('gmail-before');
+  await settings(page).locator('.ag-apps-back').click();
 
   // One press: the service's own sign-in, then what to ask with it.
   await openEntry('linear', 'Linear');
@@ -284,10 +314,12 @@ try {
   await card(page).locator('[data-state="connected"]').first().waitFor({ timeout: 15_000 });
   await shot('calendar-connected');
 
-  // Slack, whose page opens filled in; HubSpot, in the agent's browser first.
+  // Slack, in the agent's browser first; under it an app of one's own, whose page opens filled in.
   await settings(page).locator('.ag-apps-back').click();
   await openEntry('slack', 'Slack');
   await shot('slack-before');
+  await card(page).locator('[data-action="use-own-app"]').click();
+  await shot('slack-own-app');
   await settings(page).locator('.ag-apps-back').click();
   await openEntry('hubspot', 'HubSpot');
   await shot('hubspot-before');

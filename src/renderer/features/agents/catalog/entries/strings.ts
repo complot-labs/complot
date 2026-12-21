@@ -28,7 +28,8 @@ export const entryStrings = defineStrings({
     wayFeed: 'Your calendar’s private address, read only',
     wayOpen: (app: string) => `${app}’s own server, with nothing to sign in to`,
     useBrowser: 'Use an agent’s browser instead',
-    byOwnApp: (app: string) => `Use an app you register with ${app} instead`,
+    byOwnApp: 'With an app of your own',
+    browserWhose: 'On whose computer',
 
     // A calendar, read at the private address its service gives the person.
     feedStep1Google: (app: string, section: string) =>
@@ -380,7 +381,8 @@ export const entryStrings = defineStrings({
     wayFeed: 'La dirección privada del calendario, solo lectura',
     wayOpen: (app: string) => `El servidor de ${app}, sin nada en que iniciar sesión`,
     useBrowser: 'Usar el navegador de un agente',
-    byOwnApp: (app: string) => `Usar una app propia registrada en ${app}`,
+    byOwnApp: 'Con una app propia',
+    browserWhose: 'En la computadora de quién',
 
     feedStep1Google: (app: string, section: string) =>
       `Abrir la configuración de ${app} y elegir el calendario en «${section}»`,

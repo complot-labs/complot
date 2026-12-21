@@ -10,13 +10,13 @@ import { catalogApp } from '../../../../shared/app-catalog';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
-import { Select } from '../../../ui/Select';
 import { Spinner } from '../../../ui/Spinner';
 import { closeSettings } from '../../settings/dialog-store';
 import { shell } from '../../shell';
 import { fail, sendToAgent } from '../actions';
 import { siteOf } from '../sites';
 import { focusDetails, selectAgent, useAgents } from '../store';
+import { AgentPick } from './AgentPick';
 import { asksFor } from './asks/families';
 import { askStrings } from './asks/strings';
 import { serviceOf, titleOf } from './parts';
@@ -114,19 +114,10 @@ export function AskWith({ apps }: { readonly apps: readonly ConnectedApp[] }) {
   );
   return (
     <section className="ag-page-step" data-block="ask" aria-label={w.askTo(agent.name)}>
-      <span className="ag-ask-head">
-        <h4 className="ag-page-label">{able.length === 1 ? w.askTo(agent.name) : w.ask}</h4>
-        {able.length > 1 && (
-          <Select
-            look="chevron"
-            size={28}
-            label={w.askWho}
-            value={agent.id}
-            onValueChange={setChosen}
-            options={able.map((one) => ({ value: one.id, label: one.name }))}
-          />
-        )}
-      </span>
+      <h4 className="ag-page-label">{able.length === 1 ? w.askTo(agent.name) : w.ask}</h4>
+      {able.length > 1 && (
+        <AgentPick agents={able} value={agent.id} onChange={setChosen} label={w.askWho} />
+      )}
       <div className="ui-settings-card ag-page-card">
         <ul className="ag-ask-list">
           {asks.map((words) =>

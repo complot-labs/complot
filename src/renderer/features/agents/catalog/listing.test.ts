@@ -8,6 +8,7 @@ import {
   OWN_APP_PORT,
   ownAppRedirect,
   SET_ASIDE,
+  STARTERS,
   wayOf,
 } from '../../../../shared/app-catalog';
 import { asksFor, familyOf } from './asks/families';
@@ -66,10 +67,8 @@ describe('the catalogue', () => {
         expect(entry.key.page.startsWith('https://'), entry.id).toBe(true);
       }
       // The way that asks least is first: an app of the person's own only where there is
-      // nothing else, or where its page opens filled in.
-      if (wayOf(entry) === 'ownApp') {
-        expect(entry.site === undefined || entry.ownApp?.filled === true, entry.id).toBe(true);
-      }
+      // nothing else.
+      if (wayOf(entry) === 'ownApp') expect(entry.site, entry.id).toBeUndefined();
       // Three things to ask with it, in both languages, and never the plain ones of an unlisted app.
       expect(familyOf(entry.id), entry.id).not.toBeNull();
       for (const w of [askStrings.en, askStrings.es]) {
@@ -94,6 +93,7 @@ describe('the catalogue', () => {
         }
       }
     }
+    for (const id of STARTERS) expect(catalogApp(id), id).not.toBeNull();
     const ids = APP_CATALOG.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(entryLine('nothing-listed', en)).toBe('');
@@ -261,6 +261,7 @@ describe('the catalogue', () => {
     expect(line('github')).toBe('GitHub’s own server, with a key');
     expect(line('zendesk')).toBe('In an agent’s browser, signed in as you');
     expect(line('hubspot')).toBe('In an agent’s browser, signed in as you');
+    expect(line('slack')).toBe('In an agent’s browser, signed in as you');
     expect(line('dropbox')).toBe('Dropbox’s own server, through an app you register with Dropbox');
     expect(line('google-calendar')).toBe('Your calendar’s private address, read only');
     expect(line('microsoft-learn')).toBe(

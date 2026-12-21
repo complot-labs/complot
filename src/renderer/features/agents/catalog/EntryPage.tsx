@@ -18,6 +18,7 @@ import { fail } from '../actions';
 import { showComputer, signInOnComputer, siteOf } from '../sites';
 import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
+import { AgentPick } from './AgentPick';
 import { AskWith } from './AskWith';
 import { KeyField, UseWith } from './EntryCard';
 import { entryStrings } from './entries/strings';
@@ -157,7 +158,7 @@ function OrOwnApp({
         data-action={own ? 'use-first-way' : 'use-own-app'}
         onClick={() => setOwn(!own)}
       >
-        {own ? back : w.byOwnApp(entry.name)}
+        {own ? back : w.byOwnApp}
       </Button>
     </section>
   );
@@ -415,9 +416,9 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
 }
 
 /**
- * A service used in an agent's browser: what will happen, then per agent,
- * signed in on its computer with Sign out beside it, or Sign in on its
- * computer.
+ * A service used in an agent's browser: per agent already signed in, where it
+ * stands with Sign out beside it; then whose computer to sign in on, chosen
+ * from their characters, and one Sign in.
  */
 function BrowserWay({
   entry,
@@ -444,12 +445,20 @@ function BrowserWay({
   const held = agents.filter((agent) => siteFor(agent.id) !== undefined);
   const free = agents.filter((agent) => siteFor(agent.id) === undefined);
   const only = agents.length === 1 ? agents[0] : undefined;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const pick =
+    free.find((agent) => agent.id === chosen) ?? free.find((agent) => agent.primary) ?? free[0];
   return (
     <section className="ag-page-step" data-way-browser="">
       {also && <h4 className="ag-page-label">{w.browserAlso}</h4>}
-      <p className="ag-page-note">
-        {only === undefined ? w.browserWhatMany(entry.name) : w.browserWhat(only.name, entry.name)}
-      </p>
+      {/* As the page's first way, the line under its name says this already. */}
+      {also && (
+        <p className="ag-page-note">
+          {only === undefined
+            ? w.browserWhatMany(entry.name)
+            : w.browserWhat(only.name, entry.name)}
+        </p>
+      )}
       {agents.length === 0 && <p className="ag-page-note">{w.browserNeedsAgent}</p>}
       {held.length > 0 && (
         <div className="ui-settings-card ag-page-card">
@@ -508,22 +517,23 @@ function BrowserWay({
           })}
         </div>
       )}
-      {free.length > 0 && (
-        <div className="ag-page-actions" data-column="">
-          {free.map((agent) => (
-            <Button
-              key={agent.id}
-              size={28}
-              variant={also ? 'outline' : 'primary'}
-              icon="app-window"
-              loading={busy === agent.id}
-              data-action="sign-in-site"
-              onClick={() => signIn(agent.id, { service: entry.id })}
-            >
-              {w.signInOn(agent.name)}
-            </Button>
-          ))}
-        </div>
+      {pick !== undefined && (
+        <>
+          {free.length > 1 && (
+            <AgentPick agents={free} value={pick.id} onChange={setChosen} label={w.browserWhose} />
+          )}
+          <Button
+            size={28}
+            variant={also ? 'outline' : 'primary'}
+            icon="app-window"
+            loading={busy === pick.id}
+            data-action="sign-in-site"
+            aria-label={w.signInOn(pick.name)}
+            onClick={() => signIn(pick.id, { service: entry.id })}
+          >
+            {free.length > 1 ? s.signIn : w.signInOn(pick.name)}
+          </Button>
+        </>
       )}
     </section>
   );

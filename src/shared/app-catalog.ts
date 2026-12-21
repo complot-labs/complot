@@ -210,10 +210,7 @@ export interface OwnAppWay {
    * case), in its own language: the steps' words put them in place.
    */
   readonly terms: readonly string[];
-  /**
-   * `page` opens with the whole app filled in, so making it takes a minute:
-   * this way goes before the agent's browser. Absent: the browser goes first.
-   */
+  /** `page` opens with the whole app filled in: it is made with one press and has one ID to copy. */
   readonly filled?: true;
 }
 
@@ -981,16 +978,14 @@ export function catalogApp(id: string): CatalogApp | null {
 
 /**
  * How a listed service connects first: the way that asks least of the person.
- * An app of the person's own takes several steps on the service's pages, so it
- * is first only where there is nothing else, or where its page opens filled
- * in; the agent's browser goes before it otherwise, and the page offers it
- * after.
+ * An app of the person's own takes steps on the service's pages, so it is
+ * first only where there is nothing else: the agent's browser, one press, goes
+ * before it, and the page offers it under that one.
  */
 export function wayOf(app: CatalogApp): AppWay {
   if (app.mail !== undefined) return 'mail';
   if (app.feed !== undefined) return 'feed';
   if (app.store !== undefined) return 'store';
-  if (app.ownApp?.filled) return 'ownApp';
   if (app.site !== undefined) return 'browser';
   if (app.ownApp !== undefined) return 'ownApp';
   if (app.open) return 'open';
@@ -1002,9 +997,18 @@ export function wayOf(app: CatalogApp): AppWay {
  * first and nothing less: such an entry goes after the others of its group.
  */
 export function needsOwnApp(app: CatalogApp): boolean {
-  const way = wayOf(app);
-  return way === 'ownApp' && app.ownApp?.filled !== true;
+  return wayOf(app) === 'ownApp';
 }
+
+/** What most people connect first, shown before the kinds: mail, calendar, code, notes, chat, files. */
+export const STARTERS: readonly string[] = [
+  'gmail',
+  'google-calendar',
+  'github',
+  'notion',
+  'slack',
+  'google-drive',
+];
 
 /** Whether a page's address shows the signed-in state a service describes (`SiteService.signedIn`). */
 export function signedInAt(signedIn: SiteService['signedIn'], url: string): boolean {
