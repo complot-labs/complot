@@ -8,6 +8,7 @@ import type {
   GenerateRequest,
   GenerateResult,
   Item,
+  LapsedAsk,
   MessageOrigin,
   Notice,
   PersonRequest,
@@ -49,6 +50,18 @@ import type { SessionStrings } from '../strings';
 import { ANSWER_AUDIT, type AnswerAudit, answeredByOf, answerShape } from './audit';
 import { CommandBook } from './commands';
 import { ItemLog, realTimers, type Timers } from './items';
+import {
+  againNote,
+  answeredNote,
+  answerWords,
+  asLapsed,
+  asPassed,
+  canAnswer,
+  lapsedAsk,
+  lapses,
+  passedNote,
+  type RequestItem,
+} from './lapsed';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { saysSessionLost } from './lost';
 import { type Ended, turnPreview } from './preview';
@@ -61,6 +74,7 @@ import type {
   CarrySource,
   CreateThreadInput,
   ForkListener,
+  LapsedCarrier,
   LimitsRoute,
   LimitsSink,
   MessageBefore,
@@ -141,6 +155,11 @@ interface ActiveTurn {
   carried: boolean;
   /** What the domains did and say before this turn's message; null until they were asked. */
   before: readonly MessageBefore[] | null;
+  /**
+   * What the tool hears first of what it asked before the app closed (`lapsed.ts`): that this
+   * message answers it, or that it got no answer. Kept with the turn, like `before`.
+   */
+  lapsedNote: string | null;
   /** The tool said in this turn that its plan is at its limit, and when that resets if it said. */
   limit: { readonly resetsAt: number | null } | null;
 }
@@ -249,6 +268,7 @@ export class SessionEngine {
   readonly #turnNotes = new Set<TurnNote>();
   readonly #carrySources = new Set<CarrySource>();
   readonly #befores = new Set<BeforeMessage>();
+  readonly #carriers = new Set<LapsedCarrier>();
   readonly #guards = new Set<SendGuard>();
   readonly #screens = new Set<RequestScreen>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
@@ -274,17 +294,24 @@ export class SessionEngine {
 
   // ------------------------------------------------------------ lifecycle
 
-  /** Closes turns a previous host left running: they end as interrupted, with a notice. */
+  /**
+   * Closes turns a previous host left running: they end as interrupted, with a notice. What one
+   * was asking the person lapses instead: it waits for them still, and nothing runs.
+   */
   recover(): number {
     const strings = this.#o.strings();
     let count = 0;
     for (const thread of this.#store.listBusyThreads()) {
       const log = this.#makeLog(thread.id);
+      let asked: LapsedAsk | null = null;
       for (const turn of this.#store.runningTurns(thread.id)) {
         const items = this.#store.itemsOfTurn(thread.id, turn.id);
         for (const item of items) {
           if ((item.kind === 'text' || item.kind === 'reasoning') && item.streaming) {
             log.replace({ ...item, streaming: false });
+          } else if (item.kind === 'request' && lapses(item.request)) {
+            log.replace(asLapsed(item));
+            asked ??= lapsedAsk(item);
           } else if (item.kind === 'request' && item.request.state === 'pending') {
             log.replace({ ...item, request: { ...item.request, state: 'cancelled' } });
           } else if (item.kind === 'tool' && item.tool.status === 'running') {
@@ -294,17 +321,20 @@ export class SessionEngine {
             });
           }
         }
-        log.add({
-          kind: 'notice',
-          turnId: turn.id,
-          notice: {
-            level: 'warn',
-            code: 'interrupted',
-            text: strings.hostRestarted,
-            resetsAt: null,
-            action: null,
-          },
-        });
+        // The card that still waits says what happened: the turn did not just stop.
+        if (asked?.turnId !== turn.id) {
+          log.add({
+            kind: 'notice',
+            turnId: turn.id,
+            notice: {
+              level: 'warn',
+              code: 'interrupted',
+              text: strings.hostRestarted,
+              resetsAt: null,
+              action: null,
+            },
+          });
+        }
         // Messages queued behind it wait for the person; a routine's fire goes (its run ended).
         const waiting = this.#dropFires(thread.id);
         const summary = summarize(items, 'interrupted', turn.startedAt, this.#now(), turn.model);
@@ -325,12 +355,15 @@ export class SessionEngine {
         this.#store.endTurn(turn.id, 'interrupted', turn.model, this.#now());
         count++;
       }
+      if (asked !== null) this.#leave(thread, asked);
       log.close();
       thread.state = 'idle';
       thread.pendingRequestId = null;
       thread.updatedAt = this.#now();
       this.#store.saveThread(thread);
     }
+    // A routine's fire that waited behind what lapsed ended with the app, as behind a turn.
+    for (const id of this.#store.lapsedThreads()) this.#dropFires(id);
     if (count > 0) this.#o.log.info('interrupted turns closed after restart', { count });
     return count;
   }
@@ -358,8 +391,11 @@ export class SessionEngine {
     for (const runtime of this.#runtimes.values()) {
       this.#clearIdle(runtime);
       if (runtime.turn !== null && !runtime.turn.ended) {
-        this.#addNotice(runtime, runtime.turn, 'info', 'interrupted', strings.interrupted);
-        this.#endTurn(runtime, 'interrupted', null, null);
+        const asked = this.#lapse(runtime, runtime.turn);
+        if (asked === null) {
+          this.#addNotice(runtime, runtime.turn, 'info', 'interrupted', strings.interrupted);
+        }
+        this.#endTurn(runtime, 'interrupted', null, null, asked);
       }
       runtime.log.close();
       const session = runtime.session;
@@ -604,6 +640,7 @@ export class SessionEngine {
       forkOf: null,
       state: 'idle',
       pendingRequestId: null,
+      lapsed: null,
       unread: false,
       preview: null,
       context: null,
@@ -851,6 +888,7 @@ export class SessionEngine {
       forkOf: branchFrom,
       state: 'idle',
       pendingRequestId: null,
+      lapsed: null,
       unread: false,
       createdAt: now,
       updatedAt: now,
@@ -1087,35 +1125,7 @@ export class SessionEngine {
       throw new RpcError('sessions.not_found', this.#o.strings().requestMissing);
     }
     const request = item.request;
-    const choice =
-      params.answer.choiceId === null
-        ? null
-        : request.choices.find((c) => c.id === params.answer.choiceId);
-    if (choice === undefined) {
-      throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
-    }
-    // A reason travels only with a decline.
-    const answer: RequestAnswer =
-      choice?.role === 'deny' || params.answer.note === undefined
-        ? params.answer
-        : { ...params.answer, note: null };
-    for (const questionId of Object.keys(answer.texts ?? {})) {
-      const question = request.questions.find((q) => q.id === questionId);
-      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
-      if (!question.allowText) {
-        throw new RpcError('invalid_params', 'This question takes no typed answer');
-      }
-    }
-    for (const [questionId, picks] of Object.entries(answer.picks)) {
-      const question = request.questions.find((q) => q.id === questionId);
-      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
-      if (!question.multiple && picks.length > 1) {
-        throw new RpcError('invalid_params', 'This question takes one answer');
-      }
-      if (picks.some((pick) => !question.options.some((option) => option.id === pick))) {
-        throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
-      }
-    }
+    const { answer, choice } = this.#checkAnswer(request, params.answer);
     runtime.turn.requests.delete(params.requestId);
     // A decline or a dismissal: the call it was about is the person's refusal.
     if (pending.toolId !== null && (choice?.role === 'deny' || choice?.dismisses === true)) {
@@ -1150,6 +1160,182 @@ export class SessionEngine {
 
   #audit(line: AnswerAudit): void {
     this.#o.log.info(ANSWER_AUDIT, { ...line });
+  }
+
+  /** An answer as the request takes it: its own choices, options and questions, or an error. */
+  #checkAnswer(
+    request: PersonRequest,
+    given: RequestAnswer,
+  ): { answer: RequestAnswer; choice: PersonRequest['choices'][number] | null } {
+    const choice =
+      given.choiceId === null ? null : request.choices.find((c) => c.id === given.choiceId);
+    if (choice === undefined) {
+      throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
+    }
+    // A reason travels only with a decline.
+    const answer: RequestAnswer =
+      choice?.role === 'deny' || given.note === undefined ? given : { ...given, note: null };
+    for (const questionId of Object.keys(answer.texts ?? {})) {
+      const question = request.questions.find((q) => q.id === questionId);
+      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
+      if (!question.allowText) {
+        throw new RpcError('invalid_params', 'This question takes no typed answer');
+      }
+    }
+    for (const [questionId, picks] of Object.entries(answer.picks)) {
+      const question = request.questions.find((q) => q.id === questionId);
+      if (question === undefined) throw new RpcError('invalid_params', 'Unknown question');
+      if (!question.multiple && picks.length > 1) {
+        throw new RpcError('invalid_params', 'This question takes one answer');
+      }
+      if (picks.some((pick) => !question.options.some((option) => option.id === pick))) {
+        throw new RpcError('invalid_params', this.#o.strings().invalidChoice);
+      }
+    }
+    return { answer, choice };
+  }
+
+  // ------------------------------------------ what was asked when the app closed
+
+  /**
+   * The person acts on a request that lapsed when the app closed (`lapsed.ts`). The request itself
+   * is never answered: the tool that made it is gone. A question's answer, or the wish to be asked
+   * again, starts the next turn of the conversation, from this press only; an approval's choices
+   * are never taken here, so an old card allows nothing.
+   */
+  async settleLapsed(params: Params<'settleLapsed'>): Promise<Result<'settleLapsed'>> {
+    this.#requireRunning();
+    const record = this.#requireThread(params.threadId);
+    const standing = this.#lapsedItems(record);
+    const item = standing.find((entry) => entry.request.id === params.requestId);
+    if (item === undefined) {
+      throw new RpcError('sessions.not_found', this.#o.strings().requestMissing);
+    }
+    const others = standing.filter((entry) => entry !== item);
+    if (params.act === 'dismiss') {
+      this.#replaceItems(record.id, [asPassed(item)]);
+      const next = others[0];
+      if (next !== undefined) this.#leave(record, lapsedAsk(next));
+      else {
+        record.lapsed = null;
+        record.preview = this.#o.strings().interrupted;
+        // As after a stop: the person's queued messages wait for them, and a routine's fire goes.
+        this.#dropFires(record.id);
+      }
+      this.#store.saveThread(record);
+      this.#emitThread(record.id, record);
+      return { turnId: null, queuedId: null };
+    }
+
+    const { request } = item;
+    let words: string = this.#o.strings().askAgain;
+    let settled = asPassed(item);
+    let note = againNote(standing.map((entry) => entry.request));
+    if (params.act === 'answer') {
+      if (!canAnswer(request) || params.answer === null || params.answer.choiceId !== null) {
+        throw new RpcError('invalid_params', this.#o.strings().onlyAsk);
+      }
+      const { answer } = this.#checkAnswer(request, params.answer);
+      words = answerWords(request, answer);
+      if (words === '') throw new RpcError('invalid_params', 'An answer says something');
+      settled = {
+        ...item,
+        request: {
+          ...request,
+          state: 'answered',
+          answeredWith: describeAnswer(request, answer),
+        },
+      };
+      note = answeredNote(
+        request,
+        others.map((entry) => entry.request),
+      );
+      this.#checkGuards(record);
+      const via = params.via ?? 'interface';
+      this.#audit({
+        thread: record.id,
+        request: request.id,
+        kind: request.type,
+        ...answerShape(answer),
+        via,
+        by: answeredByOf(via),
+      });
+    } else this.#checkGuards(record);
+    this.#replaceItems(record.id, [settled, ...others.map(asPassed)]);
+    record.lapsed = null;
+    this.#store.saveThread(record);
+
+    const origin: MessageOrigin = {
+      kind: 'answer',
+      questionId: request.id,
+      said: words,
+      ...(params.act === 'askAgain' ? { again: true } : {}),
+    };
+    for (const carrier of this.#carriers) {
+      if (carrier(record.id, { text: `${note}\n\n${words}`, origin })) {
+        return { turnId: null, queuedId: null };
+      }
+    }
+    // Nothing runs in a thread something lapsed in: others' messages wait behind it (`#send`).
+    const turnId = this.#startTurn(
+      this.#runtime(record.id),
+      record.id,
+      { text: words, attachments: [] },
+      [],
+      origin,
+      note,
+    );
+    return { turnId, queuedId: null };
+  }
+
+  /** The requests that lapsed together when the app closed and still wait for the person. */
+  #lapsedItems(record: ThreadRecord): RequestItem[] {
+    if (record.lapsed === null) return [];
+    this.#runtimes.get(record.id)?.log.write();
+    return this.#store
+      .itemsOfTurn(record.id, record.lapsed.turnId)
+      .filter(
+        (item): item is RequestItem => item.kind === 'request' && item.request.state === 'lapsed',
+      );
+  }
+
+  /** Rewrites items of a thread, in its live log or (nothing runs there) a short-lived one. */
+  #replaceItems(threadId: string, items: readonly Item[]): void {
+    const runtime = this.#runtimes.get(threadId);
+    const log = runtime?.log ?? this.#makeLog(threadId);
+    for (const item of items) log.replace(item);
+    log.write();
+    log.emit();
+    if (runtime === undefined) log.close();
+  }
+
+  /** The app closes: what the turn asks the person lapses. The first of it, or null when nothing did. */
+  #lapse(runtime: Runtime, turn: ActiveTurn): LapsedAsk | null {
+    let asked: LapsedAsk | null = null;
+    for (const [id, pending] of [...turn.requests]) {
+      const item = runtime.log.get(pending.itemId);
+      if (item?.kind !== 'request' || !lapses(item.request)) continue;
+      runtime.log.replace(asLapsed(item));
+      asked ??= lapsedAsk(item);
+      turn.requests.delete(id);
+      pending.reject(abortError());
+    }
+    return asked;
+  }
+
+  /** Keeps with the thread what it was asking when the app closed: the lists say that. */
+  #leave(record: ThreadRecord, asked: LapsedAsk): void {
+    record.lapsed = asked;
+    record.preview = clip(asked.title, PREVIEW_LENGTH);
+  }
+
+  /** What lapsed waits no more, and the tool hears that it got no answer: that line, or null. */
+  #passLapsed(runtime: Runtime, record: ThreadRecord): string | null {
+    const standing = this.#lapsedItems(record);
+    record.lapsed = null;
+    if (standing.length === 0) return null;
+    for (const item of standing) runtime.log.replace(asPassed(item));
+    return passedNote(standing.map((item) => item.request));
   }
 
   editQueued(params: Params<'editQueued'>): void {
@@ -1202,6 +1388,11 @@ export class SessionEngine {
   addCarrySource(source: CarrySource): () => void {
     this.#carrySources.add(source);
     return () => this.#carrySources.delete(source);
+  }
+
+  addLapsedCarrier(carrier: LapsedCarrier): () => void {
+    this.#carriers.add(carrier);
+    return () => this.#carriers.delete(carrier);
   }
 
   addBeforeMessage(before: BeforeMessage): () => void {
@@ -1369,8 +1560,10 @@ export class SessionEngine {
       }
     }
     // Asked again: the turn may have ended while the message was on its way into it, and a
-    // message queued behind no turn would wait for ever. It starts the next one.
-    if (runtime.turn !== null) {
+    // message queued behind no turn would wait for ever. It starts the next one. What nobody
+    // watches (a routine, another agent) waits behind what the person was asked before the app
+    // closed, as it does behind a request that is open: only they start that thread's next turn.
+    if (runtime.turn !== null || (record.lapsed !== null && isUnattended(origin))) {
       const queued: QueuedMessage = {
         id: params.id ?? crypto.randomUUID(),
         text: params.text,
@@ -1386,7 +1579,9 @@ export class SessionEngine {
       ]);
       if (waiter !== null) this.#queuedWaiters.set(queued.id, [waiter]);
       // Written by the person after they pressed Stop: what comes next, not one more that waits.
-      else if (origin === null && runtime.turn.interrupting) runtime.sendNow ??= queued.id;
+      else if (origin === null && runtime.turn?.interrupting === true) {
+        runtime.sendNow ??= queued.id;
+      }
       this.#emitThread(record.id);
       return { turnId: null, queuedId: queued.id };
     }
@@ -1442,6 +1637,7 @@ export class SessionEngine {
     input: TurnInput,
     waiters: ((outcome: TurnOutcome) => void)[],
     origin: MessageOrigin | null = null,
+    lapsedNote: string | null = null,
   ): string {
     this.#clearIdle(runtime);
     const now = this.#now();
@@ -1466,6 +1662,7 @@ export class SessionEngine {
       renewed: false,
       carried: false,
       before: null,
+      lapsedNote,
       limit: null,
     };
     runtime.turn = turn;
@@ -1489,6 +1686,8 @@ export class SessionEngine {
     const record = this.#requireThread(threadId);
     record.state = 'running';
     record.pendingRequestId = null;
+    // The person writes something else than what waited since the app closed: it waits no more.
+    if (record.lapsed !== null) turn.lapsedNote ??= this.#passLapsed(runtime, record);
     record.updatedAt = now;
     // The first message names a thread until its title is written; a fork's first one too.
     if (
@@ -1542,6 +1741,7 @@ export class SessionEngine {
     const untold = runtime.untold.splice(0);
     const before = turn.before ?? [];
     const notes = [
+      ...(turn.lapsedNote === null ? [] : [turn.lapsedNote]),
       ...(untold.length === 0 ? [] : [untoldNote(untold)]),
       ...before.flatMap((entry) => (entry.note === null ? [] : [entry.note])),
     ];
@@ -2308,6 +2508,7 @@ export class SessionEngine {
     status: TurnSummary['status'],
     model: string | null,
     error: string | null,
+    asked: LapsedAsk | null = null,
   ): void {
     const turn = runtime.turn;
     if (turn === null || turn.ended) return;
@@ -2363,9 +2564,11 @@ export class SessionEngine {
     if (record !== undefined) {
       record.state = status === 'failed' ? 'failed' : 'idle';
       record.pendingRequestId = null;
-      record.unread = true;
+      // The app closes on what it asked: it waits for the person, and there is nothing to read.
+      if (asked === null) record.unread = true;
       // A stopped turn says so where the conversation is listed, never an earlier answer.
-      if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
+      if (asked !== null) this.#leave(record, asked);
+      else if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
       else {
         // Never words the conversation folds: a notification said again shows as the notification.
         const shown = turnPreview(turn.lastText, toolItems, turn.ends);
@@ -2729,6 +2932,7 @@ export class SessionEngine {
       cwd: record.cwd,
       state: record.state,
       pendingRequestId: record.pendingRequestId,
+      ...(record.lapsed === null ? {} : { lapsed: record.lapsed }),
       unread: record.unread,
       preview: record.preview,
       queued: this.#store.listQueue(record.id),
@@ -2858,6 +3062,8 @@ function describeAnswer(request: PersonRequest, answer: RequestAnswer): string |
 
 function forkedItem(item: Item): Item {
   const copy = { ...item, id: crypto.randomUUID() } as Item;
+  // What waits for the person waits in the conversation it was asked in, once.
+  if (copy.kind === 'request' && copy.request.state === 'lapsed') return asPassed(copy);
   if (copy.kind === 'request' && copy.request.state === 'pending') {
     return { ...copy, request: { ...copy.request, state: 'cancelled' } };
   }

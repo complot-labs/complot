@@ -50,6 +50,13 @@ export function answerToChief(name: string, id: string, task: string, reply: str
   return `${answerForModel(name, id, task, reply)}\n\nTo ask ${name} for more on this task (one more detail, a correction), call assign again with follow_up: true; it continues in the same conversation, and the answer comes back the same way.`;
 }
 
+/** A page the person hands back, asked for before the app was closed: the call that asked is gone. */
+export function pageBackForModel(reason: string, note: string): string {
+  const asked = firstLine(reason, 300);
+  const said = note === '' ? '' : ` Their note:\n${quoted(note)}\n`;
+  return `(From the app: it was closed while you waited for the person to take over a page${asked === '' ? '' : ` («${asked}»)`}. They hand it back now.${said} Read the page again before you act, and go on with the work.)`;
+}
+
 /** A task picked up again after Complot restarted while it was open. */
 export function resumeForModel(task: string, chief: string, id: string): string {
   return [

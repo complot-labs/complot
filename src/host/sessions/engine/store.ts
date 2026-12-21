@@ -2,6 +2,7 @@ import type {
   Attachment,
   ContextUsage,
   Item,
+  LapsedAsk,
   MessageOrigin,
   ProviderLimits,
   QueuedMessage,
@@ -29,6 +30,8 @@ export interface ThreadRecord {
   forkOf: string | null;
   state: ThreadState;
   pendingRequestId: string | null;
+  /** What waited for the person when the app closed, until they act on it (`Thread.lapsed`). */
+  lapsed: LapsedAsk | null;
   unread: boolean;
   preview: string | null;
   context: ContextUsage | null;
@@ -51,6 +54,7 @@ interface ThreadRow {
   fork_of: string | null;
   state: string;
   pending_request_id: string | null;
+  lapsed: string | null;
   unread: number;
   preview: string | null;
   context: string | null;
@@ -108,6 +112,7 @@ function toRecord(row: ThreadRow): ThreadRecord {
     forkOf: row.fork_of,
     state: row.state as ThreadState,
     pendingRequestId: row.pending_request_id,
+    lapsed: parseJson<LapsedAsk | null>(row.lapsed, null),
     unread: row.unread === 1,
     preview: row.preview,
     context: parseJson<ContextUsage | null>(row.context, null),
@@ -140,8 +145,8 @@ export class SessionStore {
       .prepare(
         `INSERT INTO sessions_threads (id, scope_kind, scope_id, title, title_source, provider_id,
           controls, cwd, instructions, provider_session_id, fork_of, state, pending_request_id,
-          unread, preview, context, created_at, updated_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          lapsed, unread, preview, context, created_at, updated_at, archived_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         thread.id,
@@ -157,6 +162,7 @@ export class SessionStore {
         thread.forkOf,
         thread.state,
         thread.pendingRequestId,
+        thread.lapsed === null ? null : JSON.stringify(thread.lapsed),
         thread.unread ? 1 : 0,
         thread.preview,
         thread.context === null ? null : JSON.stringify(thread.context),
@@ -171,7 +177,7 @@ export class SessionStore {
       .prepare(
         `UPDATE sessions_threads SET title = ?, title_source = ?, provider_id = ?, controls = ?,
           cwd = ?, instructions = ?, provider_session_id = ?, fork_of = ?, state = ?,
-          pending_request_id = ?, unread = ?, preview = ?, context = ?, updated_at = ?,
+          pending_request_id = ?, lapsed = ?, unread = ?, preview = ?, context = ?, updated_at = ?,
           archived_at = ?
          WHERE id = ?`,
       )
@@ -186,6 +192,7 @@ export class SessionStore {
         thread.forkOf,
         thread.state,
         thread.pendingRequestId,
+        thread.lapsed === null ? null : JSON.stringify(thread.lapsed),
         thread.unread ? 1 : 0,
         thread.preview,
         thread.context === null ? null : JSON.stringify(thread.context),
@@ -227,6 +234,14 @@ export class SessionStore {
       .prepare(`SELECT * FROM sessions_threads WHERE state IN ('running', 'waiting')`)
       .all() as unknown as ThreadRow[];
     return rows.map(toRecord);
+  }
+
+  /** Threads with something that lapsed when the app closed and still waits for the person. */
+  lapsedThreads(): string[] {
+    const rows = this.#db
+      .prepare('SELECT id FROM sessions_threads WHERE lapsed IS NOT NULL')
+      .all() as unknown as { id: string }[];
+    return rows.map((row) => row.id);
   }
 
   deleteThread(id: string): void {

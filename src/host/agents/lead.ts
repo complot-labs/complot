@@ -16,6 +16,7 @@ import type {
   SessionControl,
   Thread,
 } from '../../shared/sessions';
+import { isUnattended } from '../sessions/engine/engine';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import {
   type ChiefCreates,
@@ -68,6 +69,8 @@ export interface LeadHost {
   propose(chief: Agent, threadId: string | null, members: readonly AgentProposalInput[]): string;
   note(threadId: string, notice: Notice, replace?: string | null): string | null;
   threads(agentId: string): readonly Thread[];
+  /** When the conversation asked for a page before the app was closed, while the ask stands. */
+  lapsedPage(threadId: string): number | null;
   lastFailure(agentId: string): string | null;
   /** Hands a task's message to the specialist and follows its turn to the end. */
   sendTask(delegation: Delegation, text: string, said: string | null): void;
@@ -84,6 +87,14 @@ export interface MakeInput {
   readonly instructions: string;
   readonly tool: string | null;
   readonly model: string | null;
+}
+
+/** A task that waits on the person: what they do in its conversation carries it on, or ends it. */
+interface HeldTask {
+  readonly id: string;
+  readonly outcome: TurnOutcome;
+  /** It waits on what the agent was asking when the app closed, not on a question of its own. */
+  readonly lapsed?: true;
 }
 
 type UserItem = Extract<ThreadItem, { kind: 'user' }>;
@@ -116,7 +127,7 @@ export class TeamLead {
    * task waits, and the turn the answer starts is the task's again. What the agent said when it
    * stopped is kept for a question dismissed without an answer.
    */
-  readonly #held = new Map<string, { readonly id: string; readonly outcome: TurnOutcome }>();
+  readonly #held = new Map<string, HeldTask>();
   /** Turns an answer started in a held conversation, by turn: the task they carry on. */
   readonly #heldTurns = new Map<string, string>();
 
@@ -342,6 +353,21 @@ export class TeamLead {
         this.#held.set(threadId, { id: delegation.id, outcome: this.#stoppedWith(delegation) });
         continue;
       }
+      // One that was asking when the app closed waits for the person too: no turn of its own.
+      if (started && this.#lapsed(threadId, delegation.createdAt)) {
+        this.#held.set(threadId, {
+          id: delegation.id,
+          outcome: {
+            threadId,
+            turnId: delegation.toTurnId,
+            status: 'interrupted',
+            text: '',
+            error: null,
+          },
+          lapsed: true,
+        });
+        continue;
+      }
       if (started) {
         h.delegations.save({ ...delegation, state: 'sent', updatedAt: h.clock.now() });
       }
@@ -355,7 +381,8 @@ export class TeamLead {
     // person's waits there (held messages of the person's wait for the person).
     for (const agent of h.store.list()) {
       for (const thread of h.threads(agent.id)) {
-        if (thread.state !== 'idle' || thread.queued.length === 0) continue;
+        // Behind what the person was asked before the app closed, they wait for the person.
+        if (thread.state !== 'idle' || thread.queued.length === 0 || thread.lapsed != null) continue;
         const engine = thread.queued.every((queued) => {
           const about = delegationAbout(queued.origin);
           return about !== null && about.direction !== 'task';
@@ -388,6 +415,25 @@ export class TeamLead {
     return this.#h.questions
       .pending(delegation.toAgentId)
       .some((q) => q.threadId === delegation.toThreadId && q.askedAt >= delegation.createdAt);
+  }
+
+  /** What its tool was asking there when the app closed (or a page it asked for) still stands. */
+  #lapsed(threadId: string, since: number): boolean {
+    const asked = this.#h.sessions.thread({ id: threadId })?.lapsed?.at ?? null;
+    if (asked !== null && asked >= since) return true;
+    const page = this.#h.lapsedPage(threadId);
+    return page !== null && page >= since;
+  }
+
+  /**
+   * What was asked before the app closed may have been let go: the task that waited on it ends as
+   * stopped. Asked again, answered or handed back, its turn already carries the task on.
+   */
+  lapsedGone(threadId: string): void {
+    const held = this.#held.get(threadId);
+    if (held?.lapsed !== true || this.#lapsed(threadId, 0)) return;
+    this.#held.delete(threadId);
+    this.#h.endTask(held.id, held.outcome);
   }
 
   /** What the agent said last in the task's conversation (a task picked up after a restart). */
@@ -427,7 +473,9 @@ export class TeamLead {
       const item = op.item as UserItem;
       const turnId = item.turnId as string;
       const held = this.#held.get(threadId);
-      if (held !== undefined && item.origin?.kind === 'answer') {
+      const carries =
+        item.origin?.kind === 'answer' || (held?.lapsed === true && !isUnattended(item.origin));
+      if (held !== undefined && carries) {
         this.#held.delete(threadId);
         this.#heldTurns.set(turnId, held.id);
         continue;

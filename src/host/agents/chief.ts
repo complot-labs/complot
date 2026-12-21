@@ -337,7 +337,7 @@ export function readBack(input: {
     for (const item of items) {
       if (item.kind !== 'request') continue;
       const how =
-        item.request.state === 'pending'
+        item.request.state === 'pending' || item.request.state === 'lapsed'
           ? 'waiting'
           : item.request.state === 'answered'
             ? 'answered'

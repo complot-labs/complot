@@ -212,6 +212,11 @@ export interface AgentStatus {
    * tool's. `review`: something to allow or deny.
    */
   readonly waitingFor: 'answer' | 'review' | 'takeOver' | null;
+  /**
+   * `waiting` since before the app was closed: what it asked came back, its turn did not. Nothing
+   * runs until the person answers, has it asked again or hands the page back. Absent otherwise.
+   */
+  readonly lapsed?: true;
   /** The conversation the state is about. */
   readonly threadId: string | null;
   /** `waiting` on an open question (answer it with `agents.answerQuestion`). */

@@ -114,6 +114,15 @@ export interface CarryFile {
 export type CarrySource = (thread: Thread) => Promise<CarryContext | null> | CarryContext | null;
 
 /**
+ * What the person did with a request that lapsed when the app closed, as the message it sends. A
+ * domain whose conversation speaks elsewhere (a room's member) sends it itself and returns true.
+ */
+export type LapsedCarrier = (
+  threadId: string,
+  message: { readonly text: string; readonly origin: MessageOrigin },
+) => boolean;
+
+/**
  * What a domain has to do or to say before a message reaches the tool of one of its threads: the
  * folder it works in is made again when it is gone, or the tool is told what the person did to
  * its files since it last answered.
@@ -247,6 +256,11 @@ export interface SessionsService {
   sendQueued(params: Params<'sendQueued'>): Promise<Result<'sendQueued'>>;
   interrupt(params: Params<'interrupt'>): Promise<void>;
   answer(params: AnswerParams): void;
+  /**
+   * The person acts on what a thread was asking when the app closed (`Thread.lapsed`). Optional:
+   * test doubles of the service leave it out.
+   */
+  settleLapsed?(params: Params<'settleLapsed'>): Promise<Result<'settleLapsed'>>;
   editQueued(params: Params<'editQueued'>): void;
 
   limits(): readonly ProviderLimits[];
@@ -335,6 +349,11 @@ export interface SessionsService {
    * of the service leave it out.
    */
   addBeforeMessage?(before: BeforeMessage): () => void;
+  /**
+   * Lets a domain send what the person did with a lapsed request itself (`LapsedCarrier`).
+   * Returns the remover. Optional: test doubles of the service leave it out.
+   */
+  addLapsedCarrier?(carrier: LapsedCarrier): () => void;
   /**
    * Adds files a turn made to its end (pictures under the answer, the rest as
    * cards): the Code section finds them in the turn's changes. Paths are
