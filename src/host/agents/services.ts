@@ -1,5 +1,13 @@
-import type { Agent, AgentStatus } from '../../shared/agents';
+import type {
+  Agent,
+  AgentDraft,
+  AgentStatus,
+  AttentionItem,
+  ConnectedApp,
+  CreatePrimary,
+} from '../../shared/agents';
 import type { Presence } from '../../shared/notify';
+import type { TeamPort } from '../goals/team';
 
 /**
  * The agents domain as other host domains use it (`ctx.service('agents')`).
@@ -28,6 +36,26 @@ export interface AgentsService {
   spokeFirst?(threadId: string, turnId: string | null): boolean;
   /** When a watch stopped looking on its own, while it still is stopped; `null` otherwise. */
   watchStopped?(id: string): number | null;
+  /**
+   * What the goals domain runs the chief's plans with, and gives agents: tools for their
+   * sessions, what waits for the person, and how its plans stand when the chief asks.
+   */
+  readonly plans?: {
+    readonly team: TeamPort;
+    /** Toolsets by id, with their options, for an agent's next sessions. */
+    addTools(source: (agent: Agent) => Readonly<Record<string, unknown>>): void;
+    toolsChanged(agentId: string): void;
+    addAttention(source: () => readonly AttentionItem[]): void;
+    attentionMoved(): void;
+    setLines(lines: (agentId: string) => readonly string[]): void;
+    /** How much an agent's own tool may do without asking (`access.ts`), and a tool's controls within it. */
+    access(agent: Agent): Promise<number>;
+    /** Makes a chief of staff from the app's template. */
+    createChief(input: CreatePrimary): Promise<Agent>;
+    create(draft: AgentDraft): Promise<Agent>;
+    grantApp(appId: string, agentId: string): void;
+    apps(): readonly ConnectedApp[];
+  };
   /** An agent was created, changed (`agent`) or deleted (`agent: null`). Returns the remover. */
   subscribe(
     listener: (event: { readonly id: string; readonly agent: Agent | null }) => void,

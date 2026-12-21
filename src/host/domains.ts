@@ -36,4 +36,5 @@ export const hostDomains: {
   accounts: () => import('./accounts'),
   checks: () => import('./checks'),
   preview: () => import('./preview'),
+  goals: () => import('./goals'),
 };

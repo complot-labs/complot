@@ -77,6 +77,7 @@ import type {
 } from '../../shared/sessions';
 import { argumentLines, withoutFinalPeriod } from '../../shared/wording';
 import type { BrowserService } from '../browser/service';
+import type { HandOut, TeamPort, Wait } from '../goals/team';
 import type { Database } from '../kernel/database';
 import type {
   SendRefusal,
@@ -1421,6 +1422,9 @@ export class AgentsCore {
       : [];
     // With an app on, it may prepare a reply to a mail for the person to send.
     if (granted.length > 0) toolsets.push('replies');
+    // What other domains give it: the chief's plans, work in Code (`host/goals`).
+    const given = this.#toolSources.map((source) => source(agent));
+    toolsets.push(...given.flatMap((entry) => Object.keys(entry)));
     const apps = await this.apps.servers(granted);
     const remotes = this.#remotes(
       granted,
@@ -1449,6 +1453,7 @@ export class AgentsCore {
           browser: withBrowser ? browserOptions : null,
           apps: agent.tools.apps,
         },
+        ...Object.assign({}, ...given),
       },
       // Its asks wait for the person and join while open (`asks.ts`).
       requestApproval: this.#askAsAgent(agent.id, thread.id),
@@ -1467,6 +1472,18 @@ export class AgentsCore {
       ],
       additionalDirectories,
     };
+  }
+
+  /** Toolsets other domains give an agent's sessions, by id, with their options. */
+  readonly #toolSources: ((agent: Agent) => Readonly<Record<string, unknown>>)[] = [];
+
+  addTools(source: (agent: Agent) => Readonly<Record<string, unknown>>): void {
+    this.#toolSources.push(source);
+  }
+
+  /** What an agent is given changed: its conversations start with it at their next message. */
+  toolsChanged(agentId: string): void {
+    for (const thread of this.#threads(agentId, false)) this.#restart(thread.id);
   }
 
   /** Options for the agent toolsets in every grant (tests shorten the waits). */
@@ -2093,7 +2110,8 @@ export class AgentsCore {
       teamStatus: (agentId) => this.#teamStatus(this.#leader(agentId)),
       removeEnded: (agentId, ids) => this.removeEnded(agentId, ids),
       assign: (input) => this.#assign(input),
-      delegationLines: (agentId) => this.lead.lines(this.#leader(agentId)),
+      delegationLines: (agentId) =>
+        [...this.#planLines(agentId), this.lead.lines(this.#leader(agentId))].join('\n'),
       teamDigest: (agentId, since) => {
         this.#leader(agentId);
         return renderDigest(this.digest(this.#sinceOf(since)));
@@ -2103,6 +2121,13 @@ export class AgentsCore {
       suggestRoutine: (agentId, threadId, input) => this.#suggestRoutine(agentId, threadId, input),
       mention: (agentId, threadId, agent) => this.#mention(agentId, threadId, agent),
     };
+  }
+
+  /** How the chief's plans stand, said before its single tasks. */
+  #planLines: (agentId: string) => readonly string[] = () => [];
+
+  setPlanLines(lines: (agentId: string) => readonly string[]): void {
+    this.#planLines = lines;
   }
 
   // ------------------------------------------------------------- the team
@@ -2217,8 +2242,26 @@ export class AgentsCore {
     );
   }
 
+  /** What waits for the person elsewhere and is the chief's to say (its plans). */
+  readonly #attentionSources: (() => readonly AttentionItem[])[] = [];
+
+  addAttention(source: () => readonly AttentionItem[]): void {
+    this.#attentionSources.push(source);
+    this.#touch();
+  }
+
+  attentionMoved(): void {
+    this.#touch();
+  }
+
   /** Everything that waits for the person across every agent, oldest first. */
   attentionItems(): AttentionItem[] {
+    const more = this.#attentionSources.flatMap((source) => source());
+    const items = this.#agentsAttention();
+    return more.length === 0 ? items : [...items, ...more].sort((a, b) => a.since - b.since);
+  }
+
+  #agentsAttention(): AttentionItem[] {
     return attentionItems({
       agents: () => this.store.list(),
       questions: () => this.questions.allPending(),
@@ -2461,6 +2504,107 @@ export class AgentsCore {
     return assignedForModel(target.name, id);
   }
 
+  // --------------------------------------------------------- the chief's plans
+
+  /** The team as a plan of the chief's works with it (`host/goals`). */
+  teamPort(): TeamPort {
+    return {
+      agents: () => this.store.list(),
+      get: (id) => this.store.get(id),
+      status: (id) => this.status.get(id),
+      waitOf: (id) => this.#waitFor(id),
+      handOut: (input) => this.#handOut(input),
+      takeBack: (id) => this.#takeBack(id),
+      delegation: (id) => this.delegations.get(id),
+    };
+  }
+
+  /** What an agent's tool makes its work wait for now. */
+  #waitFor(id: string): Wait | null {
+    const agent = this.store.get(id);
+    if (agent === null) return null;
+    if (this.#providers.get(agent.providerId)?.state === 'signedOut') {
+      return { for: 'signIn', until: null };
+    }
+    const status = this.status.get(id);
+    return status?.state === 'limited' ? { for: 'limit', until: status.resetsAt } : null;
+  }
+
+  /**
+   * A plan's task, handed to an agent as any task of the chief's is: into its own conversation,
+   * at its own level. The plan follows it, so the chief's conversation gets no notice of it.
+   */
+  async #handOut(input: HandOut): Promise<Delegation> {
+    const chief = this.#leader(input.chiefId);
+    const target = this.require(input.agentId);
+    const refusal = refusalOf(target.name, target.paused, this.status.get(target.id));
+    if (refusal !== null) throw new AgentsError('agents.refused', refusal.error);
+    const before = input.follows === null ? null : this.delegations.get(input.follows);
+    const same =
+      before?.toThreadId == null || before.toAgentId !== target.id
+        ? null
+        : this.#o.sessions.thread({ id: before.toThreadId });
+    const thread = same ?? (await this.#ensureMain(target));
+    const task = clean(input.said, MESSAGE_LIMIT * 4, 'The task');
+    const now = this.#clock.now();
+    const id = crypto.randomUUID();
+    const record: DelegationRecord = {
+      id,
+      plan: true,
+      parentId: same === null ? null : (before?.parentId ?? before?.id ?? null),
+      fromAgentId: chief.id,
+      toAgentId: target.id,
+      toName: target.name,
+      task,
+      taskKey: taskKey(task),
+      depth:
+        Math.max(
+          this.messages.depthOf(input.fromThreadId),
+          this.delegations.depthOf(input.fromThreadId),
+        ) + 1,
+      state: 'sent',
+      fromThreadId: input.fromThreadId,
+      fromItemId: null,
+      toThreadId: thread.id,
+      toItemId: this.#note(thread.id, {
+        level: 'info',
+        code: 'delegation',
+        text: this.#words().delegationTaken(chief.name, taskLine(task)),
+        resetsAt: null,
+        subject: { kind: 'delegation', id },
+      }),
+      toTurnId: null,
+      reply: null,
+      reason: null,
+      error: null,
+      toolError: null,
+      resetsAt: null,
+      createdAt: now,
+      updatedAt: now,
+      endedAt: null,
+    };
+    this.delegations.insert(record);
+    this.#sendTask(record, input.text, task);
+    return record;
+  }
+
+  /** A plan let go of a task: its message leaves the queue, or its turn stops. */
+  async #takeBack(id: string): Promise<void> {
+    const task = this.delegations.get(id);
+    if (task === null || !isOpen(task) || task.toThreadId === null) return;
+    const threadId = task.toThreadId;
+    const thread = this.#o.sessions.thread({ id: threadId });
+    for (const queued of thread?.queued ?? []) {
+      const about = queued.origin?.kind === 'agent' ? (queued.origin.about ?? null) : null;
+      if (about?.kind !== 'delegation' || about.id !== id) continue;
+      this.#o.sessions.editQueued({ threadId, queuedId: queued.id, text: null });
+      return;
+    }
+    if (thread?.state === 'running' || thread?.state === 'waiting') {
+      await this.#o.sessions.interrupt({ threadId }).catch(() => undefined);
+    }
+  }
+
   /** Hands a task's message to the specialist's conversation and follows its turn to the end. */
   #sendTask(delegation: Delegation, text: string, said: string | null): void {
     const id = delegation.id;
@@ -2612,11 +2756,15 @@ export class AgentsCore {
       }
     }
     const news = items[asked];
-    if (news?.kind !== 'user' || news.origin?.kind !== 'agent') return false;
-    if (news.origin.about?.kind !== 'delegation') return false;
-    const said = items
-      .slice(asked + 1)
-      .some((item) => item.kind === 'text' && item.text.trim() !== '');
+    if (news?.kind !== 'user') return false;
+    // Reading results its plan goes on with is no news for the person, whatever it wrote.
+    const checking = news.origin?.kind === 'goal' && news.origin.step === 'check';
+    if (!checking && (news.origin?.kind !== 'agent' || news.origin.about?.kind !== 'delegation')) {
+      return false;
+    }
+    const said =
+      !checking &&
+      items.slice(asked + 1).some((item) => item.kind === 'text' && item.text.trim() !== '');
     if (said) return false;
     void this.#o.sessions
       .updateThread({
@@ -2731,6 +2879,8 @@ export class AgentsCore {
     this.delegations.save(updated);
     this.#delegationChanged(id);
     this.#delegationNotices(updated);
+    // A plan reads its own tasks' ends, and wakes the chief when there is something to decide.
+    if (updated.plan === true) return;
     // The answer goes to the agent that assigned it, as its next message: no polling.
     const from = this.store.get(updated.fromAgentId);
     if (updated.fromThreadId === null || from === null || from.paused) return;
@@ -4017,6 +4167,11 @@ export class AgentsCore {
   async #levelOf(agent: Agent): Promise<PolicyMode> {
     const controls = await this.#controlsOf(agent.providerId, agent.controls).catch(() => []);
     return levelOf(controls, agent.controls, agent.browserMode);
+  }
+
+  /** How far an agent's own tool goes without asking (`access.ts`): what it starts goes no further. */
+  async accessOf(agent: Agent): Promise<number> {
+    return accessRisk(await this.#controlsOf(agent.providerId, agent.controls), agent.controls);
   }
 
   async #controlsOf(

@@ -12,7 +12,7 @@
 import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './code-groups';
 import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
-import type { Attachment, ProviderId, Thread } from './sessions';
+import type { Attachment, MessageOrigin, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
 
 export type CodeErrorCode =
@@ -55,6 +55,8 @@ export interface WorkspaceFailure {
 export interface PendingMessage {
   readonly text: string;
   readonly attachments: readonly Attachment[];
+  /** An agent wrote it, not the person. Absent: the person. */
+  readonly origin?: MessageOrigin;
   /**
    * Messages written while the copy was being made: they wait behind the
    * first one, in order, as queued messages do. Absent: none.

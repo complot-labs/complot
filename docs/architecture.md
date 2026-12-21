@@ -55,6 +55,12 @@ export default defineDomain('notes', {
 
 `ctx` gives `db`, `log`, `settings` (the store), `busy.hold(label)` (returns release; feeds the quit prompt), `emit`, `onShutdown`, `provide`, `service`, `dataDir`. Services are typed in `src/host/services.ts` (`HostServices`); `ctx.service(name)` may be taken during setup and used later; using it throws a clear error if no domain provided it. Domains own their tables, named `<domain>_<thing>`.
 
+### Plans of the chief of staff, and work handed to Code
+
+`src/host/goals/` runs a goal in plain code; a model is woken to decide or to do, never to look how it goes. The chief calls `plan` once with its tasks (owner, what each needs, what "done" means); `runner.ts` then starts what can start, several at once (`goals.atOnce`), one task per agent at a time, passes over an agent at its plan's limit or waits for the reset on one timer, tries a failed task once more in another way or with whoever the plan names, and wakes the chief only when a reading lets something start, when a failure holds others back, or at the end (`plan.ts`, `wakeFor`). What the chief does not object to in the turn that read it counts. A task's owner is an agent (a delegation marked `plan`: same conversation, same level, but its end is the plan's) or a project, where it is an ordinary thread of Code in a worktree of its own, started through the Code domain (`CodeTurns.startThread`) and followed by `code-work.ts` until its turn, its queue and the project's checks are over; failed checks go back to it once. `goals` starts after `agents`, `code`, `checks` and `hosting`, and reaches the agents domain only through `AgentsService.plans`.
+
+What an agent may start in Code: the first thread in a project asks the person, for that agent and that project; from then on it does not (`goals_code_projects`, taken back in the agent's details). A thread it starts takes the tool the person chose for it, with its access held at or under the agent's own (`clampControls`), and one the person widened since is no longer the agent's to send on. Commits, pushes and pull requests follow the thread's own rules.
+
 ## Shared registries (append-only: add your line, never reorder or reformat others)
 
 | Registry | File |

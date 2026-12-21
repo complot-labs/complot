@@ -30,6 +30,7 @@ export type Contract = {
   accounts: import('./accounts').AccountsDomain;
   checks: import('./checks').ChecksDomain;
   preview: import('./preview').PreviewDomain;
+  goals: import('./goals').GoalsDomain;
 };
 
 export type DomainName = keyof Contract;

@@ -7,6 +7,7 @@ import { dockSettings } from './dock';
 import { filesSettings } from './files';
 import { generalSettings } from './general';
 import { gitSettings } from './git';
+import { goalsSettings } from './goals';
 import { hostingSettings } from './hosting';
 import { limitsSettings } from './limits';
 import { notifySettings } from './notify';
@@ -49,4 +50,5 @@ export const settingsRegistry = {
   ship: shipSettings,
   toolUpdates: toolUpdatesSettings,
   presence: presenceSettings,
+  goals: goalsSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

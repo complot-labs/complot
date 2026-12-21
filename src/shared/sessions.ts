@@ -270,7 +270,18 @@ export type MessageOrigin =
    * The chief of staff speaks first: the request for its greeting, with the facts the app
    * gathered. Never drawn: the greeting it writes speaks for it.
    */
-  | { readonly kind: 'presence'; readonly greetingId: string };
+  | { readonly kind: 'presence'; readonly greetingId: string }
+  /**
+   * A plan of the chief of staff wakes it (`goals.ts`): `check`, to read results the plan goes
+   * on with; `end`, to read what is left and have the last word. The plan is drawn where it was
+   * made, so neither is, and what the chief writes while it checks is not either.
+   */
+  | { readonly kind: 'goal'; readonly goalId: string; readonly step: 'check' | 'end' }
+  /**
+   * Work an agent handed to Code: its result, back in the agent's conversation, or the app
+   * sending the thread on where it stopped (`said: null`).
+   */
+  | { readonly kind: 'code'; readonly workId: string; readonly said: string | null };
 
 /** What an agent's message delivered by the engine is (see `MessageOrigin`). */
 export type MessageAbout =

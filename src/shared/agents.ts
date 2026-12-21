@@ -1133,6 +1133,11 @@ export interface Delegation {
    * conversation of the same agent. Absent or `null` for a task handed out fresh.
    */
   readonly parentId?: string | null;
+  /**
+   * A task of one of the chief's plans (`goals.ts`): the plan follows it and says how it stands,
+   * so the assigning conversation has no notice of it and its end wakes nobody. Absent: no.
+   */
+  readonly plan?: boolean;
 }
 
 /** An agent as a proposal describes it; accepting creates it exactly so. */
