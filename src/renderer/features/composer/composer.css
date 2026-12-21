@@ -420,7 +420,7 @@
     }
   }
   :root[data-glass="on"] .composer-drop-veil {
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--drop-veil-blur));
   }
   /*
    * No blur with the material off (the setting, or the system asking for less transparency),
