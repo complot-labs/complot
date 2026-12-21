@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { dragFromWindow, isFileDrag, watchWindowDrags } from './drop';
@@ -19,18 +20,24 @@ export interface ChatDropProps {
  * The whole chat is the place to drop files, not only the composer. Drawn among the stage's
  * own children (its conversation), it makes the stage it stands in take files dragged from
  * outside the window and hands what is let go anywhere on it to `composer`. While they are over
- * it, the conversation steps back and one line over it says what a drop does, and the pill's
- * edge lights (composer.css). The sidebar, the side panel and a page of the app's browser are
- * not in the stage: they do what they did.
+ * it, one veil covers the stage under its header: what is behind is blurred and dimmed, a line
+ * of the accent runs round it, and one pill in its middle says what a drop does (composer.css).
+ * The veil is drawn into the stage itself, over its dock, so the composer is under it too. The
+ * sidebar, the side panel and a page of the app's browser are not in the stage: they do what
+ * they did.
  */
 export function ChatDrop({ composer }: ChatDropProps) {
   const anchor = useRef<HTMLSpanElement>(null);
+  const [area, setArea] = useState<HTMLElement | null>(null);
   const [dropping, setDropping] = useState(false);
+
+  useLayoutEffect(() => {
+    setArea(anchor.current?.closest<HTMLElement>(STAGE) ?? null);
+  }, []);
 
   useEffect(() => {
     watchWindowDrags();
-    const area = anchor.current?.closest<HTMLElement>(STAGE);
-    if (area === null || area === undefined) return;
+    if (area === null) return;
     const accepts = (event: DragEvent): boolean =>
       event.dataTransfer !== null &&
       isFileDrag(event.dataTransfer.types, dragFromWindow()) &&
@@ -41,6 +48,7 @@ export function ChatDrop({ composer }: ChatDropProps) {
       event.dataTransfer.dropEffect = 'copy';
       setDropping(true);
     };
+    // Gone to the window's edge (nothing beyond it) or to anything outside the stage.
     const leave = (event: DragEvent): void => {
       const to = event.relatedTarget;
       if (to instanceof Node && area.contains(to)) return;
@@ -55,57 +63,66 @@ export function ChatDrop({ composer }: ChatDropProps) {
       event.preventDefault();
       composer.current?.drop(event.dataTransfer);
     };
-    // Let go or given up anywhere else: the cue ends with the drag.
-    const end = (): void => setDropping(false);
     area.addEventListener('dragenter', over);
     area.addEventListener('dragover', over);
     area.addEventListener('dragleave', leave);
     area.addEventListener('drop', drop);
-    window.addEventListener('drop', end, true);
-    window.addEventListener('dragend', end, true);
     return () => {
       area.removeEventListener('dragenter', over);
       area.removeEventListener('dragover', over);
       area.removeEventListener('dragleave', leave);
       area.removeEventListener('drop', drop);
+    };
+  }, [area, composer]);
+
+  // While the veil is up, whatever ends the drag takes it down at once, so a drag that only
+  // crossed the window never leaves it standing.
+  useEffect(() => {
+    if (!dropping) return;
+    const end = (): void => setDropping(false);
+    // No pointer event reaches the page during a drag: the pointer that moves again, or presses,
+    // means it is over, whatever end did not reach the page. A move of nothing is not the hand.
+    const moved = (event: PointerEvent): void => {
+      if (event.movementX !== 0 || event.movementY !== 0) end();
+    };
+    const key = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') end();
+    };
+    window.addEventListener('drop', end, true);
+    window.addEventListener('dragend', end, true);
+    window.addEventListener('pointermove', moved, { capture: true, passive: true });
+    window.addEventListener('pointerdown', end, { capture: true, passive: true });
+    window.addEventListener('keydown', key, true);
+    return () => {
       window.removeEventListener('drop', end, true);
       window.removeEventListener('dragend', end, true);
-      area.removeAttribute('data-chat-drop');
+      window.removeEventListener('pointermove', moved, true);
+      window.removeEventListener('pointerdown', end, true);
+      window.removeEventListener('keydown', key, true);
     };
-  }, [composer]);
-
-  // The stage says it, so the conversation and the pill under it can answer (composer.css).
-  useLayoutEffect(() => {
-    anchor.current?.closest(STAGE)?.toggleAttribute('data-chat-drop', dropping);
   }, [dropping]);
 
   return (
     <>
       <span ref={anchor} hidden />
-      {dropping && <DropCue />}
+      {dropping && area !== null && createPortal(<DropVeil />, area)}
     </>
   );
 }
 
 /**
- * The line over the conversation, centred in what the dock leaves of it: above the pill of a
- * begun thread, above the greeting of a new one. Measured once, when the drag comes in.
+ * The veil over the stage, with its line and its pill. It takes the drag itself: a drop let go
+ * on it reaches the stage like any other, and nothing beneath it (a floating card) can take the
+ * drag away from the chat while it is up.
  */
-function DropCue() {
+function DropVeil() {
   const s = useStrings(composerStrings);
-  const cue = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = cue.current;
-    const body = element?.parentElement;
-    const dock = element?.closest(STAGE)?.querySelector(':scope > .th-dock');
-    if (element === null || element === undefined || body == null || dock == null) return;
-    const clear = body.getBoundingClientRect().bottom - dock.getBoundingClientRect().top;
-    element.style.setProperty('--drop-clear', `${Math.max(0, Math.round(clear))}px`);
-  }, []);
   return (
-    <div ref={cue} className="composer-drop-cue" aria-hidden="true">
-      <Icon name="paperclip" size={16} />
-      <span>{s.dropHere}</span>
+    <div className="composer-drop-veil" aria-hidden="true">
+      <div className="composer-drop-pill">
+        <Icon name="paperclip" size={16} />
+        <span>{s.dropHere}</span>
+      </div>
     </div>
   );
 }

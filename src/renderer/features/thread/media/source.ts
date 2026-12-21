@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react';
 import { thumbWidth } from '../../../../shared/media';
 import { useThread } from '../context';
 
-/** Box sizes, in CSS pixels: the row under a group of steps, an opened step, under an answer. */
+/**
+ * Box sizes, in CSS pixels: the row under a group of steps, an opened step, under an answer, a
+ * file card, and what the person attached to a message (the composer's tile, the same before
+ * and after it is sent).
+ */
 export const BOX = {
   strip: { width: 64, height: 48 },
   step: { width: 176, height: 120 },
   answer: { width: 152, height: 112 },
   card: { width: 72, height: 54 },
+  tile: { width: 64, height: 64 },
 } as const;
 
 export type BoxSize = keyof typeof BOX;

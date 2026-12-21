@@ -33,7 +33,8 @@
    * a made thing: light falls on its top, its foot keeps a shade, a line of
    * contact and a soft drop lift it. Nothing of it is drawn outside its edge but
    * that drop: under the pointer, with the caret in the text or with files
-   * dragged over the chat, its own edge lights a step, in the neutral ink.
+   * dragged over it, its own edge lights a step, in the neutral ink. Files
+   * dragged over the rest of the chat are the drop veil's (below).
    */
   .composer-card {
     /* Its edge, a second time round: felt all the way, where the material's own is only seen at the top. */
@@ -76,9 +77,8 @@
       pointer-events: none;
       transition: opacity var(--dur-1) var(--ease-out);
     }
-    /* Files dragged over it, or over the chat it writes to: the same edge says where they go. */
-    &[data-drop]::before,
-    [data-chat-drop] &::before {
+    /* Files dragged over it: the same edge says where they go. */
+    &[data-drop]::before {
       opacity: 1;
     }
     &:has(> .composer-editor:focus)::before {
@@ -93,8 +93,7 @@
     }
   }
   /* The window is behind another: there is no caret in it, so its edge rests. */
-  :root[data-active="false"]
-    .composer-card:not([data-drop], [data-chat-drop] *):has(> .composer-editor:focus)::before {
+  :root[data-active="false"] .composer-card:not([data-drop]):has(> .composer-editor:focus)::before {
     opacity: 0;
   }
 
@@ -268,52 +267,85 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  /*
-   * A picture: the picture itself, a tile in the text a step smaller than the thread's
-   * thumbnails, so the one-line pill grows only a little for it. A press shows it large; its
-   * cross, under the pointer or while it is selected, takes it out.
-   */
-  .composer-chip:has(> .composer-chip-picture) {
-    height: auto;
-    max-width: none;
-    margin: var(--space-2) var(--hair);
-    border-radius: var(--r-md);
-    box-shadow: none;
-    line-height: 0;
-    vertical-align: bottom;
-    &[data-selected] {
-      background: none;
-      box-shadow: 0 0 0 var(--focus-w) var(--focus);
+  /* A chip of the row whose glyph has the keyboard's focus: the glyph is its cross, as under the pointer. */
+  .composer-chip:has(> .composer-chip-body > .composer-chip-lead:focus-visible) {
+    color: var(--text);
+    & .composer-chip-lead > :not(.composer-chip-x) {
+      opacity: 0;
+    }
+    & .composer-chip-x {
+      opacity: 1;
+      color: var(--text);
     }
   }
-  .composer-chip-picture {
-    position: relative;
-    display: inline-block;
-    width: var(--space-40);
-    height: var(--space-40);
+
+  /*
+   * ── What the message attaches: a row of its own above the text (Attached.tsx) ──
+   * It starts at the text's left edge (each shape below gives it the editor's own inset) and
+   * wraps with one gap. A picture, or a clip's frame, is a square tile of 64 px cut to cover it,
+   * with the kit's small radius: the size it keeps once sent (the thread's `.th-thumb`). Any
+   * other file is the compact chip of the text, centred on the tiles' height.
+   */
+  .composer-attached {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding: var(--space-12) var(--space-6) 0;
   }
-  .composer-chip-view {
-    display: block;
+  .composer-tile {
+    position: relative;
+    flex: none;
+    width: calc(var(--space-32) * 2);
+    height: calc(var(--space-32) * 2);
+  }
+  .composer-tile-face {
+    position: relative;
+    display: grid;
+    place-items: center;
     width: 100%;
     height: 100%;
     overflow: hidden;
-    border-radius: var(--r-md);
+    border-radius: var(--r-sm);
     background: var(--fill-1);
     cursor: zoom-in;
     & > img {
       display: block;
+      grid-area: 1 / 1;
       width: 100%;
       height: 100%;
       object-fit: cover;
     }
     /* Its edge over the picture: a dark picture on the dark pill still has a shape. */
-    outline: var(--hair) solid var(--line);
-    outline-offset: calc(-1 * var(--hair));
+    &::after {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+      content: "";
+      pointer-events: none;
+    }
+    .composer-tile[data-clip] > & {
+      cursor: default;
+    }
   }
-  .composer-chip-remove {
+  /* A clip's frame: the mark that says it plays. */
+  .composer-tile-play {
+    display: grid;
+    grid-area: 1 / 1;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--bg-raised) 80%, transparent);
+    color: var(--text);
+  }
+  /* The cross on the top right corner: under the pointer, or while the tile has the keyboard's focus. */
+  .composer-tile-remove {
     position: absolute;
-    top: var(--space-2);
-    right: var(--space-2);
+    top: var(--space-4);
+    right: var(--space-4);
     display: grid;
     place-items: center;
     width: var(--icon-lg);
@@ -323,15 +355,22 @@
     color: var(--text);
     opacity: 0;
     cursor: default;
-    .composer-chip[data-selected] & {
+    /* Drawn at 20 px, taken at 24. */
+    &::before {
+      position: absolute;
+      inset: calc(-1 * var(--space-2));
+      border-radius: inherit;
+      content: "";
+    }
+    .composer-tile:has(:focus-visible) > & {
       opacity: 1;
     }
   }
   @media (hover: hover) and (pointer: fine) {
-    .composer-chip-remove:hover {
+    .composer-tile-remove:hover {
       background: var(--bg-raised);
     }
-    .composer-chip-picture:hover > .composer-chip-remove {
+    .composer-tile:hover > .composer-tile-remove {
       opacity: 1;
     }
   }
@@ -353,31 +392,72 @@
 
   /*
    * ── Files dragged over the chat (ChatDrop.tsx) ─────────────────────────
-   * The whole chat takes them. The conversation steps back and one line over it says what a drop
-   * does, centred in what the dock leaves of the conversation; nothing is painted over it.
+   * The whole chat takes them: the conversation and the composer, under the header. One veil
+   * covers that region while they are over it. It is material: it cuts in and out at once, and
+   * what is behind it is blurred and dimmed through one filter on this one element; nothing
+   * under it changes its own opacity, so the window's backdrop never shows through the words. A
+   * thin line of the accent runs round the region, concentric with its corners, and one pill in
+   * the accent says what a drop does; only the pill arrives. The veil is also what the drop
+   * lands on, so nothing under it (the floating Environment) takes the drag away from the chat.
    */
-  [data-chat-drop] .th-stage-body > :not(.composer-drop-cue) {
-    opacity: 0.24;
-    transition: opacity var(--dur-1) var(--ease-out);
-  }
-  .composer-drop-cue {
+  .composer-drop-veil {
     position: absolute;
-    inset: var(--th-head-h, 0px) 0 var(--drop-clear, 0px);
-    z-index: 1;
-    display: flex;
+    inset: var(--th-head-h, 0px) 0 0;
+    /* Over the dock (2) and the floating Environment (3); under the header and every sheet. */
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    contain: strict;
+    background: color-mix(in srgb, var(--bg-surface) var(--glass-tint), transparent);
+    /* The line, a card's gap inside the region: its radius is the card's less that gap. */
+    &::before {
+      position: absolute;
+      inset: var(--card-gap);
+      border-radius: calc(var(--r-xl) - var(--card-gap));
+      box-shadow: inset 0 0 0 calc(var(--hair) * 2) var(--accent);
+      content: "";
+      pointer-events: none;
+    }
+  }
+  :root[data-glass="on"] .composer-drop-veil {
+    backdrop-filter: blur(var(--glass-blur));
+  }
+  /*
+   * No blur with the material off (the setting, or the system asking for less transparency),
+   * nor over the empty thread, where something moves behind (docs/design.md §2.6): a denser dim
+   * of the same surface reads the same.
+   */
+  :root[data-glass="off"] .composer-drop-veil,
+  :root[data-glass="on"] .th-stage[data-empty] > .composer-drop-veil {
+    backdrop-filter: none;
+    background: var(--veil-body);
+  }
+  .composer-drop-pill {
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: var(--space-8);
-    color: var(--text);
+    height: var(--h-control);
+    padding-inline: var(--space-12) var(--space-16);
+    border-radius: var(--r-full);
+    background: var(--accent);
+    color: var(--on-accent);
     font-size: var(--type-ui);
     font-weight: var(--weight-medium);
     line-height: var(--type-ui-line);
-    pointer-events: none;
-    animation: composer-cue-in var(--dur-1) var(--ease-out);
+    white-space: nowrap;
+    /* It arrives as a menu does: a fade, and a small growth on the kit's spring. */
+    animation:
+      composer-drop-fade var(--dur-open) var(--ease-out),
+      composer-drop-grow var(--dur-grow) var(--spring-snap);
   }
-  @keyframes composer-cue-in {
+  @keyframes composer-drop-fade {
     from {
       opacity: 0;
+    }
+  }
+  @keyframes composer-drop-grow {
+    from {
+      scale: calc(1 - 0.04 * var(--move));
     }
   }
 
@@ -895,6 +975,50 @@
     > .composer-card:has(.composer-right[data-recording])
     .composer-foot {
     display: none;
+  }
+
+  /*
+   * ── Where the row of what is attached stands, in each shape ────────────
+   * Above the text, from the text's own left edge. In the card it is a row of its own over the
+   * text; on the line it sits over the text and what follows it, the add column staying at the
+   * last line; in the bare pill it takes the text's column and what follows it, and the field
+   * row moves down one.
+   */
+  .composer[data-presentation="card"] .composer-attached {
+    grid-area: row;
+    padding: var(--space-16) var(--space-16) 0;
+  }
+  .composer[data-presentation="card"][data-shape="line"] .composer-attached {
+    padding: var(--space-12) var(--space-6) 0;
+  }
+  .th-stage[data-empty] .composer[data-presentation="card"] .composer-attached {
+    padding: var(--space-20) var(--space-20) 0;
+  }
+  .composer[data-presentation="card"]:not([data-shape]) > .composer-card[data-attached] {
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas:
+      "row row row"
+      "text text text"
+      "note note note"
+      "add foot end";
+  }
+  .composer[data-presentation="card"][data-shape="line"] > .composer-card[data-attached] {
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      ". row row row"
+      "add text foot end"
+      "note note note note";
+  }
+  .composer[data-presentation="pill"] > .composer-card[data-attached] {
+    & > .composer-attached {
+      grid-row: 1;
+      grid-column: 2 / -1;
+    }
+    & > .composer-editor,
+    & > .composer-row > .composer-add,
+    & > .composer-row > .composer-right {
+      grid-row: 2;
+    }
   }
 
   /* The pill's pace after a key. It closes the sheet: every plainer rule for the composer stands before it. */

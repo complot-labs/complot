@@ -29,7 +29,7 @@ type ImageAttachment = Extract<Attachment, { kind: 'image' }>;
 type SelectionAttachment = Extract<Attachment, { kind: 'selection' }>;
 
 function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
-  const src = useImageSrc(attachment.path, thumbPixels('strip'));
+  const src = useImageSrc(attachment.path, thumbPixels('tile'));
   const full = useImageSrc(attachment.path);
   const [failed, setFailed] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -134,9 +134,9 @@ function FileChip({ attachment }: { readonly attachment: Extract<Attachment, { k
   const { actions } = useThread();
   const view = useOpenInViewer();
   const open = actions.onOpenFile;
-  // A clip the person sent: a frame of it, played in the thread's viewer.
+  // A clip the person sent: a frame of it, the size its tile had in the box, played in the thread's viewer.
   if (view !== null && mediaKindOf(attachment.path) === 'video') {
-    return <MediaThumb path={attachment.path} name={attachment.name} kind="video" size="strip" />;
+    return <MediaThumb path={attachment.path} name={attachment.name} kind="video" size="tile" />;
   }
   if (open === undefined) return <Chip icon="file">{attachment.name}</Chip>;
   return (

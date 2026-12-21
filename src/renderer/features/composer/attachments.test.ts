@@ -10,6 +10,7 @@ import {
   pastedImageName,
   pictureOf,
   planAttachments,
+  tileOf,
 } from './attachments';
 
 const BACKSLASH = String.fromCharCode(92);
@@ -173,5 +174,33 @@ describe('the picture a chip shows', () => {
       }),
     ).toBe(null);
     expect(pictureOf({ kind: 'text', id: 't', text: 'a long paste' })).toBe(null);
+  });
+});
+
+describe('a tile of the row above the text', () => {
+  const thumb = 'data:image/webp;base64,AA';
+  const clip = (frame: string | null) =>
+    ({
+      kind: 'file',
+      id: 'c',
+      path: 'C:/clip.mp4',
+      name: 'clip.mp4',
+      folder: false,
+      clip: { thumb: frame, seconds: 3 },
+    }) as const;
+
+  it('is a picture, or the frame of a clip', () => {
+    expect(tileOf({ kind: 'image', id: 'i', path: 'C:/a.png', name: 'a.png', thumb })).toBe(thumb);
+    expect(tileOf(clip(thumb))).toBe(thumb);
+  });
+
+  it('is none for a file, a folder, a clip with no frame or a picture not read', () => {
+    expect(tileOf({ kind: 'file', id: 'f', path: 'C:/a.txt', name: 'a.txt', folder: false })).toBe(
+      null,
+    );
+    expect(tileOf(clip(null))).toBe(null);
+    expect(tileOf({ kind: 'image', id: 'i', path: 'C:/a.png', name: 'a.png', thumb: null })).toBe(
+      null,
+    );
   });
 });

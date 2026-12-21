@@ -126,6 +126,16 @@ export function pictureOf(chip: ComposerChip): string | null {
   return chip.kind === 'file' && !chip.folder ? (chip.thumb ?? null) : null;
 }
 
+/**
+ * What a file or picture of the row above the text draws as a tile: its picture, or a frame of a
+ * clip; `null` for what stays a compact chip (any other file, a folder, a clip with no frame).
+ */
+export function tileOf(chip: ComposerChip): string | null {
+  const picture = pictureOf(chip);
+  if (picture !== null) return picture;
+  return chip.kind === 'file' && !chip.folder ? (chip.clip?.thumb ?? null) : null;
+}
+
 /** A clip's length as a player writes it: `0:07`, `12:30`, `1:02:03`. */
 export function clipLength(seconds: number): string {
   const whole = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
