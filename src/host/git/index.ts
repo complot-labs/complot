@@ -239,6 +239,14 @@ export default defineDomain('git', {
           throw new RpcError('invalid_params', 'Name the files to discard');
         return service.discard(folderPath(p.folder), paths, hunk);
       },
+      abortOperation: (params) => {
+        const p = record(params);
+        return service.abortOperation(
+          folderPath(p.folder),
+          oneOf(p.operation, 'operation', ['merge', 'rebase', 'cherryPick', 'revert'] as const),
+          idSegment(p.threadId, 'threadId'),
+        );
+      },
 
       fetch: async (params) => ({
         fetchedAt: await service.fetch(folderPath(record(params).folder)),

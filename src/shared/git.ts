@@ -148,6 +148,8 @@ export interface FileChange {
 }
 
 export type GitOperation = 'merge' | 'rebase' | 'cherryPick' | 'revert' | 'bisect';
+/** The ones git gives up with `--abort` (a bisect holds no work to give up). */
+export type AbortableOperation = Exclude<GitOperation, 'bisect'>;
 
 export interface ChangeTotals {
   readonly files: number;
@@ -743,6 +745,16 @@ export interface GitDomain {
     discard: {
       params: Folder & { readonly paths: readonly string[]; readonly hunk: HunkRef | null };
       result: { readonly discarded: readonly string[]; readonly backup: string | null };
+    };
+    /**
+     * Gives up the operation in progress, by git's own `--abort`: the branch goes back to where
+     * it was when that began, and what was resolved so far goes with it. Refused while a thread
+     * works in the folder, or when `operation` is not (any more) the one in progress. The folder
+     * as it stood is kept first, as a snapshot of the thread.
+     */
+    abortOperation: {
+      params: Folder & { readonly operation: AbortableOperation; readonly threadId: string };
+      result: { readonly snapshot: string };
     };
 
     fetch: { params: Folder; result: { readonly fetchedAt: number } };

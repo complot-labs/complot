@@ -13,7 +13,13 @@ import {
 import type { Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
 import { panelCallWords } from '../../../shared/panel/words';
-import type { Attachment, Item, RequestAnswer, ToolCall } from '../../../shared/sessions';
+import type {
+  Attachment,
+  Item,
+  QueuedMessage,
+  RequestAnswer,
+  ToolCall,
+} from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
@@ -37,6 +43,7 @@ import {
   type ProviderPick,
 } from '../composer';
 import { hostAttachSource } from '../composer/host-attach';
+import { editableMessage, rewriteQueued, stillWaits } from '../composer/host-queue';
 import { EnvironmentCards } from '../environment';
 import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
@@ -396,6 +403,18 @@ function Screen({ current }: { readonly current: View }) {
       await startThread(first, shown, quiet);
       return;
     }
+    // An edit of a message that waits rewrites it there. One that went out meanwhile is past
+    // rewriting: the words go as a message of their own.
+    const { replaces } = message;
+    if (replaces !== undefined) {
+      const { text, attachments } = message;
+      const rewritten = preparing
+        ? await stillWaits(
+            host.call('code.editLater', { threadId: thread.id, id: replaces, text, attachments }),
+          )
+        : await rewriteQueued(thread.id, replaces, message);
+      if (rewritten) return;
+    }
     if (preparing) {
       // Written while the copy is being made: it waits its turn behind the first message.
       const later = { threadId: thread.id, text: message.text, attachments: message.attachments };
@@ -411,6 +430,14 @@ function Screen({ current }: { readonly current: View }) {
     if (preparing)
       await host.call('code.stopPreparation', { threadId: thread.id, startNow: false });
     else await host.call('sessions.interrupt', { threadId: thread.id });
+  };
+
+  // The pencils of the queue and of the sent messages: the box takes the message up as it was
+  // written. They are there while the box is, which a tool that is not ready takes away.
+  const canEdit = provider?.state === 'ready';
+  const editQueued = (queued: QueuedMessage): void => {
+    if (thread === undefined) return;
+    composer.current?.edit(editableMessage(thread.id, queued), queued.id);
   };
 
   const files = useMemo<FileSearch | undefined>(() => {
@@ -769,16 +796,19 @@ function Screen({ current }: { readonly current: View }) {
               }
             : {}),
           onOpenAgent: openAgent,
-          onEditMessage: (itemId: string) => {
-            const item = currentItems(thread.id).find((entry) => entry.id === itemId);
-            if (item === undefined || item.kind !== 'user') return;
-            composer.current?.setDraft({ text: item.text, chips: [] });
-            composer.current?.focus();
-            const turnId = item.turnId;
-            if (turnId !== null && !busy && workspace?.repository === true) {
-              offerRestore(thread.id, turnId).catch(report);
-            }
-          },
+          ...(canEdit
+            ? {
+                onEditMessage: (itemId: string) => {
+                  const item = currentItems(thread.id).find((entry) => entry.id === itemId);
+                  if (item === undefined || item.kind !== 'user') return;
+                  if (composer.current?.edit(editableMessage(thread.id, item)) !== true) return;
+                  const turnId = item.turnId;
+                  if (turnId !== null && !busy && workspace?.repository === true) {
+                    offerRestore(thread.id, turnId).catch(report);
+                  }
+                },
+              }
+            : {}),
           onNoticeAction: (_itemId: string, action: { readonly command: string }) => {
             if (panel.open({ kind: 'terminal', command: action.command })) return;
             void copyText(action.command).then((copied) => {
@@ -1065,7 +1095,11 @@ function Screen({ current }: { readonly current: View }) {
               thread !== undefined && (
                 <>
                   {workspace !== undefined && workspace.state !== 'ready' ? (
-                    <PrepStatus workspace={workspace} stop={hasText} />
+                    <PrepStatus
+                      workspace={workspace}
+                      stop={hasText}
+                      {...(canEdit ? { onEditQueued: editQueued } : {})}
+                    />
                   ) : (
                     <StatusLine
                       state={state}
@@ -1077,11 +1111,7 @@ function Screen({ current }: { readonly current: View }) {
                       {...(hasText || provider?.capabilities.includes('interrupt') !== true
                         ? { onStop: () => void onStop().catch(report) }
                         : {})}
-                      onEditQueued={(queuedId, text) => {
-                        host
-                          .call('sessions.editQueued', { threadId: thread.id, queuedId, text })
-                          .catch(report);
-                      }}
+                      {...(canEdit ? { onEditQueued: editQueued } : {})}
                       onRemoveQueued={(queuedId) => {
                         host
                           .call('sessions.editQueued', {
@@ -1147,7 +1177,8 @@ function Screen({ current }: { readonly current: View }) {
                 {...(carriedFrom === undefined ? {} : { carriedFrom })}
                 onDraftChange={(draft, owner) => {
                   setDraft(owner, draft);
-                  if (owner === key) setHasText(draft !== null);
+                  // An edit left empty still has something to give back, and nothing to send.
+                  if (owner === key) setHasText(draft !== null && draft.text !== '');
                 }}
                 onSend={onSend}
                 onStop={onStop}

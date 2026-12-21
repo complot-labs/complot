@@ -13,7 +13,7 @@ import type {
   AgentTool,
   AttentionItem,
 } from '../../../shared/agents';
-import type { Item, MessageOrigin, ProviderStatus } from '../../../shared/sessions';
+import type { Attachment, Item, MessageOrigin, ProviderStatus } from '../../../shared/sessions';
 import { withoutFinalPeriod } from '../../../shared/wording';
 import type { FaceState } from '../motif/face/looks';
 import type { TimelineRow } from '../thread';
@@ -319,13 +319,15 @@ export function placeRow(
 
 /**
  * What Retry sends: the last turn, when it failed or was stopped, and the
- * words the person wrote to start it. A turn that a routine, another agent,
+ * message the person wrote to start it, with what it attached. A turn that a routine, another agent,
  * a room, an answer or the app started offers none: sending its text again
  * would put words in the person's mouth. `null` once another message went out.
  */
-export function retryOf(
-  items: readonly Item[],
-): { readonly turnId: string; readonly text: string } | null {
+export function retryOf(items: readonly Item[]): {
+  readonly turnId: string;
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+} | null {
   let turnId: string | null = null;
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index] as Item;
@@ -338,7 +340,7 @@ export function retryOf(
     }
     if (item.kind !== 'user' || item.turnId !== turnId) continue;
     if ((item.origin ?? null) !== null || item.text.trim() === '') return null;
-    return { turnId, text: item.text };
+    return { turnId, text: item.text, attachments: item.attachments };
   }
   return null;
 }

@@ -118,8 +118,6 @@ export const threadStrings = defineStrings({
     /** After a turn that did not finish: what waits, said once, beside the control that sends it. */
     queueHeld: (count: number) => (count === 1 ? '1 message held' : `${count} messages held`),
     sendHeld: 'Send',
-    saveQueued: 'Save',
-    cancelEdit: 'Cancel',
 
     greeting: 'What are we building?',
     /** A new thread's question, naming the project its first message goes to. */
@@ -236,8 +234,6 @@ export const threadStrings = defineStrings({
     queueHeld: (count: number) =>
       count === 1 ? '1 mensaje retenido' : `${count} mensajes retenidos`,
     sendHeld: 'Enviar',
-    saveQueued: 'Guardar',
-    cancelEdit: 'Cancelar',
 
     greeting: '¿Qué construimos?',
     greetingIn: (project: string) => `¿Qué construimos en ${project}?`,

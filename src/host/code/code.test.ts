@@ -359,6 +359,20 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     const third = second.pending?.next?.[1]?.id ?? '';
     const edited = await client.call('code.editLater', { threadId, id: third, text: null });
     expect(edited.pending?.next?.map((message) => message.text)).toEqual(['Then run the tests']);
+    // Rewritten whole; and one that is gone refuses the new words instead of dropping them.
+    const tests = edited.pending?.next?.[0]?.id ?? '';
+    const shot = { kind: 'image', path: 'C:/pictures/shot.png', name: 'shot.png' } as const;
+    const rewrite = { threadId, id: tests, text: 'Then run\nthe tests', attachments: [shot] };
+    expect((await client.call('code.editLater', rewrite)).pending?.next).toEqual([
+      { id: tests, text: 'Then run\nthe tests', attachments: [shot] },
+    ]);
+    const kept = { threadId, id: tests, text: 'Then run the tests' };
+    expect((await client.call('code.editLater', kept)).pending?.next?.[0]).toMatchObject({
+      attachments: [shot],
+    });
+    await expect(client.call('code.editLater', { ...kept, id: third })).rejects.toMatchObject({
+      code: 'code.not_found',
+    });
 
     const ready = await seen.workspace(threadId, (workspace) => workspace.state === 'ready');
     expect(ready.baseRef).toBe('feat/shop');

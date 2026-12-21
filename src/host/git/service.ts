@@ -6,6 +6,7 @@ import { availableParallelism } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
+  AbortableOperation,
   BranchInfo,
   BranchList,
   CleanupResult,
@@ -86,7 +87,7 @@ import {
   restoreSteps,
   takeSnapshot,
 } from './snapshots';
-import { readStatus } from './status';
+import { readOperation, readStatus } from './status';
 import { fetchRemote, pull, push, quietFetchEnv } from './sync';
 import {
   branchInput,
@@ -2374,6 +2375,42 @@ export class GitService {
         this.#trash(repo.root, absolute),
       );
       return { discarded: files, backup };
+    });
+  }
+
+  /**
+   * Gives up the merge, rebase, cherry-pick or revert in progress with git's own `--abort`, and
+   * nothing else: this code removes no file, no branch and no ref by itself. What git does with
+   * it: the branch goes back to the commit it was on when the operation began, and tracked files
+   * go back to that commit's (in a rebase, every one with changes; in the others, those staged or
+   * in conflict: an unstaged change elsewhere stays, or git refuses). So what goes is what no
+   * commit held: the resolutions so far, any other such change, and from the folder a new file
+   * that was staged but never committed. Files git does not track are never touched, nor is any
+   * other branch or worktree.
+   *
+   * The folder as it stood is written first as a snapshot of the thread (the kind taken before
+   * each of its turns); if that fails, nothing is aborted.
+   */
+  async abortOperation(
+    folder: string,
+    operation: AbortableOperation,
+    threadId: string,
+  ): Promise<{ snapshot: string }> {
+    const { git, paths } = await this.#context(folder);
+    return this.#exclusive(paths.root, 'abort', null, async () => {
+      this.#refuseIfHeld(paths.root);
+      const actual = readOperation(paths.gitDir);
+      if (actual !== operation) {
+        throw new RpcError('git.branch_changed', 'That operation is no longer in progress', {
+          expected: operation,
+          actual,
+        });
+      }
+      const before = await this.snapshot(paths.root, threadId);
+      await this.#snapshotRefs(paths.root);
+      const command = operation === 'cherryPick' ? 'cherry-pick' : operation;
+      await git.run({ cwd: paths.root, args: [command, '--abort'] });
+      return { snapshot: before.id };
     });
   }
 

@@ -157,7 +157,12 @@ export default defineDomain('code', {
         ) {
           throw new RpcError('invalid_params', 'text must be text or null');
         }
-        return service.editLater(threadId(params), idSegment(p.id, 'id'), text);
+        return service.editLater(
+          threadId(params),
+          idSegment(p.id, 'id'),
+          text,
+          p.attachments === undefined ? undefined : v.attachments(p.attachments),
+        );
       },
       dependencies: (params) => service.dependencies(folderPath(record(params).folder)),
       pin: (params) => {
