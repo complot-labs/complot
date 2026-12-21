@@ -387,6 +387,74 @@
     );
   }
 
+  /* ── What to ask an agent with an app ────────────────────────────────── */
+  .ag-ask-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-height: var(--h-control-sm);
+    margin-block-start: var(--space-8);
+    & > .ag-page-label {
+      margin: 0;
+    }
+  }
+  .ag-ask-list {
+    overflow: hidden;
+    margin: 0;
+    padding: 0;
+    border-radius: inherit;
+    list-style: none;
+    & > li + li {
+      border-top: var(--hair) solid var(--line);
+    }
+  }
+  .ag-ask {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    width: 100%;
+    min-height: var(--h-settings-row);
+    padding: var(--space-8) var(--space-16);
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    & > .ui-icon {
+      flex: none;
+      color: var(--text-3);
+    }
+    &:hover {
+      background: var(--fill-1);
+      & > .ui-icon {
+        color: var(--text);
+      }
+    }
+    &:active {
+      background: var(--fill-2);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  .ag-ask-text {
+    flex: 1;
+    min-width: 0;
+    text-wrap: pretty;
+  }
+
+  /* ── The public registry, under a search ─────────────────────────────── */
+  .ag-more-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin: 0;
+    color: var(--text-2);
+  }
+
   /* ── The agents an app reaches ───────────────────────────────────────── */
   .ag-use-list {
     display: flex;

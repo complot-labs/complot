@@ -3,12 +3,12 @@
  * app does and where its sign-in stands, its mark, and its state line.
  */
 import type { CSSProperties, ReactNode } from 'react';
-import type { AppSignState, ConnectedApp } from '../../../../shared/agents';
+import type { AppSignState, ConnectedApp, ConnectorOrigin } from '../../../../shared/agents';
 import { type CatalogApp, OWN_APP_PORT } from '../../../../shared/app-catalog';
 import { Icon } from '../../../ui/Icon';
 import { Spinner } from '../../../ui/Spinner';
 import type { EntryStrings } from './entries/strings';
-import { entryLine, mailAddressOf, storeAddressOf, tileText } from './listing';
+import { entryLine, isFeed, mailAddressOf, storeAddressOf, tileText } from './listing';
 import { logoOf } from './logos';
 import type { AppsStrings } from './strings';
 
@@ -23,9 +23,19 @@ export function lineOf(app: ConnectedApp | CatalogApp, s: AppsStrings, w: EntryS
   if (app.transport.kind === 'site') {
     return s.lineSite(app.transport.domains[0] ?? app.transport.url);
   }
+  // Found in the public registry: who runs it.
+  const from = fromOf(app);
+  if (from !== null)
+    return from.service ? w.foundOwn(from.publisher) : w.foundOther(from.publisher);
   // A server the person added: what it is, never its address.
   const last = app.lastTest;
   return last?.ok ? s.lineAddedTools(last.tools.length) : s.lineAdded;
+}
+
+/** Where a connector the person found in the public registry came from, else null. */
+export function fromOf(app: ConnectedApp): ConnectorOrigin | null {
+  const kind = app.transport.kind;
+  return kind === 'account' || kind === 'key' ? (app.transport.from ?? null) : null;
 }
 
 /** Why a sign-in did not finish, in the page's language. */
@@ -142,6 +152,7 @@ export function accountStateWords(app: ConnectedApp, s: AppsStrings, w?: EntrySt
     if (storeAddressOf(app) !== null) {
       return state === 'signingIn' ? w.storeChecking : w.storeRefusedLine;
     }
+    if (isFeed(app)) return state === 'signingIn' ? w.feedChecking : w.feedRefusedLine;
     return state === 'signingIn' ? w.keyChecking : w.keyRefusedLine;
   }
   return state === 'signingIn' ? s.signingIn : state === 'lapsed' ? s.lapsed : failedWords(app, s);

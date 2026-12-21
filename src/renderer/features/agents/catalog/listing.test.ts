@@ -4,11 +4,14 @@ import {
   APP_CATALOG,
   APP_KINDS,
   catalogApp,
+  needsOwnApp,
   OWN_APP_PORT,
   ownAppRedirect,
   SET_ASIDE,
   wayOf,
 } from '../../../../shared/app-catalog';
+import { asksFor, familyOf } from './asks/families';
+import { askStrings } from './asks/strings';
 import { KEYWORDS } from './entries/keywords';
 import { entryStrings } from './entries/strings';
 import {
@@ -17,6 +20,8 @@ import {
   entryLine,
   entryState,
   failedTest,
+  feedFailureWords,
+  feedWords,
   fold,
   groupLabel,
   keyFailureWords,
@@ -60,10 +65,18 @@ describe('the catalogue', () => {
         expect(keyHint(entry.id, es), entry.id).not.toBe('');
         expect(entry.key.page.startsWith('https://'), entry.id).toBe(true);
       }
-      // One way is first for each: the person's own app, else a site to sign in to, else its server.
-      expect(wayOf(entry) === 'browser').toBe(
-        entry.site !== undefined && entry.ownApp === undefined,
-      );
+      // The way that asks least is first: an app of the person's own only where there is
+      // nothing else, or where its page opens filled in.
+      if (wayOf(entry) === 'ownApp') {
+        expect(entry.site === undefined || entry.ownApp?.filled === true, entry.id).toBe(true);
+      }
+      // Three things to ask with it, in both languages, and never the plain ones of an unlisted app.
+      expect(familyOf(entry.id), entry.id).not.toBeNull();
+      for (const w of [askStrings.en, askStrings.es]) {
+        const { asks } = asksFor(entry.id, entry.name, w);
+        expect(new Set(asks).size, entry.id).toBe(3);
+        for (const ask of asks) expect(ask.length, ask).toBeLessThanOrEqual(90);
+      }
       // Plain words to find it by what it does, in both languages.
       expect(KEYWORDS.en[entry.id], entry.id).toBeTruthy();
       expect(KEYWORDS.es[entry.id], entry.id).toBeTruthy();
@@ -76,6 +89,7 @@ describe('the catalogue', () => {
             own.steps.every((step) => step !== ''),
             entry.id,
           ).toBe(true);
+          expect(own.steps.length, entry.id).toBe(entry.ownApp.filled === true ? 2 : 3);
           expect(own.link, entry.id).not.toBe(entry.name);
         }
       }
@@ -91,8 +105,14 @@ describe('the catalogue', () => {
     for (const group of groups) expect(group.entries.length, group.kind).toBeGreaterThanOrEqual(3);
     expect(groups.map((g) => g.kind)).toEqual(APP_KINDS);
     expect(groups.reduce((n, g) => n + g.entries.length, 0)).toBe(APP_CATALOG.length);
-    expect(groups[0]?.label).toBe('Marketing and sales');
-    expect(searchCatalog('', es, 'es')[0]?.label).toBe('Marketing y ventas');
+    expect(groups[0]?.label).toBe('Mail, calendar and chat');
+    expect(searchCatalog('', es, 'es')[0]?.label).toBe('Correo, calendario y chat');
+    // What asks for an app of the person's own, and nothing less, goes last in its group.
+    for (const group of groups) {
+      const own = group.entries.map(needsOwnApp);
+      expect(own, group.kind).toEqual([...own].sort((a, b) => Number(a) - Number(b)));
+    }
+    expect(groups.find((g) => g.kind === 'marketing')?.entries.at(-1)?.id).toBe('meta-ads');
     expect(groupLabel('money', es)).toBe('Pagos y tiendas');
   });
 
@@ -119,7 +139,7 @@ describe('the catalogue', () => {
     );
     expect(fold('Búsqueda')).toBe('busqueda');
     // Every word must be found; a search that finds nothing finds no group.
-    expect(names('google ads')).toEqual(['Google Ads']);
+    expect(names('google ads')).toEqual(['Google Ads', 'Windsor.ai']);
     expect(searchCatalog('zzzz', en, 'en')).toEqual([]);
   });
 
@@ -127,7 +147,9 @@ describe('the catalogue', () => {
     expect(setAsideFor('salesforce').map((a) => a.id)).toEqual(['salesforce']);
     // Shopify is offered now, through the app's own connector: no line sets it aside.
     expect(setAsideFor('shopify')).toEqual([]);
-    expect(setAsideFor('mail').map((a) => a.id)).toEqual(['mailchimp']);
+    // So is Mailchimp, by its own server.
+    expect(setAsideFor('mailchimp')).toEqual([]);
+    expect(setAsideFor('box').map((a) => a.id)).toEqual(['box']);
     expect(setAsideFor('')).toEqual([]);
     for (const aside of SET_ASIDE) {
       for (const w of [en, es]) {
@@ -154,7 +176,7 @@ describe('the catalogue', () => {
     expect(tileText('Google Ads', 'google-ads')).toBe('Ad');
     expect(tileText('Google Analytics', 'google-analytics')).toBe('An');
     // A word with two capitals keeps them; else its first two letters.
-    expect(tileText('HubSpot', 'hubspot')).toBe('HS');
+    expect(tileText('HubSpot', null)).toBe('HS');
     expect(tileText('Semrush', 'semrush')).toBe('Se');
     expect(tileText('Similarweb', 'similarweb')).toBe('Si');
     // An app that is not listed still gets a tile.
@@ -172,13 +194,46 @@ describe('the catalogue', () => {
     expect(ownAppWords(meta, en).link).toBe('Open developers.facebook.com');
     expect(
       asideLine(
-        SET_ASIDE.find((a) => a.id === 'mailchimp') as (typeof SET_ASIDE)[number],
+        SET_ASIDE.find((a) => a.id === 'instagram') as (typeof SET_ASIDE)[number],
         es,
         'es',
       ),
     ).toBe(
-      'Las páginas de Mailchimp no dan la dirección de su servidor. Lo que sirve en su lugar: Brevo, Klaviyo o Kit.',
+      'Los términos de Meta prohíben el uso automatizado de Instagram. Lo que sirve en su lugar: Metricool o Buffer.',
     );
+    // Slack's page opens with the whole app in it: create it, copy its ID.
+    const slack = catalogApp('slack');
+    if (slack === null) throw new Error('not listed');
+    expect(ownAppWords(slack, en).steps).toEqual([
+      'Open Slack’s page, where the app comes filled in: pick your workspace and choose “Create”',
+      'Copy its Client ID from “Basic Information”, the page that opens, and paste it below',
+    ]);
+    const page = new URL(slack.ownApp?.page ?? '');
+    const manifest = JSON.parse(page.searchParams.get('manifest_json') ?? '{}');
+    expect(manifest.oauth_config).toMatchObject({
+      redirect_urls: [ownAppRedirect()],
+      pkce_enabled: true,
+    });
+    expect(manifest.settings.is_mcp_enabled).toBe(true);
+    // The sign-in asks for what the app was made with, no more.
+    expect(slack.ownApp?.scope?.split(' ')).toEqual(manifest.oauth_config.scopes.user);
+  });
+
+  it('words where a calendar’s private address is, with its service’s own words', () => {
+    const google = catalogApp('google-calendar');
+    const outlook = catalogApp('outlook-calendar');
+    if (google === null || outlook === null) throw new Error('not listed');
+    expect(feedWords(google, en)).toEqual([
+      'Open Google Calendar’s settings and choose your calendar under “Settings for my calendars”',
+      'Copy the “Secret address in iCal format” near the end of its page',
+    ]);
+    for (const entry of [google, outlook]) {
+      for (const w of [en, es]) {
+        expect(feedWords(entry, w)).toHaveLength(2);
+        expect(feedWords(entry, w).join(' ')).not.toMatch(/“”|«»|undefined/);
+        expect(feedFailureWords('refused', null, entry, w)).toContain(entry.name);
+      }
+    }
   });
 
   it('returns the person’s own app to one fixed address on this computer', () => {
@@ -205,7 +260,12 @@ describe('the catalogue', () => {
     expect(line('semrush')).toBe('Semrush’s own server, with your sign-in or a key');
     expect(line('github')).toBe('GitHub’s own server, with a key');
     expect(line('zendesk')).toBe('In an agent’s browser, signed in as you');
-    expect(line('hubspot')).toBe('HubSpot’s own server, through an app you register with HubSpot');
+    expect(line('hubspot')).toBe('In an agent’s browser, signed in as you');
+    expect(line('dropbox')).toBe('Dropbox’s own server, through an app you register with Dropbox');
+    expect(line('google-calendar')).toBe('Google Calendar’s own private address, which only reads');
+    expect(line('microsoft-learn')).toBe(
+      'Microsoft Learn’s own server, with nothing to sign in to',
+    );
     expect(line('shopify')).toBe('Shopify’s own API, through an app you make for your store');
     expect(line('gmail')).toBe('Gmail’s own mail servers, with an app password');
     expect(line('whatsapp')).toBe('In an agent’s browser, signed in as you');

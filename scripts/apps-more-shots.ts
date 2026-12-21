@@ -352,6 +352,7 @@ say(
     // HubSpot, through the person's own app.
     seen = opened().length;
     await openCard(page, 'hubspot');
+    await card(page).locator('[data-action="use-own-app"]').click();
     await connectOwn(page, CLIENT, SECRET);
     await approve(crm, seen);
     await connected(page).waitFor({ timeout: 15_000 });

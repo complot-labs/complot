@@ -5,8 +5,9 @@
  * through its own server with the person's sign-in, a key they paste, or an
  * app they register with it, or in an agent's browser, signed in by the
  * person. Any other tool server is connected by its address, at the end. A
- * search narrows all of it, finds a service by what it does, and answers a
- * wanted service that is not offered with why, in one line.
+ * search narrows all of it, finds a service by what it does, answers a wanted
+ * service that is not offered with why, in one line, and on request looks in
+ * the public registry of tool servers for what is not listed.
  */
 import { useEffect } from 'react';
 import { catalogApp } from '../../../../shared/app-catalog';
@@ -30,9 +31,10 @@ import {
   searchCatalog,
   setAsideFor,
 } from './listing';
+import { FoundPage, MoreConnectors } from './MoreConnectors';
 import { lineOf, serviceOf } from './parts';
 import { appsStrings } from './strings';
-import { appsView, closePage } from './view';
+import { appsView, closePage, leavePage } from './view';
 import { AppRow } from './YourApps';
 
 export {
@@ -59,6 +61,7 @@ export function AppsTools() {
       onChange={(event) => {
         const query = event.target.value;
         appsView.set((before) => ({
+          ...before,
           query,
           show: before.show === 'custom' ? 'all' : before.show,
           open: null,
@@ -85,7 +88,7 @@ function Back({ label, onBack }: { readonly label: string; readonly onBack: () =
 export function AppsPage() {
   // A page lasts while Settings › Apps is open: leaving it (closing Settings, another
   // section, a sign-in on an agent's computer) returns it to its list.
-  useEffect(() => closePage, []);
+  useEffect(() => leavePage, []);
   const s = useStrings(appsStrings);
   const w = useStrings(entryStrings);
   const language = useLanguage();
@@ -104,6 +107,8 @@ export function AppsPage() {
         <Back label={backLabel} onBack={closePage} />
         {entry !== null ? (
           <EntryPage entry={entry} apps={apps.apps} />
+        ) : 'found' in open ? (
+          <FoundPage found={open.found} />
         ) : added !== undefined ? (
           <AddedAppPage app={added} />
         ) : (
@@ -227,12 +232,15 @@ export function AppsPage() {
           </section>
         );
       })}
+      {state.show === 'all' && searching && <MoreConnectors query={state.query} />}
       {state.show === 'all' && (
         <button
           type="button"
           className="ag-any"
           data-action="add-custom"
-          onClick={() => appsView.set({ query: '', show: 'custom', open: null })}
+          onClick={() =>
+            appsView.set((before) => ({ ...before, query: '', show: 'custom', open: null }))
+          }
         >
           <span className="ag-tile" data-size={28} aria-hidden="true">
             <Icon name="plus" size={14} />

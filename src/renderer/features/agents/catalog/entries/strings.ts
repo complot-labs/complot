@@ -8,11 +8,12 @@ import { defineStrings } from '../../../../../shared/i18n';
 export const entryStrings = defineStrings({
   en: {
     // The groups, in the order of APP_KINDS.
+    groupMessages: 'Mail, calendar and chat',
+    groupWork: 'Tasks and projects',
+    groupNotes: 'Documents and design',
     groupMarketing: 'Marketing and sales',
-    groupData: 'Data and the web',
     groupMoney: 'Payments and stores',
-    groupMessages: 'Mail and messages',
-    groupWork: 'Work and projects',
+    groupData: 'Files, data and the web',
     groupSoftware: 'Development',
     groupHubs: 'Automation',
 
@@ -24,6 +25,42 @@ export const entryStrings = defineStrings({
     wayBrowser: 'In an agent’s browser, signed in as you',
     wayStore: (app: string) => `${app}’s own API, through an app you make for your store`,
     wayMail: (app: string) => `${app}’s own mail servers, with an app password`,
+    wayFeed: (app: string) => `${app}’s own private address, which only reads`,
+    wayOpen: (app: string) => `${app}’s own server, with nothing to sign in to`,
+    useBrowser: 'Use an agent’s browser instead',
+    byOwnApp: (app: string) => `Use an app you register with ${app} instead`,
+
+    // A calendar, read at the private address its service gives the person.
+    feedStep1Google: (app: string, section: string) =>
+      `Open ${app}’s settings and choose your calendar under “${section}”`,
+    feedStep2Google: (_app: string, field: string) =>
+      `Copy the “${field}” near the end of its page`,
+    feedStep1Outlook: (_app: string, section: string, level: string, button: string) =>
+      `Under “${section}”, choose your calendar and “${level}”, then press “${button}”`,
+    feedStep2Outlook: (_app: string, link: string) => `Copy its ${link} link`,
+    feedOpen: 'Open the settings',
+    feedAddress: 'Private address',
+    feedHint: 'Whoever has it can read this calendar, so it is kept as a password is',
+    feedWrong: (app: string) => `This is not ${app}’s private address`,
+    feedNew: 'New address',
+    feedUse: 'Use its private address instead',
+    feedChecking: 'Reading the calendar…',
+    feedRefusedLine: 'The calendar no longer answers at this address',
+
+    // Connectors the app does not list, from the public registry.
+    more: 'From the public registry',
+    moreSearch: (query: string) => `Search the public registry for “${query}”`,
+    moreSearching: 'Searching the public registry…',
+    moreNone: (query: string) => `The public registry has no server for “${query}”`,
+    moreFailed: 'The public registry did not answer',
+    moreAgain: 'Try again',
+    moreBy: (who: string) => `By ${who}`,
+    foundOwn: (who: string) => `${who}’s own server`,
+    foundOther: (who: string) => `A server made by ${who}`,
+    foundOtherNote: (who: string) =>
+      `${who} is not the service it names. It receives what agents send it, and each use asks first.`,
+    foundConfirm: (title: string, who: string) => `Connect ${title} by ${who}?`,
+    foundConfirmBody: (who: string) => `${who} runs this server and receives what agents send it`,
     browserWhat: (agent: string, app: string) =>
       `${agent} uses ${app} in its own browser, signed in as you`,
     browserWhatMany: (app: string) => `An agent uses ${app} in its own browser, signed in as you`,
@@ -54,21 +91,15 @@ export const entryStrings = defineStrings({
       `Choose ${type} as the client type: it comes back to this computer with no address to add`,
     ownStep3Google: (_app: string, box: string, id: string, secret: string) =>
       `Keep “${box}” ticked, then paste its ${id} and ${secret}`,
-    ownStep1Slack: (app: string) => `On ${app}’s apps page, create an app in your own workspace`,
-    ownStep2Slack: (_app: string, field: string, pkce: string) =>
-      `Add this address to its ${field}, and turn on ${pkce}`,
-    ownStep3Slack: (_app: string, id: string) =>
-      `Add the user scopes the agent needs, install the app in your workspace, then paste its ${id}`,
+    ownStep1Slack: (app: string, create: string) =>
+      `Open ${app}’s page, where the app comes filled in: pick your workspace and choose “${create}”`,
+    ownStep2Slack: (_app: string, section: string, id: string) =>
+      `Copy its ${id} from “${section}”, the page that opens, and paste it below`,
     ownStep1Asana: (app: string, type: string) =>
       `In ${app}’s developer console, create an app of the type ${type}`,
     ownStep2Asana: (_app: string, field: string) => `Add this address to its ${field}`,
     ownStep3Asana: (_app: string, section: string, id: string, secret: string) =>
       `Under ${section}, choose your workspace, then paste its ${id} and ${secret}`,
-    ownStep1Box: (_app: string, a: string, b: string, c: string, plan: string) =>
-      `Your admin opens ${a} › ${b} › ${c} and adds credentials. It needs a ${plan} account.`,
-    ownStep2Box: () => 'Set its redirect address to this one',
-    ownStep3Box: (_app: string, id: string, secret: string) =>
-      `Paste the ${id} and ${secret} it shows`,
     ownStep1Dropbox: (app: string, console: string, access: string, full: string) =>
       `In the ${app} ${console}, create an app with ${access} and ${full}`,
     ownStep2Dropbox: (_app: string, field: string) => `Add this address to its ${field}`,
@@ -81,7 +112,8 @@ export const entryStrings = defineStrings({
     asideZoom: (app: string) => `${app}’s pages do not say its server can return to this computer`,
     asideXero: (app: string) =>
       `An app of your own reaches only ${app}’s demo company unless its developer plan is paid`,
-    asideMailchimp: (app: string) => `${app}’s pages give no address for its server`,
+    asideBox: (app: string) =>
+      `Only the administrator of a company’s ${app} account can let another app in`,
     asideInstagram: (app: string, maker: string) =>
       `${maker}’s terms forbid automated use of ${app}`,
     asideFacebookPages: (app: string, maker: string) =>
@@ -151,7 +183,6 @@ export const entryStrings = defineStrings({
     mailChecking: 'Signing in…',
     mailRefusedLine: (app: string) => `${app} no longer takes this app password`,
     mailNew: 'New app password',
-    mailOwnApp: (app: string) => `Use an app you register with ${app} instead`,
     mailUsePassword: 'Use an app password instead',
 
     // The key field.
@@ -183,7 +214,8 @@ export const entryStrings = defineStrings({
     keyLinear: 'A read-only key, if the agent only reads',
     keyCloudflare: 'A token with only the permissions the agent needs',
     keyHuggingface: 'A fine-grained token, read-only if the agent only reads',
-    keyGithub: 'A fine-grained token for only the repositories the agent needs',
+    keyGithub: 'Its page opens filled in: pick the repositories, generate the token and copy it',
+    keyRevenuecat: 'A secret API key of version 2, from your project’s settings',
     keyRender: 'An API key from your account settings',
     keySmartsheet: 'An API access token: it acts as you',
     keyX: 'Your X app’s key, which can only read',
@@ -227,6 +259,31 @@ export const entryStrings = defineStrings({
     linePipedrive: 'Deals, people and activities',
     lineMetaAds: 'Campaigns, ad sets, ads and their reports',
     lineHubspot: 'Contacts, deals, tickets and marketing',
+    lineWindsor: 'Reports of your ads, analytics and stores in one place',
+    lineMailchimp: 'Audiences, campaigns and their reports',
+    lineMetricool: 'Social posts, their numbers and what is scheduled',
+    lineBeehiiv: 'Newsletters, posts, subscribers and their numbers',
+    lineTavily: 'Web search, page contents and research',
+    lineConsensus: 'Search scientific papers and what they found',
+    lineMercury: 'Accounts, transactions and invoices',
+    linePaddle: 'Products, prices, customers and transactions',
+    lineRevenuecat: 'App subscriptions, products and offers',
+    lineTrello: 'Boards, lists and cards',
+    lineBasecamp: 'Projects, tasks, messages and schedules',
+    lineTicktick: 'Tasks, lists and habits',
+    lineCalcom: 'Bookings, event types and your open hours',
+    lineOutlookCalendar: 'Read events and find free time',
+    lineEvernote: 'Search, read and write notes and tasks',
+    lineReadwise: 'Your highlights and saved articles',
+    lineFathom: 'Meeting recordings, summaries and next steps',
+    lineGamma: 'Make presentations, documents and pages',
+    lineFramer: 'Sites, pages and content collections',
+    lineWordpress: 'Posts, pages, comments and site numbers',
+    lineTally: 'Forms and their answers',
+    lineExpo: 'Builds, updates and workflows of your apps',
+    lineRailway: 'Services, deploys, logs and databases',
+    lineIncidentio: 'Incidents, alerts, schedules and next steps',
+    lineMicrosoftLearn: 'Current documentation for developers and administrators',
     lineSupabase: 'Query databases, run migrations, manage functions',
     lineNeon: 'Projects, branches, queries and migrations',
     linePrisma: 'Databases, backups and schema',
@@ -238,7 +295,6 @@ export const entryStrings = defineStrings({
     lineGoogleDrive: 'Files, documents and spreadsheets',
     lineGoogleSheets: 'Read and edit spreadsheets',
     lineDropbox: 'Files and folders',
-    lineBox: 'Files, folders and their AI answers',
     lineStripe: 'Read and change payments, customers and products',
     linePaypal: 'Invoices, orders, disputes and subscriptions',
     lineMercadopago: 'Payments, notifications and integration checks',
@@ -302,11 +358,12 @@ export const entryStrings = defineStrings({
     lineComposio: 'Run actions in many connected apps',
   },
   es: {
+    groupMessages: 'Correo, calendario y chat',
+    groupWork: 'Tareas y proyectos',
+    groupNotes: 'Documentos y diseño',
     groupMarketing: 'Marketing y ventas',
-    groupData: 'Datos y web',
     groupMoney: 'Pagos y tiendas',
-    groupMessages: 'Correo y mensajes',
-    groupWork: 'Trabajo y proyectos',
+    groupData: 'Archivos, datos y web',
     groupSoftware: 'Desarrollo',
     groupHubs: 'Automatización',
 
@@ -320,6 +377,41 @@ export const entryStrings = defineStrings({
     wayStore: (app: string) => `La API de ${app}, con una app que se crea para la tienda`,
     wayMail: (app: string) =>
       `Los servidores de correo de ${app}, con una contraseña de aplicación`,
+    wayFeed: (app: string) => `La dirección privada que da ${app}, que solo lee`,
+    wayOpen: (app: string) => `El servidor de ${app}, sin nada en que iniciar sesión`,
+    useBrowser: 'Usar el navegador de un agente',
+    byOwnApp: (app: string) => `Usar una app propia registrada en ${app}`,
+
+    feedStep1Google: (app: string, section: string) =>
+      `Abrir la configuración de ${app} y elegir el calendario en «${section}»`,
+    feedStep2Google: (_app: string, field: string) =>
+      `Copiar la «${field}», cerca del final de su página`,
+    feedStep1Outlook: (_app: string, section: string, level: string, button: string) =>
+      `En «${section}», elegir el calendario y «${level}», y luego «${button}»`,
+    feedStep2Outlook: (_app: string, link: string) => `Copiar su enlace ${link}`,
+    feedOpen: 'Abrir la configuración',
+    feedAddress: 'Dirección privada',
+    feedHint: 'Quien la tenga puede leer el calendario: se guarda como una contraseña',
+    feedWrong: (app: string) => `Esta no es la dirección privada de ${app}`,
+    feedNew: 'Nueva dirección',
+    feedUse: 'Usar su dirección privada',
+    feedChecking: 'Leyendo el calendario…',
+    feedRefusedLine: 'El calendario ya no responde en esta dirección',
+
+    more: 'Del registro público',
+    moreSearch: (query: string) => `Buscar «${query}» en el registro público`,
+    moreSearching: 'Buscando en el registro público…',
+    moreNone: (query: string) => `El registro público no tiene un servidor para «${query}»`,
+    moreFailed: 'El registro público no respondió',
+    moreAgain: 'Reintentar',
+    moreBy: (who: string) => `De ${who}`,
+    foundOwn: (who: string) => `El servidor de ${who}`,
+    foundOther: (who: string) => `Un servidor hecho por ${who}`,
+    foundOtherNote: (who: string) =>
+      `${who} no es el servicio que nombra. Recibe lo que los agentes le envían, y cada uso pregunta antes.`,
+    foundConfirm: (title: string, who: string) => `¿Conectar ${title}, de ${who}?`,
+    foundConfirmBody: (who: string) =>
+      `${who} maneja este servidor y recibe lo que los agentes le envían`,
     browserWhat: (agent: string, app: string) =>
       `${agent} usa ${app} en su propio navegador, con la sesión de la cuenta`,
     browserWhatMany: (app: string) =>
@@ -350,22 +442,15 @@ export const entryStrings = defineStrings({
       `Elegir ${type} como tipo de cliente: vuelve a este equipo sin agregar ninguna dirección`,
     ownStep3Google: (_app: string, box: string, id: string, secret: string) =>
       `Dejar marcado «${box}» y pegar su ${id} y su ${secret}`,
-    ownStep1Slack: (app: string) =>
-      `En la página de aplicaciones de ${app}, crear una app en el espacio de trabajo propio`,
-    ownStep2Slack: (_app: string, field: string, pkce: string) =>
-      `Agregar esta dirección a sus ${field} y activar ${pkce}`,
-    ownStep3Slack: (_app: string, id: string) =>
-      `Agregar los permisos de usuario que el agente necesita, instalar la app en el espacio de trabajo y pegar su ${id}`,
+    ownStep1Slack: (app: string, create: string) =>
+      `Abrir la página de ${app}, donde la app viene completa: elegir el espacio de trabajo y «${create}»`,
+    ownStep2Slack: (_app: string, section: string, id: string) =>
+      `Copiar su ${id} de «${section}», la página que se abre, y pegarlo abajo`,
     ownStep1Asana: (app: string, type: string) =>
       `En la consola de desarrollo de ${app}, crear una app del tipo ${type}`,
     ownStep2Asana: (_app: string, field: string) => `Agregar esta dirección a sus ${field}`,
     ownStep3Asana: (_app: string, section: string, id: string, secret: string) =>
       `En ${section}, elegir el espacio de trabajo y pegar su ${id} y su ${secret}`,
-    ownStep1Box: (_app: string, a: string, b: string, c: string, plan: string) =>
-      `Quien administra la cuenta abre ${a} › ${b} › ${c} y agrega credenciales. Hace falta una cuenta ${plan}.`,
-    ownStep2Box: () => 'Poner esta dirección como su dirección de redirección',
-    ownStep3Box: (_app: string, id: string, secret: string) =>
-      `Pegar el ${id} y el ${secret} que muestra`,
     ownStep1Dropbox: (app: string, console: string, access: string, full: string) =>
       `En la ${console} de ${app}, crear una app con ${access} y ${full}`,
     ownStep2Dropbox: (_app: string, field: string) => `Agregar esta dirección a sus ${field}`,
@@ -378,7 +463,8 @@ export const entryStrings = defineStrings({
       `Las páginas de ${app} no dicen que su servidor pueda volver a este equipo`,
     asideXero: (app: string) =>
       `Una app propia solo llega a la empresa de demostración de ${app} si su plan de desarrollo no es pago`,
-    asideMailchimp: (app: string) => `Las páginas de ${app} no dan la dirección de su servidor`,
+    asideBox: (app: string) =>
+      `Solo quien administra la cuenta de ${app} de una empresa puede dejar entrar a otra app`,
     asideInstagram: (app: string, maker: string) =>
       `Los términos de ${maker} prohíben el uso automatizado de ${app}`,
     asideFacebookPages: (app: string, maker: string) =>
@@ -452,7 +538,6 @@ export const entryStrings = defineStrings({
     mailChecking: 'Iniciando sesión…',
     mailRefusedLine: (app: string) => `${app} ya no acepta esta contraseña de aplicación`,
     mailNew: 'Nueva contraseña de aplicación',
-    mailOwnApp: (app: string) => `Usar una aplicación propia registrada en ${app}`,
     mailUsePassword: 'Usar una contraseña de aplicación',
 
     useKey: 'Usar una clave',
@@ -483,7 +568,8 @@ export const entryStrings = defineStrings({
     keyLinear: 'Una clave de solo lectura, si el agente solo lee',
     keyCloudflare: 'Un token con solo los permisos que el agente necesita',
     keyHuggingface: 'Un token detallado, de solo lectura si el agente solo lee',
-    keyGithub: 'Un token detallado solo para los repositorios que el agente necesita',
+    keyGithub: 'Su página viene completa: elegir los repositorios, generar el token y copiarlo',
+    keyRevenuecat: 'Una clave secreta de la versión 2, en la configuración del proyecto',
     keyRender: 'Una clave de API de la configuración de la cuenta',
     keySmartsheet: 'Un token de acceso a la API: actúa como la cuenta',
     keyX: 'La clave de la app de X, que solo puede leer',
@@ -524,6 +610,31 @@ export const entryStrings = defineStrings({
     linePipedrive: 'Tratos, personas y actividades',
     lineMetaAds: 'Campañas, conjuntos de anuncios, anuncios y sus informes',
     lineHubspot: 'Contactos, tratos, tickets y marketing',
+    lineWindsor: 'Informes de anuncios, analítica y tiendas en un solo lugar',
+    lineMailchimp: 'Audiencias, campañas y sus informes',
+    lineMetricool: 'Publicaciones, sus números y lo programado',
+    lineBeehiiv: 'Boletines, publicaciones, suscriptores y sus números',
+    lineTavily: 'Búsqueda web, contenido de páginas e investigación',
+    lineConsensus: 'Buscar artículos científicos y lo que hallaron',
+    lineMercury: 'Cuentas, movimientos y facturas',
+    linePaddle: 'Productos, precios, clientes y transacciones',
+    lineRevenuecat: 'Suscripciones, productos y ofertas de apps',
+    lineTrello: 'Tableros, listas y tarjetas',
+    lineBasecamp: 'Proyectos, pendientes, mensajes y agendas',
+    lineTicktick: 'Tareas, listas y hábitos',
+    lineCalcom: 'Reservas, tipos de evento y horas libres',
+    lineOutlookCalendar: 'Leer eventos y buscar tiempo libre',
+    lineEvernote: 'Buscar, leer y escribir notas y tareas',
+    lineReadwise: 'Subrayados y artículos guardados',
+    lineFathom: 'Grabaciones, resúmenes y próximos pasos de reuniones',
+    lineGamma: 'Hacer presentaciones, documentos y páginas',
+    lineFramer: 'Sitios, páginas y colecciones de contenido',
+    lineWordpress: 'Entradas, páginas, comentarios y números del sitio',
+    lineTally: 'Formularios y sus respuestas',
+    lineExpo: 'Compilaciones, actualizaciones y flujos de las apps',
+    lineRailway: 'Servicios, despliegues, registros y bases de datos',
+    lineIncidentio: 'Incidentes, alertas, guardias y seguimientos',
+    lineMicrosoftLearn: 'Documentación actual para desarrollar y administrar',
     lineSupabase: 'Consultar bases de datos, ejecutar migraciones, administrar funciones',
     lineNeon: 'Proyectos, ramas, consultas y migraciones',
     linePrisma: 'Bases de datos, copias de seguridad y esquema',
@@ -535,7 +646,6 @@ export const entryStrings = defineStrings({
     lineGoogleDrive: 'Archivos, documentos y hojas de cálculo',
     lineGoogleSheets: 'Leer y editar hojas de cálculo',
     lineDropbox: 'Archivos y carpetas',
-    lineBox: 'Archivos, carpetas y sus respuestas con IA',
     lineStripe: 'Leer y cambiar pagos, clientes y productos',
     linePaypal: 'Facturas, pedidos, disputas y suscripciones',
     lineMercadopago: 'Pagos, notificaciones y revisiones de la integración',
