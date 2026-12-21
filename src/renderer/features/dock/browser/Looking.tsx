@@ -18,8 +18,8 @@ import { useSetting } from '../../../lib/settings';
 import { views } from '../../browser/views';
 import { useCodeData } from '../../code/state';
 
-/** The pointer's color, a token name (`--agent-<color>`). */
-const POINTER_COLOR = 'blue';
+/** The pointer's colour: the app's accent, since a Code thread's agent has no colour of its own. */
+const POINTER_COLOR = 'accent';
 
 /** The layer draws no conversation here: it has no words to show. */
 const NO_WORDS: LayerModel['words'] = {

@@ -53,6 +53,8 @@ export class Previews {
   readonly #cards = new Map<string, { tabId: string; send: (message: MainToViews) => void }>();
   /** Each page's latest act, on screen pixels: a pointer that comes to the page late starts there. */
   readonly #acts = new Map<string, PreviewAction>();
+  /** When each page's latest act came (`Date.now()`). */
+  readonly #actAt = new Map<string, number>();
   readonly #actListeners = new Set<(tabId: string, action: PreviewAction) => void>();
 
   constructor(engine: BrowserEngine, log: Logger) {
@@ -87,9 +89,10 @@ export class Previews {
     this.#thumbs.unwatch(id);
   }
 
-  /** The latest act of the agent's on a page, on screen pixels; `null` before any. */
-  lastAct(tabId: string): PreviewAction | null {
-    return this.#acts.get(tabId) ?? null;
+  /** The latest act of the agent's on a page, on screen pixels, and when it came; `null` before any. */
+  lastAct(tabId: string): { readonly action: PreviewAction; readonly at: number } | null {
+    const action = this.#acts.get(tabId);
+    return action === undefined ? null : { action, at: this.#actAt.get(tabId) ?? 0 };
   }
 
   /** Every act of an agent's on a page, on screen pixels (the page's zoom applied). */
@@ -210,6 +213,7 @@ export class Previews {
         return;
       case 'closed':
         this.#acts.delete(event.tabId);
+        this.#actAt.delete(event.tabId);
         this.#thumbs.closed(event.tabId);
         for (const preview of this.#previews.values()) {
           if (preview.tabId === event.tabId) this.#resolve(preview, false);
@@ -236,6 +240,7 @@ export class Previews {
         const zoom = this.#engine.find(event.tabId)?.contents?.getZoomFactor() ?? 1;
         const action = onScreen(event.action, zoom);
         this.#acts.set(event.tabId, action);
+        this.#actAt.set(event.tabId, Date.now());
         for (const [thumbId, card] of this.#cards) {
           if (card.tabId === event.tabId) {
             card.send({ type: 'thumbAct', thumbId, tabId: event.tabId, action });

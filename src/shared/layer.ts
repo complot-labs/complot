@@ -245,6 +245,22 @@ export interface PointerAction {
   readonly replay?: boolean;
 }
 
+/**
+ * An act this recent when the pointer comes to its page is still the agent at work: it is shown
+ * as it happens (its mark, the pointer kept in view), not placed quietly. The pointer often comes
+ * just after the act that brought it: its model goes round the window's renderer, the act does not.
+ */
+export const FRESH_ACT_MS = 2000;
+
+/** The page's latest act for a pointer that comes now: live while fresh, else placed quietly. */
+export function catchUpAct(
+  last: { readonly action: PreviewAction; readonly at: number } | null,
+  now: number,
+): PointerAction {
+  if (last === null) return { kind: 'rest', x: null, y: null, box: null, replay: true };
+  return now - last.at < FRESH_ACT_MS ? last.action : { ...last.action, replay: true };
+}
+
 /** Where the agent's pointer is, and what it marks. */
 export interface PointerState {
   /** On the page, in its on-screen pixels; both `null`: at its resting place. */

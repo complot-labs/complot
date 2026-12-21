@@ -52,19 +52,28 @@
     }
   }
 
+  /*
+   * A light rim inside a dark outline, the same in both modes: the page under the pointer is the
+   * site's own, so one edge parts it from a white page and the other from a black one, whatever
+   * the agent's colour (a pale one included).
+   */
   .ly-arrow {
     display: block;
     margin: -1px 0 0 -1px;
     fill: var(--ly-color);
-    stroke: var(--knob);
+    stroke: var(--pointer-rim);
     stroke-width: 1.25;
     stroke-linejoin: round;
+    filter: drop-shadow(0 0 0.5px var(--pointer-outline))
+      drop-shadow(0 0 0.5px var(--pointer-outline))
+      drop-shadow(0 1px 2px color-mix(in srgb, var(--pointer-outline) 45%, transparent));
   }
 
   /*
    * The agent's name beside the arrow, as a collaborator's pointer carries it: filled with its
-   * colour, in a near-black ink that reads on every agent colour, edged like the arrow so it
-   * stands apart from a page of its own colour, light or dark.
+   * colour, in an ink that reads on it (`--ly-ink`: the accent's own, else a near-black that reads
+   * on every agent colour), edged like the arrow so it stands apart from a light page and a dark
+   * one alike.
    */
   .ly-tag {
     position: absolute;
@@ -73,7 +82,7 @@
     max-width: 12rem;
     overflow: hidden;
     padding: var(--space-2) var(--space-6);
-    color: color-mix(in srgb, var(--ly-color) 12%, black);
+    color: var(--ly-ink, color-mix(in srgb, var(--ly-color) 4%, var(--pointer-outline)));
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     font-weight: var(--weight-medium);
@@ -81,7 +90,10 @@
     text-overflow: ellipsis;
     background: var(--ly-color);
     border-radius: var(--r-full);
-    box-shadow: 0 0 0 var(--hair) var(--knob);
+    box-shadow:
+      0 0 0 1px var(--pointer-rim),
+      0 0 0 2px var(--pointer-outline),
+      0 1px 3px 1px color-mix(in srgb, var(--pointer-outline) 40%, transparent);
     /* Beside the smaller arrow it keeps its size: a name too small to read says nothing. */
     [data-small] & {
       top: 0.875rem;
@@ -98,6 +110,8 @@
     height: 2.5rem;
     border: 2px solid var(--ly-color);
     border-radius: var(--r-full);
+    /* A pale colour's ring still shows on a white page. */
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--pointer-outline) 35%, transparent);
   }
 
   .ly-ring {

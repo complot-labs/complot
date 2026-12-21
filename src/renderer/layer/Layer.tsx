@@ -25,7 +25,7 @@ import {
   pointerAfter,
 } from '../../shared/layer';
 import { Icon } from '../ui/Icon';
-import { AgentPointer, restIn, useJustActed } from './Pointer';
+import { AgentPointer, pointerColor, restIn, useJustActed } from './Pointer';
 
 interface LayerBridge {
   onModel(listener: (model: unknown) => void): void;
@@ -133,11 +133,7 @@ export function Layer() {
           };
   }
   return (
-    <div
-      className="ly-root"
-      data-side={model.side}
-      style={{ '--ly-color': `var(--agent-${model.color})` } as CSSProperties}
-    >
+    <div className="ly-root" data-side={model.side} style={pointerColor(model.color)}>
       {box !== null && (
         <div className="ly-box" style={box}>
           {model.folded ? (

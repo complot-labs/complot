@@ -27,6 +27,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication } from '@playwright/test';
 import { buildApp, hostPid, launchApp, ROOT, removeDir, untilGone } from './lib/app.ts';
+import { Poster } from './lib/post-keys.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -36,6 +37,8 @@ const { values } = parseArgs({
     'no-build': { type: 'boolean', default: false },
     shots: { type: 'string' },
     modes: { type: 'string', default: 'ask,config' },
+    pages: { type: 'string', default: 'light' },
+    keys: { type: 'boolean', default: false },
   },
 });
 if (values.model === undefined || !values.model.endsWith('free')) {
@@ -80,9 +83,14 @@ let n = 0; document.getElementById('check').onclick = () => { n++; document.getE
 </body></html>`;
 const server = createServer((request, response) => {
   const path = (request.url ?? '/').split('?')[0];
-  if (path === '/' || path === '/shop.html') {
+  if (path === '/' || path === '/shop.html' || path === '/dark.html') {
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(SHOP);
+    // The same page on a black ground: the pointer must part from both.
+    response.end(
+      path === '/dark.html'
+        ? SHOP.replace('color:#1d1d1f;background:#fff', 'color:#ececec;background:#0b0b0c')
+        : SHOP,
+    );
     return;
   }
   response.statusCode = 404;
@@ -95,7 +103,10 @@ const site = `http://shop.test:${port}`;
 const LOOK = 'Look at the page in the side panel and tell me its heading and any console error.';
 const PRESS = 'Press the button on the page in the side panel.';
 const modes = values.modes.split(',').filter((mode) => mode === 'ask' || mode === 'config');
-const THREADS = modes.map((mode) => ({ mode, turns: [LOOK, PRESS] }));
+const pages = values.pages.split(',').filter((name) => name === 'light' || name === 'dark');
+const THREADS = modes.flatMap((mode) =>
+  pages.map((shade) => ({ mode, shade, turns: [LOOK, PRESS] })),
+);
 
 const { app, page } = await launchApp({
   dataDir: join(work, 'data'),
@@ -211,28 +222,16 @@ interface Probe {
   idle: boolean;
   x: number;
   y: number;
+  /** The pointer layer's opacity as drawn now: 1 is fully in view. */
+  opacity: number;
 }
 const PROBE = `(() => {
   const p = document.querySelector('.ly-pointer');
   const l = document.querySelector('.ly-pointer-layer');
   if (p === null || l === null) return null;
   const m = /translate\\(([-\\d.]+)px, ([-\\d.]+)px\\)/.exec(p.style.transform) || [];
-  return { kind: p.dataset.kind, idle: l.hasAttribute('data-idle'), x: Number(m[1]), y: Number(m[2]) };
+  return { kind: p.dataset.kind, idle: l.hasAttribute('data-idle'), x: Number(m[1]), y: Number(m[2]), opacity: Number(getComputedStyle(l).opacity) };
 })()`;
-const freeze = (at: number) => `(() => {
-  if (document.querySelector('.ly-pointer') === null) return null;
-  const list = document.getAnimations();
-  for (const a of list) {
-    if (a instanceof CSSTransition) { a.finish(); continue; }
-    const d = Number(a.effect?.getTiming().duration) || 0;
-    a.currentTime = d * ${at};
-    a.pause();
-  }
-  return list.length;
-})()`;
-const thaw =
-  "(() => { if (document.querySelector('.ly-pointer') === null) return null; for (const a of document.getAnimations()) a.play(); return 0; })()";
-
 /** Where the side panel's page sits in the window. */
 async function pageRect(): Promise<{ x: number; y: number; width: number; height: number }> {
   return page
@@ -265,32 +264,138 @@ async function allow(): Promise<string> {
 }
 
 /**
- * Waits for the pointer to show a press over the side panel's page, holds it still and takes
- * its picture, the part around it too. Gives up a few seconds after the turn ended.
+ * Waits for the pointer to show a press over the side panel's page and takes its picture once it
+ * is in full view (nothing held still), then another two seconds later: the part around it, and
+ * the whole window. Gives up a few seconds after the turn ended.
  */
 async function catchPointer(name: string, ended: () => boolean): Promise<Probe | null> {
   let endedAt = 0;
   for (;;) {
     const seen = await layerEval<Probe>(PROBE).catch(() => null);
     if (seen !== null && seen.kind === 'click' && !seen.idle) {
-      await layerEval(freeze(0.22));
+      // Its fade in (a few hundred ms) ends before the picture: the press as the eye sees it.
+      let full = seen;
+      const seenAt = Date.now();
+      while (full.opacity < 0.99 && Date.now() - seenAt < 1000) {
+        await new Promise((done) => setTimeout(done, 30));
+        full = (await layerEval<Probe>(PROBE).catch(() => null)) ?? full;
+      }
+      say(`  pressed, in full view after ${Date.now() - seenAt} ms: ${JSON.stringify(full)}`);
+      const at = Date.now();
       const rect = await pageRect();
-      const held = (await layerEval<Probe>(PROBE)) ?? seen;
-      await shot(app, name, {
-        x: rect.x + held.x - 220,
-        y: rect.y + held.y - 140,
-        width: 480,
-        height: 300,
-      });
-      await layerEval(thaw);
-      return held;
+      const near = { x: rect.x + seen.x - 220, y: rect.y + seen.y - 140, width: 480, height: 300 };
+      await shot(app, name, near);
+      await new Promise((done) => setTimeout(done, Math.max(0, 2000 - (Date.now() - at))));
+      const later = await layerEval<Probe>(PROBE).catch(() => null);
+      await shot(app, `${name}-2s`, near);
+      say(`  2 s later (${Date.now() - at} ms): ${JSON.stringify(later)}`);
+      return seen;
     }
     if (ended()) {
       endedAt ||= Date.now();
       if (Date.now() - endedAt > 6000) return null;
     }
-    await new Promise((done) => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 50));
   }
+}
+
+/**
+ * The person types in the composer while the agent looks at and presses on the side panel's page
+ * (`--keys`, both turns: the pointer's layer is made and loads in the first):
+ * real key messages posted to the app's window (`lib/post-keys.ts`), one every 40 ms from before
+ * the turn starts until six seconds after it ends (the pointer's seconds and its view going).
+ * Says how many keys the composer holds, every key heard outside it, and every web contents that
+ * took or lost the keyboard meanwhile (the window's own, the pointer's layer, the page).
+ */
+let poster: Poster | null = null;
+async function typeThrough(name: string, ended: () => boolean): Promise<void> {
+  if (poster === null) {
+    const hwnd = await app.evaluate(({ app: electronApp, BrowserWindow, webContents }) => {
+      const g = globalThis as unknown as { __focus: string[]; __t0: number };
+      g.__focus = [];
+      g.__t0 = Date.now();
+      const appId = BrowserWindow.getAllWindows()[0]?.webContents.id;
+      const watch = (wc: Electron.WebContents): void => {
+        const who = (): string =>
+          wc.id === appId ? 'app' : wc.getURL().includes('layer.html') ? 'layer' : `page#${wc.id}`;
+        wc.on('focus', () => void g.__focus.push(`${Date.now()} focus ${who()}`));
+        wc.on('blur', () => void g.__focus.push(`${Date.now()} blur ${who()}`));
+        wc.on('did-finish-load', () => void g.__focus.push(`${Date.now()} loaded ${who()}`));
+      };
+      for (const wc of webContents.getAllWebContents()) watch(wc);
+      electronApp.on('web-contents-created', (_event, wc) => watch(wc));
+      const handle = BrowserWindow.getAllWindows()[0]?.getNativeWindowHandle();
+      return handle === undefined ? '0' : handle.readBigUInt64LE(0).toString();
+    });
+    poster = new Poster(hwnd);
+    await poster.ready();
+  }
+  const composer = page.locator('.code-main [role="textbox"]');
+  // A real press on the composer, as the person's: the page may hold the keyboard (its address
+  // was typed), and a scripted press does not move it from there.
+  const box = await composer.boundingBox({ timeout: 10_000 });
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  if (box === null) throw new Error('the composer is not on screen');
+  await poster.press(
+    Math.round((box.x + box.width / 2) * ratio),
+    Math.round((box.y + box.height / 2) * ratio),
+  );
+  await page.waitForTimeout(300);
+  const front = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    return { window: win?.isFocused() ?? false, app: win?.webContents.isFocused() ?? false };
+  });
+  if (!front.window || !front.app)
+    throw new Error(`the composer has not the keyboard: ${JSON.stringify(front)}`);
+  await page.evaluate(() => {
+    const g = window as unknown as { __heard: [number, string][]; __listening?: boolean };
+    g.__heard = [];
+    // One listener for the whole run: each turn starts a new list.
+    if (g.__listening === true) return;
+    g.__listening = true;
+    window.addEventListener(
+      'keypress',
+      (event) => {
+        if (event.key !== 'q') return;
+        const at = event.target as HTMLElement;
+        const box = at.closest?.('.code-main [role="textbox"]') !== null;
+        g.__heard.push([Date.now(), box ? 'box' : `${at.tagName}.${at.className}`.slice(0, 60)]);
+      },
+      true,
+    );
+  });
+  const startedAt = Date.now();
+  let sent = 0;
+  let endedAt = 0;
+  for (;;) {
+    await poster.type('q', 10, 40);
+    sent += 10;
+    if (ended()) endedAt ||= Date.now();
+    if (endedAt > 0 && Date.now() - endedAt > 6000) break;
+    if (Date.now() - startedAt > 300_000) break;
+  }
+  await page.waitForTimeout(400);
+  const held = ((await composer.textContent()) ?? '').split('q').length - 1;
+  const heard = await page.evaluate(
+    () => (window as unknown as { __heard: [number, string][] }).__heard,
+  );
+  const away = heard.filter(([, where]) => where !== 'box');
+  const moves = await app.evaluate((_electron, since) => {
+    const g = globalThis as unknown as { __focus: string[] };
+    return g.__focus.filter((line) => Number(line.split(' ')[0]) >= since);
+  }, startedAt);
+  const layerSeen = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().some((wc) => wc.getURL().includes('layer.html')),
+  );
+  say(
+    `  ${name}: typed ${sent} keys over ${Date.now() - startedAt} ms; the composer holds ${held}; heard by the app ${heard.length}, outside the composer ${away.length}${away.length > 0 ? ` ${JSON.stringify(away.slice(0, 5))}` : ''}`,
+  );
+  say(
+    `  ${name}: the keyboard and loads while typing: ${moves.length === 0 ? 'none' : moves.map((line) => line.replace(/^\d+/, (at) => `+${Number(at) - startedAt}ms`)).join(', ')}; the pointer's layer was made: ${layerSeen}`,
+  );
+  await composer.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
 }
 
 const summary: string[] = [];
@@ -314,7 +419,10 @@ try {
 
   for (const [t, wanted] of THREADS.entries()) {
     const threadId = record().threads?.[t]?.id ?? '';
-    const tag = wanted.mode;
+    const tag =
+      pages.length === 1 && wanted.shade === 'light'
+        ? wanted.mode
+        : `${wanted.shade}-${wanted.mode}`;
     say(`thread ${t + 1} (${tag}) ${threadId}`);
     await page.locator(`[data-thread="${threadId}"]`).first().click();
     await page.waitForTimeout(1200);
@@ -330,7 +438,7 @@ try {
     const address = page.locator('#dock-body').getByLabel('Address');
     await address.waitFor({ timeout: 30_000 });
     await address.click();
-    await address.fill(`${site}/shop.html`);
+    await address.fill(`${site}/${wanted.shade === 'dark' ? 'dark' : 'shop'}.html`);
     await page.keyboard.press('Enter');
     await page.waitForFunction(
       () =>
@@ -349,6 +457,14 @@ try {
       // The pointer on the press: watched from the turn's start, whether a card comes first or not.
       const pointer =
         n === 1 ? catchPointer(`${tag}-${n + 1}-pointer`, done) : Promise.resolve(null);
+      // Keys typed in the composer throughout each turn, where no card asks (`--keys`).
+      const typing =
+        values.keys && wanted.mode === 'config'
+          ? typeThrough(`${tag}-${n + 1}-keys`, done).catch((error: unknown) => {
+              failed = true;
+              say(`FAIL keys: ${(error as Error).message}`);
+            })
+          : Promise.resolve();
       writeFileSync(`${go}.${t + 1}.${n + 1}`, '');
       spent(`${tag} ${n + 1}`, prompt);
       const pressed: string[] = [];
@@ -380,6 +496,7 @@ try {
       const probe = await pointer;
       if (n === 1) say(`  pointer: ${probe === null ? 'not caught' : JSON.stringify(probe)}`);
       await until('the turn to end', () => (done() ? true : null), 300_000);
+      await typing;
       await page.waitForTimeout(1500);
       // The turn's steps, opened: what each says is in the picture.
       for (const fold of await page.locator('.th-row[data-group][aria-expanded="false"]').all()) {
@@ -410,6 +527,8 @@ try {
     }
   }
   for (const line of summary) say(line);
+  // Set inside `typeThrough`: the compiler sees only its first value here.
+  (poster as Poster | null)?.stop();
   await app.close().catch(() => undefined);
   await untilGone(pid);
   server.close();
