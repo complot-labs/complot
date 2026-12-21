@@ -1,4 +1,4 @@
-import type { ComposerChip, ComposerDraft } from '../types';
+import type { ComposerChip, ComposerDraft, NoteChip } from '../types';
 import { type Doc, fromDraft, newChipId } from './doc';
 
 /**
@@ -51,9 +51,44 @@ function parseChip(value: unknown): ComposerChip | null {
       const text = str(value.text, MAX_TEXT);
       return text === null ? null : { kind: 'text', id, text };
     }
+    case 'note': {
+      const selection = parseSelection(value.selection);
+      return selection === null ? null : { kind: 'note', id, selection };
+    }
     default:
       return null;
   }
+}
+
+const MAX_NOTE = 20_000;
+
+function lineNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 10_000_000
+    ? value
+    : null;
+}
+
+/** The lines and the note a note chip sends, checked as the host checks them. */
+function parseSelection(value: unknown): NoteChip['selection'] | null {
+  if (!isRecord(value) || value.kind !== 'selection') return null;
+  const path = str(value.path, MAX_PATH);
+  const text = str(value.text, MAX_TEXT);
+  const startLine = lineNumber(value.startLine);
+  const endLine = lineNumber(value.endLine);
+  const note = value.note === null ? null : str(value.note, MAX_NOTE);
+  if (path === null || path === '' || text === null || startLine === null || endLine === null) {
+    return null;
+  }
+  if (note === null && value.note !== null) return null;
+  return {
+    kind: 'selection',
+    path,
+    startLine,
+    endLine,
+    text,
+    note,
+    ...(value.on === 'removed' || value.on === 'file' ? { on: value.on } : {}),
+  };
 }
 
 /** A saved draft, checked. `null` when it is not one. */
