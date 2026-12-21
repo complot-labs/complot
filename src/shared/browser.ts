@@ -19,12 +19,14 @@ import { choice, flag, integer } from './setting';
 // ------------------------------------------------------------------ profiles
 
 /**
- * Whose browser: the person's own (the Code side panel), or one per agent so
+ * Whose browser: the person's own (the Code side panel), the phone of the
+ * Device tab (an app's web build, told it is on a phone), or one per agent so
  * each agent keeps its own logins. Each profile is its own storage partition.
  */
-export type ProfileId = 'person' | `agent:${string}`;
+export type ProfileId = 'person' | 'device' | `agent:${string}`;
 
 export const PERSON_PROFILE: ProfileId = 'person';
+export const DEVICE_PROFILE: ProfileId = 'device';
 
 /**
  * What the browser toolset answers to typing into a password or a one-time-code
@@ -43,13 +45,16 @@ export function agentProfile(agentId: string): ProfileId {
 
 export function parseProfile(value: unknown): ProfileId | null {
   if (value === 'person') return 'person';
+  if (value === 'device') return 'device';
   if (typeof value !== 'string' || !value.startsWith('agent:')) return null;
   return AGENT_ID.test(value.slice(6)) ? (value as ProfileId) : null;
 }
 
 /** The persistent storage partition of a profile. */
 export function partitionOf(profile: ProfileId): string {
-  return profile === 'person' ? 'persist:browser-person' : `persist:agent-${profile.slice(6)}`;
+  if (profile === 'person') return 'persist:browser-person';
+  if (profile === 'device') return 'persist:browser-device';
+  return `persist:agent-${profile.slice(6)}`;
 }
 
 /** How much an agent may do without asking. `free` asks nothing and is marked unrestricted. */
@@ -393,6 +398,8 @@ export type ViewsToMain =
        * whole rect's size, so nothing in it moves or reflows. Absent, none.
        */
       readonly foot?: number;
+      /** The page's corners are rounded by this much (a phone's screen). Absent, square. */
+      readonly radius?: number;
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }

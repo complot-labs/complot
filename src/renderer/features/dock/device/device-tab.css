@@ -1,0 +1,114 @@
+/*
+ * The Device tab of the side panel: the tool row's controls, the stage the
+ * phone stands on (the panel's own surface, nothing painted under it), the
+ * phone itself, the states without a page and the code to scan.
+ */
+
+/*
+ * This sheet can land in a chunk the page links before the main stylesheet;
+ * the first layer named anywhere fixes the order of all of them.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .dv-root {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The phone stands in the middle of what the row leaves; it never paints a surface of its own. */
+  .dv-stage {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-16);
+    overflow: hidden;
+  }
+
+  /*
+   * The phone: a black body around the glass, its corners the screen's plus the
+   * border. The page inside is a native view placed exactly on `.dv-screen`.
+   */
+  .dv-phone {
+    display: flex;
+    flex: none;
+    box-sizing: content-box;
+    background: #050506; /* design-guard: allow the phone's own body is black glass, in either theme */
+    box-shadow: 0 0 0 var(--hair) var(--line);
+  }
+  .dv-screen {
+    display: flex;
+    flex: none;
+    overflow: hidden;
+    background: #000; /* design-guard: allow an unlit screen is black until the page draws */
+  }
+
+  .dv-note {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: center;
+  }
+
+  /* The server's own words, as it wrote them. */
+  .dv-words {
+    max-width: 100%;
+    margin: 0;
+    padding: var(--space-8) var(--space-12);
+    overflow-x: auto;
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    line-height: var(--type-code-line);
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .dv-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-12);
+    max-width: 100%;
+  }
+
+  /* The code to scan: dark modules on light, whatever the theme, so a camera reads it. */
+  .dv-code {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-4);
+  }
+  .dv-code svg {
+    display: block;
+    width: 184px; /* design-guard: allow the code's size: 37 modules of 5 px with its margin */
+    height: 184px; /* design-guard: allow the code's size: 37 modules of 5 px with its margin */
+    border-radius: var(--r-md);
+  }
+  .dv-code-light {
+    fill: #fff; /* design-guard: allow a code to scan is dark on white in either theme */
+  }
+  .dv-code-dark {
+    fill: #000; /* design-guard: allow a code to scan is dark on white in either theme */
+  }
+  .dv-code-link {
+    max-width: 220px; /* design-guard: allow the address under the code, as wide as the code and a little more */
+    overflow-wrap: anywhere;
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-align: center;
+  }
+}

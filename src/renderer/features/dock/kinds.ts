@@ -51,8 +51,12 @@ export type Route =
 export interface DockKindExtra {
   /** Several tabs of this kind can be open. Default: one. */
   readonly multiple?: boolean;
-  /** One tab opens by itself in every thread, until the person closes it. Default: true. */
-  readonly home?: boolean;
+  /**
+   * One tab opens by itself in every thread, until the person closes it. Default: true.
+   * A function decides per thread (the Device tab: only in an app's folder); the kind
+   * registers itself again when its answer changes, so every panel reads it anew.
+   */
+  readonly home?: boolean | ((context: ThreadContext) => boolean);
   /** Listed in the `+` menu. Default: true. */
   readonly addable?: boolean;
   /** The body of one tab. Mounted only while the tab is in front. */
@@ -138,7 +142,7 @@ export function kindInfos(kinds: readonly DockKind[], context: ThreadContext): K
   return kinds.map(({ seam, extra }) => ({
     id: seam.id,
     order: seam.order,
-    home: extra?.home ?? true,
+    home: typeof extra?.home === 'function' ? extra.home(context) : (extra?.home ?? true),
     multiple: extra?.multiple ?? false,
     applies: seam.when === undefined || seam.when(context),
   }));

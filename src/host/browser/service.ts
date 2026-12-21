@@ -69,6 +69,16 @@ export interface BrowserService {
    * Optional: test doubles leave the page watches out.
    */
   partOf?(call: BrowserCall, what: string | null, tabId: string | null): Promise<PartFound>;
+  /**
+   * One debugger command on a page of the Device tab's own browser (its
+   * emulation of a phone). The caller makes sure the page is one of them.
+   * Optional: test doubles leave it out.
+   */
+  cdp?(
+    tabId: string,
+    method: string,
+    params: Readonly<Record<string, unknown>> | null,
+  ): Promise<unknown>;
   /** The pages watches keep (`watch-pages.ts`). */
   readonly watchPages?: WatchPagesService;
 }

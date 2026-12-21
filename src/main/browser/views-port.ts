@@ -89,6 +89,7 @@ export class ViewsPort {
           message.readOnly === true,
           message.rest === true,
           message.foot ?? 0,
+          message.radius ?? 0,
         );
         return;
       case 'stillShown': {
@@ -143,9 +144,11 @@ export class ViewsPort {
     readOnly: boolean,
     rest: boolean,
     foot: number,
+    radius: number,
   ): void {
     const tab = this.#engine.find(tabId);
     if (tab === undefined) return;
+    if (rect !== null) tab.setRadius(radius);
     if (rect === null) this.#placed.delete(tabId);
     else this.#placed.add(tabId);
     const focus = rect !== null && this.#focusWanted.delete(tabId);
@@ -191,6 +194,13 @@ function parse(raw: unknown): ViewsToMain | null {
       }
       const rect = m.rect === null ? null : parseRect(m.rect);
       if (rect === undefined) return null;
+      const radius = m.radius;
+      if (
+        radius !== undefined &&
+        (typeof radius !== 'number' || !Number.isFinite(radius) || radius < 0 || radius > 400)
+      ) {
+        return null;
+      }
       return {
         type: 'place',
         tabId: m.tabId,
@@ -199,6 +209,7 @@ function parse(raw: unknown): ViewsToMain | null {
         ...(m.readOnly === true ? { readOnly: true } : {}),
         ...(m.rest === true ? { rest: true } : {}),
         ...(typeof foot === 'number' && foot > 0 ? { foot } : {}),
+        ...(typeof radius === 'number' && radius > 0 ? { radius } : {}),
       };
     }
     case 'focus':

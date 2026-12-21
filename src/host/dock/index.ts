@@ -36,7 +36,8 @@ export default defineDomain('dock', {
         await terminal.close(info.id).catch(() => undefined);
       }
       for (const tab of layout?.tabs ?? []) {
-        const tabId = tab.kind === 'browser' ? tab.state.tabId : undefined;
+        // The browser's pages and the Device tab's page.
+        const tabId = tab.kind === 'browser' || tab.kind === 'device' ? tab.state.tabId : undefined;
         if (typeof tabId === 'string') await browser.close(tabId);
       }
     };

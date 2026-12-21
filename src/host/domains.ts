@@ -29,6 +29,7 @@ export const hostDomains: {
   onboarding: () => import('./onboarding'),
   code: () => import('./code'),
   dock: () => import('./dock'),
+  device: () => import('./device'),
   ship: () => import('./ship'),
   media: () => import('./media'),
   toolUpdates: () => import('./toolUpdates'),

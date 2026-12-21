@@ -43,6 +43,8 @@ export interface BrowserViewProps {
    * whole size, so nothing in it moves or reflows.
    */
   readonly foot?: number;
+  /** The page's corners are rounded by this much (a phone's screen). */
+  readonly radius?: number;
   readonly className?: string;
 }
 
@@ -60,6 +62,7 @@ export function BrowserView({
   frozen = false,
   agentSize = false,
   foot = 0,
+  radius = 0,
   className = '',
 }: BrowserViewProps) {
   const s = useStrings(browserViewStrings);
@@ -105,7 +108,9 @@ export function BrowserView({
             }
           : null;
       const key =
-        rect === null ? 'none' : `${rect.x},${rect.y},${rect.width},${rect.height},${foot}`;
+        rect === null
+          ? 'none'
+          : `${rect.x},${rect.y},${rect.width},${rect.height},${foot},${radius}`;
       if (key === last) return;
       // Frozen, the page stays where it was placed when the drag began: no reflow per move.
       if (frozen && last !== '') return;
@@ -117,6 +122,7 @@ export function BrowserView({
         covered: isCovered,
         ...(readOnly ? { readOnly: true } : {}),
         ...(rect === null ? rest : foot > 0 ? { foot } : {}),
+        ...(rect !== null && radius > 0 ? { radius } : {}),
       });
     };
     const tick = (): void => {
@@ -154,7 +160,7 @@ export function BrowserView({
       for (const name of events) document.removeEventListener(name, moved, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered, readOnly, frozen, agentSize, foot]);
+  }, [tabId, live, isCovered, readOnly, frozen, agentSize, foot, radius]);
 
   // Off screen when this box goes away.
   useEffect(

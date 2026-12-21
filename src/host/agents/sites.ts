@@ -197,7 +197,7 @@ export class SiteSignIns {
 
   /** Whether a page of this browser is on a site the person signed in to there. */
   signedIn(profile: ProfileId, url: string): boolean {
-    if (profile === 'person') return false;
+    if (!profile.startsWith('agent:')) return false;
     const agentId = profile.slice(6);
     return this.#o.apps
       .sitesOf(agentId)

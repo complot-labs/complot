@@ -2,6 +2,7 @@ import {
   BaseWindow,
   type BrowserWindow,
   type NavigationEntry,
+  nativeImage,
   type Session,
   View,
   WebContentsView,
@@ -70,6 +71,10 @@ export class Tab {
    */
   #overlay: { view: View; place: (size: Size) => Rect | null } | null = null;
   #liveVisible = true;
+  /** The page's corner radius where it is shown (a phone's screen); 0 is square. */
+  #radius = 0;
+  /** The device the page was told it is on (its CSS size and its shrink), while the debugger holds it. */
+  #emulated: { width: number; height: number; scale: number } | null = null;
   #home: BaseWindow | null = null;
   #placement: Placement | null = null;
   #size: { width: number; height: number } = { ...AGENT_VIEWPORT };
@@ -177,6 +182,7 @@ export class Tab {
     });
     keepOwnNavigationRules(view.webContents);
     this.#view = view;
+    if (this.#radius > 0) view.setBorderRadius(this.#radius);
     this.#hooks.woke(this, view.webContents);
     this.#wire(view.webContents);
     this.#mount();
@@ -213,6 +219,7 @@ export class Tab {
     }
     this.#view = null;
     this.#debuggerOn = false;
+    this.#emulated = null;
     this.#state.loading = false;
     this.#hooks.log.info('tab asleep', { tab: this.id });
     this.#hooks.changed(this);
@@ -261,6 +268,13 @@ export class Tab {
     else this.#fit(view);
   }
 
+  /** Rounds the page's corners where it is shown (a phone's screen of the Device tab); 0, square. */
+  setRadius(radius: number): void {
+    if (this.#radius === radius) return;
+    this.#radius = radius;
+    this.#view?.setBorderRadius(radius);
+  }
+
   /** Hides or shows the live view where it is placed (the still-image swap). */
   setLiveVisible(visible: boolean): void {
     this.#liveVisible = visible;
@@ -298,6 +312,26 @@ export class Tab {
     const contents = this.contents;
     if (contents === null) return null;
     try {
+      // A page told it is a device is drawn shrunk into its view; the window's capture
+      // shrinks it again. Its own debugger draws the emulated screen as it is shown.
+      const emulated = this.#emulated;
+      if (emulated !== null && contents.debugger.isAttached()) {
+        const shot = (await contents.debugger.sendCommand('Page.captureScreenshot', {
+          format: 'jpeg',
+          quality: 80,
+          clip: {
+            x: 0,
+            y: 0,
+            width: emulated.width,
+            height: emulated.height,
+            scale: emulated.scale,
+          },
+        })) as { data?: string };
+        if (typeof shot.data === 'string') {
+          const image = nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
+          if (!image.isEmpty()) return image;
+        }
+      }
       const image = await contents.capturePage();
       return image.isEmpty() ? null : image;
     } catch {
@@ -352,6 +386,7 @@ export class Tab {
       }
       this.#debuggerOn = true;
     }
+    if (sessionId === null) this.#noteEmulation(method, params);
     if (!method.startsWith('Input.')) {
       return dbg.sendCommand(method, params ?? undefined, sessionId ?? undefined);
     }
@@ -363,6 +398,17 @@ export class Tab {
     } finally {
       this.#synthetic -= 1;
     }
+  }
+
+  /** The device size and shrink the page was told, for its still image. */
+  #noteEmulation(method: string, params: Record<string, unknown> | null): void {
+    if (method === 'Emulation.clearDeviceMetricsOverride') this.#emulated = null;
+    if (method !== 'Emulation.setDeviceMetricsOverride' || params === null) return;
+    const { width, height, scale } = params;
+    this.#emulated =
+      typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0
+        ? { width, height, scale: typeof scale === 'number' && scale > 0 ? scale : 1 }
+        : null;
   }
 
   find(text: string, forward: boolean, next: boolean): void {
@@ -563,6 +609,7 @@ export class Tab {
       this.#state.crashed = true;
       this.#state.loading = false;
       this.#debuggerOn = false;
+      this.#emulated = null;
       changed();
     });
     contents.on('found-in-page', (_event, result) => {
@@ -584,6 +631,7 @@ export class Tab {
     });
     contents.debugger.on('detach', (_event, reason) => {
       this.#debuggerOn = false;
+      this.#emulated = null;
       hooks.detached(this, reason);
     });
   }
