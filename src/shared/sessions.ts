@@ -290,6 +290,12 @@ export type Attachment =
       readonly text: string;
       /** A review note the person wrote on these lines. */
       readonly note: string | null;
+      /**
+       * What the lines are. Absent: lines of the file as it is now. `removed`:
+       * lines a change took away, numbered as the file was before it. `file`:
+       * the file as a whole (a picture, a binary file): no lines, no quote.
+       */
+      readonly on?: 'removed' | 'file';
     };
 
 // -------------------------------------------------------------------- items
