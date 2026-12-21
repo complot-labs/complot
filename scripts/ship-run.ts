@@ -834,32 +834,8 @@ async function hands(): Promise<void> {
     );
     say(`      git status: ${statusLine()}`);
   });
-
-  await step("undo this turn's changes, after it says what is lost", async () => {
-    await page.locator(ship('changes')).getByText('This turn', { exact: true }).click();
-    await page.waitForSelector(`${ship('changes')}[data-scope="turn"] .ship-line`);
-    await page.click(ship('undo-turn'));
-    await page.waitForSelector('.ui-dialog');
-    await shot('64-undo-turn-confirm');
-    await dialogButton('Undo').click();
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll('.ui-toast')].some((node) =>
-          node.textContent?.includes('restored'),
-        ),
-      undefined,
-      { timeout: 15_000 },
-    );
-    // Nothing is left to commit: the counts leave the header and the undo is not offered twice.
-    await page.waitForSelector(ship('chip'), { state: 'detached', timeout: 15_000 });
-    await page.waitForSelector(ship('turn-undone'));
-    // Nothing staged is left behind either: the branch is as it was before the turn.
-    await quietIs('Up to date');
-    await shot('65-turn-undone');
-    const left = git(root, 'diff', 'HEAD', '--stat');
-    say(`      working tree against HEAD after the undo: ${left === '' ? 'no difference' : left}`);
-    say(`      git status: ${statusLine()}`);
-  });
+  // Undoing a turn belongs to the Code section's own threads (`code.undoTurn`), which this page's
+  // stand-in thread is not: `live-code.ts` walks it.
   await closePanel();
 }
 

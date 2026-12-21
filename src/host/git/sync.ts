@@ -1,6 +1,7 @@
 import { RpcError } from '../../shared/rpc/errors';
 import { parseRemoteUrl } from '../hosting/remotes';
 import { TailBuffer } from './process';
+import { configValue } from './repo';
 import type { GitRunner } from './runner';
 
 /**
@@ -95,21 +96,53 @@ export async function fetchRemote(
   git: GitRunner,
   root: string,
   remote: string,
-  options: { signal?: AbortSignal; interactive?: false; refspec?: string } = {},
+  options: {
+    signal?: AbortSignal;
+    interactive?: false;
+    refspec?: string;
+    /**
+     * Fetched by the app on its own, not on a press: what the remote no longer has stays known
+     * here (nothing is deleted behind the person), submodules are left alone, and ssh gives up
+     * where it would ask.
+     */
+    background?: { readonly env: Readonly<Record<string, string>> };
+  } = {},
 ): Promise<void> {
   await git.run({
     cwd: root,
     args: [
       'fetch',
-      '--prune',
+      ...(options.background ? ['--no-prune', '--no-recurse-submodules'] : ['--prune']),
       '--quiet',
       '--',
       remote,
       ...(options.refspec ? [options.refspec] : []),
     ],
+    env: options.background?.env,
     signal: options.signal,
     timeoutMs: 2 * 60_000,
   });
+}
+
+/** Whether git reaches this address through ssh (`git@host:path`, `ssh://…`; not `C:\path`). */
+export function overSsh(url: string): boolean {
+  return /^ssh:\/\//i.test(url) || /^(?![a-z]:[\\/])[^/\\:]+:(?!\/\/)/i.test(url);
+}
+
+/**
+ * The environment of a fetch nobody asked for. `GitRunner` already keeps git and its credential
+ * helper from asking; ssh would still ask for a key's passphrase or about an unknown host, on a
+ * console nobody sees, and wait. A person's own ssh command is theirs and stays as it is.
+ */
+export async function quietFetchEnv(
+  git: GitRunner,
+  root: string,
+  url: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<Record<string, string>> {
+  if (!overSsh(url) || env.GIT_SSH_COMMAND || env.GIT_SSH) return {};
+  if ((await configValue(git, root, 'core.sshCommand')) !== null) return {};
+  return { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=15' };
 }
 
 export async function aheadBehind(

@@ -4,10 +4,8 @@ import type { QueuedMessage } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
-import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
 import { StatusLine } from '../thread';
 import { report } from './actions';
-
 import { waitingMessages } from './prep';
 import { codeStrings } from './strings';
 
@@ -84,7 +82,10 @@ export function PrepStatus({ workspace, onEditQueued }: PrepStatusProps) {
   };
 
   if (workspace.state === 'failed') {
-    const canRetry = workspace.failure?.code !== 'code.folder_missing' && workspace.repository;
+    // A thread that works in the project's own folder has no worktree to try again.
+    const canRetry =
+      workspace.repository &&
+      (workspace.kind === 'worktree' || workspace.failure?.code !== 'code.folder_missing');
     return (
       <div className="code-prep" data-tone="bad" role="status">
         <Icon name="triangle-alert" size={14} />
@@ -124,7 +125,7 @@ export function PrepStatus({ workspace, onEditQueued }: PrepStatusProps) {
         <StatusLine state="idle" queued={waiting} {...edit} onRemoveQueued={remove} />
       )}
       <div className="code-prep" role="status">
-        <WorkingIndicator size={14} />
+        <Icon name="terminal" size={14} />
         <span className="code-prep-text">{s.runningSetup}</span>
         <span className="code-prep-actions">
           {output !== '' && (
