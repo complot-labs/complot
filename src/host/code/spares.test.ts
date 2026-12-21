@@ -6,7 +6,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import type { GitService, GitServiceOptions } from '../git/service';
 import { gitService, type Sandbox, sandbox, silent } from '../git/testing/sandbox';
 import type { HostServices } from '../services';
-import { Spares } from './spares';
+import { repoKeyOf, Spares } from './spares';
 
 /**
  * The life of a spare worktree, with real git in throwaway repositories: made
@@ -38,6 +38,8 @@ function harness(
     readonly reuse?: Pick<GitServiceOptions, 'db' | 'dataDir'>;
     readonly copyFiles?: readonly string[];
     readonly recoverAfterMs?: number;
+    /** The base the project's settings name; null: what the folder shows. */
+    readonly baseBranch?: string | null;
   } = {},
 ): Harness {
   const box = options.box ?? sandbox();
@@ -52,7 +54,7 @@ function harness(
     projects: () => ({
       forFolder: () => ({
         name: 'Widgets',
-        baseBranch: null,
+        baseBranch: options.baseBranch ?? null,
         setupScript: null,
         copyFiles: options.copyFiles ?? [],
       }),
@@ -169,16 +171,17 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
     const steps: string[] = [];
     const { spare, ready } = await spares.take(project, null, never, (step) => steps.push(step));
     expect(ready).toBe(false);
-    expect(steps.at(-1)).toBe('worktree');
+    // The folder's own branch: no fetch on the way, and the copied file is its own step.
+    expect(steps).toEqual(['worktree', 'files']);
     expect(spares.has(project.id)).toBe(false);
     expect(await sparesOf(service, root)).toEqual([spare.path]);
-    // Detached at the fetched base, checked out, the configured file copied in.
-    expect(box.git(spare.path, 'rev-parse', 'HEAD')).toBe(
-      box.git(root, 'rev-parse', 'origin/main'),
-    );
+    // Detached at the commit the folder shows (the one not pushed yet), checked out, the
+    // configured file copied in.
+    expect(box.git(spare.path, 'rev-parse', 'HEAD')).toBe(box.git(root, 'rev-parse', 'HEAD'));
+    expect(existsSync(join(spare.path, '.gitignore'))).toBe(true);
     expect(() => box.git(spare.path, 'symbolic-ref', '-q', 'HEAD')).toThrow();
     expect(readFileSync(join(spare.path, '.env'), 'utf8')).toBe('TOKEN=not-a-real-value\n');
-    expect(spare).toMatchObject({ baseRef: 'origin/main', baseFull: 'refs/remotes/origin/main' });
+    expect(spare).toMatchObject({ baseRef: 'main', baseFull: 'refs/heads/main' });
     // Made ahead, it held nothing: quitting would not have asked about it.
     expect(held).toEqual([]);
 
@@ -191,7 +194,7 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
     spares.taken(spare);
     expect(taken).toMatchObject({
       branch: 'fix-the-login-timeout',
-      baseRef: 'origin/main',
+      baseRef: 'main',
       copied: ['.env'],
       setup: 'none',
       worktree: { path: spare.path, threadId: 'thread-1', managed: true },
@@ -399,9 +402,10 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
   });
 
   it('brings a base that moved along, and refreshes a spare that waited', async () => {
-    const { box, service, spares } = harness();
+    // A project that names its base starts from the remote's copy of it.
+    const { box, service, spares } = harness({ baseBranch: 'main' });
     const root = published(box);
-    const project = projectOf(root);
+    const project = projectOf(root, 'p1', 'main');
     spares.prepare(project, null);
     const { spare } = await spares.take(project, null, never, () => undefined);
 
@@ -496,5 +500,60 @@ describe('spare worktrees', { timeout: 120_000 }, () => {
     expect(box.git(x.worktree.path, 'rev-parse', '--git-common-dir')).toContain('one');
     expect(box.git(y.worktree.path, 'rev-parse', '--git-common-dir')).toContain('two');
     expect([x.branch, y.branch]).toEqual(['one', 'two']);
+  });
+
+  it('follows what the folder shows: another branch or commit there makes the spare again', async () => {
+    const { box, service, spares } = harness();
+    const root = published(box);
+    const project = projectOf(root);
+    const head = async () => {
+      const found = await service.folderHead(root);
+      if (found === null) throw new Error('no head');
+      return found;
+    };
+
+    const first = await head();
+    spares.prepare(project, null, first);
+    const made = await spares.take(project, null, never, () => undefined, first);
+    expect(made.spare).toMatchObject({ baseRef: 'main', head: first.head });
+    spares.drop(made.spare, repoKeyOf(project));
+
+    // The same head asked again keeps the spare; a commit in the folder makes another.
+    spares.prepare(project, null, first);
+    await eventually(
+      () => sparesOf(service, root),
+      (list) => list.length === 1,
+    );
+    const kept = await sparesOf(service, root);
+    spares.prepare(project, null, first);
+    expect(await sparesOf(service, root)).toEqual(kept);
+    box.write(root, 'src/more.ts', 'export const more = 1;\n');
+    box.git(root, 'add', '--all');
+    box.git(root, 'commit', '--quiet', '-m', 'More');
+    const second = await head();
+    expect(second.head).not.toBe(first.head);
+    const steps: string[] = [];
+    const taken = await spares.take(project, null, never, (step) => steps.push(step), second);
+    // The one made for the old commit is not this thread's: one is made at the new commit.
+    expect(taken.ready).toBe(false);
+    expect(taken.spare.head).toBe(second.head);
+    expect(steps).toEqual(['worktree']);
+    expect(existsSync(join(taken.spare.path, 'src', 'more.ts'))).toBe(true);
+    spares.drop(taken.spare, repoKeyOf(project));
+
+    // Another branch in the folder: the copy starts from that one.
+    box.git(root, 'switch', '--quiet', '-c', 'feat/other');
+    const third = await head();
+    expect(third.branch).toBe('feat/other');
+    const other = await spares.take(project, null, never, () => undefined, third);
+    expect(other.spare).toMatchObject({ baseRef: 'feat/other', baseFull: 'refs/heads/feat/other' });
+    spares.drop(other.spare, repoKeyOf(project));
+    // Every one given up is taken away before the test ends.
+    await eventually(
+      async () =>
+        (await sparesOf(service, root)).length +
+        [made, taken, other].filter((entry) => existsSync(entry.spare.path)).length,
+      (count) => count === 0,
+    );
   });
 });

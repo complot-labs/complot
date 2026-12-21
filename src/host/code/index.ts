@@ -1,6 +1,15 @@
 import { MAX_RUNS } from '../../shared/code-groups';
 import { RpcError } from '../../shared/rpc/errors';
-import { bool, idSegment, oneOf, record, refName, str, strArray } from '../git/validate';
+import {
+  bool,
+  folderPath,
+  idSegment,
+  oneOf,
+  record,
+  refName,
+  str,
+  strArray,
+} from '../git/validate';
 import { defineDomain } from '../kernel/domain';
 import { SESSION_ID } from '../sessions/earlier';
 import * as v from '../sessions/engine/validate';
@@ -119,6 +128,29 @@ export default defineDomain('code', {
         ),
       stopPreparation: (params) =>
         service.stopPreparation(threadId(params), record(params).startNow === true),
+      sendLater: (params) => {
+        const p = record(params);
+        const text = p.text;
+        if (typeof text !== 'string' || text.length > v.MAX_TEXT || text.includes('\0')) {
+          throw new RpcError('invalid_params', 'text must be text');
+        }
+        return service.sendLater(threadId(params), {
+          text,
+          attachments: v.attachments(p.attachments ?? []),
+        });
+      },
+      editLater: (params) => {
+        const p = record(params);
+        const text = p.text;
+        if (
+          text !== null &&
+          (typeof text !== 'string' || text.length > v.MAX_TEXT || text.includes('\0'))
+        ) {
+          throw new RpcError('invalid_params', 'text must be text or null');
+        }
+        return service.editLater(threadId(params), idSegment(p.id, 'id'), text);
+      },
+      dependencies: (params) => service.dependencies(folderPath(record(params).folder)),
       pin: (params) => {
         const pinned = record(params).pinned;
         if (typeof pinned !== 'boolean') {

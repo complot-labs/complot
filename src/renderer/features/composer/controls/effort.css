@@ -157,11 +157,15 @@
     border-radius: var(--r-full);
     background: var(--text);
     box-shadow: var(--shadow-thumb);
-    transition: box-shadow var(--dur-3) var(--ease-out);
+    /* Its ink changes only as a mode holds the track or lets it go: at the pill's own pace. */
+    transition:
+      box-shadow var(--dur-3) var(--ease-out),
+      background-color var(--dur-1) var(--ease-out);
   }
   /*
    * The tool's mode is on: the track is held. No level is in force, so the fill and the knob
-   * step back to the quiet inks and the track takes no press.
+   * step back to the quiet inks and the track takes no press. It is asleep the way Send is with
+   * nothing to send: flat, quiet, its shape kept, and it falls asleep and wakes as softly.
    */
   .effort-slider[data-held] {
     --effort-ink: color-mix(in srgb, var(--text) 10%, transparent);
@@ -176,7 +180,11 @@
     }
   }
 
-  /* The mode's row under the track: a glyph and the tool's word, a check while it is on. */
+  /*
+   * The mode's row under the track: a glyph and the tool's word, a check while it is on. On, its
+   * sign wears the accent, as what is live in the composer does (the caret, the ring, Send); with
+   * no accent chosen that is the ink.
+   */
   .effort-mode {
     width: 100%;
     margin-top: var(--space-2);
@@ -190,6 +198,9 @@
     &:focus-visible > .ui-icon,
     &[aria-checked="true"] > .ui-icon {
       color: var(--text);
+    }
+    &[aria-checked="true"] > .ui-icon:first-child {
+      color: var(--accent-text);
     }
     &:disabled {
       color: var(--text-4);

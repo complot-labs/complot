@@ -10,6 +10,7 @@
  */
 
 import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './code-groups';
+import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
 import type { Attachment, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
@@ -30,8 +31,14 @@ export type CodeErrorCode =
 /** Where a thread runs: the project folder itself, a worktree of its own, or a folder of its own with no project. */
 export type WorkspaceKind = 'root' | 'worktree' | 'scratch';
 
-/** What is happening while a worktree is being prepared. */
-export type WorkspaceStep = 'fetch' | 'worktree' | 'setup';
+/**
+ * What is happening while a thread's copy of the project is being made, in the
+ * order it happens: a base on the remote is fetched, the worktree is made and
+ * checked out, the files git ignores are copied in (environment files), the
+ * folder's uncommitted work is brought along, the project's setup script runs.
+ * A step that has nothing to do is never reported.
+ */
+export type WorkspaceStep = 'fetch' | 'worktree' | 'files' | 'changes' | 'setup';
 
 export interface WorkspaceFailure {
   /**
@@ -46,6 +53,18 @@ export interface WorkspaceFailure {
 }
 
 export interface PendingMessage {
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+  /**
+   * Messages written while the copy was being made: they wait behind the
+   * first one, in order, as queued messages do. Absent: none.
+   */
+  readonly next?: readonly WaitingMessage[];
+}
+
+/** A message that waits for a thread's copy and its first message. */
+export interface WaitingMessage {
+  readonly id: string;
   readonly text: string;
   readonly attachments: readonly Attachment[];
 }
@@ -134,7 +153,10 @@ export interface StartThreadParams {
    * been read (a project added a moment ago may still be read).
    */
   readonly workspace: 'root' | 'worktree' | 'default';
-  /** The branch a new worktree starts from; null: the remote's default branch. */
+  /**
+   * The branch a new worktree starts from; null: what the project folder
+   * shows (the branch checked out there, at its local commit).
+   */
   readonly baseRef: string | null;
   readonly providerId: ProviderId;
   readonly controls: Readonly<Record<string, string>>;
@@ -189,6 +211,29 @@ export interface CodeDomain {
       params: { readonly threadId: string; readonly startNow: boolean };
       result: void;
     };
+    /**
+     * A message written while the thread's copy is being made: it waits behind the
+     * first one and goes when its turn comes. A thread that is ready gets it as any message.
+     */
+    sendLater: {
+      params: {
+        readonly threadId: string;
+        readonly text: string;
+        readonly attachments: readonly Attachment[];
+      };
+      result: ThreadWorkspace;
+    };
+    /** Rewrites a message that waits for the copy; `text: null` takes it out. */
+    editLater: {
+      params: { readonly threadId: string; readonly id: string; readonly text: string | null };
+      result: ThreadWorkspace;
+    };
+    /**
+     * What a start in this folder would find of the project's packages: whether
+     * they are missing, and the install of its own package manager. Null when
+     * the folder is no package.
+     */
+    dependencies: { params: { readonly folder: string }; result: Dependencies | null };
     pin: {
       params: { readonly threadId: string; readonly pinned: boolean };
       result: ThreadWorkspace;

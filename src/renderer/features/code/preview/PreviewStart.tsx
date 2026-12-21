@@ -11,6 +11,8 @@ import { Tooltip } from '../../../ui/Tooltip';
 import { openTab, showTab } from '../../dock/actions';
 import type { DockTabProps } from '../../dock/kinds';
 import { giveIntent } from '../../dock/store';
+import { useInstallOffer } from '../install';
+import { codeStrings } from '../strings';
 import { panel } from '../workbench';
 import { noteTarget } from './store';
 import { previewStrings } from './strings';
@@ -32,6 +34,7 @@ const POLL_MS: Readonly<Record<PreviewServerStatus['state'], number>> = {
  */
 export default function PreviewStart({ tab, context, remember }: DockTabProps) {
   const s = useStrings(previewStrings);
+  const c = useStrings(codeStrings);
   const { start, sessionId } = readPreviewTab(tab.state);
   const shown = useWindowVisibility() !== 'hidden';
   const threadId = context.threadId;
@@ -87,9 +90,8 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
     };
   }, [shown, sessionId, threadId, tab.id, nudge]);
 
-  if (start === null) return null;
-
   const begin = async (): Promise<void> => {
+    if (start === null) return;
     try {
       setPressed(true);
       const info = await host.call('terminal.runScript', {
@@ -110,7 +112,17 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
   };
 
   const starting = pressed || status?.state === 'starting';
+  // A copy without its packages cannot start the server: the offer stands where Start would.
+  const offer = useInstallOffer({
+    root: start?.root ?? null,
+    context,
+    on: shown && !starting,
+    onInstalled: () => void begin(),
+  });
+  if (start === null) return null;
   const words = pressed ? [] : (status?.words ?? []);
+  const installing = !starting && offer.state === 'installing';
+  const missing = !starting && !installing && offer.missing === true;
   return (
     <div className="pv-root">
       <div className="dock-bar">
@@ -119,7 +131,17 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
         </span>
       </div>
       <EmptyState
-        line={starting ? s.starting : s.notRunning}
+        line={
+          starting
+            ? s.starting
+            : installing
+              ? c.installingPackages
+              : missing
+                ? offer.state === 'failed'
+                  ? c.installFailed
+                  : c.noPackages
+                : s.notRunning
+        }
         action={
           <div className="pv-state">
             {words.length > 0 && <pre className="pv-words">{words.join('\n')}</pre>}
@@ -133,12 +155,24 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
                   {s.showTerminal}
                 </Button>
               )
-            ) : (
-              <Tooltip label={start.command} side="top">
-                <Button variant="outline" icon="play" onClick={() => void begin()}>
-                  {s.start}
+            ) : installing ? (
+              offer.showTerminal !== null && (
+                <Button variant="outline" icon="terminal" onClick={offer.showTerminal}>
+                  {c.showInstall}
                 </Button>
-              </Tooltip>
+              )
+            ) : missing ? (
+              <Button variant="outline" icon="download" onClick={offer.install}>
+                {c.installPackages}
+              </Button>
+            ) : (
+              offer.missing === false && (
+                <Tooltip label={start.command} side="top">
+                  <Button variant="outline" icon="play" onClick={() => void begin()}>
+                    {s.start}
+                  </Button>
+                </Tooltip>
+              )
             )}
           </div>
         }

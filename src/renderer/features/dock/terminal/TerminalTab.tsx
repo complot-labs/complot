@@ -24,6 +24,8 @@ import { MiddleTruncate } from '../../../ui/Row';
 import { SplitButton } from '../../../ui/SplitButton';
 import { Splitter } from '../../../ui/Splitter';
 import { toast } from '../../../ui/Toast';
+import { copyTitle } from '../../code/place';
+import { useCopyName } from '../../code/use-place';
 import { messageTarget, panel, panelFill, usePanelFill } from '../../code/workbench';
 import { type FindCount, findCount } from '../../terminal/find';
 import { TerminalView, type TerminalViewHandle } from '../../terminal/TerminalView';
@@ -168,6 +170,7 @@ function TerminalBody({
   const s = useStrings(terminalTabStrings);
   const d = useStrings(dockStrings);
   const threadId = context.threadId;
+  const copy = useCopyName(threadId);
   const tabId = tab.id;
   const tabKey = `${threadId} ${tabId}`;
   const { sessions, ready } = useSessions();
@@ -599,12 +602,13 @@ function TerminalBody({
 
   // ------------------------------------------------------------- the view
 
+  const rootName = copy === null ? null : copyTitle(copy);
   const title =
     front === undefined
-      ? folderLabel(null, cwd)
+      ? folderLabel(null, cwd, rootName)
       : front.kind === 'task'
         ? front.title
-        : folderLabel(folderOf(front), cwd);
+        : folderLabel(folderOf(front), cwd, rootName);
   const latest = front?.status === 'running' ? front.urls[front.urls.length - 1] : undefined;
   const address =
     latest !== undefined && front !== undefined && !dismissed(front.id, latest) ? latest : null;

@@ -35,37 +35,7 @@ export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
   const whenBusy = useSetting('sessions.whenBusy');
   const keys = sendKey === 'enter' ? 'Enter' : 'Shift+Enter';
 
-  if (working) {
-    return (
-      <button type="button" className="composer-send" disabled aria-label={s.sending}>
-        <WorkingMark size={14} />
-      </button>
-    );
-  }
-  if (kind === 'stop') {
-    return (
-      <Tooltip label={s.stop} side="top">
-        <button
-          type="button"
-          className="composer-send"
-          data-kind="stop"
-          data-control="stop"
-          aria-label={s.stop}
-          onClick={onStop}
-        >
-          <StopGlyph />
-        </button>
-      </Tooltip>
-    );
-  }
-  if (kind === 'none') {
-    return (
-      <button type="button" className="composer-send" data-kind="send" disabled aria-label={s.send}>
-        <Icon name="arrow-up" />
-      </button>
-    );
-  }
-  if (kind === 'split') {
+  if (kind === 'split' && !working) {
     const usual = whenBusy === 'steer' ? s.steer : s.queue;
     return (
       <span className="composer-send-split">
@@ -106,18 +76,23 @@ export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
       </span>
     );
   }
-  const label = kind === 'queue' ? s.queue : s.send;
+  // One button through asleep, Send, Stop and a send on its way: the element stays, so what
+  // changes between them (its fill, its warmth, the arrow waking) is seen to change.
+  const stop = !working && kind === 'stop';
+  const asleep = working || kind === 'none';
+  const label = working ? s.sending : stop ? s.stop : kind === 'queue' ? s.queue : s.send;
   return (
-    <Tooltip label={label} keys={keys} side="top">
+    <Tooltip label={label} side="top" disabled={asleep} {...(stop ? {} : { keys })}>
       <button
         type="button"
         className="composer-send"
-        data-kind={kind}
-        data-control="send"
+        data-kind={working ? undefined : stop ? 'stop' : kind === 'none' ? 'send' : kind}
+        data-control={asleep ? undefined : stop ? 'stop' : 'send'}
+        disabled={asleep}
         aria-label={label}
-        onClick={() => onSend('auto')}
+        onClick={stop ? onStop : () => onSend('auto')}
       >
-        <Icon name="arrow-up" />
+        {working ? <WorkingMark size={14} /> : stop ? <StopGlyph /> : <Icon name="arrow-up" />}
       </button>
     </Tooltip>
   );
