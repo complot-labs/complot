@@ -3,7 +3,7 @@
  * and every style here is the thread's own, and no markup from the text is
  * ever injected: raw HTML in an answer is shown as the text it is.
  */
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { mediaKindOf } from '../../../../shared/media';
 import { Icon } from '../../../ui/Icon';
 import { Tooltip } from '../../../ui/Tooltip';
@@ -19,8 +19,6 @@ export interface RenderContext {
   readonly live: boolean;
   /** Words at or past this index fade in. */
   readonly fadeFrom: number;
-  /** How far a word at or past `fadeFrom` has faded in, 0 – 1, at this render. */
-  readonly fadeOf?: (index: number) => number;
   /** Counts the words of the block as they are drawn. */
   readonly words: { count: number };
   readonly onOpenLink: ((url: string) => void) | undefined;
@@ -32,13 +30,11 @@ export interface RenderContext {
 const SPACE = /(\s+)/;
 
 /**
- * A word that is fading in: its opacity is written by the render, one step per
- * reveal tick, never a CSS animation (that would draw at the display's rate).
+ * A word that is fading in carries this class: the style sheet runs the fade, in the frames
+ * the answer is drawn in anyway, and a span kept by its key lives through the drawings that
+ * follow, so the fade starts once.
  */
-function fadeStyle(index: number, context: RenderContext): CSSProperties | undefined {
-  const opacity = context.fadeOf?.(index) ?? 1;
-  return opacity >= 1 ? undefined : { opacity };
-}
+const FADING = 'th-word';
 
 function fileLink(ref: FileRef, text: ReactNode, key: string, context: RenderContext): ReactNode {
   return (
@@ -88,10 +84,7 @@ function words(text: string, key: string, context: RenderContext): ReactNode {
       plain = '';
     }
     out.push(
-      <span
-        key={`w${index}`}
-        style={index < context.fadeFrom ? undefined : fadeStyle(index, context)}
-      >
+      <span key={`w${index}`} className={index < context.fadeFrom ? undefined : FADING}>
         {content}
       </span>,
     );
@@ -193,7 +186,7 @@ export function renderInline(
         const index = context.live ? context.words.count++ : -1;
         const fade = context.live && index >= context.fadeFrom;
         const code = (
-          <code key={id} style={fade ? fadeStyle(index, context) : undefined}>
+          <code key={id} className={fade ? FADING : undefined}>
             {text}
           </code>
         );
