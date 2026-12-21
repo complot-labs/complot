@@ -18,6 +18,10 @@ export interface DeviceTabState {
   readonly tabId: string | null;
   /** The terminal the tab started the dev server in. */
   readonly sessionId: string | null;
+  /** The Android device shown (the debug bridge's serial). */
+  readonly serial: string | null;
+  /** The emulator device the tab started and shows once Android is up in it. */
+  readonly want: string | null;
 }
 
 const text = (value: unknown): string | null =>
@@ -25,23 +29,26 @@ const text = (value: unknown): string | null =>
 
 export function readDeviceState(raw: Readonly<Record<string, unknown>>): DeviceTabState {
   return {
-    source: 'web',
+    source: raw.source === 'android' ? 'android' : 'web',
     model: PHONES.some((phone) => phone.id === raw.model) ? (raw.model as string) : DEFAULT_PHONE,
     orientation: raw.orientation === 'landscape' ? 'landscape' : 'portrait',
     appearance: raw.appearance === 'dark' ? 'dark' : 'light',
     tabId: text(raw.tabId),
     sessionId: text(raw.sessionId),
+    serial: text(raw.serial),
+    want: text(raw.want),
   };
 }
 
 /**
  * A source of the device's screen. Each one says how it lets go of what it
- * holds when its tab closes: the web build's page today; a session that costs
- * by the minute later, which must always end with its tab.
+ * holds when its tab closes: the web build's page, the emulator the tab
+ * started; a session that costs by the minute later, which must always end
+ * with its tab.
  */
 export interface DeviceSource {
   readonly id: DeviceSourceId;
-  release(state: DeviceTabState): void;
+  release(state: DeviceTabState, tabId: string): void;
 }
 
 export const SOURCES: Readonly<Record<DeviceSourceId, DeviceSource>> = {
@@ -52,6 +59,13 @@ export const SOURCES: Readonly<Record<DeviceSourceId, DeviceSource>> = {
       if (state.tabId !== null) {
         void host.call('browser.close', { tabId: state.tabId }).catch(() => undefined);
       }
+    },
+  },
+  android: {
+    id: 'android',
+    // An emulator the tab started ends with it, by the bridge's own command. A phone stays on.
+    release: (_state, tabId) => {
+      void host.call('device.androidRelease', { tabId }).catch(() => undefined);
     },
   },
 };
