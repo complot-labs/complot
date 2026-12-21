@@ -49,7 +49,7 @@ export {
   type TimelineRowInfo,
 } from './Timeline';
 export { TurnFooter, type TurnFooterProps } from './TurnFooter';
-export { UserMessage, type UserMessageProps } from './UserMessage';
+export { UserAttachments, UserMessage, type UserMessageProps } from './UserMessage';
 export {
   WorkGroup,
   type WorkGroupProps,

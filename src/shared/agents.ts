@@ -1286,6 +1286,8 @@ export interface RoomMessage {
   /** A `limited` notice: when the member's plan limit resets, when known. */
   readonly resetsAt: number | null;
   readonly at: number;
+  /** What the person attached to their message (pictures, files); absent when nothing was. */
+  readonly attachments?: readonly Attachment[];
 }
 
 // ----------------------------------------------------------------- contract
@@ -1690,6 +1692,8 @@ export interface AgentsDomain {
         readonly text: string;
         readonly mentions: readonly string[];
         readonly replyTo?: string | null;
+        /** What the person attached: each woken member's tool takes it its own way. */
+        readonly attachments?: readonly Attachment[];
       };
       result: { readonly message: RoomMessage; readonly woken: number };
     };

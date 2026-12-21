@@ -1136,6 +1136,7 @@ export default defineDomain('agents', {
             str(p.text, 'text', 8000),
             idList(p.mentions, 'mentions'),
             p.replyTo === null || p.replyTo === undefined ? null : id(p.replyTo, 'replyTo'),
+            attachmentsOf(p.attachments ?? []),
           ),
         );
       },

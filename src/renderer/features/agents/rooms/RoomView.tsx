@@ -15,13 +15,15 @@ import { EmptyState } from '../../../ui/EmptyState';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import {
+  ChatDrop,
   Composer,
   type ComposerHandle,
   type ComposerMessage,
   type FileSearch,
 } from '../../composer';
+import { hostAttachSource } from '../../composer/host-attach';
 import { useHeaderNames, useSectionVisible } from '../../shell';
-import { Prose, ThreadStage } from '../../thread';
+import { Prose, ThreadStage, UserAttachments } from '../../thread';
 import { formatReset } from '../../thread/format';
 import { MicButton } from '../../voice/MicButton';
 import { RecorderStrip } from '../../voice/RecorderStrip';
@@ -85,11 +87,17 @@ function Quote({
   // What the person said needs no name: a quote without one is theirs.
   const name =
     message.agentId === null ? null : (agentOf(state, message.agentId)?.name ?? message.name);
+  // A picture sent alone is quoted by its name.
+  const said =
+    plainLine(message.text) ||
+    (message.attachments ?? [])
+      .map((attachment) => (attachment.kind === 'selection' ? attachment.path : attachment.name))
+      .join(', ');
   return (
     <span className="rm-quote">
       <Icon name="reply" size={12} />
       {name !== null && <span className="rm-quote-name">{name}</span>}
-      <span className="rm-quote-text">{plainLine(message.text).slice(0, 160)}</span>
+      <span className="rm-quote-text">{said.slice(0, 160)}</span>
     </span>
   );
 }
@@ -176,22 +184,27 @@ function MessageRow({
       <div className="ab-row ab-person" data-message={message.id} {...marks}>
         {quoted !== undefined && <Quote message={quoted} state={state} />}
         <div className="th-user">
+          {message.attachments !== undefined && message.attachments.length > 0 && (
+            <UserAttachments attachments={message.attachments} />
+          )}
           <div className="th-user-line">
-            <div className="th-user-bubble">
-              <div className="th-user-text">
-                {partsOf(message.text, members).map((part, index) =>
-                  part.mention === null ? (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
-                    <span key={index}>{part.text}</span>
-                  ) : (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
-                    <span key={index} className="rm-mention">
-                      {part.text}
-                    </span>
-                  ),
-                )}
+            {message.text !== '' && (
+              <div className="th-user-bubble">
+                <div className="th-user-text">
+                  {partsOf(message.text, members).map((part, index) =>
+                    part.mention === null ? (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
+                      <span key={index}>{part.text}</span>
+                    ) : (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
+                      <span key={index} className="rm-mention">
+                        {part.text}
+                      </span>
+                    ),
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
@@ -423,7 +436,7 @@ export function RoomView({ room }: { readonly room: Room }) {
 
   const send = async (message: ComposerMessage): Promise<void> => {
     const text = message.text.trim();
-    if (text === '') return;
+    if (text === '' && message.attachments.length === 0) return;
     const answered = replyTo;
     setReplyTo(null);
     try {
@@ -432,6 +445,7 @@ export function RoomView({ room }: { readonly room: Room }) {
         text,
         mentions: [...mentionsIn(text, members)],
         replyTo: answered?.id ?? null,
+        attachments: message.attachments,
       });
       addToTalk(posted);
     } catch (error) {
@@ -546,6 +560,7 @@ export function RoomView({ room }: { readonly room: Room }) {
               controls={[]}
               onControlChange={() => undefined}
               files={search}
+              attach={hostAttachSource}
               onSend={send}
               // While a member answers the field can stop it; a message still goes out at once.
               state={answering.length > 0 ? 'running' : 'idle'}
@@ -558,6 +573,7 @@ export function RoomView({ room }: { readonly room: Room }) {
             />
           }
         >
+          <ChatDrop composer={composer} />
           {talk?.phase === 'ready' && talk.messages.length > 0 && (
             <Talk
               room={room}
