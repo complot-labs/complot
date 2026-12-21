@@ -56,12 +56,14 @@ import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry, withTimeout } from 
 import type {
   AnswerParams,
   AskAnswer,
+  BeforeMessage,
   CarryContext,
   CarrySource,
   CreateThreadInput,
   ForkListener,
   LimitsRoute,
   LimitsSink,
+  MessageBefore,
   RequestScreen,
   ScreenedCall,
   SendGuard,
@@ -69,9 +71,11 @@ import type {
   SessionContribution,
   SessionContributor,
   SessionsEvent,
+  TurnNote,
   TurnOutcome,
 } from './service';
 import type { SessionStore, ThreadRecord } from './store';
+import { saysSignedOut, type TurnWait } from './turn-waits';
 import { clip, firstLine, type Writer } from './writer';
 
 type Methods = SessionsDomain['methods'];
@@ -135,6 +139,10 @@ interface ActiveTurn {
   renewed: boolean;
   /** This turn's new session heard the conversation so far, after a move (`moveThread`). */
   carried: boolean;
+  /** What the domains did and say before this turn's message; null until they were asked. */
+  before: readonly MessageBefore[] | null;
+  /** The tool said in this turn that its plan is at its limit, and when that resets if it said. */
+  limit: { readonly resetsAt: number | null } | null;
 }
 
 interface Runtime {
@@ -181,6 +189,12 @@ function abortError(): Error {
 /** A message a routine, a watch or a briefing sent on its schedule (not the person's, not an agent's reply). */
 function isFire(origin: MessageOrigin | null | undefined): boolean {
   return origin?.kind === 'routine' || origin?.kind === 'watch' || origin?.kind === 'briefing';
+}
+
+/** A task an agent handed to another one, on its way to it (not its answer coming back). */
+function isTask(origin: MessageOrigin | null | undefined): boolean {
+  if (origin?.kind !== 'agent') return false;
+  return origin.about?.kind === 'delegation' && origin.about.direction === 'task';
 }
 
 /**
@@ -232,7 +246,9 @@ export class SessionEngine {
   readonly #runtimes = new Map<string, Runtime>();
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
+  readonly #turnNotes = new Set<TurnNote>();
   readonly #carrySources = new Set<CarrySource>();
+  readonly #befores = new Set<BeforeMessage>();
   readonly #guards = new Set<SendGuard>();
   readonly #screens = new Set<RequestScreen>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
@@ -1168,9 +1184,29 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  addTurnNote(note: TurnNote): () => void {
+    this.#turnNotes.add(note);
+    return () => this.#turnNotes.delete(note);
+  }
+
+  /** What the thread's owner adds behind a message; nothing behind a command, which it would become part of. */
+  #noted(threadId: string, text: string): string {
+    if (this.#turnNotes.size === 0 || /^\s*\/\S/.test(text)) return text;
+    const thread = this.#toThread(this.#requireThread(threadId));
+    const notes = [...this.#turnNotes]
+      .map((note) => note(thread))
+      .filter((note): note is string => note !== null && note !== '');
+    return [text, ...notes].join('\n\n');
+  }
+
   addCarrySource(source: CarrySource): () => void {
     this.#carrySources.add(source);
     return () => this.#carrySources.delete(source);
+  }
+
+  addBeforeMessage(before: BeforeMessage): () => void {
+    this.#befores.add(before);
+    return () => this.#befores.delete(before);
   }
 
   addSendGuard(guard: SendGuard): () => void {
@@ -1429,6 +1465,8 @@ export class SessionEngine {
       delivered: null,
       renewed: false,
       carried: false,
+      before: null,
+      limit: null,
     };
     runtime.turn = turn;
     this.#store.insertTurn({
@@ -1474,6 +1512,10 @@ export class SessionEngine {
     turn.delivered = input;
     let session: DriverSession;
     try {
+      if (turn.before === null && this.#befores.size > 0) {
+        turn.before = await this.#askBefore(runtime);
+        if (turn.ended) return;
+      }
       session = await this.#ensureSession(runtime);
     } catch (error) {
       if (turn.ended) return;
@@ -1498,10 +1540,16 @@ export class SessionEngine {
     }
     // What the tool closed unanswered since its last message, it hears before this one.
     const untold = runtime.untold.splice(0);
+    const before = turn.before ?? [];
+    const notes = [
+      ...(untold.length === 0 ? [] : [untoldNote(untold)]),
+      ...before.flatMap((entry) => (entry.note === null ? [] : [entry.note])),
+    ];
     try {
-      await session.send(
-        untold.length === 0 ? told : { ...told, text: `${untoldNote(untold)}\n\n${told.text}` },
-      );
+      // What the domains say with it stands before the words; what only moves (the time), behind.
+      const text = [...notes, this.#noted(runtime.threadId, told.text)].join('\n\n');
+      await session.send({ ...told, text });
+      for (const entry of before) entry.taken?.();
     } catch (error) {
       runtime.untold.unshift(...untold);
       if (turn.ended) return;
@@ -1509,6 +1557,26 @@ export class SessionEngine {
       this.#addNotice(runtime, turn, 'error', 'sendFailed', strings.sendFailed(errorText(error)));
       this.#endTurn(runtime, 'failed', null, errorText(error));
     }
+  }
+
+  /**
+   * What the domains have to do and to say before this thread's tool takes a message
+   * (`addBeforeMessage`). A folder made again closes the tool that was open in the one before.
+   */
+  async #askBefore(runtime: Runtime): Promise<readonly MessageBefore[]> {
+    const thread = this.#toThread(this.#requireThread(runtime.threadId));
+    const found: MessageBefore[] = [];
+    for (const before of [...this.#befores]) {
+      const entry = await before(thread);
+      if (entry !== null) found.push(entry);
+    }
+    if (found.some((entry) => entry.folderMade) && runtime.session !== null) {
+      const session = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      void this.#closeSession(session);
+    }
+    return found;
   }
 
   #ensureSession(runtime: Runtime): Promise<DriverSession> {
@@ -1548,6 +1616,9 @@ export class SessionEngine {
         instructions: extras.instructions,
         toolServers: extras.toolServers,
         additionalDirectories: extras.additionalDirectories,
+        ...(extras.withoutPersonSetup && status?.capabilities.includes('ownSetup') === true
+          ? { withoutPersonSetup: true }
+          : {}),
         onEvent: (event) => {
           if (runtime.generation !== generation && event.type !== 'session') return;
           this.#onEvent(runtime, event);
@@ -1582,6 +1653,7 @@ export class SessionEngine {
     toolServers: ToolServerRef[];
     env: Record<string, string>;
     additionalDirectories: string[];
+    withoutPersonSetup: boolean;
   }> {
     const thread = this.#toThread(record);
     const parts: SessionContribution[] = [];
@@ -1608,6 +1680,7 @@ export class SessionEngine {
       additionalDirectories: [
         ...new Set(parts.flatMap((part) => part.additionalDirectories ?? [])),
       ],
+      withoutPersonSetup: parts.some((part) => part.withoutPersonSetup === true),
     };
   }
 
@@ -1811,6 +1884,7 @@ export class SessionEngine {
         });
         if (turn === null) runtime.log.settle();
         if (event.code === 'limitReached') {
+          if (turn !== null) turn.limit = { resetsAt: event.resetsAt };
           // For a tool with no figure, its own sentence is what its usage can say.
           const providerId = this.#store.getThread(runtime.threadId)?.providerId;
           const sink =
@@ -2266,8 +2340,11 @@ export class SessionEngine {
     // A turn that did not finish leaves the queue waiting for the person, and says so
     // (also when the app quits: the conversation says it after the restart). Said after the
     // turn's end, on a line of its own: the end says why it stopped, this what still waits.
+    const waits = status === 'failed' ? this.#waitsFor(runtime.threadId, turn.limit, error) : null;
     const waiting =
-      status !== 'completed' && runtime.sendNow === null ? this.#dropFires(runtime.threadId) : 0;
+      status !== 'completed' && runtime.sendNow === null
+        ? this.#dropFires(runtime.threadId, status, waits)
+        : 0;
     const summary = this.#named(
       runtime.threadId,
       summarize(toolItems, status, turn.startedAt, now, turnModel, error),
@@ -2319,6 +2396,7 @@ export class SessionEngine {
       status,
       text: turn.lastText,
       error,
+      ...(waits === null ? {} : { waitsFor: waits }),
     };
     for (const waiter of turn.waiters) waiter(outcome);
     this.#emit({ type: 'turnEnded', outcome });
@@ -2352,22 +2430,41 @@ export class SessionEngine {
   }
 
   /**
-   * A queue that waits for the person keeps their messages and other agents'
-   * replies; a routine's fire leaves it (its run ends: the routine fires again
-   * on time, and never waits behind a stop). Returns how many messages wait.
+   * A queue that waits for the person keeps their messages and other agents' replies. What nobody
+   * would see wait there leaves it, and whoever sent it hears how the turn ahead ended and what
+   * its tool waits for: a routine's or a watch's fire, a room's message (the room says the member
+   * stopped), and a task from another agent (the one that assigned it hears it did not start).
+   * Returns how many messages wait.
    */
-  #dropFires(threadId: string): number {
+  #dropFires(
+    threadId: string,
+    ended: 'failed' | 'interrupted' = 'interrupted',
+    waits: TurnWait | null = null,
+  ): number {
     let waiting = 0;
     for (const queued of this.#store.listQueue(threadId)) {
-      // A room's message too: the room shows it and says the member stopped; here nobody would see it wait.
-      if (!isFire(queued.origin) && queued.origin?.kind !== 'room') {
+      const { origin } = queued;
+      if (!isFire(origin) && origin?.kind !== 'room' && !isTask(origin)) {
         waiting++;
         continue;
       }
       this.#store.removeQueued(threadId, queued.id);
-      this.#resolveQueued(queued.id, threadId);
+      this.#resolveQueued(queued.id, threadId, {
+        dropped: ended,
+        ...(waits === null ? {} : { waitsFor: waits }),
+      });
     }
     return waiting;
+  }
+
+  /** What a failed turn's tool waits for before it can take another; `null`: it only failed. */
+  #waitsFor(threadId: string, limit: ActiveTurn['limit'], error: string | null): TurnWait | null {
+    if (limit !== null) return { for: 'limit', until: limit.resetsAt };
+    const providerId = this.#store.getThread(threadId)?.providerId;
+    const signedOut =
+      saysSignedOut(error) ||
+      (providerId !== undefined && this.#o.providers.status(providerId)?.state === 'signedOut');
+    return signedOut ? { for: 'signIn', until: null } : null;
   }
 
   #takeQueuedWaiters(queuedId: string): ((outcome: TurnOutcome) => void)[] {
@@ -2382,7 +2479,11 @@ export class SessionEngine {
   }
 
   /** A queued message that will never run. */
-  #resolveQueued(queuedId: string, threadId: string | null): void {
+  #resolveQueued(
+    queuedId: string,
+    threadId: string | null,
+    why: Pick<TurnOutcome, 'dropped' | 'waitsFor'> = {},
+  ): void {
     for (const waiter of this.#takeQueuedWaiters(queuedId)) {
       waiter({
         threadId: threadId ?? '',
@@ -2390,6 +2491,7 @@ export class SessionEngine {
         status: 'cancelled',
         text: '',
         error: null,
+        ...why,
       });
     }
   }

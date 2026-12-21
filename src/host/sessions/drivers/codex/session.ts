@@ -11,6 +11,7 @@ import { statSync } from 'node:fs';
 import { selectionText } from '../../../../shared/line-notes.ts';
 import type { PersonRequest, RequestAnswer } from '../../../../shared/sessions.ts';
 import type { DriverEvent, DriverSession, SessionOptions, TurnInput } from '../../driver.ts';
+import { type UnattendedTimes, UnattendedTurn } from '../unattended.ts';
 import { CodexAgents } from './agents.ts';
 import {
   type ClientIdentity,
@@ -76,9 +77,15 @@ export interface SessionDeps {
   /** Methods this version of the tool lacks, from the probe. */
   readonly missing: ReadonlySet<string>;
   readonly platform: NodeJS.Platform;
+  /** Why a turn nobody watches ended, after the tool said nothing for `ms`. */
+  readonly silentWords: (ms: number) => string;
+  /** How long such a turn may be silent; the driver's own times otherwise. */
+  readonly silence?: UnattendedTimes | undefined;
 }
 
 const TOOL_FLUSH_MS = 120;
+/** Items that are the model's own words: while they are open, silence is silence. */
+const SPOKEN: ReadonlySet<string> = new Set(['agentMessage', 'reasoning', 'userMessage', 'plan']);
 
 interface Tracked {
   item: ThreadItem;
@@ -269,6 +276,12 @@ export class CodexSession implements DriverSession {
   private readingLimits = false;
   private closing: Promise<void> | null = null;
   private closedEmitted = false;
+  /** Work in progress, by item: a command, a call, a compaction, a rest between two checks. */
+  private readonly working = new Set<string>();
+  /** The end of a turn nobody watches whose tool fell silent (`../unattended`). */
+  private readonly unattended: UnattendedTurn;
+  /** Set when that end came: why, in words. */
+  private silenced: string | null = null;
   /** Codex's Windows sandbox readiness, read once when the session opens; null when not asked. */
   private sandboxStatus: Promise<string | null> = Promise.resolve(null);
   /** The setup is offered once per session: a "not now" is not asked again. */
@@ -280,6 +293,14 @@ export class CodexSession implements DriverSession {
   constructor(deps: SessionDeps, options: CodexSessionOptions) {
     this.deps = deps;
     this.options = options;
+    this.unattended = new UnattendedTurn({
+      times: deps.silence,
+      open: () => {
+        if (this.pending.size > 0) return 'person';
+        return this.working.size > 0 || this.agents.working ? 'work' : null;
+      },
+      end: (ms) => this.fellSilent(ms),
+    });
     if (deps.missing.has('turn/steer')) {
       (this as { steer?: unknown }).steer = undefined;
     }
@@ -426,6 +447,8 @@ export class CodexSession implements DriverSession {
     }
     this.lastError = null;
     this.turnModel = wanted?.model ?? this.applied.model;
+    if (input.unattended === true) this.unattended.start();
+    else this.unattended.stop();
     const starting = rpc.request<{ turn?: Turn }>('turn/start', params);
     this.starting = starting;
     try {
@@ -440,6 +463,10 @@ export class CodexSession implements DriverSession {
           (params.approvalPolicy as ApprovalPolicy | undefined) ?? this.applied.approvalPolicy,
         sandbox: (params.sandboxPolicy as SandboxPolicy | undefined) ?? this.applied.sandbox,
       };
+    } catch (error) {
+      // No turn began: there is no silence to end.
+      this.unattended.stop();
+      throw error;
     } finally {
       this.starting = null;
     }
@@ -450,6 +477,7 @@ export class CodexSession implements DriverSession {
     if (this.starting) await this.starting.catch(() => undefined);
     const turnId = this.activeTurn;
     if (!turnId) throw new Error(this.deps.strings.noTurn);
+    this.unattended.sign();
     await rpc.request('turn/steer', { threadId, input: this.input(input), expectedTurnId: turnId });
   }
 
@@ -523,18 +551,31 @@ export class CodexSession implements DriverSession {
     return this.closing;
   }
 
+  /**
+   * The turn is over although the tool never said so: its process holds it, and would hold the
+   * next message behind it, so it is stopped. The conversation goes on in a new one.
+   */
+  private fellSilent(ms: number): void {
+    if (this.closing || this.closedEmitted) return;
+    this.deps.log.warn('codex: a turn nobody watches fell silent', { ms });
+    this.silenced = this.deps.silentWords(ms);
+    void this.close();
+  }
+
   private processGone(reason: string | null): void {
     if (this.closedEmitted) return;
     this.closedEmitted = true;
+    this.unattended.stop();
     for (const entry of this.pending.values()) entry.controller.abort();
     const tail = this.connection?.server.stderrTail() ?? '';
     const error =
-      reason === null ? null : this.deps.strings.exited(tail ? `${reason}: ${tail}` : reason);
-    if (this.activeTurn) {
+      this.silenced ??
+      (reason === null ? null : this.deps.strings.exited(tail ? `${reason}: ${tail}` : reason));
+    if (this.activeTurn || (this.silenced !== null && this.starting !== null)) {
       this.endOpenItems();
       this.emit({
         type: 'turnEnded',
-        status: this.closing ? 'interrupted' : 'failed',
+        status: this.closing && this.silenced === null ? 'interrupted' : 'failed',
         model: this.turnModel,
         error,
       });
@@ -698,6 +739,8 @@ export class CodexSession implements DriverSession {
   // ----------------------------------------------------- notifications
 
   private notification(method: string, raw: unknown): void {
+    // Also what a sub-agent's thread says, and an error the tool is about to try again after.
+    this.unattended.sign();
     const params = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     const thread = params.threadId;
     if (typeof thread === 'string') {
@@ -1013,6 +1056,8 @@ export class CodexSession implements DriverSession {
   private item(completed: boolean, params: Record<string, unknown>): void {
     const item = readItem(params.item);
     if (!item) return;
+    if (completed) this.working.delete(item.id);
+    else if (!SPOKEN.has(item.type)) this.working.add(item.id);
     const raw = params.item as { startedAtMs?: unknown; completedAtMs?: unknown };
     const at = (value: unknown, fallback: number) => (typeof value === 'number' ? value : fallback);
     switch (item.type) {
@@ -1122,6 +1167,8 @@ export class CodexSession implements DriverSession {
 
   private turnCompleted(turn: Turn | undefined): void {
     if (turn?.id && this.activeTurn && turn.id !== this.activeTurn) return;
+    this.unattended.stop();
+    this.working.clear();
     this.endOpenItems();
     for (const entry of this.pending.values()) entry.controller.abort();
     const status =
@@ -1221,6 +1268,7 @@ export class CodexSession implements DriverSession {
       return mapped.cancelled();
     } finally {
       this.pending.delete(key);
+      this.unattended.sign();
     }
   }
 }

@@ -8,6 +8,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { Menu } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { Row } from '../../../ui/Row';
+import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { renameThread } from '../actions';
 import { activityOf, attentionOf, titleOf } from '../derive';
@@ -56,24 +57,17 @@ interface GlyphProps {
 
 /**
  * The 12 px state of a thread: working, needs the person, its pull request, changes nobody has
- * sent on yet, or nothing. News alone is not here: an unread thread is told by its name, so it
- * never takes the place of what the thread is.
+ * sent on yet; and, where none of these is true, a dot while it is unread. What tells an unread
+ * thread is its name, in the full ink and the medium weight, so news never hides what a thread is.
  */
 export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const s = useStrings(codeStrings);
   const attention = attentionOf(thread, workspace);
   if (attention === 'working') return <WorkingIndicator size={12} label={s.working} />;
   if (attention === 'needs') {
-    // A failure needs the person too, but it is not a question: it reads in the tone of what failed.
+    // A failure needs the person too, but it is not a question: it has the mark of what failed.
     const failed = thread.state === 'failed' || workspace?.state === 'failed';
-    return (
-      <span
-        className="code-dot"
-        data-tone={failed ? 'bad' : 'warn'}
-        role="img"
-        aria-label={failed ? s.failed : s.needsYou}
-      />
-    );
+    return <StateMark state={failed ? 'failed' : 'needs'} label={failed ? s.failed : s.needsYou} />;
   }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
   if (pullRequest !== undefined) {
@@ -86,6 +80,7 @@ export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   }
   const changes = workspace?.changes ?? null;
   if (changes !== null && changes.files > 0) return <Icon name="file-diff" size={12} />;
+  if (thread.unread) return <StateMark state="unread" />;
   if (workspace?.pinned === true) return <Icon name="pin" size={12} />;
   return null;
 }

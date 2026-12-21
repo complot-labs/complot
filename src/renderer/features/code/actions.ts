@@ -43,6 +43,7 @@ export function explain(error: unknown): string {
     if (error.code === 'projects.invalid_folder') return s.notAFolder;
     if (error.code === 'projects.exists') return s.projectExists;
     if (error.code === 'code.not_ready') return s.stopBeforeUndo;
+    if (error.code === 'git.folder_busy') return s.folderAtWork;
   }
   return s.couldNot(error instanceof Error ? error.message : String(error));
 }
@@ -339,12 +340,23 @@ async function readLoss(threadIds: readonly string[]): Promise<Lost> {
   const previews = await host.call('code.removalPreview', { threadIds: [...threadIds] });
   let worktrees = 0;
   let files = 0;
+  let unknown = 0;
   for (const preview of previews) {
     if (preview.worktree === null) continue;
     worktrees += 1;
-    files += preview.worktree.uncommitted;
+    if (preview.worktree.uncommitted === null) unknown += 1;
+    else files += preview.worktree.uncommitted;
   }
-  return { worktrees, files };
+  return { worktrees, files, unknown };
+}
+
+/** The line about uncommitted files: what is lost, and what could not be read, never a zero for it. */
+function lostWords(lost: Lost): string {
+  const s = words();
+  if (lost.unknown === 0) return s.uncommittedLost(lost.files, lost.worktrees);
+  const unknown = s.uncommittedUnknown(lost.unknown);
+  if (lost.files === 0) return unknown;
+  return `${s.uncommittedLost(lost.files, lost.worktrees)}. ${unknown}.`;
 }
 
 /**
@@ -357,7 +369,7 @@ function lossOf(
   const s = words();
   const worktrees = ownWorktrees(threadIds);
   const said = {
-    lost: (lost: Lost) => s.uncommittedLost(lost.files, lost.worktrees),
+    lost: lostWords,
     checking: s.checkingFiles,
   };
   if (worktrees === 0) return { worktrees, check: null, ...said };

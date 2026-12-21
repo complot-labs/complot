@@ -222,6 +222,24 @@ export class RoomStore {
     return saved;
   }
 
+  /**
+   * How far a member's conversation holds the room: the message its last answer there was woken
+   * by (what was said while it answered is still new to it). `null`: it never answered in this
+   * conversation, or that message is gone.
+   */
+  heardUpTo(roomId: string, agentId: string, threadId: string, before: number): number | null {
+    const row = this.#db
+      .prepare(
+        `SELECT woke.seq AS seq FROM agents_room_messages said
+         JOIN agents_room_messages woke ON woke.id = said.reply_to
+         WHERE said.room_id = ? AND said.agent_id = ? AND said.thread_id = ?
+           AND said.kind = 'message' AND said.seq < ?
+         ORDER BY said.seq DESC LIMIT 1`,
+      )
+      .get(roomId, agentId, threadId, before) as { seq: number } | undefined;
+    return row?.seq ?? null;
+  }
+
   /** Mentions an agent made in rooms since a time: they count toward its hourly cap. */
   mentionsSince(agentId: string, since: number): number {
     const row = this.#db

@@ -47,7 +47,8 @@ export interface LivesHost {
   /** A routine was saved: tell the interface. */
   changed(record: RoutineRecord): void;
   /** A routine was deleted (its keep ended): tell the interface. */
-  removed(record: RoutineRecord): void;
+  /** `conversations`: the ones made for its runs alone, deleted with them. */
+  removed(record: RoutineRecord, conversations: readonly string[]): void;
   /** What is due changed: the scheduler looks again. */
   refresh(): void;
 }
@@ -98,20 +99,29 @@ export function lifeLine(life: Life, timeZone: string, language: Language): stri
   }
 }
 
-/** The contract's shape of a stored routine. A one-time routine that ran reads as ended. */
+/**
+ * The contract's shape of a stored routine. A one-time routine that ran reads as ended; one whose
+ * only time passed with the app closed did not run, and never reads as if it had.
+ */
 export function publicRoutine(
   record: RoutineRecord,
   running: boolean,
   agentPaused: boolean,
 ): Routine {
-  const { anchor: _anchor, quiet: _quiet, asked: _asked, ...rest } = record;
+  const { anchor: _anchor, quiet: _quiet, asked: _asked, waits, ...rest } = record;
   const ran =
-    record.ended === null && !record.active && record.pausedReason === 'finished'
+    record.ended === null &&
+    !record.active &&
+    record.pausedReason === 'finished' &&
+    record.lastOutcome !== 'missed'
       ? { at: record.lastRunAt ?? record.updatedAt, by: 'ran' as const, reason: '' }
       : null;
   return {
     ...rest,
-    nextRunAt: agentPaused || record.ended !== null ? null : record.nextRunAt,
+    // A run that waits for its tool is the next one, when that is known: its other times only pass.
+    nextRunAt: agentPaused || record.ended !== null ? null : (waits?.until ?? record.nextRunAt),
+    // A paused agent's runs do not wait for its tool: they are not wanted.
+    waits: agentPaused || waits == null ? null : { for: waits.for, until: waits.until },
     running,
     ended: record.ended ?? ran,
   };
@@ -135,12 +145,17 @@ function lifeForModel(life: Life, timeZone: string): string {
  * the need is gone. A routine made before lives asks for both to be recorded.
  */
 export function runText(record: RoutineRecord, now: number): string {
-  const today = `Today is ${todayForModel(now, record.timeZone)} (${record.timeZone}).`;
+  // A run in a conversation of its own is told so: nothing the ones before it said is there.
+  const anew =
+    record.target === 'each'
+      ? ' This conversation is new: earlier runs are not here. Remember what the next one needs.'
+      : '';
+  const today = `Today is ${todayForModel(now, record.timeZone)} (${record.timeZone}).${anew}`;
   if (record.life === null) {
     return [
       record.instruction,
       '',
-      `(About the routine "${record.name}": it was made before routines had a reason and an end. ${today} From its text and what you remember, work out why it exists and how long it should run, and record both with set_routine_life (no approval needed): lasts until_date when it is about something that ends on a known day, until_condition when it ends with something whose day is not known, always only for work with no end in sight. If the need is already gone, tell the person once, briefly, and end it with end_routine, its reason a fact ("The match is over"). Otherwise do the work as usual.)`,
+      `(About the routine "${record.name}": it was made before routines had a reason and an end. ${today} From its text and what you remember, work out why it exists and how long it should run, and record both with set_routine_life (no approval needed): lasts is its last day (YYYY-MM-DD) when it is about something that ends on a known day, what must be true for it to end when the day is not known, always only for work with no end in sight. If the need is already gone, tell the person once, briefly, and end it with end_routine, its reason a fact ("The match is over"). Otherwise do the work as usual.)`,
     ].join('\n');
   }
   const why =
@@ -206,6 +221,7 @@ export class RoutineLives {
       ...record,
       active: false,
       nextRunAt: null,
+      waits: null,
       ended: { at: now, by, reason: why },
       updatedAt: now,
     };
@@ -324,8 +340,7 @@ export class RoutineLives {
   purge(): void {
     const before = this.#host.now() - ENDED_KEPT_DAYS * DAY;
     for (const record of this.#host.store.expired(before)) {
-      this.#host.store.remove(record.id);
-      this.#host.removed(record);
+      this.#host.removed(record, this.#host.store.remove(record.id));
     }
   }
 }

@@ -27,9 +27,11 @@ import type {
   TurnInput,
 } from '../../driver';
 import { DISPOSE_GRACE_MS, settlesWithin } from '../lifecycle';
+import { type UnattendedTimes, UnattendedTurn } from '../unattended';
 import { type Catalog, carefulMode, modeName, sdkMode } from './catalog';
 import type { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
+import type { OwnSetup } from './own-setup';
 import { killTree, toolEnvironment } from './process';
 import type { ClaudeStrings } from './strings';
 import { detailOf, planRequest, titleOf } from './tools';
@@ -168,8 +170,14 @@ export interface SessionDeps {
   readonly limits: ClaudeLimits;
   readonly strings: () => ClaudeStrings;
   readonly log: DriverContext['log'];
+  /** An agent's session: what it starts with in place of the person's setup (`ownSetup`). */
+  readonly setup?: OwnSetup | null;
   /** Called once when the session has ended and its process is gone. */
   readonly onGone?: () => void;
+  /** Why a turn nobody watches ended, after the tool said nothing for `ms`. */
+  readonly silentWords: (ms: number) => string;
+  /** How long such a turn may be silent; the driver's own times otherwise. */
+  readonly silence?: UnattendedTimes | undefined;
 }
 
 /** How long a closing session waits for its stream to end after the process is stopped. */
@@ -191,6 +199,10 @@ export class ClaudeSession implements DriverSession {
   /** How many turns have ended: a message on its way into one tells that it did. */
   #turnsEnded = 0;
   #pump: Promise<void> = Promise.resolve();
+  /** Questions and approvals the person has not answered yet. */
+  #asking = 0;
+  /** The end of a turn nobody watches whose tool fell silent (`../unattended`). */
+  readonly #unattended: UnattendedTurn;
 
   constructor(options: SessionOptions, deps: SessionDeps) {
     this.#o = options;
@@ -201,6 +213,11 @@ export class ClaudeSession implements DriverSession {
       strings: deps.strings,
       modeName: (mode) => modeName(deps.catalog, mode),
       ownTools: appServerKeys(options.toolServers),
+    });
+    this.#unattended = new UnattendedTurn({
+      times: deps.silence,
+      open: () => (this.#asking > 0 ? 'person' : this.#mapper.working ? 'work' : null),
+      end: (ms) => void this.#fellSilent(ms),
     });
     const controls = options.controls;
     const mode = controls.permissionMode ?? carefulMode(deps.catalog);
@@ -219,11 +236,13 @@ export class ClaudeSession implements DriverSession {
       ]),
     );
     const trusted = ownServerRules(options.toolServers);
+    const setup = deps.setup ?? null;
     const sdkOptions: Options = {
       pathToClaudeCodeExecutable: deps.executable,
       cwd: options.cwd,
-      env: toolEnvironment(options.env),
-      settingSources: ['user', 'project', 'local'],
+      env: toolEnvironment(setup === null ? options.env : { ...options.env, ...setup.env }),
+      settingSources: setup === null ? ['user', 'project', 'local'] : setup.settingSources,
+      ...(setup === null ? {} : { settings: setup.settings }),
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
@@ -274,8 +293,12 @@ export class ClaudeSession implements DriverSession {
     let error: string | null = null;
     try {
       for await (const message of this.#query) {
+        this.#unattended.sign();
         for (const event of this.#mapper.map(message)) {
-          if (event.type === 'turnEnded') this.#turnsEnded++;
+          if (event.type === 'turnEnded') {
+            this.#turnsEnded++;
+            this.#unattended.stop();
+          }
           this.#o.onEvent(event);
         }
       }
@@ -289,6 +312,7 @@ export class ClaudeSession implements DriverSession {
     if (this.#closing) return;
     // The stream ended by itself: whatever is left of the process goes too.
     this.#closing = true;
+    this.#unattended.stop();
     this.#input.end();
     await this.#reap();
     this.#o.onEvent({ type: 'closed', error });
@@ -316,6 +340,9 @@ export class ClaudeSession implements DriverSession {
 
   async send(input: TurnInput): Promise<void> {
     this.#input.push(await userMessage(input));
+    if (this.#closing) return;
+    if (input.unattended === true) this.#unattended.start();
+    else this.#unattended.stop();
   }
 
   async steer(input: TurnInput): Promise<void> {
@@ -324,7 +351,19 @@ export class ClaudeSession implements DriverSession {
     // The turn ended while the pictures were read: handed over now, the tool would answer it in
     // a turn nobody opened. The engine sends it as a message of its own instead.
     if (this.#turnsEnded !== ended) throw new Error('The turn ended first');
+    this.#unattended.sign();
     this.#input.push(message);
+  }
+
+  /**
+   * The turn is over although the tool never said so: its process holds it, and would hold the
+   * next message behind it, so it is stopped. The conversation goes on in a new one.
+   */
+  async #fellSilent(ms: number): Promise<void> {
+    if (this.#closing) return;
+    this.#deps.log.warn('a turn nobody watches fell silent', { ms });
+    await this.kill();
+    this.#o.onEvent({ type: 'closed', error: this.#deps.silentWords(ms) });
   }
 
   async interrupt(): Promise<void> {
@@ -361,6 +400,7 @@ export class ClaudeSession implements DriverSession {
 
   async #close(): Promise<void> {
     this.#closing = true;
+    this.#unattended.stop();
     this.#input.end();
     try {
       this.#query.close();
@@ -383,6 +423,7 @@ export class ClaudeSession implements DriverSession {
   /** Stops the tool's process tree now, without the moment `close` gives it. */
   async kill(): Promise<void> {
     this.#closing = true;
+    this.#unattended.stop();
     this.#input.end();
     try {
       this.#query.close();
@@ -394,6 +435,17 @@ export class ClaudeSession implements DriverSession {
   }
 
   // ------------------------------------------------------------- permissions
+
+  /** Asks the person; the wait is theirs, never the tool's silence. */
+  async #asked(request: DriverRequest, signal: AbortSignal): Promise<RequestAnswer> {
+    this.#asking++;
+    try {
+      return await this.#o.onRequest(request, signal);
+    } finally {
+      this.#asking--;
+      this.#unattended.sign();
+    }
+  }
 
   async #canUseTool(
     name: string,
@@ -439,7 +491,7 @@ export class ClaudeSession implements DriverSession {
     };
     let answer: RequestAnswer;
     try {
-      answer = await this.#o.onRequest(request, signal);
+      answer = await this.#asked(request, signal);
     } catch {
       this.#mapper.markDenied(extra.toolUseID);
       return { behavior: 'deny', message: strings.interrupted, interrupt: true };
@@ -492,7 +544,7 @@ export class ClaudeSession implements DriverSession {
     };
     let answer: RequestAnswer;
     try {
-      answer = await this.#o.onRequest(request, signal);
+      answer = await this.#asked(request, signal);
     } catch {
       return { behavior: 'deny', message: this.#deps.strings().interrupted, interrupt: true };
     }

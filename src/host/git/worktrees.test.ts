@@ -172,6 +172,7 @@ describe('worktrees', { timeout: 60_000 }, () => {
       removed: true,
       reason: null,
       branchDeleted: true,
+      branch: 'clean',
     });
     expect(box.git(root, 'branch', '--list', 'clean')).toBe('');
 

@@ -13,6 +13,8 @@ export interface Lost {
   readonly worktrees: number;
   /** Uncommitted files in those worktrees. */
   readonly files: number;
+  /** Worktrees git could not read: what they hold is not known. */
+  readonly unknown: number;
 }
 
 export interface RemovalAsk {
@@ -114,7 +116,11 @@ export function RemovalQuestion() {
                   {current.check !== null && worktrees > 0 && (
                     <span
                       className="code-removal-lost"
-                      data-lost={current.read !== null && current.read.files > 0 ? '' : undefined}
+                      data-lost={
+                        current.read !== null && current.read.files + current.read.unknown > 0
+                          ? ''
+                          : undefined
+                      }
                     >
                       {current.read === null ? current.checking : current.lost(current.read)}
                     </span>

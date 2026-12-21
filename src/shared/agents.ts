@@ -108,6 +108,12 @@ export interface Agent {
    * puts it first. Set with `agents.setPrimary` or `agents.createPrimary`.
    */
   readonly primary: boolean;
+  /**
+   * Its sessions carry the person's own setup of the coding tool too: their plugins, tool servers,
+   * hooks and global notes. Off unless the person turns it on (a tool with the `ownSetup`
+   * capability; any other always loads what it finds).
+   */
+  readonly personSetup?: boolean;
 }
 
 /**
@@ -152,6 +158,8 @@ export interface AgentPatch {
   readonly pinned: boolean | null;
   /** Leave out (or `null`) to keep it. */
   readonly spending?: SpendingRule | null;
+  /** Leave out (or `null`) to keep it. */
+  readonly personSetup?: boolean | null;
 }
 
 // -------------------------------------------------------------------- state
@@ -297,7 +305,25 @@ export type RunOutcome =
   /** Its time passed while the app was not running or the computer slept. */
   | 'missed'
   /** Its time came while the previous run still ran. */
-  | 'skipped';
+  | 'skipped'
+  /** Its tool was at its plan's limit or signed out: it runs again, once, when that is over. */
+  | 'postponed';
+
+/**
+ * What an agent's tool makes its work wait for: its plan's limit, or the person signing in.
+ * `until`: when it is over, if the tool said.
+ */
+export interface ToolWait {
+  readonly for: 'limit' | 'signIn';
+  readonly until: number | null;
+}
+
+/**
+ * Where a routine runs: the agent's main conversation, one of its own that goes on, or a new one
+ * for each run (the cheapest: no run carries what the ones before it said).
+ */
+export const ROUTINE_TARGETS = ['main', 'own', 'each'] as const;
+export type RoutineTarget = (typeof ROUTINE_TARGETS)[number];
 
 export interface Routine {
   readonly id: string;
@@ -308,9 +334,8 @@ export interface Routine {
   readonly schedule: RoutineSchedule;
   /** IANA time zone, e.g. `Europe/Madrid`. */
   readonly timeZone: string;
-  /** Where it runs: the agent's main conversation, or a conversation of its own. */
-  readonly target: 'main' | 'own';
-  /** Its own conversation, once created (`target: 'own'`). */
+  readonly target: RoutineTarget;
+  /** Its own conversation, once created (`own`), or its last run's (`each`). */
   readonly threadId: string | null;
   readonly active: boolean;
   /**
@@ -325,6 +350,10 @@ export interface Routine {
   readonly lastOutcome: RunOutcome | null;
   /** `lastOutcome` is `skipped`: what held that fire back (the fire's own time is `lastRunAt`). */
   readonly lastHold?: RunHold | null;
+  /** `lastOutcome` is `missed`: the last time that passed with the app closed or asleep. */
+  readonly missedAt?: number | null;
+  /** A run of it waits for its tool: it runs once, by itself, when that is over. */
+  readonly waits?: ToolWait | null;
   /** Failures in a row; three pause the routine. */
   readonly failures: number;
   readonly running: boolean;
@@ -353,7 +382,7 @@ export interface RoutineDraft {
   readonly schedule: RoutineSchedule;
   /** `null`: this computer's time zone. */
   readonly timeZone: string | null;
-  readonly target: 'main' | 'own';
+  readonly target: RoutineTarget;
   /** Why it exists; left out by older callers. */
   readonly reason?: string | null;
   /**
@@ -369,7 +398,7 @@ export interface RoutinePatch {
   readonly instruction: string | null;
   readonly schedule: RoutineSchedule | null;
   readonly timeZone: string | null;
-  readonly target: 'main' | 'own' | null;
+  readonly target: RoutineTarget | null;
   /** Left out (or `null`) to keep it. */
   readonly reason?: string | null;
   readonly life?: Life | null;
@@ -931,6 +960,8 @@ export type WatchOutcome =
 
 /** Why a look failed, for an interface to word. */
 export type WatchFailure =
+  /** The look saw a change and the turn that told it failed: it is told again. */
+  | 'turn'
   | 'lapsed'
   | 'noLister'
   | 'unreachable'
@@ -959,9 +990,10 @@ export interface WatchLook {
   readonly threadId: string | null;
   /**
    * For `held`: what held the change back: the last wake still running or waiting for the
-   * person, or it came less than a minute ago (`window`).
+   * person, it came less than a minute ago (`window`), or the agent's tool is at its plan's
+   * limit (`limit`) or signed out (`signIn`).
    */
-  readonly held?: 'running' | 'waiting' | 'window' | null;
+  readonly held?: 'running' | 'waiting' | 'window' | 'limit' | 'signIn' | null;
 }
 
 /** A new connected app, with its secret values (stored encrypted, never returned). */
@@ -1087,6 +1119,8 @@ export const DELEGATION_REASONS = [
   'cancelled',
   'failed',
   'appStopped',
+  /** It waited behind a turn that failed or was stopped, and never started. */
+  'notStarted',
 ] as const;
 export type DelegationReason = (typeof DELEGATION_REASONS)[number];
 
@@ -1149,6 +1183,8 @@ export interface ProposedRoutine {
   readonly instruction: string;
   readonly schedule: RoutineSchedule;
   readonly timeZone: string;
+  /** Where it would run; left out: the main conversation. */
+  readonly target?: RoutineTarget;
 }
 
 /**

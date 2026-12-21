@@ -2,7 +2,13 @@
  * How the schedule says a routine's life, its time zone and its runs, in the
  * app's language. Times are the app's everywhere ("9:00 am", "9:00").
  */
-import type { Routine, RoutineRun, RoutineSchedule, RunHold } from '../../../../shared/agents';
+import type {
+  Routine,
+  RoutineRun,
+  RoutineSchedule,
+  RunHold,
+  ToolWait,
+} from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { type Life, untilParts } from '../../../../shared/routine-life';
 import { clock, clockOf, dateOf, scheduleWords, whenWords } from '../format';
@@ -105,8 +111,9 @@ export function zoneWords(routine: Routine, language: Language, w: ScheduleStrin
 /**
  * A routine's one grey line: how often, in its own clock and place ("Every day at 9:30 am in
  * New York"), then how long ("until December 20"), then why it waits when it does ("paused
- * since yesterday at 6:00 pm"). Each moment once: where the row's time column says when it
- * runs (`timed`), a one-time item is only "Once"; its end is that same moment, never said.
+ * since yesterday at 6:00 pm", "waits until 3:00 am"). Each moment once: where the row's time
+ * column says when it runs (`timed`), a one-time item is only "Once"; its end is that same
+ * moment, never said.
  */
 export function routineLine(
   routine: Routine,
@@ -124,7 +131,10 @@ export function routineLine(
     const life = lifeWords(routine.life, language, w);
     if (life !== null) parts.push(life);
   }
+  const missedOnce = routine.pausedReason === 'finished' && routine.lastOutcome === 'missed';
   if (!routine.active && routine.ended == null) {
+    // A one-time routine that was missed is not finished: its row says that it was missed.
+    if (missedOnce) return parts.join(' · ');
     parts.push(
       routine.pausedReason === 'failures'
         ? s.routinePausedFailures
@@ -135,7 +145,28 @@ export function routineLine(
             : w.pausedSince(whenWords(routine.updatedAt, now, language, s)),
     );
   } else if (agentPaused) parts.push(s.routineAgentPaused);
+  else if (routine.waits != null && !routine.running) {
+    parts.push(waitWords(routine.waits, now, language, s, w));
+  }
   return parts.join(' · ');
+}
+
+/** What a run waits for: "waits until 3:00 am", "waits until tomorrow at 3:00 am". */
+export function waitWords(
+  wait: ToolWait,
+  now: number,
+  language: Language,
+  s: AgentsStrings,
+  w: ScheduleStrings,
+): string {
+  if (wait.for === 'signIn') return w.waitsSignIn;
+  if (wait.until === null) return w.waitsLimit;
+  const midnight = (time: number): number => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(wait.until) - midnight(now)) / DAY);
+  const time = clock(wait.until, language);
+  if (days <= 0) return w.waitsUntilTime(time);
+  if (days === 1) return w.waitsUntilDay(s.whenTomorrow(time));
+  return w.waitsUntilDay(whenWords(wait.until, now, language, s));
 }
 
 /**
@@ -177,7 +208,9 @@ export function markWords(
         ? w.markNews(when)
         : mark === 'failed'
           ? w.markFailed(when)
-          : w.markSkipped(when);
+          : run.outcome === 'missed'
+            ? w.markMissed(when)
+            : w.markSkipped(when);
   // Why, for a failed or skipped run: what the run recorded.
   const why = mark === 'failed' || mark === 'skipped' ? run.error : null;
   return { mark, line: why === null || why === '' ? line : w.markWhy(line, why) };

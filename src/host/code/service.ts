@@ -14,6 +14,7 @@ import type {
   ThreadWorkspace,
   TurnChanges,
   TurnRecord,
+  UndoResult,
   WaitingMessage,
   WorkspaceFailure,
   WorkspaceStep,
@@ -37,15 +38,17 @@ import { mediaKindOf } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
 import { parsePorcelainV2 } from '../git/parse';
-import type { SpareWorktree } from '../git/worktrees';
+import type { RestoreStep } from '../git/snapshots';
+import { isWorktree, type SpareWorktree } from '../git/worktrees';
 import type { HostServices } from '../services';
-import type { CarryContext, SessionsEvent } from '../sessions/engine/service';
+import type { CarryContext, MessageBefore, SessionsEvent } from '../sessions/engine/service';
 import { carryOf } from './carry';
 import { type GroupStore, Groups } from './groups';
 import { type RemovalEntry, type RemovalStore, Removals } from './removals';
 import { repoKeyOf, Spares } from './spares';
 import type { CodeStore } from './store';
 import { codeHostStrings } from './strings';
+import { holds, type UndoStore, undoNote, undoneTurns } from './undos';
 
 type Events = CodeDomain['events'];
 
@@ -77,6 +80,11 @@ export type CodeTurnEvent =
 export interface CodeTurns {
   onTurn(listener: (event: CodeTurnEvent) => void): () => void;
   workspace(threadId: string): ThreadWorkspace | null;
+  /**
+   * The thread's pull request was merged at `mergedHead`: its worktree goes when nothing would be
+   * lost with it, and is made again when the thread is written in. Whether it went.
+   */
+  leaveWorktree(threadId: string, mergedHead: string): Promise<boolean>;
 }
 
 export interface CodeServiceOptions {
@@ -95,6 +103,8 @@ export interface CodeServiceOptions {
   readonly groups?: GroupStore;
   /** What deleted and archived threads leave to do on disk, kept across starts. */
   readonly removals: RemovalStore;
+  /** The undos of the turns' file changes. */
+  readonly undos: UndoStore;
   /** How long after the start what an earlier run left to delete is finished. */
   readonly finishRemovalsAfterMs?: number;
   /** The waits between tries of a folder that could not be deleted. */
@@ -132,6 +142,27 @@ const PREVIEW_AT_ONCE = 6;
 const NAME_TURN_MS = 5000;
 /** How many messages may wait behind the first one while a copy is being made. */
 const MAX_WAITING = 20;
+/** The waits between tries of a merged thread's worktree something still works in. */
+const LEAVING_WAITS = [1000, 2500, 5000] as const;
+
+/** Runs `work` after everything queued under the same key, whatever became of it. */
+function inTurn<T>(
+  queues: Map<string, Promise<unknown>>,
+  key: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const before = queues.get(key) ?? Promise.resolve();
+  const run = before.then(work, work);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(key, settled);
+  void settled.then(() => {
+    if (queues.get(key) === settled) queues.delete(key);
+  });
+  return run;
+}
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -175,6 +206,15 @@ export class CodeService {
   readonly #starting = new Map<string, Set<Promise<void>>>();
   /** Work per repository, one at a time, so two threads never race for its lock. */
   readonly #repoQueues = new Map<string, Promise<unknown>>();
+  /**
+   * What the app itself does to a thread's folder (removing it, undoing changes), by folder and
+   * one at a time: a message waits for it before its tool starts there.
+   */
+  readonly #folderWork = new Map<string, Promise<unknown>>();
+  /** The threads whose worktree is being made again. */
+  readonly #making = new Map<string, Promise<boolean>>();
+  /** What a thread's tool hears next about a folder that was made again. */
+  readonly #news = new Map<string, string>();
   /** Snapshots per thread, one at a time and in order. */
   readonly #chains = new Map<string, Promise<void>>();
   readonly #holds = new Map<string, () => void>();
@@ -243,6 +283,16 @@ export class CodeService {
   /** Recovers what a previous run left half done and starts following the engine. */
   start(): void {
     for (const workspace of this.#store.workspaces()) {
+      const { failure } = workspace;
+      if (workspace.kind === 'worktree' && failure?.code === 'code.folder_missing') {
+        // Earlier versions stopped a thread whose worktree was cleaned up: it goes on now.
+        this.#rest(workspace);
+        continue;
+      }
+      if (workspace.state === 'ready' && workspace.step !== null) {
+        this.#save({ ...workspace, step: null });
+        continue;
+      }
       if (workspace.state !== 'preparing') continue;
       this.#save({
         ...workspace,
@@ -321,7 +371,10 @@ export class CodeService {
   }
 
   turns(threadId: string): readonly TurnRecord[] {
-    return this.#store.turns(threadId);
+    const undone = undoneTurns(this.#o.undos.ofThread(threadId));
+    return this.#store
+      .turns(threadId)
+      .map((turn) => ({ ...turn, undone: undone.get(turn.turnId) ?? null }));
   }
 
   // -------------------------------------------------------------- starting
@@ -451,13 +504,8 @@ export class CodeService {
       });
       return this.#require(threadId);
     }
-    const pending = workspace.pending;
-    if (pending === null) {
-      return this.#save({
-        ...workspace,
-        pending: { text: message.text, attachments: message.attachments },
-      });
-    }
+    // A thread that comes back to its worktree has no first message to go before this one.
+    const pending = workspace.pending ?? { text: '', attachments: [] };
     const next = pending.next ?? [];
     if (next.length >= MAX_WAITING) {
       throw new RpcError('code.not_ready', 'Too many messages are waiting already', {
@@ -522,17 +570,12 @@ export class CodeService {
 
   /** Runs `work` after everything queued for the same repository. */
   #inRepo<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const before = this.#repoQueues.get(key) ?? Promise.resolve();
-    const run = before.then(work, work);
-    const settled = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.#repoQueues.set(key, settled);
-    void settled.then(() => {
-      if (this.#repoQueues.get(key) === settled) this.#repoQueues.delete(key);
-    });
-    return run;
+    return inTurn(this.#repoQueues, key, work);
+  }
+
+  /** Runs `work` on a folder with no tool of a thread starting there meanwhile. */
+  #alone<T>(folder: string, work: () => Promise<T>): Promise<T> {
+    return inTurn(this.#folderWork, folder.toLowerCase(), work);
   }
 
   /** Repeats `work` while another action of the app holds the repository. */
@@ -942,6 +985,12 @@ export class CodeService {
       if (!project.git.isRepository) {
         throw new RpcError('code.not_repository', 'This project has no git repository');
       }
+      const said = this.#o.sessions().items({ threadId, beforeSeq: null, limit: 1 });
+      if (workspace.kind === 'worktree' && said.items.length > 0) {
+        // It worked in a worktree already: that one is made again, on its own branch.
+        void this.#comeBack(threadId);
+        return this.#require(threadId);
+      }
       const next = this.#save({
         ...workspace,
         kind: 'worktree',
@@ -978,6 +1027,319 @@ export class CodeService {
     });
     if (workspace.pending !== null) await this.#sendFirst(threadId, workspace.pending);
     return next;
+  }
+
+  // ------------------------------------------- a folder that is made again
+
+  /**
+   * The thread's worktree is not there any more, and that stops nothing: the thread rests with no
+   * folder until its next message, which makes it again (`#folderReady`) on `branch`; null: its
+   * branch went with it after a merge, so the next one starts from the project's base.
+   */
+  #rest(workspace: ThreadWorkspace, branch: string | null = workspace.branch): ThreadWorkspace {
+    this.#lastSnapshot.delete(workspace.threadId);
+    return this.#save({
+      ...workspace,
+      folder: null,
+      branch,
+      state: 'ready',
+      step: null,
+      failure: null,
+      changes: null,
+    });
+  }
+
+  /** Whether the thread's own worktree is gone: removed by the app, or from outside it. */
+  #gone(workspace: ThreadWorkspace): boolean {
+    if (workspace.kind !== 'worktree' || workspace.state !== 'ready') return false;
+    return workspace.folder === null || !isWorktree(workspace.folder);
+  }
+
+  /**
+   * The thread's folder, there to work in: waits for what the app is doing to it (removing it,
+   * undoing changes) and makes its worktree again when it is gone. True when it was made now;
+   * whoever asks meanwhile gets the same answer. Rejects when it could not be made.
+   */
+  #folderReady(threadId: string): Promise<boolean> {
+    const making = this.#making.get(threadId);
+    if (making !== undefined) return making;
+    const workspace = this.#store.workspace(threadId);
+    if (workspace === null) return Promise.resolve(false);
+    const work =
+      workspace.folder === null ? undefined : this.#folderWork.get(workspace.folder.toLowerCase());
+    if (work === undefined && !this.#gone(workspace)) return Promise.resolve(false);
+    return this.#whileMaking(threadId, async () => {
+      await work;
+      const now = this.#store.workspace(threadId);
+      if (this.#stopped || now === null || !this.#gone(now)) return false;
+      await this.#makeFolder(now, null);
+      return true;
+    });
+  }
+
+  #whileMaking(threadId: string, work: () => Promise<boolean>): Promise<boolean> {
+    const made = work().finally(() => {
+      if (this.#making.get(threadId) === made) this.#making.delete(threadId);
+    });
+    this.#making.set(threadId, made);
+    return made;
+  }
+
+  /**
+   * Makes a thread's worktree again (`GitService.remakeWorktree`: on its own branch while that
+   * exists, else on a new one from the project's base) and ties the thread to it. Never the
+   * project's own folder: when it cannot be made the thread says so and the person chooses.
+   * `preparation`: asked for by a press, outside a turn, and shown as a copy being made.
+   */
+  async #makeFolder(workspace: ThreadWorkspace, preparation: Preparation | null): Promise<void> {
+    const { threadId } = workspace;
+    const git = this.#o.git();
+    const sessions = this.#o.sessions();
+    const onStep = (step: WorkspaceStep): void => {
+      const current = this.#store.workspace(threadId);
+      if (current !== null && current.step !== step) this.#save({ ...current, step });
+    };
+    this.#save({
+      ...workspace,
+      folder: null,
+      state: preparation === null ? 'ready' : 'preparing',
+      step: 'worktree',
+      failure: null,
+      changes: null,
+    });
+    try {
+      const thread = sessions.thread({ id: threadId });
+      if (thread === null || workspace.projectId === null) {
+        throw new RpcError('code.not_found', 'No project');
+      }
+      const project = await this.#o.projects().get(workspace.projectId);
+      if (!project.exists) {
+        throw new RpcError('code.not_found', 'The project folder no longer exists', {
+          path: project.path,
+        });
+      }
+      const base = this.#store.wantedBase(threadId);
+      const made = await this.#inRepo(repoKeyOf(project), () =>
+        this.#whenFree(preparation?.controller.signal ?? null, () =>
+          git.remakeWorktree({
+            folder: project.path,
+            operationId: preparation?.operationId ?? null,
+            path: workspace.folder ?? thread.cwd,
+            branch: workspace.branch,
+            baseRef: workspace.baseRef,
+            // A commit several tools were cut at is where they began, not where the project is.
+            newBase: base !== null && /^[0-9a-f]{40,64}$/i.test(base) ? null : base,
+            text: thread.title,
+            threadId,
+            onStep,
+          }),
+        ),
+      );
+      if (this.#stopped) return;
+      if (this.#store.workspace(threadId) === null) {
+        // The thread was deleted meanwhile: the worktree just made for it, which nobody has
+        // worked in, goes. One that was there already is another thread's.
+        if (made.made && !this.#inUse(made.path)) {
+          const branch = made.own ? 'never' : 'ifMerged';
+          await this.#whenFree(null, () => git.removeWorktree(made.path, true, branch));
+        }
+        return;
+      }
+      if (made.path !== thread.cwd) {
+        await sessions.updateThread({
+          id: threadId,
+          cwd: made.path,
+          title: null,
+          controls: null,
+          archived: null,
+          unread: null,
+        });
+      }
+      this.#lastSnapshot.delete(threadId);
+      this.#save({
+        ...this.#require(threadId),
+        folder: made.path,
+        repository: true,
+        branch: made.branch,
+        baseRef: made.baseRef,
+        step: made.setup === 'running' ? 'setup' : null,
+      });
+      if (!made.own && made.branch !== null) {
+        this.#news.set(
+          threadId,
+          `(From the app: the folder of this conversation was removed and is made again, on a new branch ${made.branch}${made.baseRef === null ? '' : ` from ${made.baseRef}`}. Earlier changes are in it only where they were merged there.)`,
+        );
+      }
+      this.#o.log.info('worktree made again', { threadId, own: made.own, made: made.made });
+      if (sessions.thread({ id: threadId })?.archivedAt != null) this.#noteTidy(threadId);
+    } catch (error) {
+      if (this.#stopped) throw error;
+      const cancelled = preparation?.controller.signal.aborted === true;
+      this.#o.log.warn('worktree not made again', { threadId, error: errorText(error) });
+      const current = this.#store.workspace(threadId);
+      if (current !== null) {
+        this.#save({
+          ...current,
+          state: 'failed',
+          step: null,
+          failure: cancelled
+            ? { code: 'code.cancelled', message: 'Stopped' }
+            : {
+                code: error instanceof RpcError ? error.code : 'code.failed',
+                message: errorText(error),
+              },
+        });
+      }
+      throw error;
+    }
+  }
+
+  /** The person asked for the thread's worktree again: made now, and what they wrote meanwhile goes. */
+  async #comeBack(threadId: string): Promise<void> {
+    const preparation: Preparation = {
+      controller: new AbortController(),
+      operationId: randomUUID(),
+      startNow: null,
+    };
+    this.#preparing.set(threadId, preparation);
+    const { signal } = preparation.controller;
+    try {
+      const made = this.#whileMaking(threadId, async () => {
+        await this.#makeFolder(this.#require(threadId), preparation);
+        return true;
+      });
+      await made;
+      const folder = this.#store.workspace(threadId)?.folder ?? null;
+      if (folder !== null) {
+        const started = Promise.withResolvers<'now'>();
+        preparation.startNow = () => started.resolve('now');
+        signal.addEventListener('abort', () => {
+          this.#o.git().stopSetup(folder);
+          started.resolve('now');
+        });
+        const exit = await Promise.race([this.#o.git().setupEnd(folder), started.promise]);
+        if (exit !== 'now') this.#setupEnded(threadId, exit);
+      }
+      const current = this.#store.workspace(threadId);
+      if (this.#stopped || current === null) return;
+      this.#save({ ...current, state: 'ready', step: null, pending: null });
+      if (current.pending !== null) await this.#sendFirst(threadId, current.pending);
+    } catch (error) {
+      // Making it says its own failure in the thread; this is a message that did not go.
+      if (!this.#stopped) {
+        this.#o.log.warn('a thread did not come back', { threadId, error: errorText(error) });
+      }
+    } finally {
+      this.#preparing.delete(threadId);
+    }
+  }
+
+  /** A setup script that failed leaves a line in the thread. `undefined`: none was running. */
+  #setupEnded(threadId: string, exit: number | null | undefined): void {
+    if (this.#stopped || exit === undefined || exit === 0) return;
+    this.#o.sessions().note(threadId, {
+      level: 'warn',
+      code: 'setupFailed',
+      text: codeHostStrings[this.#o.language()].setupFailed(exit),
+      resetsAt: null,
+    });
+  }
+
+  /**
+   * Before a message reaches the thread's tool, whoever sent it: the folder it works in is there
+   * (made again when it is gone), and the tool hears which files the person put back since its
+   * last message.
+   */
+  async beforeMessage(thread: Thread): Promise<MessageBefore | null> {
+    const threadId = thread.id;
+    const workspace = this.#store.workspace(threadId);
+    if (workspace === null) return null;
+    const refused = new Error(codeHostStrings[this.#o.language()].folderNotMade);
+    // Its worktree could not be made and the person has not chosen yet: nothing starts elsewhere.
+    if (workspace.kind === 'worktree' && workspace.state === 'failed') throw refused;
+    const made = await this.#folderReady(threadId).catch(() => {
+      throw refused;
+    });
+    const folder = this.#store.workspace(threadId)?.folder ?? null;
+    if (made && folder !== null) {
+      const exit = await this.#o.git().setupEnd(folder);
+      const current = this.#store.workspace(threadId);
+      if (current !== null && current.step !== null) this.#save({ ...current, step: null });
+      this.#setupEnded(threadId, exit);
+    }
+    const untold = this.#o.undos.untold(threadId);
+    const news = this.#news.get(threadId) ?? null;
+    const undone = untold.length === 0 ? null : undoNote(untold, this.#o.undos.ofThread(threadId));
+    const notes = [news, undone].filter((note) => note !== null);
+    if (!made && untold.length === 0 && notes.length === 0) return null;
+    return {
+      note: notes.length === 0 ? null : notes.join('\n\n'),
+      folderMade: made,
+      taken: () => {
+        if (this.#stopped) return;
+        this.#o.undos.told(untold.map((record) => record.id));
+        if (this.#news.get(threadId) === news) this.#news.delete(threadId);
+      },
+    };
+  }
+
+  /**
+   * Removes a thread's own worktree as the cleanup policy says, which takes it only when nothing
+   * would be lost: no uncommitted file, no commit held nowhere else (`GitService.cleanupWorktree`).
+   * `stay`: whether the thread keeps it after all, asked again right before git is. `inUse`:
+   * something still works there, and nothing was touched.
+   */
+  async #letGo(
+    threadId: string,
+    mergedHead: string | null,
+    stay: () => boolean,
+  ): Promise<'gone' | 'kept' | 'inUse'> {
+    const folder = this.#store.workspace(threadId)?.folder ?? null;
+    if (folder === null) return 'kept';
+    await this.#chains.get(threadId);
+    if (this.#stopped || stay()) return 'kept';
+    return this.#alone(folder, async () => {
+      if (this.#stopped || stay()) return 'kept';
+      // An idle tool stands in the folder, and the system removes no folder a process stands in:
+      // it leaves first. The thread's next message opens it again.
+      for (const other of this.#store.workspaces()) {
+        if (other.folder?.toLowerCase() !== folder.toLowerCase()) continue;
+        this.#o.sessions().restartSession(other.threadId);
+      }
+      const result = await this.#whenFree(null, () =>
+        this.#o.git().cleanupWorktree(folder, mergedHead),
+      );
+      if (result.reason === 'inUse') return 'inUse';
+      if (this.#stopped || (!result.removed && result.reason !== 'missing')) return 'kept';
+      const current = this.#store.workspace(threadId);
+      if (current !== null) {
+        const merged = mergedHead !== null && result.branchDeleted;
+        // The tool may have moved to a branch of its own there: that one is the thread's.
+        this.#rest(current, merged ? null : (result.branch ?? current.branch));
+      }
+      return result.removed ? 'gone' : 'kept';
+    });
+  }
+
+  /** See `CodeTurns.leaveWorktree`. A thread at work, or one that shares its folder, keeps it. */
+  async leaveWorktree(threadId: string, mergedHead: string): Promise<boolean> {
+    const stay = (): boolean => {
+      const workspace = this.#store.workspace(threadId);
+      if (workspace === null || workspace.kind !== 'worktree' || workspace.state !== 'ready') {
+        return true;
+      }
+      const state = this.#o.sessions().thread({ id: threadId })?.state;
+      return (
+        state === 'running' || state === 'waiting' || this.#sharers(workspace, new Set()).length > 0
+      );
+    };
+    for (const wait of [...(this.#o.removalWaits ?? LEAVING_WAITS), null]) {
+      const done = await this.#letGo(threadId, mergedHead, stay);
+      if (done !== 'inUse') return done === 'gone';
+      if (wait === null) break;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    return false;
   }
 
   // ------------------------------------------------------- spare worktrees
@@ -1091,25 +1453,35 @@ export class CodeService {
       const workspace = this.#store.workspace(threadId);
       if (workspace === null) continue;
       if (archived) {
-        if (workspace.kind !== 'worktree' || workspace.folder === null) continue;
-        this.#removals.note({
-          threadId,
-          mode: 'tidy',
-          kind: workspace.kind,
-          folder: workspace.folder,
-          repository: workspace.repository,
-          dropFolder: true,
-        });
-        tidying = true;
+        if (this.#noteTidy(threadId, false)) tidying = true;
       } else {
         // Back before its worktree was looked at: it keeps it.
         this.#removals.keep(threadId);
-        if (workspace.folder !== null && !existsSync(workspace.folder)) {
+        if (this.#gone(workspace)) this.#rest(workspace);
+        else if (workspace.folder !== null && !existsSync(workspace.folder)) {
           this.#missing(workspace);
         }
       }
     }
     if (tidying) this.#removals.run();
+  }
+
+  /** Writes down that an archived thread's worktree is to be looked at. False: it has none. */
+  #noteTidy(threadId: string, run = true): boolean {
+    const workspace = this.#store.workspace(threadId);
+    if (workspace === null || workspace.kind !== 'worktree' || workspace.folder === null) {
+      return false;
+    }
+    this.#removals.note({
+      threadId,
+      mode: 'tidy',
+      kind: workspace.kind,
+      folder: workspace.folder,
+      repository: workspace.repository,
+      dropFolder: true,
+    });
+    if (run) this.#removals.run();
+    return true;
   }
 
   /** A turn that ended because its thread was archived marks nothing unread. */
@@ -1132,7 +1504,7 @@ export class CodeService {
     });
   }
 
-  /** The worktree was cleaned up while the thread was archived. */
+  /** The folder of a thread that works in no worktree of its own is gone: the person chooses. */
   #missing(workspace: ThreadWorkspace): void {
     if (workspace.folder === null) return;
     this.#save({
@@ -1157,17 +1529,11 @@ export class CodeService {
     if (this.#sharers(workspace, new Set()).length > 0) return 'done';
     const state = sessions.thread({ id: threadId })?.state;
     if (state === 'running' || state === 'waiting') return 'later';
-    const folder = workspace.folder;
-    await this.#chains.get(threadId);
-    if (!archived()) return 'done';
-    const result = await this.#whenFree(null, () => this.#o.git().cleanupWorktree(folder, null));
-    if (this.#stopped || !result.removed) return 'done';
-    const current = this.#store.workspace(threadId);
-    if (current === null) return 'done';
-    // Restored while git was at it: the thread says its folder is gone, as a restore would.
-    if (archived()) this.#save({ ...current, changes: null });
-    else this.#missing(current);
-    return 'done';
+    const done = await this.#letGo(threadId, null, () => {
+      const now = this.#store.workspace(threadId);
+      return now === null || !archived() || this.#sharers(now, new Set()).length > 0;
+    });
+    return done === 'inUse' ? 'later' : 'done';
   }
 
   /** Whether a thread that is not archived works in the folder now. */
@@ -1215,7 +1581,7 @@ export class CodeService {
       seen.add(folder.toLowerCase());
       return { threadId, worktree: { path: folder, branch: workspace.branch, uncommitted: 0 } };
     });
-    const counted: RemovalPreview[] = new Array(previews.length);
+    const counted = new Array<RemovalPreview>(previews.length);
     let next = 0;
     const count = async (): Promise<void> => {
       for (let at = next++; at < previews.length; at = next++) {
@@ -1226,12 +1592,8 @@ export class CodeService {
           counted[at] = preview;
           continue;
         }
-        let uncommitted = 0;
-        try {
-          uncommitted = await this.#uncommitted(worktree.path);
-        } catch {
-          uncommitted = 0;
-        }
+        // A folder git cannot read is not an empty one: the question says it does not know.
+        const uncommitted = await this.#uncommitted(worktree.path).catch(() => null);
         counted[at] = { threadId: preview.threadId, worktree: { ...worktree, uncommitted } };
       }
     };
@@ -1323,8 +1685,10 @@ export class CodeService {
 
   #forget(threadId: string): void {
     this.#lastSnapshot.delete(threadId);
+    this.#news.delete(threadId);
     if (this.#store.workspace(threadId) === null) return;
     this.#store.remove(threadId);
+    this.#o.undos.removeThread(threadId);
     this.#o.emit('workspaceRemoved', { threadId });
   }
 
@@ -1446,16 +1810,30 @@ export class CodeService {
     return workspace.folder;
   }
 
+  /** While a thread's turn works, nothing else of the app may switch branches under it. */
+  #hold(threadId: string, folder: string): void {
+    this.#release(threadId);
+    this.#holds.set(threadId, this.#o.git().holdFolder(folder, `thread:${threadId}`));
+  }
+
   #openTurn(threadId: string, turnId: string): void {
-    const folder = this.#snapshotFolder(threadId);
-    if (folder === null || this.#store.turn(turnId) !== null) return;
-    // While the turn works, nothing else of the app may switch branches under it.
-    if (!this.#holds.has(threadId)) {
-      this.#holds.set(threadId, this.#o.git().holdFolder(folder, `thread:${threadId}`));
+    const workspace = this.#store.workspace(threadId);
+    if (workspace === null || !workspace.repository || this.#store.turn(turnId) !== null) return;
+    if (workspace.folder !== null && !this.#holds.has(threadId)) {
+      this.#hold(threadId, workspace.folder);
     }
+    // The tool waits for the same (`beforeMessage`): the snapshot is of the folder it starts in.
+    const ready = this.#folderReady(threadId);
+    ready.catch(() => undefined);
     const startedAt = this.#now();
     this.#chain(threadId, async () => {
-      if (this.#stopped || this.#store.turn(turnId) !== null) return;
+      const made = await ready;
+      const folder = this.#snapshotFolder(threadId);
+      if (this.#stopped || folder === null || this.#store.turn(turnId) !== null) return;
+      if (made) {
+        const state = this.#o.sessions().thread({ id: threadId })?.state;
+        if (state === 'running' || state === 'waiting') this.#hold(threadId, folder);
+      }
       const recent = this.#lastSnapshot.get(threadId);
       const snapshot =
         recent !== undefined && this.#now() - recent.at < SNAPSHOT_FRESH_MS
@@ -1463,7 +1841,15 @@ export class CodeService {
           : await this.#o.git().snapshot(folder, threadId);
       if (this.#stopped) return;
       this.#store.insertTurn(
-        { threadId, turnId, before: snapshot.id, after: null, startedAt, changes: null },
+        {
+          threadId,
+          turnId,
+          before: snapshot.id,
+          after: null,
+          startedAt,
+          changes: null,
+          undone: null,
+        },
         snapshot.root,
       );
       this.#o.emit('turnsChanged', { threadId });
@@ -1563,26 +1949,96 @@ export class CodeService {
   /**
    * Puts the files a turn changed back as they were before it; with `since`,
    * the files of that turn and of every later one, each as the oldest of
-   * those turns found it. Says what went back.
+   * those turns found it. Says what went back, and names the undo so it can be
+   * put back itself (`putBack`).
    */
-  async undoTurn(threadId: string, turnId: string, since = false): Promise<RestoreResult> {
-    const plan = await this.#undoPlan(threadId, turnId, since);
-    const git = this.#o.git();
-    const restored: string[] = [];
-    const removed: string[] = [];
-    for (const step of plan.steps) {
-      const result = await this.#whenFree(null, () =>
-        git.restoreSnapshot(plan.folder, step.before, step.paths),
-      );
-      restored.push(...result.restored);
-      removed.push(...result.removed);
+  async undoTurn(threadId: string, turnId: string, since = false): Promise<UndoResult> {
+    return this.#alone(this.#undoFolder(threadId), async () => {
+      const plan = await this.#undoPlan(threadId, turnId, since);
+      const result = await this.#restore(threadId, plan.steps, plan.turns, null);
+      if (result.undoId !== null) this.#tell({ type: 'undone', threadId, turnId, since });
+      return result;
+    });
+  }
+
+  /** Brings back what an undo overwrote, of the files it changed. Undone the same way. */
+  async putBack(threadId: string, undoId: string): Promise<UndoResult> {
+    const records = this.#o.undos.ofThread(threadId);
+    const record = records.find((entry) => entry.id === undoId);
+    if (record === undefined) {
+      throw new RpcError('code.no_snapshot', 'There is no such undo to put back');
     }
-    if (plan.steps.length > 0) {
+    // Put back already (a second press on an older notice): nothing is left to do.
+    if (!holds(records, undoId)) return { restored: [], removed: [], undoId: null };
+    return this.#alone(this.#undoFolder(threadId), async () => {
+      const step = { snapshot: record.kept, paths: record.paths };
+      const result = await this.#restore(threadId, [step], record.turns, record.id);
+      if (result.undoId === null && holds(this.#o.undos.ofThread(threadId), undoId)) {
+        // The person brought every file back by hand: nothing moves, and the undo holds no more.
+        this.#o.undos.add({
+          id: randomUUID(),
+          threadId,
+          turns: record.turns,
+          kept: record.kept,
+          paths: [],
+          reverses: record.id,
+          at: this.#now(),
+        });
+        this.#o.emit('turnsChanged', { threadId });
+      }
+      return result;
+    });
+  }
+
+  /**
+   * The one way files of a thread's folder go back to an earlier state. The folder as it stands
+   * is kept first (`GitService.restoreSnapshots` says exactly what is overwritten and removed)
+   * and the record of it is written before the first file changes, so whatever happens after
+   * can be put back.
+   */
+  async #restore(
+    threadId: string,
+    steps: readonly RestoreStep[],
+    turns: readonly string[],
+    reverses: string | null,
+  ): Promise<UndoResult> {
+    const id = randomUUID();
+    const folder = this.#undoFolder(threadId);
+    const result = await this.#whenFree(null, () =>
+      this.#o.git().restoreSnapshots(folder, steps, threadId, {
+        unstage: reverses === null,
+        keeping: (kept, planned) => {
+          this.#o.undos.add({
+            id,
+            threadId,
+            turns,
+            kept: kept.id,
+            paths: [...planned.restored, ...planned.removed],
+            reverses,
+            at: this.#now(),
+          });
+        },
+      }),
+    ).finally(() => {
       this.#lastSnapshot.delete(threadId);
-      void this.#readChanges(threadId).catch(() => undefined);
-      this.#tell({ type: 'undone', threadId, turnId, since });
+      if (!this.#stopped) this.#o.emit('turnsChanged', { threadId });
+    });
+    void this.#readChanges(threadId).catch(() => undefined);
+    const { restored, removed } = result;
+    return { restored, removed, undoId: result.kept === null ? null : id };
+  }
+
+  /** The folder an undo changes, when one may be made now: nobody works there. */
+  #undoFolder(threadId: string): string {
+    const folder = this.#snapshotFolder(threadId);
+    const thread = this.#o.sessions().thread({ id: threadId });
+    if (folder === null || thread === null || !existsSync(folder)) {
+      throw new RpcError('code.no_snapshot', 'This turn has no snapshot to go back to');
     }
-    return { restored, removed };
+    if (thread.state === 'running' || thread.state === 'waiting') {
+      throw new RpcError('code.not_ready', 'The turn is still running', { state: 'running' });
+    }
+    return folder;
   }
 
   /**
@@ -1595,7 +2051,7 @@ export class CodeService {
     const restored: string[] = [];
     const removed: string[] = [];
     for (const step of plan.steps) {
-      const result = await git.previewRestore(plan.folder, step.before, step.paths);
+      const result = await git.previewRestore(plan.folder, step.snapshot, step.paths);
       restored.push(...result.restored);
       removed.push(...result.removed);
     }
@@ -1609,15 +2065,15 @@ export class CodeService {
     since: boolean,
   ): Promise<{
     readonly folder: string;
-    readonly steps: readonly { readonly before: string; readonly paths: string[] }[];
+    readonly turns: readonly string[];
+    readonly steps: readonly RestoreStep[];
   }> {
     const record = this.#store.turn(turnId);
-    const folder = this.#snapshotFolder(threadId);
-    if (record === null || record.threadId !== threadId || folder === null) {
+    const folder = this.#undoFolder(threadId);
+    if (record === null || record.threadId !== threadId) {
       throw new RpcError('code.no_snapshot', 'This turn has no snapshot to go back to');
     }
-    const thread = this.#o.sessions().thread({ id: threadId });
-    if (record.after === null || thread === null || thread.state === 'running') {
+    if (record.after === null) {
       throw new RpcError('code.not_ready', 'The turn is still running', { state: 'running' });
     }
     const all = this.#store.turns(threadId);
@@ -1625,7 +2081,7 @@ export class CodeService {
     const turns = (since ? all.slice(from) : [record]).filter((turn) => turn.after !== null);
     const git = this.#o.git();
     const taken = new Set<string>();
-    const steps: { before: string; paths: string[] }[] = [];
+    const steps: RestoreStep[] = [];
     // Oldest first: a path a later turn touched again goes back to how the first one found it.
     for (const turn of turns) {
       const summary = await git.diff(folder, {
@@ -1641,9 +2097,9 @@ export class CodeService {
           paths.push(path);
         }
       }
-      if (paths.length > 0) steps.push({ before: turn.before, paths });
+      if (paths.length > 0) steps.push({ snapshot: turn.before, paths });
     }
-    return { folder, steps };
+    return { folder, turns: turns.map((turn) => turn.turnId), steps };
   }
 
   // ------------------------------------------------- drafts and pictures

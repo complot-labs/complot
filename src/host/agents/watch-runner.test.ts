@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { WatchTest } from '../../shared/watch-kinds';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { silent } from '../sessions/engine/testing';
 import { agentsMigrations } from './migrations';
 import { FakeClock } from './testing';
 import { type Reading, reading } from './watch-read';
-import { type WatchNews, WatchRunner, WatchStore } from './watches';
+import { type WakeEnd, type WatchNews, WatchRunner, WatchStore } from './watches';
 
 /**
  * One wake at a time per watch (ag-flow's `heldBy`): while a wake's turn
  * works the watch does not look again, and while the conversation it woke
  * waits for the person, a change is held and told after.
  */
-function rig(pace?: number) {
+function rig(pace?: number, test?: WatchTest) {
   const db = openDatabase(':memory:');
   runMigrations(db, [{ domain: 'agents', migrations: agentsMigrations }], silent);
   const store = new WatchStore(db);
@@ -37,8 +38,8 @@ function rig(pace?: number) {
         woke.push(news);
         return {
           threadId: 'thread-1',
-          done: new Promise<void>((resolve) => {
-            finish = resolve;
+          done: new Promise<WakeEnd>((resolve) => {
+            finish = () => resolve({ kind: 'told' });
           }),
         };
       },
@@ -58,6 +59,7 @@ function rig(pace?: number) {
       target: { kind: 'address', url: 'https://score.test/a.json', part: null },
       instruction: 'Tell me.',
       everySeconds: 10,
+      ...(test === undefined ? {} : { test }),
     },
     clock.now(),
   );
@@ -110,6 +112,48 @@ describe('one wake at a time', () => {
     await second;
     expect(woke).toHaveLength(2);
     expect(woke[1]).toMatchObject({ kind: 'changed', line: '1 – 0 → 2 – 0' });
+  });
+});
+
+describe('a list nobody chose a test for', () => {
+  const list = (...items: [string, string][]): Reading =>
+    reading(
+      items.map(([, data]) => data).join('\n'),
+      items.map(([id, data]) => ({ id, data })),
+    );
+  const mails = list(['1', 'Ana unread'], ['2', 'Luis unread']);
+  /** Looks, and lets the turn of a wake end. */
+  const look = async (r: ReturnType<typeof rig>, now: Reading): Promise<void> => {
+    r.state.now = now;
+    r.clock.wall += 2 * 60_000;
+    const done = r.runner.lookNow(r.watch.id);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    r.endTurn();
+    await done;
+  };
+
+  it('wakes the agent for a new item, never for one that left or was read', async () => {
+    const r = rig();
+    await look(r, mails);
+    expect(r.store.get(r.watch.id)?.test).toEqual({ kind: 'gains' });
+    await look(r, list(['1', 'Ana read'], ['2', 'Luis unread']));
+    await look(r, list(['2', 'Luis unread']));
+    expect(r.woke).toHaveLength(0);
+    await look(r, list(['3', 'Eva unread'], ['2', 'Luis unread']));
+    expect(r.woke).toHaveLength(1);
+  });
+
+  it('keeps any change where the person chose it, and for anything that is no list', async () => {
+    const chosen = rig(undefined, { kind: 'changes' });
+    await look(chosen, mails);
+    expect(chosen.store.get(chosen.watch.id)?.test).toEqual({ kind: 'changes' });
+    await look(chosen, list(['2', 'Luis unread']));
+    expect(chosen.woke).toHaveLength(1);
+
+    const page = rig();
+    await look(page, reading('0 – 0'));
+    await look(page, reading('1 – 0'));
+    expect(page.woke).toHaveLength(1);
   });
 });
 
