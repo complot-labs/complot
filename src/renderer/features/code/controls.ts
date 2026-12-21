@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ProviderId, ProviderStatus, SessionControl, Thread } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
+import { createKeptControls } from '../../lib/kept-controls';
 
 /**
  * The controls of a tool, resolved by the tool for the values in use: what
@@ -13,6 +14,8 @@ import { host } from '../../lib/host';
 const NONE: readonly SessionControl[] = [];
 const KEPT = 40;
 const cache = new Map<string, readonly SessionControl[]>();
+/** From the last run: the composer's row is whole in the window's first picture. */
+const snapshots = createKeptControls('complot.code.lastControls');
 
 /**
  * The values that are a mode of their control (`ControlOption.mode`), as the tools' lists have
@@ -95,6 +98,7 @@ export function useControls(
           const oldest = cache.keys().next();
           if (oldest.done !== true) cache.delete(oldest.value);
         }
+        if (list.length > 0) snapshots.keep(keyOf(providerId, values, ''), list);
         if (live) setLast({ providerId, list });
       },
       (error: unknown) => reportError('error', error),
@@ -107,7 +111,8 @@ export function useControls(
   if (key === null || providerId === null) return NONE;
   const exact = cache.get(key);
   if (exact !== undefined) return exact;
-  return last !== null && last.providerId === providerId ? overlay(last.list, values) : NONE;
+  if (last !== null && last.providerId === providerId) return overlay(last.list, values);
+  return snapshots.get(keyOf(providerId, values, '')) ?? NONE;
 }
 
 /**

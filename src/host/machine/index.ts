@@ -29,7 +29,8 @@ export default defineDomain('machine', {
     const sqlite = String(
       (ctx.db.prepare('SELECT sqlite_version() AS v').get() as { v: unknown }).v,
     );
-    const info: MachineInfo = {
+    // Read when Settings or a project asks: the computer's name alone can take a moment.
+    const readInfo = (): MachineInfo => ({
       electron: process.versions.electron ?? '',
       chromium: process.versions.chrome ?? '',
       node: process.versions.node,
@@ -40,7 +41,8 @@ export default defineDomain('machine', {
       dataDir: folders.data,
       logsDir: folders.logs,
       worktreesDir: folders.worktrees,
-    };
+    });
+    let info: MachineInfo | null = null;
 
     const gitService = ctx.service('git');
     const runner = async (): Promise<GitRunner | null> => {
@@ -59,7 +61,10 @@ export default defineDomain('machine', {
     };
 
     return {
-      info: () => info,
+      info: () => {
+        info ??= readInfo();
+        return info;
+      },
       openFolder: (raw) => {
         const folder = (raw as { folder?: unknown } | null)?.folder;
         if (!KNOWN_FOLDERS.includes(folder as KnownFolder)) {

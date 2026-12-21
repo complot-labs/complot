@@ -25,6 +25,7 @@ import { MediaStore } from '../media/store';
 import { sessionsMigrations } from '../migrations';
 import { sessionStrings } from '../strings';
 import { SessionEngine } from './engine';
+import type { Timers } from './items';
 import { LimitsBook } from './limits';
 import { type DriverLoader, ProviderRegistry } from './providers';
 import type { SessionsEvent } from './service';
@@ -230,6 +231,10 @@ export async function makeHarness(options: {
   stopTimeoutMs?: number;
   /** The engine's own log (silent by default). */
   log?: Logger;
+  /** The engine's clock and the computer's memory, when a test moves them by hand. */
+  timers?: Timers;
+  now?: () => number;
+  memory?: () => { readonly free: number; readonly total: number };
 }): Promise<Harness> {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'complot-sessions-'));
   const db = openDatabase(join(dir, 'complot.db'));
@@ -297,6 +302,9 @@ export async function makeHarness(options: {
     strings,
     publish: (event) => events.push(event),
     stopTimeoutMs: options.stopTimeoutMs ?? 200,
+    ...(options.timers === undefined ? {} : { timers: options.timers }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
   });
   engine.recover();
   const close = async () => {
