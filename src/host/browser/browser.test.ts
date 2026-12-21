@@ -285,6 +285,7 @@ describe('keys and options', () => {
       evaluate: false,
       spending: null,
       asksNothing: false,
+      thread: null,
     });
     expect(() => parseBrowserOptions({ profile: 'someone' })).toThrow();
     expect(() => parseBrowserOptions({ profile: 'person', mode: 'reckless' })).toThrow();

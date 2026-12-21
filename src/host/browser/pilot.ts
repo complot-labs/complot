@@ -43,6 +43,93 @@ export interface Settled {
   readonly notes: readonly string[];
 }
 
+/** One thing that went wrong on a page: a console error or warning, or a failed request. */
+export interface PageProblem {
+  readonly level: 'error' | 'warning';
+  /** `network`: a request that failed; `exception`: an error nothing caught. */
+  readonly source: 'console' | 'exception' | 'network' | 'other';
+  readonly text: string;
+  /** Where: the script and its line, or the request's address. */
+  readonly where: string | null;
+}
+
+/** How long the kept entries take to arrive after the console and the log are turned on. */
+const PROBLEMS_SETTLE_MS = 250;
+/** The most entries one reading keeps: a page that logs in a loop does not flood the agent. */
+const PROBLEMS_MAX = 400;
+
+/** What the engine the app is built on writes into a page's console about its own setup. */
+const HOST_WARNING = /^\s*(?:%c)?\s*Electron (?:Security )?(?:Warning|Deprecation)/i;
+
+/**
+ * A debugger event as a page problem, or `null`: console calls of kind error, warning or a
+ * failed assertion; uncaught errors; the browser's own log entries of those levels (a failed
+ * request is one, with its address).
+ */
+export function problemOf(method: string, p: Record<string, unknown>): PageProblem | null {
+  const problem = anyProblemOf(method, p);
+  // The app's own engine warns about itself in every page's console: not the page's problem.
+  return problem !== null && HOST_WARNING.test(problem.text) ? null : problem;
+}
+
+function anyProblemOf(method: string, p: Record<string, unknown>): PageProblem | null {
+  switch (method) {
+    case 'Runtime.consoleAPICalled': {
+      const type = String(p.type ?? '');
+      const level =
+        type === 'error' || type === 'assert' ? 'error' : type === 'warning' ? 'warning' : null;
+      if (level === null) return null;
+      const args = Array.isArray(p.args) ? (p.args as Record<string, unknown>[]) : [];
+      const text = args.map(remoteText).join(' ').trim() || type;
+      const frame = (p.stackTrace as { callFrames?: Record<string, unknown>[] } | undefined)
+        ?.callFrames?.[0];
+      return { level, source: 'console', text, where: frameWhere(frame) };
+    }
+    case 'Runtime.exceptionThrown': {
+      const details = (p.exceptionDetails ?? {}) as Record<string, unknown>;
+      const exception = details.exception as Record<string, unknown> | undefined;
+      const described = typeof exception?.description === 'string' ? exception.description : '';
+      // The error's own first line ("TypeError: x is not a function"); the stack is not needed.
+      const first = described.split('\n')[0]?.trim() ?? '';
+      const text = first !== '' ? `Uncaught ${first}` : String(details.text ?? 'Uncaught error');
+      return { level: 'error', source: 'exception', text, where: frameWhere(details) };
+    }
+    case 'Log.entryAdded': {
+      const entry = (p.entry ?? {}) as Record<string, unknown>;
+      const level =
+        entry.level === 'error' ? 'error' : entry.level === 'warning' ? 'warning' : null;
+      if (level === null) return null;
+      const network = entry.source === 'network';
+      const url = typeof entry.url === 'string' && entry.url !== '' ? entry.url : null;
+      return {
+        level,
+        source: network ? 'network' : 'other',
+        text: String(entry.text ?? ''),
+        where: network ? url : frameWhere(entry),
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** A console argument in words: its value, or how the browser describes it. */
+function remoteText(arg: Record<string, unknown>): string {
+  if (typeof arg.value === 'string') return arg.value;
+  if (arg.value !== undefined) return JSON.stringify(arg.value) ?? '';
+  if (typeof arg.unserializableValue === 'string') return arg.unserializableValue;
+  if (typeof arg.description === 'string') return arg.description.split('\n')[0] ?? '';
+  return String(arg.type ?? '');
+}
+
+/** `script.js:12` from a frame or an entry that names a url and a zero-based line. */
+function frameWhere(frame: Record<string, unknown> | undefined): string | null {
+  const url = typeof frame?.url === 'string' ? frame.url : '';
+  if (url === '') return null;
+  const line = typeof frame?.lineNumber === 'number' ? `:${frame.lineNumber + 1}` : '';
+  return `${url}${line}`;
+}
+
 const MAIN = 'm';
 /** Isolated world the pilot's helper functions run in: the page's own scripts cannot see or alter them. */
 const WORLD = 'complot-pilot';
@@ -88,6 +175,8 @@ export class Pilot {
   #notes: string[] = [];
   readonly #off: (() => void)[] = [];
   readonly #eventWaiters = new Set<{ method: string; resolve: (params: unknown) => void }>();
+  /** Where console and log entries go while `problems` reads them. */
+  #problems: PageProblem[] | null = null;
 
   constructor(core: BrowserCore, tabId: string, log: Logger) {
     this.#core = core;
@@ -496,6 +585,29 @@ export class Pilot {
     await this.send('DOM.focus', { backendNodeId: target.backendNodeId }, target.sessionId);
   }
 
+  /**
+   * What went wrong on the page since it loaded: console errors and warnings, uncaught errors,
+   * and requests that failed. The browser keeps them for the document; turning its console and
+   * log on hands them over, and they are turned off again at once, so nothing streams from a
+   * page nobody asked about.
+   */
+  async problems(signal: AbortSignal): Promise<PageProblem[]> {
+    await this.#ensure();
+    const found: PageProblem[] = [];
+    this.#problems = found;
+    try {
+      await this.send('Runtime.enable');
+      await this.send('Log.enable');
+      // What the browser kept arrives as events right after each switch: a moment for them.
+      await delay(PROBLEMS_SETTLE_MS, signal);
+    } finally {
+      this.#problems = null;
+      await this.send('Log.disable').catch(() => undefined);
+      await this.send('Runtime.disable').catch(() => undefined);
+    }
+    return found;
+  }
+
   /** Shows an agent's action on the previews watching this tab. */
   show(action: PreviewAction): void {
     void this.#core.call('action', { tabId: this.tabId, action }).catch(() => undefined);
@@ -608,6 +720,10 @@ export class Pilot {
       }
     }
     const p = (params ?? {}) as Record<string, unknown>;
+    if (this.#problems !== null && sessionId === null) {
+      const problem = problemOf(method, p);
+      if (problem !== null && this.#problems.length < PROBLEMS_MAX) this.#problems.push(problem);
+    }
     switch (method) {
       case 'Page.frameNavigated': {
         const frame = p.frame as { id?: string; parentId?: string } | undefined;

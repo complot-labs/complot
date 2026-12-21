@@ -1,4 +1,5 @@
 import type { PlanStep, ToolCategory, ToolDetail } from '../../../../shared/sessions';
+import { isPageServer } from '../../../../shared/tools';
 
 /**
  * How Claude Code's tools show up in a thread: category, a one-line target
@@ -57,7 +58,7 @@ export function categoryOf(name: string): ToolCategory {
   if (name === 'TodoWrite') return 'todo';
   if (name.startsWith('mcp__')) {
     const server = name.split('__')[1] ?? '';
-    if (/browser|chrome/i.test(server)) return 'browser';
+    if (/browser|chrome/i.test(server) || isPageServer(server)) return 'browser';
   }
   return 'other';
 }

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DOCK_LIMITS, parseLayout } from '../../shared/dock';
+import { DOCK_LIMITS, type DockLayout, parseLayout } from '../../shared/dock';
 import { RpcError } from '../../shared/rpc/errors';
+import type { PanelPage } from '../browser/service';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import { dockMigrations, History, Layouts } from './store';
@@ -67,12 +68,16 @@ export default defineDomain('dock', {
       }
     });
 
+    // What a Code thread's agent may look at: the pages of that thread's own side panel.
+    const offPanel = browser.setPanelPages?.((threadId) => panelPages(layouts.get(threadId)));
+
     void prune(captures).catch(() => undefined);
 
     ctx.onShutdown(() => {
       stopped = true;
       offSessions();
       offBrowser();
+      offPanel?.();
     });
 
     const threadOf = (params: unknown): string =>
@@ -118,6 +123,21 @@ export default defineDomain('dock', {
     };
   },
 });
+
+/**
+ * A side panel's pages, in its order: its browser tabs that hold a page. The Device tab and
+ * the rest are not pages to read; another kind joins here when it is one.
+ */
+export function panelPages(layout: DockLayout | null | undefined): PanelPage[] {
+  const pages: PanelPage[] = [];
+  for (const tab of layout?.tabs ?? []) {
+    if (tab.kind !== 'browser') continue;
+    const tabId = tab.state.tabId;
+    if (typeof tabId !== 'string' || tabId === '') continue;
+    pages.push({ tabId, kind: 'page', shown: layout?.activeId === tab.id });
+  }
+  return pages;
+}
 
 async function prune(folder: string): Promise<void> {
   let names: string[];

@@ -78,6 +78,7 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
   { name: 'COMPLOT_TEST_TOOL_GRANTS', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_TOOL_DIR', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_LIVE_TURN', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
+  { name: 'COMPLOT_TEST_PANEL', packaged: 'inert', where: 'host/browser/test-hooks.ts' },
   { name: 'COMPLOT_TEST_FILE_ROOTS', packaged: 'inert', where: 'host/files' },
   { name: 'COMPLOT_TEST_GITHUB_API', packaged: 'inert', where: 'host/hosting' },
   { name: 'COMPLOT_TEST_SETTINGS', packaged: 'inert', where: 'host/kernel' },

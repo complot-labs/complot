@@ -1,4 +1,4 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../../node/log';
 import type { Item, ProviderId, SessionControl } from '../../shared/sessions';
@@ -179,4 +179,119 @@ export function cheapest(controls: readonly SessionControl[]): Record<string, st
     }
   }
   return values;
+}
+
+interface PanelCheck {
+  readonly providerId: ProviderId;
+  /** Part of a model's id, the free one the run may spend. */
+  readonly model: string;
+  readonly cwd: string;
+  /** One Code thread per access mode, each with its turns. */
+  readonly threads: readonly { readonly mode: string; readonly turns: readonly string[] }[];
+  /** Turn `n` of thread `t` starts once the file `<go>.<t>.<n>` exists. */
+  readonly go: string;
+  readonly out: string;
+}
+
+/**
+ * `COMPLOT_TEST_PANEL` (JSON: providerId, model, cwd, threads, go, out): Code threads with no
+ * project, one per access mode, made for a run that opens their side panel on a page and
+ * watches. Each turn waits for the run's word (a file). Nothing is answered here: a card the
+ * tool raises waits for the person's press, and every card that came is counted in `out`.
+ */
+export async function panelTestHook(sessions: SessionsService, log: Logger): Promise<void> {
+  const raw = process.env.COMPLOT_TEST_PANEL;
+  if (raw === undefined || raw === '') return;
+  let spec: PanelCheck;
+  try {
+    spec = JSON.parse(raw) as PanelCheck;
+  } catch (error) {
+    log.error('invalid COMPLOT_TEST_PANEL', { error });
+    return;
+  }
+  const report: Record<string, unknown> = { status: 'starting', threads: [] };
+  const threads = report.threads as { id: string; mode: string; turns: unknown[] }[];
+  const write = (): void => writeFileSync(spec.out, JSON.stringify(report, null, 1));
+  const wait = async (file: string): Promise<void> => {
+    for (let i = 0; i < 3000 && !existsSync(file); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  };
+  try {
+    for (let i = 0; i < 100 && !sessions.isReady(spec.providerId); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    const available = await sessions.controls({ providerId: spec.providerId, values: {} });
+    const models = available.find((control) => control.role === 'model');
+    const pick = models?.options.find((option) => option.id.includes(spec.model));
+    if (models === undefined || pick === undefined) throw new Error(`no model ${spec.model}`);
+    for (const wanted of spec.threads) {
+      const controls = {
+        ...cheapest(available),
+        [models.id]: pick.id,
+        permissionMode: wanted.mode,
+      };
+      const thread = await sessions.createThread({
+        scope: { kind: 'scratch' },
+        cwd: spec.cwd,
+        providerId: spec.providerId,
+        controls,
+        title: `Side panel, ${wanted.mode}`,
+        instructions: null,
+      });
+      threads.push({ id: thread.id, mode: wanted.mode, turns: [] });
+    }
+    Object.assign(report, { status: 'ready', model: pick.id });
+    write();
+    for (const [t, wanted] of spec.threads.entries()) {
+      const entry = threads[t];
+      if (entry === undefined) continue;
+      for (const [n, text] of wanted.turns.entries()) {
+        await wait(`${spec.go}.${t + 1}.${n + 1}`);
+        const before = sessions.items({ threadId: entry.id, beforeSeq: null, limit: 400 }).items
+          .length;
+        report.status = `thread ${t + 1} turn ${n + 1}`;
+        write();
+        const timer = setTimeout(() => {
+          void sessions.interrupt({ threadId: entry.id }).catch(() => undefined);
+        }, LIVE_TURN_MS);
+        let outcome: Awaited<ReturnType<SessionsService['sendAndWait']>>;
+        try {
+          outcome = await sessions.sendAndWait({ threadId: entry.id, text });
+        } finally {
+          clearTimeout(timer);
+        }
+        const items = sessions
+          .items({ threadId: entry.id, beforeSeq: null, limit: 400 })
+          .items.slice(before);
+        entry.turns.push({
+          status: outcome.status,
+          error: outcome.error,
+          requests: items.filter((item) => item.kind === 'request').length,
+          steps: items.flatMap((item) => {
+            if (item.kind === 'tool') {
+              return [
+                `${item.tool.name} [${item.tool.category}]: ${item.tool.title} (${item.tool.status})`,
+                // What a console reading returned: the evidence of what the agent was told.
+                ...(item.tool.name.endsWith('console') && item.tool.detail?.type === 'generic'
+                  ? [`    <= ${(item.tool.detail.output ?? '').slice(0, 600)}`]
+                  : []),
+              ];
+            }
+            if (item.kind === 'request') {
+              return [`request: ${item.request.title} -> ${item.request.answeredWith ?? '-'}`];
+            }
+            return [];
+          }),
+          answer: outcome.text.slice(0, 400),
+        });
+        write();
+      }
+    }
+    report.status = 'done';
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+    report.status = 'failed';
+  }
+  write();
 }
