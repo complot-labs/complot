@@ -8,6 +8,7 @@ import {
   LIMITS,
   megabytes,
   pastedImageName,
+  pictureOf,
   planAttachments,
 } from './attachments';
 
@@ -130,5 +131,47 @@ describe('names', () => {
   it('say sizes in megabytes', () => {
     expect(megabytes(LIMITS.imageBytes)).toBe('5');
     expect(megabytes(1.5 * 1024 * 1024)).toBe('1.5');
+  });
+});
+
+describe('the picture a chip shows', () => {
+  const thumb = 'data:image/webp;base64,AA';
+  it('is the picture itself for a picture, and for one too large that goes as its path', () => {
+    expect(pictureOf({ kind: 'image', id: 'i', path: 'C:/a.png', name: 'a.png', thumb })).toBe(
+      thumb,
+    );
+    expect(
+      pictureOf({
+        kind: 'file',
+        id: 'f',
+        path: 'C:/big.png',
+        name: 'big.png',
+        folder: false,
+        thumb,
+      }),
+    ).toBe(thumb);
+  });
+
+  it('is none for what is drawn as its name: a file, a folder, a clip, a picture not read', () => {
+    expect(
+      pictureOf({ kind: 'image', id: 'i', path: 'C:/a.png', name: 'a.png', thumb: null }),
+    ).toBe(null);
+    expect(
+      pictureOf({ kind: 'file', id: 'f', path: 'C:/a.txt', name: 'a.txt', folder: false }),
+    ).toBe(null);
+    expect(
+      pictureOf({ kind: 'file', id: 'd', path: 'C:/work', name: 'work', folder: true, thumb }),
+    ).toBe(null);
+    expect(
+      pictureOf({
+        kind: 'file',
+        id: 'c',
+        path: 'C:/clip.mp4',
+        name: 'clip.mp4',
+        folder: false,
+        clip: { thumb, seconds: 3 },
+      }),
+    ).toBe(null);
+    expect(pictureOf({ kind: 'text', id: 't', text: 'a long paste' })).toBe(null);
   });
 });

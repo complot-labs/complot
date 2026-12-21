@@ -21,13 +21,6 @@
     max-width: var(--column-w);
     min-width: 0;
     container: composer / inline-size;
-    /*
-     * The accent as the pill wears it: the ring the caret brings to its edge and the halo around
-     * that ring. The warmth under it and around Send, and Send's ember, change with the accent
-     * and are tokens (`--pill-warmth`, `--pill-ember`): with no accent chosen there is no warmth.
-     */
-    --pill-ring: color-mix(in srgb, var(--accent) 50%, transparent);
-    --pill-halo: color-mix(in srgb, var(--accent) 12%, transparent);
     /* How the pill answers: softly after the pointer, at once after a key. */
     --pill-in: var(--dur-1);
   }
@@ -38,8 +31,9 @@
    * radius is larger than half its height. Taller — the text wrapped, or the
    * foot is there — the same radius is its round corner. It sits on the page as
    * a made thing: light falls on its top, its foot keeps a shade, a line of
-   * contact and a soft drop lift it. And it answers: its edge lights a step
-   * under the pointer, and the caret brings a ring of the accent to it.
+   * contact and a soft drop lift it. Nothing of it is drawn outside its edge but
+   * that drop: under the pointer, with the caret in the text or with files
+   * dragged over the chat, its own edge lights a step, in the neutral ink.
    */
   .composer-card {
     /* Its edge, a second time round: felt all the way, where the material's own is only seen at the top. */
@@ -69,41 +63,27 @@
     -webkit-app-region: no-drag;
 
     /*
-     * What answers the hand is drawn over the pill once and shown by opacity alone: no shadow is
-     * drawn again as it comes and goes. Before: the edge a step brighter, under the pointer.
-     * After: the ring, its halo and the warmth, while the caret is in the text.
+     * What answers the hand: its edge a step lighter, inside the pill, drawn once and shown by
+     * opacity alone, so no shadow is drawn again as it comes and goes.
      */
-    &::before,
-    &::after {
+    &::before {
       position: absolute;
       inset: 0;
       border-radius: inherit;
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
       content: "";
       opacity: 0;
       pointer-events: none;
       transition: opacity var(--dur-1) var(--ease-out);
     }
-    &::before {
-      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+    /* Files dragged over it, or over the chat it writes to: the same edge says where they go. */
+    &[data-drop]::before,
+    [data-chat-drop] &::before {
+      opacity: 1;
     }
-    &::after {
-      box-shadow:
-        inset 0 0 0 var(--hair) var(--pill-ring),
-        0 0 0 calc(var(--focus-w) + var(--hair)) var(--pill-halo),
-        0 var(--space-12) var(--space-32) calc(-1 * var(--space-16)) var(--pill-warmth);
-    }
-    &:has(> .composer-editor:focus)::after {
+    &:has(> .composer-editor:focus)::before {
       opacity: 1;
       transition-duration: var(--pill-in);
-    }
-
-    /* Something is being dragged over it: the ring, and a breath of the accent on the body. */
-    &[data-drop]::before {
-      background: var(--pill-halo);
-      opacity: 1;
-    }
-    &[data-drop]::after {
-      opacity: 1;
     }
   }
   @media (hover: hover) and (pointer: fine) {
@@ -112,8 +92,9 @@
       transition-duration: var(--dur-0);
     }
   }
-  /* The window is behind another: there is no caret to bring the ring, so it rests. */
-  :root[data-active="false"] .composer-card:not([data-drop]):has(> .composer-editor:focus)::after {
+  /* The window is behind another: there is no caret in it, so its edge rests. */
+  :root[data-active="false"]
+    .composer-card:not([data-drop], [data-chat-drop] *):has(> .composer-editor:focus)::before {
     opacity: 0;
   }
 
@@ -287,7 +268,75 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  /* A picture under the pointer: the same thumbnail, large enough to recognize. */
+  /*
+   * A picture: the picture itself, a tile in the text a step smaller than the thread's
+   * thumbnails, so the one-line pill grows only a little for it. A press shows it large; its
+   * cross, under the pointer or while it is selected, takes it out.
+   */
+  .composer-chip:has(> .composer-chip-picture) {
+    height: auto;
+    max-width: none;
+    margin: var(--space-2) var(--hair);
+    border-radius: var(--r-md);
+    box-shadow: none;
+    line-height: 0;
+    vertical-align: bottom;
+    &[data-selected] {
+      background: none;
+      box-shadow: 0 0 0 var(--focus-w) var(--focus);
+    }
+  }
+  .composer-chip-picture {
+    position: relative;
+    display: inline-block;
+    width: var(--space-40);
+    height: var(--space-40);
+  }
+  .composer-chip-view {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    background: var(--fill-1);
+    cursor: zoom-in;
+    & > img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    /* Its edge over the picture: a dark picture on the dark pill still has a shape. */
+    outline: var(--hair) solid var(--line);
+    outline-offset: calc(-1 * var(--hair));
+  }
+  .composer-chip-remove {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    display: grid;
+    place-items: center;
+    width: var(--icon-lg);
+    height: var(--icon-lg);
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--bg-raised) 80%, transparent);
+    color: var(--text);
+    opacity: 0;
+    cursor: default;
+    .composer-chip[data-selected] & {
+      opacity: 1;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .composer-chip-remove:hover {
+      background: var(--bg-raised);
+    }
+    .composer-chip-picture:hover > .composer-chip-remove {
+      opacity: 1;
+    }
+  }
+
+  /* A clip under the pointer: its frame, large enough to recognize. */
   .composer-preview {
     display: flex;
     flex-direction: column;
@@ -299,6 +348,36 @@
       max-width: 15rem;
       max-height: 15rem;
       border-radius: var(--r-xs);
+    }
+  }
+
+  /*
+   * ── Files dragged over the chat (ChatDrop.tsx) ─────────────────────────
+   * The whole chat takes them. The conversation steps back and one line over it says what a drop
+   * does, centred in what the dock leaves of the conversation; nothing is painted over it.
+   */
+  [data-chat-drop] .th-stage-body > :not(.composer-drop-cue) {
+    opacity: 0.24;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+  .composer-drop-cue {
+    position: absolute;
+    inset: var(--th-head-h, 0px) 0 var(--drop-clear, 0px);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    color: var(--text);
+    font-size: var(--type-ui);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-ui-line);
+    pointer-events: none;
+    animation: composer-cue-in var(--dur-1) var(--ease-out);
+  }
+  @keyframes composer-cue-in {
+    from {
+      opacity: 0;
     }
   }
 
@@ -458,9 +537,8 @@
   /*
    * ── Send: a 28 px accent circle ────────────────────────────────────────
    * Awake when there is something to send: the accent, lit from above like the pill it sits
-   * in, with the accent's warmth around it, and its arrow rises into place as it wakes. Asleep
-   * otherwise: an ember of the accent and a quiet arrow. One button through both, so the change
-   * is seen.
+   * in, and its arrow rises into place as it wakes. Asleep otherwise: the quiet fill and a quiet
+   * arrow. Nothing glows around it. One button through both, so the change is seen.
    */
   .composer-send {
     position: relative;
@@ -478,16 +556,6 @@
       color var(--dur-1) var(--ease-out),
       scale var(--dur-1) var(--ease-out);
 
-    /* The warmth: drawn once, shown by opacity. */
-    &::after {
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      box-shadow: 0 var(--space-2) var(--space-12) calc(-1 * var(--space-2)) var(--pill-warmth);
-      content: "";
-      pointer-events: none;
-      transition: opacity var(--dur-1) var(--ease-out);
-    }
     &:not(:disabled) > svg {
       animation: composer-send-wake var(--dur-1) var(--ease-out);
     }
@@ -496,18 +564,14 @@
       background-color: color-mix(in srgb, var(--accent) 78%, var(--on-accent));
     }
     /*
-     * Nothing to send yet: the ember, its warmth low, and a glyph that still reads on it. The
-     * two are held to their floor on the pill, for every accent, in
-     * src/shared/composer-contrast.test.ts.
+     * Nothing to send yet: the quiet fill, and a glyph that still reads on it. The two are held
+     * to their floor on the pill, for every accent, in src/shared/composer-contrast.test.ts.
      */
     &:disabled {
-      background: var(--pill-ember);
-      color: var(--pill-ember-ink);
+      background: var(--fill-2);
+      color: var(--text-2);
       scale: none;
       pointer-events: none;
-      &::after {
-        opacity: 0.55;
-      }
     }
     & > .ui-spinner {
       color: inherit;
@@ -526,15 +590,11 @@
     height: var(--h-control-sm);
     border-radius: var(--r-full);
     background: linear-gradient(to bottom, var(--pill-send-light), transparent 72%) var(--accent);
-    box-shadow: 0 var(--space-2) var(--space-12) calc(-1 * var(--space-2)) var(--pill-warmth);
     color: var(--on-accent);
 
-    /* The capsule is lit and warm as one piece: its two halves paint nothing of their own. */
+    /* The capsule is lit as one piece: its two halves paint nothing of their own. */
     & > .composer-send {
       background: transparent;
-      &::after {
-        content: none;
-      }
     }
     & > .composer-send:last-child {
       width: var(--space-20);

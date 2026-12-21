@@ -68,6 +68,7 @@ export const composerStrings = defineStrings({
     pastedDetail: (chars: string, lines: string) => `${chars} characters · ${lines} lines`,
     expand: 'Expand',
     removeChip: (name: string) => `Remove ${name}`,
+    viewPicture: (name: string) => `Open ${name}`,
 
     dropHere: 'Drop to attach',
     noImages: (tool: string) => `${tool} cannot take images`,
@@ -81,6 +82,7 @@ export const composerStrings = defineStrings({
     messageTooLong: (count: string, max: string) =>
       `This message has ${count} characters; it can hold ${max}`,
     imageFailed: (name: string, reason: string) => `“${name}” could not be attached · ${reason}`,
+    imageUnreadable: (name: string) => `“${name}” could not be read as a picture`,
     sendFailed: (reason: string) => `The message was not sent · ${reason}`,
     stopFailed: (reason: string) => `The turn could not be stopped · ${reason}`,
 
@@ -170,6 +172,7 @@ export const composerStrings = defineStrings({
     pastedDetail: (chars: string, lines: string) => `${chars} caracteres · ${lines} líneas`,
     expand: 'Expandir',
     removeChip: (name: string) => `Quitar ${name}`,
+    viewPicture: (name: string) => `Abrir ${name}`,
 
     dropHere: 'Soltar para adjuntar',
     noImages: (tool: string) => `${tool} no admite imágenes`,
@@ -183,6 +186,7 @@ export const composerStrings = defineStrings({
     messageTooLong: (count: string, max: string) =>
       `Este mensaje tiene ${count} caracteres; admite ${max}`,
     imageFailed: (name: string, reason: string) => `No se pudo adjuntar «${name}» · ${reason}`,
+    imageUnreadable: (name: string) => `No se pudo leer «${name}» como imagen`,
     sendFailed: (reason: string) => `El mensaje no se envió · ${reason}`,
     stopFailed: (reason: string) => `No se pudo detener el turno · ${reason}`,
 

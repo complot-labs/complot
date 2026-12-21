@@ -21,7 +21,7 @@ import { getSetting, setSetting, useSetting } from '../../../lib/settings';
 import { Icon } from '../../../ui/Icon';
 import { useOpenSide } from '../../../ui/open-side';
 import { Popover } from '../../../ui/Popover';
-import { Tooltip } from '../../../ui/Tooltip';
+import { type Side, Tooltip } from '../../../ui/Tooltip';
 import { WorkingMark } from '../motif';
 import { composerStrings } from '../strings';
 import type { ProviderPick } from '../types';
@@ -63,6 +63,11 @@ export interface ModelControlProps {
   readonly align?: 'start' | 'end';
   /** The type of the chip: the message box's row reads it in the type of names; a foot in `meta`. */
   readonly text?: 'ui' | 'meta';
+  /**
+   * Where the chip's tooltip stands: beside it by default (in a row of controls under the
+   * text); above the pill where the chip shares the line with the text, so it covers no words.
+   */
+  readonly tipSide?: Side;
   /**
    * A new thread: the same picker behind a glyph of its own, where a model picked is one more
    * run of the same request instead of the thread's model. `providers` are then the tools a run
@@ -160,7 +165,7 @@ export function ModelControl(props: ModelControlProps) {
             text={props.text ?? 'meta'}
             className="composer-model"
             tip={unsaid}
-            tipSide="left"
+            tipSide={props.tipSide ?? 'left'}
             tipOff={open || unsaid === ''}
             aria-label={said}
             data-control="model"
