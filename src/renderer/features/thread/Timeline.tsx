@@ -233,11 +233,15 @@ const RowView = memo(function RowView({
 }: RowViewProps) {
   switch (row.kind) {
     case 'user': {
-      const edit = actions.onEditMessage;
       const { item } = row;
+      // An agent wrote it: its own words, under its name (the tool got them with more around).
+      const agent = item.origin?.kind === 'agent' ? item.origin : null;
+      const edit =
+        agent === null && item.origin?.kind !== 'code' ? actions.onEditMessage : undefined;
       return (
         <UserMessage
-          text={item.text}
+          text={agent?.said ?? item.text}
+          from={agent?.name ?? (item.origin?.kind === 'code' ? 'Complot' : null)}
           attachments={item.attachments}
           at={item.at}
           entering={entering}

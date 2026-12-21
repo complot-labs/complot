@@ -701,6 +701,15 @@
       animation: th-rise var(--dur-3) var(--ease-out) both;
     }
   }
+  /* Who wrote it, when it was not the person. */
+  .th-user-from {
+    padding-inline: var(--space-12);
+    padding-bottom: var(--space-2);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+  }
   @keyframes th-rise {
     from {
       opacity: 0;

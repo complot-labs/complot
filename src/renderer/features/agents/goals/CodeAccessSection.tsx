@@ -9,6 +9,8 @@ import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Chip } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
+import { IconButton } from '../../../ui/IconButton';
+import { Menu, MenuItem } from '../../../ui/Menu';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Switch } from '../../../ui/Switch';
 import { fail } from '../actions';
@@ -35,6 +37,9 @@ export function CodeAccessSection({ agent }: { readonly agent: Agent }) {
   );
   // Without a project under git there is nowhere to start a thread: nothing to choose.
   if (access === null || projects.length === 0) return null;
+  const others = projects.filter(
+    (project) => !access.projects.some((entry) => entry.projectId === project.id),
+  );
   const set = (change: {
     on?: boolean;
     project?: { projectId: string; allowed: boolean };
@@ -99,21 +104,43 @@ export function CodeAccessSection({ agent }: { readonly agent: Agent }) {
           label={s.codeProjects}
           {...(access.projects.length === 0 ? { helper: s.codeNoProjects } : {})}
         >
-          {access.projects.length > 0 && (
-            <span className="gl-projects">
-              {access.projects.map((project) => (
-                <Chip
-                  key={project.projectId}
-                  icon="git-branch"
-                  onRemove={() =>
-                    void set({ project: { projectId: project.projectId, allowed: false } })
-                  }
-                >
-                  {project.name}
-                </Chip>
-              ))}
-            </span>
-          )}
+          <span className="gl-projects">
+            {access.projects.map((project) => (
+              <Chip
+                key={project.projectId}
+                icon="git-branch"
+                onRemove={() =>
+                  void set({ project: { projectId: project.projectId, allowed: false } })
+                }
+              >
+                {project.name}
+              </Chip>
+            ))}
+            {others.length > 0 && (
+              <Menu
+                align="end"
+                filter={others.length > 10}
+                trigger={
+                  <IconButton
+                    size={24}
+                    icon="plus"
+                    label={s.codeAddProject}
+                    data-control="code-add-project"
+                  />
+                }
+              >
+                {others.map((project) => (
+                  <MenuItem
+                    key={project.id}
+                    icon="git-branch"
+                    onSelect={() => void set({ project: { projectId: project.id, allowed: true } })}
+                  >
+                    {project.name}
+                  </MenuItem>
+                ))}
+              </Menu>
+            )}
+          </span>
         </SettingsRow>
       )}
     </SettingsCard>

@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../../shared/i18n';
 
 /** The words of a plan of the chief of staff, and of work handed to Code. */
 export const goalStrings = defineStrings({
@@ -75,7 +75,7 @@ export const goalStrings = defineStrings({
     codeAsYours: 'As your new threads',
     codeProjects: 'Without asking in',
     codeNoProjects: 'Asks the first time in each project',
-    codeForget: (project: string) => `Ask again in ${project}`,
+    codeAddProject: 'Add a project',
 
     // Ready teams
     teams: 'Ready teams',
@@ -104,7 +104,7 @@ export const goalStrings = defineStrings({
     afterMany: (count: number) => `Después de ${count} tareas`,
     turn: 'Espera su turno',
     limit: 'En el límite del plan',
-    limitUntil: (time: string) => `Se restablece ${time}`,
+    limitUntil: (time: string) => `Se restablece ${aLaHora(time)}`,
     signIn: 'Sesión cerrada',
     paused: 'En pausa',
     allowFirst: 'Espera permiso',
@@ -160,7 +160,7 @@ export const goalStrings = defineStrings({
     codeAsYours: 'Como los hilos nuevos',
     codeProjects: 'Sin preguntar en',
     codeNoProjects: 'Pregunta la primera vez en cada proyecto',
-    codeForget: (project: string) => `Volver a preguntar en ${project}`,
+    codeAddProject: 'Agregar un proyecto',
 
     teams: 'Equipos listos',
     newTeam: 'Nuevo equipo',

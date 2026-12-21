@@ -3,8 +3,9 @@ import type { ConnectedApp } from '../../shared/agents';
 import type { TaskOwner } from '../../shared/goals';
 import type { Project } from '../../shared/projects';
 import type { ToolCallContext } from '../tools/types';
+import { teamStrings } from './strings';
 import type { TaskDraft } from './tasks';
-import { draftsOf, readyTeams, teamStrings } from './teams';
+import { draftsOf, readyTeams } from './teams';
 import { codeToolset, type GoalToolHost, planToolset } from './tools';
 
 const context = {

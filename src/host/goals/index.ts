@@ -23,9 +23,9 @@ import { type ChecksPort, CodeWorks } from './code-work';
 import { codeBackForModel, codeTaskForModel } from './framing';
 import { GoalError, GoalRunner } from './runner';
 import { CodeAccessStore, type CodeWork, CodeWorkStore, GoalStore, goalsMigrations } from './store';
-import { goalWords } from './strings';
+import { goalWords, teamStrings } from './strings';
 import { firstWords } from './tasks';
-import { draftsOf, readyTeams, teamStrings } from './teams';
+import { draftsOf, readyTeams } from './teams';
 import { codeToolset, type GoalToolHost, planToolset } from './tools';
 
 /** Threads of Code one agent starts in an hour, outside a plan. */
