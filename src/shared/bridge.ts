@@ -4,6 +4,8 @@
  * the host over the RPC contract.
  */
 
+import type { StorageAction, StorageFault } from './storage';
+
 export const IPC = {
   /** renderer → main: send me a port to the host. */
   hostRequestPort: 'host:request-port',
@@ -11,6 +13,10 @@ export const IPC = {
   hostPort: 'host:port',
   /** main → renderer: the host went away; a new port follows when it is back. */
   hostDown: 'host:down',
+  /** main → renderer: why the host cannot run (a `StorageFault`), or null once it does. */
+  storageFault: 'storage:fault',
+  /** renderer → main: what the person chose about it (a `StorageAction`). */
+  storageAct: 'storage:act',
   /** renderer → main: first frame is painted, the window may be shown. */
   windowReady: 'window:ready',
   /** renderer → main: colors and sizes of the native chrome, from tokens. */
@@ -113,7 +119,8 @@ export interface Bridge {
     onDown(listener: () => void): () => void;
   };
   readonly window: {
-    ready(): void;
+    /** The first picture is drawn. `marks`: the page's own milestones, for the log. */
+    ready(marks: Readonly<Record<string, number>>): void;
     setChrome(chrome: WindowChrome): void;
     onVisibility(listener: (visibility: WindowVisibility) => void): () => void;
     /** Full screen like a film player's: over the taskbar, no window buttons, nothing drags. */
@@ -125,6 +132,11 @@ export interface Bridge {
   };
   readonly log: {
     reportError(report: RendererErrorReport): void;
+  };
+  /** The app's database cannot be used: main says why, the person chooses what to do. */
+  readonly storage: {
+    onFault(listener: (fault: StorageFault | null) => void): () => void;
+    act(action: StorageAction): void;
   };
   readonly browser: {
     /** Asks main for the browser views port; it arrives as a `BROWSER_PORT_MESSAGE`. */

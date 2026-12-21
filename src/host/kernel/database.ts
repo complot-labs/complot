@@ -5,12 +5,18 @@ export type Database = DatabaseSync;
 /** Opens the app database with the pragmas every domain relies on. */
 export function openDatabase(file: string): Database {
   const db = new DatabaseSync(file);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
-  `);
+  try {
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA foreign_keys = ON;
+      PRAGMA busy_timeout = 5000;
+    `);
+  } catch (error) {
+    // Not a database, or damaged: nothing of ours may go on holding the file.
+    db.close();
+    throw error;
+  }
   return db;
 }
 

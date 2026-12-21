@@ -181,11 +181,14 @@ export class LimitsBook {
     const now = this.#now();
     const ids =
       providerId === undefined || providerId === null ? this.#providers.ids() : [providerId];
-    for (const id of ids) {
+    const due = ids.filter((id) => {
       const asked = this.#asked.get(id)?.at ?? Number.NEGATIVE_INFINITY;
-      if (this.#reading.has(id) || now - asked < maxAgeMs) continue;
-      void this.refresh(id);
-    }
+      return !this.#reading.has(id) && now - asked >= maxAgeMs;
+    });
+    // One after another: a read can start the tool, and nobody waits for all of them at once.
+    void (async () => {
+      for (const id of due) await this.refresh(id);
+    })();
   }
 
   /**
