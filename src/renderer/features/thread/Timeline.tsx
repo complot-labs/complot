@@ -470,6 +470,11 @@ function TimelineView({
           )
         : items;
     const next = shareRows(shared.current, buildRows(drawn, { running, foldWork: foldSteps }));
+    // Rows that are all as they were are the same list: what reads the list does not run again.
+    const before = shared.current;
+    if (next.length === before.length && next.every((row, index) => row === before[index])) {
+      return before;
+    }
     shared.current = next;
     return next;
   }, [items, running, foldSteps, showReasoning, renderRow]);
@@ -760,10 +765,16 @@ function TimelineView({
     view.style.overflowAnchor = '';
   }, [moveTo]);
 
-  // After every commit of the list itself.
+  // After every commit of the list itself. A commit that leaves the rows as they were (a dialog
+  // closing above, the screen around drawn again) reads nothing: reading the view's geometry then
+  // makes the browser lay out the whole window at once, mid-animation, for nothing. Whatever
+  // changed size meanwhile is measured by the observer, after the browser's own layout.
   const firstKey = rows[0]?.key ?? null;
   const firstBefore = useRef(firstKey);
+  const settledRows = useRef<readonly TimelineRow[] | null>(null);
   useLayoutEffect(() => {
+    if (settledRows.current === rows) return;
+    settledRows.current = rows;
     const was = firstBefore.current;
     firstBefore.current = firstKey;
     if (!state.current.started) return;

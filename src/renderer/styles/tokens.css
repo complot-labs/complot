@@ -560,14 +560,6 @@
   --selection: color-mix(in srgb, var(--seed-ink) 18%, transparent);
   --link: var(--text);
   --link-decoration: underline;
-  /*
-   * The accent as the message pill wears it (docs/design.md §5.5). With no accent chosen the
-   * accent is the ink, and ink is not light: Send asleep is the quiet fill, and there is no
-   * warmth. A chromatic accent swaps them below.
-   */
-  --pill-ember: var(--fill-2);
-  --pill-ember-ink: var(--text-2);
-  --pill-warmth: transparent;
 
   /* Diff. */
   --diff-add: var(--ok);
@@ -689,10 +681,6 @@
   --selection: color-mix(in srgb, var(--accent) 26%, transparent);
   --link: var(--accent-text);
   --link-decoration: none;
-  /* Send asleep is an ember of the accent, its arrow the accent toward the ink; the pill's warmth. */
-  --pill-ember: color-mix(in srgb, var(--accent) 18%, var(--fill-2));
-  --pill-ember-ink: color-mix(in srgb, var(--accent) 30%, var(--text));
-  --pill-warmth: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 /* ── Options ──────────────────────────────────────────────────────────── */

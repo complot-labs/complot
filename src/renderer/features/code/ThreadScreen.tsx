@@ -14,7 +14,6 @@ import type { Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
 import { panelCallWords } from '../../../shared/panel/words';
 import type { Attachment, Item, RequestAnswer, ToolCall } from '../../../shared/sessions';
-import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
@@ -23,8 +22,8 @@ import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
 import {
-  type AttachSource,
   type BranchOption,
+  ChatDrop,
   Composer,
   type ComposerCommand,
   type ComposerDraft,
@@ -37,6 +36,7 @@ import {
   ProjectMenu,
   type ProviderPick,
 } from '../composer';
+import { hostAttachSource } from '../composer/host-attach';
 import { EnvironmentCards } from '../environment';
 import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
@@ -77,6 +77,7 @@ import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
 import { folderMoves, headName, useFolderHead } from './folder-head';
+import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
@@ -93,7 +94,7 @@ import {
   setDraft,
   setView,
   useCodeData,
-  useView,
+  type View,
 } from './state';
 import { codeStrings } from './strings';
 import { ThreadHeader } from './ThreadHeader';
@@ -118,16 +119,6 @@ const showInPanel = (path: string): boolean => panel.open({ kind: 'file', path }
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
-async function toBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  const step = 0x8000;
-  for (let at = 0; at < bytes.length; at += step) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + step));
-  }
-  return btoa(binary);
-}
-
 async function sendToThread(
   threadId: string,
   text: string,
@@ -136,12 +127,6 @@ async function sendToThread(
 ): Promise<void> {
   await host.call('sessions.send', { threadId, text, attachments: [...attachments], whenBusy });
 }
-
-const attachSource: AttachSource = {
-  pathOf: (file) => bridge.files.pathOf(file),
-  storeImage: async (image, name) =>
-    host.call('code.storeImage', { name, data: await toBase64(image) }),
-};
 
 interface DictatingComposerProps extends Omit<ComposerProps, 'ref' | 'microphone' | 'recording'> {
   readonly handle: RefObject<ComposerHandle | null>;
@@ -237,17 +222,18 @@ function useClearZones(
  */
 export function ThreadScreen() {
   // Nothing is drawn before the first reading: the thread that was open, its draft and the
-  // projects arrive together, and the composer reads its draft once.
+  // projects arrive together, and the composer reads its draft once. A thread comes with its
+  // conversation: until it is read, what is on screen stays (`held-view.ts`).
   const ready = useCodeData().ready;
-  return ready ? <Screen /> : <div className="code-main" />;
+  const current = useShownView();
+  return ready && current !== null ? <Screen current={current} /> : <div className="code-main" />;
 }
 
-function Screen() {
+function Screen({ current }: { readonly current: View }) {
   const s = useStrings(codeStrings);
   const language = useLanguage();
   const runWords = useStrings(compareStrings);
   const data = useCodeData();
-  const current = useView();
   const visible = useSectionVisible('code');
   const chosen = useStore(choices);
   const lastProject = useSetting('code.lastProject');
@@ -1139,7 +1125,7 @@ function Screen() {
                 context={thread?.context ?? null}
                 {...(files === undefined ? {} : { files })}
                 commands={commands}
-                attach={attachSource}
+                attach={hostAttachSource}
                 recall={recall}
                 initialDraft={draftOf(key)}
                 {...(carriedFrom === undefined ? {} : { carriedFrom })}
@@ -1182,6 +1168,8 @@ function Screen() {
               />
             }
           >
+            {/* Files dropped anywhere on the chat go to its composer. */}
+            <ChatDrop composer={composer} />
             {thread !== undefined && timeline !== null && (
               // The list holds an answer's text as of its last change; what was written since
               // is kept beside it, for the row that shows it (`items.ts`).

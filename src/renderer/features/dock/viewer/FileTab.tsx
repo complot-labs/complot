@@ -829,7 +829,13 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
         />
       )}
 
-      <ThreadScope className="dv-scope" onOpenLink={openLink} onOpenFile={openFile}>
+      {/* The thread's folder: a folder named in the text reads from it, as in the thread. */}
+      <ThreadScope
+        className="dv-scope"
+        cwd={context.cwd}
+        onOpenLink={openLink}
+        onOpenFile={openFile}
+      >
         {body}
       </ThreadScope>
 

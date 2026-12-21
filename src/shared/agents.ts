@@ -18,7 +18,7 @@
 import type { PolicyMode } from './browser';
 import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { Ending, Life } from './routine-life';
-import type { PersonRequest, ProviderId, Thread } from './sessions';
+import type { Attachment, PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer } from './setting';
 import type {
   AddressPart,
@@ -1355,6 +1355,11 @@ export interface AgentsDomain {
         readonly threadId: string | null;
         readonly text: string;
         readonly whenBusy: 'auto' | 'queue' | 'steer';
+        /**
+         * Pictures and files the person attached, as `sessions.send` takes them: the agent's
+         * tool gets them its own way. Absent: none.
+         */
+        readonly attachments?: readonly Attachment[];
       };
       result: {
         readonly threadId: string;

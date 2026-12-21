@@ -89,3 +89,27 @@ describe('a list with the texts kept beside it', () => {
     expect(items[2]).toMatchObject({ text: 'Two' });
   });
 });
+
+describe('a reader of every text at once', () => {
+  it('hears every change and can tell a new one by its count', () => {
+    const live = createLiveTexts();
+    let heard = 0;
+    const stop = live.subscribeAll(() => heard++);
+    const first = live.version();
+    live.set('a', 'One');
+    live.set('b', 'Two');
+    live.set('b', 'Two');
+    expect(heard).toBe(2);
+    expect(live.version()).toBeGreaterThan(first);
+    stop();
+    live.drop('a');
+    expect(heard).toBe(2);
+  });
+
+  it('keeps a list that moved past what is kept', () => {
+    const items = [text('a', 'One and more')];
+    const live = createLiveTexts();
+    live.set('a', 'One');
+    expect(withLiveTexts(items, live)).toBe(items);
+  });
+});
