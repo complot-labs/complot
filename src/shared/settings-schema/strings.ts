@@ -137,14 +137,8 @@ export const schemaStrings = defineStrings({
     sleepTip: 'A sleeping tab frees its memory and comes back with its history',
     tabMemory: 'In use',
     cardBrowserAgents: 'Code threads',
-    codeTools: 'Use the browser',
-    codeToolsTip: 'They act in your own browser profile, in tabs you can see',
-    codeMode: 'Ask before',
-    codeModeAsk: 'Every site and change',
-    codeModeGuided: 'New sites, risky actions',
-    codeModeFree: 'Nothing',
-    codeModeFreeHelper:
-      'Nothing: threads open any site, click, type, buy and send without asking, signed in as you',
+    codeLook: 'See side panel pages',
+    codeLookTip: 'Reading a page never asks; pressing, typing or going elsewhere asks as the thread’s mode does',
 
     // Privacy
     cardNetwork: 'What leaves this computer',
@@ -292,14 +286,8 @@ export const schemaStrings = defineStrings({
     sleepTip: 'Una pestaña dormida libera su memoria y vuelve con su historial',
     tabMemory: 'En uso',
     cardBrowserAgents: 'Hilos de Código',
-    codeTools: 'Usar el navegador',
-    codeToolsTip: 'Actúan en el mismo perfil del navegador, en pestañas a la vista',
-    codeMode: 'Preguntar antes de',
-    codeModeAsk: 'Cada sitio y cada cambio',
-    codeModeGuided: 'Sitios nuevos, acciones riesgosas',
-    codeModeFree: 'Nada',
-    codeModeFreeHelper:
-      'Nada: los hilos abren cualquier sitio, hacen clic, escriben, compran y envían sin preguntar, con la sesión abierta',
+    codeLook: 'Ver páginas del panel lateral',
+    codeLookTip: 'Leer una página nunca pregunta; pulsar, escribir o ir a otra dirección pregunta según el modo del hilo',
 
     cardNetwork: 'Qué sale de este equipo',
     cardSites: 'Permisos de sitios',

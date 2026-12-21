@@ -86,7 +86,7 @@ describe('the schema', () => {
             .map((option) => `${row.page}/${row.id}=${String(option.value)}`)
         : [],
     );
-    expect(optionHelpers).toEqual(['browser/code-mode=free']);
+    expect(optionHelpers).toEqual([]);
   });
 });
 
