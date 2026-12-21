@@ -55,7 +55,7 @@ export interface ChecksServiceOptions {
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
   readonly language: () => Language;
   readonly sessions: () => Sessions;
-  readonly code: () => CodeTurns;
+  readonly code: () => Pick<CodeTurns, 'onTurn' | 'workspace'>;
   /** A project's folder, for Settings. */
   readonly projectPath: (projectId: string) => Promise<string | null>;
   /** Replaceable in tests. */

@@ -112,6 +112,7 @@ export class FakeGitHub {
   readonly #reviews = new Map<string, FakeReview[]>();
   readonly #reviewComments = new Map<string, FakeComment[]>();
   readonly #issueComments = new Map<string, FakeComment[]>();
+  readonly #issues = new Map<string, { number: number; [field: string]: unknown }[]>();
   readonly #deletedBranches: string[] = [];
   readonly requests: RecordedRequest[] = [];
   #nextId = 1000;
@@ -343,6 +344,27 @@ export class FakeGitHub {
     return id;
   }
 
+  /** An open issue. Pull requests are in the same list, as the service gives them. */
+  addIssue(
+    owner: string,
+    name: string,
+    issue: { readonly title: string; readonly body?: string; readonly labels?: readonly string[] },
+  ): number {
+    const list = this.#issues.get(key(owner, name)) ?? [];
+    const number = 200 + list.length;
+    list.push({
+      number,
+      title: issue.title,
+      body: issue.body ?? null,
+      html_url: `https://github.com/${owner}/${name}/issues/${number}`,
+      user: { login: 'someone' },
+      labels: (issue.labels ?? []).map((label) => ({ name: label })),
+      updated_at: now(),
+    });
+    this.#issues.set(key(owner, name), list);
+    return number;
+  }
+
   addIssueComment(
     owner: string,
     name: string,
@@ -423,6 +445,12 @@ export class FakeGitHub {
 
     if (method === 'GET' && rest === '') return this.#send(response, request, 200, repo);
 
+    if (rest === '/issues' && method === 'GET') {
+      const pulls = this.pulls(owner, name)
+        .filter((pull) => pull.state === 'open')
+        .map((pull) => ({ ...pull, pull_request: { url: pull.html_url } }));
+      return this.#send(response, request, 200, [...(this.#issues.get(repoKey) ?? []), ...pulls]);
+    }
     if (rest === '/pulls' && method === 'GET') {
       const state = url.searchParams.get('state') ?? 'open';
       const head = url.searchParams.get('head');

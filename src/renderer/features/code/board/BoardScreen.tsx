@@ -1,8 +1,9 @@
 import './board.css';
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import type { PullRequestSummary } from '../../../../shared/hosting';
-import { clockTime, type Language } from '../../../../shared/i18n';
+import type { Language } from '../../../../shared/i18n';
 import type { Project } from '../../../../shared/projects';
+import type { ProviderLimits } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -15,7 +16,10 @@ import { RelativeTime } from '../../../ui/RelativeTime';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { SplitButton } from '../../../ui/SplitButton';
 import { toast } from '../../../ui/Toast';
+import { continueAt } from '../../limits';
+import { limitStrings } from '../../limits/strings';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
+import { clockText } from '../../settings/data/usage-model';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { ConnectDialog } from '../../ship/ConnectDialog';
 import { RequestCard, ThreadScope } from '../../thread';
@@ -369,8 +373,9 @@ function ThreadLine({
   const { thread, workspace, work, need, stage } = line;
   const ask = useAsk(thread.id, need === 'ask' ? thread.pendingRequestId : null);
   const { limits } = useUsage();
-  const usage = limits.find((entry) => entry.providerId === thread.providerId);
+  const usage = limits?.find((entry) => entry.providerId === thread.providerId);
   const atLimit = usage?.state === 'reached' || usage?.refusal != null;
+  const lifts = atLimit ? Math.max(0, ...fullWindows(usage)) : 0;
   const pull = work?.pull ?? null;
   const counts = workspace?.changes ?? work?.folder ?? null;
 
@@ -404,6 +409,7 @@ function ThreadLine({
               title={title}
               hosted={project?.git.repo != null}
               asking={asking}
+              lifts={lifts > Date.now() ? lifts : null}
               onAsk={onAsk}
               onConnect={onConnect}
             />
@@ -413,6 +419,7 @@ function ThreadLine({
           <div className="board-ask">
             <ThreadScope cwd={workspace?.folder ?? thread.cwd}>
               <RequestCard
+                key={ask.id}
                 request={ask}
                 keyboard={keyboard}
                 autoFocus={keyboard}
@@ -446,9 +453,17 @@ interface ActsProps {
   /** The project's repository is on the code host the app talks to. */
   readonly hosted: boolean;
   readonly asking: boolean;
+  /** When the plan's limit that stopped it resets; null when none did, or nobody knows. */
+  readonly lifts: number | null;
   readonly onAsk: (open: boolean) => void;
   readonly onConnect: () => void;
 }
+
+/** When each window that is used up resets. */
+const fullWindows = (usage: ProviderLimits | undefined): number[] =>
+  (usage?.windows ?? []).flatMap((window) =>
+    window.usedPercent >= 100 && window.resetsAt !== null ? [window.resetsAt] : [],
+  );
 
 const HOME_ICON: Readonly<Record<Home, IconName>> = {
   open: 'git-pull-request-arrow',
@@ -457,8 +472,10 @@ const HOME_ICON: Readonly<Record<Home, IconName>> = {
 };
 
 /** The one thing the line needs next, by its name; what else moves it on is behind the chevron. */
-function Acts({ line, title, hosted, asking, onAsk, onConnect }: ActsProps) {
+function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProps) {
   const s = useStrings(boardStrings);
+  const limits = useStrings(limitStrings);
+  const language = useLanguage();
   const { thread, work, need, stage } = line;
   const id = thread.id;
   const pull = work?.pull ?? null;
@@ -481,7 +498,12 @@ function Acts({ line, title, hosted, asking, onAsk, onConnect }: ActsProps) {
         </Button>
       );
     case 'failed':
-      return act(s.tryAgain, () => tryAgain(id));
+      // At its plan's limit the same message would fail again: it goes on when the limit lifts.
+      return lifts === null
+        ? act(s.tryAgain, () => tryAgain(id))
+        : act(limits.continueAt(clockText(lifts, Date.now(), language)), () =>
+            continueAt(id, lifts),
+          );
     case 'folder':
       return act(s.tryAgain, () => makeFolderAgain(id));
     case 'unfinished':
@@ -600,7 +622,10 @@ function holdWords(
 ): string {
   if (hold.kind === 'failures') return s.listStopped;
   if (hold.kind === 'notReady') return s.listNotReady(tool);
-  return s.listAtLimit(tool, hold.resetsAt === null ? null : clockTime(hold.resetsAt, language));
+  return s.listAtLimit(
+    tool,
+    hold.resetsAt === null ? null : clockText(hold.resetsAt, Date.now(), language),
+  );
 }
 
 /** The tasks of a list that have no thread yet, and why none of them starts when none does. */

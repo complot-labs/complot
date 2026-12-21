@@ -113,8 +113,6 @@ describe('a thread’s work going home', { timeout: 240_000 }, () => {
     box.write(w.root, 'draft.txt', 'mine, not committed\n');
     const before = box.git(w.root, 'rev-parse', 'main');
 
-    const plan = await w.client.call('work.mergePlan', { threadId: id });
-    expect(plan).toMatchObject({ base: 'main', commits: 0, uncommitted: 1, block: null });
     const merge = await w.client.call('work.merge', { threadId: id });
     expect(merge).toMatchObject({ base: 'main', files: 1, threadId: id });
     expect(readFileSync(join(w.root, 'page.txt'), 'utf8')).toBe('a page\n');

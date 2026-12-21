@@ -89,19 +89,6 @@ export type MergeBlock =
   /** Taking back: the merge is on the remote already. */
   | { readonly kind: 'pushed' };
 
-export interface MergePlan {
-  readonly threadId: string;
-  readonly branch: string | null;
-  readonly base: string | null;
-  /** Commits that would go into the base. */
-  readonly commits: number;
-  /** Files of the thread's worktree not committed yet: merging commits them first, on its branch. */
-  readonly uncommitted: number;
-  readonly totals: ChangeTotals;
-  /** Null: it can be merged now. */
-  readonly block: MergeBlock | null;
-}
-
 // ---------------------------------------------------------- the latest base
 
 /** The branch a project's next thread starts from, against its copy on the remote. */
@@ -216,7 +203,6 @@ export interface WorkDomain {
     /** What a waiting thread asks; null when it asks nothing now. */
     ask: { params: { readonly threadId: string }; result: PersonRequest | null };
 
-    mergePlan: { params: { readonly threadId: string }; result: MergePlan };
     /**
      * Commits what the thread's worktree has uncommitted (on its own branch), then merges that
      * branch into its base on this computer. Never writes over a file that has uncommitted

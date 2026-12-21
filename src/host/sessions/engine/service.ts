@@ -4,6 +4,7 @@ import type {
   Attachment,
   GenerateRequest,
   GenerateResult,
+  Item,
   ItemOp,
   MessageOrigin,
   Notice,

@@ -336,7 +336,9 @@ The app's mark (40 px, in the ink of the words) above the question in hero type.
 
 ### 5.8 Sidebar (Code)
 
-Top: **New thread** and **Search** rows. Then the attention groups, shown only when non-empty: **Needs you**, **Working**. Then projects: a folder row (collapsible; on hover a `+` and an overflow), with its threads beneath. A thread row has a 12 px state glyph (working: the indicator; needs you: a `--warn` dot; unread: an accent dot; has a pull request: its state glyph; otherwise nothing), the title, and a trailing slot (time, or `+` / `−` counts when it has changes). Finished threads leave the list when archived; "Archived" is a filter. Bottom: the usage ring with the account, and Settings.
+Top: **New thread**, **Search** and **Needs you** rows. The last one is always there, with how many threads wait for the person at its end (in the warning ink; quiet at zero), and opens everything in progress (§5.13). Then projects: a folder row (collapsible; on hover a `+` and an overflow), with its threads beneath. A thread row has a 12 px state glyph (working: the indicator; needs you: a `--warn` dot; unread: an accent dot; has a pull request: its state glyph; otherwise nothing), the title, and a trailing slot (time, or `+` / `−` counts when it has changes). Finished threads leave the list when archived; "Archived" is a filter. Bottom: the usage ring with the account, and Settings.
+
+Search looks through titles, branches and projects at once, and under them, as **In conversations**, through what was said: a thread's title and under it the line the words stand in, the words in the first ink. Opening one opens the thread on that place, with the find field holding the words.
 
 ### 5.9 Settings
 
@@ -380,6 +382,20 @@ A dialog: `min(960px, 100vw − 48px)` × `min(680px, 100vh − 48px)`. Left nav
 - **Not a tab.** A switch in the thread's header (left of the panel's) shows and hides it, remembered (`code.environment`). On, a short column of separate cards floats at the top right of the conversation, over its right margin, 8 px apart, 264 px wide: it never pushes or narrows the chat. The cards never cover the column of messages: the column is drawn only while the free margin at its right holds them with 16 px of air. When it does not (the side panel open, a narrow window), the switch stays pressed and opens the same cards as one popover under it (the popover is the only glass, the cards its sections, a hairline between), which closes on a press outside; when the margin is wide again the column returns by itself.
 - **Each card** is the thick glass (it is read over text), radius 14 with the kit's flat rows inside; an icon, a short label, the value in `--text-2`. It appears and goes at once.
 - **Where**: the computer, the project (opens Files), the branch or worktree with the lines added and removed in their colors (opens Changes). **Changes**: up to four files with their counts, each opening its diff, the rest one row "N more". **Working**: the tool and the model it names, the sub-agents with their state, each opening its view. **Running**: the thread's live shells and the local addresses they serve, only when there are any. A card with nothing real does not exist, and an account's name or address never shows on the chat screen.
+
+### 5.13 Everything in progress (Code)
+
+The screen behind **Needs you** in the sidebar (Alt+0): every thread that is not at rest, over all projects, in the order a person would take them. It is for work: no charts, no totals, no cards.
+
+- **Groups**, each only while it has something: **Needs you** (a question, an approval, a failed turn, a missing worktree, failed checks, conflicts, a review that asks for changes), **Ready to review**, **Pull requests**, **Working**, **Waiting their turn** (tasks of a list with no thread yet) and **Merged today**. What holds an agent up comes first in the first group, and among equals the one that has waited longest; everywhere else the latest is first. The number in the sidebar, the first group and the key to the next one read one list (`features/code/board/model.ts`).
+- **A line** is 40 px in one grid shared by every group, so each column has one edge down the screen: the state's glyph, the title, why it is there (the tool's own words for what it asks, the agent's last words for what it did), the project, the counts, the time, and **the one act it needs next**, always drawn, as an outline button: Answer, Send to agent, Resolve with agent, Review and the project's usual way home, Merge, View, Archive. The other way home is behind the chevron; everything else is the thread's own context menu. Pressing the line opens the thread.
+- **A question is answered in place.** The first one that waits is open under its line, as the thread draws it; answered, the next one opens. Its keys answer only when the person opened it themselves.
+- Under 820 px the reason goes under the title and the project steps out; under 560 px the counts and the time do too.
+- **Next** (Alt+N, from anywhere): the next thread that waits, in that order, passing over the one on screen and never going back to one just passed over until the round is done. Once a thread's question is answered and another waits, its name stands as a chip above the message box.
+
+**Several threads from one list.** What is written on the new-thread screen as a list (marks, or a few plain lines) brings one quiet offer under the box, "Start 4 threads, one per task"; taken, the row says how many start and how many work at a time, and Send starts them. The project's open issues, ticked in a dialog, are the same list. **Behind.** When the branch a new thread starts from is behind its copy on the remote, the strip says how far and one press brings it up to date; with commits of its own it only says so.
+
+**Finding** (Ctrl+F in a conversation): the find row of the side panel's tabs, floating over the conversation's top right corner on the thick material. Every match is marked as in a file, the one the keys are on in the tone whole; Enter goes on, Shift+Enter back, older messages are read on the way, Escape gives the caret back to the message box.
 
 ## 6. Responsive rules
 

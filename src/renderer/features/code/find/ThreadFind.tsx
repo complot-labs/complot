@@ -41,10 +41,13 @@ function Find({ finding }: { readonly finding: Finding }) {
   const count = items.length;
 
   // Asked again while it is open: the new words, or the field once more.
-  const asked = useRef(finding);
+  const asked = useRef(round);
+  /** The message to stand on first, until the conversation was read for it. */
+  const wanted = useRef(finding.itemId);
   useEffect(() => {
-    if (asked.current.round === round) return;
-    asked.current = finding;
+    if (asked.current === round) return;
+    asked.current = round;
+    wanted.current = finding.itemId;
     setQuery(finding.query);
     field.current?.focus();
     field.current?.select();
@@ -77,7 +80,6 @@ function Find({ finding }: { readonly finding: Finding }) {
   );
 
   // The conversation is read when the words change, and again when something was added to it.
-  const wanted = useRef<string | null>(finding.itemId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a longer conversation is read again
   useEffect(() => {
     const words = query.trim();
@@ -97,7 +99,7 @@ function Find({ finding }: { readonly finding: Finding }) {
           setPlaces(next);
           setAt(() => {
             if (next.length === 0) return null;
-            const first = asked.current.itemId ?? wanted.current;
+            const first = wanted.current;
             wanted.current = null;
             const held = first ?? before.on?.itemId ?? null;
             const kept = next.findIndex(
@@ -124,7 +126,7 @@ function Find({ finding }: { readonly finding: Finding }) {
   // Going to a match: its row is brought to the page first, older pages read on the way.
   const itemId = on?.itemId ?? null;
   const nth = on?.nth ?? 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `nth` moves within one message
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `nth` moves within one message, and other words change the places
   useEffect(() => {
     if (itemId === null) {
       mark(false);
@@ -152,7 +154,7 @@ function Find({ finding }: { readonly finding: Finding }) {
     return () => {
       live = false;
     };
-  }, [threadId, itemId, nth, mark]);
+  }, [threadId, itemId, nth, places, mark]);
 
   // Rows come and go as the conversation scrolls or grows: the marks follow, once a picture.
   useEffect(() => {

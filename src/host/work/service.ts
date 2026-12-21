@@ -15,7 +15,6 @@ import type {
   FoundWords,
   Issue,
   LocalMerge,
-  MergePlan,
   StartListParams,
   TaskList,
   ThreadWork,
@@ -134,7 +133,7 @@ export interface WorkServiceOptions {
   readonly sessions: HostServices['sessions'];
   readonly code: HostServices['code'];
   readonly git: HostServices['git'];
-  readonly projects: Pick<HostServices['projects'], 'get' | 'list'>;
+  readonly projects: Pick<HostServices['projects'], 'get' | 'whenDetected'>;
   readonly hosting: Pick<
     HostServices['hosting'],
     'links' | 'summary' | 'openIssues' | 'isConnected'
@@ -454,31 +453,6 @@ export class WorkService {
     return { ...(await prepareMerge(git, folder, base, head)), folder };
   }
 
-  async mergePlan(threadId: string): Promise<MergePlan> {
-    const branch = this.#o.code.workspace(threadId)?.branch ?? null;
-    const none = { files: 0, added: 0, removed: 0 };
-    try {
-      const plan = await this.#prepare(threadId);
-      const status = await this.#o.git.status(plan.folder);
-      const uncommitted = status.totals.files;
-      const left = status.conflicts > 0;
-      const nothing = plan.block?.kind === 'nothing' && uncommitted > 0;
-      return {
-        threadId,
-        branch,
-        base: plan.base.name,
-        commits: plan.commits,
-        uncommitted,
-        totals: plan.totals,
-        block: left ? { kind: 'unfinished', where: 'thread' } : nothing ? null : plan.block,
-      };
-    } catch (error) {
-      if (!(error instanceof Blocked)) throw error;
-      const { block } = error.data as { block: MergePlan['block'] };
-      return { threadId, branch, base: null, commits: 0, uncommitted: 0, totals: none, block };
-    }
-  }
-
   async merge(threadId: string): Promise<LocalMerge> {
     const { workspace, folder } = this.#place(threadId);
     const status = await this.#o.git.status(folder);
@@ -577,8 +551,7 @@ export class WorkService {
 
   async #baseBranch(project: Project, baseRef: string | null): Promise<string | null> {
     if (!project.exists || !project.git.isRepository) return null;
-    const chosen = baseRef ?? project.settings.baseBranch;
-    if (chosen !== null) return chosen;
+    if (baseRef !== null) return baseRef;
     return (await this.#o.git.folderHead(project.path))?.branch ?? null;
   }
 
@@ -611,6 +584,8 @@ export class WorkService {
   // -------------------------------------------------------- several at once
 
   async startList(params: StartListParams): Promise<TaskList> {
+    // A project added a moment ago may still be read.
+    await this.#o.projects.whenDetected(params.projectId);
     const project = await this.#o.projects.get(params.projectId);
     if (!project.exists) {
       throw new RpcError('code.folder_missing', 'The project folder no longer exists', {
@@ -622,7 +597,10 @@ export class WorkService {
     }
     // Each thread starts from the branch's last commit. The folder's uncommitted work stays in
     // the folder: brought into every copy, it would come home once with each of them.
-    const baseRef = await this.#baseBranch(project, params.baseRef);
+    const baseRef =
+      (await this.#baseBranch(project, params.baseRef)) ??
+      (await this.#o.git.folderHead(project.path))?.head ??
+      null;
     return this.#tasks.add({ ...params, baseRef });
   }
 

@@ -71,7 +71,6 @@ export default defineDomain('work', {
           ),
         ),
       ask: (params) => service.ask(threadId(params)),
-      mergePlan: (params) => service.mergePlan(threadId(params)),
       merge: (params) => service.merge(threadId(params)),
       undoMerge: (params) => service.undoMerge(idSegment(record(params).id, 'id')),
       base: (params) => service.base(projectId(params), baseRef(params)),

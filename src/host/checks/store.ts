@@ -158,11 +158,13 @@ export class ChecksStore {
     return rows.map(toRecord);
   }
 
-  /** The checks of a thread's latest turn that has any. */
+  /** The checks of a thread's latest turn that has any, without what they printed. */
   latest(threadId: string): RunRecord | null {
     const row = this.#db
       .prepare(
-        `SELECT ${COLUMNS} FROM checks_runs WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+        `SELECT turn_id, thread_id, folder, tree, state, started_at, ended_at, sent_at, tests_left,
+           results, '{}' AS output
+         FROM checks_runs WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
       )
       .get(threadId) as Record<string, unknown> | undefined;
     return row === undefined ? null : toRecord(row);

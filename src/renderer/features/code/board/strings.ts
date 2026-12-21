@@ -1,4 +1,4 @@
-import { defineStrings } from '../../../../shared/i18n';
+import { aLaHora, defineStrings } from '../../../../shared/i18n';
 
 /**
  * Everything in progress, the key to the next thread, and a thread's work going home on this
@@ -164,7 +164,7 @@ export const boardStrings = defineStrings({
     listAtLimit: (tool: string, at: string | null) =>
       at === null
         ? `${tool} llegó al límite de su plan`
-        : `${tool} llegó a su límite · se restablece ${at}`,
+        : `${tool} llegó a su límite · se restablece ${aLaHora(at)}`,
     listNotReady: (tool: string) => `${tool} no está listo`,
 
     sent: 'Enviado al agente',
