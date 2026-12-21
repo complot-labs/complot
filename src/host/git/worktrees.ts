@@ -585,7 +585,7 @@ export async function cleanupWorktree(
   const record = store.find(path);
   if (record === null) return { removed: false, reason: 'notManaged', branchDeleted: false };
   if (!existsSync(path)) {
-    await git.run({ cwd: record.repoRoot, args: ['worktree', 'prune'], okCodes: [0, 128] });
+    await forgetWorktree(git, record.repoRoot, path);
     store.remove(path);
     return { removed: false, reason: 'missing', branchDeleted: false };
   }
