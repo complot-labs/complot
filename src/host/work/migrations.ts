@@ -16,6 +16,8 @@ export const workMigrations: readonly Migration[] = [
         thread_id TEXT NOT NULL,
         root TEXT NOT NULL,
         base TEXT NOT NULL,
+        branch TEXT,
+        head_commit TEXT NOT NULL,
         before_commit TEXT NOT NULL,
         after_commit TEXT NOT NULL,
         files INTEGER NOT NULL,

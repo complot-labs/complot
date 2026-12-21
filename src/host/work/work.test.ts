@@ -165,6 +165,26 @@ describe('a thread’s work going home', { timeout: 240_000 }, () => {
     expect(readFileSync(join(w.root, 'README.md'), 'utf8')).toBe('both words\n');
   });
 
+  it('brings the work back whole when its thread was archived and its worktree is gone', async () => {
+    const w = await world();
+    const { id, folder } = await w.start('Add a page');
+    box.write(folder, 'page.txt', 'a page\n');
+    const merge = await w.client.call('work.merge', { threadId: id });
+    const branch = box.git(folder, 'branch', '--show-current');
+    await w.client.call('code.archive', { threadIds: [id], archived: true });
+    const branches = (): string[] =>
+      box.git(w.root, 'branch', '--format=%(refname:short)').split('\n');
+    await w.until(() => (branches().includes(branch) ? undefined : true), 'the branch gone');
+
+    await w.client.call('work.undoMerge', { id: merge.id });
+    expect(existsSync(join(w.root, 'page.txt'))).toBe(false);
+    expect(box.git(w.root, 'show', `${branch}:page.txt`)).toBe('a page');
+    expect((await w.client.call('sessions.thread', { id }))?.archivedAt).toBeNull();
+    // It rests with no folder, and goes home again from its branch alone.
+    await w.client.call('work.merge', { threadId: id });
+    expect(readFileSync(join(w.root, 'page.txt'), 'utf8')).toBe('a page\n');
+  });
+
   it('waits for a thread that works in the folder', async () => {
     const w = await world();
     const { id, folder } = await w.start('Add a page');

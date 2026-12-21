@@ -4,7 +4,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MergeBlock } from '../../shared/work';
 import { GitRunner } from '../git/runner';
 import { type Sandbox, sandbox } from '../git/testing/sandbox';
-import { applyMerge, Blocked, findBase, prepareMerge, undoBlock, undoMerge } from './merge';
+import {
+  applyMerge,
+  Blocked,
+  findBase,
+  type Merged,
+  prepareMerge,
+  undoBlock,
+  undoMerge,
+} from './merge';
 
 let box: Sandbox;
 let git: GitRunner;
@@ -53,10 +61,10 @@ async function plan(s: Scene) {
   return prepareMerge(git, s.tree, base, s.head('work'));
 }
 
-async function merge(s: Scene): Promise<{ before: string; after: string }> {
+async function merge(s: Scene): Promise<Merged> {
   const prepared = await plan(s);
   const after = await applyMerge(git, s.tree, prepared, "Merge branch 'work'");
-  return { before: prepared.base.commit, after };
+  return { before: prepared.base.commit, after, branch: 'work', head: prepared.head };
 }
 
 const blockOf = async (work: Promise<unknown>): Promise<MergeBlock> => {
@@ -253,13 +261,13 @@ describe('merging into a base no folder shows', { timeout: 120_000 }, () => {
     box.git(s.root, 'switch', '--quiet', '-c', 'elsewhere');
     box.write(s.tree, 'new.txt', 'new\n');
     commit(s.tree, 'New');
-    const { before, after } = await merge(s);
-    expect(s.head('main')).toBe(after);
+    const done = await merge(s);
+    expect(s.head('main')).toBe(done.after);
     expect(box.git(s.root, 'show', 'main:new.txt')).toBe('new');
     expect(box.git(s.root, 'show', 'main:other.txt')).toBe('other');
     expect(existsSync(join(s.root, 'new.txt'))).toBe(false);
-    await undoMerge(git, s.root, await base(s), { before, after });
-    expect(s.head('main')).toBe(before);
+    await undoMerge(git, s.root, await base(s), done);
+    expect(s.head('main')).toBe(done.before);
   });
 });
 
@@ -278,6 +286,32 @@ describe('taking a merge back', { timeout: 120_000 }, () => {
     expect(existsSync(join(s.root, 'new.txt'))).toBe(false);
     expect(s.read('README.md')).toBe('my own unfinished words\n');
     expect(s.head('work')).toBe(done.after);
+  });
+
+  it('makes the branch again when it went with its archived thread, so no work is lost', async () => {
+    const s = scene();
+    box.write(s.tree, 'new.txt', 'new\n');
+    commit(s.tree, 'Work');
+    const head = s.head('work');
+    const done = await merge(s);
+    box.git(s.root, 'worktree', 'remove', '--force', s.tree);
+    box.git(s.root, 'branch', '--quiet', '-d', 'work');
+    await undoMerge(git, s.root, await base(s), done);
+    expect(s.head('main')).toBe(done.before);
+    expect(s.head('work')).toBe(head);
+
+    // Another branch took the name meanwhile: it stays as it is, and the work gets one beside it.
+    const t = scene();
+    box.write(t.tree, 'new.txt', 'new\n');
+    commit(t.tree, 'Work');
+    const again = await merge(t);
+    box.git(t.root, 'worktree', 'remove', '--force', t.tree);
+    box.git(t.root, 'branch', '--quiet', '-f', 'work', again.before);
+    await undoMerge(git, t.root, await base(t), again);
+    expect(t.head('work')).toBe(again.before);
+    expect(box.git(t.root, 'branch', '--contains', again.head, '--format=%(refname:short)')).toBe(
+      'work-2',
+    );
   });
 
   it('refuses once something came after, once it was pushed, and over his changes', async () => {

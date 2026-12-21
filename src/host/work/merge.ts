@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import type { ChangeTotals } from '../../shared/git';
 import { RpcError } from '../../shared/rpc/errors';
 import type { MergeBlock } from '../../shared/work';
+import { freeBranchName } from '../git/branches';
 import { parsePorcelainV2 } from '../git/parse';
 import type { GitRunner } from '../git/runner';
 import { readOperation } from '../git/status';
@@ -426,19 +427,48 @@ export async function undoBlock(
 }
 
 /**
+ * Makes sure a branch holds the merged work before the base lets go of it. The thread's own does,
+ * as a rule; once its thread was archived that branch is gone, because the base had it all: it is
+ * made again at the commit that was merged. Returns the branch that holds the work.
+ */
+export async function holdWork(
+  git: GitRunner,
+  cwd: string,
+  branch: string | null,
+  head: string,
+): Promise<string> {
+  const name = branch ?? `work-${head.slice(0, 8)}`;
+  const held = await git.ok(cwd, ['merge-base', '--is-ancestor', head, `refs/heads/${name}`]);
+  if (held) return name;
+  // Gone, or another branch by that name that is no longer this work: that one is left alone.
+  const free = await freeBranchName(git, cwd, name, null);
+  await git.run({ cwd, args: ['branch', '--no-track', '--', free, head] });
+  return free;
+}
+
+export interface Merged {
+  readonly before: string;
+  readonly after: string;
+  /** What was merged: the thread's branch and the commit it stood at. */
+  readonly branch: string | null;
+  readonly head: string;
+}
+
+/**
  * Takes a merge back: the base goes to the commit before it, and the folder that shows it has
  * that commit's files again. Only while the base stands at the merge itself and it is on no
  * remote. `reset --keep` leaves every other changed file as it is and refuses one it would have
- * to write. The commits stay on the thread's branch.
+ * to write. The work itself stays on a branch, made again first when it is gone (`holdWork`).
  */
 export async function undoMerge(
   git: GitRunner,
   cwd: string,
   base: Base,
-  merge: { readonly before: string; readonly after: string },
+  merge: Merged,
 ): Promise<void> {
   const block = await undoBlock(git, cwd, base, merge);
-  if (block !== null) throw new Blocked(block);
+  if (block !== null) throw new Blocked(block, base.name);
+  await holdWork(git, cwd, merge.branch, merge.head);
   if (base.folder === null) {
     await git.run({
       cwd,
@@ -451,12 +481,15 @@ export async function undoMerge(
         merge.after,
       ],
     });
-    return;
+  } else {
+    await requireShown(git, base.folder, base);
+    await git.run({
+      cwd: base.folder,
+      args: ['reset', '--keep', '--quiet', merge.before],
+      timeoutMs: 5 * 60_000,
+    });
   }
-  await requireShown(git, base.folder, base);
-  await git.run({
-    cwd: base.folder,
-    args: ['reset', '--keep', '--quiet', merge.before],
-    timeoutMs: 5 * 60_000,
-  });
+  // Its worktree may have been put away in between, and the branch with it while the base still
+  // had it all: from here on the base has not, so the branch stays.
+  await holdWork(git, cwd, merge.branch, merge.head);
 }

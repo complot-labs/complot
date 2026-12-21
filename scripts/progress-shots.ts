@@ -21,7 +21,7 @@ import type { ThreadWorkspace } from '../src/shared/code.ts';
 import type { Contract } from '../src/shared/contract.ts';
 import type { Project } from '../src/shared/projects.ts';
 import type { Thread } from '../src/shared/sessions.ts';
-import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
+import { buildApp, hostPid, launchApp, ROOT, removeDir, untilGone } from './lib/app.ts';
 
 type Entry = typeof import('./lib/sidebar-entry.ts');
 
@@ -589,9 +589,16 @@ try {
     await shot('it-conflicts');
     await page.keyboard.press('Escape');
     await row('Totals with two tax rates').locator('.board-hit').click();
-    await shot('the-thread-header', 2500);
+    await page.locator('[data-ship="head"] .ui-btn').first().waitFor({ timeout: 40_000 });
+    await shot('the-thread-header', 1500);
+    // The key goes to what waits; once it is answered, the next one is named over the box.
     await page.keyboard.press('Alt+n');
     await shot('next-that-waits', 2000);
+    await page.locator('.th-stage .th-request').getByText('Gray', { exact: true }).click();
+    await page.locator('[data-control="next"]').waitFor({ timeout: 20_000 });
+    await shot('answered-and-who-is-next', 800);
+    await page.keyboard.press('Alt+n');
+    await shot('the-one-after', 1500);
   });
 
   await act('base', async () => {
@@ -632,7 +639,11 @@ try {
   });
 } finally {
   if (problems.length > 0) say(`\nPROBLEMS\n${problems.join('\n')}`);
-  await app.close().catch(() => undefined);
+  // Straight out: two of its threads wait for an answer, and a quit would ask first, in a box of
+  // the system that nobody answers here.
+  const host = await hostPid(app).catch(() => undefined);
+  await app.evaluate(({ app: electron }) => electron.exit(0)).catch(() => undefined);
+  await untilGone(host);
   await fake.close();
   if (values.keep) say(`kept  ${world}`);
   else removeDir(world);

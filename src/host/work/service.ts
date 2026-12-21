@@ -40,6 +40,8 @@ interface MergeRow {
   thread_id: string;
   root: string;
   base: string;
+  branch: string | null;
+  head_commit: string;
   before_commit: string;
   after_commit: string;
   files: number;
@@ -83,14 +85,16 @@ export class WorkStore {
   addMerge(row: MergeRow): void {
     this.#db
       .prepare(
-        `INSERT INTO work_merges (id, thread_id, root, base, before_commit, after_commit, files, at, undone_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO work_merges (id, thread_id, root, base, branch, head_commit, before_commit, after_commit, files, at, undone_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.id,
         row.thread_id,
         row.root,
         row.base,
+        row.branch,
+        row.head_commit,
         row.before_commit,
         row.after_commit,
         row.files,
@@ -420,63 +424,83 @@ export class WorkService {
 
   // ---------------------------------------------------------------- merging
 
-  /** The thread's worktree, at rest and whole, or why its work cannot go home now. */
-  #place(threadId: string): { workspace: ThreadWorkspace; folder: string } {
+  /**
+   * The thread's worktree, at rest and whole, or why its work cannot go home now. `folder` is null
+   * for a thread that rests without one (it was archived and came back): its branch is enough.
+   */
+  #place(threadId: string): { workspace: ThreadWorkspace; folder: string | null } {
     const thread = this.#codeThread(threadId);
     if (thread === null) throw new RpcError('work.not_found', 'There is no such thread');
     if (thread.state === 'running' || thread.state === 'waiting') {
       throw new Blocked({ kind: 'running' });
     }
     const workspace = this.#o.code.workspace(threadId);
-    const folder = workspace?.folder ?? null;
+    const there = workspace?.folder ?? null;
+    const folder = there !== null && existsSync(there) ? there : null;
     if (
       workspace === null ||
       workspace.kind !== 'worktree' ||
       workspace.state !== 'ready' ||
       workspace.projectId === null ||
-      folder === null ||
-      !existsSync(folder)
+      (folder === null && workspace.branch === null)
     ) {
       throw new Blocked({ kind: 'noBase' });
     }
-    if (leftUnfinished(folder)) throw new Blocked({ kind: 'unfinished', where: 'thread' });
+    if (folder !== null && leftUnfinished(folder))
+      throw new Blocked({ kind: 'unfinished', where: 'thread' });
     return { workspace, folder };
   }
 
-  async #prepare(threadId: string): Promise<Prepared & { readonly folder: string }> {
+  /** The merge as it stands now, and a folder of the repository to run git in. */
+  async #prepare(threadId: string): Promise<Prepared & { readonly cwd: string }> {
     const { workspace, folder } = this.#place(threadId);
     const project = await this.#o.projects.get(workspace.projectId as string);
     const git = await this.#o.git.git();
-    const base = await findBase(git, folder, this.#homes(project, workspace), workspace.branch);
+    const cwd = folder ?? project.git.root ?? project.path;
+    const base = await findBase(git, cwd, this.#homes(project, workspace), workspace.branch);
     if (base === null) throw new Blocked({ kind: 'noBase' });
-    const head = (await git.text(folder, ['rev-parse', 'HEAD'])).trim();
-    return { ...(await prepareMerge(git, folder, base, head)), folder };
+    const ref = folder === null ? `refs/heads/${workspace.branch}` : 'HEAD';
+    const found = await git.run({
+      cwd,
+      args: ['rev-parse', '--verify', '--quiet', ref],
+      okCodes: [0, 1, 128],
+    });
+    const head = found.stdout.toString('utf8').trim();
+    if (head === '') throw new Blocked({ kind: 'nothing' }, base.name);
+    return { ...(await prepareMerge(git, cwd, base, head)), cwd };
   }
 
   async merge(threadId: string): Promise<LocalMerge> {
     const { workspace, folder } = this.#place(threadId);
-    const status = await this.#o.git.status(folder);
-    if (status.conflicts > 0) throw new Blocked({ kind: 'unfinished', where: 'thread' });
+    const status = folder === null ? null : await this.#o.git.status(folder);
+    if ((status?.conflicts ?? 0) > 0) throw new Blocked({ kind: 'unfinished', where: 'thread' });
+    const loose = (status?.totals.files ?? 0) > 0;
     // Everything that would stop it is known before anything is committed.
     const first = await this.#prepare(threadId);
-    if (first.block !== null && !(first.block.kind === 'nothing' && status.totals.files > 0)) {
+    if (first.block !== null && !(first.block.kind === 'nothing' && loose)) {
       throw new Blocked(first.block, first.base.name);
     }
-    if (status.totals.files > 0) await this.#commit(folder);
+    if (folder !== null && loose) await this.#commit(folder);
     const label = `merge ${workspace.branch ?? ''}`.trim();
     try {
-      const done = await this.#o.git.inFolder(first.base.folder ?? folder, label, async (git) => {
-        // Read again inside the lock: this is what is merged, and what it was checked against.
-        const plan = await this.#prepare(threadId);
-        const message = `Merge branch '${workspace.branch ?? plan.head.slice(0, 7)}'`;
-        const after = await applyMerge(git, folder, plan, message);
-        return { plan, after };
-      });
+      const done = await this.#o.git.inFolder(
+        first.base.folder ?? first.cwd,
+        label,
+        async (git) => {
+          // Read again inside the lock: this is what is merged, and what it was checked against.
+          const plan = await this.#prepare(threadId);
+          const message = `Merge branch '${workspace.branch ?? plan.head.slice(0, 7)}'`;
+          const after = await applyMerge(git, plan.cwd, plan, message);
+          return { plan, after };
+        },
+      );
       const row: MergeRow = {
         id: randomUUID(),
         thread_id: threadId,
-        root: done.plan.base.folder ?? folder,
+        root: done.plan.base.folder ?? done.plan.cwd,
         base: done.plan.base.name,
+        branch: workspace.branch,
+        head_commit: done.plan.head,
         before_commit: done.plan.base.commit,
         after_commit: done.after,
         files: done.plan.totals.files,
@@ -486,11 +510,16 @@ export class WorkService {
       this.#store.addMerge(row);
       this.#merges.set(threadId, row);
       this.#o.log.info('merged on this computer', { threadId, forward: done.plan.forward });
+      // The answer comes when the window already knows it: the thread's line moves with it.
+      this.#stands(threadId, row.base, row.head_commit, 0);
+      await this.#o.code.recountChanges(threadId).catch(() => undefined);
+      this.tell(threadId);
       return toMerge(row);
     } catch (error) {
+      // What was loose may have been committed on the way.
+      void this.#o.code.recountChanges(threadId).catch(() => undefined);
       throw held(error, first.base.name);
     } finally {
-      void this.#o.code.recountChanges(threadId).catch(() => undefined);
       this.#readAlong(workspace.projectId, threadId);
     }
   }
@@ -510,6 +539,12 @@ export class WorkService {
     }
   }
 
+  /** Where a thread's branch stands, known from what was just done to it. */
+  #stands(threadId: string, base: string, head: string, ahead: number): void {
+    const unfinished = this.#facts.get(threadId)?.unfinished ?? false;
+    this.#facts.set(threadId, { threadId, base, head, ahead, unfinished });
+  }
+
   async undoMerge(id: string): Promise<void> {
     const row = this.#store.merge(id);
     if (row === null || row.undone_at !== null) {
@@ -523,17 +558,37 @@ export class WorkService {
     const root = existsSync(row.root) ? row.root : (project?.path ?? row.root);
     const base = await findBase(git, root, [row.base], null);
     if (base === null) throw new Blocked({ kind: 'moved' });
+    let ahead = 0;
     try {
-      await this.#o.git.inFolder(base.folder ?? root, 'undo merge', (runner) =>
-        undoMerge(runner, root, base, { before: row.before_commit, after: row.after_commit }),
-      );
+      ahead = await this.#o.git.inFolder(base.folder ?? root, 'undo merge', async (runner) => {
+        await undoMerge(runner, root, base, {
+          before: row.before_commit,
+          after: row.after_commit,
+          branch: row.branch,
+          head: row.head_commit,
+        });
+        const range = `${row.before_commit}..${row.head_commit}`;
+        return Number(await runner.text(root, ['rev-list', '--count', range]));
+      });
     } catch (error) {
       throw held(error, row.base);
     }
     this.#store.undone(id, this.#now());
+    // Its work is to be done again: a thread put away because it was home comes back.
+    if (this.#codeThread(row.thread_id)?.archivedAt != null) {
+      await this.#o.sessions.updateThread({
+        id: row.thread_id,
+        archived: false,
+        title: null,
+        controls: null,
+        cwd: null,
+        unread: null,
+      });
+    }
     const before = this.#store.merges().get(row.thread_id);
     if (before === undefined) this.#merges.delete(row.thread_id);
     else this.#merges.set(row.thread_id, before);
+    this.#stands(row.thread_id, row.base, row.head_commit, ahead);
     this.#readAlong(projectId, row.thread_id);
     this.tell(row.thread_id);
   }

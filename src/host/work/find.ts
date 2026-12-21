@@ -11,8 +11,8 @@ import type { FoundItem, FoundWords } from '../../shared/work';
 
 /** Conversations with a match that one search returns. */
 const FOUND_MAX = 30;
-/** What is said around a match. */
-const BEFORE = 36;
+/** What is said around a match: little before it, so the match itself shows in a narrow list. */
+const BEFORE = 14;
 const AFTER = 90;
 
 const ACCENTED: Readonly<Record<string, true>> = Object.fromEntries(
