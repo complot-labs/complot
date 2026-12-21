@@ -177,6 +177,12 @@ export function mediaUrl(threadId: string, path: string, width: number | null = 
   return `${MEDIA_SCHEME}://${MEDIA_HOST}/${encodeURIComponent(threadId)}/${encodeURIComponent(nameOf(path))}?${query}`;
 }
 
+/** The address of the whole picture behind a thumbnail made by {@link mediaUrl}; any other address as it is. */
+export function wholePicture(src: string): string {
+  const asked = parseMediaUrl(src);
+  return asked === null ? src : mediaUrl(asked.threadId, asked.path);
+}
+
 export interface MediaRequest {
   readonly threadId: string;
   readonly path: string;

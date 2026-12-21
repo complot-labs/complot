@@ -160,11 +160,7 @@ export function ThreadNotices() {
                 since={now - 9000}
                 queued={queued}
                 onStop={() => say('onStop')}
-                onEditQueued={(id, text) =>
-                  setQueued((list) =>
-                    list.map((entry) => (entry.id === id ? { ...entry, text } : entry)),
-                  )
-                }
+                onEditQueued={(message) => say(`onEditQueued ${message.id}`)}
                 onRemoveQueued={(id) =>
                   setQueued((list) => list.filter((entry) => entry.id !== id))
                 }
