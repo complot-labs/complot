@@ -57,8 +57,8 @@ export interface LeadHost {
   stopped(): boolean;
   /** A refusal the model can act on (the domain's `AgentsError`). */
   refuse(code: string, message: string): Error;
-  /** The agent's level asks nothing (its tool's own mode, or its permission). */
-  asksNothing(agent: Agent): Promise<boolean>;
+  /** The agent's level asks nothing in the turn of that conversation (its tool's own mode, or its permission). */
+  asksNothing(agent: Agent, threadId: string | null): Promise<boolean>;
   providers(): readonly ProviderStatus[];
   controlsOf(
     providerId: string,
@@ -145,10 +145,14 @@ export class TeamLead {
 
   /** How the chief gets a new agent now: its setting, unless its level asks nothing. */
   async creates(chief: Agent): Promise<ChiefCreates> {
-    const free = await this.#h.asksNothing(chief).catch(() => false);
-    const creates = chiefCreates(this.#h.settings.creates(), free);
+    const creates = await this.#createsIn(chief, null);
     this.#creates.set(chief.id, creates);
     return creates;
+  }
+
+  async #createsIn(chief: Agent, threadId: string | null): Promise<ChiefCreates> {
+    const free = await this.#h.asksNothing(chief, threadId).catch(() => false);
+    return chiefCreates(this.#h.settings.creates(), free);
   }
 
   /** The last `creates` worked out for this chief (its setting before any session). */
@@ -168,7 +172,7 @@ export class TeamLead {
     const h = this.#h;
     // The role names what it is for, four words at most, cut between words.
     const input = { ...given, role: shortRole(given.role) };
-    if ((await this.creates(chief)) === 'ask') {
+    if ((await this.#createsIn(chief, threadId)) === 'ask') {
       return h.propose(chief, threadId, [
         { name: input.name, role: input.role, instructions: input.instructions },
       ]);
