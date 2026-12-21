@@ -405,6 +405,13 @@ export type ViewsToMain =
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
   /** The keyboard goes to the page (the person takes it over to sign in there). */
   | { readonly type: 'focus'; readonly tabId: string }
+  /**
+   * The person asked for what the page loads now (its address, its tab, its own
+   * buttons, a link they pressed): it takes the keyboard as the load commits, as
+   * a page they open does. A load without this word leaves the keyboard where it
+   * is (`src/main/browser/load-keys.ts`).
+   */
+  | { readonly type: 'asked'; readonly tabId: string }
   /** Starts or resizes a live preview of a tab, or of the tab an agent drives. */
   | {
       readonly type: 'preview';
