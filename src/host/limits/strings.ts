@@ -56,7 +56,16 @@ export const limitsStrings = defineStrings({
         : `${count} earlier exchanges are left out here.`,
     carryNoRedo:
       'What is above is done: do not redo it. Go on from the new message below, in the same conversation.',
-    /** One quiet line in an agent's conversation: its tool runs on another account from here. */
+    // Where a Code thread's work stands, before the conversation (`CarryContext`).
+    carryWhere: 'Where the work stands',
+    carryFolder: (folder: string) => `Folder: ${folder}`,
+    carryBranch: (branch: string) => `Branch: ${branch}`,
+    carryFiles: 'Files this thread has changed so far, as they are on disk now:',
+    carryFileAdded: ' (new)',
+    carryFileDeleted: ' (deleted)',
+    carryFilesMore: (count: number) =>
+      count === 1 ? '… and 1 more file' : `… and ${count} more files`,
+    /** One quiet line in a conversation: its tool runs on another account from here. */
     otherAccount: 'Goes on with another account',
   },
   es: {
@@ -114,6 +123,14 @@ export const limitsStrings = defineStrings({
         : `Aquí se dejan fuera ${count} intercambios anteriores.`,
     carryNoRedo:
       'Lo de arriba ya está hecho: no lo repitas. Sigue desde el mensaje nuevo de abajo, en la misma conversación.',
+    carryWhere: 'Dónde está el trabajo',
+    carryFolder: (folder: string) => `Carpeta: ${folder}`,
+    carryBranch: (branch: string) => `Rama: ${branch}`,
+    carryFiles: 'Archivos que este hilo cambió hasta ahora, como están ahora en disco:',
+    carryFileAdded: ' (nuevo)',
+    carryFileDeleted: ' (borrado)',
+    carryFilesMore: (count: number) =>
+      count === 1 ? '… y 1 archivo más' : `… y ${count} archivos más`,
     otherAccount: 'Sigue con otra cuenta',
   },
 });

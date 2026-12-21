@@ -8,11 +8,14 @@
  *   - Switch model: only when every full window is the window of one model
  *     family (the tool names it in the window) and the thread's model list has
  *     another model outside it.
- *   - Hand off: to another installed tool that is signed in and is not at a
- *     limit of its own. In an agent's conversation the same offer moves the
- *     agent to that tool and the conversation goes on in place.
- *   - Another account (an agent's conversation only): another signed-in
- *     account of the same tool with room, picked by the hook.
+ *   - Go on with another tool (`handOff`): another installed tool that is
+ *     signed in and is not at a limit of its own. The conversation goes on in
+ *     place there (an agent moves as a whole; a Code thread moves itself).
+ *   - Another account: another signed-in account of the same tool with room,
+ *     picked by the hook.
+ *
+ * A limit stays where it stopped the thread: once the thread went on with
+ * another tool, model or account after the notice (`moved`), it offers nothing.
  */
 import { CONTINUE_GRACE_MS } from '../../../shared/limits';
 import type {
@@ -40,6 +43,11 @@ export interface LimitInput {
   readonly now: number;
   /** Another signed-in account of the thread's tool with room, when there is one. */
   readonly otherAccount?: string | null;
+  /**
+   * The thread went on with another tool, model or account after this notice (its line follows
+   * it): what limited it is no longer what it runs on.
+   */
+  readonly moved?: boolean;
 }
 
 /** At most this many tools are offered to hand off to. */
@@ -120,7 +128,7 @@ export function hasRoom(limits: ProviderLimits | undefined): boolean {
 
 export function limitChoices(input: LimitInput): readonly LimitChoice[] {
   const { notice, thread, now } = input;
-  if (notice.code !== 'limitReached') return [];
+  if (notice.code !== 'limitReached' || input.moved === true) return [];
   const own = input.limits.find((entry) => entry.providerId === thread.providerId);
   if (!stillReached(notice, own, now)) return [];
   const choices: LimitChoice[] = [];
@@ -128,11 +136,9 @@ export function limitChoices(input: LimitInput): readonly LimitChoice[] {
   const reset = resetOf(notice, own);
   if (reset !== null) choices.push({ kind: 'continue', at: reset + CONTINUE_GRACE_MS });
 
-  // An agent goes on in the same conversation on another account, model or tool.
+  // The conversation goes on in place on another account, model or tool.
   const account = input.otherAccount ?? null;
-  if (thread.scope.kind === 'agent' && account !== null) {
-    choices.push({ kind: 'account', homeId: account });
-  }
+  if (account !== null) choices.push({ kind: 'account', homeId: account });
 
   const other = otherModel(own, input.model);
   if (other !== null) choices.push({ kind: 'switch', modelId: other.id, model: other.label });

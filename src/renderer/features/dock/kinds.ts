@@ -20,8 +20,8 @@ import type { KindInfo } from './model';
  * `registerDockKind`.
  */
 
-/** A small state sign on a tab: something runs, is unsaved, ended well or badly. */
-export type TabMark = 'busy' | 'dirty' | 'ok' | 'bad' | null;
+/** A small state sign on a tab: something runs, is unsaved, ended well or badly, or is new and unseen. */
+export type TabMark = 'busy' | 'dirty' | 'ok' | 'bad' | 'new' | null;
 
 /** How a tab looks in the strip. */
 export interface TabLook {

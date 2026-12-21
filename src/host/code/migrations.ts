@@ -43,4 +43,34 @@ export const codeMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // One request on several tools: the group, and one row per run (a thread, or the reason it
+    // did not start). Added beside the tables above; nothing of theirs changes.
+    name: 'create-code-groups',
+    up: `
+      CREATE TABLE code_groups (
+        group_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        base_commit TEXT NOT NULL,
+        base_ref TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        settled_at INTEGER
+      ) STRICT;
+
+      CREATE TABLE code_group_runs (
+        run_id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        thread_id TEXT,
+        provider_id TEXT NOT NULL,
+        model TEXT,
+        failure TEXT,
+        kept INTEGER NOT NULL DEFAULT 0,
+        answer TEXT
+      ) STRICT;
+      CREATE INDEX code_group_runs_group ON code_group_runs (group_id, position);
+      CREATE INDEX code_group_runs_thread ON code_group_runs (thread_id);
+    `,
+  },
 ];

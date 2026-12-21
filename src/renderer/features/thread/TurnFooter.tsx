@@ -6,6 +6,8 @@ import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Tooltip } from '../../ui/Tooltip';
+import { TurnChecks } from '../code/checks/TurnChecks';
+import { FooterPreview } from '../code/preview/FooterPreview';
 import { useThread } from './context';
 import { formatDuration, MINUS } from './format';
 import { threadStrings } from './strings';
@@ -99,6 +101,8 @@ export const TurnFooter = memo(function TurnFooter({
             {part}
           </span>
         ))}
+        <TurnChecks turnId={turnId} latest={latest} />
+        <FooterPreview turnId={turnId} latest={latest} />
         {/* Only the last turn offers a retry: the thread has moved on past an older one. */}
         {stopped && latest && retry !== undefined && turnId !== null && (
           <button type="button" className="th-footer-retry" onClick={() => retry(turnId)}>

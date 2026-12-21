@@ -1,0 +1,122 @@
+/*
+ * The project's own checks: the piece on a turn's footer, its detail, the project's card.
+ * Tokens only. The footer's line, its dots and its action words are the thread's; the wells
+ * that hold each check's output are the thread's too.
+ */
+/*
+ * This sheet can be bundled into a chunk that the page links before the main stylesheet; the
+ * first layer named anywhere fixes the order of all of them. Naming the order here (the one the
+ * built main sheet has) keeps preflight (base) under the components.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* Quiet while it passes or runs; a failure reads in the failure colour, at a name's weight. */
+  .checks-piece {
+    & > .ui-icon {
+      flex: none;
+    }
+    &[data-tone="bad"] {
+      color: var(--bad);
+      font-weight: var(--weight-medium);
+      &:hover {
+        color: var(--bad);
+      }
+    }
+  }
+
+  .checks-dialog {
+    --th-well-max: calc(var(--type-code-line) * 16 + var(--space-16));
+  }
+  .checks-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .checks-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .checks-row-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+    min-height: var(--h-control-sm);
+    padding: 0;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    cursor: default;
+    & > .ui-icon,
+    & > .ui-spinner {
+      flex: none;
+      color: var(--text-3);
+    }
+    & > .ui-icon:last-child {
+      margin-inline-start: auto;
+    }
+  }
+  .checks-row[data-status="failed"] > .checks-row-head > .ui-icon:first-child,
+  .checks-row[data-status="slow"] > .checks-row-head > .ui-icon:first-child {
+    color: var(--bad);
+  }
+  .checks-row-name {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--type-code);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .checks-row-meta {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .checks-row[data-status="failed"] .checks-row-meta,
+  .checks-row[data-status="slow"] .checks-row-meta {
+    color: var(--bad);
+  }
+
+  /* The project's card in Settings: found checks read as text in the scripts' columns. */
+  .checks-found-row {
+    align-items: center;
+    min-height: var(--h-control-sm);
+    & > .checks-found-name {
+      min-width: 0;
+      overflow: hidden;
+      color: var(--text);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    & > .checks-found-command {
+      display: flex;
+      align-items: center;
+      gap: var(--space-8);
+      min-width: 0;
+      overflow: hidden;
+      color: var(--text-2);
+      font-family: var(--font-mono);
+      font-size: var(--type-code);
+      white-space: nowrap;
+      & > span:first-child {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+  .checks-tag {
+    flex: none;
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+  }
+}

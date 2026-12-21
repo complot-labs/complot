@@ -1,5 +1,6 @@
 import { SEARCH_ENGINES, searchEngine } from '../../../shared/dock';
 import type { RowContext } from '../../../shared/settings-schema';
+import { previewStrings } from '../code/preview/strings';
 import { choiceRow, settingRow } from '../settings/controls';
 import type { SettingsSection } from '../settings/section';
 import { dockStrings } from './strings';
@@ -18,6 +19,14 @@ export const dockSection: SettingsSection = {
       setting: 'dock.followAgent',
       label: (language) => dockStrings[language].followAgent,
       tooltip: (language) => dockStrings[language].followAgentHint,
+      control: { kind: 'toggle' },
+      visible: withProjects,
+    }),
+    settingRow({
+      id: 'auto-preview',
+      setting: 'dock.autoPreview',
+      label: (language) => previewStrings[language].autoPreview,
+      tooltip: (language) => previewStrings[language].autoPreviewHint,
       control: { kind: 'toggle' },
       visible: withProjects,
     }),

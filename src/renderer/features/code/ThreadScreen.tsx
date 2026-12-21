@@ -11,13 +11,13 @@ import {
   useState,
 } from 'react';
 import type { Suggestion } from '../../../shared/code';
+import { MAX_RUNS } from '../../../shared/code-groups';
 import type { Attachment, Item, RequestAnswer } from '../../../shared/sessions';
 import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
-import { Chip } from '../../ui/Badge';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
@@ -37,7 +37,7 @@ import {
   type ProviderPick,
 } from '../composer';
 import { EnvironmentCards } from '../environment';
-import { ContinuingLine, useContinuation } from '../limits';
+import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
@@ -51,7 +51,7 @@ import {
   type ThreadSuggestion,
 } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
-import { resetSaid, UsageWarning } from '../usage';
+import { resetSaid, UsageWarning, useUsage } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -66,6 +66,11 @@ import {
   setUnread,
   startThread,
 } from './actions';
+import { startGroup } from './compare/actions';
+import { runnableTools } from './compare/model';
+import { RunsRow, startingValues } from './compare/RunsRow';
+import { addedRuns, addRun, useAddedRuns } from './compare/store';
+import { compareStrings } from './compare/strings';
 import { loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
@@ -102,7 +107,6 @@ import {
 } from './workbench';
 
 const NO_ITEMS: readonly Item[] = [];
-const NO_ATTACHMENTS: readonly Attachment[] = [];
 /** One U+FFFC stands for each chip in a draft's text. */
 const CHIP = String.fromCharCode(0xfffc);
 /** A file a card opens, in the side panel's file tab. */
@@ -222,14 +226,6 @@ function useClearZones(
   return zones;
 }
 
-function selectionLabel(attachment: Extract<Attachment, { kind: 'selection' }>): string {
-  const lines =
-    attachment.startLine === attachment.endLine
-      ? `${attachment.startLine}`
-      : `${attachment.startLine}–${attachment.endLine}`;
-  return `${baseName(attachment.path)}:${lines}`;
-}
-
 /**
  * The thread screen: the header, the conversation and the composer of the
  * thread on screen, or the empty thread that starts the next one. It is one
@@ -244,6 +240,7 @@ export function ThreadScreen() {
 
 function Screen() {
   const s = useStrings(codeStrings);
+  const runWords = useStrings(compareStrings);
   const data = useCodeData();
   const current = useView();
   const visible = useSectionVisible('code');
@@ -278,6 +275,16 @@ function Screen() {
       : (data.providers.find((entry) => entry.id === thread.providerId) ?? null);
   const folder =
     thread === undefined ? (resolved.project?.path ?? null) : folderOf(thread, workspace);
+  // One request on several tools: a new thread in a project that is a Git repository.
+  const canRunSeveral =
+    thread === undefined && resolved.project !== null && resolved.canWorktree && !resolved.reading;
+  const added = useAddedRuns();
+  const several = canRunSeveral && added.length > 0;
+  const usage = useUsage();
+  const runTools = useMemo(
+    () => runnableTools(data.providers, usage.limits),
+    [data.providers, usage.limits],
+  );
   const preparing = workspace?.state === 'preparing';
   const undecided = workspace?.state === 'failed';
 
@@ -322,19 +329,26 @@ function Screen() {
       key,
       values: { ...(now.key === key ? now.values : {}), [controlId]: value },
     }));
-    host
-      .call('sessions.updateThread', {
-        id: thread.id,
-        controls: { [controlId]: value },
-        title: null,
-        cwd: null,
-        archived: null,
-        unread: null,
-      })
-      .catch((error: unknown) => {
-        setPicked({ key, values: {} });
-        report(error);
-      });
+    // Another model goes on in the same thread, which says so in one quiet line, as a change of
+    // tool does. Changes reach the host in the order they were made (a model, then its effort).
+    const model = controls.find((control) => control.id === controlId)?.role === 'model';
+    const change = model
+      ? () => requestMove(thread.id, thread.providerId, value)
+      : () =>
+          inOrder(thread.id, () =>
+            host.call('sessions.updateThread', {
+              id: thread.id,
+              controls: { [controlId]: value },
+              title: null,
+              cwd: null,
+              archived: null,
+              unread: null,
+            }),
+          );
+    change().catch((error: unknown) => {
+      setPicked({ key, values: {} });
+      report(error);
+    });
   };
 
   // The same controls are reachable from the command palette.
@@ -354,11 +368,6 @@ function Screen() {
   const background = useRef(false);
   const [hasText, setHasText] = useState(false);
   useEffect(() => setHasText(draftOf(key) !== undefined), [key]);
-  const [extras, setExtras] = useState<{ key: string; list: readonly Attachment[] }>({
-    key,
-    list: NO_ATTACHMENTS,
-  });
-  const attached = extras.key === key ? extras.list : NO_ATTACHMENTS;
   // The sub-agent shown in the thread's place, per thread: another thread opens on its own chat.
   const [agentView, setAgentView] = useState<{ key: string; id: string } | null>(null);
   const agentOpen = agentView !== null && agentView.key === key ? agentView.id : null;
@@ -377,18 +386,18 @@ function Screen() {
     if (thread === undefined) {
       const quiet = background.current;
       background.current = false;
-      await startThread({ text: message.text, attachments: message.attachments }, shown, quiet);
+      const first = { text: message.text, attachments: message.attachments };
+      // Tools added under the box: the same request on each, side by side.
+      if (canRunSeveral && addedRuns.get().length > 0) {
+        await startGroup(first, shown, addedRuns.get());
+        return;
+      }
+      await startThread(first, shown, quiet);
       return;
     }
     if (preparing) throw new Error(s.waitForWorkspace);
     if (undecided) throw new Error(s.chooseWorkspaceFirst);
-    await sendToThread(
-      thread.id,
-      message.text,
-      [...attached, ...message.attachments],
-      message.whenBusy,
-    );
-    setExtras({ key, list: NO_ATTACHMENTS });
+    await sendToThread(thread.id, message.text, message.attachments, message.whenBusy);
   };
 
   const onStop = async (): Promise<void> => {
@@ -516,40 +525,36 @@ function Screen() {
   }, [context]);
   useEffect(() => () => activeThread.set(null), []);
 
-  const live = useRef({ thread, workspace, shown });
-  live.current = { thread, workspace, shown };
+  const live = useRef({ thread, workspace, shown, canRunSeveral });
+  live.current = { thread, workspace, shown, canRunSeveral };
 
   useEffect(
     () =>
       registerMessageTarget(key, {
         add: (attachment) => {
-          if (attachment.kind === 'selection') {
-            setExtras((now) => ({
-              key,
-              list: [...(now.key === key ? now.list : NO_ATTACHMENTS), attachment],
-            }));
-            return;
-          }
           const handle = composer.current;
           if (handle === null) return;
           const draft = handle.getDraft();
           const id = `seam-${Date.now().toString(36)}-${draft.chips.length}`;
+          // Picked lines, with or without a note, are a note chip: written around, sent as lines.
           const chip =
-            attachment.kind === 'image'
-              ? ({
-                  kind: 'image',
-                  id,
-                  path: attachment.path,
-                  name: attachment.name,
-                  thumb: null,
-                } as const)
-              : ({
-                  kind: 'file',
-                  id,
-                  path: attachment.path,
-                  name: attachment.name,
-                  folder: false,
-                } as const);
+            attachment.kind === 'selection'
+              ? ({ kind: 'note', id, selection: attachment } as const)
+              : attachment.kind === 'image'
+                ? ({
+                    kind: 'image',
+                    id,
+                    path: attachment.path,
+                    name: attachment.name,
+                    thumb: null,
+                  } as const)
+                : ({
+                    kind: 'file',
+                    id,
+                    path: attachment.path,
+                    name: attachment.name,
+                    folder: false,
+                  } as const);
           const next: ComposerDraft = {
             text: `${draft.text}${draft.text === '' || /\s$/.test(draft.text) ? '' : ' '}${CHIP} `,
             chips: [...draft.chips, chip],
@@ -560,10 +565,12 @@ function Screen() {
         insertText: (text) => composer.current?.insertText(text),
         send: (text) => {
           const now = live.current;
-          const work =
-            now.thread === undefined
-              ? startThread({ text, attachments: [] }, now.shown, false)
-              : sendToThread(now.thread.id, text, [], 'queue');
+          const work: Promise<unknown> =
+            now.thread !== undefined
+              ? sendToThread(now.thread.id, text, [], 'queue')
+              : now.canRunSeveral && addedRuns.get().length > 0
+                ? startGroup({ text, attachments: [] }, now.shown, addedRuns.get())
+                : startThread({ text, attachments: [] }, now.shown, false);
           work.catch(report);
         },
         focus: () => composer.current?.focus(),
@@ -896,7 +903,8 @@ function Screen() {
         },
         onAdd: () => void addProject(),
       },
-      ...(project !== null && resolved.canWorktree
+      // Several runs each take a worktree of their own: there is nothing to choose there.
+      ...(project !== null && resolved.canWorktree && !several
         ? {
             workspace: {
               value: resolved.workspace,
@@ -904,7 +912,7 @@ function Screen() {
             },
           }
         : {}),
-      ...(project !== null && resolved.canWorktree && resolved.workspace === 'worktree'
+      ...(project !== null && resolved.canWorktree && (resolved.workspace === 'worktree' || several)
         ? {
             branch: {
               value: resolved.baseRef ?? project.git.defaultBranch,
@@ -925,7 +933,7 @@ function Screen() {
           }
         : {}),
     };
-  }, [empty, project, resolved, data.projects]);
+  }, [empty, project, resolved, data.projects, several]);
 
   // -------------------------------------------------------------- render
 
@@ -1053,27 +1061,6 @@ function Screen() {
                   )}
                   <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
-                  {attached.length > 0 && (
-                    <div className="code-extras">
-                      {attached.map((attachment, index) =>
-                        attachment.kind === 'selection' ? (
-                          <Chip
-                            // biome-ignore lint/suspicious/noArrayIndexKey: the same lines can be added twice
-                            key={index}
-                            icon="file-code"
-                            onRemove={() =>
-                              setExtras({
-                                key,
-                                list: attached.filter((other) => other !== attachment),
-                              })
-                            }
-                          >
-                            {selectionLabel(attachment)}
-                          </Chip>
-                        ) : null,
-                      )}
-                    </div>
-                  )}
                 </>
               )
             }
@@ -1103,16 +1090,10 @@ function Screen() {
                 {...(thread === undefined
                   ? {}
                   : {
-                      // Another company's model: the conversation goes on there, with its brief.
+                      // Another tool's model: the same thread goes on there, in place. While a
+                      // turn runs, it finishes first and the thread's line says so.
                       onHandOff: ({ providerId, modelId }: ProviderPick) => {
-                        host
-                          .call('limits.handOff', {
-                            threadId: thread.id,
-                            providerId,
-                            model: modelId,
-                            reason: 'switch',
-                          })
-                          .then((result) => openThread(result.threadId), report);
+                        void moveThread(thread.id, providerId, modelId);
                       },
                     })}
                 onOpenProviderSettings={() => openSettings('accounts')}
@@ -1132,6 +1113,33 @@ function Screen() {
                 onStop={onStop}
                 {...(strip === undefined ? {} : { contextStrip: strip })}
                 {...(place === undefined ? {} : { place })}
+                {...(canRunSeveral
+                  ? {
+                      runs: {
+                        add:
+                          added.length < MAX_RUNS - 1
+                            ? {
+                                label: runWords.addRun,
+                                tools: runTools,
+                                onAdd: ({ providerId, modelId }: ProviderPick) => {
+                                  startingValues(providerId, modelId).then(
+                                    (values) => addRun(providerId, values),
+                                    report,
+                                  );
+                                },
+                              }
+                            : undefined,
+                        row: (
+                          <RunsRow
+                            runs={added}
+                            tools={runTools}
+                            providers={data.providers}
+                            onError={report}
+                          />
+                        ),
+                      },
+                    }
+                  : {})}
                 autoFocus
               />
             }

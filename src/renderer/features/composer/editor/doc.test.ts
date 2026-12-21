@@ -237,6 +237,45 @@ describe('what is sent', () => {
     expect(toMessage(textDoc('  indented\n\n  more  ')).text).toBe('  indented\n\n  more');
   });
 
+  it('sends notes as their lines, and their places only among the words', () => {
+    const selection = (line: number) =>
+      ({
+        kind: 'selection',
+        path: 'src/cart.ts',
+        startLine: line,
+        endLine: line,
+        text: 'let sum = 0;',
+        note: 'Start from the first line.',
+      }) as const;
+    const note = (id: string, line: number): ComposerChip => ({
+      kind: 'note',
+      id,
+      selection: selection(line),
+    });
+    // Added to the message, then written after: the cards say where they point.
+    const added = {
+      text: `${SLOT} ${SLOT} Please handle these.`,
+      chips: [note('a', 3), note('b', 9)],
+    };
+    expect(toMessage(added)).toEqual({
+      text: 'Please handle these.',
+      attachments: [selection(3), selection(9)],
+    });
+    // Nothing but notes: no words at all.
+    expect(toMessage({ text: `${SLOT}\n${SLOT} `, chips: [note('a', 3), note('b', 9)] }).text).toBe(
+      '',
+    );
+    // A place after the first words stays: they may refer to it.
+    expect(
+      toMessage({ text: `Do ${SLOT} like ${SLOT}`, chips: [note('a', 3), note('b', 9)] }).text,
+    ).toBe('Do cart.ts:3 like cart.ts:9');
+    expect(toMessage({ text: `See these: ${SLOT}`, chips: [note('a', 3)] }).text).toBe(
+      'See these: cart.ts:3',
+    );
+    // Leading white space before other chips is not touched.
+    expect(toMessage({ text: `  ${SLOT} x`, chips: [mention('m')] }).text).toBe('  @src/app.ts x');
+  });
+
   it('is nothing when there is only white space', () => {
     expect(isBlankDoc(textDoc(' \n\t'))).toBe(true);
     expect(isBlankDoc({ text: SLOT, chips: [image('i')] })).toBe(false);

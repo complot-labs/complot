@@ -137,6 +137,7 @@ export function attachments(value: unknown): Attachment[] {
           endLine: int(input.endLine, `${name}.endLine`, 1, 10_000_000),
           text: str(input.text, `${name}.text`, MAX_TEXT),
           note: optStr(input.note, `${name}.note`, 20_000),
+          ...(input.on === 'removed' || input.on === 'file' ? { on: input.on } : {}),
         };
       default:
         return fail(`${name}.kind must be image, file or selection`);

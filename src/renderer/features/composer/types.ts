@@ -52,8 +52,18 @@ export interface TextChip {
   readonly text: string;
 }
 
+/**
+ * A note the person wrote on lines of a change (or picked lines of a file).
+ * It is sent as those lines with the note; its place stays in the text.
+ */
+export interface NoteChip {
+  readonly kind: 'note';
+  readonly id: string;
+  readonly selection: Extract<Attachment, { kind: 'selection' }>;
+}
+
 /** Something atomic inside the text: it is inserted, moved over and deleted as one unit. */
-export type ComposerChip = MentionChip | FileChip | ImageChip | TextChip;
+export type ComposerChip = MentionChip | FileChip | ImageChip | TextChip | NoteChip;
 
 /**
  * What the editor holds, in a form that survives JSON: `text` carries one
