@@ -26,9 +26,8 @@ import type {
 } from '../sessions/engine/service';
 import type { CodeWork, CodeWorkStore } from './store';
 
-/** After a turn, how long its snapshot and then its checks may take to show up. */
-const SNAPSHOT_GRACE_MS = 15_000;
-const CHECKS_GRACE_MS = 5000;
+/** After a turn, how long its closing snapshot may take: a machine at work takes its time. */
+const SNAPSHOT_GRACE_MS = 60_000;
 /** A limit whose reset the tool did not say is tried again after this long. */
 const TRY_AGAIN_MS = 60 * 60_000;
 /** Times the app sends a thread on by itself. */
@@ -52,6 +51,8 @@ export interface CodePort {
 
 export interface ChecksPort {
   turns(threadId: string): readonly TurnChecks[];
+  /** Once it is known whether this turn has checks. */
+  found(turnId: string): Promise<void>;
   /** Sends a turn's failures to the thread's tool. */
   send(threadId: string, turnId: string): Promise<void>;
 }
@@ -297,20 +298,23 @@ export class CodeWorks {
     if (event.type !== 'closed') return;
     const work = this.#following(event.threadId);
     if (work === null || work.state !== 'checking' || work.turnId !== event.turnId) return;
-    if (event.files === 0 || this.#h.checks() === null) {
+    const checks = this.#h.checks();
+    if (event.files === 0 || checks === null) {
       void this.#over(work.id);
       return;
     }
-    if (this.#checksOf(event.threadId, event.turnId) !== null) {
-      this.#checked(work);
-      return;
-    }
-    // The checks of this turn are being found: none in a moment means the project has none.
-    this.#at(work.id, CHECKS_GRACE_MS, () => {
+    // From here on it is the checks that say when it is over; without any, it is over now.
+    this.#clear(work.id);
+    const heard = (): void => {
       const now = this.#h.store.get(work.id);
-      if (now === null || now.state !== 'checking') return;
+      if (now === null || now.state !== 'checking' || now.turnId !== event.turnId) return;
       if (this.#checksOf(event.threadId, event.turnId) === null) void this.#over(work.id);
-    });
+      else this.#checked(now);
+    };
+    // The checks domain hears of the turn in the same breath: asked a moment later, it knows.
+    void Promise.resolve()
+      .then(() => checks.found(event.turnId))
+      .then(heard, heard);
   }
 
   onChecks(threadId: string, turnId: string): void {

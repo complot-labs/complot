@@ -27,6 +27,7 @@ function world(options: { checks?: boolean } = {}) {
   const started: { firstMessage: string; workspace: string; origin: unknown }[] = [];
   const checks = new Map<string, TurnChecks>();
   const waits: { now: ToolWait | null } = { now: null };
+  const finding = { now: Promise.resolve() as Promise<void> };
   let listener: (event: SessionsEvent) => void = () => undefined;
   const state = (id: string, next: ThreadState, more: Partial<Thread> = {}): void => {
     const thread = { ...(threads.get(id) as Thread), state: next, ...more };
@@ -79,6 +80,7 @@ function world(options: { checks?: boolean } = {}) {
         ? null
         : {
             turns: (id) => [...checks.values()].filter((run) => run.threadId === id),
+            found: () => finding.now,
             send: async (threadId, turnId) => {
               back.push(turnId);
               state(threadId, 'running');
@@ -152,6 +154,7 @@ function world(options: { checks?: boolean } = {}) {
     begin,
     clock,
     closed,
+    finding,
     over,
     run,
     sent,
@@ -216,8 +219,28 @@ describe('work handed to Code', () => {
     const id = (await w.begin()).threadId as string;
     w.turnEnds(id, 'one');
     w.closed(id, 'one', 1);
-    await w.clock.advance(5001);
+    await flush();
     expect(w.over).toHaveLength(1);
+  });
+
+  it('waits for the checks to be found, however slow the machine is', async () => {
+    const w = world();
+    const id = (await w.begin()).threadId as string;
+    let found = (): void => undefined;
+    w.finding.now = new Promise((resolve) => {
+      found = resolve;
+    });
+    w.turnEnds(id, 'one');
+    w.closed(id, 'one', 1);
+    await w.clock.advance(600_000);
+    expect(w.over).toHaveLength(0);
+    w.run(id, 'one', 'running');
+    found();
+    await flush();
+    expect(w.over).toHaveLength(0);
+    w.run(id, 'one', 'passed');
+    await flush();
+    expect(w.over[0]?.code?.checks).toEqual({ passed: ['test'], failed: [] });
   });
 
   it('goes on once after a failed turn, and is a failure after the second', async () => {

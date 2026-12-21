@@ -19,11 +19,29 @@ import { agentColor } from '../colors';
 import { conversationDrafts } from '../drafts';
 import { forAgents } from '../model';
 import { agentsStore, selectAgent } from '../store';
+import { useCodeProjects } from './store';
 import { goalStrings } from './strings';
+
+/**
+ * Changes when what a person can start with may have: a project came or went, the code host was
+ * connected. The first run is there before the first project is.
+ */
+export function useStartingPoint(): string {
+  const projects = useCodeProjects();
+  const [connections, setConnections] = useState(0);
+  useEffect(
+    () => host.on('hosting.connectionChanged', () => setConnections((count) => count + 1)),
+    [],
+  );
+  const places = projects.map((project) => `${project.id}:${project.name}`).sort();
+  return `${connections} ${places.join(' ')}`;
+}
 
 /** The teams that apply here; empty until they are read. */
 export function useReadyTeams(): readonly ReadyTeam[] {
   const [teams, setTeams] = useState<readonly ReadyTeam[]>([]);
+  const point = useStartingPoint();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the starting point moves
   useEffect(() => {
     let live = true;
     void host
@@ -35,7 +53,7 @@ export function useReadyTeams(): readonly ReadyTeam[] {
     return () => {
       live = false;
     };
-  }, []);
+  }, [point]);
   return teams;
 }
 
@@ -152,9 +170,13 @@ function TeamRow({
   );
 }
 
-export function ReadyTeams({ onStarted }: { readonly onStarted?: () => void }) {
-  const teams = useReadyTeams();
-  if (teams.length === 0) return null;
+export function ReadyTeams({
+  teams,
+  onStarted,
+}: {
+  readonly teams: readonly ReadyTeam[];
+  readonly onStarted?: () => void;
+}) {
   return (
     <ul className="gl-teams" data-ready="">
       {teams.map((team) => (
@@ -167,13 +189,17 @@ export function ReadyTeams({ onStarted }: { readonly onStarted?: () => void }) {
 const open = createStore(false);
 export const openTeams = (): void => open.set(true);
 
+function TeamsNow() {
+  return <ReadyTeams teams={useReadyTeams()} onStarted={() => open.set(false)} />;
+}
+
 /** From the roster: the same teams, for a person who has agents already. Mounted once. */
 export function ReadyTeamsDialog() {
   const s = useStrings(goalStrings);
   const shown = useStore(open);
   return (
     <Dialog open={shown} onOpenChange={(next) => open.set(next)} title={s.teamTitle}>
-      <ReadyTeams onStarted={() => open.set(false)} />
+      <TeamsNow />
     </Dialog>
   );
 }

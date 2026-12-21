@@ -351,7 +351,7 @@ try {
 
   // ── First run: the chief, the teams that apply here, a specialist ───────
   await page.keyboard.press('Control+2');
-  await page.waitForSelector('.gl-teams[data-ready]', { timeout: 30_000 });
+  await page.waitForSelector('.gl-team[data-team="ship"]', { timeout: 30_000 });
   await away();
   await shot('first-run');
   await page.locator('[data-action="create-chief"]').click();
@@ -477,9 +477,15 @@ try {
   const texts = await page.locator(`${room} .ab-bubble`).allInnerTexts();
   say(`  bubbles in the chief's room: ${texts.length}`);
 
+  await page.locator('[data-action="open-day"]').click();
+  await settle(400);
+  await shot('today');
+  await page.keyboard.press('Escape');
+  await settle(300);
+
   // ── What an agent may do in Code; the ready teams; narrower windows ─────
   await page.locator(`${room} [data-control="details"]`).click();
-  await page.locator('[data-control="code-on"]').scrollIntoViewIfNeeded();
+  await page.locator('.gl-projects').scrollIntoViewIfNeeded();
   await shot('code-access');
   await page.locator(`${room} [data-control="details"]`).click();
   await page.locator('[data-action="new-team"]').click();

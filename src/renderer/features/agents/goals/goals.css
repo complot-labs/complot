@@ -78,7 +78,7 @@
   .gl-row {
     position: relative;
     display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 128px) minmax(0, 136px) 12px;
+    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 120px) minmax(0, 168px) 12px;
     align-items: center;
     gap: var(--space-8);
     min-height: 34px;
@@ -472,6 +472,8 @@
     min-height: 52px;
     padding: var(--space-8);
     border-radius: var(--r-lg);
+    /* The first run centres its words; a row reads from its start. */
+    text-align: start;
   }
   .gl-team-faces {
     display: flex;

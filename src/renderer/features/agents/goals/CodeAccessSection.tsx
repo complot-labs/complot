@@ -58,12 +58,7 @@ export function CodeAccessSection({ agent }: { readonly agent: Agent }) {
   return (
     <SettingsCard label={s.codeSection}>
       <SettingsRow label={s.codeOn}>
-        <Switch
-          checked={access.on}
-          label={s.codeOn}
-          data-control="code-on"
-          onCheckedChange={(on) => void set({ on })}
-        />
+        <Switch checked={access.on} label={s.codeOn} onCheckedChange={(on) => void set({ on })} />
       </SettingsRow>
       {access.on && provider !== null && (
         <SettingsRow label={s.codeRunsOn}>

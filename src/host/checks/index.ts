@@ -62,6 +62,7 @@ export default defineDomain('checks', {
     // An agent's work in Code is over once its checks ran, and their failures go back to it.
     ctx.provide('checks', {
       turns: (id) => service.turns(id),
+      found: (turn) => service.found(turn),
       send: (id, turn) => service.send(id, turn),
     });
     const offProjects = projects.onRemoved((projectId) => service.removeProject(projectId));
