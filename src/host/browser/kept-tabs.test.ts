@@ -339,6 +339,10 @@ describe('an agent’s tabs kept across a quit', () => {
     await settle();
     b.kept.forget(AGENT);
     expect(rows(db).map((row) => row.tab_id)).toEqual(['t2']);
+    // A change heard as the agent goes, its tabs still open a moment: not written back.
+    b.changed(page('t1', 1, 'https://news.example/', 'https://news.example/late'));
+    await settle();
+    expect(rows(db).map((row) => row.tab_id)).toEqual(['t2']);
   });
 
   it('leave out a site the person blocked since', async () => {

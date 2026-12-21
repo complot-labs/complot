@@ -182,6 +182,8 @@ export class KeptTabs {
   /** What was last heard of each agent's tab: a change is what differs from it. */
   readonly #heard = new Map<string, string>();
   readonly #dirty = new Set<string>();
+  /** Removed agents: a write already on its way does not bring their tabs back. */
+  readonly #forgotten = new Set<ProfileId>();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #writing: Promise<void> | null = null;
   /** The tabs from before are back: changes are written from now on. */
@@ -220,7 +222,7 @@ export class KeptTabs {
 
   /** A tab changed (`tab`) or closed (`null`), as the interface hears it. */
   observe(tabId: string, profile: ProfileId, tab: BrowserTab | null): void {
-    if (this.#stopped || !profile.startsWith('agent:')) return;
+    if (this.#stopped || !profile.startsWith('agent:') || this.#forgotten.has(profile)) return;
     if (tab === null) {
       this.#heard.delete(tabId);
       this.#dirty.delete(tabId);
@@ -239,6 +241,7 @@ export class KeptTabs {
 
   /** A removed agent's tabs go with it. */
   forget(profile: ProfileId): void {
+    this.#forgotten.add(profile);
     for (const id of this.#ids(profile)) {
       this.#heard.delete(id);
       this.#dirty.delete(id);
@@ -308,8 +311,11 @@ export class KeptTabs {
     transaction(this.#o.db, () => {
       for (const id of ids) {
         const tab = byId.get(id);
-        // Closed meanwhile, or no web page in it now: nothing of it is kept.
-        const clean = tab === undefined || !this.#o.open(id) ? null : this.#clean(tab);
+        // Closed meanwhile, its agent removed, or no web page in it now: nothing of it is kept.
+        const clean =
+          tab === undefined || !this.#o.open(id) || this.#forgotten.has(tab.profile)
+            ? null
+            : this.#clean(tab);
         if (clean === null) {
           remove.run(id);
           continue;

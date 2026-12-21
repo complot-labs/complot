@@ -47,6 +47,7 @@ import { Splitter } from '../../../ui/Splitter';
 import { BrowserView } from '../../browser/BrowserView';
 import { views } from '../../browser/views';
 import { Composer, type ComposerMessage } from '../../composer';
+import { hostAttachSource } from '../../composer/host-attach';
 import { openSettings } from '../../settings/dialog-store';
 import { isSidebarSheetOpen, shell, useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
@@ -721,7 +722,7 @@ function StageComposer({
   const send = useCallback(
     (message: ComposerMessage) => {
       onSent(message.text);
-      return sendToAgent(agent.id, threadId, message.text, message.whenBusy);
+      return sendToAgent(agent.id, threadId, message.text, message.whenBusy, message.attachments);
     },
     [agent.id, threadId, onSent],
   );
@@ -755,6 +756,7 @@ function StageComposer({
       onControlChange={(id, value) => void updateAgent(agent.id, { controls: { [id]: value } })}
       state={thread?.state ?? 'idle'}
       started={threadId !== null}
+      attach={hostAttachSource}
       // What was typed here is still there in the column, and back here when it is hidden again.
       initialDraft={conversationDrafts.get(key)}
       onDraftChange={(draft, id) => {
