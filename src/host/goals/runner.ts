@@ -21,7 +21,7 @@ import {
 import { clampBrowser } from '../agents/access';
 import type { SchedulerClock } from '../agents/scheduler';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
-import { type CodeWorks, limitAfter } from './code-work';
+import type { CodeWorks } from './code-work';
 import {
   codeTaskForModel,
   plannedForModel,
@@ -70,7 +70,7 @@ export interface RunnerHost {
   readonly store: GoalStore;
   readonly team: TeamPort;
   readonly works: CodeWorks;
-  readonly sessions: Pick<SessionsService, 'thread' | 'sendAndWait' | 'note' | 'limits'>;
+  readonly sessions: Pick<SessionsService, 'thread' | 'sendAndWait' | 'note'>;
   readonly atOnce: () => number;
   /** The person said this agent may start threads in that project. */
   mayStart(agentId: string, projectId: string): boolean;
@@ -641,9 +641,11 @@ export class GoalRunner {
       case 'failed':
         if (
           delegation.reason === 'limited' ||
-          (delegation.reason === 'failed' && this.#h.team.waitOf(delegation.toAgentId) !== null)
+          delegation.reason === 'notStarted' ||
+          this.#cannotNow(task.owner)
         ) {
-          // Its tool cannot take a turn now: no try was lost. Another takes it, or it waits.
+          // It never started, or its tool cannot take a turn now: no try was lost. It starts
+          // again, with whoever can take it, or waits.
           this.#task(goal.id, task.number, (before) => ({
             ...before,
             ...where,
@@ -702,6 +704,11 @@ export class GoalRunner {
       this.#news(goal.id, `They stopped task ${task.number} (${task.title}).`);
     }
     this.#pumpAll(goal.id);
+  }
+
+  /** A tool's sign-in or its plan's limit changed: what waited for it goes on. */
+  toolsChanged(): void {
+    for (const id of [...this.#running.keys()]) this.#pump(id);
   }
 
   /** An agent's state moved: one that is free again, at its limit, or waits for the person. */
@@ -893,7 +900,11 @@ export class GoalRunner {
       if (this.#stopped) return;
       this.#h.log.info('a task was not handed over', { goalId, number, error });
       if (!this.#stillWorks(goalId, number, owner)) return;
-      this.#failed(goalId, number, error instanceof Error ? error.message : String(error));
+      if (this.#cannotNow(owner)) {
+        this.#task(goalId, number, (now) => ({ ...now, state: 'waiting', startedAt: null }));
+      } else {
+        this.#failed(goalId, number, error instanceof Error ? error.message : String(error));
+      }
       this.#pump(goalId);
     });
   }
@@ -981,6 +992,13 @@ export class GoalRunner {
       threadId: work.threadId,
       again: null,
     }));
+  }
+
+  /** An agent that is paused, at its limit or signed out: nothing it is given is its failure. */
+  #cannotNow(owner: TaskOwner): boolean {
+    if (owner.kind === 'code') return false;
+    const agent = this.#h.team.get(owner.agentId);
+    return agent !== null && (agent.paused || this.#h.team.waitOf(agent.id) !== null);
   }
 
   #stillWorks(goalId: string, number: number, owner: TaskOwner): boolean {
@@ -1158,19 +1176,25 @@ export class GoalRunner {
   #notRead(goal: GoalRecord, outcome: TurnOutcome, news: readonly string[]): void {
     const now = this.#h.clock.now();
     const chief = this.#h.team.get(goal.agentId);
-    const limit = limitAfter(outcome, this.#h.sessions.limits(), chief?.providerId ?? '', now);
+    const wait = chief === null ? null : this.#h.team.waitAfter(chief, outcome);
     const tries = goal.held?.tries ?? 0;
-    const until =
-      limit !== null
-        ? limit.until
-        : outcome.status === 'failed' && tries === 0
-          ? now + READ_AGAIN_MS
-          : null;
+    // At its limit or signed out, it reads when that is over: nobody has to ask.
+    if (wait !== null) {
+      this.#edit(goal.id, (before) => ({
+        ...before,
+        wake: null,
+        news: [...news, ...before.news],
+        tasks: untell(before.tasks),
+      }));
+      this.#arm();
+      return;
+    }
+    const until = outcome.status === 'failed' && tries === 0 ? now + READ_AGAIN_MS : null;
     this.#edit(goal.id, (before) => ({
       ...before,
       wake: null,
       news: [...news, ...before.news],
-      held: { error: outcome.error, until, tries: limit === null ? tries + 1 : tries },
+      held: { error: outcome.error, until, tries: tries + 1 },
       tasks: untell(before.tasks),
     }));
     this.#arm();

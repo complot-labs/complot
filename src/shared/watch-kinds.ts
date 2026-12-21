@@ -77,10 +77,11 @@ export type WatchLife = Life | { readonly kind: 'once' };
 
 /**
  * Why a watch stopped looking on its own, after a few tries: the site signed
- * it out, it is blocked for this agent, what it read is gone, or it keeps
- * failing. The person is told once, with the one thing to do.
+ * it out, it is blocked for this agent, what it read is gone, it keeps
+ * failing, or its agent's turns do (`turns`: what it saw is kept, and told when
+ * it is turned on again). The person is told once, with the one thing to do.
  */
-export type WatchStopReason = 'signedOut' | 'blocked' | 'gone' | 'failing';
+export type WatchStopReason = 'signedOut' | 'blocked' | 'gone' | 'failing' | 'turns';
 
 export interface WatchStop {
   readonly reason: WatchStopReason;

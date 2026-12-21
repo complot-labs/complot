@@ -277,7 +277,7 @@ export interface CodeWork {
   readonly fromThreadId: string | null;
   /**
    * `working`: its thread runs, or waits for the person. `checking`: the project's checks run.
-   * `limited`: its tool is at its limit; it goes on at `until`. The rest: over.
+   * `limited`: its tool is at its plan's limit (it goes on at `until`) or signed out. The rest: over.
    */
   readonly state: 'working' | 'checking' | 'limited' | 'answered' | 'failed' | 'stopped';
   readonly until: number | null;

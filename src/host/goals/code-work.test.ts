@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ToolWait } from '../../shared/agents';
 import type { TurnChecks } from '../../shared/checks';
 import type { CodeResult } from '../../shared/goals';
 import type { Thread, ThreadState } from '../../shared/sessions';
@@ -25,6 +26,7 @@ function world(options: { checks?: boolean } = {}) {
   const over: { work: CodeWork; code: CodeResult | null }[] = [];
   const started: { firstMessage: string; workspace: string; origin: unknown }[] = [];
   const checks = new Map<string, TurnChecks>();
+  const waits: { now: ToolWait | null } = { now: null };
   let listener: (event: SessionsEvent) => void = () => undefined;
   const state = (id: string, next: ThreadState, more: Partial<Thread> = {}): void => {
     const thread = { ...(threads.get(id) as Thread), state: next, ...more };
@@ -44,7 +46,6 @@ function world(options: { checks?: boolean } = {}) {
       },
       interrupt: async () => undefined,
       items: () => ({ items: [], hasMore: false }) as never,
-      limits: () => [],
       subscribe: (given) => {
         listener = given as typeof listener;
         return () => undefined;
@@ -84,6 +85,8 @@ function world(options: { checks?: boolean } = {}) {
             },
           },
     hosting: () => null,
+    waitOn: () => waits.now,
+    waitAfter: (_thread, outcome) => outcome.waitsFor ?? null,
     moved: () => undefined,
     ended: (work, code) => over.push({ work, code }),
   });
@@ -143,7 +146,21 @@ function world(options: { checks?: boolean } = {}) {
     });
     works.onChecks(threadId, turnId);
   };
-  return { back, begin, clock, closed, over, run, sent, started, state, store, turnEnds, works };
+  return {
+    waits,
+    back,
+    begin,
+    clock,
+    closed,
+    over,
+    run,
+    sent,
+    started,
+    state,
+    store,
+    turnEnds,
+    works,
+  };
 }
 
 describe('work handed to Code', () => {
@@ -224,12 +241,25 @@ describe('work handed to Code', () => {
         status: 'failed',
         error: 'Limit reached',
         waitsFor: { for: 'limit', until },
-      } as Partial<TurnOutcome>);
+      });
       expect(w.store.open()[0]).toMatchObject({ state: 'limited', until });
       await w.clock.advance(3_600_001);
     }
     expect(w.sent).toHaveLength(3);
     expect(w.over).toHaveLength(0);
+  });
+
+  it('goes on by itself once the person signed in', async () => {
+    const w = world();
+    const id = (await w.begin()).threadId as string;
+    w.waits.now = { for: 'signIn', until: null };
+    w.turnEnds(id, 'one', { status: 'failed', waitsFor: { for: 'signIn', until: null } });
+    expect(w.works.holdOf(w.store.open()[0] as CodeWork)).toEqual({ kind: 'signIn', name: 'shop' });
+    w.works.toolsChanged();
+    expect(w.sent).toHaveLength(0);
+    w.waits.now = null;
+    w.works.toolsChanged();
+    expect(w.sent).toHaveLength(1);
   });
 
   it('is stopped when the person stops it, and nobody sends it on', async () => {

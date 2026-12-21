@@ -114,6 +114,8 @@ export function refusalOf(
 export function failureOf(
   status: 'interrupted' | 'cancelled' | 'failed',
   toolError: string | null,
+  /** It never started: the turn ahead of it in the queue ended so. */
+  dropped: 'failed' | 'interrupted' | null = null,
 ): {
   readonly reason: DelegationReason;
   readonly error: string;
@@ -121,6 +123,13 @@ export function failureOf(
 } {
   if (status === 'interrupted') {
     return { reason: 'stopped', error: 'The turn was stopped before it finished', toolError: null };
+  }
+  if (dropped !== null) {
+    return {
+      reason: 'notStarted',
+      error: `The task did not start: the turn before it ${dropped === 'failed' ? 'failed' : 'was stopped'}. Assign it again if it is still needed`,
+      toolError: null,
+    };
   }
   if (status === 'cancelled') {
     return {

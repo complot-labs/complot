@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Agent, AgentStatus, Delegation } from '../../shared/agents';
+import type { Agent, AgentStatus, Delegation, ToolWait } from '../../shared/agents';
 import type { PolicyMode } from '../../shared/browser';
 import type { CodeResult, Goal, TaskOwner } from '../../shared/goals';
 import { FakeClock, flush } from '../agents/testing';
@@ -12,7 +12,7 @@ import { circleOf } from './plan';
 import { GoalRunner } from './runner';
 import { type CodeWork, GoalStore, goalsMigrations } from './store';
 import type { TaskDraft } from './tasks';
-import type { HandOut, TeamPort, Wait } from './team';
+import type { HandOut, TeamPort } from './team';
 
 /**
  * A plan runs in plain code: the order, the ceiling, limits, a second try, and how seldom the
@@ -63,7 +63,7 @@ function world(
     ]),
   );
   const statuses = new Map<string, AgentStatus>();
-  const waits = new Map<string, Wait>();
+  const waits = new Map<string, ToolWait>();
   const allowed = new Set(options.allowed ?? ['shop']);
   const delegations = new Map<string, Delegation>();
   const handed: (HandOut & { id: string })[] = [];
@@ -88,6 +88,8 @@ function world(
     get: (id) => agents.get(id) ?? null,
     status: (id) => statuses.get(id) ?? null,
     waitOf: (id) => waits.get(id) ?? null,
+    waitOn: () => null,
+    waitAfter: (_on, outcome) => outcome.waitsFor ?? null,
     handOut: async (input) => {
       const id = `d${handed.length + 1}`;
       handed.push({ ...input, id });
@@ -160,7 +162,6 @@ function world(
     sessions: {
       thread: () => ({ state: chiefState, queued: [] }) as never,
       note: () => 'item-1',
-      limits: () => [],
       sendAndWait: ({ text, origin }) =>
         new Promise((resolve) => {
           chiefState = 'running';
@@ -452,6 +453,29 @@ describe('what goes wrong', () => {
     await w.clock.advance(60_001);
     expect(w.handed).toHaveLength(2);
     expect(w.handed[1]?.follows).toBe('d1');
+  });
+
+  it('starts again what never started behind a turn that failed', async () => {
+    const w = await world();
+    await w.plan([task('a', to('Scout'))]);
+    await w.ends('Scout', { state: 'failed', reason: 'notStarted' });
+    expect(w.states()).toBe('working');
+    expect(w.handed).toHaveLength(2);
+    expect(w.now().tasks[0]?.tries).toEqual([]);
+  });
+
+  it('reads when the chief’s own limit is over, with nobody asked', async () => {
+    const w = await world();
+    await w.plan([task('a', to('Scout'))]);
+    await w.answers('Scout', 'A');
+    const until = START + 3_600_000;
+    w.waits.set('Vera', { for: 'limit', until });
+    await w.wakes[0]?.end({ status: 'failed', waitsFor: { for: 'limit', until } });
+    expect(w.now().held).toBeNull();
+    expect(w.wakes).toHaveLength(1);
+    w.waits.delete('Vera');
+    w.runner.toolsChanged();
+    expect(w.wakes).toHaveLength(2);
   });
 
   it('sends back what does not hold, three times at most', async () => {

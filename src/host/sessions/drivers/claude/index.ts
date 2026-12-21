@@ -20,6 +20,7 @@ import type {
   SessionOptions,
 } from '../../driver';
 import { DriverLife, untilAborted } from '../lifecycle';
+import { silentMinutes, type UnattendedTimes } from '../unattended';
 import {
   type Catalog,
   catalogFrom,
@@ -64,6 +65,8 @@ export interface ClaudeDeps {
     },
   ) => Promise<RunResult>;
   readonly loadSdk: () => Promise<ClaudeSdk>;
+  /** How long a turn nobody watches may be silent (tests shorten it). */
+  readonly silence?: UnattendedTimes;
 }
 
 export const defaultDeps: ClaudeDeps = {
@@ -487,6 +490,8 @@ export class ClaudeDriver implements ProviderDriver {
       catalog,
       limits: home === null ? this.#limits : this.#limitsOf(home),
       strings: () => this.#strings(),
+      silentWords: (ms) => this.#strings().silent(silentMinutes(ms)),
+      silence: this.#deps.silence,
       log: this.#context.log,
       onGone: () => {
         this.#sessions.delete(session);

@@ -72,6 +72,7 @@ import type {
   TurnOutcome,
 } from './service';
 import type { SessionStore, ThreadRecord } from './store';
+import { saysSignedOut, type TurnWait } from './turn-waits';
 import { clip, firstLine, type Writer } from './writer';
 
 type Methods = SessionsDomain['methods'];
@@ -135,6 +136,8 @@ interface ActiveTurn {
   renewed: boolean;
   /** This turn's new session heard the conversation so far, after a move (`moveThread`). */
   carried: boolean;
+  /** The tool said in this turn that its plan is at its limit, and when that resets if it said. */
+  limit: { readonly resetsAt: number | null } | null;
 }
 
 interface Runtime {
@@ -181,6 +184,12 @@ function abortError(): Error {
 /** A message a routine, a watch or a briefing sent on its schedule (not the person's, not an agent's reply). */
 function isFire(origin: MessageOrigin | null | undefined): boolean {
   return origin?.kind === 'routine' || origin?.kind === 'watch' || origin?.kind === 'briefing';
+}
+
+/** A task an agent handed to another one, on its way to it (not its answer coming back). */
+function isTask(origin: MessageOrigin | null | undefined): boolean {
+  if (origin?.kind !== 'agent') return false;
+  return origin.about?.kind === 'delegation' && origin.about.direction === 'task';
 }
 
 /**
@@ -1431,6 +1440,7 @@ export class SessionEngine {
       delivered: null,
       renewed: false,
       carried: false,
+      limit: null,
     };
     runtime.turn = turn;
     this.#store.insertTurn({
@@ -1813,6 +1823,7 @@ export class SessionEngine {
         });
         if (turn === null) runtime.log.settle();
         if (event.code === 'limitReached') {
+          if (turn !== null) turn.limit = { resetsAt: event.resetsAt };
           // For a tool with no figure, its own sentence is what its usage can say.
           const providerId = this.#store.getThread(runtime.threadId)?.providerId;
           const sink =
@@ -2268,8 +2279,11 @@ export class SessionEngine {
     // A turn that did not finish leaves the queue waiting for the person, and says so
     // (also when the app quits: the conversation says it after the restart). Said after the
     // turn's end, on a line of its own: the end says why it stopped, this what still waits.
+    const waits = status === 'failed' ? this.#waitsFor(runtime.threadId, turn.limit, error) : null;
     const waiting =
-      status !== 'completed' && runtime.sendNow === null ? this.#dropFires(runtime.threadId) : 0;
+      status !== 'completed' && runtime.sendNow === null
+        ? this.#dropFires(runtime.threadId, status, waits)
+        : 0;
     const summary = this.#named(
       runtime.threadId,
       summarize(toolItems, status, turn.startedAt, now, turnModel, error),
@@ -2321,6 +2335,7 @@ export class SessionEngine {
       status,
       text: turn.lastText,
       error,
+      ...(waits === null ? {} : { waitsFor: waits }),
     };
     for (const waiter of turn.waiters) waiter(outcome);
     this.#emit({ type: 'turnEnded', outcome });
@@ -2354,22 +2369,41 @@ export class SessionEngine {
   }
 
   /**
-   * A queue that waits for the person keeps their messages and other agents'
-   * replies; a routine's fire leaves it (its run ends: the routine fires again
-   * on time, and never waits behind a stop). Returns how many messages wait.
+   * A queue that waits for the person keeps their messages and other agents' replies. What nobody
+   * would see wait there leaves it, and whoever sent it hears how the turn ahead ended and what
+   * its tool waits for: a routine's or a watch's fire, a room's message (the room says the member
+   * stopped), and a task from another agent (the one that assigned it hears it did not start).
+   * Returns how many messages wait.
    */
-  #dropFires(threadId: string): number {
+  #dropFires(
+    threadId: string,
+    ended: 'failed' | 'interrupted' = 'interrupted',
+    waits: TurnWait | null = null,
+  ): number {
     let waiting = 0;
     for (const queued of this.#store.listQueue(threadId)) {
-      // A room's message too: the room shows it and says the member stopped; here nobody would see it wait.
-      if (!isFire(queued.origin) && queued.origin?.kind !== 'room') {
+      const { origin } = queued;
+      if (!isFire(origin) && origin?.kind !== 'room' && !isTask(origin)) {
         waiting++;
         continue;
       }
       this.#store.removeQueued(threadId, queued.id);
-      this.#resolveQueued(queued.id, threadId);
+      this.#resolveQueued(queued.id, threadId, {
+        dropped: ended,
+        ...(waits === null ? {} : { waitsFor: waits }),
+      });
     }
     return waiting;
+  }
+
+  /** What a failed turn's tool waits for before it can take another; `null`: it only failed. */
+  #waitsFor(threadId: string, limit: ActiveTurn['limit'], error: string | null): TurnWait | null {
+    if (limit !== null) return { for: 'limit', until: limit.resetsAt };
+    const providerId = this.#store.getThread(threadId)?.providerId;
+    const signedOut =
+      saysSignedOut(error) ||
+      (providerId !== undefined && this.#o.providers.status(providerId)?.state === 'signedOut');
+    return signedOut ? { for: 'signIn', until: null } : null;
   }
 
   #takeQueuedWaiters(queuedId: string): ((outcome: TurnOutcome) => void)[] {
@@ -2384,7 +2418,11 @@ export class SessionEngine {
   }
 
   /** A queued message that will never run. */
-  #resolveQueued(queuedId: string, threadId: string | null): void {
+  #resolveQueued(
+    queuedId: string,
+    threadId: string | null,
+    why: Pick<TurnOutcome, 'dropped' | 'waitsFor'> = {},
+  ): void {
     for (const waiter of this.#takeQueuedWaiters(queuedId)) {
       waiter({
         threadId: threadId ?? '',
@@ -2392,6 +2430,7 @@ export class SessionEngine {
         status: 'cancelled',
         text: '',
         error: null,
+        ...why,
       });
     }
   }

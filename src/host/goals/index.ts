@@ -269,6 +269,8 @@ export default defineDomain('goals', {
               summary: (repo, number) => hosting.summary(repo, number),
             };
       },
+      waitOn: (thread) => plans.team.waitOn(thread),
+      waitAfter: (thread, outcome) => plans.team.waitAfter(thread, outcome),
       moved: (work) => {
         runner.workMoved(work);
         plans.attentionMoved();
@@ -368,6 +370,10 @@ export default defineDomain('goals', {
         ),
       ]),
     );
+    plans.onToolsChange(() => {
+      runner.toolsChanged();
+      works.toolsChanged();
+    });
     plans.setLines((agentId) => runner.linesFor(agentId));
 
     // --------------------------------------------------------------- tools

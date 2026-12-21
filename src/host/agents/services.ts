@@ -47,6 +47,8 @@ export interface AgentsService {
     toolsChanged(agentId: string): void;
     addAttention(source: () => readonly AttentionItem[]): void;
     attentionMoved(): void;
+    /** A tool's sign-in or its plan's limit changed. */
+    onToolsChange(hear: () => void): void;
     setLines(lines: (agentId: string) => readonly string[]): void;
     /** How much an agent's own tool may do without asking (`access.ts`), and a tool's controls within it. */
     access(agent: Agent): Promise<number>;

@@ -10,11 +10,12 @@
  * person's, in the thread, as in any thread of theirs.
  */
 import type { Logger } from '../../node/log';
+import type { ToolWait } from '../../shared/agents';
 import { isBad, type TurnChecks } from '../../shared/checks';
 import type { StartedThread, StartThreadParams, ThreadWorkspace } from '../../shared/code';
 import type { CodeResult, TaskHold } from '../../shared/goals';
 import type { PullRequestLink, PullRequestSummary, RepoRef } from '../../shared/hosting';
-import type { MessageOrigin, ProviderLimits, Thread } from '../../shared/sessions';
+import type { MessageOrigin, Thread } from '../../shared/sessions';
 import type { SchedulerClock } from '../agents/scheduler';
 import type { CodeTurnEvent } from '../code/service';
 import type {
@@ -64,14 +65,14 @@ export interface CodeWorksHost {
   readonly clock: SchedulerClock;
   readonly log: Logger;
   readonly store: CodeWorkStore;
-  readonly sessions: Pick<
-    SessionsService,
-    'thread' | 'send' | 'interrupt' | 'items' | 'limits' | 'subscribe'
-  >;
+  readonly sessions: Pick<SessionsService, 'thread' | 'send' | 'interrupt' | 'items' | 'subscribe'>;
   readonly code: CodePort;
   /** `null` where there is none (tests, a build without them). */
   readonly checks: () => ChecksPort | null;
   readonly hosting: () => HostingPort | null;
+  /** What a thread's tool makes it wait for: now, and after a turn that ended so. */
+  waitOn(thread: Thread): ToolWait | null;
+  waitAfter(thread: Thread, outcome: TurnOutcome): ToolWait | null;
   /** It moved: it works, waits for the person, checks, waits for a reset. */
   moved(work: CodeWork): void;
   /** It is over. */
@@ -93,30 +94,6 @@ export interface StartWork {
     readonly providerId: string;
     readonly controls: Readonly<Record<string, string>>;
   };
-}
-
-/** When a tool that refused a turn at its limit takes one again; `null`: not at a limit. */
-export function limitAfter(
-  outcome: TurnOutcome & {
-    readonly waitsFor?: { readonly for: string; readonly until: number | null };
-  },
-  limits: readonly ProviderLimits[],
-  providerId: string,
-  now: number,
-): { readonly until: number } | null {
-  const said = outcome.waitsFor;
-  if (said !== undefined) {
-    if (said.for !== 'limit') return null;
-    return { until: said.until !== null && said.until > now ? said.until : now + TRY_AGAIN_MS };
-  }
-  const known = limits.find((entry) => entry.providerId === providerId);
-  if (known?.state !== 'reached') return null;
-  const resets = known.windows.flatMap((window) =>
-    window.usedPercent >= 100 && window.resetsAt !== null && window.resetsAt > now
-      ? [window.resetsAt]
-      : [],
-  );
-  return { until: resets.length === 0 ? now + TRY_AGAIN_MS : Math.max(...resets) };
 }
 
 export class CodeWorks {
@@ -266,10 +243,13 @@ export class CodeWorks {
   /** What an open work waits for now, for the person's eyes. */
   holdOf(work: CodeWork): TaskHold | null {
     if (work.state === 'checking') return { kind: 'checks' };
-    if (work.state === 'limited') {
-      return { kind: 'limit', name: work.projectName, until: work.until };
-    }
     const thread = work.threadId === null ? null : this.#h.sessions.thread({ id: work.threadId });
+    if (work.state === 'limited') {
+      const wait = thread === null ? null : this.#h.waitOn(thread);
+      return wait?.for === 'signIn'
+        ? { kind: 'signIn', name: work.projectName }
+        : { kind: 'limit', name: work.projectName, until: work.until };
+    }
     if (thread?.state !== 'waiting' || thread.pendingRequestId === null) return null;
     const { items } = this.#h.sessions.items({ threadId: thread.id, beforeSeq: null, limit: 80 });
     for (const item of items) {
@@ -385,15 +365,13 @@ export class CodeWorks {
       return;
     }
     if (outcome.status !== 'completed') {
-      const limit = limitAfter(
-        outcome,
-        this.#h.sessions.limits(),
-        thread?.providerId ?? '',
-        this.#h.clock.now(),
-      );
-      if (limit !== null) {
-        this.#save({ ...work, state: 'limited', until: limit.until });
-        this.#at(work.id, limit.until - this.#h.clock.now(), () => void this.#goOn(work.id));
+      // Its tool cannot take a turn now: no fault of the work. It goes on when that is over
+      // (`toolsChanged`), or at the reset; one the tool did not say is tried now and then.
+      const wait = thread === null ? null : this.#h.waitAfter(thread, outcome);
+      if (wait !== null) {
+        this.#save({ ...work, state: 'limited', until: wait.until });
+        const again = wait.until ?? this.#h.clock.now() + TRY_AGAIN_MS;
+        this.#at(work.id, again - this.#h.clock.now(), () => void this.#goOn(work.id));
         return;
       }
       const error = outcome.error ?? 'The turn failed';
@@ -486,13 +464,23 @@ export class CodeWorks {
     }
   }
 
-  /** The reset came: it goes on where it stopped. A wait is never one of its tries. */
+  /** A tool's sign-in or limit changed: what waited for it goes on. */
+  toolsChanged(): void {
+    for (const work of this.#h.store.open()) {
+      if (work.state !== 'limited' || work.threadId === null) continue;
+      const thread = this.#h.sessions.thread({ id: work.threadId });
+      if (thread !== null && this.#h.waitOn(thread) === null) void this.#goOn(work.id);
+    }
+  }
+
+  /** What it waited for is over: it goes on where it stopped. A wait is never one of its tries. */
   async #goOn(id: string): Promise<void> {
     const work = this.#h.store.get(id);
     if (work === null || work.state !== 'limited') return;
+    this.#clear(id);
     await this.#push(
       { ...work, pushes: work.pushes - 1 },
-      'The plan limit is over. Go on where you left off.',
+      'You could not take a turn for a while; now you can. Go on where you left off.',
     );
   }
 

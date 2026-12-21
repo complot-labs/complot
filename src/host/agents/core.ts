@@ -45,6 +45,7 @@ import {
   type RoutineRun,
   type RoutineSchedule,
   type SchedulerStatus,
+  type ToolWait,
   type Watch,
   type WatchDraft,
   type WatchFailure,
@@ -53,6 +54,7 @@ import {
 } from '../../shared/agents';
 import { catalogApp } from '../../shared/app-catalog';
 import type { PolicyMode } from '../../shared/browser';
+import { dayOfYear } from '../../shared/format';
 import { clockTime, type Language } from '../../shared/i18n';
 import { levelOf, spendingAt } from '../../shared/levels';
 import type { NotifyAbout } from '../../shared/notify';
@@ -77,7 +79,7 @@ import type {
 } from '../../shared/sessions';
 import { argumentLines, withoutFinalPeriod } from '../../shared/wording';
 import type { BrowserService } from '../browser/service';
-import type { HandOut, TeamPort, Wait } from '../goals/team';
+import type { HandOut, TeamPort } from '../goals/team';
 import type { Database } from '../kernel/database';
 import type {
   SendRefusal,
@@ -157,7 +159,13 @@ import {
   systemTimeZone,
 } from './schedule';
 import { scheduleView } from './schedule-view';
-import { type RunResult, realClock, Scheduler, type SchedulerClock } from './scheduler';
+import {
+  type MissedRuns,
+  type RunResult,
+  realClock,
+  Scheduler,
+  type SchedulerClock,
+} from './scheduler';
 import type { NotifyService } from './services';
 import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
@@ -166,12 +174,13 @@ import { AgentStore } from './store';
 import { agentStrings, lifeStrings } from './strings';
 import type { Waits } from './supervise';
 import { chiefWords } from './team-lead/strings';
+import { ToolWaits } from './tool-waits';
 import type { AgentProposalInput, AgentToolHost, RoutineInput } from './toolsets';
 import { WatchDuties } from './watch-duties';
 import { WatchReaders, type WatchReadersOptions } from './watch-readers';
 import { WatchLookError } from './watch-sources';
 import type { WatchToolHost } from './watch-tools';
-import { publicWatch, WatchError, WatchRunner, WatchStore } from './watches';
+import { publicWatch, type WakeEnd, WatchError, WatchRunner, WatchStore } from './watches';
 
 type Events = AgentsDomain['events'];
 
@@ -384,6 +393,10 @@ export class AgentsCore {
   /** Delegations waiting in a specialist's queue, by its conversation: they start working when their message does. */
   readonly #starting = new Map<string, Set<string>>();
   readonly #accepting = new Set<string>();
+  /** What each agent's tool makes its work wait for: a plan's limit, a sign-in. */
+  readonly #waits: ToolWaits;
+  /** Each tool's sign-in and limit as last acted on (`#toolsChanged`). */
+  #toolStates = '';
   /** When each tool was first seen signed out. */
   readonly #signedOut = new Map<string, number>();
 
@@ -473,6 +486,7 @@ export class AgentsCore {
       },
       mainThread: async (agent) => (await this.#ensureMain(agent)).id,
       send: (threadId, text, origin) => this.#o.sessions.sendAndWait({ threadId, text, origin }),
+      wakeEnd: (agentId, outcome) => this.#wakeEnd(agentId, outcome),
       granted: (agentId, threadId) =>
         this.apps.grantedTo([
           `agent:${agentId}`,
@@ -526,11 +540,7 @@ export class AgentsCore {
         agent: (id) => this.store.get(id),
         threads: (agentId) => this.#threads(agentId, false),
         provider: (id) => this.#providers.get(id) ?? null,
-        limits: (providerId) => {
-          const added = this.#o.accountLimits?.(providerId);
-          if (added !== undefined) return added;
-          return sessions.limits().find((l: ProviderLimits) => l.providerId === providerId) ?? null;
-        },
+        limits: (providerId) => this.#limitsOf(providerId),
         questions: (agentId) => this.questions.pending(agentId),
         tabs: (agentId) => this.#browser()?.tabs(`agent:${agentId}`) ?? [],
         browserAvailable: () => this.#browser()?.available === true,
@@ -540,6 +550,11 @@ export class AgentsCore {
       },
       (status) => this.#o.emit('statusChanged', status),
     );
+    this.#waits = new ToolWaits({
+      provider: (id) => this.#providers.get(id) ?? null,
+      limits: (id) => this.#limitsOf(id),
+      now: () => this.#clock.now(),
+    });
     this.scheduler = new Scheduler(
       {
         // A routine whose end has passed does not run again.
@@ -566,6 +581,8 @@ export class AgentsCore {
                 .find((run) => run.startedAt !== null && run.outcome !== 'running') ?? null,
             waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
           }),
+        waits: (record) => this.#waitOf(record.agentId),
+        onMissed: (missed) => this.#runsMissed(missed),
         // The same timer ends a routine at its date.
         deadline: () => earliest(this.#checkInDeadline(), this.lives.nextEnd()),
         onDeadline: (now) => {
@@ -629,6 +646,7 @@ export class AgentsCore {
         site: (app, signal) => this.sites.look(app, signal),
         read: (watch, app, signal) => this.watchReaders.read(watch, app, signal),
         wake: (watch, news) => this.watchDuties.wake(watch, news),
+        waits: (agentId) => this.#waitOf(agentId),
         waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
         failure: (error) => watchFailure(error),
         onLook: (look) => {
@@ -984,8 +1002,9 @@ export class AgentsCore {
       providerId: input.providerId,
       controls,
       browserMode: 'guided',
-      // Its work is leading: the team tools, memory and routines; no browser until the person adds it.
-      tools: { browser: false, memory: true, routines: true, agents: true, apps: false },
+      // Its work is leading; the browser and the apps are for the agents it makes too, which take
+      // its tools and its level (`lead.ts`).
+      tools: { browser: true, memory: true, routines: true, agents: true, apps: true },
       folders: [],
     });
     const chief = this.setPrimary(created.id) ?? created;
@@ -1957,7 +1976,7 @@ export class AgentsCore {
       if (this.require(current.agentId).paused) this.routines.save(record);
       else record = this.scheduler.schedule(record, { reanchor: true });
     } else {
-      record = { ...current, active: false, pausedReason: by, nextRunAt: null };
+      record = { ...current, active: false, pausedReason: by, nextRunAt: null, waits: null };
       this.routines.save(record);
       this.scheduler.refresh();
     }
@@ -2097,10 +2116,8 @@ export class AgentsCore {
         this.#agentCreatesRoutine(agentId, threadId, input, signal),
       updateRoutine: (agentId, threadId, id, input, signal) =>
         this.#agentUpdatesRoutine(agentId, threadId, id, input, signal),
-      pauseRoutine: (agentId, id, paused) => {
-        this.#ownRoutine(agentId, id);
-        return this.setRoutineActive(id, !paused, 'agent');
-      },
+      pauseRoutine: (agentId, threadId, id, paused, signal) =>
+        this.#agentPausesRoutine(agentId, threadId, id, paused, signal),
       deleteRoutine: (agentId, id) => {
         this.#ownRoutine(agentId, id);
         this.removeRoutine(id);
@@ -2141,6 +2158,13 @@ export class AgentsCore {
       suggestRoutine: (agentId, threadId, input) => this.#suggestRoutine(agentId, threadId, input),
       mention: (agentId, threadId, agent) => this.#mention(agentId, threadId, agent),
     };
+  }
+
+  /** Told when a tool's sign-in or its plan's limit changed: what waited for it can go on. */
+  readonly #onTools: (() => void)[] = [];
+
+  onToolsChange(hear: () => void): void {
+    this.#onTools.push(hear);
   }
 
   /** How the chief's plans stand, said before its single tasks. */
@@ -2533,7 +2557,9 @@ export class AgentsCore {
       agents: () => this.store.list(),
       get: (id) => this.store.get(id),
       status: (id) => this.status.get(id),
-      waitOf: (id) => this.#waitFor(id),
+      waitOf: (id) => this.#waitOf(id),
+      waitAfter: (on, outcome) => this.#waits.after(on, outcome),
+      waitOn: (on) => this.#waits.of(on),
       handOut: (input) => this.#handOut(input),
       takeBack: (id) => this.#takeBack(id),
       delegation: (id) => this.delegations.get(id),
@@ -2545,17 +2571,6 @@ export class AgentsCore {
     };
   }
 
-  /** What an agent's tool makes its work wait for now. */
-  #waitFor(id: string): Wait | null {
-    const agent = this.store.get(id);
-    if (agent === null) return null;
-    if (this.#providers.get(agent.providerId)?.state === 'signedOut') {
-      return { for: 'signIn', until: null };
-    }
-    const status = this.status.get(id);
-    return status?.state === 'limited' ? { for: 'limit', until: status.resetsAt } : null;
-  }
-
   /**
    * A plan's task, handed to an agent as any task of the chief's is: into its own conversation,
    * at its own level. The plan follows it, so the chief's conversation gets no notice of it.
@@ -2563,7 +2578,15 @@ export class AgentsCore {
   async #handOut(input: HandOut): Promise<Delegation> {
     const chief = this.#leader(input.chiefId);
     const target = this.require(input.agentId);
-    const refusal = refusalOf(target.name, target.paused, this.status.get(target.id));
+    const wait = this.#waitOf(target.id);
+    if (wait?.for === 'signIn') {
+      throw new AgentsError('agents.refused', `Nobody is signed in to ${target.name}'s tool.`);
+    }
+    const refusal = refusalOf(
+      target.name,
+      target.paused,
+      wait === null ? null : { state: 'limited', resetsAt: wait.until },
+    );
     if (refusal !== null) throw new AgentsError('agents.refused', refusal.error);
     const before = input.follows === null ? null : this.delegations.get(input.follows);
     const same =
@@ -2892,8 +2915,17 @@ export class AgentsCore {
     if (this.lead.holds(current, outcome)) return;
     const now = this.#clock.now();
     const replied = outcome.status === 'completed';
+    const target = this.store.get(current.toAgentId);
+    const wait = target === null ? null : this.#waitAfter(target, outcome);
+    // At its plan's limit it says until when, as a task refused for it does.
+    const limited =
+      target === null || wait?.for !== 'limit'
+        ? null
+        : refusalOf(target.name, false, { state: 'limited', resetsAt: wait.until });
     const failure =
-      outcome.status === 'completed' ? null : failureOf(outcome.status, outcome.error);
+      outcome.status === 'completed'
+        ? null
+        : { ...failureOf(outcome.status, outcome.error, outcome.dropped ?? null), ...limited };
     const updated: Delegation = {
       ...current,
       state: replied ? 'replied' : 'failed',
@@ -2901,6 +2933,7 @@ export class AgentsCore {
       reason: failure?.reason ?? null,
       error: failure?.error ?? null,
       toolError: failure?.toolError ?? null,
+      resetsAt: limited?.resetsAt ?? null,
       toTurnId: outcome.turnId ?? current.toTurnId,
       updatedAt: now,
       endedAt: now,
@@ -3657,7 +3690,7 @@ export class AgentsCore {
         if (run.outcome !== 'skipped') return;
         const agent = this.store.get(run.agentId);
         const routine = this.routines.get(run.routineId);
-        if (agent === null || routine === null) return;
+        if (agent === null || routine === null || this.#skipCounted(run, agent, routine)) return;
         this.#causes.push({
           key: `skipped:${run.id}`,
           fact: {
@@ -3667,7 +3700,12 @@ export class AgentsCore {
             itemId: null,
             subjectId: run.id,
             since: run.scheduledFor,
-            text: this.#words().checkInSkipped(agent.name, routine.name),
+            text: this.#words().checkInSkipped(
+              agent.name,
+              routine.name,
+              1,
+              run.heldBy?.reason === 'waiting',
+            ),
           },
         });
         this.#touch();
@@ -3687,6 +3725,49 @@ export class AgentsCore {
       default:
         return;
     }
+  }
+
+  /**
+   * A routine's fires skipped one after another are one line in the chief's conversation, for a
+   * day: the next ones only count on it. `false`: there is no such line yet.
+   */
+  #skipCounted(run: RoutineRun, agent: Agent, routine: RoutineRecord): boolean {
+    const key = `skips:${routine.id}`;
+    const line = parsed<SkipLine>(this.store.state(key));
+    const now = this.#clock.now();
+    if (line === null || now - line.at >= SKIPS_TOGETHER_MS) return false;
+    const checkIn = this.checkInStore.get(line.checkIn);
+    if (checkIn === null) return false;
+    const count = line.count + 1;
+    const waiting = run.heldBy?.reason === 'waiting';
+    const text = this.#words().checkInSkipped(agent.name, routine.name, count, waiting);
+    const facts = checkIn.facts.map((fact) =>
+      fact.subjectId === line.run ? { ...fact, text } : fact,
+    );
+    const item = this.#note(
+      checkIn.threadId,
+      this.#checkInNotice(checkIn.id, facts),
+      checkIn.itemId,
+    );
+    if (item === null) return false;
+    this.store.setState(key, JSON.stringify({ ...line, count }));
+    this.checkInStore.setFacts(checkIn.id, facts);
+    this.#o.emit('checkInAdded', { ...checkIn, facts });
+    return true;
+  }
+
+  #checkInNotice(id: string, facts: readonly CheckInFact[]): Notice {
+    const text =
+      facts.length === 1
+        ? (facts[0] as CheckInFact).text
+        : `${this.#words().checkInMany(facts.length)} ${facts.map((f) => f.text).join(' · ')}`;
+    return {
+      level: 'info',
+      code: 'checkIn',
+      text,
+      resetsAt: null,
+      subject: { kind: 'checkIn', id },
+    };
   }
 
   /** A specialist's turn failed: one check-in, unless a delegation already reports it. */
@@ -3806,18 +3887,8 @@ export class AgentsCore {
   ): Promise<void> {
     const thread = await this.#ensureMain(chief);
     if (this.#stopped) return;
-    const words = this.#words();
-    const text =
-      facts.length === 1
-        ? (facts[0] as CheckInFact).text
-        : `${words.checkInMany(facts.length)} ${facts.map((f) => f.text).join(' · ')}`;
-    const itemId = this.#note(thread.id, {
-      level: 'info',
-      code: 'checkIn',
-      text,
-      resetsAt: null,
-      subject: { kind: 'checkIn', id },
-    });
+    const notice = this.#checkInNotice(id, facts);
+    const itemId = this.#note(thread.id, notice);
     if (itemId === null) return;
     const checkIn: CheckIn = {
       id,
@@ -3829,13 +3900,19 @@ export class AgentsCore {
     };
     this.checkInStore.insert(checkIn);
     this.#o.emit('checkInAdded', checkIn);
+    for (const fact of facts) {
+      const run = fact.cause === 'skipped' ? this.routines.run(fact.subjectId) : null;
+      if (run === null) continue;
+      const line: SkipLine = { checkIn: id, run: run.id, count: 1, at: now };
+      this.store.setState(`skips:${run.routineId}`, JSON.stringify(line));
+    }
     // One notification per check-in, through the notify rules (none while it is on screen).
     const blocking = facts.some((f) => f.cause === 'waiting' || f.cause === 'signedOut');
     try {
       await this.#o.notify()?.notify({
         kind: blocking ? 'needsYou' : 'info',
         title: chief.name,
-        body: text.slice(0, 500),
+        body: notice.text.slice(0, 500),
         target: { kind: 'agent', agentId: chief.id, threadId: thread.id },
       });
     } catch (error) {
@@ -3924,6 +4001,7 @@ export class AgentsCore {
       threadId: outcome.threadId,
       turnId: outcome.turnId,
       error: outcome.error,
+      waits: this.#waitAfter(agent, outcome),
     };
   }
 
@@ -4583,9 +4661,15 @@ export class AgentsCore {
       record.lastOutcome === 'skipped'
         ? (record.lastHold ?? this.routines.runs(record.id, 1)[0]?.heldBy ?? null)
         : null;
+    // A missed time is its run's: `lastRunAt` stays when it last ran.
+    const missedAt =
+      record.lastOutcome === 'missed'
+        ? (this.routines.runs(record.id, 1)[0]?.scheduledFor ?? null)
+        : null;
     return {
       ...publicRoutine(record, this.scheduler.isRunning(record.id), agent?.paused === true),
       lastHold,
+      missedAt,
     };
   }
 
@@ -4673,6 +4757,35 @@ export class AgentsCore {
     // A level that asks nothing asks nothing here either, the first time included.
     if ((await this.#levelNow(agent, threadId)) === 'free') return { ask: false, first };
     return { ask: true, first };
+  }
+
+  /**
+   * The agent pauses a routine of its own, or turns one on again. What it paused itself is its
+   * to resume; what the person paused or ended, what ended on its date or what three failures
+   * stopped starts again only as a new one is made: when the person says so.
+   */
+  async #agentPausesRoutine(
+    agentId: string,
+    threadId: string | null,
+    id: string,
+    paused: boolean,
+    signal: AbortSignal,
+  ): Promise<Routine> {
+    const agent = this.require(agentId);
+    const routine = this.#ownRoutine(agentId, id);
+    // Already so. Pausing what the person paused would make it the agent's to turn on again.
+    if (routine.ended === null && routine.active !== paused) return this.#routine(routine);
+    if (routine.ended !== null && paused) return this.#routine(routine);
+    const own = routine.ended === null && (paused || routine.pausedReason === 'agent');
+    if (!own && (await this.#mustAsk(agent, threadId)).ask) {
+      const title = this.#words().routineResume(agent.name, routine.name);
+      const when = describeSchedule(routine.schedule, routine.timeZone);
+      const detail = `${when}: ${routine.instruction}`;
+      if (!(await this.#approve(threadId, title, detail, signal))) {
+        throw new AgentsError('agents.denied', 'The person did not approve turning it on again');
+      }
+    }
+    return this.setRoutineActive(id, !paused, 'agent');
   }
 
   async #agentCreatesRoutine(
@@ -4826,7 +4939,128 @@ export class AgentsCore {
         said: (this.routines.get(routine.id) ?? routine).instruction,
       },
     });
-    return { outcome: outcome.status, threadId, turnId: outcome.turnId, error: outcome.error };
+    return {
+      outcome: outcome.status,
+      threadId,
+      turnId: outcome.turnId,
+      error: outcome.error,
+      waits: this.#waitAfter(agent, outcome),
+    };
+  }
+
+  // -------------------------------------------------------- what a tool waits for
+
+  /** The plan usage an agent on this tool counts against: that of the account in use. */
+  #limitsOf(providerId: string): ProviderLimits | null {
+    const added = this.#o.accountLimits?.(providerId);
+    if (added !== undefined) return added;
+    return this.#o.sessions.limits().find((limits) => limits.providerId === providerId) ?? null;
+  }
+
+  /** What a turn of this agent would wait for now; `null`: its tool can take one. */
+  #waitOf(agentId: string): ToolWait | null {
+    const agent = this.store.get(agentId);
+    return agent === null ? null : this.#waits.of(agent);
+  }
+
+  /** What an agent's work waits for after a turn that did not complete; `null`: nothing. */
+  #waitAfter(agent: Agent, outcome: TurnOutcome): ToolWait | null {
+    const wait = this.#waits.after(agent, outcome);
+    // A sign-in that lapsed since the last look at the tool: looked at now, so the app says it
+    // everywhere, and what waits goes on once the person signs in.
+    if (
+      outcome.waitsFor?.for === 'signIn' &&
+      this.#providers.get(agent.providerId)?.state !== 'signedOut'
+    ) {
+      void this.#o.sessions.refreshProviders().catch(() => undefined);
+    }
+    return wait;
+  }
+
+  /** How the turn a watch started ended, for what the watch saw (`watches.ts`). */
+  #wakeEnd(agentId: string, outcome: TurnOutcome): WakeEnd {
+    const agent = this.store.get(agentId);
+    if (outcome.status === 'completed') {
+      if (agent !== null) this.#waits.after(agent, outcome);
+      return { kind: 'told' };
+    }
+    if (agent === null || agent.paused) return { kind: 'again' };
+    // The person stopped it, or took it off the queue: they saw it, and it is not said again.
+    if (outcome.status === 'interrupted') return { kind: 'told' };
+    if (outcome.status === 'cancelled' && outcome.dropped === undefined) return { kind: 'told' };
+    const wait = this.#waitAfter(agent, outcome);
+    if (wait !== null) return { kind: 'waits', wait };
+    return outcome.status === 'cancelled'
+      ? { kind: 'again' }
+      : { kind: 'failed', detail: outcome.error };
+  }
+
+  /** A sign-in or a plan's limit changed: what waited for it goes on. */
+  #toolsChanged(): void {
+    if (this.#stopped) return;
+    const states = [...this.#providers.values()]
+      .map(({ id, state }) => {
+        const limits = this.#limitsOf(id);
+        return `${id}:${state}:${limits?.state ?? ''}:${limits?.account ?? ''}`;
+      })
+      .join('|');
+    if (states === this.#toolStates) return;
+    this.#toolStates = states;
+    this.scheduler.toolsChanged();
+    this.watchRunner.changed();
+    for (const hear of this.#onTools) hear();
+  }
+
+  /** The account in use of a tool changed, or its usage did. */
+  accountChanged(): void {
+    for (const agent of this.store.list()) this.status.update(agent.id);
+    this.#toolsChanged();
+  }
+
+  /**
+   * Runs whose time passed with the app closed or the computer asleep: each routine says it, and
+   * one line in its agent's conversation covers them all. While nothing else was said there, the
+   * line is the same one, with what was missed since.
+   */
+  #runsMissed(missed: readonly MissedRuns[]): void {
+    const words = this.#words();
+    const language = this.#o.settings.language();
+    const zone = systemTimeZone();
+    const day = (at: number): string => dayOfYear(at, language, zone);
+    const today = day(this.#clock.now());
+    const when = (at: number): string =>
+      words.missedAt(clockTime(at, language, zone), day(at) === today ? null : day(at));
+    for (const agentId of new Set(missed.map(({ routine }) => routine.agentId))) {
+      const threadId = this.store.get(agentId)?.mainThreadId ?? null;
+      const thread = threadId === null ? null : this.#o.sessions.thread({ id: threadId });
+      if (thread === null || thread.archivedAt !== null) continue;
+      const key = `missed:${agentId}`;
+      const line = parsed<MissedLine>(this.store.state(key));
+      const last = this.#o.sessions.items({ threadId: thread.id, beforeSeq: null, limit: 1 }).items;
+      const same = line !== null && last.at(-1)?.id === line.item;
+      const runs = new Map(same ? line.runs.map((run) => [run.id, run]) : []);
+      for (const { routine, at, count } of missed) {
+        if (routine.agentId !== agentId) continue;
+        const before = runs.get(routine.id)?.count ?? 0;
+        runs.set(routine.id, { id: routine.id, name: routine.name, at, count: before + count });
+      }
+      const all = [...runs.values()];
+      const only = all.length === 1 && all[0]?.count === 1 ? all[0] : null;
+      const text =
+        only !== null
+          ? words.missedRun(only.name, when(only.at))
+          : words.missedRuns(
+              all.map((run) => words.missedItem(run.name, when(run.at), run.count)).join(' · '),
+            );
+      const subject = all.length === 1 ? { kind: 'routine', id: all[0]?.id ?? '' } : null;
+      const item = this.#note(
+        thread.id,
+        { level: 'info', code: 'routinesMissed', text, resetsAt: null, subject },
+        same ? line.item : null,
+      );
+      if (item === null) continue;
+      this.store.setState(key, JSON.stringify({ item, runs: all } satisfies MissedLine));
+    }
   }
 
   #autoPaused(routine: RoutineRecord): void {
@@ -5124,12 +5358,21 @@ export class AgentsCore {
         this.#turnFailed(event.outcome);
         this.lead.turnEnded(event.outcome);
         const agentId = this.#agentOfThread(event.outcome.threadId);
+        const agent = agentId === null ? null : this.store.get(agentId);
+        // Whoever asked for it: a turn that completed says its tool takes turns again.
+        if (agent !== null && event.outcome.status === 'completed') {
+          this.#waits.after(agent, event.outcome);
+        }
         if (agentId !== null) this.status.update(agentId);
         return;
       }
       case 'providersChanged':
         this.#touch();
         for (const provider of event.providers) {
+          const before = this.#providers.get(provider.id)?.state;
+          if (before === 'signedOut' && provider.state === 'ready') {
+            this.#waits.signedIn(provider.id);
+          }
           this.#providers.set(provider.id, provider);
           if (provider.state !== 'signedOut') this.#signedOut.delete(provider.id);
           else if (!this.#signedOut.has(provider.id)) {
@@ -5137,11 +5380,44 @@ export class AgentsCore {
           }
         }
         for (const agent of this.store.list()) this.status.update(agent.id);
+        this.#toolsChanged();
         return;
       case 'limitsChanged':
         for (const agent of this.store.list()) this.status.update(agent.id);
+        this.#toolsChanged();
         return;
     }
+  }
+}
+
+/** The one line that counts a routine's skipped fires: its check-in, and the first fire it told. */
+interface SkipLine {
+  readonly checkIn: string;
+  readonly run: string;
+  readonly count: number;
+  readonly at: number;
+}
+
+/** The one line that says what an agent missed: its item, and each routine with its count. */
+interface MissedLine {
+  readonly item: string;
+  readonly runs: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly at: number;
+    readonly count: number;
+  }[];
+}
+
+/** How long a routine's skipped fires are counted on one line. */
+const SKIPS_TOGETHER_MS = 24 * 3_600_000;
+
+function parsed<T>(text: string | null): T | null {
+  if (text === null || text === '') return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
   }
 }
 

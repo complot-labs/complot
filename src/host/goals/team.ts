@@ -1,11 +1,7 @@
-import type { Agent, AgentStatus, Delegation } from '../../shared/agents';
+import type { Agent, AgentStatus, Delegation, ToolWait } from '../../shared/agents';
 import type { PolicyMode } from '../../shared/browser';
-
-/** What an agent's tool makes its work wait for: its plan's limit, or the person signing in. */
-export interface Wait {
-  readonly for: 'limit' | 'signIn';
-  readonly until: number | null;
-}
+import type { OnTool } from '../agents/tool-waits';
+import type { TurnOutcome } from '../sessions/engine/service';
 
 export interface HandOut {
   readonly chiefId: string;
@@ -31,7 +27,11 @@ export interface TeamPort {
   agents(): readonly Agent[];
   get(id: string): Agent | null;
   status(id: string): AgentStatus | null;
-  waitOf(id: string): Wait | null;
+  /** What an agent's tool makes its work wait for now (`agents/tool-waits.ts`). */
+  waitOf(id: string): ToolWait | null;
+  /** The same for a tool with these controls, now and after a turn that ended so. */
+  waitOn(on: OnTool): ToolWait | null;
+  waitAfter(on: OnTool, outcome: TurnOutcome): ToolWait | null;
   /** Hands a plan's task over. Throws the domain's refusal when the agent cannot take it. */
   handOut(input: HandOut): Promise<Delegation>;
   /** Takes a plan's task back: out of the queue, or its turn stopped. */
