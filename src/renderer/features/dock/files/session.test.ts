@@ -250,6 +250,23 @@ describe('the session of a Files tab', () => {
     expect(source.listed).toHaveLength(3);
   });
 
+  it('opens a folder on request: the tree down to it, the folder itself, and it is selected', async () => {
+    const source = standIn();
+    const session = sessionFor('t1\nfiles', ROOT, false, undefined);
+    session.reveal('src/util', true);
+    await until(session, (view) => view.active === 'src/util' && has('src/util')(view));
+    expect(session.view.seek).toMatchObject({ key: 'src/util', opened: true });
+    expect([...session.view.tree.open].sort()).toEqual(['src', 'src/util']);
+    expect(source.listed).toEqual([ROOT, 'C:\\repo\\src', 'C:\\repo\\src\\util']);
+    expect(indexOfKey(rowsOf(session.view.tree), 'src/util/math.ts')).toBeGreaterThan(0);
+
+    // Shown without the request to open, a folder stays as it was.
+    session.reveal('Docs');
+    expect(session.view.active).toBe('docs');
+    expect(session.view.seek?.opened).toBe(false);
+    expect(session.view.tree.open.has('docs')).toBe(false);
+  });
+
   it('keeps a renamed folder open under its new name', async () => {
     const source = standIn();
     const session = sessionFor('t1\nfiles', ROOT, false, ['src', 'src/util']);

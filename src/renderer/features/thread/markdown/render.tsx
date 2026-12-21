@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { mediaKindOf } from '../../../../shared/media';
 import { Icon } from '../../../ui/Icon';
 import { Tooltip } from '../../../ui/Tooltip';
+import { folderInCode, folderInLink, foldersInText } from '../../folders/FolderChip';
 import { CodeBlock } from '../CodeBlock';
 import { localTarget } from '../media/derive';
 import { ProseImage } from '../ProseImage';
@@ -60,9 +61,12 @@ function fileLink(ref: FileRef, text: ReactNode, key: string, context: RenderCon
 function withFiles(text: string, key: string, context: RenderContext): ReactNode {
   if (context.onOpenFile === undefined) return text;
   const parts = splitFileRefs(text);
-  if (parts.length === 1 && typeof parts[0] === 'string') return text;
+  if (parts.length === 1 && typeof parts[0] === 'string')
+    return foldersInText(text, key, context.live);
   return parts.map((part, index) =>
-    typeof part === 'string' ? part : fileLink(part, part.text, `${key}f${index}`, context),
+    typeof part === 'string'
+      ? foldersInText(part, `${key}t${index}`, context.live)
+      : fileLink(part, part.text, `${key}f${index}`, context),
   );
 }
 
@@ -141,13 +145,17 @@ function renderLink(token: Tokens.Link, key: string, context: RenderContext): Re
   }
   if (target === null) {
     // The address is still arriving, or is not one the app opens: the text keeps the look of a link.
-    return (
+    const pending = (
       <span key={key} className="th-link-pending">
         {children}
       </span>
     );
+    return folderInLink(token.href, children, pending, key, context.live);
   }
-  if ('file' in target) return fileLink(target.file, children, key, context);
+  if ('file' in target) {
+    const link = fileLink(target.file, children, key, context);
+    return folderInLink(token.href, children, link, key, context.live);
+  }
   const { url } = target;
   return (
     <Tooltip key={key} label={url} side="top" align="start">
@@ -198,7 +206,8 @@ export function renderInline(
           </code>
         );
         const file = context.onOpenFile === undefined ? null : asFileRef(text);
-        return file === null ? code : fileLink(file, code, id, context);
+        if (file === null) return folderInCode(text, code, id, context.live);
+        return fileLink(file, code, id, context);
       }
       case 'br':
         return <br key={id} />;

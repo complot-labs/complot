@@ -166,6 +166,17 @@ export interface FilesDomain {
     /** Moves to the recycle bin. Nothing is ever deleted permanently. */
     trash: { params: { readonly path: string }; result: void };
     reveal: { params: { readonly path: string }; result: void };
+    /**
+     * Which of `paths` (absolute, or relative to `base`) are folders, in one call: for each, the
+     * folder's absolute path or null. A name alone counts only as a folder right in `base`.
+     * Unlike the rest, this looks outside the roots too, and says nothing but that.
+     */
+    folders: {
+      params: { readonly base: string; readonly paths: readonly string[] };
+      result: readonly (string | null)[];
+    };
+    /** Shows a folder (anywhere on this computer) in the system's file manager. */
+    openFolder: { params: { readonly path: string }; result: void };
     openDefault: { params: { readonly path: string }; result: void };
     editors: {
       params: undefined;
