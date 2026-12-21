@@ -150,7 +150,7 @@ function retain(): () => void {
       host.on('sessions.threadChanged', threadChanged),
       // Shown again: whatever grew old while it was hidden is asked.
       onWindowVisibility((visibility) => {
-        if (visibility === 'visible') ask(null);
+        if (visibility === 'visible') ask(null, USAGE_PERIOD_MS);
       }),
       host.onStatus((status) => {
         if (status === 'connected') load();

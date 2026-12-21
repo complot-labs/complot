@@ -406,7 +406,7 @@
   --glass-tint: 58%;
   --glass-clamp: brightness(0.45);
   --glass-tint-thick: 78%;
-  --glass-tint-dialog: 96%;
+  --glass-tint-dialog: 100%;
   --glass-tint-bar: 64%;
   --glass-lip: rgb(255 255 255 / 0.17);
   --glass-ring: rgb(255 255 255 / 0.065);
@@ -491,7 +491,7 @@
   --glass-tint: 62%;
   --glass-clamp: contrast(0.5) brightness(1.6);
   --glass-tint-thick: 82%;
-  --glass-tint-dialog: 96%;
+  --glass-tint-dialog: 100%;
   --glass-tint-bar: 68%;
   --glass-lip: rgb(255 255 255 / 0.95);
   --glass-ring: rgb(255 255 255 / 0.55);
@@ -762,9 +762,9 @@
   --glass-body: color-mix(in srgb, var(--bg-raised) var(--glass-tint), transparent);
   --glass-body-thick: color-mix(in srgb, var(--bg-raised) var(--glass-tint-thick), transparent);
   /*
-   * A dialog is the largest thing that is read, and it stands on the scrim: at the thick tint
-   * whatever is behind it (a column of text, a bubble, a web page) came through as paler and
-   * darker patches. Its body is nearly its own layer; the rim and the drop still say glass.
+   * A dialog is the largest thing that is read, and it stands on the scrim. Its body is its own
+   * layer, whole: at 96 % the large white type of what was behind it (a greeting, the app's mark)
+   * could still be read across its own words. The rim and the drop say glass.
    */
   --glass-body-dialog: color-mix(in srgb, var(--bg-raised) var(--glass-tint-dialog), transparent);
   --glass-body-bar: color-mix(in srgb, var(--bg-surface) var(--glass-tint-bar), transparent);

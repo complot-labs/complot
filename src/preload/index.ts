@@ -12,6 +12,7 @@ import {
   type WindowChrome,
   type WindowVisibility,
 } from '../shared/bridge';
+import type { StorageAction, StorageFault } from '../shared/storage';
 
 /**
  * The minimal bridge. MessagePorts cannot cross `contextBridge`, so the port to
@@ -67,7 +68,7 @@ const bridge: Bridge = {
     onDown: (listener) => listen(IPC.hostDown, () => true)(() => listener()),
   },
   window: {
-    ready: () => ipcRenderer.send(IPC.windowReady),
+    ready: (marks) => ipcRenderer.send(IPC.windowReady, marks),
     setChrome: (chrome: WindowChrome) => ipcRenderer.send(IPC.windowChrome, chrome),
     onVisibility: listen<WindowVisibility>(IPC.windowVisibility, (value) =>
       value === 'visible' || value === 'hidden' ? value : undefined,
@@ -82,6 +83,14 @@ const bridge: Bridge = {
         ipcRenderer.send(IPC.windowAnswer, { id, answer });
       }
     },
+  },
+  storage: {
+    onFault: listen<StorageFault | null>(IPC.storageFault, (value) =>
+      value === null || (typeof value === 'object' && 'kind' in value)
+        ? (value as StorageFault | null)
+        : undefined,
+    ),
+    act: (action: StorageAction) => ipcRenderer.send(IPC.storageAct, action),
   },
   log: {
     reportError: (report: RendererErrorReport) => ipcRenderer.send(IPC.rendererError, report),

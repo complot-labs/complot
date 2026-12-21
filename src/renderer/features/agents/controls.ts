@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { ProviderId, SessionControl } from '../../../shared/sessions';
 import { host } from '../../lib/host';
+import { createKeptControls } from '../../lib/kept-controls';
 
 const cache = new Map<string, Promise<readonly SessionControl[]>>();
 
@@ -40,59 +41,7 @@ const NOTHING: ControlsReading = { controls: null, error: null };
  * gave them last, while the tool's lists are read again. The model's list is
  * kept to its chosen row (the fresh list brings the rest).
  */
-const SNAPSHOTS_KEY = 'complot.agents.lastControls';
-const SNAPSHOTS_KEPT = 16;
-let snapshots: Map<string, readonly SessionControl[]> | null = null;
-
-function snapshotsNow(): Map<string, readonly SessionControl[]> {
-  if (snapshots !== null) return snapshots;
-  snapshots = new Map();
-  try {
-    const raw = window.localStorage.getItem(SNAPSHOTS_KEY);
-    const parsed: unknown = raw === null ? null : JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      for (const entry of parsed) {
-        if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !Array.isArray(entry[1]))
-          continue;
-        const list = entry[1] as unknown[];
-        const fine = list.every(
-          (control) =>
-            typeof control === 'object' &&
-            control !== null &&
-            typeof (control as SessionControl).id === 'string' &&
-            Array.isArray((control as SessionControl).options),
-        );
-        if (fine) snapshots.set(entry[0], list as SessionControl[]);
-      }
-    }
-  } catch {
-    // Nothing kept: the first frame waits for the tool, as before.
-  }
-  return snapshots;
-}
-
-function keepSnapshot(key: string, controls: readonly SessionControl[]): void {
-  const kept = snapshotsNow();
-  kept.delete(key);
-  kept.set(
-    key,
-    controls.map((control) =>
-      control.role === 'model'
-        ? { ...control, options: control.options.filter((option) => option.id === control.value) }
-        : control,
-    ),
-  );
-  while (kept.size > SNAPSHOTS_KEPT) {
-    const oldest = kept.keys().next().value;
-    if (oldest === undefined) break;
-    kept.delete(oldest);
-  }
-  try {
-    window.localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify([...kept]));
-  } catch {
-    // Without storage the names last as long as the window.
-  }
-}
+const snapshots = createKeptControls('complot.agents.lastControls');
 
 export function useControls(
   providerId: ProviderId | null,
@@ -112,7 +61,7 @@ export function useControls(
     loadControls(providerId, values).then(
       (controls) => {
         if (!current) return;
-        keepSnapshot(key, controls);
+        snapshots.keep(key, controls);
         setRead({ key, reading: { controls, error: null } });
       },
       (error: unknown) => {
@@ -127,7 +76,7 @@ export function useControls(
   }, [key, live]);
   if (read.key === key) return read.reading;
   // Not read yet: what was read last for these values, from the first frame.
-  const last = key === null ? undefined : snapshotsNow().get(key);
+  const last = key === null ? undefined : snapshots.get(key);
   if (last !== undefined) return { controls: last, error: null };
   // While new values are read, the controls of the values before stay on screen.
   return read.reading.controls !== null ? read.reading : NOTHING;

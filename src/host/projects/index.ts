@@ -21,9 +21,8 @@ export default defineDomain('projects', {
       },
     });
     ctx.provide('projects', service);
-    // Re-read git facts once the host is up, off the startup path.
-    const timer = setTimeout(() => void service.refreshAll(), 2000);
-    ctx.onShutdown(() => clearTimeout(timer));
+    // Re-read git facts once the window shows: each project is a few starts of git.
+    ctx.afterLaunch(() => void service.refreshAll(), 2500);
 
     const id = (params: unknown): string => str(record(params).id, 'id', 64);
     return {
