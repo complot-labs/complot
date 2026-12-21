@@ -293,6 +293,20 @@ describe('pull requests', { timeout: 20_000 }, () => {
   });
 });
 
+describe('asking a reviewer to look again', { timeout: 20_000 }, () => {
+  it('names them on the pull request, and nobody else', async () => {
+    const { service } = await connected();
+    fake.addPull('acme', 'widgets', 'feature', SHA);
+    fake.addReview('acme', 'widgets', 1, 'ines', 'CHANGES_REQUESTED', 'Two things.');
+    expect((await service.pullRequest(repo, 1)).requestedReviewers).toEqual([]);
+    await service.requestReview(repo, 1, ['ines']);
+    const asked = await service.pullRequest(repo, 1);
+    expect(asked.requestedReviewers).toEqual(['ines']);
+    // Asked again is not approved: what she said stands until she says otherwise.
+    expect(asked.blockedReason).toBe('changesRequested');
+  });
+});
+
 describe('watching linked pull requests', { timeout: 30_000 }, () => {
   it('reports what changed after the first look, then stops when merged', async () => {
     const test = await connected({ watchTiming: { fastMs: 40, maxMs: 120, offlineMs: 100 } });

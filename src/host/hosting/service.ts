@@ -579,6 +579,7 @@ export class HostingService {
       threads: reviewThreads(reviewComments.data ?? []),
       comments: (comments.data ?? []).map(mapComment),
       allowedMergeMethods: allowedMethods(repoInfo),
+      requestedReviewers: (pull.requested_reviewers ?? []).map((user) => user.login),
       blockedReason: blockedReason(summary),
     };
   }
@@ -746,6 +747,17 @@ export class HostingService {
       'PUT',
       `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/update-branch`,
       expectedHead === null ? {} : { expected_head_sha: expectedHead },
+    );
+    this.#forget(repo);
+    this.#client.clearCache();
+  }
+
+  /** Asks people for a review; one who already gave a review is asked to look again. */
+  async requestReview(repo: RepoRef, number: number, reviewers: readonly string[]): Promise<void> {
+    await this.#client.request(
+      'POST',
+      `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/requested_reviewers`,
+      { reviewers },
     );
     this.#forget(repo);
     this.#client.clearCache();

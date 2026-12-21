@@ -119,6 +119,15 @@ export default defineDomain('hosting', {
             : str(p.expectedHead, 'expectedHead', 128);
         return service.updateBranch(repo(p.repo), number(p.number), expected);
       },
+      requestReview: (params) => {
+        const p = record(params);
+        const reviewers = Array.isArray(p.reviewers) ? p.reviewers.slice(0, 15) : [];
+        const names = reviewers.map((name) => str(name, 'reviewers', 100));
+        if (names.length === 0 || !names.every((name) => NAME.test(name))) {
+          throw new RpcError('invalid_params', 'reviewers must be names of accounts');
+        }
+        return service.requestReview(repo(p.repo), number(p.number), names);
+      },
       comment: (params) => {
         const p = record(params);
         return service.comment(repo(p.repo), number(p.number), str(p.body, 'body', 65_000));

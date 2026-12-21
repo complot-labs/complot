@@ -91,7 +91,7 @@ interface ViewProps {
   readonly active: boolean;
 }
 
-export type Busy = 'merge' | 'ready' | 'close' | 'update' | 'fix' | null;
+export type Busy = 'merge' | 'ready' | 'close' | 'update' | 'fix' | 'ask' | null;
 
 const BUSY_STATES = ['running', 'waiting'];
 
@@ -441,6 +441,13 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
               busy={busy}
               changes={plan?.facts.changes ?? null}
               onFix={(work) => void hand(work)}
+              onAskAgain={(who) =>
+                run('ask', () =>
+                  host
+                    .call('hosting.requestReview', { repo, number, reviewers: who })
+                    .then(() => undefined),
+                )
+              }
               onReady={() => run('ready', () => host.call('hosting.markReady', { repo, number }))}
               onUpdate={() =>
                 run('update', () =>

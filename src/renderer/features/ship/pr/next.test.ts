@@ -68,6 +68,7 @@ function detail(overrides: Partial<PullRequestDetail> = {}): PullRequestDetail {
     threads: [],
     comments: [],
     allowedMergeMethods: ['squash'],
+    requestedReviewers: [],
     blockedReason: null,
     ...overrides,
   };
@@ -159,17 +160,19 @@ describe('the next step of a pull request', () => {
       blockedReason: 'checksPending',
     });
     expect(next(pull, { sent })).toEqual({ kind: 'whenPassed' });
-    // The reviewer still has to look again, and that is asked for on GitHub.
-    expect(
-      next(
-        detail({
-          reviews: [review(1, 'ines', 'changesRequested')],
-          reviewDecision: 'changesRequested',
-          blockedReason: 'changesRequested',
-        }),
-        { sent },
-      ),
-    ).toEqual({ kind: 'elsewhere' });
+    // The reviewer still has to look again: that is asked for, once.
+    const answered = detail({
+      reviews: [review(1, 'ines', 'changesRequested')],
+      reviewDecision: 'changesRequested',
+      blockedReason: 'changesRequested',
+    });
+    expect(next(answered, { sent })).toEqual({ kind: 'askAgain', who: ['ines'] });
+    expect(next({ ...answered, requestedReviewers: ['ines'] }, { sent })).toEqual({
+      kind: 'elsewhere',
+      who: ['ines'],
+    });
+    // Nobody here answered it: without an agent to hand it to, it is read on GitHub.
+    expect(next(answered, { agent: false })).toEqual({ kind: 'elsewhere', who: [] });
   });
 
   it('waits for the checks, with or without the promise to merge', () => {
@@ -179,7 +182,9 @@ describe('the next step of a pull request', () => {
     });
     expect(next(pull)).toEqual({ kind: 'whenPassed' });
     expect(next(pull, { waiting: true })).toEqual({ kind: 'waiting' });
-    expect(next({ ...pull, reviewDecision: 'reviewRequired' })).toEqual({ kind: 'elsewhere' });
+    expect(next({ ...pull, reviewDecision: 'reviewRequired' })).toMatchObject({
+      kind: 'elsewhere',
+    });
   });
 
   it('offers no merge while nobody knows whether it can be merged', () => {
@@ -198,9 +203,12 @@ describe('the next step of a pull request', () => {
   it('covers a draft, a branch behind, and what only GitHub can move', () => {
     expect(next(detail({ draft: true, blockedReason: 'draft' }))).toEqual({ kind: 'ready' });
     expect(next(detail({ mergeableState: 'behind' }))).toEqual({ kind: 'update' });
-    expect(next(detail({ blockedReason: 'reviewRequired' }))).toEqual({ kind: 'elsewhere' });
-    expect(next(detail({ allowedMergeMethods: [] }))).toEqual({ kind: 'elsewhere' });
-    expect(next(failing(), { agent: false })).toEqual({ kind: 'elsewhere' });
+    expect(next(detail({ blockedReason: 'reviewRequired', requestedReviewers: ['teo'] }))).toEqual({
+      kind: 'elsewhere',
+      who: ['teo'],
+    });
+    expect(next(detail({ allowedMergeMethods: [] }))).toEqual({ kind: 'elsewhere', who: [] });
+    expect(next(failing(), { agent: false })).toEqual({ kind: 'elsewhere', who: [] });
   });
 });
 

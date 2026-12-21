@@ -17,6 +17,7 @@ export interface NextCardProps {
   /** What the thread's folder holds uncommitted. */
   readonly changes: ChangeTotals | null;
   readonly onFix: (work: OpenWork) => void;
+  readonly onAskAgain: (who: readonly string[]) => void;
   readonly onReady: () => void;
   readonly onUpdate: () => void;
   readonly onMerge: () => void;
@@ -237,12 +238,32 @@ export function NextCard(props: NextCardProps) {
             </>
           ),
         };
+      case 'askAgain':
+        return {
+          glyph: 'message-square',
+          title: s.nextAnswered,
+          detail: s.askedChanges(next.who.join(', ')),
+          action: (
+            <Button
+              variant="primary"
+              loading={p.busy === 'ask'}
+              disabled={waits}
+              data-ship="ask-again"
+              onClick={() => p.onAskAgain(next.who)}
+            >
+              {s.askAgain}
+            </Button>
+          ),
+        };
       case 'closed':
         return { glyph: 'git-pull-request-closed', title: s.closedLine, action: github };
       default:
         return {
           glyph: 'circle-dot',
-          title: blockedWord(detail.blockedReason ?? 'blocked', s),
+          title:
+            next.who.length > 0
+              ? s.waitingFor(next.who.join(', '))
+              : blockedWord(detail.blockedReason ?? 'blocked', s),
           detail: progress,
           action: github,
         };

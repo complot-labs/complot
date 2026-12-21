@@ -185,6 +185,8 @@ export interface PullRequestDetail extends PullRequestSummary {
   /** Conversation comments (not attached to a line). */
   readonly comments: readonly ReviewComment[];
   readonly allowedMergeMethods: readonly MergeMethod[];
+  /** People whose review is asked for and has not come. */
+  readonly requestedReviewers: readonly string[];
   /** Why it cannot be merged now, `null` when it can. */
   readonly blockedReason:
     | 'draft'
@@ -328,6 +330,8 @@ export interface HostingDomain {
     markReady: { params: Number_; result: PullRequestSummary };
     /** Brings the base branch's new commits into the pull request's branch, on the service. Refused when they conflict. */
     updateBranch: { params: Number_ & { readonly expectedHead: string | null }; result: void };
+    /** Asks these people for a review, again when they gave one already. */
+    requestReview: { params: Number_ & { readonly reviewers: readonly string[] }; result: void };
     comment: { params: Number_ & { readonly body: string }; result: ReviewComment };
     reply: {
       params: Number_ & { readonly commentId: number; readonly body: string };

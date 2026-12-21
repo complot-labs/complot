@@ -43,6 +43,7 @@ function detail(overrides: Partial<PullRequestDetail> = {}): PullRequestDetail {
     threads: [],
     comments: [],
     allowedMergeMethods: ['squash', 'merge'],
+    requestedReviewers: [],
     blockedReason: 'checksPending',
     ...overrides,
   };

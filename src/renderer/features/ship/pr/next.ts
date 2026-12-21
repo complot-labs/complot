@@ -96,6 +96,18 @@ export function openWork(
   };
 }
 
+/** The people whose last verdict asks for changes. */
+function askedBy(detail: PullRequestDetail, self: string | null): Review[] {
+  const verdict = new Map<string, Review>();
+  for (const review of detail.reviews) {
+    if (review.author === null || review.author === self) continue;
+    if (review.state !== 'commented' && review.state !== 'pending') {
+      verdict.set(review.author, review);
+    }
+  }
+  return [...verdict.values()].filter((review) => review.state === 'changesRequested');
+}
+
 /** Whether the work keeps the pull request from being merged, or only stands beside it. */
 function blocks(work: OpenWork, detail: PullRequestDetail): boolean {
   return (
@@ -125,8 +137,13 @@ export type NextStep =
   | { readonly kind: 'waiting' }
   /** Nobody knows yet: the service is still working it out, or the checks have not started. */
   | { readonly kind: 'settling' }
-  /** Someone else's turn (a review, a rule of the repository): only GitHub has the next step. */
-  | { readonly kind: 'elsewhere' }
+  /** What they asked for is in the branch now: they have to look again. */
+  | { readonly kind: 'askAgain'; readonly who: readonly string[] }
+  /**
+   * Someone else's turn (a review, a rule of the repository): only GitHub has the next step.
+   * `who`: the people it waits for, when they are known.
+   */
+  | { readonly kind: 'elsewhere'; readonly who: readonly string[] }
   /** It can be merged. `work`: remarks that do not stand in the way. */
   | { readonly kind: 'merge'; readonly work: OpenWork | null }
   | { readonly kind: 'closed' }
@@ -165,22 +182,30 @@ export function nextOf(input: NextInput): NextStep {
   }
   if (input.agent && blocks(work, detail)) return { kind: 'fix', work, again };
   if (detail.blockedReason === 'conflicts' || detail.blockedReason === 'checksFailed') {
-    return { kind: 'elsewhere' };
+    return { kind: 'elsewhere', who: [] };
   }
   if (detail.draft) return { kind: 'ready' };
-  if (detail.blockedReason === 'changesRequested') return { kind: 'elsewhere' };
+  if (detail.blockedReason === 'changesRequested') {
+    const asked = askedBy(detail, input.self);
+    const who = asked.flatMap((review) => review.author ?? []);
+    const answered = moved && asked.every((review) => sent.ids.has(`review:${review.id}`));
+    const waits = who.every((name) => detail.requestedReviewers.includes(name));
+    if (waits) return { kind: 'elsewhere', who };
+    return answered ? { kind: 'askAgain', who } : { kind: 'elsewhere', who: [] };
+  }
   if (detail.mergeableState === 'behind') return { kind: 'update' };
   if (detail.blockedReason === 'checksPending') {
     if (input.waiting) return { kind: 'waiting' };
     return detail.reviewDecision === 'reviewRequired' || detail.allowedMergeMethods.length === 0
-      ? { kind: 'elsewhere' }
+      ? { kind: 'elsewhere', who: [] }
       : { kind: 'whenPassed' };
   }
   if (detail.blockedReason === 'unknown' || checksSettleIn(detail, input.now) > 0) {
     return { kind: 'settling' };
   }
   if (detail.blockedReason !== null || detail.allowedMergeMethods.length === 0) {
-    return { kind: 'elsewhere' };
+    const required = detail.blockedReason === 'reviewRequired';
+    return { kind: 'elsewhere', who: required ? detail.requestedReviewers : [] };
   }
   return { kind: 'merge', work: input.agent && some(work) ? work : null };
 }
