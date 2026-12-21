@@ -2549,6 +2549,22 @@ export class AgentsCore {
     return assignedForModel(target.name, id);
   }
 
+  /** A task that failed, handed over once more by the person: to its agent, or to another. */
+  async taskAgain(id: string, to: string | null): Promise<void> {
+    const task = this.delegations.get(id);
+    if (task === null) throw new AgentsError('agents.not_found', 'That task is gone');
+    if (isOpen(task)) throw new AgentsError('agents.refused', 'That task is still open');
+    const target = this.require(to ?? task.toAgentId);
+    await this.#assign({
+      agentId: task.fromAgentId,
+      threadId: task.fromThreadId,
+      agent: target.id,
+      task: task.task,
+      // The same agent goes on in the same conversation and on the same card.
+      followUp: target.id === task.toAgentId,
+    });
+  }
+
   // --------------------------------------------------------- the chief's plans
 
   /** The team as a plan of the chief's works with it (`host/goals`). */

@@ -61,6 +61,9 @@ export const goalStrings = defineStrings({
     owner: 'Who does it',
     inCode: (project: string) => `Code · ${project}`,
 
+    // What came of today's work, from the chief's tile
+    today: 'Today',
+
     // Above the message field while the plan is out of sight
     showPlan: (title: string) => `Show ${title}`,
     needsYou: (count: number) => (count === 1 ? '1 needs you' : `${count} need you`),
@@ -148,6 +151,8 @@ export const goalStrings = defineStrings({
     cancel: 'Cancelar',
     owner: 'Quién la hace',
     inCode: (project: string) => `Código · ${project}`,
+
+    today: 'Hoy',
 
     showPlan: (title: string) => `Ver ${title}`,
     needsYou: (count: number) => (count === 1 ? '1 pendiente' : `${count} pendientes`),

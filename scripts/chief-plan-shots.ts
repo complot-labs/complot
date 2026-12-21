@@ -267,6 +267,7 @@ const { app, page } = await launchApp({
     'appearance.accent': 'custom',
     'appearance.accentColor': '#e07a3f',
     'appearance.backdropColor': 'accent',
+    'appearance.textSize': 85,
     'general.language': language,
     'workspace.section': 'code',
   },

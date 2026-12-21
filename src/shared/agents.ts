@@ -1351,6 +1351,11 @@ export interface RoomMessage {
 
 export interface AgentsDomain {
   methods: {
+    /**
+     * The person has a task of the chief's that failed done after all: by the same agent, in the
+     * same conversation (`to: null`), or by another. The chief hears its answer as any other.
+     */
+    taskAgain: { params: { readonly id: string; readonly to: string | null }; result: void };
     list: { params: undefined; result: readonly Agent[] };
     get: { params: { readonly id: string }; result: Agent | null };
     create: { params: AgentDraft; result: Agent };

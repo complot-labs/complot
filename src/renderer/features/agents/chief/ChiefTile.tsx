@@ -17,6 +17,7 @@ import { AgentFace } from '../AgentFace';
 import { fail, setPaused } from '../actions';
 import { agentPaint } from '../colors';
 import { openAgentDialog } from '../dialogs';
+import { DayPopover, useDay } from '../goals/DayPopover';
 import { type AgentsState, openCreate, selectAgent } from '../store';
 import { agentsStrings } from '../strings';
 import { type TeamState, teamCount } from '../team';
@@ -176,10 +177,14 @@ export function ChiefTile({
   const s = useStrings(chiefStrings);
   const a = useStrings(agentsStrings);
   const [replacing, setReplacing] = useState(false);
+  // What came of the work: its own piece of the line, where nothing waits for the person.
+  const day = useDay();
   if (chief === null) return state.agents.length === 0 ? null : <ChiefInvite state={state} />;
 
   const status = state.statuses[chief.id];
   const words = teamWords(state, team, s);
+  const done = day.filter((task) => task.state === 'done').length;
+  const showsDay = words.needs === null && done > 0;
   const selected = state.roomId === null && state.selectedId === chief.id;
   const menu = (
     <>
@@ -218,9 +223,11 @@ export function ChiefTile({
             type="button"
             className="ch-tile-hit ag-row-hit"
             aria-current={selected ? 'true' : undefined}
+            aria-label={s.teamLine(chief.name, words.line)}
             onClick={() => selectAgent(chief.id)}
-          >
-            <AgentFace agent={chief} status={status} size={40} />
+          />
+          <span className="ch-tile-body">
+            <AgentFace agent={chief} status={status} size={40} hint={false} />
             <span className="ch-tile-text">
               <span className="ch-tile-line">
                 <span className="ch-tile-name">{chief.name}</span>
@@ -229,10 +236,12 @@ export function ChiefTile({
               <span className="ch-tile-team" data-team>
                 {words.needs !== null && <span className="ch-tile-needs">{words.needs}</span>}
                 {words.needs !== null && words.rest !== '' && ' ·\u00a0'}
-                {words.needs === null ? words.line : words.rest}
+                {words.needs !== null || (showsDay && words.rest === '') ? words.rest : words.line}
+                {showsDay && words.rest !== '' && ' ·\u00a0'}
+                {showsDay && <DayPopover day={day} label={s.teamDone(done)} />}
               </span>
             </span>
-          </button>
+          </span>
         </div>
       </ContextMenu>
       <ReplaceDialog

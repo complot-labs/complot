@@ -12,6 +12,7 @@ export const chiefStrings = defineStrings({
     teamLimited: (count: number) =>
       count === 1 ? '1 at its plan limit' : `${count} at their plan limit`,
     teamQuiet: 'All quiet',
+    teamDone: (count: number) => `${count} done today`,
     teamLine: (name: string, line: string) => `${name} ·\u00a0${line}`,
     replaceChief: 'Choose who leads',
     replaceTitle: 'Choose who leads',
@@ -192,6 +193,7 @@ export const chiefStrings = defineStrings({
     teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
     teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',
+    teamDone: (count: number) => (count === 1 ? '1 lista hoy' : `${count} listas hoy`),
     teamLine: (name: string, line: string) => `${name} ·\u00a0${line}`,
     replaceChief: 'Elegir quién dirige',
     replaceTitle: 'Elegir quién dirige',

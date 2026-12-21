@@ -13,7 +13,8 @@
     container: plan / inline-size;
     display: flex;
     flex-direction: column;
-    width: min(100%, 640px);
+    /* The column's own width: its edges are the text's, as a card's in Code are. */
+    width: 100%;
     min-width: 0;
     padding: var(--space-8);
     border-radius: var(--r-xl-smooth);
@@ -369,6 +370,54 @@
   .gl-chip-waits {
     color: var(--warn);
     font-weight: var(--weight-medium);
+  }
+
+  /* ── What came of today's work ────────────────────────────────────────── */
+  .gl-day {
+    display: flex;
+    flex-direction: column;
+    width: 344px;
+    max-width: 100%;
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .gl-day-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-8);
+    width: 100%;
+    min-height: 30px;
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-align: start;
+    cursor: default;
+    &:hover {
+      background: var(--fill-1);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  .gl-day-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gl-day-meta {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   /* ── In Code: who started a thread ────────────────────────────────────── */

@@ -72,9 +72,36 @@
       background: var(--fill-2);
     }
   }
+  /* The whole tile opens the conversation; what it says stands over that, and only the day in
+     its line is a control of its own. */
   .ch-tile-hit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .ch-tile-body {
+    display: flex;
+    flex: 1;
+    align-items: center;
     gap: var(--space-12);
+    min-width: 0;
     padding: var(--space-12);
+    pointer-events: none;
+  }
+  .ch-tile-day {
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+    border-radius: var(--r-xs);
+    color: var(--text);
+    pointer-events: auto;
+    cursor: default;
+    &:is(:hover, [data-popup-open]) {
+      background: var(--fill-2);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
   }
   .ch-tile-text {
     display: flex;
@@ -743,7 +770,7 @@
     display: flex;
     align-items: flex-start;
     gap: var(--space-12);
-    width: min(100%, 460px);
+    width: 100%;
     min-width: 0;
     padding: var(--space-12);
     border-radius: var(--r-xl-smooth);
@@ -872,22 +899,17 @@
       color: var(--bad-chip);
     }
   }
-  /* An answer, set off by a line as a quote is. */
+  /* An answer, as it was written, set off by a line as a quote is. */
   .ch-task-answer {
-    display: -webkit-box;
     align-self: stretch;
+    min-width: 0;
     margin-top: var(--space-2);
-    padding-inline-start: var(--space-8);
-    overflow: hidden;
+    padding-inline-start: var(--space-12);
     box-shadow: inset var(--hair) 0 0 var(--line-strong);
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
+    color: var(--text);
+    pointer-events: auto;
   }
-  :is(.ch-task-line, .ch-task-more-text, .ch-task-answer)[data-whole] {
+  :is(.ch-task-line, .ch-task-more-text)[data-whole] {
     display: block;
     -webkit-line-clamp: none;
   }

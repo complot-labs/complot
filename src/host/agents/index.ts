@@ -632,6 +632,12 @@ export default defineDomain('agents', {
     const appsChanged = () => ctx.emit('appsChanged', core.apps.list());
 
     return {
+      taskAgain: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.taskAgain(id(p.id), p.to === null || p.to === undefined ? null : id(p.to, 'to')),
+        );
+      },
       list: () => core.list(),
       get: (params) => core.get(id(obj(params).id)),
       create: (params) => guard(() => core.create(draftOf(params))),
