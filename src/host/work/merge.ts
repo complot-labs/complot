@@ -361,12 +361,36 @@ async function requireShown(git: GitRunner, folder: string, base: Base): Promise
   }
 }
 
+/** Which of these files hold exactly what the merge would have written there. */
+async function writtenByIt(git: GitRunner, folder: string, plan: Prepared): Promise<Set<string>> {
+  const fields = await git.nulFields(
+    folder,
+    ['diff-tree', '-r', '-z', '--raw', '--no-abbrev', '--no-renames', plan.base.commit, plan.tree],
+    { noOptionalLocks: true },
+  );
+  const files: { path: string; blob: string }[] = [];
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const blob = (fields[at] ?? '').split(' ')[3] ?? '';
+    const path = fields[at + 1] ?? '';
+    const there = await lstat(join(folder, path)).catch(() => null);
+    // One path a line is how the question is put; a name with a line break stays untouched.
+    if (there?.isFile() === true && !/[\r\n]/.test(path)) files.push({ path, blob });
+  }
+  if (files.length === 0) return new Set();
+  const { stdout } = await git.run({
+    cwd: folder,
+    args: ['hash-object', '--stdin-paths'],
+    input: `${files.map((file) => file.path).join('\n')}\n`,
+  });
+  const now = stdout.toString('utf8').trim().split(/\r?\n/);
+  return new Set(files.filter((file, at) => file.blob === now[at]).map((file) => file.path));
+}
+
 /**
- * A merge that git began and could not finish (a hook refused it, a file was held open): the
- * folder goes back to how it stood. It writes only the merge's own files, each of which was as
- * the base's commit has it, or not there at all, a moment before (`folderBlock`, under the same
- * lock); the files it deletes are among the last ones, so all it can delete is what this merge
- * wrote. Every other file of the folder is left alone.
+ * A merge that git refused at the last moment, or began and could not finish (a hook refused it,
+ * a file was held open): the folder goes back to how it stood. On disk it touches only the
+ * merge's own files, and of those only one that is missing or holds exactly what this merge
+ * writes. A file with anything else in it was saved by someone since it was looked at: it stays.
  */
 async function putBack(git: GitRunner, folder: string, plan: Prepared): Promise<void> {
   const gitDir = (
@@ -378,22 +402,28 @@ async function putBack(git: GitRunner, folder: string, plan: Prepared): Promise<
   const now = (await git.text(folder, ['rev-parse', 'HEAD'])).trim();
   // It did go through (a hook that runs after the merge failed): it stands.
   if (now !== plan.base.commit) return;
-  const held = plan.touched.filter((file) => file.status !== 'A').map((file) => file.path);
-  if (held.length > 0) {
+  const ours = await writtenByIt(git, folder, plan);
+  const restore = async (paths: readonly string[], where: readonly string[]): Promise<void> => {
+    if (paths.length === 0) return;
     await git.run({
       cwd: folder,
       args: [
         'restore',
         `--source=${plan.base.commit}`,
-        '--staged',
-        '--worktree',
+        ...where,
         '--pathspec-from-file=-',
         '--pathspec-file-nul',
       ],
-      input: held.map((path) => `:(literal)${path}`).join('\0'),
+      input: paths.map((path) => `:(literal)${path}`).join('\0'),
       okCodes: [0, 1, 128],
     });
-  }
+  };
+  const held = plan.touched.filter((file) => file.status !== 'A').map((file) => file.path);
+  await restore(held, ['--staged']);
+  await restore(
+    held.filter((path) => ours.has(path) || !existsSync(join(folder, path))),
+    ['--worktree'],
+  );
   for (const file of plan.touched) {
     if (file.status !== 'A') continue;
     // A name that only changed its case is the base's own file, restored above.
@@ -403,7 +433,11 @@ async function putBack(git: GitRunner, folder: string, plan: Prepared): Promise<
       args: ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', `:(literal)${file.path}`],
       okCodes: [0, 1, 128],
     });
-    await rm(join(folder, file.path), { force: true }).catch(() => undefined);
+    if (ours.has(file.path)) await rm(join(folder, file.path), { force: true }).catch(() => {});
+  }
+  // Git takes nothing back over a file someone saved meanwhile: the merge is then only forgotten.
+  if (existsSync(join(gitDir, 'MERGE_HEAD'))) {
+    await git.run({ cwd: folder, args: ['merge', '--quit'], okCodes: [0, 1, 128] });
   }
 }
 

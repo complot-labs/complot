@@ -244,6 +244,51 @@ describe('merging into the folder that shows the base', { timeout: 120_000 }, ()
     expect(s.read('README.md')).toBe('my own unfinished words\n');
   });
 
+  it('never touches what he saves between the look and the merge', async () => {
+    // Forward and as a real merge: git refuses at the last moment, and the cleanup leaves his files.
+    for (const real of [false, true]) {
+      const s = scene();
+      box.write(s.tree, 'notes.txt', 'the thread’s words\n');
+      box.write(s.tree, 'new.txt', 'from the thread\n');
+      commit(s.tree, 'Two files');
+      if (real) {
+        box.write(s.root, 'other.txt', 'the base went on\n');
+        commit(s.root, 'Other');
+      }
+      const before = s.head('main');
+      const prepared = await plan(s);
+      expect(prepared.block).toBeNull();
+      box.write(s.root, 'notes.txt', 'saved this instant\n');
+      box.write(s.root, 'new.txt', 'his own new file\n');
+      await expect(applyMerge(git, s.tree, prepared, 'Merge')).rejects.toThrow();
+      expect(s.head('main')).toBe(before);
+      expect(s.read('notes.txt')).toBe('saved this instant\n');
+      expect(s.read('new.txt')).toBe('his own new file\n');
+      expect(box.git(s.root, 'diff', '--cached', '--name-only')).toBe('');
+    }
+  });
+
+  it('keeps what he saves while a hook that refuses the merge runs, and leaves no merge open', async () => {
+    const s = scene();
+    box.write(s.tree, 'notes.txt', 'the thread’s words\n');
+    box.write(s.tree, 'new.txt', 'from the thread\n');
+    commit(s.tree, 'Two files');
+    box.write(s.root, 'other.txt', 'the base went on\n');
+    commit(s.root, 'Other');
+    const before = s.head('main');
+    box.write(
+      s.root,
+      '.git/hooks/commit-msg',
+      '#!/bin/sh\nprintf "saved meanwhile\\n" > new.txt\nexit 1\n',
+    );
+    await expect(applyMerge(git, s.tree, await plan(s), 'Merge')).rejects.toThrow();
+    expect(s.head('main')).toBe(before);
+    expect(s.read('new.txt')).toBe('saved meanwhile\n');
+    expect(s.read('notes.txt')).toBe('one\ntwo\nthree\nfour\nfive\nsix\nseven\n');
+    expect(existsSync(join(s.root, '.git/MERGE_HEAD'))).toBe(false);
+    expect(box.git(s.root, 'diff', '--cached', '--name-only')).toBe('');
+  });
+
   it('has nothing to do twice', async () => {
     const s = scene();
     box.write(s.tree, 'new.txt', 'new\n');
