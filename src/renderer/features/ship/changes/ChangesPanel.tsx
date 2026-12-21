@@ -32,8 +32,8 @@ import {
   Skeleton,
   toast,
 } from '../../../ui';
+import { report } from '../../code/actions';
 import {
-  messageTarget,
   type PanelRequest,
   type ThreadContext,
   type TurnSnapshots,
@@ -43,13 +43,30 @@ import { useFolder } from '../store';
 import { shipStrings } from '../strings';
 import { type DiffHandle, DiffView } from './DiffView';
 import { FileList } from './FileList';
+import { NotesBar } from './NotesBar';
+import {
+  type LineNote,
+  MAX_NOTES,
+  type NoteScope,
+  noteOnFile,
+  noteOnLines,
+  toolPathOf,
+} from './notes';
+import {
+  addNote,
+  addNotesToMessage,
+  canAddToMessage,
+  editNote,
+  removeNotes,
+  sendNotes,
+  useThreadNotes,
+} from './notes-store';
 import {
   buildRows,
   type FileModel,
   findMatches,
   type Layout,
   type Metrics,
-  noteTarget,
   type Row,
 } from './rows';
 import { filterFiles, treeOrder } from './tree';
@@ -82,6 +99,7 @@ const TREE = 248;
 const SPLIT_MIN = 620;
 
 const NO_LINES: ReadonlyMap<number, readonly DiffLine[]> = new Map();
+const NO_NOTES: readonly LineNote[] = [];
 
 /** What was marked as looked at, per thread and scope: a file stays marked until it changes. */
 const viewedStore = new Map<string, Map<string, string>>();
@@ -353,7 +371,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const canSplit = (wide ? width - TREE : width) >= SPLIT_MIN;
   const layout: Layout = wantSplit && canSplit ? 'split' : 'unified';
   const metrics = useMemo<Metrics>(
-    () => ({ line: cell.line, file: 36, hunk: 28, note: 40, space: 12 }),
+    () => ({ line: cell.line, file: 36, hunk: 28, note: 40, space: 12, kept: 32 }),
     [cell.line],
   );
   // A new file is one hunk and the file's own actions are the ones that apply: its hunk
@@ -366,12 +384,25 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
         .join('\n'),
     [status],
   );
+  // The thread's notes: those of this view are drawn under their lines.
+  const notes = useThreadNotes(threadId);
+  const notesByFile = useMemo(() => {
+    const map = new Map<string, LineNote[]>();
+    for (const note of notes) {
+      const list = map.get(note.path) ?? [];
+      list.push(note);
+      map.set(note.path, list);
+    }
+    return map;
+  }, [notes]);
   const model = useMemo(() => {
     const untracked = new Set(untrackedKey === '' ? [] : untrackedKey.split('\n'));
     return buildRows(models, layout, metrics, {
       hunkActions: (path) => scopeId === 'uncommitted' && !untracked.has(path),
+      // An old commit is not the local work a note asks to change.
+      notes: (path) => (scopeId === 'commits' ? NO_NOTES : (notesByFile.get(path) ?? NO_NOTES)),
     });
-  }, [models, layout, metrics, scopeId, untrackedKey]);
+  }, [models, layout, metrics, scopeId, untrackedKey, notesByFile]);
 
   // A file asked for by name: opened if it was folded, then brought to the top.
   useEffect(() => {
@@ -582,20 +613,66 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           );
         };
 
-  const [canNote, setCanNote] = useState(() => messageTarget(threadId) !== null);
-  const checkTarget = (): void => setCanNote(messageTarget(threadId) !== null);
+  // Notes are written on the local work: a turn's changes, the uncommitted ones, the branch's.
+  const canNote = scopeId !== 'commits';
+  const [canAdd, setCanAdd] = useState(() => canAddToMessage(threadId));
+  const checkTarget = (): void => setCanAdd(canAddToMessage(threadId));
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again whenever the tab comes to the front
   useEffect(checkTarget, [threadId, active]);
 
-  const onNote = (path: string, lines: readonly DiffLine[], note: string): void => {
-    const target = messageTarget(threadId);
-    const where = noteTarget(lines);
-    if (target === null || where === null) {
-      toast({ text: s.couldNot, tone: 'error' });
-      return;
-    }
-    target.add({ kind: 'selection', path, ...where, note });
-    toast({ text: s.noteAdded, tone: 'ok', id: 'ship.note' });
+  const noteScope = (): NoteScope =>
+    scopeId === 'turn' && turn !== null
+      ? { kind: 'turn', turnId: turn.turnId }
+      : scopeId === 'branch'
+        ? { kind: 'branch' }
+        : { kind: 'uncommitted' };
+  const noteFields = (path: string, note: string) => ({
+    path,
+    toolPath: toolPathOf(data.summary?.root ?? folder, folder, path),
+    note,
+    scope: noteScope(),
+    now: Date.now(),
+  });
+  const keep = (note: LineNote | null): void => {
+    if (note === null) toast({ text: s.couldNot, tone: 'error' });
+    else if (!addNote(threadId, note)) toast({ text: s.notesFull(MAX_NOTES), tone: 'error' });
+  };
+  const onNote = (path: string, lines: readonly DiffLine[], note: string): void =>
+    keep(noteOnLines(lines, noteFields(path, note)));
+  const onNoteFile = (path: string, note: string): void => keep(noteOnFile(noteFields(path, note)));
+  const onEditNote = useCallback(
+    (id: string, note: string): void => editNote(threadId, id, note),
+    [threadId],
+  );
+  const onRemoveNote = useCallback((id: string): void => removeNotes(threadId, [id]), [threadId]);
+
+  // A note picked from the bar's list: its view comes to the front, then the note into view.
+  const [wantedNote, setWantedNote] = useState<string | null>(null);
+  const showNote = (note: LineNote): void => {
+    if (note.scope.kind === 'turn') {
+      setPicked('turn');
+      setTurnId(note.scope.turnId);
+    } else setPicked(note.scope.kind);
+    setCommit(null);
+    setShowFiles(false);
+    if (collapsed.has(note.path)) onToggleFile(note.path);
+    setWantedNote(note.id);
+  };
+  useEffect(() => {
+    if (wantedNote === null) return;
+    const index = model.rows.findIndex((row) => row.key === `k:${wantedNote}`);
+    if (index < 0) return;
+    handle.current?.revealRow(index);
+    setWantedNote(null);
+  }, [wantedNote, model]);
+
+  const [sending, setSending] = useState(false);
+  const sendNow = (): void => {
+    if (sending) return;
+    setSending(true);
+    sendNotes(threadId, notes)
+      .catch((error: unknown) => report(error))
+      .finally(() => setSending(false));
   };
 
   const undoTurn = (): void => {
@@ -749,6 +826,9 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           }
           onLoad={data.load}
           onNote={onNote}
+          onNoteFile={onNoteFile}
+          onEditNote={onEditNote}
+          onRemoveNote={onRemoveNote}
           onTopFile={setTopFile}
         />
       </>
@@ -917,6 +997,20 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
         </div>
       )}
       <div className="ship-body">{main}</div>
+      {notes.length > 0 && (
+        <NotesBar
+          notes={notes}
+          words={s}
+          sending={sending}
+          canAdd={canAdd}
+          onShow={showNote}
+          onRemove={onRemoveNote}
+          onAddToMessage={() => {
+            if (!addNotesToMessage(threadId, notes)) checkTarget();
+          }}
+          onSend={sendNow}
+        />
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import type {
   SpawnedProcess,
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
+import { selectionText } from '../../../../shared/line-notes';
 import type {
   Attachment,
   PersonRequest,
@@ -155,11 +156,8 @@ function attachmentNote(attachment: Attachment): string {
     case 'image':
     case 'file':
       return `Attached file: ${attachment.path}`;
-    case 'selection': {
-      const lines = `${attachment.path}:${attachment.startLine}-${attachment.endLine}`;
-      const note = attachment.note === null ? '' : `\n${attachment.note}`;
-      return `${lines}\n\`\`\`\n${attachment.text}\n\`\`\`${note}`;
-    }
+    case 'selection':
+      return selectionText(attachment);
   }
 }
 

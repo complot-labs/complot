@@ -1,4 +1,5 @@
 import type { Attachment } from '../../../../shared/sessions';
+import { noteLabel } from '../attachments';
 import type { ComposerChip, ComposerDraft } from '../types';
 
 /**
@@ -313,10 +314,15 @@ export function chipText(chip: ComposerChip): string {
       return chip.name;
     case 'text':
       return chip.text;
+    case 'note':
+      return noteLabel(chip.selection);
   }
 }
 
-/** The document as plain text: what a copy puts on the clipboard and what a send writes. */
+/**
+ * The document as plain text: what a copy puts on the clipboard and what a
+ * send writes. `notes: false` leaves out the places of the notes.
+ */
 export function plainText(doc: Doc): string {
   if (!doc.text.includes(SLOT)) return doc.text;
   let index = 0;
@@ -324,6 +330,34 @@ export function plainText(doc: Doc): string {
     const chip = doc.chips[index++];
     return chip === undefined ? '' : chipText(chip);
   });
+}
+
+/**
+ * The words a send carries. A note's card already says where it points, so the
+ * places of the notes that open the message (with only white space among them,
+ * as "Add to message" leaves them) are left out; a place after the first words
+ * stays, as the words may refer to it.
+ */
+function messageText(doc: Doc): string {
+  const parts: (string | ComposerChip)[] = [];
+  const pieces = doc.text.split(SLOT);
+  pieces.forEach((piece, index) => {
+    parts.push(piece);
+    const chip = index < pieces.length - 1 ? doc.chips[index] : undefined;
+    if (chip !== undefined) parts.push(chip);
+  });
+  let start = 0;
+  let notes = false;
+  for (; start < parts.length; start++) {
+    const part = parts[start] as string | ComposerChip;
+    if (typeof part === 'string' ? part.trim() !== '' : part.kind !== 'note') break;
+    if (typeof part !== 'string') notes = true;
+  }
+  if (!notes) start = 0;
+  const kept = parts.slice(start).map((part) => (typeof part === 'string' ? part : chipText(part)));
+  // The words that followed the dropped places start the message, without the space before them.
+  if (start > 0 && kept.length > 0) kept[0] = (kept[0] as string).replace(/^[ \t]+/, '');
+  return kept.join('');
 }
 
 /** Nothing to send: no chip and only white space. */
@@ -344,12 +378,17 @@ export interface OutgoingMessage {
 /**
  * The message a send hands over. Mentions and folded pastes are part of the
  * text; files and pictures travel as attachments, once each, and leave their
- * name where they stood.
+ * name where they stood. A note travels as its lines with the note, and
+ * leaves its place in the text only among the person's words.
  */
 export function toMessage(doc: Doc): OutgoingMessage {
   const attachments: Attachment[] = [];
   const seen = new Set<string>();
   for (const chip of doc.chips) {
+    if (chip.kind === 'note') {
+      attachments.push(chip.selection);
+      continue;
+    }
     if (chip.kind !== 'file' && chip.kind !== 'image') continue;
     const key = `${chip.kind}:${chip.path}`;
     if (seen.has(key)) continue;
@@ -357,7 +396,7 @@ export function toMessage(doc: Doc): OutgoingMessage {
     attachments.push({ kind: chip.kind, path: chip.path, name: chip.name });
   }
   // Blank lines at the top and white space at the end say nothing; indentation is kept.
-  const text = plainText(doc)
+  const text = messageText(doc)
     .replace(/^(?:[ \t]*\n)+/, '')
     .trimEnd();
   return { text, attachments };

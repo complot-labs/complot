@@ -833,10 +833,31 @@
     & > .ui-mid {
       flex: 0 1 auto;
     }
-    & > span:last-child {
+    & > .th-selection-lines {
       flex: none;
       color: var(--text-3);
       font-variant-numeric: tabular-nums;
+    }
+  }
+  /* A note's card: wide enough for its first lines, never the whole message's width. */
+  .th-selection[data-note] {
+    width: 360px;
+    max-width: 100%;
+  }
+  .th-selection-quote {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-inline-start: var(--space-6);
+    box-shadow: inset var(--hair) 0 0 var(--line-strong);
+    color: var(--text-3);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    & > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: pre;
     }
   }
   .th-selection-note {
