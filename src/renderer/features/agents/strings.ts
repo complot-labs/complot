@@ -439,6 +439,7 @@ export const agentsStrings = defineStrings({
     routineWhere: 'Conversation',
     routineWhereMain: 'Main',
     routineWhereOwn: 'Its own',
+    routineWhereEach: 'New each time',
     routineCreate: 'Create routine',
     routineSave: 'Save',
     routineEdit: 'Edit',
@@ -446,6 +447,7 @@ export const agentsStrings = defineStrings({
     routineDelete: 'Delete',
     routineDeleteTitle: (name: string) => `Delete the routine “${name}”?`,
     routineDeleteBody: 'It stops running. Its past runs stay in the conversation.',
+    routineDeleteBodyEach: 'It stops running. The conversations of its past runs are deleted.',
     routineRunNow: 'Run now',
     routineActive: (name: string) => `${name} is active`,
     routineRunning: 'running now',
@@ -527,6 +529,7 @@ export const agentsStrings = defineStrings({
     siteInvalid: 'Write a site like example.com',
     // Money in its browser: its own choice, at every level. Without asking needs the level
     // that asks nothing.
+    personSetup: (tool: string) => `Use my ${tool} setup`,
     spending: 'Spending',
     spendingAsk: 'Ask every time',
     spendingWithout: 'Without asking',
@@ -1034,6 +1037,7 @@ export const agentsStrings = defineStrings({
     routineWhere: 'Conversación',
     routineWhereMain: 'Principal',
     routineWhereOwn: 'Propia',
+    routineWhereEach: 'Nueva cada vez',
     routineCreate: 'Crear rutina',
     routineSave: 'Guardar',
     routineEdit: 'Editar',
@@ -1041,6 +1045,8 @@ export const agentsStrings = defineStrings({
     routineDelete: 'Eliminar',
     routineDeleteTitle: (name: string) => `¿Eliminar la rutina «${name}»?`,
     routineDeleteBody: 'Deja de ejecutarse. Sus ejecuciones pasadas siguen en la conversación.',
+    routineDeleteBodyEach:
+      'Deja de ejecutarse. Las conversaciones de sus ejecuciones pasadas se borran.',
     routineRunNow: 'Ejecutar ahora',
     routineActive: (name: string) => `${name} está activa`,
     routineRunning: 'en ejecución',
@@ -1118,6 +1124,7 @@ export const agentsStrings = defineStrings({
     siteRule: (origin: string) => `Regla para ${origin}`,
     siteRemove: 'Quitar la regla',
     siteInvalid: 'Escribir un sitio como example.com',
+    personSetup: (tool: string) => `Usar mi configuración de ${tool}`,
     spending: 'Gastos',
     spendingAsk: 'Preguntar siempre',
     spendingWithout: 'Sin preguntar',

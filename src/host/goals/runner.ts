@@ -281,6 +281,24 @@ export class GoalRunner {
       ]);
   }
 
+  /** What each conversation was last told of its plans. */
+  readonly #noted = new Map<string, string>();
+
+  /**
+   * How a conversation's plans stand, to go behind the next message in it when that changed: the
+   * chief answers "how is it going" without looking. A message that wakes it says it itself.
+   */
+  noteFor(threadId: string): string | null {
+    const goals = [...this.#running.values()].filter((goal) => goal.threadId === threadId);
+    const now = goals
+      .flatMap((goal) => [`"${goal.title}"`, ...this.view(goal).tasks.map(taskLineForModel)])
+      .join('\n');
+    if (now === (this.#noted.get(threadId) ?? '')) return null;
+    this.#noted.set(threadId, now);
+    if (now === '' || goals.some((goal) => goal.wake !== null)) return null;
+    return `(Your plans now:\n${now})`;
+  }
+
   /** The running plans, for what in them waits for the person. */
   waiting(): Goal[] {
     return [...this.#running.values()].map((goal) => this.view(goal));

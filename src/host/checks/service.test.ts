@@ -77,6 +77,7 @@ function harness(folder: string, found: readonly CheckSpec[]) {
       startThread: async () => undefined as never,
       carry: async () => null,
       turns: () => [],
+      leaveWorktree: async () => false,
     }),
     projectPath: async () => folder,
     detect: async (): Promise<Detected> => ({ found, unready: [] }),

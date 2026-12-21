@@ -14,6 +14,8 @@ export const dockStrings = defineStrings({
     terminal: 'Terminal',
     browser: 'Browser',
     preparing: 'Preparing the workspace…',
+    /** The thread's worktree was cleaned up: its next message makes it again. */
+    folderAtRest: 'The folder comes back with the next message',
     group: 'Side panel',
     nextTab: 'Next panel tab',
     previousTab: 'Previous panel tab',
@@ -49,6 +51,7 @@ export const dockStrings = defineStrings({
     terminal: 'Terminal',
     browser: 'Navegador',
     preparing: 'Preparando el espacio de trabajo…',
+    folderAtRest: 'La carpeta vuelve con el próximo mensaje',
     group: 'Panel lateral',
     nextTab: 'Pestaña siguiente del panel',
     previousTab: 'Pestaña anterior del panel',

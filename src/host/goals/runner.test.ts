@@ -703,6 +703,22 @@ describe('the level a plan was asked at', () => {
   });
 });
 
+describe('what the chief hears without asking', () => {
+  it('is how its plans stand, once per change, and never twice what a wake says', async () => {
+    const w = await world();
+    expect(w.runner.noteFor('main')).toBeNull();
+    await w.plan([task('a', to('Scout')), task('b', to('Rita'), { after: [1] })]);
+    expect(w.runner.noteFor('main')).toBe(
+      '(Your plans now:\n"Spring sale"\n1. a (Scout): working\n2. b (Rita): after 1)',
+    );
+    expect(w.runner.noteFor('main')).toBeNull();
+    expect(w.runner.noteFor('other')).toBeNull();
+    await w.answers('Scout', 'A');
+    expect(w.wakes).toHaveLength(1);
+    expect(w.runner.noteFor('main')).toBeNull();
+  });
+});
+
 describe('a restart', () => {
   it('goes on from what is kept: tasks at work, and a reading that was lost', async () => {
     const first = await world();

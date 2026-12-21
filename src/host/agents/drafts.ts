@@ -581,44 +581,41 @@ const textOrNull = (value: unknown): string | null =>
 export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptions> {
   return {
     id: 'replies',
-    instructions:
-      'Prepare a reply to a mail for the person. It is kept as a card they read, change and send with one press; you never send it. A reply states only what the mail itself, the person’s own words or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work, yes or no), do not guess and do not write as if you knew: ask the person one question, and prepare the reply after their answer.',
     parseOptions: parseWaitOptions,
     tools: [
       {
         name: 'prepare_reply',
         description:
-          'Prepare a reply to a mail you read, for the person to send. Nothing is sent: they read it, may change it and press Send. Use it instead of sending a reply yourself. The reply may state only what the mail itself, the person’s own words or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work, yes or no), do not guess and do not write it as if you knew: ask the person one question first, and prepare the reply after their answer.',
+          'Prepare a reply to a mail as a card the person may change and sends with one press; you never send it. It states only what the mail, the person or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work), do not guess: ask them first, and prepare it after their answer.',
         inputSchema: {
           type: 'object',
           properties: {
             app: {
               type: 'string',
               maxLength: 100,
-              description: 'The connected app the mail came from.',
+              description: 'The connected app it came from.',
             },
             to: { type: 'string', maxLength: 500 },
             subject: { type: 'string', maxLength: 300 },
             body: {
               type: 'string',
               maxLength: 20_000,
-              description: 'The reply, as it would be sent.',
             },
             about: {
               type: 'string',
               maxLength: 200,
-              description: 'The mail it answers in a few words: who wrote and about what.',
+              description: 'Who wrote and about what.',
             },
             reply_to: {
               type: 'string',
               maxLength: 300,
-              description: 'The id of the mail it answers, as the app gave it.',
+              description: 'The mail’s id in the app.',
             },
             source: {
               type: 'string',
               maxLength: 120,
               description:
-                'Where a fact the reply states comes from: "answer" when it is the person’s answer, or what you read in a few words with who and when ("Ledger’s report of Dec 12"). Leave it out when the reply states no fact.',
+                'Where a fact it states comes from: “answer” (the person’s), or what you read, with who and when.',
             },
           },
           required: ['app', 'to', 'subject', 'body'],

@@ -235,6 +235,15 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
           )}
         </SettingsRow>
       ))}
+      {provider.capabilities.includes('ownSetup') && (
+        <SettingsRow label={s.personSetup(provider.name)}>
+          <Switch
+            label={s.personSetup(provider.name)}
+            checked={agent.personSetup === true}
+            onCheckedChange={(personSetup) => void updateAgent(agent.id, { personSetup })}
+          />
+        </SettingsRow>
+      )}
       {provider.state !== 'ready' && (
         <p className="ag-detail-note" role="status">
           {reasonOf(provider) ?? s.toolNotReady(provider.name)}

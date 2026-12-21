@@ -631,6 +631,23 @@ export const agentsMigrations: readonly Migration[] = [
     },
   },
   {
+    // A run of a routine that starts anew each time made its own conversation (`fresh`): it is
+    // the routine's, not the agent's, and goes with the run.
+    name: 'runs-with-their-own-conversation',
+    up: `
+      ALTER TABLE agents_runs ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX agents_runs_fresh ON agents_runs(thread_id) WHERE fresh = 1;
+    `,
+  },
+  {
+    // Whether an agent's sessions carry the person's own setup of the coding tool. Off for all,
+    // the ones that exist too: it travelled in front of every turn they took.
+    name: 'agents-without-the-persons-setup',
+    up: `
+      ALTER TABLE agents_agents ADD COLUMN person_setup INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
     // A task of one of the chief's plans (`host/goals`): the plan follows it, not the chief.
     name: 'delegations-of-plans',
     up: `

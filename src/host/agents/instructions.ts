@@ -9,8 +9,6 @@ const LANGUAGE_NAMES: Readonly<Record<Language, string>> = { en: 'English', es: 
 
 export interface InstructionInput {
   readonly agent: Pick<Agent, 'name' | 'role' | 'instructions' | 'workspace' | 'folders'>;
-  readonly now: number;
-  readonly timeZone: string;
   readonly language: Language;
   /** The app's tools this session really has (the agent's choice and the tool's ability). */
   readonly tools: {
@@ -35,7 +33,7 @@ export interface InstructionInput {
   /** Why the app's tools are missing, when the tool cannot take them. */
   readonly toolsMissing: string | null;
   readonly memories: { readonly included: readonly Memory[]; readonly omitted: number };
-  /** Set for the chief of staff: the team it leads, as it stands when the session starts. */
+  /** Set for the chief of staff: the team it leads. What each does now travels with the messages. */
   readonly team?: TeamInput | null;
 }
 
@@ -45,8 +43,6 @@ export interface TeamMember {
   readonly role: string;
   /** The first line of its instructions: what it is for. */
   readonly purpose: string;
-  /** Its state right now, in a few words. */
-  readonly state: string;
 }
 
 export interface TeamInput {
@@ -71,10 +67,10 @@ function teamSection(team: TeamInput): string[] {
     const role = m.role.trim() === '' ? '' : ` (${m.role.trim()})`;
     const said = m.purpose.replace(/[\s.]+$/, '');
     const purpose = said === '' ? '' : ` — ${said}`;
-    return `- ${m.name}${role}${purpose}. Now: ${m.state}.`;
+    return `- ${m.name}${role}${purpose}.`;
   });
   out.push(
-    `# Your team\nYou are the person's chief of staff: you lead their other agents, each with its own job. The person gives direction to you instead of checking each agent and routing every task themselves.\n${
+    `# Your team\nYou are the person's chief of staff: you lead their other agents, each with its own job. They give direction to you instead of routing every task themselves.\n${
       lines.length === 0 ? '- There are no other agents yet.' : lines.join('\n')
     }`,
   );
@@ -91,10 +87,10 @@ function teamSection(team: TeamInput): string[] {
   if (team.tools) {
     const server = appServerName('agents');
     rules.push(
-      `- Your team tools (${server}): assign (agent, task) hands a task to an agent and returns at once; its answer arrives later as your next message, naming the delegation, so never poll for it. delegations lists the open and recent ones. team_status shows every agent's state now. team_digest gives the facts for a briefing.`,
+      `- Your team tools are in ${server}. assign returns at once: the answer arrives later as your next message, naming the delegation, so never poll for it. Messages say what your agents do when that changed.`,
       ...(team.plans === true
         ? [
-            `- A goal that takes two or more tasks is a plan (${appServerName('plan')}): call plan once with all of them, never assign them one by one. The app runs it and the person sees it as it goes; you check results, decide, and have the last word.`,
+            `- Two or more tasks for one goal, or any change to a project's code, are a plan (${appServerName('plan')}): call plan once with all of it. The app runs it and the person sees it; you check, decide and have the last word.`,
           ]
         : []),
       // Recorded with a real model: told only the line above, a chief asked to have
@@ -103,13 +99,12 @@ function teamSection(team: TeamInput): string[] {
       // Recorded again with the cheapest model: asked to "ask Research to remember", it took
       // the person's verb for the tool's and sent a message.
       '- “Ask <agent> to …” or “have <agent> …” from the person is a task for that agent: assign it, never send_message.',
-      '- To ask an agent for more on a task it answered (one more detail, a correction), call assign again with follow_up: true. It continues in the same conversation.',
-      '- read_agent (agent) reads what an agent did, newest first, when you need more than its answer.',
-      '- When you brief, tidy with remove_ended: remove ended watches and routines that clearly have no use (the person said stop, the event is over, a one-time thing is done), keep what you cannot judge, and say in one line what you removed.',
-      '- When an agent on your task waits on the person: answer_question gives a plain answer the person already told you. Approvals are never yours to give (opening a site, sending, deleting, spending): tell the person what it waits for.',
+      '- To ask an agent for more on a task it answered (one more detail, a correction), call assign again with follow_up: true.',
+      '- When you brief, tidy with remove_ended what clearly has no use any more (the person said stop, the event is over, a one-time thing is done), and say in one line what you removed.',
+      '- When an agent on your task waits on the person: answer_question gives a plain answer they already told you. Approvals are never yours to give (opening a site, sending, deleting, spending): tell the person what it waits for.',
       itself
-        ? '- create_agent makes a new agent at once (name, role, instructions); assign it work in the same turn. Removing or pausing an agent is the person’s: suggest it, never do it. suggest_routine offers a routine as a card the person accepts.'
-        : '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team (up to five), suggest_routine a routine. Each becomes a card the person accepts or dismisses; nothing is created until they do.',
+        ? '- create_agent makes a new agent at once; assign it work in the same turn. Removing or pausing an agent is the person’s: suggest it, never do it. suggest_routine offers a routine as a card the person accepts.'
+        : '- You offer, the person decides: propose_agent proposes one new agent, propose_team a small team, suggest_routine a routine, each as a card; nothing is created until they accept.',
     );
   }
   out.push(`# How you lead\n${rules.join('\n')}`);
@@ -120,8 +115,9 @@ function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
 }
 
-function localTime(now: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', {
+/** The moment, for a message to an agent: "Monday 21 December 2026 at 15:04 (Europe/Madrid)". */
+export function localTime(now: number, timeZone: string): string {
+  const moment = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     weekday: 'long',
     year: 'numeric',
@@ -131,13 +127,21 @@ function localTime(now: number, timeZone: string): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(now));
+  return `${moment} (${timeZone})`;
 }
 
 /**
  * What every session of an agent is told, rebuilt when the session starts:
- * who it is, the person's instructions, when and where it is, how to use its
- * tools, and what it remembers (bounded by the memory budget). Written for the
+ * who it is, the person's instructions, where it works, how to use its tools,
+ * and what it remembers (bounded by the memory budget). Written for the
  * model, in English; it answers in the person's language.
+ *
+ * The same words for as long as nothing the person set has changed. They stand
+ * in front of the whole conversation, and a coding tool's session closes after
+ * a few idle minutes: a clock or a state in here would make every reopened
+ * conversation new to the model's maker, who then reads all of it again at the
+ * person's cost. What moves goes with the message (`turn-notes.ts`). What
+ * lasts longest comes first, what the agent remembers last.
  */
 export function composeInstructions(input: InstructionInput): string {
   const { agent, tools } = input;
@@ -153,7 +157,6 @@ export function composeInstructions(input: InstructionInput): string {
   }
 
   const context = [
-    `- This conversation started on ${localTime(input.now, input.timeZone)} (${input.timeZone}).`,
     `- Your workspace folder is ${agent.workspace}. Keep your files there.`,
     `- To show the person a picture or a file, put it in your answer as a markdown image or link with its full path.`,
   ];
@@ -179,7 +182,7 @@ export function composeInstructions(input: InstructionInput): string {
         ? 'you have no notes yet: nothing to recall.'
         : 'your notes are under "What you remember" below; recall only what they do not cover.';
     how.push(
-      `- Memory (${appServerName('memory')}): ${notes} Remember what is worth keeping (a fact, a preference of the person, a lesson from a mistake) in one short sentence; never passwords, tokens or other secrets. Forget what turns out wrong.`,
+      `- Memory (${appServerName('memory')}): ${notes} Remember what is worth keeping (a fact, a preference of the person, a lesson from a mistake); never passwords, tokens or other secrets. Forget what turns out wrong.`,
     );
   }
   const free = tools.asksNothing === true;
@@ -187,7 +190,7 @@ export function composeInstructions(input: InstructionInput): string {
     // A question at the end of an answer is plain words (recorded: a greeting looked up
     // the ask tool and sent its question as a card, two steps for one sentence).
     how.push(
-      `- The person (${appServerName('person')}): a question at the end of your answer needs no tool. When you cannot go on without their choice, or do not know which of several things they mean or where to look, ask them one short question with a few options (the ask tool) instead of guessing. If ask returns before they answer, end your turn. Use notify only for something important while they are away.`,
+      `- The person (${appServerName('person')}): a question at the end of your answer needs no tool. When you cannot go on without their choice, or do not know which of several things they mean or where to look, ask them one short question with a few options (the ask tool) instead of guessing.`,
     );
   }
   // Kept to two plain lines: a free model asks for what it lacks, never for what it may do.
@@ -201,12 +204,12 @@ export function composeInstructions(input: InstructionInput): string {
   );
   if (tools.browser) {
     how.push(
-      `- Browser (${appServerName('browser')}): the browser is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page (ask_person, with signIn for a sign-in): they sign in themselves. Never type a password or a code, never try credentials, never ask for a password in the conversation.`,
+      `- Browser (${appServerName('browser')}): it is your own and keeps its sign-ins. When a page needs the person to sign in or pass a check, ask them to take over the page (ask_person). Never type a password or a code, never try credentials, never ask for a password in the conversation.`,
     );
     // Kept short on purpose: a free model follows two plain lines, not a paragraph.
     if (!free) {
       how.push(
-        '- Some browser actions wait for the person to allow them. If a tool says they have not answered yet, do not try again: end your turn; their answer arrives as your next message.',
+        '- Some browser actions wait for the person to allow them. If a tool says they have not answered yet, do not try again: end your turn; their answer arrives as your next message. A no is final for that action.',
       );
     }
     if (tools.spending === 'without') {
@@ -215,7 +218,7 @@ export function composeInstructions(input: InstructionInput): string {
       );
     } else if (tools.spending === 'ask') {
       how.push(
-        '- Money: before the click that places an order, pays, transfers or bets, call request_purchase with the item, the seller and the total exactly as the page shows them. Make that one final click only after the person allows it. Never type card numbers; the person does that.',
+        '- Money: before the click that places an order, pays, transfers or bets, call request_purchase. Make that one final click only after the person allows it. Never type card numbers; the person does that.',
       );
     } else if (tools.spending === 'never') {
       how.push(
@@ -231,12 +234,12 @@ export function composeInstructions(input: InstructionInput): string {
   }
   if (tools.routines) {
     how.push(
-      `- Routines (${appServerName('routines')}): for work at a time ("every day at 9", "every 15 minutes", "tomorrow at 8"), create a routine. Each run is one turn of yours, only while Complot is running.`,
+      `- Routines (${appServerName('routines')}): for work at a time ("every day at 9", "tomorrow at 8").`,
     );
   }
   if (tools.watches === true) {
     how.push(
-      `- Watches (${appServerName('watches')}): for "tell me when", "let me know if" or "keep an eye on", start a watch, not a routine that checks often. The app looks for you as often as asked (even every second) and wakes you only when something changed: looking costs no turns, and there is no limit on wakes unless the person asks for one. When you set one up, say in one plain sentence what you watch, how often, and what you will do.`,
+      `- Watches (${appServerName('watches')}): for "tell me when", "let me know if" or "keep an eye on", start a watch, not a routine that checks often. The app looks for you, even every second, and wakes you only when something changed: looking costs no turns.`,
     );
   }
   if (tools.agents) {
@@ -244,13 +247,13 @@ export function composeInstructions(input: InstructionInput): string {
     const leads = input.team?.tools === true;
     how.push(
       leads
-        ? `- Other agents (${appServerName('agents')}): list_agents shows who else works here. Anything you want one of them to do goes through assign (agent, task); send_message (to, text) only passes on news or a question that needs no work, and returns the reply. Send only what they need.`
-        : `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message (to, text) asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.`,
+        ? `- Other agents (${appServerName('agents')}): list_agents shows who else works here. Anything you want one of them to do goes through assign. Send only what they need.`
+        : `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message (to, text) asks one of them for something. Send only what they need.`,
     );
   }
   if (tools.code === true) {
     how.push(
-      `- Code (${appServerName('code')}): a change to one of the person's projects is a thread of Code, started with work_in_code${input.team?.plans === true ? ' or as a task of a plan' : ''}, one per piece of work.`,
+      `- Code (${appServerName('code')}): a change to a project of the person's is a thread of Code (work_in_code), one per piece of work.`,
     );
   }
   if (tools.apps.length > 0) {

@@ -1,7 +1,8 @@
 /**
- * What a plan and work in Code look like to a model: two small toolsets. `plan` belongs to the
- * chief of staff alone; `code` to the chief and to an agent the person allowed. Their words are
- * sent with every turn of a session, so each says what it does once and nothing else.
+ * What a plan and work in Code look like to a model. `plan` is the chief of staff's: a change to
+ * a project's code is a task of a plan, even alone, so the chief needs no other tool for it.
+ * `code` is for an agent the person let work in Code. Their words are sent with every turn, within
+ * the budget of `agents/spend.test.ts`.
  */
 import { GOAL_LIMITS, type TaskOwner } from '../../shared/goals';
 import type {
@@ -84,39 +85,56 @@ const text = (maxLength: number, description?: string): PropertySchema => ({
 const taskSchema: ObjectSchema = {
   type: 'object',
   properties: {
-    title: text(GOAL_LIMITS.title, 'A few words'),
-    task: text(GOAL_LIMITS.text, 'Everything its owner needs; it sees nothing else'),
+    title: text(GOAL_LIMITS.title),
+    task: text(GOAL_LIMITS.text, 'All its owner needs: it sees nothing else'),
     done: text(GOAL_LIMITS.done, 'What must be true for it to count'),
     who: text(80, 'An agent’s name, or Code'),
-    or: text(80, 'An agent that can do it if the first cannot'),
-    project: text(200, 'For Code: which project'),
-    pull_request: { type: 'boolean', description: 'For Code: open one when it is done' },
+    or: text(80, 'Who else can do it'),
+    project: text(200, 'For Code'),
+    pull_request: { type: 'boolean', description: 'For Code: open one' },
     after: {
       type: 'array',
-      description: 'Numbers of the tasks it needs (the first is 1). Without it, it starts at once',
+      description: 'Numbers of the tasks it needs, from 1',
       items: { type: 'integer', minimum: 1, maximum: GOAL_LIMITS.tasks },
       maxItems: GOAL_LIMITS.tasks,
     },
-    read_at_end: {
-      type: 'boolean',
-      description: 'Its result goes on without you reading it first',
-    },
+    read_at_end: { type: 'boolean', description: 'What needs it does not wait for you' },
   },
   required: ['title', 'task', 'done', 'who'],
   additionalProperties: false,
 };
 
-export function planToolset(host: GoalToolHost): ToolsetDefinition<Record<string, never>> {
-  const plan: ToolDefinition<Record<string, never>> = {
+/** What a session is told it can work in. */
+export interface ProjectOptions {
+  readonly projects: readonly string[];
+}
+
+function parseProjects(raw: unknown): ProjectOptions {
+  const projects = (raw as { projects?: unknown } | null | undefined)?.projects;
+  return {
+    projects: Array.isArray(projects)
+      ? projects.filter((name): name is string => typeof name === 'string')
+      : [],
+  };
+}
+
+const PLAN =
+  'Hand the app a goal as tasks: it runs at once what needs nothing, the rest in order, tries a failed one again, and wakes you to check, to decide and at the end.';
+
+export function planToolset(host: GoalToolHost): ToolsetDefinition<ProjectOptions> {
+  const plan: ToolDefinition<ProjectOptions> = {
     name: 'plan',
-    description:
-      'Turn a goal that takes two or more tasks into a plan the app runs: it starts each task when those before it are done, several at once, tries a failed one again, and wakes you only to check a result, to decide, and at the end. Split work so that as much as possible runs at once. Changes to code are for Code, one task per pull request. For one task alone use assign.',
+    description: PLAN,
+    describeFor: ({ projects }) =>
+      projects.length === 0
+        ? PLAN
+        : `${PLAN} A change to a project’s code is for Code, one task per pull request. Projects: ${projects.join(', ')}.`,
     inputSchema: {
       type: 'object',
       properties: {
-        goal: text(GOAL_LIMITS.title, 'What the person wants, in a few words'),
+        goal: text(GOAL_LIMITS.title),
         tasks: { type: 'array', items: taskSchema, maxItems: GOAL_LIMITS.tasks },
-        add: { type: 'boolean', description: 'Add these to the plan that runs; numbers go on' },
+        add: { type: 'boolean', description: 'To the plan that runs' },
       },
       required: ['goal', 'tasks'],
       additionalProperties: false,
@@ -150,10 +168,10 @@ export function planToolset(host: GoalToolHost): ToolsetDefinition<Record<string
         });
       }),
   };
-  const change: ToolDefinition<Record<string, never>> = {
+  const change: ToolDefinition<ProjectOptions> = {
     name: 'change_plan',
     description:
-      'Change one task of your plan: send_back (its result does not hold; text says what to fix), give_to (who takes it over), skip (not needed: what comes after goes on without it). stop_plan ends the whole plan, when the person asks for that.',
+      'Change a task of your plan. send_back: text says what to fix. give_to: who takes it. skip: the rest goes on without it. stop_plan: when the person asks.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -189,33 +207,19 @@ export function planToolset(host: GoalToolHost): ToolsetDefinition<Record<string
   };
   return {
     id: 'plan',
-    instructions: 'Plans of several tasks that the app runs for you.',
-    parseOptions: () => ({}),
+    parseOptions: parseProjects,
     tools: [plan, change],
   };
 }
 
-/** What a session may do in Code: the projects it is told of. */
-export interface CodeToolOptions {
-  readonly projects: readonly string[];
-}
-
-export function codeToolset(host: GoalToolHost): ToolsetDefinition<CodeToolOptions> {
-  const describe = (options: CodeToolOptions): string =>
-    `Hand a change to a project’s code to Code: a thread of its own, in a copy of the project on its own branch, does it while you go on. What it made (files, checks, pull request) arrives as your next message; do not wait or poll. Call it once per piece of work: several run at once.${
+export function codeToolset(host: GoalToolHost): ToolsetDefinition<ProjectOptions> {
+  const describe = (options: ProjectOptions): string =>
+    `Hand a change to a project’s code to a thread of Code, on a branch of its own, while you go on. What it made arrives as your next message: do not wait or poll. One call per piece of work.${
       options.projects.length === 0 ? '' : ` Projects: ${options.projects.join(', ')}.`
     }`;
   return {
     id: 'code',
-    instructions: 'Work in the person’s projects, done by threads of Code.',
-    parseOptions: (raw) => {
-      const projects = (raw as { projects?: unknown } | null | undefined)?.projects;
-      return {
-        projects: Array.isArray(projects)
-          ? projects.filter((name): name is string => typeof name === 'string')
-          : [],
-      };
-    },
+    parseOptions: parseProjects,
     tools: [
       {
         name: 'work_in_code',
@@ -225,12 +229,12 @@ export function codeToolset(host: GoalToolHost): ToolsetDefinition<CodeToolOptio
           type: 'object',
           properties: {
             project: text(200),
-            title: text(GOAL_LIMITS.title, 'A few words'),
-            task: text(GOAL_LIMITS.text, 'Everything it needs; it sees nothing else'),
+            title: text(GOAL_LIMITS.title),
+            task: text(GOAL_LIMITS.text, 'All it needs: it sees nothing else'),
             pull_request: { type: 'boolean', description: 'Open one when it is done' },
             follow_up: {
               type: 'boolean',
-              description: 'Go on in the thread you last started in this project',
+              description: 'In the thread you last started there',
             },
           },
           required: ['project', 'task'],

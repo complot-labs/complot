@@ -14,7 +14,12 @@ const lists = new Map<string, readonly TurnSnapshots[]>();
 
 async function list(threadId: string): Promise<readonly TurnSnapshots[]> {
   const turns = await host.call('code.turns', { threadId });
-  const next = turns.map(({ turnId, before, after }) => ({ turnId, before, after }));
+  const next = turns.map(({ turnId, before, after, undone }) => ({
+    turnId,
+    before,
+    after,
+    undone,
+  }));
   lists.delete(threadId);
   lists.set(threadId, next);
   if (lists.size > KEPT) {

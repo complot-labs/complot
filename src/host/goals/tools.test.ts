@@ -6,7 +6,7 @@ import type { ToolCallContext } from '../tools/types';
 import { teamStrings } from './strings';
 import type { TaskDraft } from './tasks';
 import { draftsOf, readyTeams } from './teams';
-import { codeToolset, type GoalToolHost, planToolset } from './tools';
+import { type GoalToolHost, planToolset } from './tools';
 
 const context = {
   grant: { agentId: 'vera', threadId: 'main' },
@@ -94,14 +94,6 @@ describe('the chief’s tools', () => {
         context,
       ),
     ).rejects.toThrow('No agent called Nobody');
-  });
-
-  it('costs few words: they are sent with every turn', () => {
-    const size = [...planToolset(host().given).tools, ...codeToolset(host().given).tools].reduce(
-      (sum, tool) => sum + JSON.stringify([tool.name, tool.description, tool.inputSchema]).length,
-      0,
-    );
-    expect(size).toBeLessThan(4200);
   });
 });
 

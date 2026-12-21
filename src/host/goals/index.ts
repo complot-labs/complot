@@ -374,6 +374,7 @@ export default defineDomain('goals', {
       runner.toolsChanged();
       works.toolsChanged();
     });
+    offs.push(sessions.addTurnNote?.((thread) => runner.noteFor(thread.id)) ?? (() => undefined));
     plans.setLines((agentId) => runner.linesFor(agentId));
 
     // --------------------------------------------------------------- tools
@@ -387,6 +388,10 @@ export default defineDomain('goals', {
       owner: async (agentId, who, named): Promise<TaskOwner> => {
         const wanted = who.trim().toLowerCase();
         if (wanted === 'code' || (wanted === '' && named !== null)) {
+          const asks = agents.get(agentId);
+          if (asks === null || !mayUseCode(asks)) {
+            throw new GoalError('The person has not let you work in Code');
+          }
           const found = projectNamed(named ?? '');
           return { kind: 'code', projectId: found.id, name: found.name };
         }
@@ -500,12 +505,10 @@ export default defineDomain('goals', {
     offs.push(tools.register(codeToolset(toolHost)));
     plans.addTools((agent) => {
       const names = codeProjects().map((entry) => entry.name);
-      return {
-        ...(agent.primary && agent.tools.agents ? { plan: {} } : {}),
-        ...(mayUseCode(agent) && names.length > 0
-          ? { code: { projects: names.slice(0, 20) } }
-          : {}),
-      };
+      const projects = mayUseCode(agent) ? names.slice(0, 12) : [];
+      // The chief hands work to Code as a task of a plan; any other agent has a tool for it.
+      if (agent.primary) return agent.tools.agents ? { plan: { projects } } : {};
+      return projects.length === 0 ? {} : { code: { projects } };
     });
 
     // -------------------------------------------------------------- events

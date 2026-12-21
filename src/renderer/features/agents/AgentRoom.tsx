@@ -211,7 +211,7 @@ function ConversationSwitcher({
           {s.newMain}
         </MenuItem>
       )}
-      {shown !== null && !shown.main && (
+      {shown !== null && !shown.main && shown.thread.archivedAt === null && (
         <MenuItem icon="archive" onSelect={archive}>
           {s.archiveConversation}
         </MenuItem>
