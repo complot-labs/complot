@@ -395,7 +395,8 @@ export class Groups {
       started.map(async (run): Promise<RunResult> => {
         const times = this.#o.store.turnTimes(run.threadId);
         const answer = this.#o.store.answer(run.id);
-        const folder = this.#o.workspace(run.threadId)?.folder ?? null;
+        const workspace = this.#o.workspace(run.threadId);
+        const folder = workspace?.folder ?? null;
         const empty = { files: 0, added: 0, removed: 0 };
         if (folder === null || !existsSync(folder)) {
           return {
@@ -405,7 +406,8 @@ export class Groups {
             files: [],
             ...times,
             answer,
-            unreadable: folder !== null,
+            // Its worktree is gone, not still being made: what it changed is not "nothing".
+            unreadable: folder !== null || workspace?.state === 'ready',
           };
         }
         try {

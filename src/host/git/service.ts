@@ -295,6 +295,8 @@ export class GitService {
   /** When the app last tried a background fetch, by repository. */
   readonly #fetchTried = new Map<string, number>();
   #fetchTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When it was last looked whether a fetch is due: a window that comes and goes waits no longer. */
+  #fetchLookedAt = Date.now();
 
   constructor(options: GitServiceOptions) {
     this.#options = options;
@@ -776,12 +778,15 @@ export class GitService {
       return;
     }
     if (this.#fetchTimer !== undefined) return;
+    const every = this.#options.fetchLookMs ?? FETCH_LOOK_MS;
+    const wait = Math.max(Math.min(every, 5000), this.#fetchLookedAt + every - Date.now());
     const timer = setTimeout(async () => {
+      this.#fetchLookedAt = Date.now();
       await this.#fetchDue();
       if (this.#fetchTimer !== timer) return;
       this.#fetchTimer = undefined;
       this.#lookForFetch();
-    }, this.#options.fetchLookMs ?? FETCH_LOOK_MS);
+    }, wait);
     this.#fetchTimer = timer;
     timer.unref?.();
   }

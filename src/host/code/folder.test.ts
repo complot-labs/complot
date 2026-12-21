@@ -195,6 +195,23 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
     // Merged on the remote; the project folder has not heard of it.
     box.git(folder, 'push', '--quiet', 'origin', 'HEAD:main');
 
+    // Another thread works in the same folder: it stays, and the thread says only the merge.
+    const fork = (await client.call('code.forkThread', { threadId })).thread.id;
+    const mergedLines = async (): Promise<string[]> =>
+      (await itemsOf(client, threadId)).flatMap((item) =>
+        item.kind === 'notice' && item.notice.code === 'pullRequest.merged'
+          ? [item.notice.text]
+          : [],
+      );
+    ship?.onNotice(merged(threadId, head));
+    await until(
+      async () => ((await mergedLines()).length === 1 ? true : undefined),
+      'the line of the merge',
+    );
+    expect(await mergedLines()).toEqual(['Pull request #7 was merged']);
+    expect(existsSync(folder)).toBe(true);
+    await client.call('code.remove', { threadIds: [fork] });
+
     ship?.onNotice(merged(threadId, head));
     const rested = await until(async () => {
       const now = await workspaceOf(client, threadId);

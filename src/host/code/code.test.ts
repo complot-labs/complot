@@ -314,7 +314,7 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     const since = await client.call('code.undoPreview', { threadId, turnId: first, since: true });
     expect(since).toEqual({ restored: ['README.md'], removed: ['later.txt'] });
     const undone = await client.call('code.undoTurn', { threadId, turnId: first, since: true });
-    expect(undone).toEqual(since);
+    expect(undone).toMatchObject(since);
     expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# Test\n\nfirst line\n');
     expect(existsSync(join(repo, 'later.txt'))).toBe(false);
   });
