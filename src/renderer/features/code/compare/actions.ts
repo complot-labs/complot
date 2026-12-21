@@ -6,7 +6,7 @@ import type { RunGroup } from '../../../../shared/code-groups';
 import { host } from '../../../lib/host';
 import { currentStrings } from '../../../lib/i18n';
 import { getSetting, setSetting } from '../../../lib/settings';
-import { type FirstMessage, rememberControls } from '../actions';
+import { type FirstMessage, leaveModes, rememberControls } from '../actions';
 import { choices, codeData, resolveChoices } from '../state';
 import { codeStrings } from '../strings';
 import { type AddedRun, clearRuns, openGroup, putGroup } from './store';
@@ -49,6 +49,7 @@ export async function startGroup(
   // so a tool chosen twice keeps the values of the request's own row.
   for (const run of added) rememberControls(run.providerId, run.values);
   rememberControls(resolved.provider.id, controls);
+  leaveModes(resolved.provider.id);
   void setSetting('code.lastProvider', resolved.provider.id);
   void setSetting('code.lastProject', resolved.project.id);
   clearRuns();

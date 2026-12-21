@@ -4,7 +4,30 @@
  * part is at each level. The tool's own values, in the tool's own order: they
  * are never renamed, merged or reordered here.
  */
-import type { ControlOption } from '../../../../shared/sessions';
+import type { ControlOption, SessionControl } from '../../../../shared/sessions';
+
+/**
+ * The control's levels, in the tool's order: every option but its mode (`ControlOption.mode`),
+ * which is switched beside the track and is not a stop on it.
+ */
+export function levelsOf(control: SessionControl): readonly ControlOption[] {
+  return control.options.filter((option) => option.mode !== true);
+}
+
+/**
+ * The level the knob stands on. While the tool's mode is on no level is in force; the knob
+ * rests on the one the control goes back to when the mode is turned off: the level last set
+ * with the model, else the control's own.
+ */
+export function restingLevel(control: SessionControl, last: string | undefined): string {
+  const levels = levelsOf(control);
+  const level = (id: string | undefined): id is string =>
+    id !== undefined && levels.some((option) => option.id === id && option.unavailable === null);
+  if (levels.some((option) => option.id === control.value)) return control.value;
+  if (level(last)) return last;
+  if (level(control.defaultValue)) return control.defaultValue;
+  return levels.find((option) => option.unavailable === null)?.id ?? control.value;
+}
 
 /** Where a level stands on the track: 0 at the first stop, 1 at the last. One level fills it. */
 export function stopAt(index: number, count: number): number {

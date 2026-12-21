@@ -376,6 +376,7 @@ export function readItem(raw: unknown): ThreadItem | null {
     case 'webSearch':
     case 'imageView':
     case 'contextCompaction':
+    case 'sleep':
       return raw as ThreadItem;
     default:
       return { type: 'other', id, wireType: type };
