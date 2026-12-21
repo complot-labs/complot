@@ -27,6 +27,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication } from '@playwright/test';
 import { buildApp, hostPid, launchApp, ROOT, removeDir, untilGone } from './lib/app.ts';
+import { Poster } from './lib/post-keys.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -37,6 +38,7 @@ const { values } = parseArgs({
     shots: { type: 'string' },
     modes: { type: 'string', default: 'ask,config' },
     pages: { type: 'string', default: 'light' },
+    keys: { type: 'boolean', default: false },
   },
 });
 if (values.model === undefined || !values.model.endsWith('free')) {
@@ -297,6 +299,105 @@ async function catchPointer(name: string, ended: () => boolean): Promise<Probe |
   }
 }
 
+/**
+ * The person types in the composer while the agent looks at and presses on the side panel's page
+ * (`--keys`, both turns: the pointer's layer is made and loads in the first):
+ * real key messages posted to the app's window (`lib/post-keys.ts`), one every 40 ms from before
+ * the turn starts until six seconds after it ends (the pointer's seconds and its view going).
+ * Says how many keys the composer holds, every key heard outside it, and every web contents that
+ * took or lost the keyboard meanwhile (the window's own, the pointer's layer, the page).
+ */
+let poster: Poster | null = null;
+async function typeThrough(name: string, ended: () => boolean): Promise<void> {
+  if (poster === null) {
+    const hwnd = await app.evaluate(({ app: electronApp, BrowserWindow, webContents }) => {
+      const g = globalThis as unknown as { __focus: string[]; __t0: number };
+      g.__focus = [];
+      g.__t0 = Date.now();
+      const appId = BrowserWindow.getAllWindows()[0]?.webContents.id;
+      const watch = (wc: Electron.WebContents): void => {
+        const who = (): string =>
+          wc.id === appId ? 'app' : wc.getURL().includes('layer.html') ? 'layer' : `page#${wc.id}`;
+        wc.on('focus', () => void g.__focus.push(`${Date.now()} focus ${who()}`));
+        wc.on('blur', () => void g.__focus.push(`${Date.now()} blur ${who()}`));
+        wc.on('did-finish-load', () => void g.__focus.push(`${Date.now()} loaded ${who()}`));
+      };
+      for (const wc of webContents.getAllWebContents()) watch(wc);
+      electronApp.on('web-contents-created', (_event, wc) => watch(wc));
+      const handle = BrowserWindow.getAllWindows()[0]?.getNativeWindowHandle();
+      return handle === undefined ? '0' : handle.readBigUInt64LE(0).toString();
+    });
+    poster = new Poster(hwnd);
+    await poster.ready();
+  }
+  const composer = page.locator('.code-main [role="textbox"]');
+  // A real press on the composer, as the person's: the page may hold the keyboard (its address
+  // was typed), and a scripted press does not move it from there.
+  const box = await composer.boundingBox({ timeout: 10_000 });
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  if (box === null) throw new Error('the composer is not on screen');
+  await poster.press(
+    Math.round((box.x + box.width / 2) * ratio),
+    Math.round((box.y + box.height / 2) * ratio),
+  );
+  await page.waitForTimeout(300);
+  const front = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    return { window: win?.isFocused() ?? false, app: win?.webContents.isFocused() ?? false };
+  });
+  if (!front.window || !front.app)
+    throw new Error(`the composer has not the keyboard: ${JSON.stringify(front)}`);
+  await page.evaluate(() => {
+    const g = window as unknown as { __heard: [number, string][]; __listening?: boolean };
+    g.__heard = [];
+    // One listener for the whole run: each turn starts a new list.
+    if (g.__listening === true) return;
+    g.__listening = true;
+    window.addEventListener(
+      'keypress',
+      (event) => {
+        if (event.key !== 'q') return;
+        const at = event.target as HTMLElement;
+        const box = at.closest?.('.code-main [role="textbox"]') !== null;
+        g.__heard.push([Date.now(), box ? 'box' : `${at.tagName}.${at.className}`.slice(0, 60)]);
+      },
+      true,
+    );
+  });
+  const startedAt = Date.now();
+  let sent = 0;
+  let endedAt = 0;
+  for (;;) {
+    await poster.type('q', 10, 40);
+    sent += 10;
+    if (ended()) endedAt ||= Date.now();
+    if (endedAt > 0 && Date.now() - endedAt > 6000) break;
+    if (Date.now() - startedAt > 300_000) break;
+  }
+  await page.waitForTimeout(400);
+  const held = ((await composer.textContent()) ?? '').split('q').length - 1;
+  const heard = await page.evaluate(
+    () => (window as unknown as { __heard: [number, string][] }).__heard,
+  );
+  const away = heard.filter(([, where]) => where !== 'box');
+  const moves = await app.evaluate((_electron, since) => {
+    const g = globalThis as unknown as { __focus: string[] };
+    return g.__focus.filter((line) => Number(line.split(' ')[0]) >= since);
+  }, startedAt);
+  const layerSeen = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().some((wc) => wc.getURL().includes('layer.html')),
+  );
+  say(
+    `  ${name}: typed ${sent} keys over ${Date.now() - startedAt} ms; the composer holds ${held}; heard by the app ${heard.length}, outside the composer ${away.length}${away.length > 0 ? ` ${JSON.stringify(away.slice(0, 5))}` : ''}`,
+  );
+  say(
+    `  ${name}: the keyboard and loads while typing: ${moves.length === 0 ? 'none' : moves.map((line) => line.replace(/^\d+/, (at) => `+${Number(at) - startedAt}ms`)).join(', ')}; the pointer's layer was made: ${layerSeen}`,
+  );
+  await composer.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+}
+
 const summary: string[] = [];
 let failed = false;
 try {
@@ -356,6 +457,14 @@ try {
       // The pointer on the press: watched from the turn's start, whether a card comes first or not.
       const pointer =
         n === 1 ? catchPointer(`${tag}-${n + 1}-pointer`, done) : Promise.resolve(null);
+      // Keys typed in the composer throughout each turn, where no card asks (`--keys`).
+      const typing =
+        values.keys && wanted.mode === 'config'
+          ? typeThrough(`${tag}-${n + 1}-keys`, done).catch((error: unknown) => {
+              failed = true;
+              say(`FAIL keys: ${(error as Error).message}`);
+            })
+          : Promise.resolve();
       writeFileSync(`${go}.${t + 1}.${n + 1}`, '');
       spent(`${tag} ${n + 1}`, prompt);
       const pressed: string[] = [];
@@ -387,6 +496,7 @@ try {
       const probe = await pointer;
       if (n === 1) say(`  pointer: ${probe === null ? 'not caught' : JSON.stringify(probe)}`);
       await until('the turn to end', () => (done() ? true : null), 300_000);
+      await typing;
       await page.waitForTimeout(1500);
       // The turn's steps, opened: what each says is in the picture.
       for (const fold of await page.locator('.th-row[data-group][aria-expanded="false"]').all()) {
@@ -417,6 +527,8 @@ try {
     }
   }
   for (const line of summary) say(line);
+  // Set inside `typeThrough`: the compiler sees only its first value here.
+  (poster as Poster | null)?.stop();
   await app.close().catch(() => undefined);
   await untilGone(pid);
   server.close();
