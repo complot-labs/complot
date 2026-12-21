@@ -56,6 +56,10 @@ export default defineDomain('code', {
     });
     service.start();
     ctx.onShutdown(() => service.stop());
+    ctx.provide('code', {
+      onTurn: (listener) => service.onTurn(listener),
+      workspace: (id) => service.workspace(id),
+    });
     // Scratch folders and stored pictures are the app's own: the files domain may read them.
     const offRoots = files.addRootSource(() => [service.scratchDir, service.attachmentsDir]);
     ctx.onShutdown(offRoots);

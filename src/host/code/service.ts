@@ -30,6 +30,36 @@ import { codeHostStrings } from './strings';
 
 type Events = CodeDomain['events'];
 
+/**
+ * What other host domains hear of a thread's turns (the `code` service): a turn whose closing
+ * snapshot is measured, and turns put back by an undo.
+ */
+export type CodeTurnEvent =
+  | {
+      readonly type: 'closed';
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly projectId: string | null;
+      readonly folder: string;
+      /** The folder's content when the turn ended (its snapshot's tree). */
+      readonly tree: string;
+      /** Files the turn changed; null when they could not be measured. */
+      readonly files: number | null;
+    }
+  | {
+      readonly type: 'undone';
+      readonly threadId: string;
+      readonly turnId: string;
+      /** The turns after it were put back too. */
+      readonly since: boolean;
+    };
+
+/** The code domain as other host domains use it (`ctx.service('code')`). */
+export interface CodeTurns {
+  onTurn(listener: (event: CodeTurnEvent) => void): () => void;
+  workspace(threadId: string): ThreadWorkspace | null;
+}
+
 export interface CodeServiceOptions {
   readonly dataDir: string;
   readonly store: CodeStore;
@@ -189,6 +219,28 @@ export class CodeService {
 
   workspaces(): readonly ThreadWorkspace[] {
     return this.#store.workspaces();
+  }
+
+  workspace(threadId: string): ThreadWorkspace | null {
+    return this.#store.workspace(threadId);
+  }
+
+  readonly #turnListeners = new Set<(event: CodeTurnEvent) => void>();
+
+  /** Hears each turn once its closing snapshot is measured, and each undo. Returns the undo. */
+  onTurn(listener: (event: CodeTurnEvent) => void): () => void {
+    this.#turnListeners.add(listener);
+    return () => this.#turnListeners.delete(listener);
+  }
+
+  #tell(event: CodeTurnEvent): void {
+    for (const listener of this.#turnListeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        this.#o.log.warn('a turn listener failed', { error: errorText(error) });
+      }
+    }
   }
 
   turns(threadId: string): readonly TurnRecord[] {
@@ -982,6 +1034,15 @@ export class CodeService {
       const made = madeFiles(summary?.files ?? []).map((path) => join(folder, path));
       if (made.length > 0) this.#o.sessions().addTurnMedia?.(threadId, turnId, made);
       this.#o.emit('turnsChanged', { threadId });
+      this.#tell({
+        type: 'closed',
+        threadId,
+        turnId,
+        projectId: this.#store.workspace(threadId)?.projectId ?? null,
+        folder,
+        tree: snapshot.tree,
+        files: totals?.files ?? null,
+      });
       await this.#readChanges(threadId);
     });
   }
@@ -1059,6 +1120,7 @@ export class CodeService {
     if (plan.steps.length > 0) {
       this.#lastSnapshot.delete(threadId);
       void this.#readChanges(threadId).catch(() => undefined);
+      this.#tell({ type: 'undone', threadId, turnId, since });
     }
     return { restored, removed };
   }

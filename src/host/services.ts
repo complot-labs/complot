@@ -17,6 +17,7 @@ export interface HostServices {
   agents: import('./agents/services').AgentsService;
   notify: import('../shared/notify').NotifyService;
   accounts: import('./accounts/service').AccountsService;
+  code: import('./code/service').CodeTurns;
 }
 
 export type ServiceName = keyof HostServices;
