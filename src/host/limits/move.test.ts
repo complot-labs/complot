@@ -317,3 +317,148 @@ describe('a Code thread whose tool changes', () => {
     ).rejects.toMatchObject({ code: 'limits.not_ready' });
   }, 20_000);
 });
+
+/**
+ * A mode of the effort (`ControlOption.mode`): the demo tool as a tool of its own, Delta, whose
+ * effort has the mode "Steady" with the models named. The thread holds it; a model picked is only
+ * ever its level.
+ */
+async function bootWithMode(models: readonly string[]): Promise<Harness> {
+  const harness = await makeHarness({
+    drivers: {
+      delta: async () => ({
+        default: (ctx: DriverContext) => {
+          const driver = createDemoDriver(ctx, {
+            delayMs: 1,
+            standIn: { id: 'delta', name: 'Delta' },
+          });
+          const levels = driver.controls.bind(driver);
+          driver.controls = async (values) => {
+            const list = await levels(values);
+            const model = list.find((control) => control.role === 'model')?.value ?? '';
+            if (!models.includes(model)) return list;
+            return list.map((control) =>
+              control.role !== 'effort'
+                ? control
+                : {
+                    ...control,
+                    options: [
+                      ...control.options,
+                      {
+                        id: 'steady',
+                        label: 'Steady',
+                        hint: null,
+                        risk: 'none' as const,
+                        group: null,
+                        unavailable: null,
+                        mode: true as const,
+                      },
+                    ],
+                    value: values.effort === 'steady' ? 'steady' : control.value,
+                  },
+            );
+          };
+          return driver;
+        },
+      }),
+    },
+  });
+  cleanup.push(() => harness.dispose());
+  return harness;
+}
+
+const dropped = (list: readonly Item[]) =>
+  list.flatMap((item) =>
+    item.kind === 'notice' && item.notice.code === 'modeDropped' ? [item.notice.text] : [],
+  );
+
+describe('a mode of the effort', () => {
+  it('goes with its thread to a model that has it, whatever level is kept with that model', async () => {
+    const harness = await bootWithMode(['demo-deep', 'demo-swift']);
+    const thread = await codeThread(harness, 'delta', { model: 'demo-deep', effort: 'steady' });
+    expect(thread.controls).toMatchObject({ model: 'demo-deep', effort: 'steady' });
+    await say(harness, thread.id, 'Hello there');
+    const moved = await moveThread(
+      sessionsOf(harness),
+      { threadId: thread.id, providerId: 'delta', model: 'demo-swift', effort: null },
+      () => ({ delta: { 'demo-swift': 'medium' } }),
+      nothing,
+    );
+    expect(moved.controls).toMatchObject({ model: 'demo-swift', effort: 'steady' });
+    expect(dropped(items(harness, thread.id))).toEqual([]);
+  }, 20_000);
+
+  it('is dropped, with one line, by a model that does not have it', async () => {
+    const harness = await bootWithMode(['demo-deep']);
+    const thread = await codeThread(harness, 'delta', { model: 'demo-deep', effort: 'steady' });
+    await say(harness, thread.id, 'Hello there');
+    const moved = await moveThread(
+      sessionsOf(harness),
+      { threadId: thread.id, providerId: 'delta', model: 'demo-swift', effort: null },
+      none,
+      nothing,
+    );
+    expect(moved.controls).toMatchObject({ model: 'demo-swift', effort: 'low' });
+    expect(dropped(items(harness, thread.id))).toEqual([
+      'Steady is off: Demo Swift does not have it',
+    ]);
+    expect(lines(items(harness, thread.id)).at(-1)).toBe('Now on Delta · Demo Swift');
+  }, 20_000);
+
+  it('turned off by the person, leaves no line', async () => {
+    const harness = await bootWithMode(['demo-deep']);
+    const thread = await codeThread(harness, 'delta', { model: 'demo-deep', effort: 'steady' });
+    await say(harness, thread.id, 'Hello there');
+    const updated = await harness.engine.updateThread({
+      id: thread.id,
+      controls: { effort: 'high' },
+      title: null,
+      cwd: null,
+      archived: null,
+      unread: null,
+    });
+    expect(updated.controls.effort).toBe('high');
+    expect(dropped(items(harness, thread.id))).toEqual([]);
+  }, 20_000);
+
+  it('is never what a new thread starts with: the level used before it is', async () => {
+    const harness = await bootWithMode(['demo-deep']);
+    await codeThread(harness, 'delta', { model: 'demo-deep', effort: 'high' });
+    const held = await codeThread(harness, 'delta', { model: 'demo-deep', effort: 'steady' });
+    expect(held.controls.effort).toBe('steady');
+    expect(harness.engine.defaults({ providerId: 'delta' })).toMatchObject({
+      model: 'demo-deep',
+      effort: 'high',
+    });
+    const next = await codeThread(harness, 'delta');
+    expect(next.controls).toMatchObject({ model: 'demo-deep', effort: 'high' });
+    // Nor from Settings: a mode asked for there is not kept.
+    await harness.engine.setDefaults({ providerId: 'delta', controls: { effort: 'steady' } });
+    expect(harness.engine.defaults({ providerId: 'delta' }).effort).toBe('high');
+  }, 20_000);
+
+  it('a level the model picked does not have falls to that model’s own, and the change is made', async () => {
+    const harness = await boot();
+    const thread = await codeThread(harness, 'demo', { model: 'demo-deep', effort: 'high' });
+    await say(harness, thread.id, 'Hello there');
+    const moved = await moveThread(
+      sessionsOf(harness),
+      { threadId: thread.id, providerId: 'demo', model: 'demo-swift', effort: null },
+      none,
+      nothing,
+    );
+    expect(moved.controls).toMatchObject({ model: 'demo-swift', effort: 'low' });
+    expect(dropped(items(harness, thread.id))).toEqual([]);
+    // What the change itself asks for is still refused when the tool does not offer it.
+    await expect(
+      harness.engine.updateThread({
+        id: thread.id,
+        controls: { effort: 'high' },
+        title: null,
+        cwd: null,
+        archived: null,
+        unread: null,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+  }, 20_000);
+});

@@ -252,6 +252,8 @@ export type ThreadItem =
     }
   | { readonly type: 'imageView'; readonly id: string; readonly path: string }
   | { readonly type: 'contextCompaction'; readonly id: string }
+  /** The tool waits between two checks of long-running work, spending nothing (0.179.0). */
+  | { readonly type: 'sleep'; readonly id: string; readonly durationMs: number }
   | { readonly type: 'other'; readonly id: string; readonly wireType: string };
 
 // -------------------------------------------------------- server requests

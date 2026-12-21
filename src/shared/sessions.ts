@@ -119,6 +119,26 @@ export interface ControlOption {
   readonly group: string | null;
   /** Why the option cannot be picked right now; `null` when it can. */
   readonly unavailable: string | null;
+  /**
+   * A mode of the control and not one of its levels: on or off beside them, in the tool's own
+   * word (Codex's Persistent, a value of its reasoning effort that its own interface switches
+   * as a mode). While it is the control's value the levels are held. It belongs to the thread
+   * it was set in: it is never what a new thread starts with. Absent on every other option.
+   */
+  readonly mode?: true;
+}
+
+/** The option of a control that is a mode and not a level (`ControlOption.mode`), if it has one. */
+export function modeOption(control: SessionControl): ControlOption | null {
+  return control.options.find((option) => option.mode === true) ?? null;
+}
+
+/** True when `value` is a mode of `control`: a value that stays with its thread. */
+export function isModeValue(control: SessionControl, value: string | undefined): boolean {
+  return (
+    value !== undefined &&
+    control.options.some((option) => option.mode === true && option.id === value)
+  );
 }
 
 /**
