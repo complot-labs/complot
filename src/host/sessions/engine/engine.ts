@@ -1916,6 +1916,13 @@ export class SessionEngine {
     const { toolId, ...shown } = request;
     const stored: PersonRequest = {
       ...shown,
+      // A side panel page tool is asked for in words, never by its identifier.
+      title:
+        source === 'tool'
+          ? this.#o
+              .strings()
+              .panelAsk(shown.title, shown.detail?.type === 'generic' ? shown.detail.input : null)
+          : shown.title,
       id: crypto.randomUUID(),
       state: 'pending',
       answeredWith: null,
