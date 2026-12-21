@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiffFile, DiffHunk, DiffLine, FileDiff } from '../../../../shared/git';
+import { noteTarget } from './notes';
 import {
   buildRows,
   contextLines,
@@ -9,14 +10,13 @@ import {
   linesOf,
   type Metrics,
   marksOf,
-  noteTarget,
   type Row,
   rowAt,
   sameLines,
 } from './rows';
 import { filterFiles, nameOf, treeOrder, treeRows } from './tree';
 
-const METRICS: Metrics = { line: 19, file: 36, hunk: 28, note: 40, space: 12 };
+const METRICS: Metrics = { line: 19, file: 36, hunk: 28, note: 40, space: 12, kept: 32 };
 
 const ctx = (n: number, o: number, text: string): DiffLine => ({
   kind: 'context',
@@ -291,18 +291,10 @@ describe('a review note', () => {
     // Rows 3-5: the removed line and the two that replaced it.
     const target = noteTarget(linesOf(rows, 3, 5, null));
     expect(target).toEqual({
+      on: 'new',
       startLine: 11,
       endLine: 12,
       text: '-const total = price * count;\n+const total = price * quantity;\n+const tax = total * rate;',
-    });
-    // The attachment the composer receives.
-    const attachment = { kind: 'selection', path: 'src/a.ts', ...target, note: 'Use a constant' };
-    expect(attachment).toMatchObject({
-      kind: 'selection',
-      path: 'src/a.ts',
-      startLine: 11,
-      endLine: 12,
-      note: 'Use a constant',
     });
   });
 
@@ -312,6 +304,7 @@ describe('a review note', () => {
 
   it('quotes unchanged lines without marks', () => {
     expect(noteTarget(linesOf(rows, 2, 2, null))).toEqual({
+      on: 'new',
       startLine: 10,
       endLine: 10,
       text: 'const a = 1;',
@@ -319,7 +312,12 @@ describe('a review note', () => {
   });
 
   it('uses the old numbers for lines that only exist on the old side', () => {
-    expect(noteTarget([del(11, 'gone')])).toEqual({ startLine: 11, endLine: 11, text: '-gone' });
+    expect(noteTarget([del(11, 'gone')])).toEqual({
+      on: 'removed',
+      startLine: 11,
+      endLine: 11,
+      text: '-gone',
+    });
   });
 
   it('takes the picked side of a pair', () => {

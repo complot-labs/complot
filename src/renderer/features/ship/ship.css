@@ -730,9 +730,132 @@
       color: var(--text-2);
     }
   }
-  .ship-scroll:focus-visible :is(.ship-line, .ship-pair)[data-cursor] {
+  .ship-scroll:focus-visible :is(.ship-line, .ship-pair, .ship-kept, .ship-notice)[data-cursor] {
     outline: var(--hair) solid var(--line-strong);
     outline-offset: calc(-1 * var(--hair));
+  }
+
+  /* The add control at a line's edge: over the sign column, seen only while the pointer is on
+     the line (or on its half, side by side). Dragged, it picks the lines it passes. */
+  .ship-sign {
+    position: relative;
+  }
+  .ship-add {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    & > svg {
+      padding: 1px;
+      border-radius: var(--r-xs);
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-line:hover .ship-add,
+    .ship-half:hover .ship-add {
+      display: flex;
+    }
+    .ship-line:hover > .ship-sign,
+    .ship-half:hover > .ship-sign {
+      color: transparent;
+    }
+  }
+  .ship-rows[data-dragging] {
+    cursor: ns-resize;
+    user-select: none;
+  }
+
+  /* A kept note under its lines: its words on one line, the two acts at the end. */
+  .ship-kept {
+    align-items: center;
+    gap: var(--space-2);
+    padding-inline: var(--space-8) var(--space-2);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    box-shadow: inset 2px 0 0 var(--accent);
+    font-family: var(--font-ui);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+  .ship-kept-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: 100%;
+    color: var(--text);
+    text-align: start;
+    cursor: text;
+    & > svg {
+      flex: none;
+      color: var(--accent-text);
+    }
+  }
+  .ship-kept-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The bar under the view: the notes gathered, and what to do with them. */
+  .ship-notes-bar {
+    border-top: var(--hair) solid var(--line);
+  }
+  .ui-btn.ship-notes-count {
+    color: var(--text);
+  }
+  .ship-notes-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .ship-notes-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .ship-notes-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    padding: var(--space-4) var(--space-6);
+    border-radius: var(--r-sm);
+    text-align: start;
+    cursor: default;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-notes-main:hover {
+      background: var(--fill-2);
+    }
+  }
+  .ship-notes-place {
+    overflow: hidden;
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ship-notes-text {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* A file's header: in the flow of the rows, and once more held at the top while its lines pass. */

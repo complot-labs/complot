@@ -305,9 +305,18 @@ export const shipStrings = defineStrings({
     addNote: 'Add a note',
     noteOn: (path: string, start: number, end: number) =>
       start === end ? `${path}:${start}` : `${path}:${start}–${end}`,
+    noteOnRemoved: (path: string, start: number, end: number) =>
+      start === end ? `${path}:${start}, removed` : `${path}:${start}–${end}, removed`,
     notePlaceholder: 'What should change here?',
-    noteAdd: 'Add to message',
-    noteAdded: 'Added to message',
+    noteKeep: 'Add note',
+    noteSave: 'Save',
+    editNote: 'Edit note',
+    removeNote: 'Remove note',
+    notesTitle: 'Notes',
+    notesCount: (count: number) => (count === 1 ? '1 note' : `${count} notes`),
+    notesToMessage: 'Add to message',
+    notesSend: 'Send now',
+    notesFull: (max: number) => `A thread holds ${max} notes at most`,
 
     // Pull request view.
     pullRequest: 'Pull request',
@@ -710,9 +719,18 @@ export const shipStrings = defineStrings({
     addNote: 'Agregar una nota',
     noteOn: (path: string, start: number, end: number) =>
       start === end ? `${path}:${start}` : `${path}:${start}–${end}`,
+    noteOnRemoved: (path: string, start: number, end: number) =>
+      start === end ? `${path}:${start}, quitada` : `${path}:${start}–${end}, quitadas`,
     notePlaceholder: '¿Qué debería cambiar aquí?',
-    noteAdd: 'Agregar al mensaje',
-    noteAdded: 'Agregada al mensaje',
+    noteKeep: 'Agregar nota',
+    noteSave: 'Guardar',
+    editNote: 'Editar nota',
+    removeNote: 'Quitar nota',
+    notesTitle: 'Notas',
+    notesCount: (count: number) => (count === 1 ? '1 nota' : `${count} notas`),
+    notesToMessage: 'Agregar al mensaje',
+    notesSend: 'Enviar ahora',
+    notesFull: (max: number) => `Un hilo guarda ${max} notas como máximo`,
 
     pullRequest: 'Pull request',
     prOpen: 'Abierto',
