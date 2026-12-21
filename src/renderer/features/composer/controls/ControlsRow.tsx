@@ -52,6 +52,16 @@ export interface ControlsRowProps {
   readonly recording: boolean;
   /** No foot: the pill of a screen that has the model and access elsewhere. */
   readonly bare?: boolean;
+  /** Drawn just before the model: the glyph that sends the same request to another tool too. */
+  readonly addRun?: AddRun | undefined;
+}
+
+/** One more tool for the same request: the model picker again, behind a glyph of its own. */
+export interface AddRun {
+  readonly label: string;
+  /** The tools a run may use: ready and not at their plan's limit. */
+  readonly tools: readonly ProviderStatus[];
+  readonly onAdd: (pick: ProviderPick) => void;
 }
 
 const count = new Intl.NumberFormat();
@@ -81,6 +91,7 @@ export function ControlsRow({
   end,
   recording,
   bare = false,
+  addRun,
 }: ControlsRowProps) {
   const s = useStrings(composerStrings);
   const sets = splitControls(controls);
@@ -187,6 +198,21 @@ export function ControlsRow({
           <OverflowMenu access={shed} other={sets.other} scope={scope} anchor={plus.anchor} />
         </div>
         <div className="composer-foot-end">
+          {addRun !== undefined && addRun.tools.length > 0 && (
+            <ModelControl
+              sets={sets}
+              level={level}
+              scope={scope}
+              providers={addRun.tools}
+              canSwitchProvider
+              onProviderChange={undefined}
+              loadControls={loadControls}
+              onOpenProviderSettings={undefined}
+              anchor={plus.anchor}
+              text="ui"
+              adding={{ label: addRun.label, onAdd: addRun.onAdd }}
+            />
+          )}
           {hasModel ? (
             <ModelControl
               sets={sets}

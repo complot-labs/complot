@@ -74,6 +74,8 @@ export const threadStrings = defineStrings({
     editMessage: 'Edit message',
     lineRange: (start: number, end: number) =>
       start === end ? `Line ${start}` : `Lines ${start}\u2013${end}`,
+    removedLineRange: (start: number, end: number) =>
+      start === end ? `Removed line ${start}` : `Removed lines ${start}\u2013${end}`,
 
     requestAllowed: 'Allowed',
     requestDenied: 'Denied',
@@ -192,6 +194,8 @@ export const threadStrings = defineStrings({
     editMessage: 'Editar mensaje',
     lineRange: (start: number, end: number) =>
       start === end ? `Línea ${start}` : `Líneas ${start}\u2013${end}`,
+    removedLineRange: (start: number, end: number) =>
+      start === end ? `Línea quitada ${start}` : `Líneas quitadas ${start}\u2013${end}`,
 
     requestAllowed: 'Permitido',
     requestDenied: 'Denegado',

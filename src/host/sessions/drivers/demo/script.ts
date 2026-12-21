@@ -27,6 +27,8 @@ import { chartPng, clipWebm, dataCsv, reportPdf, screenPng } from './pictures';
  *             write a chart, a PDF and a CSV; with `hold`, it waits before writing
  *   media     a turn that makes a picture and a two-second video, and names both
  *             in its answer (out/chart.png, out/clip.webm)
+ *   typeerror writes `src/total.ts` with a type error; a prompt that carries the compiler's
+ *             code for it (TS2322, as a failed check sent back does) writes it mended
  *   whoami    an answer that quotes the instructions the session was given
  *   anything  reasoning and an answer with markdown and code
  *
@@ -540,6 +542,10 @@ function make(id: string, path: string, bytes: () => Buffer): Step {
   };
 }
 
+/** A TypeScript file with a type error (TS2322), and the same file mended. */
+const BROKEN_TOTAL = "export const total: number = 'twelve';\n";
+const MENDED_TOTAL = 'export const total: number = 12;\n';
+
 const PICTURES_ANSWER = `The page matches the mockups. I drew the quarter numbers:
 
 ![Revenue by quarter](out/chart.png)
@@ -610,6 +616,26 @@ export function scriptFor(prompt: string): Step[] {
   const has = (word: string): boolean => words.has(word);
   if (has('whoami')) return [{ type: 'whoami' }];
   if (has('whichaccount')) return [{ type: 'whichAccount' }];
+  // A turn that leaves a type error in the folder, for the project's own checks to find; the
+  // failure sent back (it carries the compiler's code for it) mends it.
+  // Each thinks a moment before it writes, as a tool does: the app's picture of the folder before
+  // the turn is taken as the turn starts, and a write in the same instant would be inside it.
+  if (has('typeerror')) {
+    return [
+      { type: 'reasoning', text: 'The total goes in its own file.' },
+      { type: 'pause', ms: 1500 },
+      make('total-1', 'src/total.ts', () => Buffer.from(BROKEN_TOTAL)),
+      { type: 'text', text: 'I added the order total in `src/total.ts`.' },
+    ];
+  }
+  if (own.includes('TS2322')) {
+    return [
+      { type: 'reasoning', text: 'The check says the total is a string.' },
+      { type: 'pause', ms: 1500 },
+      make('total-2', 'src/total.ts', () => Buffer.from(MENDED_TOTAL)),
+      { type: 'text', text: 'The total is a number now.' },
+    ];
+  }
   if (has('fail')) {
     return [
       // What a tool says before it fails stays above the failure: a sentence, not a line that

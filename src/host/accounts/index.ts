@@ -419,10 +419,10 @@ export default defineDomain('accounts', {
       const folder = homeId === OWN_HOME ? null : homes.folderOf(homeId);
       const now = folder === null ? OWN_HOME : homeId;
       opened.set(thread.id, now);
-      // An agent's conversation says, once, that it goes on with another account from here
-      // (never which one: nothing of an account shows on the chat screen).
+      // A conversation (an agent's or a Code thread) says, once, that it goes on with another
+      // account from here (never which one: nothing of an account shows on the chat screen).
       const before = homes.ranOn(thread.id, thread.providerId, now);
-      if (thread.scope.kind === 'agent' && before !== null && before !== now) {
+      if (before !== null && before !== now) {
         try {
           sessions.note(thread.id, {
             level: 'info',

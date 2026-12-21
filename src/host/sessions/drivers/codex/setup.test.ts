@@ -312,7 +312,7 @@ describe('session configuration', () => {
     expect(input).toEqual([
       {
         type: 'text',
-        text: 'Look\n\nAttached file: src/x.ts\n\nSelected lines 3-4 of src/y.ts:\n````\nconst a = "```";\n````',
+        text: 'Look\n\nAttached file: src/x.ts\n\nsrc/y.ts:3-4\n````\nconst a = "```";\n````',
         text_elements: [],
       },
       { type: 'localImage', path: 'a.png' },

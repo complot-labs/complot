@@ -132,6 +132,20 @@ export function baseName(path: string): string {
   return cut < 0 ? trimmed : trimmed.slice(cut + 1);
 }
 
+/** A note's place, short: `app.ts:12–14`; only the file's name for a note on a whole file. */
+export function noteLabel(selection: {
+  readonly path: string;
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly on?: 'removed' | 'file';
+}): string {
+  const name = baseName(selection.path);
+  if (selection.on === 'file') return name;
+  return selection.startLine === selection.endLine
+    ? `${name}:${selection.startLine}`
+    : `${name}:${selection.startLine}\u2013${selection.endLine}`;
+}
+
 /** The folder part of a path, without the trailing slash; empty for a bare name. */
 export function folderOf(path: string): string {
   const trimmed = path.replace(/[/\\]+$/, '');

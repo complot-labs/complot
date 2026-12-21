@@ -8,6 +8,7 @@
  */
 
 import { statSync } from 'node:fs';
+import { selectionText } from '../../../../shared/line-notes.ts';
 import type { PersonRequest, RequestAnswer } from '../../../../shared/sessions.ts';
 import type { DriverEvent, DriverSession, SessionOptions, TurnInput } from '../../driver.ts';
 import { CodexAgents } from './agents.ts';
@@ -143,12 +144,6 @@ function isFolder(path: string): boolean {
   }
 }
 
-function fence(text: string): string {
-  let longest = 0;
-  for (const match of text.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
-  return '`'.repeat(Math.max(3, longest + 1));
-}
-
 /** The person's message as the tool's input: text first, then local images. */
 export function buildInput(input: TurnInput): UserInput[] {
   const parts: string[] = [];
@@ -160,15 +155,7 @@ export function buildInput(input: TurnInput): UserInput[] {
     } else if (attachment.kind === 'file') {
       parts.push(`Attached file: ${attachment.path}`);
     } else {
-      const marks = fence(attachment.text);
-      const lines = [
-        `Selected lines ${attachment.startLine}-${attachment.endLine} of ${attachment.path}:`,
-        marks,
-        attachment.text,
-        marks,
-      ];
-      if (attachment.note) lines.push(`Note: ${attachment.note}`);
-      parts.push(lines.join('\n'));
+      parts.push(selectionText(attachment));
     }
   }
   const out: UserInput[] = [];

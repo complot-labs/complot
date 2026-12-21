@@ -16,6 +16,12 @@ import type {
   WorkspaceFailure,
   WorkspaceStep,
 } from '../../shared/code';
+import type {
+  DiscardPreview,
+  RunGroup,
+  RunResult,
+  StartGroupParams,
+} from '../../shared/code-groups';
 import type { CreateWorktreeResult, DiffFile, RestoreResult, Snapshot } from '../../shared/git';
 import type { Language } from '../../shared/i18n';
 import { mediaKindOf } from '../../shared/media';
@@ -23,12 +29,44 @@ import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
 import type { SpareWorktree } from '../git/worktrees';
 import type { HostServices } from '../services';
-import type { SessionsEvent } from '../sessions/engine/service';
+import type { CarryContext, SessionsEvent } from '../sessions/engine/service';
+import { carryOf } from './carry';
+import { type GroupStore, Groups } from './groups';
 import { repoKeyOf, Spares } from './spares';
 import type { CodeStore } from './store';
 import { codeHostStrings } from './strings';
 
 type Events = CodeDomain['events'];
+
+/**
+ * What other host domains hear of a thread's turns (the `code` service): a turn whose closing
+ * snapshot is measured, and turns put back by an undo.
+ */
+export type CodeTurnEvent =
+  | {
+      readonly type: 'closed';
+      readonly threadId: string;
+      readonly turnId: string;
+      readonly projectId: string | null;
+      readonly folder: string;
+      /** The folder's content when the turn ended (its snapshot's tree). */
+      readonly tree: string;
+      /** Files the turn changed; null when they could not be measured. */
+      readonly files: number | null;
+    }
+  | {
+      readonly type: 'undone';
+      readonly threadId: string;
+      readonly turnId: string;
+      /** The turns after it were put back too. */
+      readonly since: boolean;
+    };
+
+/** The code domain as other host domains use it (`ctx.service('code')`). */
+export interface CodeTurns {
+  onTurn(listener: (event: CodeTurnEvent) => void): () => void;
+  workspace(threadId: string): ThreadWorkspace | null;
+}
 
 export interface CodeServiceOptions {
   readonly dataDir: string;
@@ -42,6 +80,8 @@ export interface CodeServiceOptions {
   readonly projects: () => HostServices['projects'];
   /** Absent in tests that make no thread with another account. */
   readonly accounts?: () => HostServices['accounts'];
+  /** Where requests sent to several tools are kept. Absent in tests that start none. */
+  readonly groups?: GroupStore;
   /** Null when the hosting domain is not there (tests). */
   readonly hosting: () => Pick<HostServices['hosting'], 'links' | 'summary'> | null;
   /** Times and waits, replaceable in tests. */
@@ -117,6 +157,8 @@ export class CodeService {
   readonly #holds = new Map<string, () => void>();
   readonly #lastSnapshot = new Map<string, { readonly snapshot: Snapshot; readonly at: number }>();
   readonly #spares: Spares;
+  /** Requests sent to several tools at once; null where no store for them was given (tests). */
+  readonly #groups: Groups | null;
   #unsubscribe: (() => void) | null = null;
   #offProjects: (() => void) | null = null;
   #stopped = false;
@@ -133,6 +175,24 @@ export class CodeService {
       whenFree: (signal, work) => this.#whenFree(signal, work),
       recoverAfterMs: options.recoverSparesAfterMs,
     });
+    this.#groups =
+      options.groups === undefined
+        ? null
+        : new Groups({
+            store: options.groups,
+            log: options.log,
+            emit: (group) => {
+              if (!this.#stopped) this.#o.emit('groupChanged', group);
+            },
+            now: this.#now,
+            sessions: options.sessions,
+            git: options.git,
+            projects: options.projects,
+            startThread: (params) => this.startThread(params),
+            workspace: (threadId) => this.#store.workspace(threadId),
+            discard: (threadId) => this.#discardRun(threadId),
+            whenFree: (work) => this.#whenFree(null, work),
+          });
   }
 
   // ------------------------------------------------------------ lifecycle
@@ -153,6 +213,7 @@ export class CodeService {
       this.#spares.release(projectId);
     });
     this.#spares.start();
+    this.#groups?.start();
     // Turns a previous run left open get their closing snapshot now.
     for (const turn of this.#store.openTurns()) this.#closeTurn(turn.threadId, turn.turnId);
   }
@@ -165,6 +226,7 @@ export class CodeService {
     this.#offProjects?.();
     this.#offProjects = null;
     this.#spares.stop();
+    this.#groups?.stop();
     for (const release of this.#holds.values()) release();
     this.#holds.clear();
     for (const preparation of this.#preparing.values()) preparation.controller.abort();
@@ -189,6 +251,28 @@ export class CodeService {
 
   workspaces(): readonly ThreadWorkspace[] {
     return this.#store.workspaces();
+  }
+
+  workspace(threadId: string): ThreadWorkspace | null {
+    return this.#store.workspace(threadId);
+  }
+
+  readonly #turnListeners = new Set<(event: CodeTurnEvent) => void>();
+
+  /** Hears each turn once its closing snapshot is measured, and each undo. Returns the undo. */
+  onTurn(listener: (event: CodeTurnEvent) => void): () => void {
+    this.#turnListeners.add(listener);
+    return () => this.#turnListeners.delete(listener);
+  }
+
+  #tell(event: CodeTurnEvent): void {
+    for (const listener of this.#turnListeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        this.#o.log.warn('a turn listener failed', { error: errorText(error) });
+      }
+    }
   }
 
   turns(threadId: string): readonly TurnRecord[] {
@@ -881,6 +965,70 @@ export class CodeService {
     this.#o.emit('workspaceRemoved', { threadId });
   }
 
+  // ------------------------------------------------ several tools at once
+
+  #requireGroups(): Groups {
+    if (this.#groups === null) throw new RpcError('code.not_found', 'Groups are not kept here');
+    return this.#groups;
+  }
+
+  startGroup(params: StartGroupParams): Promise<RunGroup> {
+    return this.#requireGroups().startGroup(params);
+  }
+
+  groups(): readonly RunGroup[] {
+    return this.#groups?.list() ?? [];
+  }
+
+  groupResults(groupId: string): Promise<RunResult[]> {
+    return this.#requireGroups().results(groupId);
+  }
+
+  discardPreview(groupId: string, keep: readonly string[]): Promise<DiscardPreview[]> {
+    return this.#requireGroups().discardPreview(groupId, keep);
+  }
+
+  keepRuns(groupId: string, keep: readonly string[]): Promise<void> {
+    return this.#requireGroups().keep(groupId, keep);
+  }
+
+  /**
+   * A run the person did not keep: stopped, archived, and its worktree and
+   * branch deleted whatever they hold (the person was told what is lost). A
+   * worktree another thread still works in (a fork) stays.
+   */
+  async #discardRun(threadId: string): Promise<void> {
+    const sessions = this.#o.sessions();
+    const thread = sessions.thread({ id: threadId });
+    if (thread === null) return;
+    this.stopPreparation(threadId, false);
+    if (thread.state !== 'idle' && thread.state !== 'failed') {
+      await sessions.interrupt({ threadId }).catch(() => undefined);
+    }
+    if (thread.archivedAt === null) {
+      await sessions.updateThread({
+        id: threadId,
+        archived: true,
+        title: null,
+        controls: null,
+        cwd: null,
+        unread: false,
+      });
+    }
+    // Nothing works in the folder any more: its turn's hold goes, its last snapshot settles.
+    this.#release(threadId);
+    await this.#chains.get(threadId);
+    const workspace = this.#store.workspace(threadId);
+    if (workspace === null || workspace.kind !== 'worktree' || workspace.folder === null) return;
+    if (this.#sharers(workspace, new Set([threadId])).length > 0) return;
+    const folder = workspace.folder;
+    if (existsSync(folder)) {
+      await this.#whenFree(null, () => this.#o.git().removeWorktree(folder, true, 'always'));
+    }
+    const current = this.#store.workspace(threadId);
+    if (current !== null && current.changes !== null) this.#save({ ...current, changes: null });
+  }
+
   // ------------------------------------------------------------ snapshots
 
   #onSessions(event: SessionsEvent): void {
@@ -982,6 +1130,15 @@ export class CodeService {
       const made = madeFiles(summary?.files ?? []).map((path) => join(folder, path));
       if (made.length > 0) this.#o.sessions().addTurnMedia?.(threadId, turnId, made);
       this.#o.emit('turnsChanged', { threadId });
+      this.#tell({
+        type: 'closed',
+        threadId,
+        turnId,
+        projectId: this.#store.workspace(threadId)?.projectId ?? null,
+        folder,
+        tree: snapshot.tree,
+        files: totals?.files ?? null,
+      });
       await this.#readChanges(threadId);
     });
   }
@@ -1059,6 +1216,7 @@ export class CodeService {
     if (plan.steps.length > 0) {
       this.#lastSnapshot.delete(threadId);
       void this.#readChanges(threadId).catch(() => undefined);
+      this.#tell({ type: 'undone', threadId, turnId, since });
     }
     return { restored, removed };
   }
@@ -1149,6 +1307,16 @@ export class CodeService {
 
   get scratchDir(): string {
     return join(this.#o.dataDir, 'scratch');
+  }
+
+  /**
+   * Where the thread's work stands, for a new session that continues its conversation (a move
+   * to another tool, a lost session): see `carry.ts`. Waits for its snapshots in flight first.
+   */
+  async carry(thread: Thread): Promise<CarryContext | null> {
+    await this.#chains.get(thread.id);
+    if (this.#stopped) return null;
+    return carryOf({ store: this.#store, git: this.#o.git() }, thread);
   }
 
   async storeImage(name: string, data: string): Promise<{ path: string; name: string }> {

@@ -1048,6 +1048,24 @@ export class GitService {
     });
   }
 
+  /**
+   * The commit a new worktree of this repository would start from now: the
+   * base as `createSpare` reads it (`baseRef`, else the project's base, else
+   * the remote's default branch), fetched first (offline, what is local is
+   * used). Several worktrees cut at the returned `head` start from one commit.
+   */
+  async resolveBase(
+    folder: string,
+    baseRef: string | null,
+  ): Promise<{ readonly base: string; readonly head: string }> {
+    const git = await this.git();
+    const { info, mainRoot } = await this.#mainRootOf(folder);
+    const { base, head } = await this.#exclusive(mainRoot, 'base', null, (signal) =>
+      this.#resolveBase(git, mainRoot, info, baseRef, true, signal),
+    );
+    return { base, head };
+  }
+
   // ---------------------------------------------------- spare worktrees
 
   /**
@@ -2156,8 +2174,14 @@ export class GitService {
     info: RepoInfo,
     branch: string,
   ): Promise<string> {
-    const base = await this.#baseRef(folder, paths);
+    const recorded = await this.#baseRef(folder, paths);
     const remote = info.primaryRemote;
+    // A worktree cut at a commit (one of several tools on one request) has no branch to target:
+    // the project's base branch, else the remote's default.
+    const base =
+      recorded !== null && /^[0-9a-f]{40,64}$/i.test(recorded)
+        ? (this.#options.projects()?.forFolder(info.mainRoot ?? paths.root)?.baseBranch ?? null)
+        : recorded;
     let name = base ?? info.defaultBranch ?? 'main';
     if (remote !== null && name.startsWith(`${remote}/`)) name = name.slice(remote.length + 1);
     if (name === branch && info.defaultBranch) name = info.defaultBranch;

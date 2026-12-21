@@ -66,28 +66,62 @@ function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
   );
 }
 
-function SelectionChip({ attachment }: { readonly attachment: SelectionAttachment }) {
+/** The quoted lines a card shows; the rest is in the file it opens. */
+const QUOTE_SHOWN = 3;
+
+/**
+ * Lines the person sent, as a small card: the file and its lines, the first
+ * of the lines themselves, and the person's note. Pressed, it opens the file
+ * at those lines.
+ */
+function NoteCard({ attachment }: { readonly attachment: SelectionAttachment }) {
   const s = useStrings(threadStrings);
   const { actions } = useThread();
   const open = actions.onOpenFile;
+  const whole = attachment.on === 'file';
+  const lines = whole || attachment.text === '' ? [] : attachment.text.split('\n');
   const body = (
     <>
       <span className="th-selection-head">
-        <Icon name="file-code" size={14} />
+        <Icon name={whole ? 'file' : 'file-code'} size={14} />
         <MiddleTruncate text={attachment.path} keep={16} />
-        <span>{s.lineRange(attachment.startLine, attachment.endLine)}</span>
+        {!whole && (
+          <span className="th-selection-lines">
+            {attachment.on === 'removed'
+              ? s.removedLineRange(attachment.startLine, attachment.endLine)
+              : s.lineRange(attachment.startLine, attachment.endLine)}
+          </span>
+        )}
       </span>
+      {lines.length > 0 && (
+        <span className="th-selection-quote">
+          {lines.slice(0, QUOTE_SHOWN).map((line, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one quote never move
+            <span key={index}>{line === '' ? ' ' : line}</span>
+          ))}
+          {lines.length > QUOTE_SHOWN && <span>…</span>}
+        </span>
+      )}
       {attachment.note !== null && attachment.note.trim() !== '' && (
         <span className="th-selection-note">{attachment.note}</span>
       )}
     </>
   );
-  if (open === undefined) return <span className="th-selection">{body}</span>;
+  if (open === undefined) {
+    return (
+      <span className="th-selection" data-note="">
+        {body}
+      </span>
+    );
+  }
   return (
     <button
       type="button"
       className="th-selection"
-      onClick={() => open({ path: attachment.path, line: attachment.startLine, column: null })}
+      data-note=""
+      onClick={() =>
+        open({ path: attachment.path, line: whole ? null : attachment.startLine, column: null })
+      }
     >
       {body}
     </button>
@@ -191,7 +225,7 @@ export const UserMessage = memo(function UserMessage({
             const key = `${attachment.kind}:${attachment.path}:${index}`;
             if (attachment.kind === 'image') return <ImageChip key={key} attachment={attachment} />;
             if (attachment.kind === 'selection') {
-              return <SelectionChip key={key} attachment={attachment} />;
+              return <NoteCard key={key} attachment={attachment} />;
             }
             return <FileChip key={key} attachment={attachment} />;
           })}

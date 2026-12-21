@@ -8,6 +8,7 @@
 export { Composer, type ComposerProps } from './Composer';
 export { ContextStrip, ProjectMenu } from './ContextStrip';
 export { AccessControl, type AccessControlProps } from './controls/AccessControl';
+export type { AddRun } from './controls/ControlsRow';
 export { ModelControl, type ModelControlProps } from './controls/ModelControl';
 export {
   type ControlSets,

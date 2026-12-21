@@ -3,7 +3,7 @@ import { mediaKindOf } from '../../../shared/media';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Tooltip } from '../../ui/Tooltip';
-import { clipLength } from './attachments';
+import { clipLength, noteLabel } from './attachments';
 import { composerStrings } from './strings';
 import type { ComposerChip } from './types';
 
@@ -24,6 +24,8 @@ function glyphOf(chip: ComposerChip): IconName {
       return 'image';
     case 'text':
       return 'clipboard';
+    case 'note':
+      return 'message-square-text';
   }
 }
 
@@ -41,7 +43,12 @@ function keepFocus(event: { preventDefault(): void }): void {
  */
 export const ChipBody = memo(function ChipBody({ chip, onRemove, onExpand }: ChipBodyProps) {
   const s = useStrings(composerStrings);
-  const name = chip.kind === 'text' ? s.pastedText : chip.name;
+  const name =
+    chip.kind === 'text'
+      ? s.pastedText
+      : chip.kind === 'note'
+        ? noteLabel(chip.selection)
+        : chip.name;
   // The picture itself for an image, a frame of it for a clip.
   const picture =
     chip.kind === 'image' ? chip.thumb : chip.kind === 'file' ? (chip.clip?.thumb ?? null) : null;
@@ -50,6 +57,9 @@ export const ChipBody = memo(function ChipBody({ chip, onRemove, onExpand }: Chi
   if (chip.kind === 'text') {
     const lines = chip.text.split('\n').length;
     tip = s.pastedDetail(count.format(chip.text.length), count.format(lines));
+  } else if (chip.kind === 'note') {
+    // The note itself; the file and its lines when the lines were picked with no note.
+    tip = chip.selection.note?.trim() || chip.selection.path;
   } else if (picture !== null) {
     tip = (
       <span className="composer-preview">
