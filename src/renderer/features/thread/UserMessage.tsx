@@ -1,5 +1,6 @@
 import { Collapsible } from '@base-ui/react/collapsible';
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { readChecksMessage } from '../../../shared/checks-message/message';
 import { mediaKindOf } from '../../../shared/media';
 import type { Attachment } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
@@ -8,6 +9,7 @@ import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MiddleTruncate } from '../../ui/Row';
+import { ChecksNote } from '../code/checks/ChecksNote';
 import { useThread } from './context';
 import { formatClock } from './format';
 import { type Handoff, handoffOf } from './handoff';
@@ -197,8 +199,12 @@ export const UserMessage = memo(function UserMessage({
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
   const handoff = handoffOf(text);
+  // The failed checks "Send to agent" handed over: drawn as a card, the text kept for the copy.
+  const checks = useMemo(() => readChecksMessage(text), [text]);
   const measured =
-    handoff === null && (text.length >= MEASURE_FROM || text.split('\n').length > FOLD_LINES);
+    handoff === null &&
+    checks === null &&
+    (text.length >= MEASURE_FROM || text.split('\n').length > FOLD_LINES);
 
   useLayoutEffect(() => {
     const element = body.current;
@@ -232,7 +238,8 @@ export const UserMessage = memo(function UserMessage({
         </div>
       )}
       <div className="th-user-line">
-        {text !== '' && (
+        {checks !== null && <ChecksNote checks={checks} />}
+        {text !== '' && checks === null && (
           <div className="th-user-bubble">
             <div ref={body} className="th-user-text" data-clamped={long && !open ? '' : undefined}>
               {text}

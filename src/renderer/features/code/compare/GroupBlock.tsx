@@ -10,6 +10,7 @@ import { Row } from '../../../ui/Row';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { codeStrings } from '../strings';
 import { groupTitle, isBusy, type RunState, runState } from './model';
+import { useRunModelNames } from './names';
 import { openGroup } from './store';
 import { compareStrings } from './strings';
 
@@ -72,6 +73,7 @@ export const GroupBlock = memo(function GroupBlock({
   const c = useStrings(codeStrings);
   const title = groupTitle(group, allThreads, c.newThread);
   const listed = new Set(threads.map((thread) => thread.id));
+  const models = useRunModelNames(group.runs, allThreads, providers);
   const name = (providerId: string): string =>
     providers.find((provider) => provider.id === providerId)?.name ?? providerId;
   return (
@@ -93,7 +95,7 @@ export const GroupBlock = memo(function GroupBlock({
           thread,
           run.threadId === null ? undefined : workspaces.get(run.threadId),
         );
-        const label = run.model ?? name(run.providerId);
+        const label = models.get(run.id) ?? name(run.providerId);
         return (
           <div key={run.id} className="code-row code-run-row" data-run={run.id}>
             <Row

@@ -6,7 +6,7 @@ import { useStrings } from '../../../lib/i18n';
 import { getSetting } from '../../../lib/settings';
 import { IconButton } from '../../../ui/IconButton';
 import { AccessControl, type ControlScope, ModelControl, splitControls } from '../../composer';
-import { loadControls, useControls } from '../controls';
+import { controlsMark, loadControls, useControls } from '../controls';
 import { NEW_DRAFT } from '../state';
 import { type AddedRun, changeRun, removeRun, retoolRun } from './store';
 import { compareStrings } from './strings';
@@ -73,11 +73,7 @@ function RunLine({
 }) {
   const s = useStrings(compareStrings);
   const provider = providers.find((entry) => entry.id === run.providerId);
-  const controls = useControls(
-    run.providerId,
-    run.values,
-    `${provider?.state ?? ''}:${provider?.version ?? ''}`,
-  );
+  const controls = useControls(run.providerId, run.values, controlsMark(provider));
   // Its own place for the once-per-thread question an unrestricted value asks.
   const scope = useMemo<ControlScope | null>(
     () =>

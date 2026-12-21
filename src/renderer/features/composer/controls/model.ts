@@ -51,6 +51,21 @@ export function valueLabel(control: SessionControl): string {
   return optionOf(control)?.label ?? control.value;
 }
 
+/**
+ * The chosen model as the model chip names it: the tool's name for it, without its context
+ * window's size. Every place that names a thread's model reads it here, so one model has one
+ * name.
+ */
+export function chosenModelName(model: SessionControl): string {
+  return chipName(valueLabel(model));
+}
+
+/** The chosen model's name in a tool's controls; null for a tool with no model control. */
+export function modelName(controls: readonly SessionControl[]): string | null {
+  const model = splitControls(controls).model;
+  return model === null ? null : chosenModelName(model);
+}
+
 /** A context window's size as a model's name carries it: "1M", "200K", "1m", "128k". */
 const WINDOW_SIZE = String.raw`\d+(?:\.\d+)?\s?[KkMm]`;
 /** The size in a bracket or parentheses: "[1m]", "(1M context)", "[context=1m,effort=high]". */
