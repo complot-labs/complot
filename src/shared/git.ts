@@ -55,6 +55,8 @@ export type GitErrorCode =
   | 'git.nothing_to_commit'
   | 'git.branch_exists'
   | 'git.branch_not_found'
+  /** The folder has no commit yet: there is nothing a copy of it could start from. */
+  | 'git.no_commit'
   /** The branch is checked out here or in another worktree. */
   | 'git.branch_checked_out'
   /** The branch has commits that are not merged anywhere. Pass `force` to delete it anyway. */
@@ -151,6 +153,12 @@ export interface ChangeTotals {
   readonly files: number;
   readonly added: number;
   readonly removed: number;
+}
+
+/** What a folder shows: the branch checked out there (null when detached) and its commit. */
+export interface FolderHead {
+  readonly branch: string | null;
+  readonly head: string;
 }
 
 export interface GitStatus {
@@ -600,6 +608,8 @@ export interface GitDomain {
     installation: { params: undefined; result: GitInstallation };
     inspect: { params: Folder; result: RepoInfo };
     status: { params: Folder; result: GitStatus };
+    /** What the folder shows now: its branch and commit. Null before the first commit. */
+    head: { params: Folder; result: FolderHead | null };
     /**
      * Sets the folders this peer is looking at (replaces the previous set).
      * Watched folders refresh on file changes and publish `statusChanged`.

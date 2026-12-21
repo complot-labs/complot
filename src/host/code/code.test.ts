@@ -319,6 +319,95 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     expect(existsSync(join(repo, 'later.txt'))).toBe(false);
   });
 
+  it('makes the copy from what the folder shows, with its environment files and uncommitted work, and keeps what is written meanwhile', async () => {
+    const { client } = await boot();
+    const seen = follow(client);
+    const steps: string[] = [];
+    client.on('code.workspaceChanged', (workspace) => {
+      if (workspace.step !== null && steps.at(-1) !== workspace.step) steps.push(workspace.step);
+    });
+    // The folder is on a branch of its own that was never pushed, with work in progress.
+    const repo = box.repo('shop');
+    box.git(repo, 'switch', '--quiet', '-c', 'feat/shop');
+    box.write(repo, '.gitignore', '.env\n');
+    box.write(repo, 'app.js', 'one\n');
+    box.write(repo, 'old.js', 'old\n');
+    box.git(repo, 'add', '-A');
+    box.git(repo, 'commit', '--quiet', '-m', 'The app');
+    box.write(repo, '.env', 'KEY=not-a-real-value\n');
+    box.write(repo, 'app.js', 'two\n');
+    box.write(repo, 'draft.md', 'draft\n');
+    rmSync(join(repo, 'old.js'));
+    const before = box.git(repo, 'status', '--porcelain');
+    const project = await client.call('projects.add', { path: repo, name: null });
+
+    const started = await start(client, project.id, 'worktree', 'Add a health check');
+    const threadId = started.thread.id;
+    // Written while the copy is made: it waits behind the first message.
+    const waiting = await client.call('code.sendLater', {
+      threadId,
+      text: 'Then run the tests',
+      attachments: [],
+    });
+    expect(waiting.pending?.text).toBe('Add a health check');
+    expect(waiting.pending?.next?.map((message) => message.text)).toEqual(['Then run the tests']);
+    const second = await client.call('code.sendLater', {
+      threadId,
+      text: 'A third thing',
+      attachments: [],
+    });
+    const third = second.pending?.next?.[1]?.id ?? '';
+    const edited = await client.call('code.editLater', { threadId, id: third, text: null });
+    expect(edited.pending?.next?.map((message) => message.text)).toEqual(['Then run the tests']);
+
+    const ready = await seen.workspace(threadId, (workspace) => workspace.state === 'ready');
+    expect(ready.baseRef).toBe('feat/shop');
+    expect(ready.pending).toBeNull();
+    const folder = ready.folder ?? '';
+    // The copy is of the folder's branch at its commit, with what was not committed there.
+    expect(box.git(folder, 'log', '-1', '--format=%s')).toBe('The app');
+    expect(readFileSync(join(folder, 'app.js'), 'utf8')).toBe('two\n');
+    expect(readFileSync(join(folder, 'draft.md'), 'utf8')).toBe('draft\n');
+    expect(existsSync(join(folder, 'old.js'))).toBe(false);
+    expect(readFileSync(join(folder, '.env'), 'utf8')).toBe('KEY=not-a-real-value\n');
+    // Each step was said, in order, and no fetch stood in the way.
+    expect(steps).toEqual(['worktree', 'files', 'changes']);
+    // The project folder is exactly as it was.
+    expect(box.git(repo, 'status', '--porcelain')).toBe(before);
+    expect(box.git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/shop');
+
+    // Both messages reach the tool, in the order they were written.
+    const texts = await seen.until(async () => {
+      const users = (await itemsOf(client, threadId)).flatMap((item) =>
+        item.kind === 'user' ? [item.text] : [],
+      );
+      return users.length >= 2 ? users : undefined;
+    }, 'both messages to be sent');
+    expect(texts).toEqual(['Add a health check', 'Then run the tests']);
+    // Both turns end before the folder is looked at again.
+    await seen.until(async () => {
+      const ended = (await itemsOf(client, threadId)).filter((item) => item.kind === 'turnEnd');
+      return ended.length >= 2 ? ended : undefined;
+    }, 'both turns to end');
+    await seen.thread(threadId, (item) => item.state === 'idle' && item.queued.length === 0);
+
+    // What a start there would find: packages listed, none installed.
+    box.write(folder, 'package.json', '{"name":"shop","dependencies":{"left-pad":"1.0.0"}}\n');
+    box.write(folder, 'pnpm-lock.yaml', 'lockfileVersion: 9\n');
+    expect(await client.call('code.dependencies', { folder })).toEqual({
+      missing: true,
+      manager: 'pnpm',
+      command: 'pnpm install',
+    });
+    mkdirSync(join(folder, 'node_modules'));
+    expect((await client.call('code.dependencies', { folder }))?.missing).toBe(false);
+    expect(await client.call('code.dependencies', { folder: join(folder, 'node_modules') })).toBe(
+      null,
+    );
+    await client.call('code.remove', { threadIds: [threadId] });
+    expect(existsSync(folder)).toBe(false);
+  });
+
   it('prepares a worktree per thread, sends the first message there and removes it with the thread', async () => {
     const { client, dataDir } = await boot();
     const seen = follow(client);
