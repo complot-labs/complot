@@ -33,6 +33,35 @@ describe('the action that moves money', () => {
     }
   });
 
+  it('is recognised by its name in Portuguese, French, German and Italian', () => {
+    for (const name of [
+      'Fazer pedido',
+      'Concluir a compra',
+      'Pagar agora',
+      'Passer la commande',
+      'Payer 42,50 €',
+      'Confirmer l’achat',
+      'Zahlungspflichtig bestellen',
+      'Jetzt kaufen',
+      'Bestellung aufgeben',
+      'Paga ora',
+      "Conferma l'ordine",
+      'Acquista ora',
+    ]) {
+      expect(paysOrOrders(control(name)), name).toBe(true);
+    }
+    for (const name of [
+      'Adicionar ao carrinho',
+      'Ajouter au panier',
+      'In den Warenkorb',
+      'Alle Zahlen',
+      'Aggiungi al carrello',
+    ]) {
+      expect(paysOrOrders(control(name)), name).toBe(false);
+    }
+    expect(paysOrOrders(control('Next', { also: ['Place order'] }))).toBe(true);
+  });
+
   it('leaves the steps towards paying alone: the page after them asks', () => {
     for (const name of [
       'Add to cart',
@@ -99,6 +128,10 @@ describe('payment-card fields', () => {
       'numero de la tarjeta',
       'código de seguridad',
       'caducidad',
+      'número do cartão',
+      'numéro de carte',
+      'kartennummer',
+      'numero della carta',
     ]) {
       expect(isCardHint(hint), hint).toBe(true);
     }
