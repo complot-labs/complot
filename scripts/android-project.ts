@@ -393,6 +393,16 @@ try {
   await shot(app, page, `${mode}-03-server-running`);
   const openAt = Date.now();
   await openApp.click();
+  // The project's bundle is built before the device is sent to it: the tab says so meanwhile.
+  const bundling = page.locator('.dv-note', { hasText: 'Bundling the project' }).first();
+  try {
+    await bundling.waitFor({ timeout: 5_000 });
+    await shot(app, page, `${mode}-03b-bundling`, 0);
+    await bundling.waitFor({ state: 'detached', timeout: 660_000 });
+    say(`open: bundled for the device after ${((Date.now() - openAt) / 1000).toFixed(1)} s`);
+  } catch {
+    say('open: no bundling line seen');
+  }
 
   if (mode === 'min') {
     // 3. The app's own first screen, its button pressed, its screen file edited.
