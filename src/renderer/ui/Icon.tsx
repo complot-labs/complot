@@ -1,226 +1,52 @@
 import {
-  Activity,
-  AlarmClock,
-  AppWindow,
-  Archive,
-  ArchiveRestore,
-  ArrowDown,
-  ArrowDownToLine,
-  ArrowLeft,
-  ArrowLeftRight,
-  ArrowRight,
-  ArrowUp,
-  ArrowUpDown,
-  ArrowUpRight,
-  AtSign,
-  AudioLines,
   Ban,
-  Bell,
-  BellOff,
   Blend,
-  Bookmark,
   BookOpen,
-  Bot,
-  Box,
-  Braces,
-  Brain,
   Bug,
-  Calendar,
-  CalendarClock,
-  Camera,
   CaseSensitive,
   ChartNoAxesColumn,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsUpDown,
-  ChevronUp,
   Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleDashed,
-  CircleDot,
-  CirclePause,
   CirclePlay,
   CirclePlus,
-  CircleQuestionMark,
-  CircleSlash,
   CircleStop,
-  CircleUser,
-  CircleX,
-  Clipboard,
-  Clock,
   Cloud,
-  Code,
-  Columns2,
-  Command,
   Compass,
   Contrast,
-  Copy,
-  CornerDownLeft,
-  CornerUpLeft,
   Cpu,
   Crosshair,
-  Database,
-  Diff,
-  Dot,
-  Download,
-  Ellipsis,
-  EllipsisVertical,
-  Eraser,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  File,
-  FileCode,
-  FileDiff,
-  FilePlus,
-  FileSearch,
-  Files,
-  FileText,
   Flag,
-  FlaskConical,
-  Folder,
-  FolderGit2,
-  FolderOpen,
-  FolderPlus,
-  FolderTree,
-  Forward,
-  Gauge,
-  GitBranch,
-  GitBranchPlus,
-  GitCommitHorizontal,
-  GitCompare,
-  GitFork,
-  GitGraph,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestArrow,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-  Globe,
-  GripVertical,
   Hammer,
-  Hand,
   HardDrive,
-  Hash,
   Headphones,
-  History,
-  Hourglass,
   House,
-  Image,
-  ImageOff,
-  Inbox,
-  InfinityIcon,
-  Info,
-  Key,
-  Keyboard,
   Languages,
-  Laptop,
-  Layers,
-  LayoutGrid,
   Lightbulb,
-  Link,
-  List,
-  ListChecks,
-  ListFilter,
-  ListTodo,
-  ListTree,
-  Loader,
-  Lock,
-  LockOpen,
-  LogIn,
-  LogOut,
   type LucideIcon,
-  Mail,
-  Maximize2,
-  MessageCircle,
-  MessageSquare,
-  MessageSquarePlus,
-  MessageSquareText,
-  MessagesSquare,
-  Mic,
-  MicOff,
-  Minimize2,
-  Minus,
-  Monitor,
-  Moon,
   MousePointer2,
-  Move,
   Network,
   Package,
-  Palette,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  Paperclip,
-  Pause,
-  Pencil,
-  Pin,
-  PinOff,
-  Play,
-  Plug,
-  Plus,
-  Power,
   Puzzle,
   QrCode,
   Quote,
-  Redo2,
-  RefreshCw,
   Regex,
   Repeat,
-  Replace,
-  Reply,
   Rocket,
-  RotateCcw,
-  RotateCw,
-  Rows2,
-  Save,
   Scan,
   Scissors,
-  Search,
-  Send,
   Server,
-  Settings,
-  Settings2,
   Share,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
   SkipForward,
   Slash,
-  SlidersHorizontal,
-  Smartphone,
-  Sparkles,
   Split,
-  Square,
   SquareCheck,
   SquareDashed,
-  SquarePen,
   SquareSlash,
-  SquareTerminal,
   Star,
-  Sun,
   SunMoon,
-  Table2,
-  Tablet,
   Tag,
-  Target,
-  Terminal,
-  TextCursorInput,
   ThumbsDown,
   ThumbsUp,
-  Timer,
-  Trash2,
-  TriangleAlert,
-  Type,
-  Undo2,
   Unplug,
-  Upload,
-  User,
-  Users,
-  Video,
   Volume1,
   Volume2,
   VolumeX,
@@ -230,246 +56,68 @@ import {
   Wifi,
   WifiOff,
   Workflow,
-  WrapText,
-  Wrench,
-  X,
-  Zap,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { AskAllowed, AskWaits } from './ask-glyphs';
 import { cx } from './cx';
-import { EnvironmentGlyph } from './environment-glyph';
-import { SubagentGlyph } from './subagent-glyph';
+import { DRAWN } from './glyphs';
+import { FRAME, type Glyph, type Picture, picture, type Size } from './glyphs/draw';
 
 /**
- * The one icon set (docs/design.md §3). Only this file imports the icon
- * package, so the set can be swapped here. APPEND-ONLY: add the glyph you need
- * as one line; names are the package's own, in kebab case.
+ * The one icon set (docs/design.md §3). The app's glyphs are drawn by hand on their own pixel grid
+ * in `glyphs/`, by the grammar at the top of `glyphs/draw.ts`; add the one you need there, in the
+ * file of its family.
+ *
+ * What nothing in the app shows yet still comes from the package, in the same line weight. Draw a
+ * glyph when you first show it, and take its line out of here. Only this file imports the package.
  */
-const ICONS = {
-  activity: Activity,
-  'alarm-clock': AlarmClock,
-  'app-window': AppWindow,
-  archive: Archive,
-  'archive-restore': ArchiveRestore,
-  'arrow-down': ArrowDown,
-  'arrow-down-to-line': ArrowDownToLine,
-  'arrow-left': ArrowLeft,
-  'arrow-left-right': ArrowLeftRight,
-  'arrow-right': ArrowRight,
-  'arrow-up': ArrowUp,
-  'arrow-up-down': ArrowUpDown,
-  'arrow-up-right': ArrowUpRight,
-  'at-sign': AtSign,
-  'audio-lines': AudioLines,
+const PACKAGE = {
   ban: Ban,
-  bell: Bell,
-  'bell-off': BellOff,
   blend: Blend,
   'book-open': BookOpen,
-  bookmark: Bookmark,
-  bot: Bot,
-  box: Box,
-  braces: Braces,
-  brain: Brain,
   bug: Bug,
-  calendar: Calendar,
-  'calendar-clock': CalendarClock,
-  camera: Camera,
   'case-sensitive': CaseSensitive,
   chart: ChartNoAxesColumn,
-  check: Check,
-  'chevron-down': ChevronDown,
-  'chevron-left': ChevronLeft,
-  'chevron-right': ChevronRight,
-  'chevron-up': ChevronUp,
-  'chevrons-up-down': ChevronsUpDown,
   circle: Circle,
-  'circle-alert': CircleAlert,
-  'circle-check': CircleCheck,
-  'circle-dashed': CircleDashed,
-  'circle-dot': CircleDot,
-  'circle-help': CircleQuestionMark,
-  'circle-pause': CirclePause,
   'circle-play': CirclePlay,
   'circle-plus': CirclePlus,
-  'circle-slash': CircleSlash,
   'circle-stop': CircleStop,
-  'circle-user': CircleUser,
-  'circle-x': CircleX,
-  clipboard: Clipboard,
-  clock: Clock,
   cloud: Cloud,
-  code: Code,
-  columns: Columns2,
-  command: Command,
   compass: Compass,
   contrast: Contrast,
-  copy: Copy,
-  'corner-down-left': CornerDownLeft,
-  'corner-up-left': CornerUpLeft,
   cpu: Cpu,
   crosshair: Crosshair,
-  database: Database,
-  diff: Diff,
-  dot: Dot,
-  download: Download,
-  ellipsis: Ellipsis,
-  'ellipsis-vertical': EllipsisVertical,
-  eraser: Eraser,
-  'external-link': ExternalLink,
-  eye: Eye,
-  'eye-off': EyeOff,
-  file: File,
-  'file-code': FileCode,
-  'file-diff': FileDiff,
-  'file-plus': FilePlus,
-  'file-search': FileSearch,
-  'file-text': FileText,
-  files: Files,
   flag: Flag,
-  flask: FlaskConical,
-  folder: Folder,
-  'folder-git': FolderGit2,
-  'folder-open': FolderOpen,
-  'folder-plus': FolderPlus,
-  'folder-tree': FolderTree,
-  forward: Forward,
-  gauge: Gauge,
-  'git-branch': GitBranch,
-  'git-branch-plus': GitBranchPlus,
-  'git-commit': GitCommitHorizontal,
-  'git-compare': GitCompare,
-  'git-fork': GitFork,
-  'git-graph': GitGraph,
-  'git-merge': GitMerge,
-  'git-pull-request': GitPullRequest,
-  'git-pull-request-arrow': GitPullRequestArrow,
-  'git-pull-request-closed': GitPullRequestClosed,
-  'git-pull-request-draft': GitPullRequestDraft,
-  globe: Globe,
-  grip: GripVertical,
   hammer: Hammer,
-  hand: Hand,
   'hard-drive': HardDrive,
-  hash: Hash,
   headphones: Headphones,
-  history: History,
-  hourglass: Hourglass,
   house: House,
-  image: Image,
-  'image-off': ImageOff,
-  inbox: Inbox,
-  infinity: InfinityIcon,
-  info: Info,
-  key: Key,
-  keyboard: Keyboard,
   languages: Languages,
-  laptop: Laptop,
-  layers: Layers,
-  'layout-grid': LayoutGrid,
   lightbulb: Lightbulb,
-  link: Link,
-  list: List,
-  'list-checks': ListChecks,
-  'list-filter': ListFilter,
-  'list-todo': ListTodo,
-  'list-tree': ListTree,
-  loader: Loader,
-  lock: Lock,
-  'lock-open': LockOpen,
-  'log-in': LogIn,
-  'log-out': LogOut,
-  mail: Mail,
-  maximize: Maximize2,
-  'message-circle': MessageCircle,
-  'message-square': MessageSquare,
-  'message-square-plus': MessageSquarePlus,
-  'message-square-text': MessageSquareText,
-  'messages-square': MessagesSquare,
-  mic: Mic,
-  'mic-off': MicOff,
-  minimize: Minimize2,
-  minus: Minus,
-  monitor: Monitor,
-  moon: Moon,
   'mouse-pointer': MousePointer2,
-  move: Move,
   network: Network,
   package: Package,
-  palette: Palette,
-  'panel-bottom': PanelBottom,
-  'panel-left': PanelLeft,
-  'panel-right': PanelRight,
-  paperclip: Paperclip,
-  pause: Pause,
-  pencil: Pencil,
-  pin: Pin,
-  'pin-off': PinOff,
-  play: Play,
-  plug: Plug,
-  plus: Plus,
-  power: Power,
   puzzle: Puzzle,
   'qr-code': QrCode,
   quote: Quote,
-  redo: Redo2,
-  refresh: RefreshCw,
   regex: Regex,
   repeat: Repeat,
-  replace: Replace,
-  reply: Reply,
   rocket: Rocket,
-  'rotate-ccw': RotateCcw,
-  'rotate-cw': RotateCw,
-  rows: Rows2,
-  save: Save,
   scan: Scan,
   scissors: Scissors,
-  search: Search,
-  send: Send,
   server: Server,
-  settings: Settings,
-  'settings-2': Settings2,
   share: Share,
-  shield: Shield,
-  'shield-alert': ShieldAlert,
-  'shield-check': ShieldCheck,
   'skip-forward': SkipForward,
   slash: Slash,
-  sliders: SlidersHorizontal,
-  smartphone: Smartphone,
-  sparkles: Sparkles,
   split: Split,
-  square: Square,
   'square-check': SquareCheck,
   'square-dashed': SquareDashed,
-  'square-pen': SquarePen,
   'square-slash': SquareSlash,
-  'square-terminal': SquareTerminal,
   star: Star,
-  sun: Sun,
   'sun-moon': SunMoon,
-  table: Table2,
-  tablet: Tablet,
   tag: Tag,
-  target: Target,
-  terminal: Terminal,
-  'text-cursor': TextCursorInput,
   'thumbs-down': ThumbsDown,
   'thumbs-up': ThumbsUp,
-  timer: Timer,
-  trash: Trash2,
-  'triangle-alert': TriangleAlert,
-  type: Type,
-  undo: Undo2,
   unplug: Unplug,
-  upload: Upload,
-  user: User,
-  users: Users,
-  video: Video,
   volume: Volume2,
   'volume-1': Volume1,
   'volume-off': VolumeX,
@@ -479,77 +127,85 @@ const ICONS = {
   wifi: Wifi,
   'wifi-off': WifiOff,
   workflow: Workflow,
-  'wrap-text': WrapText,
-  wrench: Wrench,
-  x: X,
-  zap: Zap,
-  'zoom-in': ZoomIn,
-  'zoom-out': ZoomOut,
 } as const satisfies Record<string, LucideIcon>;
 
-/** Glyphs of our own, where the set has none that says it (ask-glyphs.tsx). APPEND-ONLY. */
-const OWN = {
-  'ask-waits': AskWaits,
-  'ask-allowed': AskAllowed,
-  'sub-agent': SubagentGlyph,
-  environment: EnvironmentGlyph,
-} as const;
+export type IconName = keyof typeof DRAWN | keyof typeof PACKAGE;
 
-const GLYPHS = { ...ICONS, ...OWN };
+export const ICON_NAMES = [...Object.keys(DRAWN), ...Object.keys(PACKAGE)].sort() as IconName[];
 
-export type IconName = keyof typeof GLYPHS;
+const isDrawn = (name: IconName): name is keyof typeof DRAWN => name in DRAWN;
 
-export const ICON_NAMES = Object.keys(GLYPHS) as readonly IconName[];
+/** The line: a whole pixel in full ink and a breath on each side, the weight of the text beside it. */
+const LINE = 1.2;
+/** The quiet layer inside the line. */
+const TONE = 0.18;
 
-/**
- * Optical nudges, in pixels at 16 px (scaled with the size). A glyph whose
- * weight sits off its geometric center is moved toward where the eye puts it:
- * a play triangle toward its point, a chevron toward its apex.
- */
-const NUDGE: Readonly<Partial<Record<IconName, readonly [x: number, y: number]>>> = {
-  play: [0.5, 0],
-  send: [-0.5, 0.5],
-  'chevron-down': [0, 0.5],
-  'chevron-up': [0, -0.5],
-  'chevron-right': [0.5, 0],
-  'chevron-left': [-0.5, 0],
-  'corner-down-left': [0, -0.5],
-  reply: [0, -0.5],
-  forward: [0, -0.5],
-};
+/** Path data is worked out once for each picture that is shown. */
+const pictures = new Map<string, Picture>();
+
+function pictureOf(name: keyof typeof DRAWN, size: Size, filled: boolean): Picture {
+  const key = `${name} ${size}${filled ? ' filled' : ''}`;
+  const known = pictures.get(key);
+  if (known !== undefined) return known;
+  const made = picture(DRAWN[name], size, filled);
+  pictures.set(key, made);
+  return made;
+}
+
+/** Whether a glyph has a filled form of its own. */
+export function hasFilled(name: IconName): boolean {
+  return isDrawn(name) && (DRAWN[name] as Glyph).solid !== undefined;
+}
 
 export interface IconProps {
   readonly name: IconName;
   /** 16 in rows, menus and toolbars; 14 in dense chips; 12 for chevrons; 20 only in empty states. */
   readonly size?: number;
+  /** The filled form: what this stands for is on (a selected tab, a pressed toggle). */
+  readonly filled?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
 
-/**
- * One line weight everywhere: stroke 1.5 on the 24 grid, which is one pixel at
- * 16 px. Smaller glyphs keep that one-pixel line instead of thinning out.
- */
-export function strokeFor(size: number): number {
-  return size < 16 ? 24 / size : 1.5;
-}
-
-export function Icon({ name, size = 16, className, style }: IconProps) {
-  const Glyph = GLYPHS[name];
-  const nudge = NUDGE[name];
-  const scale = size / 16;
+export function Icon({ name, size = 16, filled = false, className, style }: IconProps) {
+  const classes = cx('ui-icon', className);
+  if (!isDrawn(name)) {
+    const Glyph = PACKAGE[name];
+    return (
+      <Glyph
+        size={size}
+        strokeWidth={size < 16 ? 24 / size : 1.5}
+        aria-hidden="true"
+        focusable={false}
+        className={classes}
+        style={style}
+      />
+    );
+  }
+  const drawn: Size = size === 14 || size === 12 ? size : 16;
+  const { line, tone, ink } = pictureOf(name, drawn, filled);
   return (
-    <Glyph
-      size={size}
-      strokeWidth={strokeFor(size)}
+    <svg
+      width={size}
+      height={size}
+      viewBox={FRAME[drawn]}
+      fill="none"
       aria-hidden="true"
-      focusable={false}
-      className={cx('ui-icon', className)}
-      style={
-        nudge === undefined
-          ? style
-          : { translate: `${nudge[0] * scale}px ${nudge[1] * scale}px`, ...style }
-      }
-    />
+      focusable="false"
+      className={classes}
+      style={style}
+    >
+      {tone !== '' && <path d={tone} fill="currentColor" fillOpacity={TONE} />}
+      {ink !== '' && <path d={ink} fill="currentColor" fillRule="evenodd" />}
+      {line !== '' && (
+        <path
+          d={line}
+          stroke="currentColor"
+          strokeWidth={LINE}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
   );
 }

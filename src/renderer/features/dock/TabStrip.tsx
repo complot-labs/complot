@@ -311,7 +311,7 @@ function StripTab({
           if (event.button === 1) void closeTab(context, tab.id);
         }}
       >
-        {look.leading ?? <Icon name={look.icon} />}
+        {look.leading ?? <Icon name={look.icon} filled={active} />}
         <span className="ui-label">{look.title}</span>
         <span className="dock-tab-end">
           {mark !== null && <span className="dock-tab-mark" />}
