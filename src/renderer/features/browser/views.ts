@@ -39,6 +39,12 @@ class ViewsClient {
       const index = this.#queue.findIndex((m) => m.type === 'layer');
       if (index >= 0) this.#queue.splice(index, 1);
     }
+    if (message.type === 'sideLayer') {
+      const index = this.#queue.findIndex(
+        (m) => m.type === 'sideLayer' && m.tabId === message.tabId,
+      );
+      if (index >= 0) this.#queue.splice(index, 1);
+    }
     this.#queue.push(message);
     this.#connect();
   }

@@ -85,9 +85,17 @@ export interface ToolServerRef {
    */
   readonly own?: boolean;
   /**
+   * The app's server that asks nothing itself (a Code thread's side panel): these of its
+   * tools only look, and a driver lets them through ahead of time by name, by the tool's own
+   * per-tool means; every other tool of it follows the access mode exactly as the tool
+   * defines it. A driver whose tool has no per-tool means leaves the whole server out
+   * (`lacksAllowAhead`). Never set together with `own`.
+   */
+  readonly allowAhead?: readonly string[];
+  /**
    * Its tools are needed on every turn: a driver whose tool keeps tools behind
    * a lookup offers these up front instead, by the tool's own per-session
-   * means. Set for an agent's own servers only.
+   * means. Set for an agent's own servers and a Code thread's side panel.
    */
   readonly preload?: boolean;
 }

@@ -132,6 +132,9 @@
     [data-mark="dirty"] > .dock-tab-end > & {
       background: var(--text);
     }
+    [data-mark="new"] > .dock-tab-end > & {
+      background: var(--accent);
+    }
   }
   /* A tab with a state sign shows the sign until the pointer asks for the close glyph. */
   .dock-tab[data-mark] .dock-tab-close {

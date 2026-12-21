@@ -281,6 +281,38 @@ describe('grok driver, replayed', () => {
     });
   });
 
+  it('lets only the named looking tools of a side panel server through, one rule each', async () => {
+    const played = SCENARIOS.tiny();
+    const driver = setup(played);
+    await driver.probe();
+    const rec = recorder('C:workproject', CONTROLS);
+    const session = await driver.open(
+      rec.options({
+        toolServers: [
+          {
+            name: 'complot-panel',
+            url: 'http://127.0.0.1:9/mcp/panel',
+            headers: {},
+            allowAhead: ['read', 'console'],
+            preload: true,
+          },
+        ],
+      }),
+    );
+    cleanup.push(() => session.close());
+    // `MCPTool(<server>__<tool>)`: the bundled documentation's `server__tool` form (1.0.112).
+    // No rule for the server as a whole: pressing and typing follow the mode.
+    expect(played.processes.at(-1)?.spec.args).toEqual([
+      '--allow',
+      'MCPTool(complot-panel__read)',
+      '--allow',
+      'MCPTool(complot-panel__console)',
+      'agent',
+      '--no-leader',
+      'stdio',
+    ]);
+  });
+
   it('restarts the session to change the permission mode', async () => {
     const driver = setup(SCENARIOS.tiny());
     await driver.probe();

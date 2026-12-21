@@ -2,9 +2,12 @@ import { createElement, lazy } from 'react';
 import type { DockTab } from '../../../../shared/dock';
 import { host } from '../../../lib/host';
 import { currentStrings, useStrings } from '../../../lib/i18n';
-import type { PanelTabKind } from '../../code/workbench';
+import { usePreviewLook } from '../../code/preview/look';
+import { setClosed } from '../../code/preview/store';
+import { readPreviewTab, showsStart } from '../../code/preview/tab-state';
+import type { PanelTabKind, ThreadContext } from '../../code/workbench';
 import { frontTab } from '../actions';
-import type { DockKindExtra, TabLook } from '../kinds';
+import type { DockKindExtra, DockTabProps, TabLook } from '../kinds';
 import { dockStrings } from '../strings';
 import { pageName, readState, shownAddress } from './address';
 import { forgetPage, liveUrl, usePage } from './pages';
@@ -20,7 +23,7 @@ const TIP_LENGTH = 120;
  * (and so has no body) still says what it holds; a page that is not loaded
  * shows what the tab remembers of it.
  */
-function useLook(tab: DockTab): TabLook {
+function useLook(tab: DockTab, context: ThreadContext): TabLook {
   const s = useStrings(browserTabStrings);
   const state = readState(tab.state);
   const page = usePage(state.tabId) ?? null;
@@ -33,7 +36,7 @@ function useLook(tab: DockTab): TabLook {
     url,
     s.newPage,
   );
-  return {
+  return usePreviewLook(tab, context, {
     title,
     icon: 'globe',
     ...(page !== null && page.favicon !== null
@@ -41,7 +44,15 @@ function useLook(tab: DockTab): TabLook {
       : {}),
     mark: page?.loading === true ? 'busy' : null,
     tip: url === '' ? title : shownAddress(url).slice(0, TIP_LENGTH),
-  };
+  });
+}
+
+const BrowserTab = lazy(() => import('./BrowserTab'));
+const PreviewStart = lazy(() => import('../../code/preview/PreviewStart'));
+
+/** A page tab; the thread's preview offers its one press here while its project has no server. */
+function PageTab(props: DockTabProps) {
+  return createElement(showsStart(props.tab.state) ? PreviewStart : BrowserTab, props);
 }
 
 /**
@@ -58,12 +69,14 @@ export const browserKind: { seam: Omit<PanelTabKind, 'Component'>; extra: DockKi
   },
   extra: {
     multiple: true,
-    Component: lazy(() => import('./BrowserTab')),
+    Component: PageTab,
     useLook,
     route: (request, tabs, context) =>
       routeBrowser(requestUrl(request), tabs, frontTab(context)?.id ?? null, liveUrl),
     // Closing the tab closes its page: the engine tab is the costly part.
-    afterClose: (tab) => {
+    afterClose: (tab, context) => {
+      // The person closed the preview: it does not come back by itself in this thread.
+      if (readPreviewTab(tab.state).preview) setClosed(context.threadId, true);
       const { tabId } = readState(tab.state);
       if (tabId === null) return;
       forgetPage(tabId);

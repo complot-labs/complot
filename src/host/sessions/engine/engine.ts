@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
+import { panelToolOf } from '../../../shared/panel/words';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
   Attachment,
@@ -1914,8 +1915,20 @@ export class SessionEngine {
       return Promise.reject(abortError());
     }
     const { toolId, ...shown } = request;
+    // A side panel page tool is asked for in words: never by its identifier, nor its input as data.
+    const called = toolId === undefined ? undefined : turn.tools.get(toolId);
+    const call = called === undefined ? undefined : runtime.log.get(called);
+    const name = call?.kind === 'tool' ? call.tool.name : shown.title;
+    const panel = source === 'tool' && panelToolOf(name) !== null;
+    const input =
+      call?.kind === 'tool' && call.tool.detail?.type === 'generic'
+        ? call.tool.detail.input
+        : shown.detail?.type === 'generic'
+          ? shown.detail.input
+          : null;
     const stored: PersonRequest = {
       ...shown,
+      ...(panel ? { title: this.#o.strings().panelAsk(name, input), detail: null } : {}),
       id: crypto.randomUUID(),
       state: 'pending',
       answeredWith: null,

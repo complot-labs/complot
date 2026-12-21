@@ -156,6 +156,16 @@
     padding: var(--space-8);
     overflow-y: auto;
   }
+  /* Why the thread's tool does not look at these pages: one quiet line under the tool row. */
+  .db-look-note {
+    margin: 0;
+    padding: var(--space-4) var(--space-8);
+    border-bottom: var(--hair) solid var(--line);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
   .db-start-note {
     margin: auto;
     padding: var(--space-24);

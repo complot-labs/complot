@@ -501,6 +501,38 @@ describe('claude driver', () => {
     expect(log.options.at(-1)?.allowedTools).toBeUndefined();
   });
 
+  it('lets only the named looking tools of a side panel server through, by one rule each', async () => {
+    const log = replayLog();
+    const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));
+    await driver.probe();
+    const rec = recorder('C:/work');
+    const session = await driver.open(
+      rec.options({
+        controls: { model: 'claude-haiku-5-5', effort: 'low', permissionMode: 'manual' },
+        toolServers: [
+          {
+            name: 'complot-panel',
+            url: 'http://127.0.0.1:9/mcp/panel',
+            headers: {},
+            allowAhead: ['read', 'screenshot', 'console'],
+            preload: true,
+          },
+        ],
+      }),
+    );
+    cleanup.push(() => session.close());
+    const options = log.options.at(-1);
+    // `mcp__server__tool_name`: the installed SDK's fully qualified form. No server-wide rule,
+    // so pressing and typing keep asking as the mode says; the mode itself is untouched.
+    expect(options?.allowedTools).toEqual([
+      'mcp__complot-panel__read',
+      'mcp__complot-panel__screenshot',
+      'mcp__complot-panel__console',
+    ]);
+    expect(options?.permissionMode).toBe('default');
+    expect(options?.mcpServers?.['complot-panel']).toMatchObject({ alwaysLoad: true });
+  });
+
   it('offers the tools of a server marked preload up front, never behind the lookup', async () => {
     const log = replayLog();
     const driver = new ClaudeDriver(context(), fakeDeps(fixture('tiny'), log));

@@ -23,6 +23,7 @@ import { ScrollArea } from '../../ui/ScrollArea';
 import { SearchField } from '../../ui/SearchField';
 import './code.css';
 import { addProject, addProjectAt, openNew, openThread, reorderProjects } from './actions';
+import { followGroups, runsByThread, useGroups } from './compare/store';
 import {
   groupThreads,
   listedThreads,
@@ -33,7 +34,7 @@ import {
   search,
   titleOf,
 } from './derive';
-import { PROJECT_DRAG, ProjectBlock } from './sidebar/ProjectBlock';
+import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
 import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
 import {
   clearSelection,
@@ -60,6 +61,7 @@ interface Drop {
  */
 export function CodeSidebar() {
   followHost();
+  followGroups();
   const s = useStrings(codeStrings);
   const data = useCodeData();
   const current = useView();
@@ -74,6 +76,22 @@ export function CodeSidebar() {
 
   const grouped = useMemo(() => groupThreads(data, showArchived), [data, showArchived]);
   const openId = current.kind === 'thread' ? current.threadId : null;
+  const groups = useGroups();
+  const openGroupId = current.kind === 'group' ? current.groupId : null;
+  const runs = useMemo<SidebarRuns>(
+    () => ({
+      byThread: runsByThread(groups),
+      threads: data.threads,
+      providers: data.providers,
+      openGroupId,
+    }),
+    [groups, data.threads, data.providers, openGroupId],
+  );
+  // A run at work is said once, on its group's line; a run that needs the person is said above too.
+  const working = useMemo(
+    () => grouped.working.filter((thread) => !runs.byThread.has(thread.id)),
+    [grouped.working, runs.byThread],
+  );
   const projects = useMemo(
     () => new Map(data.projects.map((project) => [project.id, project])),
     [data.projects],
@@ -338,7 +356,7 @@ export function CodeSidebar() {
           data.ready && (
             <>
               {attention(s.needsYouOver(grouped.needs.length), grouped.needs)}
-              {attention(s.working, grouped.working)}
+              {attention(s.working, working)}
               <section className="code-group">
                 <GroupLabel
                   trailing={
@@ -396,6 +414,7 @@ export function CodeSidebar() {
                         drop={drop?.id === group.project.id ? drop.where : null}
                         onToggle={onToggle}
                         onPick={onPick}
+                        runs={runs}
                       />
                     ))}
                   </List>
