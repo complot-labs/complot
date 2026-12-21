@@ -85,7 +85,7 @@ export function KeepDialog({ group, runId, nameOf, onClose }: KeepDialogProps) {
       }}
       title={s.keepTitle(nameOf(runId))}
       description={s.keepBody}
-      size="sm"
+      size="md"
     >
       <div className="code-keep">
         {preview === null ? (

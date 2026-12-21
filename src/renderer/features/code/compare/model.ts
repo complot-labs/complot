@@ -36,6 +36,32 @@ export function runState(
   return 'done';
 }
 
+/** How many lines of a run's last answer its card shows. */
+export const ANSWER_LINES = 4;
+
+/**
+ * The first lines of an answer as words on a card: its Markdown marks left
+ * out (emphasis, code ticks and fences, heading hashes), a list item kept as
+ * one line. Null when nothing is left.
+ */
+export function answerLines(text: string, count = ANSWER_LINES): string | null {
+  const lines: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw
+      .trim()
+      .replace(/^```.*$/, '')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^[-*+]\s+/, '• ')
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')
+      .replace(/`([^`]*)`/g, '$1')
+      .trim();
+    if (line === '') continue;
+    lines.push(line);
+    if (lines.length === count) break;
+  }
+  return lines.length === 0 ? null : lines.join('\n');
+}
+
 /** A run that is still at work: its time keeps counting. */
 export const isBusy = (state: RunState): boolean =>
   state === 'preparing' || state === 'working' || state === 'needs';

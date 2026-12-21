@@ -27,15 +27,13 @@ import { useCodeData } from '../state';
 import { codeStrings } from '../strings';
 import { RunGlyph } from './GroupBlock';
 import { KeepDialog } from './KeepDialog';
-import { groupTitle, isBusy, pairFor, type RunState, runState } from './model';
+import { answerLines, groupTitle, isBusy, pairFor, type RunState, runState } from './model';
 import { useGroups } from './store';
 import { compareStrings } from './strings';
 
 const MINUS = '\u2212';
 /** How long the results wait for a burst of changes to settle before they are read again. */
 const SETTLE_MS = 400;
-/** The answer's first lines on a card. */
-const ANSWER_LINES = 4;
 
 /**
  * One request on several tools, side by side: a card per run (its tool and
@@ -307,13 +305,7 @@ function RunCard({
       ? null
       : result.workedMs +
         (result.runningSince === null ? 0 : Math.max(0, now - result.runningSince));
-  const answer =
-    result?.answer
-      ?.split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== '')
-      .slice(0, ANSWER_LINES)
-      .join('\n') ?? null;
+  const answer = result?.answer == null ? null : answerLines(result.answer);
   const failure =
     run.failure === null
       ? null
@@ -339,6 +331,7 @@ function RunCard({
         <span>{stateWords(state, s)}</span>
         {worked !== null && worked > 0 && <span>{formatDuration(worked)}</span>}
         {totals !== null &&
+          state !== 'preparing' &&
           (totals.files === 0 ? (
             <span>{s.nothingChanged}</span>
           ) : (

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadWorkspace } from '../../../../shared/code';
 import type { CompareFile, RunGroup } from '../../../../shared/code-groups';
 import type { ProviderStatus, Thread } from '../../../../shared/sessions';
-import { groupTitle, pairFor, runnableTools, runState, sidebarEntries } from './model';
+import { answerLines, groupTitle, pairFor, runnableTools, runState, sidebarEntries } from './model';
 
 const group: RunGroup = {
   id: 'g',
@@ -62,6 +62,18 @@ describe('a run’s state', () => {
     ]);
     expect(groupTitle(group, named, 'New thread')).toBe('Health check');
     expect(groupTitle({ ...group, title: '' }, new Map(), 'New thread')).toBe('New thread');
+  });
+});
+
+describe('a card’s answer', () => {
+  it('shows the first lines as words, without their Markdown marks', () => {
+    expect(
+      answerLines(
+        '## Done\n\nHere is **bold** text with `code`.\n- First point\n```ts\nconst a = 1;\n```\nMore',
+        4,
+      ),
+    ).toBe('Done\nHere is bold text with code.\n• First point\nconst a = 1;');
+    expect(answerLines('\n  \n')).toBeNull();
   });
 });
 
