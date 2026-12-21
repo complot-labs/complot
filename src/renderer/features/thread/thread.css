@@ -114,7 +114,14 @@
     max-width: calc(var(--column-w) + 2 * var(--th-gutter));
     margin-inline: auto;
     padding: calc(var(--th-head-h, 0px) + var(--space-24)) var(--th-gutter)
-      calc(var(--th-dock-h, 0px) + var(--space-24));
+      calc(max(var(--th-dock-h, 0px), var(--th-chips-h)) + var(--space-12));
+  }
+  /*
+   * The thread always ends above the place of the chips, there or not: a chip that comes or goes
+   * (a queue, a plan, "Waiting for you") moves no line of what is being read.
+   */
+  .th-root {
+    --th-chips-h: calc(var(--th-pill-top, 0px) + var(--space-8) + var(--h-control-sm));
   }
   /*
    * Where the thread goes under the dock it dissolves into the surface. With the glass on it
@@ -2065,7 +2072,8 @@
    * The seconds stand in the room of their widest reading in the unit they are in, so the chip and
    * what follows it keep their place while they count.
    */
-  .th-status-time {
+  .th-status-time,
+  .th-clock {
     display: inline-grid;
     flex: none;
     font-variant-numeric: tabular-nums;
@@ -2076,9 +2084,10 @@
       content: attr(data-room);
     }
   }
-  .th-status-line > .motif-ind {
-    margin-inline-end: calc(-1 * var(--space-2));
-    color: var(--text);
+  /* The turn's clock at the head of its line, in the type its footer will say the time in. */
+  .th-clock {
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
   }
   /* When what waits goes: quiet, and the first to give way on a narrow line. */
   .th-status-when {
@@ -2164,6 +2173,22 @@
     .th-queued:not(:hover, :focus-within) .th-queued-tools {
       opacity: 0;
     }
+  }
+
+  /* "Waiting for you", while the card that waits is out of sight: the way back to it. */
+  .th-waiting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-12);
+    border-radius: inherit;
+    color: var(--warn);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    cursor: default;
   }
 
   /* ── The stage: the thread, the dock over its end, and the composer that travels ── */
@@ -2480,17 +2505,5 @@
   .th-greeting,
   .th-suggestions {
     animation: th-word var(--dur-3) var(--ease-out) both;
-  }
-  /*
-   * While a menu of the pill is open it opens downward, over the suggestions: the first one
-   * was covered and a stump of it showed beside the menu. They step back for as long as the
-   * menu is open and come back the way they first came.
-   */
-  .th-dock:has(> .th-dock-pill :is([aria-expanded="true"], .composer-editor[aria-controls]))
-    > .th-suggestions {
-    animation: none;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--dur-2) var(--ease-out);
   }
 }

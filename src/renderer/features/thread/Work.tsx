@@ -14,7 +14,7 @@ import { useCalm } from './calm';
 import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
-import { formatDuration, formatElapsed, MINUS } from './format';
+import { elapsedRoom, formatDuration, formatElapsed, MINUS } from './format';
 import { useItemText } from './live';
 import { CallMedia, GroupMedia } from './media/Parts';
 import { type ReasoningItem, stepCount, type WorkItem, type WorkNode } from './model';
@@ -43,6 +43,21 @@ type Strings = ThreadStrings;
 export function Elapsed({ since }: { readonly since: number }) {
   const now = useSeconds(true);
   return <span className="th-row-result">{formatElapsed(now - since)}</span>;
+}
+
+/**
+ * The clock of a running turn: right after the sign at the head of its line, where the turn's
+ * own time stands once it has ended, so it is read in one place from the first second to the
+ * last. Its widest reading stands behind it unseen, and nothing after it moves as it counts.
+ */
+export function TurnClock({ since }: { readonly since: number }) {
+  const passed = useSeconds(true) - since;
+  return (
+    // Not read out: a clock in a status line would be said again every second.
+    <span className="th-clock" data-room={elapsedRoom(passed)} aria-hidden="true">
+      {formatElapsed(passed)}
+    </span>
+  );
 }
 
 interface RowView {
@@ -343,7 +358,7 @@ export const WorkRow = memo(function WorkRow({
       );
     }
   } else if (item.kind === 'plan') {
-    if (item.steps.length > 0) panel = <PlanList steps={item.steps} live={live} />;
+    if (item.steps.length > 0) panel = <PlanList steps={item.steps} />;
   } else if (item.request.detail !== null) {
     panel = (
       <div className="th-detail">
@@ -483,6 +498,8 @@ export interface WorkGroupProps {
   readonly activity?: string | null;
   /** Remembers whether the person opened the group, across unmounts. */
   readonly groupKey?: string;
+  /** When the running turn began, when this is its newest row. */
+  readonly since?: number | null;
 }
 
 /** The top-level step that holds the one under way, and that step itself. */
@@ -523,22 +540,23 @@ function activeIn(
 }
 
 /**
- * The steps of the turn under way, in one line: how many steps so far, then what happens now in
- * the step's own words ("Thinking" between two steps); the seconds are the status chip's. The
- * count leads so nothing on the line moves as the words change after it, and the closed row this
- * line becomes when the turn ends ("6 steps") has its words exactly where they stood. The steps
- * already done open above it on a press.
+ * The turn under way, in one line: the sign of what it does, its clock, how many steps so far,
+ * and what happens now in the step's own words ("Thinking" between two steps). What changes comes
+ * last, so nothing on the line moves when it does. The steps already done open above it on a
+ * press.
  */
 function LiveSteps({
   nodes,
   activeId,
   activity,
   groupKey,
+  since,
 }: {
   readonly nodes: readonly WorkNode[];
   readonly activeId: string | null;
   readonly activity: string | null;
   readonly groupKey: string | undefined;
+  readonly since: number | null;
 }) {
   const s = useStrings(threadStrings);
   const { actions, cwd = null } = useThread();
@@ -569,7 +587,13 @@ function LiveSteps({
       <span className="th-row-lead">
         <WorkingIndicator pattern={shown.sign} />
       </span>
-      <span className="th-row-name">{s.steps(stepCount(nodes))}</span>
+      {since !== null && (
+        <>
+          <TurnClock since={since} />
+          <i aria-hidden="true">·</i>
+        </>
+      )}
+      <span className="th-row-note">{s.steps(stepCount(nodes))}</span>
       <i aria-hidden="true">·</i>
       <span key={now.key} className="th-now">
         <span className="th-row-name">
@@ -624,13 +648,22 @@ export const WorkGroup = memo(function WorkGroup({
   tail = false,
   activity = null,
   groupKey,
+  since = null,
 }: WorkGroupProps) {
   const s = useStrings(threadStrings);
   const { foldSteps = false } = useThread();
   const [chosen, setChosen] = useToggle(groupKey);
   // What needs the person is never in here: a question or an ask that waits is a card of its own.
-  if (foldSteps && live && (tail || activeId !== null) && (nodes.length > 1 || activeId === null)) {
-    return <LiveSteps nodes={nodes} activeId={activeId} activity={activity} groupKey={groupKey} />;
+  if (foldSteps && live && (tail || activeId !== null)) {
+    return (
+      <LiveSteps
+        nodes={nodes}
+        activeId={activeId}
+        activity={activity}
+        groupKey={groupKey}
+        since={since}
+      />
+    );
   }
   const listed = live && !foldSteps;
   const rows = nodes.map((node) => (
@@ -684,22 +717,35 @@ export const WorkGroup = memo(function WorkGroup({
 });
 
 export interface WorkingRowProps {
-  /** When the turn started waiting: the seconds count from here. */
+  /** When the turn started: the seconds count from here. */
   readonly since: number;
   readonly activity?: string | null;
+  /** The answer is being written right above it. */
+  readonly writing?: boolean;
 }
 
-/** The turn runs and nothing else shows it: the sign, a word with the light over it, the seconds. */
-export function WorkingRow({ since, activity = null }: WorkingRowProps) {
+/** The turn runs and no step of it is drawn: the sign, the clock, and one word. */
+export function WorkingRow({ since, activity = null, writing = false }: WorkingRowProps) {
   const s = useStrings(threadStrings);
   const { foldSteps = false } = useThread();
   const own = activity !== null && activity !== '';
+  const sign = writing ? 'write' : own ? 'work' : 'think';
   return (
-    <div className="th-row" role="status">
+    <div className="th-row" role="status" data-doing="">
       <span className="th-row-lead">
-        <WorkingIndicator pattern={own ? 'work' : 'think'} />
+        <WorkingIndicator pattern={sign} />
       </span>
-      <span className="th-row-name">{own ? activity : <Shimmer>{s.thinking}</Shimmer>}</span>
+      {foldSteps && (
+        <>
+          <TurnClock since={since} />
+          <i aria-hidden="true">·</i>
+        </>
+      )}
+      <span key={sign} className="th-now">
+        <span className="th-row-name">
+          {own ? activity : writing ? s.writing : <Shimmer>{s.thinking}</Shimmer>}
+        </span>
+      </span>
       {!foldSteps && <Elapsed since={since} />}
     </div>
   );

@@ -1,4 +1,4 @@
-import { type MouseEvent, memo } from 'react';
+import { type MouseEvent, memo, useRef } from 'react';
 import type { ThreadWorkspace } from '../../../../shared/code';
 import type { Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
@@ -35,6 +35,15 @@ interface GlyphProps {
 export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const s = useStrings(codeStrings);
   const attention = attentionOf(thread, workspace);
+  // Its nine dots become one, once, as the turn ends or stops for the person: seen from the corner
+  // of the eye. A dot that was already there when the row came on screen is simply there.
+  const before = useRef(attention);
+  const landed = useRef(false);
+  if (before.current !== attention) {
+    landed.current = before.current === 'working';
+    before.current = attention;
+  }
+  const landing = landed.current ? '' : undefined;
   if (attention === 'working') return <WorkingIndicator size={12} label={s.working} />;
   if (attention === 'needs') {
     // A failure needs the person too, but it is not a question: it reads in the tone of what failed.
@@ -43,13 +52,22 @@ export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
       <span
         className="code-dot"
         data-tone={failed ? 'bad' : 'warn'}
+        data-landing={landing}
         role="img"
         aria-label={failed ? s.failed : s.needsYou}
       />
     );
   }
   if (thread.unread && thread.archivedAt === null) {
-    return <span className="code-dot" data-tone="accent" role="img" aria-label={s.unread} />;
+    return (
+      <span
+        className="code-dot"
+        data-tone="accent"
+        data-landing={landing}
+        role="img"
+        aria-label={s.unread}
+      />
+    );
   }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
   if (pullRequest !== undefined) return <Icon name={PULL_REQUEST_ICON[pullRequest]} size={12} />;

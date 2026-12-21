@@ -33,7 +33,6 @@ export { buildRows, type RequestItem, type TimelineRow, type WorkNode } from './
 export { NoticeGroup, type NoticeGroupProps, NoticeLine, type NoticeLineProps } from './Notice';
 export { Prose, type ProseProps } from './Prose';
 export { ImageViewer, type ImageViewerProps } from './ProseImage';
-export { isWriting } from './phase';
 export { RequestCard, type RequestCardProps, SettledRequest } from './RequestCard';
 export { ThreadScope, type ThreadScopeProps } from './Scope';
 export { StatusLine, type StatusLineProps } from './StatusLine';
@@ -51,6 +50,7 @@ export {
 } from './Timeline';
 export { TurnFooter, type TurnFooterProps } from './TurnFooter';
 export { UserAttachments, UserMessage, type UserMessageProps } from './UserMessage';
+export { WaitingChip, type WaitingChipProps } from './Waiting';
 export {
   WorkGroup,
   type WorkGroupProps,

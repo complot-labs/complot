@@ -9,6 +9,8 @@ import type { SendKind } from './model';
 
 export interface SendButtonProps {
   readonly kind: SendKind;
+  /** A turn runs and may be stopped: with a message being written, Stop stands beside Send. */
+  readonly stoppable?: boolean;
   /** A send is on its way, or a picture is still being stored. */
   readonly working: boolean;
   readonly onSend: (whenBusy: 'auto' | 'queue' | 'steer') => void;
@@ -26,10 +28,36 @@ function StopGlyph() {
 
 /**
  * The end of the row. Send; Stop while a turn runs and there is nothing to
- * send; and while a turn runs and there is text, the choice between waiting
- * for it (queue) and joining it (steer), where the tool can be steered.
+ * send; and while a turn runs and there is text, Stop beside the choice
+ * between waiting for it (queue) and joining it (steer), where the tool can be
+ * steered: the turn is stopped from the same place whatever is in the box.
  */
-export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
+export function SendButton({ stoppable = false, ...props }: SendButtonProps) {
+  const s = useStrings(composerStrings);
+  const beside = stoppable && props.kind !== 'stop' && props.kind !== 'none' && !props.working;
+  return (
+    <>
+      {beside && (
+        <Tooltip label={s.stop} side="top">
+          <button
+            type="button"
+            className="composer-send"
+            data-kind="stop"
+            data-control="stop"
+            data-beside=""
+            aria-label={s.stop}
+            onClick={props.onStop}
+          >
+            <StopGlyph />
+          </button>
+        </Tooltip>
+      )}
+      <EndButton {...props} />
+    </>
+  );
+}
+
+function EndButton({ kind, working, onSend, onStop }: SendButtonProps) {
   const s = useStrings(composerStrings);
   const sendKey = useSetting('composer.sendKey');
   const whenBusy = useSetting('sessions.whenBusy');

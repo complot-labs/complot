@@ -71,6 +71,7 @@ export const composerStrings = defineStrings({
     viewPicture: (name: string) => `Open ${name}`,
     file: 'File',
     folder: 'Folder',
+    alsoRunOn: (tool: string) => `Also run on ${tool}`,
     editing: 'Editing message',
     stopEditing: 'Stop editing',
 
@@ -179,6 +180,7 @@ export const composerStrings = defineStrings({
     viewPicture: (name: string) => `Abrir ${name}`,
     file: 'Archivo',
     folder: 'Carpeta',
+    alsoRunOn: (tool: string) => `Ejecutar también en ${tool}`,
     editing: 'Editando el mensaje',
     stopEditing: 'Dejar de editar',
 

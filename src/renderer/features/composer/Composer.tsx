@@ -1263,7 +1263,7 @@ export function Composer(props: ComposerProps) {
           onAttach={images ? () => openPicker(imageInput) : undefined}
           plus={{
             editor: editorRoot,
-            anchor: whole,
+            anchor: card,
             onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
             onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
             onCommands:
@@ -1282,6 +1282,11 @@ export function Composer(props: ComposerProps) {
                 {microphone}
                 <SendButton
                   kind={kind}
+                  stoppable={
+                    (state === 'running' || state === 'waiting') &&
+                    can(provider, 'interrupt') &&
+                    props.onStop !== undefined
+                  }
                   working={sending || storing > 0}
                   onSend={submit}
                   onStop={stop}
@@ -1293,7 +1298,7 @@ export function Composer(props: ComposerProps) {
       </div>
       <TriggerMenu
         id={menuId}
-        anchor={whole}
+        anchor={card}
         items={items}
         providerId={scope.provider.id}
         active={activeRow}

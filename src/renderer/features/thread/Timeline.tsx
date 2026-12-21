@@ -37,6 +37,7 @@ import { unshownMedia } from './media/derive';
 import { TurnMedia } from './media/Parts';
 import { MediaViewerProvider } from './media/viewer-context';
 import { buildRows, gapBefore, shareRows, type TextItem, type TimelineRow } from './model';
+import { WorkingIndicator } from './motif';
 import { NoticeGroup, NoticeLine } from './Notice';
 import { Prose } from './Prose';
 import {
@@ -257,6 +258,7 @@ const RowView = memo(function RowView({
           tail={row.tail}
           activity={activity}
           groupKey={row.key}
+          since={row.since}
         />
       );
     case 'request': {
@@ -310,7 +312,7 @@ const RowView = memo(function RowView({
       );
     }
     case 'working':
-      return <WorkingRow since={row.since} activity={activity} />;
+      return <WorkingRow since={row.since} activity={activity} writing={row.writing} />;
   }
 });
 
@@ -1092,7 +1094,8 @@ function TimelineView({
         aria-hidden={!away}
         onClick={jump}
       >
-        <Icon name="arrow-down" size={14} />
+        {/* Away from the end of a turn that runs, it carries the sign the end is showing. */}
+        {away && running ? <WorkingIndicator size={12} /> : <Icon name="arrow-down" size={14} />}
         {s.jumpToLatest}
       </button>
     </div>

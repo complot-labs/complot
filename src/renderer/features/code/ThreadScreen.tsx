@@ -44,7 +44,7 @@ import {
 } from '../composer';
 import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued, stillWaits } from '../composer/host-queue';
-import { EnvironmentCards } from '../environment';
+import { EnvironmentCards, useEnvironmentShown } from '../environment';
 import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
@@ -52,13 +52,13 @@ import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, shell, usePanelOpen, useSectionVisible } from '../shell';
 import {
   type FileRef,
-  isWriting,
   LiveTextContext,
   StatusLine,
   SubagentFrame,
   SubagentsChip,
   ThreadStage,
   type ThreadSuggestion,
+  WaitingChip,
 } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
 import { resetSaid, UsageWarning, useUsage } from '../usage';
@@ -654,19 +654,10 @@ function Screen({ current }: { readonly current: View }) {
 
   // From Send until the tool answers, the row under the first message lists the start's steps.
   const startRows = useStartRows(thread, workspace, items, busy);
+  const environmentShown = useEnvironmentShown();
 
   // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
   const said = useMemo(() => resetSaid(items), [items]);
-
-  const writing = useMemo(() => isWriting(items, thread?.state ?? 'idle'), [items, thread?.state]);
-
-  const since = useMemo(() => {
-    for (let at = items.length - 1; at >= 0; at--) {
-      const item = items[at];
-      if (item?.kind === 'user') return item.at;
-    }
-    return null;
-  }, [items]);
 
   const lastTurnId = useMemo(() => {
     for (let at = items.length - 1; at >= 0; at--) {
@@ -1088,17 +1079,11 @@ function Screen({ current }: { readonly current: View }) {
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                     />
                   ) : (
+                    // Only what waits in the queue: what the turn does and for how long is the
+                    // thread's own last line, and Stop is the pill's.
                     <StatusLine
-                      state={state}
-                      since={since}
-                      writing={writing}
+                      state="idle"
                       queued={thread.queued}
-                      // Stop is said once: the pill's own button stops the turn while the field
-                      // is empty, so the word stands here only when that button sends a message
-                      // (or the tool gives the pill no Stop at all).
-                      {...(hasText || provider?.capabilities.includes('interrupt') !== true
-                        ? { onStop: () => void onStop().catch(report) }
-                        : {})}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                       onRemoveQueued={(queuedId) => {
                         host
@@ -1116,7 +1101,16 @@ function Screen({ current }: { readonly current: View }) {
                       }}
                     />
                   )}
-                  <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
+                  <WaitingChip key="waiting" stage={stage} waiting={state === 'waiting'} />
+                  {/* While the Environment names them beside the thread, they are said there. */}
+                  {!environmentShown && (
+                    <SubagentsChip
+                      key="subagents"
+                      items={items}
+                      running={busy}
+                      onOpen={openAgent}
+                    />
+                  )}
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
                 </>
               )

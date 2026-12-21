@@ -178,6 +178,7 @@ export function ThreadStage({
     if (empty) {
       root.style.removeProperty('--th-dock-h');
       root.style.removeProperty('--th-pill-h');
+      root.style.removeProperty('--th-pill-top');
       delete root.dataset.chips;
       return;
     }
@@ -187,6 +188,8 @@ export function ThreadStage({
       root.style.setProperty('--th-dock-h', `${height}px`);
       const pillHeight = Math.ceil(bottom - field.getBoundingClientRect().top);
       root.style.setProperty('--th-pill-h', `${pillHeight}px`);
+      // From the pill's top to the stage's end, without chips: where the thread always ends.
+      root.style.setProperty('--th-pill-top', `${pillHeight}px`);
       // Chips stand above the pill: the fade under the dock starts above them (thread.css).
       if (height > pillHeight) root.dataset.chips = '';
       else delete root.dataset.chips;

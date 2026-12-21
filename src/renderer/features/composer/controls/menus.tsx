@@ -33,7 +33,7 @@ export function PlusMenu({ onAttachFiles, onMention, onCommands, editor, anchor 
     <Menu
       side={side}
       align="start"
-      anchor={anchor}
+      clearOf={anchor}
       className="composer-add-menu"
       finalFocus={editor}
       trigger={<IconButton label={s.add} icon="plus" tooltipSide="top" data-control="add" />}
@@ -77,7 +77,7 @@ export function OverflowMenu({ access, other, scope, anchor }: OverflowMenuProps
     <Menu
       side={side}
       align="start"
-      {...(anchor === undefined ? {} : { anchor, className: 'composer-foot-menu' })}
+      {...(anchor === undefined ? {} : { clearOf: anchor, className: 'composer-foot-menu' })}
       trigger={
         <IconButton label={s.moreControls} icon="ellipsis" tooltipSide="top" data-control="more" />
       }

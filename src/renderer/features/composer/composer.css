@@ -691,10 +691,11 @@
 
   /*
    * ── The @ and / menus: they belong to the editor, which keeps the focus ──
-   * They open over the thread (a picture, a playing clip): the pill's dense body, so nothing
+   * They, and the menus of the pill's own controls, open over the thread (a picture, a playing
+   * clip) or over the strip and the suggestions of a new one: the pill's dense body, so nothing
    * behind them shows through their rows. The list ends on a whole row (TriggerMenu).
    */
-  .ui-glass.ui-menu.composer-trigger {
+  .ui-glass:is(.composer-trigger, .composer-add-menu, .composer-foot-menu, .composer-picker) {
     --glass-paint: var(--glass-body-dialog);
   }
   .ui-menu.composer-trigger {

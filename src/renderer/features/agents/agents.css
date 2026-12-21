@@ -618,6 +618,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* New words come in over the fade, where the last ones stood. */
+    animation: ag-word var(--dur-2) var(--ease-out);
   }
   @keyframes ag-word {
     from {

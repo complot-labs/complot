@@ -107,6 +107,14 @@ export function EnvironmentToggle({ context }: { readonly context: ThreadContext
   );
 }
 
+/** Whether the cards stand beside the conversation now: what they say is not said again near it. */
+export function useEnvironmentShown(): boolean {
+  const chosen = useSetting('code.environment');
+  const panelOpen = usePanelOpen();
+  const wide = useStore(fits);
+  return chosen && !panelOpen && wide;
+}
+
 /**
  * The thread's environment as a short column of separate floating cards over the right margin
  * of the conversation: where it runs, what it changed, who works in it, what it keeps running.
@@ -115,10 +123,7 @@ export function EnvironmentToggle({ context }: { readonly context: ThreadContext
  * does not exist, and an account's name or address never shows here. Everything is read live.
  */
 export function EnvironmentCards({ context }: { readonly context: ThreadContext }) {
-  const chosen = useSetting('code.environment');
-  const panelOpen = usePanelOpen();
-  const on = chosen && !panelOpen;
-  const wide = useStore(fits);
+  const shown = useEnvironmentShown();
   const anchor = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const stage = anchor.current?.parentElement;
@@ -149,7 +154,7 @@ export function EnvironmentCards({ context }: { readonly context: ThreadContext 
   return (
     <>
       <span ref={anchor} hidden />
-      {on && wide && (
+      {shown && (
         <div className="env-float">
           <EnvironmentStack context={context} />
         </div>
@@ -329,7 +334,7 @@ function WorkingCard({
       {agents.map((agent) => (
         <Row
           key={agent.id}
-          icon="bot"
+          icon="sub-agent"
           title={agent.name}
           trailing={<Value>{stateWord(agent, s)}</Value>}
           onClick={() => openSubagent(thread.id, agent.id)}
