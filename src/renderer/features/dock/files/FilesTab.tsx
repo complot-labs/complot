@@ -21,6 +21,8 @@ import { EmptyState } from '../../../ui/EmptyState';
 import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
+import { copyTitle } from '../../code/place';
+import { useCopyName } from '../../code/use-place';
 import { messageTarget, type PanelRequest, panel } from '../../code/workbench';
 import { showInViewer } from '../../thread';
 import { useIntent } from '../hooks';
@@ -120,6 +122,7 @@ function FilesTree({
   const s = useStrings(filesStrings);
   const threadId = context.threadId;
   const repository = context.repository;
+  const ownCopy = useCopyName(threadId);
   const onScreen = useWindowVisibility() === 'visible';
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: what the tab remembered is read once, when its session starts
@@ -632,7 +635,8 @@ function FilesTree({
   const from = Math.max(0, span.first - OVERSCAN);
   const to = Math.min(rows.length, span.first + span.count + OVERSCAN);
   const shown = rows.slice(from, to);
-  const name = baseName(cwd);
+  // A thread's own copy is named as the project and its branch, never by its folder.
+  const name = ownCopy === null ? baseName(cwd) : copyTitle(ownCopy);
   const targetRow = target === '' ? null : (byKey.get(target) ?? null);
   const activeRow = activeIndex < 0 ? undefined : rows[activeIndex];
   /** Where a new entry goes: into the selected folder, beside the selected file, else at the root. */
@@ -642,8 +646,10 @@ function FilesTree({
   return (
     <div className="df-root">
       <div className="dock-bar">
-        <Tooltip label={cwd} side="bottom" align="start">
-          <span className="dock-bar-title">{name}</span>
+        <Tooltip label={ownCopy === null ? cwd : name} side="bottom" align="start">
+          <span className="dock-bar-title" data-control="files-title">
+            {name}
+          </span>
         </Tooltip>
         <IconButton label={s.newFile} icon="file-plus" onClick={() => startCreate(here, 'file')} />
         <IconButton

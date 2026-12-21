@@ -153,6 +153,12 @@ export interface ChangeTotals {
   readonly removed: number;
 }
 
+/** What a folder shows: the branch checked out there (null when detached) and its commit. */
+export interface FolderHead {
+  readonly branch: string | null;
+  readonly head: string;
+}
+
 export interface GitStatus {
   readonly folder: string;
   readonly root: string;
@@ -600,6 +606,8 @@ export interface GitDomain {
     installation: { params: undefined; result: GitInstallation };
     inspect: { params: Folder; result: RepoInfo };
     status: { params: Folder; result: GitStatus };
+    /** What the folder shows now: its branch and commit. Null before the first commit. */
+    head: { params: Folder; result: FolderHead | null };
     /**
      * Sets the folders this peer is looking at (replaces the previous set).
      * Watched folders refresh on file changes and publish `statusChanged`.

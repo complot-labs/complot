@@ -425,6 +425,19 @@
     flex-basis: 100%;
   }
 
+  /*
+   * The steps of a thread's start, under its first message: the thread's own rows, one a
+   * step, the ones done above the one running.
+   */
+  .code-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .code-step[data-state="done"] .th-row-lead {
+    color: var(--text-3);
+  }
+
   /* ── The files one turn changed ───────────────────────────────────────── */
   .code-changes {
     display: flex;

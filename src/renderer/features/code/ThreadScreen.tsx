@@ -75,10 +75,12 @@ import { compareStrings } from './compare/strings';
 import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
+import { headName, useFolderHead } from './folder-head';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
+import { useStartRows } from './PrepSteps';
 import { CodeTimeline } from './services';
 import {
   adopt,
@@ -395,7 +397,12 @@ function Screen() {
       await startThread(first, shown, quiet);
       return;
     }
-    if (preparing) throw new Error(s.waitForWorkspace);
+    if (preparing) {
+      // Written while the copy is being made: it waits its turn behind the first message.
+      const later = { threadId: thread.id, text: message.text, attachments: message.attachments };
+      await host.call('code.sendLater', later);
+      return;
+    }
     if (undecided) throw new Error(s.chooseWorkspaceFirst);
     await sendToThread(thread.id, message.text, message.attachments, message.whenBusy);
   };
@@ -630,6 +637,9 @@ function Screen() {
   const turnTotals = useTurnTotals(thread?.id ?? null);
   const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);
 
+  // From Send until the tool answers, the row under the first message lists the start's steps.
+  const startRows = useStartRows(thread, workspace, items, busy);
+
   // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
   const said = useMemo(() => resetSaid(items), [items]);
 
@@ -823,6 +833,12 @@ function Screen() {
   const spareWanted =
     empty && project !== null && resolved.canWorktree && resolved.workspace === 'worktree';
   const spareBase = resolved.baseRef;
+  // With no base chosen the copy starts from what the folder shows: when that moves, so does the spare.
+  const folderHead = useFolderHead(
+    empty && resolved.canWorktree ? (project?.path ?? null) : null,
+    visible,
+  );
+  const spareHead = spareBase === null ? (folderHead?.head ?? null) : null;
   const spareOf = useRef<string | null>(null);
   const startedCount = data.threads.size;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a thread started from here took the spare: one more is asked for
@@ -837,7 +853,16 @@ function Screen() {
       spareOf.current = projectId;
       host.call('code.prepareSpare', { projectId, baseRef: spareBase }).catch(() => undefined);
     }
-  }, [empty, visible, resolved.reading, projectId, spareWanted, spareBase, startedCount]);
+  }, [
+    empty,
+    visible,
+    resolved.reading,
+    projectId,
+    spareWanted,
+    spareBase,
+    spareHead,
+    startedCount,
+  ]);
 
   const suggestions = useMemo<readonly ThreadSuggestion[]>(() => {
     if (suggested === null || suggested.projectId !== projectId || project === null) return [];
@@ -922,7 +947,7 @@ function Screen() {
       ...(project !== null && resolved.canWorktree && (resolved.workspace === 'worktree' || several)
         ? {
             branch: {
-              value: resolved.baseRef ?? project.git.defaultBranch,
+              value: resolved.baseRef ?? headName(folderHead) ?? project.git.defaultBranch,
               options: async (): Promise<readonly BranchOption[]> => {
                 const list = await host.call('git.branches', { folder: project.path });
                 const names = new Set<string>();
@@ -940,7 +965,7 @@ function Screen() {
           }
         : {}),
     };
-  }, [empty, project, resolved, data.projects, several]);
+  }, [empty, project, resolved, data.projects, several, folderHead]);
 
   // -------------------------------------------------------------- render
 
@@ -1169,6 +1194,7 @@ function Screen() {
                   loadingOlder={loaded.loadingOlder}
                   onLoadOlder={() => loadOlder(thread.id)}
                   {...timeline}
+                  {...startRows}
                 />
               </SubagentFrame>
             )}

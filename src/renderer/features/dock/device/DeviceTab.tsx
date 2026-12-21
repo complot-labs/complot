@@ -19,6 +19,8 @@ import { Menu, MenuRadioGroup, MenuRadioItem } from '../../../ui/Menu';
 import { Popover } from '../../../ui/Popover';
 import { BrowserView } from '../../browser/BrowserView';
 import { useBrowserTab } from '../../browser/views';
+import { useInstallOffer } from '../../code/install';
+import { codeStrings } from '../../code/strings';
 import type { ThreadContext } from '../../code/workbench';
 import { LookReason, SidePointer } from '../browser/Looking';
 import { useCoverWhenOverlapped } from '../browser/useCoverWhenOverlapped';
@@ -101,6 +103,7 @@ export interface WebSourceProps {
 /** The web build of an Expo project, on the phone. */
 function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   const s = useStrings(deviceStrings);
+  const c = useStrings(codeStrings);
   const state = readDeviceState(raw);
   const shown = useWindowVisibility() !== 'hidden';
   const root = project.root;
@@ -113,6 +116,9 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
     failed: s.startFailed,
   });
   const running = status?.state === 'running';
+  // A copy without its packages cannot start the server: the offer stands where Start would.
+  const stopped = status !== undefined && status.state === 'stopped' && !waiting;
+  const offer = useInstallOffer({ root, context, on: shown && stopped, onInstalled: start });
   const page = useDevicePage(state.tabId, running && project.web, remember);
   const model = phoneById(state.model);
   const port = running ? status.port : null;
@@ -158,7 +164,28 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
         onPress={showTerminal}
       />
     );
-  } else {
+  } else if (offer.state === 'installing') {
+    body = (
+      <Waits
+        line={c.installingPackages}
+        words={[]}
+        action={offer.showTerminal === null ? null : c.showInstall}
+        icon="terminal"
+        onPress={offer.showTerminal}
+      />
+    );
+  } else if (offer.missing === true) {
+    body = (
+      <Waits
+        line={offer.state === 'failed' ? c.installFailed : c.noPackages}
+        words={[]}
+        action={c.installPackages}
+        icon="download"
+        onPress={offer.install}
+      />
+    );
+  } else if (offer.missing === undefined) body = <Loading label={s.device} />;
+  else {
     body = <Waits line={s.notRunning} words={words} action={s.start} icon="play" onPress={start} />;
   }
 

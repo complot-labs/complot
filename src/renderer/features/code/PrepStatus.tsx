@@ -4,7 +4,10 @@ import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
+import { StatusLine } from '../thread';
 import { report } from './actions';
+import { useStartLines } from './PrepSteps';
+import { waitingMessages } from './prep';
 import { codeStrings } from './strings';
 
 /** Lines of setup output kept on screen. */
@@ -60,12 +63,18 @@ export interface PrepStatusProps {
 }
 
 /**
- * The line above the composer while a thread's worktree is being made, and
- * what to do when it could not be: try again, or start in the project folder.
+ * The line above the composer while a thread's copy of the project is being
+ * made: the step under way and its seconds (the steps themselves are listed
+ * under the message), the messages written meanwhile, which wait their turn,
+ * and what to do when the copy could not be made: try again, or start in the
+ * project folder.
  */
 export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
   const s = useStrings(codeStrings);
   const [shown, setShown] = useState(false);
+  const start = useStartLines(workspace.threadId);
+  const waiting = waitingMessages(workspace);
+  const running = start.lines.at(-1);
   const setup = workspace.state === 'preparing' && workspace.step === 'setup';
   const output = useSetupOutput(workspace.folder, setup);
   const threadId = workspace.threadId;
@@ -102,15 +111,38 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
     );
   }
 
+  const later = (id: string, text: string | null): void => {
+    host.call('code.editLater', { threadId, id, text }).catch(report);
+  };
+  if (!setup) {
+    return (
+      <StatusLine
+        state="running"
+        since={running?.since ?? workspace.activeAt}
+        activity={running === undefined ? s.stepWorktree : start.words(running.step)}
+        queued={waiting}
+        {...(showStop ? { onStop: () => stop(false) } : {})}
+        onEditQueued={(id, text) => later(id, text)}
+        onRemoveQueued={(id) => later(id, null)}
+      />
+    );
+  }
+
   return (
     <div className="code-prep-box">
+      {waiting.length > 0 && (
+        <StatusLine
+          state="idle"
+          queued={waiting}
+          onEditQueued={(id, text) => later(id, text)}
+          onRemoveQueued={(id) => later(id, null)}
+        />
+      )}
       <div className="code-prep" role="status">
         <WorkingIndicator size={14} />
-        <span className="code-prep-text">
-          {setup ? s.runningSetup : workspace.step === 'fetch' ? s.fetching : s.creatingWorktree}
-        </span>
+        <span className="code-prep-text">{s.runningSetup}</span>
         <span className="code-prep-actions">
-          {setup && output !== '' && (
+          {output !== '' && (
             <button
               type="button"
               className="code-prep-action"
@@ -120,11 +152,9 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
               {s.output}
             </button>
           )}
-          {setup && (
-            <button type="button" className="code-prep-action" onClick={() => stop(true)}>
-              {s.startNow}
-            </button>
-          )}
+          <button type="button" className="code-prep-action" onClick={() => stop(true)}>
+            {s.startNow}
+          </button>
           {showStop && (
             <button type="button" className="code-prep-action" onClick={() => stop(false)}>
               {s.stop}
@@ -132,7 +162,7 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
           )}
         </span>
       </div>
-      {setup && shown && output !== '' && <pre className="code-prep-output">{output}</pre>}
+      {shown && output !== '' && <pre className="code-prep-output">{output}</pre>}
     </div>
   );
 }
