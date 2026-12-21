@@ -12,6 +12,7 @@ export type { AddRun } from './controls/ControlsRow';
 export { ModelControl, type ModelControlProps } from './controls/ModelControl';
 export {
   type ControlSets,
+  modelName,
   type RowLevel,
   splitControls,
   unrestrictedGrants,
