@@ -13,6 +13,7 @@ import {
   SettingsRow,
   Textarea,
 } from '../../../ui';
+import { ChecksCard } from '../../code/checks/ChecksCard';
 import { errorText, useResource } from '../data/resource';
 import { projects } from '../data/stores';
 import { rowDomId } from '../RowView';
@@ -165,6 +166,7 @@ export function ProjectSettingsBlock() {
         )}
       </SettingsCard>
       <ScriptsCard key={`scripts-${project.id}`} project={project} update={update} />
+      <ChecksCard key={`checks-${project.id}`} projectId={project.id} />
     </>
   );
 }
