@@ -8,6 +8,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { Menu } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { Row } from '../../../ui/Row';
+import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { renameThread } from '../actions';
 import { activityOf, attentionOf, titleOf } from '../derive';
@@ -37,19 +38,12 @@ export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const attention = attentionOf(thread, workspace);
   if (attention === 'working') return <WorkingIndicator size={12} label={s.working} />;
   if (attention === 'needs') {
-    // A failure needs the person too, but it is not a question: it reads in the tone of what failed.
+    // A failure needs the person too, but it is not a question: it has the mark of what failed.
     const failed = thread.state === 'failed' || workspace?.state === 'failed';
-    return (
-      <span
-        className="code-dot"
-        data-tone={failed ? 'bad' : 'warn'}
-        role="img"
-        aria-label={failed ? s.failed : s.needsYou}
-      />
-    );
+    return <StateMark state={failed ? 'failed' : 'needs'} label={failed ? s.failed : s.needsYou} />;
   }
   if (thread.unread && thread.archivedAt === null) {
-    return <span className="code-dot" data-tone="accent" role="img" aria-label={s.unread} />;
+    return <StateMark state="unread" label={s.unread} />;
   }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
   if (pullRequest !== undefined) return <Icon name={PULL_REQUEST_ICON[pullRequest]} size={12} />;

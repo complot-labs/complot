@@ -509,6 +509,7 @@ export default defineDomain('agents', {
       log: ctx.log,
       sessions: ctx.service('sessions'),
       tools: ctx.service('tools'),
+      afterLaunch: (task) => ctx.afterLaunch(task, 1500),
       browser: () => ctx.service('browser'),
       notify: () => ctx.service('notify'),
       settings: {

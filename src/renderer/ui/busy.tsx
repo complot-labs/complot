@@ -97,12 +97,15 @@ export function BusyGlyph({
   name,
   size,
   busy,
+  filled = false,
 }: {
   readonly name: IconName;
   readonly size: number;
   readonly busy: boolean;
+  /** The filled form, for a toggle that is on. */
+  readonly filled?: boolean;
 }) {
-  if (!busy) return <Icon name={name} size={size} />;
+  if (!busy) return <Icon name={name} size={size} filled={filled} />;
   const way = TURNING[name];
   return way === undefined ? (
     <Spinner size={size} />

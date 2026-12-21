@@ -7,6 +7,7 @@ import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
 import { Row } from '../../../ui/Row';
+import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { codeStrings } from '../strings';
 import { groupTitle, isBusy, type RunState, runState } from './model';
@@ -32,17 +33,10 @@ export function RunGlyph({ state }: { readonly state: RunState }) {
   const s = useStrings(compareStrings);
   if (isBusy(state) && state !== 'needs') return <WorkingIndicator size={12} label={s.working} />;
   if (state === 'needs') {
-    return <span className="code-dot" data-tone="warn" role="img" aria-label={s.needsYou} />;
+    return <StateMark state="needs" label={s.needsYou} />;
   }
   if (state === 'failed' || state === 'notStarted') {
-    return (
-      <span
-        className="code-dot"
-        data-tone="bad"
-        role="img"
-        aria-label={state === 'failed' ? s.failed : s.notStarted}
-      />
-    );
+    return <StateMark state="failed" label={state === 'failed' ? s.failed : s.notStarted} />;
   }
   if (state === 'done') {
     return (

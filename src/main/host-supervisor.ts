@@ -9,24 +9,25 @@ import type { Logger } from '../node/log';
 import { fromMainPort } from '../node/port-transport';
 import { IPC } from '../shared/bridge';
 import type { Contract } from '../shared/contract';
-import type { HostToMain, MainToHost } from '../shared/host-control';
+import { HOST_START_AGAIN, type HostToMain, type MainToHost } from '../shared/host-control';
 import { RpcClient } from '../shared/rpc/client';
 import type { PeerInfo } from '../shared/rpc/spec';
+import type { StorageAction, StorageFault } from '../shared/storage';
 import { answerOsRequest, isOsRequest } from './os-requests';
+import { Restarts } from './restarts';
 
 /** Process name of the host, as it appears in `app.getAppMetrics()`. */
 export const HOST_SERVICE_NAME = 'Complot Host';
 
-/** Delay before each consecutive restart; the last value repeats. */
-const BACKOFF_MS = [250, 1000, 2000, 5000, 10_000, 30_000];
-/** A host that lived this long resets the backoff. */
-const HEALTHY_AFTER_MS = 60_000;
-
 export interface HostSupervisorOptions {
   readonly dataDir: string;
+  /** The app's version, which the host names its copies of the database by. */
+  readonly version: string;
   readonly log: Logger;
   /** Lets `COMPLOT_TEST_*` variables through to the host (never in a packaged build). */
   readonly allowTestHooks: boolean;
+  /** Each host that says it is ready (the first one, and each restart). */
+  readonly onReady?: () => void;
 }
 
 /**
@@ -45,13 +46,17 @@ export class HostSupervisor {
   readonly #options: HostSupervisorOptions;
   readonly #log: Logger;
   readonly #windows = new Set<WebContents>();
+  readonly #restarts = new Restarts();
   readonly #spawnListeners = new Set<(child: UtilityProcess) => void>();
   #child: UtilityProcess | undefined;
   #spawned = false;
   #startedAt = 0;
-  #failures = 0;
   #restartTimer: ReturnType<typeof setTimeout> | undefined;
   #stopping = false;
+  /** Why the host does not run, while the window has to say it. */
+  #fault: StorageFault | null = null;
+  /** The window has shown its first picture. */
+  #launched = false;
 
   constructor(options: HostSupervisorOptions) {
     this.#options = options;
@@ -60,6 +65,29 @@ export class HostSupervisor {
 
   get pid(): number | undefined {
     return this.#child?.pid;
+  }
+
+  /** The host cannot run until the person chooses what to do: nothing of theirs is working. */
+  get faulty(): boolean {
+    return this.#fault !== null;
+  }
+
+  /** The window shows: this host, and any after it, may start what waits for that. */
+  launched(): void {
+    if (this.#launched) return;
+    this.#launched = true;
+    if (this.#spawned) this.#child?.postMessage({ type: 'launched' } satisfies MainToHost);
+  }
+
+  /** What the person chose while the host cannot run. */
+  actOnStorage(action: Exclude<StorageAction, { type: 'folder' }>): void {
+    if (this.#fault === null || this.#stopping) return;
+    if (this.#child !== undefined) {
+      this.#child.postMessage({ type: 'storage-act', action } satisfies MainToHost);
+    } else if (action.type === 'again') {
+      this.#restarts.reset();
+      this.start();
+    }
   }
 
   start(): void {
@@ -83,6 +111,7 @@ export class HostSupervisor {
       if (this.#child !== child) return;
       this.#spawned = true;
       this.#log.info('host spawned', { pid: child.pid });
+      if (this.#launched) child.postMessage({ type: 'launched' } satisfies MainToHost);
       this.client.attach(fromMainPort(this.#connect(child, { id: 'main', kind: 'main' })));
       for (const contents of this.#windows) this.#sendPort(child, contents);
       for (const listener of [...this.#spawnListeners]) listener(child);
@@ -91,6 +120,11 @@ export class HostSupervisor {
       const control = message as Partial<HostToMain> | null;
       if (control?.type === 'ready') {
         this.#log.info('host ready', { ms: Date.now() - this.#startedAt });
+        this.#options.onReady?.();
+        this.#say(null);
+      } else if (control?.type === 'storage-fault' && this.#child === child) {
+        this.#log.error('the host waits for a choice', { kind: control.fault?.kind });
+        this.#say(control.fault ?? null);
       } else if (isOsRequest(message)) {
         void answerOsRequest(message).then((result) => {
           if (this.#child === child) child.postMessage(result);
@@ -116,6 +150,7 @@ export class HostSupervisor {
       this.#windows.add(contents);
       contents.once('destroyed', () => this.#windows.delete(contents));
     }
+    if (this.#fault !== null) contents.send(IPC.storageFault, this.#fault);
     if (this.#child !== undefined && this.#spawned) this.#sendPort(this.#child, contents);
   }
 
@@ -152,7 +187,18 @@ export class HostSupervisor {
       env[key] = value;
     }
     env.COMPLOT_DATA_DIR = this.#options.dataDir;
+    env.COMPLOT_APP_VERSION = this.#options.version;
+    env.COMPLOT_HOST_ATTEMPT = String(this.#restarts.attempt);
     return env;
+  }
+
+  /** Tells every window why the host does not run (null: it does). */
+  #say(fault: StorageFault | null): void {
+    if (fault === null && this.#fault === null) return;
+    this.#fault = fault;
+    for (const contents of this.#windows) {
+      if (!contents.isDestroyed()) contents.send(IPC.storageFault, fault);
+    }
   }
 
   #connect(child: UtilityProcess, peer: PeerInfo): Electron.MessagePortMain {
@@ -179,14 +225,19 @@ export class HostSupervisor {
       this.#log.info('host stopped', { code });
       return;
     }
-    if (Date.now() - this.#startedAt > HEALTHY_AFTER_MS) this.#failures = 0;
-    const delay = BACKOFF_MS[Math.min(this.#failures, BACKOFF_MS.length - 1)] ?? 30_000;
-    this.#failures++;
-    this.#log.error('host exited unexpectedly; restarting', {
-      code,
-      delay,
-      attempt: this.#failures,
-    });
+    if (code === HOST_START_AGAIN) {
+      this.#restarts.reset();
+      this.start();
+      return;
+    }
+    const attempt = this.#restarts.attempt;
+    const delay = this.#restarts.after(Date.now() - this.#startedAt);
+    if (delay === null) {
+      this.#log.error('host stopped again and again; not started again', { code });
+      this.#say({ kind: 'stopped', copies: [], refused: null });
+      return;
+    }
+    this.#log.error('host exited unexpectedly; restarting', { code, delay, attempt });
     this.#restartTimer = setTimeout(() => this.start(), delay);
   }
 }

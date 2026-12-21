@@ -68,7 +68,7 @@ export function IconButton({
         data-busy={busy ? '' : undefined}
       >
         {icon !== undefined ? (
-          <BusyGlyph name={icon} size={glyph} busy={busy} />
+          <BusyGlyph name={icon} size={glyph} busy={busy} filled={pressed === true} />
         ) : busy ? (
           <Spinner size={glyph} />
         ) : (
