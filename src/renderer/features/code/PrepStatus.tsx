@@ -25,6 +25,8 @@ function failureText(s: (typeof codeStrings)['en'], workspace: ThreadWorkspace):
       return s.prepFolderMissing;
     case 'git.branch_not_found':
       return s.prepBaseMissing;
+    case 'git.no_commit':
+      return s.prepNoCommit;
     case 'git.busy':
       return s.prepBusy;
     case 'git.no_remote':

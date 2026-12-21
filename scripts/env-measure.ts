@@ -24,7 +24,15 @@
  * Slots of the shared machine are taken by the caller, not here.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -42,6 +50,8 @@ const { values } = parseArgs({
     spares: { type: 'string', default: 'ready,none' },
     label: { type: 'string', default: 'reading' },
     against: { type: 'string' },
+    // Only the build named by --against runs (its pictures, on their own).
+    'against-only': { type: 'boolean', default: false },
     shots: { type: 'string' },
     device: { type: 'boolean', default: false },
     out: { type: 'string' },
@@ -52,6 +62,8 @@ const { values } = parseArgs({
     /** A folder that stands in for the tool's home (every home variable points into it). */
     home: { type: 'string' },
     prompt: { type: 'string', default: 'Explain the retry policy' },
+    // A second message written while the copy is made: it waits its turn.
+    second: { type: 'string' },
   },
 });
 const TAKES = Math.max(1, Number(values.takes));
@@ -278,6 +290,20 @@ const worktreesOf = (repo: Repo): string[] =>
     .map((line) => line.slice('worktree '.length).trim())
     .slice(1);
 
+/**
+ * The thread's own worktree: the one on a branch. The copy made ahead for the
+ * next thread stands beside it, on no branch yet.
+ */
+function threadWorktree(repo: Repo): string | null {
+  const blocks = git(repo.root, 'worktree', 'list', '--porcelain')
+    .split(/\r?\n\r?\n/)
+    .slice(1);
+  const path = (block: string): string | null =>
+    /^worktree (.+)$/m.exec(block)?.[1]?.trim() ?? null;
+  const branched = blocks.find((block) => /^branch /m.test(block));
+  return path(branched ?? blocks[0] ?? '');
+}
+
 /** Puts the repository back as it was made: no worktree, no branch of an earlier take. */
 function tidy(repo: Repo): void {
   for (const path of worktreesOf(repo)) {
@@ -324,6 +350,13 @@ async function arm(page: Page, watches: readonly Watch[]): Promise<void> {
             (element) => element.getClientRects().length > 0,
           );
           if (found) state.marks[watch.name] = Math.round(now);
+        }
+        // The first thing a press of Send changes: the box is empty again.
+        if (state.marks.cleared === undefined) {
+          const box = document.querySelector('.code-main [role="textbox"]');
+          if (box !== null && (box.textContent ?? '').trim() === '') {
+            state.marks.cleared = Math.round(now);
+          }
         }
         // What the thread says it is doing, each time the words change.
         const said = [
@@ -475,6 +508,10 @@ interface Take {
 }
 
 const live = values.live ?? null;
+// A real tool runs only away from the person's own home, and only on a model it gives away.
+if (live !== null && (values.home === undefined || values.model === undefined)) {
+  throw new Error('a live take needs --home (a scratch home) and --model (a free model)');
+}
 const MESSAGE = values.prompt;
 const body = (page: Page) => page.locator('#dock-body');
 const tab = (page: Page, kind: string) => page.locator(`.dock-tab[data-kind="${kind}"]`);
@@ -511,6 +548,9 @@ function scratchHome(): Record<string, string> {
   return env;
 }
 
+/** The model a live take runs on, as its picker names it. */
+let chosenModel = '';
+
 async function chooseModel(page: Page): Promise<void> {
   if (values.model === undefined) return;
   const model = page.locator('.code-main [data-control="model"]');
@@ -518,14 +558,21 @@ async function chooseModel(page: Page): Promise<void> {
   await model.click();
   const picker = page.locator('.composer-picker');
   await picker.waitFor();
-  const names = (await picker.getByRole('option').allTextContents()).map((text) => text.trim());
-  say(`  models: ${names.join(' | ')}`);
-  const words = values.model.toLowerCase().split(/\s+/);
-  const name =
-    names.find((text) => text === values.model) ??
-    names.find((text) => words.every((word) => text.toLowerCase().includes(word)));
-  if (name === undefined) throw new Error(`no model named ${values.model}`);
-  await picker.getByRole('option').filter({ hasText: name }).first().click();
+  // Each option carries the model's own id: a real turn is spent only on one the tool gives away.
+  const options = await picker.getByRole('option').evaluateAll((rows) =>
+    rows.map((row) => ({
+      id: row.getAttribute('data-option') ?? '',
+      name: (row.textContent ?? '').trim(),
+    })),
+  );
+  say(`  models: ${options.map((option) => `${option.name} [${option.id}]`).join(' | ')}`);
+  const wanted = values.model.toLowerCase();
+  const found = options.find(
+    (option) => option.id.toLowerCase().includes(wanted) && /free$/i.test(option.id),
+  );
+  if (found === undefined) throw new Error(`no free model whose id holds "${values.model}"`);
+  chosenModel = found.id;
+  await picker.locator(`[role="option"][data-option="${found.id}"]`).first().click();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(1000);
   say(`  chosen: ${(await model.getAttribute('aria-label')) ?? ''}`);
@@ -600,7 +647,7 @@ async function take(
         .waitFor();
     }
     const baseControl = page.locator('.code-main [data-control="branch"]');
-    const base =
+    const baseFirst =
       place === 'copy'
         ? await baseControl.getAttribute('aria-label', { timeout: 10_000 }).catch(() => null)
         : null;
@@ -614,7 +661,13 @@ async function take(
       // A person reads the screen for a moment before typing.
       await page.waitForTimeout(1500);
     }
-    if (shotsDir !== null && index === 1) await shot(app, page, `${tag}-0-new-thread`);
+    // A second message is written while the copy is made: no picture holds the first one back.
+    const early = shotsDir !== null && index === 1 && values.second === undefined;
+    if (early) await shot(app, page, `${tag}-0-new-thread`);
+    // What the control said first and what it says when the person sends: the same, or it guessed.
+    const baseNow =
+      place === 'copy' ? await baseControl.getAttribute('aria-label').catch(() => null) : null;
+    const base = baseNow === baseFirst ? baseNow : `${baseFirst} -> ${baseNow}`;
 
     // ---- the first message
     const editor = page.locator('.code-main [role="textbox"]');
@@ -637,17 +690,60 @@ async function take(
     ]);
     const sendLoad = machineSample();
     await page.keyboard.press('Enter');
-    if (shotsDir !== null && index === 1) {
+    if (early) {
       await page.waitForTimeout(250);
       await shot(app, page, `${tag}-1-sent`);
       if (spare === 'none' && place === 'copy') {
         await page.waitForTimeout(900);
         await shot(app, page, `${tag}-2-making`);
+      } else if (live !== null && place === 'copy') {
+        // A real tool takes seconds to start: the copy's steps are done, the tool's is running.
+        await page.waitForTimeout(1200);
+        await shot(app, page, `${tag}-2-starting`);
       }
+    }
+    let waitingShown: string | null = null;
+    if (values.second !== undefined) {
+      // As a person does: the first message is on screen, then the next one is written.
+      await page.locator('.code-main .th-item[data-kind="user"]').first().waitFor();
+      await page.waitForTimeout(400);
+      await page.keyboard.insertText(values.second);
+      await page.keyboard.press('Enter');
+      await page
+        .locator('.code-main .th-status')
+        .filter({ hasText: /1/ })
+        .first()
+        .waitFor({ timeout: 3000 })
+        .catch(() => undefined);
+      await page.waitForTimeout(200);
+      waitingShown = (
+        (await page
+          .locator('.code-main .th-status')
+          .first()
+          .textContent()
+          .catch(() => null)) ?? ''
+      ).trim();
+      await shot(app, page, `${tag}-2b-waiting`);
     }
     await waitMark(page, 'output', live === null ? 5 * 60_000 : 8 * 60_000);
     const sendLoadNow = sendLoad();
     await waitMark(page, 'ended', live === null ? 60_000 : 5 * 60_000);
+    if (live !== null) {
+      // Every real turn is one line of the tree's ledger.
+      appendFileSync(
+        join(ROOT, '.tmp', 'live-ledger.jsonl'),
+        `${JSON.stringify({
+          at: new Date().toISOString(),
+          section: 'code',
+          tool: live,
+          model: chosenModel,
+          step: tag,
+          prompt: MESSAGE,
+          why: 'one real turn in a new thread whose copy was made from the branch the project folder is on',
+          turns: 1,
+        })}\n`,
+      );
+    }
     const sent = await marks(page);
     const host = hostLog(dataDir, sent.at0)
       .filter((line) =>
@@ -657,6 +753,7 @@ async function take(
       )
       .map((line) => ({ msg: line.msg, afterSend: line.at - sent.at0, fields: line.fields }));
     const send: Record<string, number | null> = {
+      cleared: sent.marks.cleared ?? null,
       message: sent.marks.message ?? null,
       line: sent.marks.line ?? null,
       working: sent.marks.working ?? null,
@@ -667,7 +764,7 @@ async function take(
 
     // ---- what the thread's folder holds, and what the window shows of it
     const seen: Record<string, unknown> = { base };
-    const folder = place === 'copy' ? (worktreesOf(repo)[0] ?? null) : repo.root;
+    const folder = place === 'copy' ? threadWorktree(repo) : repo.root;
     if (folder !== null && existsSync(folder)) {
       const names = readdirSync(folder).filter((name) => name !== '.git');
       seen.entries = names.length;
@@ -694,7 +791,12 @@ async function take(
     if ((await tab(page, 'files').count()) > 0) {
       await tab(page, 'files').first().click();
       await page.locator('.df-root .dock-bar-title').waitFor({ timeout: 10_000 });
-      await page.waitForTimeout(500);
+      await page
+        .locator('.df-root [role="treeitem"]')
+        .first()
+        .waitFor({ timeout: 10_000 })
+        .catch(() => undefined);
+      await page.waitForTimeout(300);
       seen.filesTitle = (await page.locator('.df-root .dock-bar').first().textContent())?.trim();
       seen.filesRows = await page.locator('.df-root [role="treeitem"]').count();
       if (index === 1) await shot(app, page, `${tag}-3-files`);
@@ -706,6 +808,18 @@ async function take(
         .textContent()
         .catch(() => null)
     )?.trim();
+    if (values.second !== undefined) {
+      // The second message went to the tool after the first, in its turn.
+      await page
+        .locator('.code-main .th-item[data-kind="user"]')
+        .nth(1)
+        .waitFor({ timeout: 60_000 })
+        .catch(() => undefined);
+      seen.waitingShown = waitingShown;
+      seen.messages = (
+        await page.locator('.code-main .th-item[data-kind="user"]').allTextContents()
+      ).map((text) => text.trim());
+    }
     // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
     const everything = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
     // The copy's folder is the app's own: neither its old name nor its name now is on screen.
@@ -727,7 +841,6 @@ async function take(
         seen.startOffered = (await body(page).getByRole('button', { name: 'Start' }).count()) > 0;
         // biome-ignore lint/performance/useDomNodeTextContent: the rendered text is what the person reads
         seen.deviceWords = (await body(page).innerText()).replace(/\s+/g, ' ').slice(0, 200);
-        seen.terminalOpened = (await tab(page, 'terminal').count()) > 0;
         if (index === 1) await shot(app, page, `${tag}-5-device-offer`);
       }
     }
@@ -780,7 +893,9 @@ for (const leftover of readdirSync(WORK).filter((entry) => entry.startsWith('dat
 const builds: readonly Build[] =
   values.against === undefined
     ? [{ label: values.label }]
-    : [{ label: 'before', appDir: resolve(values.against) }, { label: values.label }];
+    : values['against-only']
+      ? [{ label: 'before', appDir: resolve(values.against) }]
+      : [{ label: 'before', appDir: resolve(values.against) }, { label: values.label }];
 const takes: Take[] = [];
 for (const repo of repos) {
   for (const place of places) {
@@ -810,7 +925,7 @@ for (const repo of repos) {
 }
 
 say(`\nmedians (${TAKES} takes)`);
-const keys = ['message', 'line', 'working', 'toolStarted', 'output'] as const;
+const keys = ['cleared', 'message', 'line', 'working', 'toolStarted', 'output'] as const;
 for (const repo of repos) {
   for (const place of places) {
     for (const spare of place === 'folder' ? (['ready'] as const) : spares) {

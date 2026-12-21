@@ -75,7 +75,7 @@ import { compareStrings } from './compare/strings';
 import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
-import { headName, useFolderHead } from './folder-head';
+import { folderMoves, headName, useFolderHead } from './folder-head';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, loadOlder, useThreadItems } from './items';
@@ -838,7 +838,7 @@ function Screen() {
     empty && resolved.canWorktree ? (project?.path ?? null) : null,
     visible,
   );
-  const spareHead = spareBase === null ? (folderHead?.head ?? null) : null;
+  const spareMoves = spareBase === null ? folderMoves(project?.path ?? null) : 0;
   const spareOf = useRef<string | null>(null);
   const startedCount = data.threads.size;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a thread started from here took the spare: one more is asked for
@@ -860,7 +860,7 @@ function Screen() {
     projectId,
     spareWanted,
     spareBase,
-    spareHead,
+    spareMoves,
     startedCount,
   ]);
 
@@ -944,10 +944,14 @@ function Screen() {
             },
           }
         : {}),
-      ...(project !== null && resolved.canWorktree && (resolved.workspace === 'worktree' || several)
+      // With no base chosen it names what the folder shows, once that was read: never a guess.
+      ...(project !== null &&
+      resolved.canWorktree &&
+      (resolved.workspace === 'worktree' || several) &&
+      (resolved.baseRef !== null || folderHead !== undefined)
         ? {
             branch: {
-              value: resolved.baseRef ?? headName(folderHead) ?? project.git.defaultBranch,
+              value: resolved.baseRef ?? headName(folderHead ?? null) ?? project.git.defaultBranch,
               options: async (): Promise<readonly BranchOption[]> => {
                 const list = await host.call('git.branches', { folder: project.path });
                 const names = new Set<string>();

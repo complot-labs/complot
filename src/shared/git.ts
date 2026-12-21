@@ -55,6 +55,8 @@ export type GitErrorCode =
   | 'git.nothing_to_commit'
   | 'git.branch_exists'
   | 'git.branch_not_found'
+  /** The folder has no commit yet: there is nothing a copy of it could start from. */
+  | 'git.no_commit'
   /** The branch is checked out here or in another worktree. */
   | 'git.branch_checked_out'
   /** The branch has commits that are not merged anywhere. Pass `force` to delete it anyway. */

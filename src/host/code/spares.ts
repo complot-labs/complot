@@ -163,7 +163,7 @@ export class Spares {
       return;
     }
     if (current !== undefined) this.#discard(current);
-    this.#entries.set(project.id, this.#make(project, baseRef, key));
+    this.#entries.set(project.id, this.#make(project, baseRef, key, head));
   }
 
   /** The project's next thread will not use its spare (another choice, or the project went). */
@@ -213,7 +213,7 @@ export class Spares {
           // It failed while it was made in the background: one more try, for this thread.
         }
       }
-      const fresh = this.#make(project, baseRef, key);
+      const fresh = this.#make(project, baseRef, key, head);
       return { spare: await this.#follow(fresh, signal, onStep), ready: false };
     } finally {
       taking.count--;
@@ -279,7 +279,7 @@ export class Spares {
       .catch(() => undefined);
   }
 
-  #make(project: Project, baseRef: string | null, key: string): Entry {
+  #make(project: Project, baseRef: string | null, key: string, head: FolderHead | null): Entry {
     const controller = new AbortController();
     const repoKey = repoKeyOf(project);
     const progress: Progress = {
@@ -295,6 +295,8 @@ export class Spares {
         this.#o.git().createSpare({
           folder: project.path,
           baseRef,
+          // What its key was made of: the spare is of that commit, read once.
+          head,
           signal: controller.signal,
           onPath: (path) => {
             progress.path = path;

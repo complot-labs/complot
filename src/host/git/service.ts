@@ -48,6 +48,7 @@ import {
   bringPaths,
   copyEnvironmentFiles,
   type FolderChanges,
+  listEnvironmentFiles,
   readFolder,
 } from './bring';
 import {
@@ -944,18 +945,18 @@ export class GitService {
     fetch: boolean,
     signal: AbortSignal,
     onFetch?: () => void,
+    shown: FolderHead | null = null,
   ): Promise<{ base: string; head: string; fetched: boolean }> {
     const project = this.#options.projects()?.forFolder(mainRoot) ?? null;
     const remote = info.primaryRemote;
     let base = baseRef;
     let fetched = false;
     if (base === null && (project?.baseBranch ?? null) === null) {
-      // Nothing was chosen: the copy starts from what the folder shows.
-      const here = await this.folderHead(info.root ?? mainRoot);
+      // Nothing was chosen: the copy starts from what the folder shows (`shown` when the
+      // caller read it a moment ago: git is not asked twice).
+      const here = shown ?? (await this.folderHead(info.root ?? mainRoot));
       if (here === null) {
-        throw new RpcError('git.branch_not_found', 'The folder has no commit to start from', {
-          ref: 'HEAD',
-        });
+        throw new RpcError('git.no_commit', 'The folder has no commit to start from');
       }
       return { base: here.branch ?? here.head, head: here.head, fetched: false };
     }
@@ -1148,12 +1149,32 @@ export class GitService {
     readonly signal: AbortSignal;
     readonly onPath?: (path: string) => void;
     readonly onStep?: (step: 'fetch' | 'worktree' | 'files') => void;
+    /** What the folder shows, when the caller read it a moment ago. */
+    readonly head?: FolderHead | null;
   }): Promise<SpareWorktree> {
     const git = await this.git();
     const { info, mainRoot } = await this.#mainRootOf(params.folder);
     const project = this.#options.projects()?.forFolder(mainRoot) ?? null;
     const remote = info.primaryRemote;
     const started = performance.now();
+    // Asked of the folder and the repository alone, so they are read while the worktree
+    // is made and its files are written, not after: the names of the ignored files to
+    // bring, and whether the branch prefix makes valid names that nothing blocks.
+    const fromRoot = info.root ?? mainRoot;
+    const patterns = project?.copyFiles ?? [];
+    const listed = patterns.some((pattern) => pattern.trim() !== '')
+      ? null
+      : listEnvironmentFiles(git, fromRoot);
+    listed?.catch(() => undefined);
+    const prefixed = (async () => {
+      const wanted = this.#options.settings.branchPrefix().trim();
+      try {
+        await this.#newBranchName(git, mainRoot, SPARE_LEAF, remote);
+        return wanted;
+      } catch {
+        return null;
+      }
+    })();
     const made = await this.#exclusive(
       mainRoot,
       'spare worktree',
@@ -1167,6 +1188,7 @@ export class GitService {
           true,
           signal,
           () => params.onStep?.('fetch'),
+          params.head ?? null,
         );
         const fetchMs = Math.round(performance.now() - started);
         params.onStep?.('worktree');
@@ -1194,35 +1216,30 @@ export class GitService {
       { quiet: true, signal: params.signal },
     );
     const checking = performance.now();
-    await this.#exclusive(
-      made.path,
-      'spare checkout',
-      null,
-      (signal) =>
-        git.run({
-          cwd: made.path,
-          // Files written by several processes at once: on Windows the checkout is the long
-          // part. Half the cores: it runs while the person types, who keeps the other half.
-          args: ['-c', `checkout.workers=${CHECKOUT_WORKERS}`, 'checkout', '--force', '--quiet'],
-          signal,
-          timeoutMs: 15 * 60_000,
-        }),
-      { quiet: true, signal: params.signal },
-    );
-    const checkoutMs = Math.round(performance.now() - checking);
-    const copying = performance.now();
-    const copied = await this.#copyIgnored(
-      git,
-      info.root ?? mainRoot,
-      made.path,
-      project?.copyFiles ?? [],
-    );
-    if (copied.length > 0) params.onStep?.('files');
-    const copyMs = Math.round(performance.now() - copying);
-    // What the claim would otherwise ask git while a thread waits: the base's
-    // full ref name (one look then tells whether it moved) and whether the
-    // branch prefix makes valid names that nothing blocks.
-    const [baseFull, prefix, facts, paths] = await Promise.all([
+    let checkoutMs = 0;
+    // While the files are written, what the claim would otherwise ask git with a thread
+    // waiting: the base's full ref name (one look then tells whether it moved), and what
+    // the folder is, as a thread's session will ask the moment it opens there. None of
+    // them reads a file of the worktree.
+    const [, baseFull, prefix, facts, paths] = await Promise.all([
+      this.#exclusive(
+        made.path,
+        'spare checkout',
+        null,
+        (signal) =>
+          git.run({
+            cwd: made.path,
+            // Files written by several processes at once: on Windows the checkout is the
+            // long part. Half the cores: it runs while the person types, who keeps the
+            // other half.
+            args: ['-c', `checkout.workers=${CHECKOUT_WORKERS}`, 'checkout', '--force', '--quiet'],
+            signal,
+            timeoutMs: 15 * 60_000,
+          }),
+        { quiet: true, signal: params.signal },
+      ).then(() => {
+        checkoutMs = Math.round(performance.now() - checking);
+      }),
       git
         .run({
           cwd: mainRoot,
@@ -1233,25 +1250,22 @@ export class GitService {
           const name = result.stdout.toString('utf8').trim();
           return /^refs\/(heads|remotes)\//.test(name) ? name : null;
         }),
-      (async () => {
-        const wanted = this.#options.settings.branchPrefix().trim();
-        try {
-          await this.#newBranchName(git, mainRoot, SPARE_LEAF, remote);
-          return wanted;
-        } catch {
-          return null;
-        }
-      })(),
-      // What the folder is, as a thread's session will ask the moment it opens there.
+      prefixed,
       this.inspect(made.path, true),
       this.#paths(made.path, true),
     ]);
+    // Copied once the checkout is over: a file it wrote is never written over.
+    const copying = performance.now();
+    const copied = await this.#copyIgnored(git, fromRoot, made.path, patterns, listed);
+    if (copied.length > 0) params.onStep?.('files');
+    const copyMs = Math.round(performance.now() - copying);
     if (params.signal.aborted) throw new RpcError('git.cancelled', 'Stopped');
     this.#log.info('spare worktree ready', {
       fetchMs: made.fetchMs,
       addMs: made.addMs,
       checkoutMs,
       copyMs,
+      readyMs: Math.round(performance.now() - started),
       copied: copied.length,
       fetched: made.fetched,
     });
@@ -1279,10 +1293,11 @@ export class GitService {
     fromRoot: string,
     toRoot: string,
     patterns: readonly string[],
+    listed: Promise<string[]> | null = null,
   ): Promise<string[]> {
     return patterns.some((pattern) => pattern.trim() !== '')
       ? copyConfiguredFiles(git, fromRoot, toRoot, patterns)
-      : copyEnvironmentFiles(git, fromRoot, toRoot);
+      : copyEnvironmentFiles(git, fromRoot, toRoot, listed ?? undefined);
   }
 
   /**
@@ -1296,9 +1311,18 @@ export class GitService {
     signal?: AbortSignal,
   ): Promise<(FolderChanges & { readonly root: string }) | null> {
     const git = await this.git();
-    const info = await this.inspect(folder);
-    if (info.root === null) return null;
-    return { root: info.root, ...(await readFolder(git, info.root, signal)) };
+    // A status names its paths from the repository's top wherever in it git is asked, so
+    // the one call does not wait to learn where the top is (known already, most times).
+    const top = this.#paths(folder).catch(() => null);
+    const read = readFolder(git, folder, signal);
+    read.catch(() => undefined);
+    const paths = await top;
+    if (paths === null) {
+      // Not a repository: the read ends by itself, and nothing of it is left running.
+      await read.catch(() => undefined);
+      return null;
+    }
+    return { root: paths.root, ...(await read) };
   }
 
   /**

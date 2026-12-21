@@ -34,19 +34,27 @@ export async function copyEnvironmentFiles(
   git: GitRunner,
   fromRoot: string,
   toRoot: string,
+  listed: Promise<string[]> = listEnvironmentFiles(git, fromRoot),
 ): Promise<string[]> {
+  const copied: string[] = [];
+  for (const path of await listed) {
+    if (copied.length >= ENV_MAX_FILES) break;
+    if (await copyInto(fromRoot, toRoot, path, ENV_MAX_BYTES, false)) copied.push(path);
+  }
+  return copied;
+}
+
+/**
+ * The environment files git ignores in a folder, by path. Asked of the folder
+ * alone, so it can be read while the copy is still being made.
+ */
+export async function listEnvironmentFiles(git: GitRunner, fromRoot: string): Promise<string[]> {
   const ignored = await git.nulFields(
     fromRoot,
     ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
     { noOptionalLocks: true },
   );
-  const copied: string[] = [];
-  for (const path of ignored) {
-    if (copied.length >= ENV_MAX_FILES) break;
-    if (path.endsWith('/') || !isEnvironmentFile(path) || !safePath(path)) continue;
-    if (await copyInto(fromRoot, toRoot, path, ENV_MAX_BYTES, false)) copied.push(path);
-  }
-  return copied;
+  return ignored.filter((path) => !path.endsWith('/') && isEnvironmentFile(path) && safePath(path));
 }
 
 // ------------------------------------------------------- uncommitted work

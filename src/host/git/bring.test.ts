@@ -128,6 +128,31 @@ describe('what a new copy starts from', { timeout: 60_000 }, () => {
     expect(box.git(root, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/phase-one');
   });
 
+  it('makes the copy ahead of the commit its caller read, with the environment files', async () => {
+    const { box, service } = setup(project());
+    const root = onFeatureBranch(box);
+    const read = await service.folderHead(root);
+    box.write(root, '.env', 'KEY=1\n');
+    // The folder moves on after the read: the copy is of what was read, asked of git once.
+    box.write(root, 'app/later.js', 'later\n');
+    box.git(root, 'add', '-A');
+    box.git(root, 'commit', '--quiet', '-m', 'Later');
+    const steps: string[] = [];
+    const spare = await service.createSpare({
+      folder: root,
+      baseRef: null,
+      signal: new AbortController().signal,
+      onStep: (step) => steps.push(step),
+      head: read,
+    });
+    expect(spare).toMatchObject({ head: read?.head, baseRef: 'feat/phase-one', fetched: false });
+    expect(spare.copied).toEqual(['.env']);
+    expect(steps).toEqual(['worktree', 'files']);
+    expect(existsSync(join(spare.path, 'app', 'index.js'))).toBe(true);
+    expect(existsSync(join(spare.path, 'app', 'later.js'))).toBe(false);
+    expect(existsSync(join(spare.path, '.env'))).toBe(true);
+  });
+
   it('starts from the commit of a detached folder', async () => {
     const { box, service } = setup(project());
     const root = onFeatureBranch(box);
@@ -163,7 +188,7 @@ describe('what a new copy starts from', { timeout: 60_000 }, () => {
     const { box, service } = setup(project());
     const root = box.repo('empty', { commit: false });
     expect(await service.folderHead(root)).toBeNull();
-    await expect(create(service, root)).rejects.toMatchObject({ code: 'git.branch_not_found' });
+    await expect(create(service, root)).rejects.toMatchObject({ code: 'git.no_commit' });
   });
 });
 
@@ -257,6 +282,19 @@ describe('uncommitted work', { timeout: 60_000 }, () => {
     expect(box.git(root, 'status', '--porcelain')).toBe(before);
     expect(box.git(root, 'rev-parse', 'HEAD')).toBe(head);
     expect(box.git(root, 'stash', 'list')).toBe('');
+  });
+
+  it('reads the whole repository in one call, asked from a folder inside it', async () => {
+    const { box, service } = setup(project());
+    const root = onFeatureBranch(box);
+    const head = box.git(root, 'rev-parse', 'HEAD');
+    box.write(root, 'app/index.js', 'export default 3;\n');
+    box.write(root, 'top.txt', 'new\n');
+    const read = await service.folderChanges(join(root, 'app'));
+    expect(read?.root.toLowerCase()).toBe(root.toLowerCase());
+    expect(read).toMatchObject({ head, branch: 'feat/phase-one' });
+    expect([...(read?.paths ?? [])].sort()).toEqual(['app/index.js', 'top.txt']);
+    expect(await service.folderChanges(box.dir)).toBeNull();
   });
 
   it('brings nothing into a copy cut at another commit, or from a clean folder', async () => {

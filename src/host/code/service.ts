@@ -160,6 +160,8 @@ export class CodeService {
   readonly #store: CodeStore;
   readonly #now: () => number;
   readonly #preparing = new Map<string, Preparation>();
+  /** Per project, the threads between Send and their tool having the message. */
+  readonly #starting = new Map<string, Set<Promise<void>>>();
   /** Work per repository, one at a time, so two threads never race for its lock. */
   readonly #repoQueues = new Map<string, Promise<unknown>>();
   /** Snapshots per thread, one at a time and in order. */
@@ -511,6 +513,22 @@ export class CodeService {
       startNow: null,
     };
     this.#preparing.set(threadId, preparation);
+    // Until its tool has the message, what this thread asks of the folder goes first: the
+    // copy made ahead for the next thread waits (see `prepareSpare`).
+    const startingIn = this.#store.workspace(threadId)?.projectId ?? null;
+    const handover = Promise.withResolvers<void>();
+    if (startingIn !== null) {
+      const starting = this.#starting.get(startingIn) ?? new Set();
+      starting.add(handover.promise);
+      this.#starting.set(startingIn, starting);
+    }
+    const handed = (): void => {
+      handover.resolve();
+      if (startingIn === null) return;
+      const starting = this.#starting.get(startingIn);
+      starting?.delete(handover.promise);
+      if (starting?.size === 0) this.#starting.delete(startingIn);
+    };
     const { signal } = preparation.controller;
     const git = this.#o.git();
     const sessions = this.#o.sessions();
@@ -662,6 +680,8 @@ export class CodeService {
       if (signal.aborted) throw new Cancelled();
       if (created.setup === 'running') onStep('setup');
       if (created.setup === 'running') {
+        // A setup script can run for minutes: the next copy is not held for it.
+        handed();
         const waiting = performance.now();
         const started = Promise.withResolvers<'now'>();
         preparation.startNow = () => started.resolve('now');
@@ -729,6 +749,7 @@ export class CodeService {
     } finally {
       nameTurn?.();
       this.#preparing.delete(threadId);
+      handed();
     }
   }
 
@@ -919,6 +940,9 @@ export class CodeService {
   async prepareSpare(projectId: string, baseRef: string | null): Promise<void> {
     const projects = this.#o.projects();
     await projects.whenDetected(projectId);
+    // A thread of the project is between Send and its tool: it reads the folder first,
+    // alone, and this copy is for the thread after it.
+    await Promise.all([...(this.#starting.get(projectId) ?? [])]);
     if (this.#stopped) return;
     const project = await projects.get(projectId);
     const head =
