@@ -181,11 +181,14 @@ export function ThreadStage({
       delete root.dataset.chips;
       return;
     }
+    let last = '';
     const measure = (): void => {
       const bottom = whole.getBoundingClientRect().bottom;
       const height = Math.ceil(whole.offsetHeight);
-      root.style.setProperty('--th-dock-h', `${height}px`);
       const pillHeight = Math.ceil(bottom - field.getBoundingClientRect().top);
+      if (last === `${height} ${pillHeight}`) return;
+      last = `${height} ${pillHeight}`;
+      root.style.setProperty('--th-dock-h', `${height}px`);
       root.style.setProperty('--th-pill-h', `${pillHeight}px`);
       // Chips stand above the pill: the fade under the dock starts above them (thread.css).
       if (height > pillHeight) root.dataset.chips = '';

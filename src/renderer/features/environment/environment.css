@@ -8,38 +8,47 @@
  * 4). It appears and goes at once: nothing slides, nothing fades.
  */
 
-/* How far the conversation moves left while the cards show: half their room, so the empty room is even. */
-@property --env-shift {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-
 @layer components {
   /*
    * While the cards show, the conversation (its messages, the box and its row, "Jump to latest",
    * the ticks) is centred in the room left of them. It moves there in one calm motion when the
    * cards come or go; when the area itself changes size (the side panel, the window) it takes its
-   * place at once, with the layout, instead of gliding after it.
+   * place at once, with the layout, instead of gliding after it. What moves is what carries the
+   * transition: a length animated on the stage restyled every message in it on every frame. And
+   * all of it moves by `translate` or `transform`, which run together away from the page's own
+   * work: with a margin among them the ticks fell behind the text and ran over it.
    */
-  .code-stage {
-    transition: --env-shift var(--dur-slide) var(--ease-move);
-    &[data-env-still] {
-      transition: none;
-    }
-  }
   /* The positioned box the column floats in: the conversation's own area, left of the panel. */
   .code-stage:has(> .env-float) {
     position: relative;
-    --env-shift: calc((264px + var(--scrollbar) + var(--space-12) + var(--space-16)) / 2);
   }
   .code-stage .th-stage:not([data-empty]) {
-    & .th-col,
-    & > .th-dock:not([data-travel]) {
-      translate: calc(-1 * var(--env-shift)) 0;
+    & :is(.th-col, .th-map) {
+      transition: translate var(--dur-slide) var(--ease-move);
     }
-    & :is(.th-jump, .th-map) {
-      margin-left: calc(-1 * var(--env-shift));
+    & > .th-dock:not([data-travel]) {
+      transition:
+        max-width var(--th-dock-dur) var(--ease-move),
+        translate var(--dur-slide) var(--ease-move);
+    }
+  }
+  .code-stage[data-env-still] .th-stage:not([data-empty]) {
+    & :is(.th-col, .th-map, .th-jump),
+    & > .th-dock:not([data-travel]) {
+      transition: none;
+    }
+  }
+  /* Half the room of the cards, to the left: the empty room at both sides is even. */
+  .code-stage:has(> .env-float) .th-stage:not([data-empty]) {
+    & :is(.th-col, .th-map),
+    & > .th-dock:not([data-travel]) {
+      translate: calc((264px + var(--scrollbar) + var(--space-12) + var(--space-16)) / -2) 0;
+    }
+    /* Its own `translate` centres it and lifts it in. */
+    & .th-jump {
+      transform: translateX(
+        calc((264px + var(--scrollbar) + var(--space-12) + var(--space-16)) / -2)
+      );
     }
   }
 

@@ -109,6 +109,16 @@
    * (`--th-dock-h`, measured by the stage). The column pads itself by both, so the first and
    * the last message always clear them.
    */
+  .th-item,
+  .th-dock {
+    /*
+     * The dock's measured height is of nobody here. Set back to nothing, a change of it (the text
+     * wraps, a chip arrives, the pill grows a frame at a time) stops at each row instead of
+     * restyling every element of the conversation and of the pill.
+     */
+    --th-dock-h: initial;
+    --th-pill-h: initial;
+  }
   .th-col {
     width: 100%;
     max-width: calc(var(--column-w) + 2 * var(--th-gutter));
@@ -244,6 +254,7 @@
     transition:
       opacity var(--dur-2) var(--ease-out),
       translate var(--dur-2) var(--ease-out),
+      transform var(--dur-slide) var(--ease-move),
       color var(--dur-2) var(--ease-out);
     &[data-hidden] {
       opacity: 0;
