@@ -19,6 +19,7 @@ export {
   unrestrictedGrants,
 } from './controls/model';
 export type { ControlScope } from './controls/parts';
+export { messageDraft } from './editing';
 export { editorIn } from './editor/core';
 export { parseDraft } from './editor/draft';
 export type { ComposerPlace } from './PlaceRow';

@@ -188,6 +188,8 @@ export class ClaudeSession implements DriverSession {
   #closing = false;
   #closed: Promise<void> | null = null;
   #goneReported = false;
+  /** How many turns have ended: a message on its way into one tells that it did. */
+  #turnsEnded = 0;
   #pump: Promise<void> = Promise.resolve();
 
   constructor(options: SessionOptions, deps: SessionDeps) {
@@ -272,7 +274,10 @@ export class ClaudeSession implements DriverSession {
     let error: string | null = null;
     try {
       for await (const message of this.#query) {
-        for (const event of this.#mapper.map(message)) this.#o.onEvent(event);
+        for (const event of this.#mapper.map(message)) {
+          if (event.type === 'turnEnded') this.#turnsEnded++;
+          this.#o.onEvent(event);
+        }
       }
     } catch (failure) {
       if (!this.#closing) {
@@ -314,7 +319,12 @@ export class ClaudeSession implements DriverSession {
   }
 
   async steer(input: TurnInput): Promise<void> {
-    this.#input.push(await userMessage(input));
+    const ended = this.#turnsEnded;
+    const message = await userMessage(input);
+    // The turn ended while the pictures were read: handed over now, the tool would answer it in
+    // a turn nobody opened. The engine sends it as a message of its own instead.
+    if (this.#turnsEnded !== ended) throw new Error('The turn ended first');
+    this.#input.push(message);
   }
 
   async interrupt(): Promise<void> {

@@ -2102,10 +2102,6 @@
       white-space: nowrap;
       user-select: text;
     }
-    & > .ui-input {
-      flex: 1;
-      min-width: 0;
-    }
     &:hover {
       background: var(--fill-1);
     }
@@ -2119,7 +2115,7 @@
     gap: var(--space-2);
   }
   @media (hover: hover) and (pointer: fine) {
-    .th-queued:not(:hover, :focus-within, [data-editing]) .th-queued-tools {
+    .th-queued:not(:hover, :focus-within) .th-queued-tools {
       opacity: 0;
     }
   }

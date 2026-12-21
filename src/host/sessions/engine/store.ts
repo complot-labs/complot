@@ -435,10 +435,18 @@ export class SessionStore {
       );
   }
 
-  updateQueued(threadId: string, id: string, text: string): boolean {
+  /** Rewrites a queued message in its place; `attachments: null` leaves those it has. */
+  updateQueued(
+    threadId: string,
+    id: string,
+    text: string,
+    attachments: readonly Attachment[] | null = null,
+  ): boolean {
     const result = this.#db
-      .prepare('UPDATE sessions_queue SET text = ? WHERE thread_id = ? AND id = ?')
-      .run(text, threadId, id);
+      .prepare(
+        'UPDATE sessions_queue SET text = ?, attachments = COALESCE(?, attachments) WHERE thread_id = ? AND id = ?',
+      )
+      .run(text, attachments === null ? null : JSON.stringify(attachments), threadId, id);
     return result.changes > 0;
   }
 
