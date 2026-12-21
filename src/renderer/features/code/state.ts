@@ -75,7 +75,12 @@ export function adopt(thread: Thread, workspace: ThreadWorkspace): void {
 /** What the main area shows: the thread that has not started, or one thread. */
 export type View =
   | { readonly kind: 'new' }
-  | { readonly kind: 'thread'; readonly threadId: string }
+  | {
+      readonly kind: 'thread';
+      readonly threadId: string;
+      /** The draft this thread was just made from by a Send in it: the box keeps what it holds. */
+      readonly from?: string;
+    }
   /** One request sent to several tools: its runs side by side (`features/code/compare`). */
   | { readonly kind: 'group'; readonly groupId: string };
 
@@ -90,13 +95,18 @@ export function activeThreadId(): string | null {
   return current.kind === 'thread' ? current.threadId : null;
 }
 
-/** Shows a thread, or the new-thread screen with `null`. Remembered for the next start. */
-export function setView(threadId: string | null): void {
+/**
+ * Shows a thread, or the new-thread screen with `null`. Remembered for the next start. `from`:
+ * the draft whose Send just made this thread, so the message box keeps what was typed since.
+ */
+export function setView(threadId: string | null, from?: string): void {
   const current = view.get();
   if (threadId === null) {
     if (current.kind !== 'new') view.set({ kind: 'new' });
   } else if (current.kind !== 'thread' || current.threadId !== threadId) {
-    view.set({ kind: 'thread', threadId });
+    view.set(
+      from === undefined ? { kind: 'thread', threadId } : { kind: 'thread', threadId, from },
+    );
   }
   if (getSetting('code.lastThread') !== (threadId ?? '')) {
     void setSetting('code.lastThread', threadId ?? '');

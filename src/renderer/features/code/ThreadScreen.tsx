@@ -254,6 +254,8 @@ function Screen() {
   const PanelHost = usePanelHost();
 
   const threadId = current.kind === 'thread' ? current.threadId : null;
+  // The draft this thread was just made from by a Send: the box keeps what was typed since.
+  const carriedFrom = current.kind === 'thread' ? current.from : undefined;
   // A terminal of the side panel may take the whole area; the conversation stays mounted under it.
   const filled = usePanelFill(threadId);
   const thread = threadId === null ? undefined : data.threads.get(threadId);
@@ -1110,6 +1112,7 @@ function Screen() {
                 attach={attachSource}
                 recall={recall}
                 initialDraft={draftOf(key)}
+                {...(carriedFrom === undefined ? {} : { carriedFrom })}
                 onDraftChange={(draft, owner) => {
                   setDraft(owner, draft);
                   if (owner === key) setHasText(draft !== null);

@@ -134,7 +134,8 @@ export async function startThread(
   rememberControls(resolved.provider.id, controls);
   if (resolved.project !== null) void setSetting('code.lastProject', resolved.project.id);
   adopt(started.thread, started.workspace);
-  if (!background) setView(started.thread.id);
+  // The new thread takes the place of the draft it was written in: keys typed since stay.
+  if (!background) setView(started.thread.id, NEW_DRAFT);
 }
 
 /** What was chosen in a tool's controls becomes what the next new thread starts with. */
