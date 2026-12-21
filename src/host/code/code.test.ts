@@ -314,7 +314,7 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     const since = await client.call('code.undoPreview', { threadId, turnId: first, since: true });
     expect(since).toEqual({ restored: ['README.md'], removed: ['later.txt'] });
     const undone = await client.call('code.undoTurn', { threadId, turnId: first, since: true });
-    expect(undone).toEqual(since);
+    expect(undone).toMatchObject(since);
     expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# Test\n\nfirst line\n');
     expect(existsSync(join(repo, 'later.txt'))).toBe(false);
   });
@@ -576,9 +576,12 @@ describe('code over RPC', { timeout: 120_000 }, () => {
       archived: false,
     });
     const workspaces = await client.call('code.workspaces');
+    // Its worktree is gone, which stops nothing: its next message makes it again.
     expect(workspaces.find((workspace) => workspace.threadId === clean.thread.id)).toMatchObject({
-      state: 'failed',
-      failure: { code: 'code.folder_missing' },
+      state: 'ready',
+      folder: null,
+      branch: seen.workspaces.get(clean.thread.id)?.branch,
+      failure: null,
     });
     expect(workspaces.find((workspace) => workspace.threadId === dirty.thread.id)).toMatchObject({
       state: 'ready',

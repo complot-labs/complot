@@ -52,16 +52,19 @@ import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { saysSessionLost } from './lost';
 import { type Ended, turnPreview } from './preview';
-import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry, withTimeout } from './providers';
+import { errorText, type ProviderRegistry, withTimeout } from './providers';
 import type {
   AnswerParams,
   AskAnswer,
+  BackgroundSource,
+  BeforeMessage,
   CarryContext,
   CarrySource,
   CreateThreadInput,
   ForkListener,
   LimitsRoute,
   LimitsSink,
+  MessageBefore,
   RequestScreen,
   ScreenedCall,
   SendGuard,
@@ -69,9 +72,11 @@ import type {
   SessionContribution,
   SessionContributor,
   SessionsEvent,
+  TurnNote,
   TurnOutcome,
 } from './service';
 import type { SessionStore, ThreadRecord } from './store';
+import { saysSignedOut, type TurnWait } from './turn-waits';
 import { clip, firstLine, type Writer } from './writer';
 
 type Methods = SessionsDomain['methods'];
@@ -95,6 +100,8 @@ export interface EngineOptions {
   readonly publish: (event: SessionsEvent) => void;
   /** How long an interrupted turn may take to confirm before the engine closes it. */
   readonly stopTimeoutMs?: number;
+  /** The computer's memory now, in bytes; without it, it is never short (tests). */
+  readonly memory?: () => { readonly free: number; readonly total: number };
   readonly timers?: Timers;
   readonly now?: () => number;
 }
@@ -135,6 +142,12 @@ interface ActiveTurn {
   renewed: boolean;
   /** This turn's new session heard the conversation so far, after a move (`moveThread`). */
   carried: boolean;
+  /** A routine, a watch or a briefing started it: nobody is about to write the next message. */
+  readonly fired: boolean;
+  /** What the domains did and say before this turn's message; null until they were asked. */
+  before: readonly MessageBefore[] | null;
+  /** The tool said in this turn that its plan is at its limit, and when that resets if it said. */
+  limit: { readonly resetsAt: number | null } | null;
 }
 
 interface Runtime {
@@ -146,6 +159,11 @@ interface Runtime {
   generation: number;
   turn: ActiveTurn | null;
   idleTimer: unknown;
+  /** When its session was last left with nothing to do, and until when a message of the person's may still find it open. */
+  idleSince: number;
+  keepUntil: number;
+  /** Its last turn ended with a call still open (a sub-agent, a command): it may go on. */
+  leftOpen: boolean;
   restartAfterTurn: boolean;
   /** Send now on a tool that cannot take a message mid-turn: this one goes first when it stops. */
   sendNow: string | null;
@@ -165,6 +183,22 @@ const SCREEN_MS = 8_000;
 /** An added account's usage, read by starting the tool in its home, answers within this. */
 const ACCOUNT_LIMITS_TIMEOUT_MS = 25_000;
 const CLOSE_TIMEOUT_MS = 2_000;
+/**
+ * A tool that is only waiting holds some hundreds of megabytes. These many of the last ones used
+ * stay open for a next message; the setting (`sessions.idleCloseMinutes`) is how long at most.
+ */
+const IDLE_KEPT = 3;
+/** After a routine's or a watch's turn nobody is about to write. */
+const IDLE_FIRED_MS = 60_000;
+/** While the computer is short of memory, a tool waits no longer than this, the last one used a little more. */
+const IDLE_SHORT_MS = 30_000;
+const IDLE_SHORT_LAST_MS = 2 * 60_000;
+const MEMORY_LOOK_MS = 30_000;
+/** Short: less than this free, or less than this share of it all. */
+const MEMORY_SHORT = 1024 ** 3;
+const MEMORY_SHORT_SHARE = 0.08;
+/** One with something still going on in the background is looked at again after this long. */
+const BACKGROUND_LOOK_MS = 60_000;
 /** Where a moved thread's work stands (`addCarrySource`) is read within this, or left out. */
 const CARRY_SOURCE_TIMEOUT_MS = 5_000;
 const PREVIEW_LENGTH = 160;
@@ -181,6 +215,12 @@ function abortError(): Error {
 /** A message a routine, a watch or a briefing sent on its schedule (not the person's, not an agent's reply). */
 function isFire(origin: MessageOrigin | null | undefined): boolean {
   return origin?.kind === 'routine' || origin?.kind === 'watch' || origin?.kind === 'briefing';
+}
+
+/** A task an agent handed to another one, on its way to it (not its answer coming back). */
+function isTask(origin: MessageOrigin | null | undefined): boolean {
+  if (origin?.kind !== 'agent') return false;
+  return origin.about?.kind === 'delegation' && origin.about.direction === 'task';
 }
 
 /**
@@ -232,11 +272,18 @@ export class SessionEngine {
   readonly #runtimes = new Map<string, Runtime>();
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
+  readonly #turnNotes = new Set<TurnNote>();
   readonly #carrySources = new Set<CarrySource>();
+  readonly #befores = new Set<BeforeMessage>();
   readonly #guards = new Set<SendGuard>();
   readonly #screens = new Set<RequestScreen>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
   readonly #forkListeners = new Set<ForkListener>();
+  readonly #backgrounds = new Set<BackgroundSource>();
+  /** Looks at the computer's memory while some session waits. */
+  #memoryTimer: unknown = null;
+  /** False from `waitForWindow` until every tool was looked at: that look reads their usage too. */
+  #looked = true;
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
@@ -319,9 +366,40 @@ export class SessionEngine {
     return count;
   }
 
-  /** The background work of a running engine: the first probe, then the limits. */
+  /** The window is on its way: no tool is started to be looked at until `start`. */
+  waitForWindow(): void {
+    this.#looked = false;
+    this.#o.providers.waitForStart();
+  }
+
+  /**
+   * The window shows its first picture: every tool is looked at, and its plan usage read, two
+   * tools at a time, the one of the conversation on screen first. Until then each is as it was
+   * last known.
+   */
   start(): void {
-    void this.refreshProviders();
+    if (this.#stopping) return;
+    void this.#o.providers
+      .firstLook(this.#openTool(), (id) =>
+        this.#stopping ? Promise.resolve() : this.#o.limits.refresh(id),
+      )
+      .finally(() => {
+        this.#looked = true;
+      });
+  }
+
+  /** The tool of the conversation the window opened on, as far as the host can tell. */
+  #openTool(): ProviderId | null {
+    if (this.#o.setting('workspace.section') === 'code') {
+      const open = this.#store.getThread(this.#o.setting('code.lastThread'));
+      if (open !== undefined) return open.providerId;
+    }
+    const agents = this.#o.setting('workspace.section') === 'agents';
+    // Listed newest first.
+    const last = this.#store
+      .listThreads(null, false)
+      .find((thread) => (thread.scope.kind === 'agent') === agents);
+    return last?.providerId ?? null;
   }
 
   /**
@@ -337,6 +415,8 @@ export class SessionEngine {
   async #stop(): Promise<void> {
     this.#stopping = true;
     this.#o.limits.stop();
+    if (this.#memoryTimer !== null) this.#timers.clearTimeout(this.#memoryTimer);
+    this.#memoryTimer = null;
     const strings = this.#o.strings();
     const closing: Promise<void>[] = [];
     for (const runtime of this.#runtimes.values()) {
@@ -445,15 +525,16 @@ export class SessionEngine {
   }
 
   windowFocused(): void {
-    if (this.#stopping) return;
-    this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);
+    // The first look reads everything by itself.
+    if (this.#stopping || !this.#looked) return;
+    void this.#o.providers.lookAfterAbsence();
     // A usage read can start a tool (Claude Code, Grok): focus asks only what the slow timer would.
     this.#o.limits.refreshIfOlder(LIMITS_FOCUS_MS);
   }
 
   /** Asks one tool, or every tool, for its usage again when the last ask is older than `maxAgeMs`. */
   refreshLimits(providerId: string | null, maxAgeMs: number): void {
-    if (this.#stopping) return;
+    if (this.#stopping || !this.#looked) return;
     this.#o.limits.refreshIfOlder(maxAgeMs, providerId);
   }
 
@@ -1168,9 +1249,29 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  addTurnNote(note: TurnNote): () => void {
+    this.#turnNotes.add(note);
+    return () => this.#turnNotes.delete(note);
+  }
+
+  /** What the thread's owner adds behind a message; nothing behind a command, which it would become part of. */
+  #noted(threadId: string, text: string): string {
+    if (this.#turnNotes.size === 0 || /^\s*\/\S/.test(text)) return text;
+    const thread = this.#toThread(this.#requireThread(threadId));
+    const notes = [...this.#turnNotes]
+      .map((note) => note(thread))
+      .filter((note): note is string => note !== null && note !== '');
+    return [text, ...notes].join('\n\n');
+  }
+
   addCarrySource(source: CarrySource): () => void {
     this.#carrySources.add(source);
     return () => this.#carrySources.delete(source);
+  }
+
+  addBeforeMessage(before: BeforeMessage): () => void {
+    this.#befores.add(before);
+    return () => this.#befores.delete(before);
   }
 
   addSendGuard(guard: SendGuard): () => void {
@@ -1429,6 +1530,9 @@ export class SessionEngine {
       delivered: null,
       renewed: false,
       carried: false,
+      fired: isFire(origin),
+      before: null,
+      limit: null,
     };
     runtime.turn = turn;
     this.#store.insertTurn({
@@ -1474,6 +1578,10 @@ export class SessionEngine {
     turn.delivered = input;
     let session: DriverSession;
     try {
+      if (turn.before === null && this.#befores.size > 0) {
+        turn.before = await this.#askBefore(runtime);
+        if (turn.ended) return;
+      }
       session = await this.#ensureSession(runtime);
     } catch (error) {
       if (turn.ended) return;
@@ -1498,10 +1606,16 @@ export class SessionEngine {
     }
     // What the tool closed unanswered since its last message, it hears before this one.
     const untold = runtime.untold.splice(0);
+    const before = turn.before ?? [];
+    const notes = [
+      ...(untold.length === 0 ? [] : [untoldNote(untold)]),
+      ...before.flatMap((entry) => (entry.note === null ? [] : [entry.note])),
+    ];
     try {
-      await session.send(
-        untold.length === 0 ? told : { ...told, text: `${untoldNote(untold)}\n\n${told.text}` },
-      );
+      // What the domains say with it stands before the words; what only moves (the time), behind.
+      const text = [...notes, this.#noted(runtime.threadId, told.text)].join('\n\n');
+      await session.send({ ...told, text });
+      for (const entry of before) entry.taken?.();
     } catch (error) {
       runtime.untold.unshift(...untold);
       if (turn.ended) return;
@@ -1509,6 +1623,26 @@ export class SessionEngine {
       this.#addNotice(runtime, turn, 'error', 'sendFailed', strings.sendFailed(errorText(error)));
       this.#endTurn(runtime, 'failed', null, errorText(error));
     }
+  }
+
+  /**
+   * What the domains have to do and to say before this thread's tool takes a message
+   * (`addBeforeMessage`). A folder made again closes the tool that was open in the one before.
+   */
+  async #askBefore(runtime: Runtime): Promise<readonly MessageBefore[]> {
+    const thread = this.#toThread(this.#requireThread(runtime.threadId));
+    const found: MessageBefore[] = [];
+    for (const before of [...this.#befores]) {
+      const entry = await before(thread);
+      if (entry !== null) found.push(entry);
+    }
+    if (found.some((entry) => entry.folderMade) && runtime.session !== null) {
+      const session = runtime.session;
+      runtime.session = null;
+      runtime.generation++;
+      void this.#closeSession(session);
+    }
+    return found;
   }
 
   #ensureSession(runtime: Runtime): Promise<DriverSession> {
@@ -1524,6 +1658,7 @@ export class SessionEngine {
       }
       // A tool that is updating opens once its update ended, on the new version.
       await this.#o.providers.whenAwake(record.providerId);
+      await this.#o.providers.forUse(record.providerId);
       if (runtime.generation !== generation || this.#stopping) {
         throw new Error('The session was closed while it opened');
       }
@@ -1548,6 +1683,9 @@ export class SessionEngine {
         instructions: extras.instructions,
         toolServers: extras.toolServers,
         additionalDirectories: extras.additionalDirectories,
+        ...(extras.withoutPersonSetup && status?.capabilities.includes('ownSetup') === true
+          ? { withoutPersonSetup: true }
+          : {}),
         onEvent: (event) => {
           if (runtime.generation !== generation && event.type !== 'session') return;
           this.#onEvent(runtime, event);
@@ -1582,6 +1720,7 @@ export class SessionEngine {
     toolServers: ToolServerRef[];
     env: Record<string, string>;
     additionalDirectories: string[];
+    withoutPersonSetup: boolean;
   }> {
     const thread = this.#toThread(record);
     const parts: SessionContribution[] = [];
@@ -1608,6 +1747,7 @@ export class SessionEngine {
       additionalDirectories: [
         ...new Set(parts.flatMap((part) => part.additionalDirectories ?? [])),
       ],
+      withoutPersonSetup: parts.some((part) => part.withoutPersonSetup === true),
     };
   }
 
@@ -1811,6 +1951,7 @@ export class SessionEngine {
         });
         if (turn === null) runtime.log.settle();
         if (event.code === 'limitReached') {
+          if (turn !== null) turn.limit = { resetsAt: event.resetsAt };
           // For a tool with no figure, its own sentence is what its usage can say.
           const providerId = this.#store.getThread(runtime.threadId)?.providerId;
           const sink =
@@ -2250,9 +2391,11 @@ export class SessionEngine {
         runtime.log.replace({ ...item, streaming: false });
       }
     }
+    runtime.leftOpen = false;
     for (const itemId of turn.tools.values()) {
       const item = runtime.log.get(itemId);
       if (item?.kind === 'tool' && item.tool.status === 'running') {
+        if (status === 'completed') runtime.leftOpen = true;
         runtime.log.replace({
           ...item,
           tool: { ...item.tool, status: status === 'completed' ? 'done' : 'failed', endedAt: now },
@@ -2266,8 +2409,11 @@ export class SessionEngine {
     // A turn that did not finish leaves the queue waiting for the person, and says so
     // (also when the app quits: the conversation says it after the restart). Said after the
     // turn's end, on a line of its own: the end says why it stopped, this what still waits.
+    const waits = status === 'failed' ? this.#waitsFor(runtime.threadId, turn.limit, error) : null;
     const waiting =
-      status !== 'completed' && runtime.sendNow === null ? this.#dropFires(runtime.threadId) : 0;
+      status !== 'completed' && runtime.sendNow === null
+        ? this.#dropFires(runtime.threadId, status, waits)
+        : 0;
     const summary = this.#named(
       runtime.threadId,
       summarize(toolItems, status, turn.startedAt, now, turnModel, error),
@@ -2319,6 +2465,7 @@ export class SessionEngine {
       status,
       text: turn.lastText,
       error,
+      ...(waits === null ? {} : { waitsFor: waits }),
     };
     for (const waiter of turn.waiters) waiter(outcome);
     this.#emit({ type: 'turnEnded', outcome });
@@ -2334,7 +2481,7 @@ export class SessionEngine {
     runtime.sendNow = null;
     if (chosen !== null && this.#drainQueue(runtime, chosen)) return;
     if (status === 'completed' && this.#drainQueue(runtime)) return;
-    this.#scheduleIdle(runtime);
+    this.#scheduleIdle(runtime, turn.fired);
   }
 
   /** Starts the next queued message (or the one named). Returns true when one started. */
@@ -2352,22 +2499,41 @@ export class SessionEngine {
   }
 
   /**
-   * A queue that waits for the person keeps their messages and other agents'
-   * replies; a routine's fire leaves it (its run ends: the routine fires again
-   * on time, and never waits behind a stop). Returns how many messages wait.
+   * A queue that waits for the person keeps their messages and other agents' replies. What nobody
+   * would see wait there leaves it, and whoever sent it hears how the turn ahead ended and what
+   * its tool waits for: a routine's or a watch's fire, a room's message (the room says the member
+   * stopped), and a task from another agent (the one that assigned it hears it did not start).
+   * Returns how many messages wait.
    */
-  #dropFires(threadId: string): number {
+  #dropFires(
+    threadId: string,
+    ended: 'failed' | 'interrupted' = 'interrupted',
+    waits: TurnWait | null = null,
+  ): number {
     let waiting = 0;
     for (const queued of this.#store.listQueue(threadId)) {
-      // A room's message too: the room shows it and says the member stopped; here nobody would see it wait.
-      if (!isFire(queued.origin) && queued.origin?.kind !== 'room') {
+      const { origin } = queued;
+      if (!isFire(origin) && origin?.kind !== 'room' && !isTask(origin)) {
         waiting++;
         continue;
       }
       this.#store.removeQueued(threadId, queued.id);
-      this.#resolveQueued(queued.id, threadId);
+      this.#resolveQueued(queued.id, threadId, {
+        dropped: ended,
+        ...(waits === null ? {} : { waitsFor: waits }),
+      });
     }
     return waiting;
+  }
+
+  /** What a failed turn's tool waits for before it can take another; `null`: it only failed. */
+  #waitsFor(threadId: string, limit: ActiveTurn['limit'], error: string | null): TurnWait | null {
+    if (limit !== null) return { for: 'limit', until: limit.resetsAt };
+    const providerId = this.#store.getThread(threadId)?.providerId;
+    const signedOut =
+      saysSignedOut(error) ||
+      (providerId !== undefined && this.#o.providers.status(providerId)?.state === 'signedOut');
+    return signedOut ? { for: 'signIn', until: null } : null;
   }
 
   #takeQueuedWaiters(queuedId: string): ((outcome: TurnOutcome) => void)[] {
@@ -2382,7 +2548,11 @@ export class SessionEngine {
   }
 
   /** A queued message that will never run. */
-  #resolveQueued(queuedId: string, threadId: string | null): void {
+  #resolveQueued(
+    queuedId: string,
+    threadId: string | null,
+    why: Pick<TurnOutcome, 'dropped' | 'waitsFor'> = {},
+  ): void {
     for (const waiter of this.#takeQueuedWaiters(queuedId)) {
       waiter({
         threadId: threadId ?? '',
@@ -2390,6 +2560,7 @@ export class SessionEngine {
         status: 'cancelled',
         text: '',
         error: null,
+        ...why,
       });
     }
   }
@@ -2457,25 +2628,126 @@ export class SessionEngine {
     if (session !== null) void this.#closeSession(session);
   }
 
-  #scheduleIdle(runtime: Runtime): void {
+  /**
+   * A session was left with nothing to do. It closes after the setting's minutes, or about a
+   * minute after a turn nobody was waiting for (never sooner than a message of the person's
+   * before it allows). The ones over the `IDLE_KEPT` last used close now, and all of them soon
+   * while the computer is short of memory. The next message opens it again where it was.
+   */
+  #scheduleIdle(runtime: Runtime, unasked = false): void {
     this.#clearIdle(runtime);
+    const fired = unasked && !runtime.leftOpen;
     const minutes = this.#o.setting('sessions.idleCloseMinutes');
     if (minutes <= 0) return;
+    const now = this.#now();
+    const longest = minutes * 60_000;
+    runtime.idleSince = now;
+    runtime.keepUntil = fired
+      ? Math.max(runtime.keepUntil, now + Math.min(IDLE_FIRED_MS, longest))
+      : now + longest;
+    this.#closeIn(runtime, runtime.keepUntil - now, fired ? 'fired' : 'time');
+    this.#closeOver();
+    this.#watchMemory();
+  }
+
+  #closeIn(runtime: Runtime, ms: number, why: string): void {
+    this.#clearIdle(runtime);
     runtime.idleTimer = this.#timers.setTimeout(() => {
       runtime.idleTimer = null;
-      if (runtime.turn !== null || runtime.opening !== null) return;
-      const session = runtime.session;
-      runtime.session = null;
-      runtime.generation++;
-      runtime.log.settle();
-      if (this.#runtimes.get(runtime.threadId) === runtime) {
-        this.#runtimes.delete(runtime.threadId);
+      void this.#closeIdle(runtime, why);
+    }, ms);
+  }
+
+  /** Nothing runs in it, nothing waits for an answer, and it is not opening. */
+  #isIdle(runtime: Runtime): boolean {
+    return !this.#stopping && runtime.turn === null && runtime.opening === null;
+  }
+
+  /**
+   * The sessions that wait, the one a person may still write to for longest first: one a watch
+   * just used never pushes out the one the person left a moment ago.
+   */
+  #waiting(): Runtime[] {
+    return [...this.#runtimes.values()]
+      .filter((runtime) => runtime.session !== null && this.#isIdle(runtime))
+      .sort((a, b) => b.keepUntil - a.keepUntil);
+  }
+
+  /** The sessions over the last few used are closed; one that may still work waits its time. */
+  #closeOver(): void {
+    for (const runtime of this.#waiting().slice(IDLE_KEPT)) {
+      if (!runtime.leftOpen) void this.#closeIdle(runtime, 'over');
+    }
+  }
+
+  /** While some session waits, the computer's memory is looked at now and then. */
+  #watchMemory(): void {
+    if (this.#memoryTimer !== null || this.#o.memory === undefined || this.#stopping) return;
+    this.#memoryTimer = this.#timers.setTimeout(() => {
+      this.#memoryTimer = null;
+      const waiting = this.#waiting();
+      if (waiting.length === 0) return;
+      const memory = this.#o.memory?.();
+      const short =
+        memory !== undefined &&
+        (memory.free < MEMORY_SHORT || memory.free < memory.total * MEMORY_SHORT_SHARE);
+      if (short && this.#o.setting('sessions.idleCloseMinutes') > 0) {
+        for (const [index, runtime] of waiting.entries()) {
+          const longest = index === 0 ? IDLE_SHORT_LAST_MS : IDLE_SHORT_MS;
+          if (!runtime.leftOpen && this.#now() - runtime.idleSince >= longest) {
+            void this.#closeIdle(runtime, 'memory');
+          }
+        }
       }
-      if (session !== null) {
-        this.#o.log.info('idle session closed', { thread: runtime.threadId });
-        void this.#closeSession(session);
+      this.#watchMemory();
+    }, MEMORY_LOOK_MS);
+  }
+
+  /** Something the session started goes on after its turn: a command, a sub-agent, a server. */
+  async #inBackground(runtime: Runtime): Promise<boolean> {
+    if (runtime.session?.background?.() === true) return true;
+    for (const source of this.#backgrounds) {
+      try {
+        if (await source(runtime.threadId)) return true;
+      } catch (error) {
+        this.#o.log.warn('a background source failed', { error: errorText(error) });
       }
-    }, minutes * 60_000);
+    }
+    return false;
+  }
+
+  /** Closes a session that waits, unless something of it goes on: it is then looked at again. */
+  async #closeIdle(runtime: Runtime, why: string): Promise<void> {
+    if (!this.#isIdle(runtime)) return;
+    const { generation, idleSince } = runtime;
+    if (runtime.session !== null && (await this.#inBackground(runtime))) {
+      if (this.#isIdle(runtime) && runtime.idleTimer === null) {
+        this.#closeIn(runtime, BACKGROUND_LOOK_MS, why);
+      }
+      return;
+    }
+    // A message came while that was asked: the session is in use.
+    if (!this.#isIdle(runtime) || runtime.generation !== generation) return;
+    if (runtime.idleSince !== idleSince) return;
+    this.#clearIdle(runtime);
+    const session = runtime.session;
+    runtime.session = null;
+    runtime.generation++;
+    runtime.log.settle();
+    // What the tool is still to hear with the next message is kept with the thread.
+    if (runtime.untold.length === 0 && this.#runtimes.get(runtime.threadId) === runtime) {
+      this.#runtimes.delete(runtime.threadId);
+    }
+    if (session !== null) {
+      this.#o.log.info('idle session closed', { thread: runtime.threadId, why });
+      void this.#closeSession(session);
+    }
+  }
+
+  /** Asked before a waiting session is closed (see `BackgroundSource`). Returns the undo. */
+  addBackgroundSource(source: BackgroundSource): () => void {
+    this.#backgrounds.add(source);
+    return () => this.#backgrounds.delete(source);
   }
 
   #clearIdle(runtime: Runtime): void {
@@ -2575,6 +2847,9 @@ export class SessionEngine {
         generation: 0,
         turn: null,
         idleTimer: null,
+        idleSince: 0,
+        keepUntil: 0,
+        leftOpen: false,
         restartAfterTurn: false,
         pendingMove: null,
         sendNow: null,

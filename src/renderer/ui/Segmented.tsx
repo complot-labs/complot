@@ -113,7 +113,7 @@ export function Segmented<T extends string>({
               if (!tabs || !selected) onValueChange(option.value);
             }}
           >
-            {option.icon !== undefined && <Icon name={option.icon} />}
+            {option.icon !== undefined && <Icon name={option.icon} filled={selected} />}
             <span className="ui-label">{option.label}</span>
           </button>
         );

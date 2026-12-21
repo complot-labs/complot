@@ -11,6 +11,7 @@
  * the agent is woken with it and goes on with the same work; a denial reaches
  * it too, so it can say what it will do instead.
  */
+import { createHash } from 'node:crypto';
 import type { AgentQuestion } from '../../shared/agents';
 import { ASK_DENIED, ASK_WAITING, LATE_ALLOWED, LATE_ANSWERED } from '../../shared/asks';
 import { siteName } from '../../shared/browser';
@@ -45,14 +46,18 @@ export function appDetail(request: ApprovalRequest, words: Words): ToolDetail | 
 
 /**
  * What joins two asks: the tool's own key, or else the title, the site and the input (an app's
- * two different mails are two asks; the same mail asked again is one).
+ * two different mails are two asks; the same mail asked again is one). All of the input counts:
+ * past the first `INPUT_KEPT` characters by its digest, so the key stays short.
  */
 export function askKey(request: ApprovalRequest): string {
-  return (
-    request.key ??
-    `${request.title}\n${request.origin ?? ''}\n${JSON.stringify(request.input ?? null).slice(0, 2000)}`
-  );
+  if (request.key !== undefined) return request.key;
+  const input = JSON.stringify(request.input ?? null);
+  const rest =
+    input.length > INPUT_KEPT ? `#${createHash('sha256').update(input).digest('hex')}` : '';
+  return `${request.title}\n${request.origin ?? ''}\n${input.slice(0, INPUT_KEPT)}${rest}`;
 }
+
+const INPUT_KEPT = 2000;
 
 /**
  * The card the person sees: the title, the detail, and Allow · Always allow <site> · Deny. A

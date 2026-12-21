@@ -51,7 +51,9 @@ export function Row({
 }: RowProps) {
   const lead =
     leading !== undefined || icon !== undefined ? (
-      <span className="ui-row-lead">{leading ?? (icon && <Icon name={icon} />)}</span>
+      <span className="ui-row-lead">
+        {leading ?? (icon && <Icon name={icon} filled={selected === true} />)}
+      </span>
     ) : null;
   const body = (
     <>

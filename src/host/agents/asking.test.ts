@@ -19,8 +19,6 @@ const agent = {
 function told(tools: Partial<InstructionInput['tools']> = {}): string {
   return composeInstructions({
     agent,
-    now: Date.parse('2026-12-13T10:00:00Z'),
-    timeZone: 'Europe/Madrid',
     language: 'en',
     tools: {
       memory: true,

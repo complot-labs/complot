@@ -62,9 +62,12 @@ export type WatchTarget =
  * What wakes the agent. By default any change of what the watch reads; or a
  * test the app runs itself, which costs no turn until it is true: some words
  * appear or disappear, the first number passes a value, a list gains an item.
+ *
+ * `byDefault`: nobody chose it. When the first look finds a list, the test
+ * becomes `gains`: an item that left, or a mail marked as read, is no news.
  */
 export type WatchTest =
-  | { readonly kind: 'changes' }
+  | { readonly kind: 'changes'; readonly byDefault?: true }
   | { readonly kind: 'gains' }
   | { readonly kind: 'appears' | 'disappears'; readonly text: string }
   | { readonly kind: 'above' | 'below'; readonly value: number };
@@ -77,10 +80,11 @@ export type WatchLife = Life | { readonly kind: 'once' };
 
 /**
  * Why a watch stopped looking on its own, after a few tries: the site signed
- * it out, it is blocked for this agent, what it read is gone, or it keeps
- * failing. The person is told once, with the one thing to do.
+ * it out, it is blocked for this agent, what it read is gone, it keeps
+ * failing, or its agent's turns do (`turns`: what it saw is kept, and told when
+ * it is turned on again). The person is told once, with the one thing to do.
  */
-export type WatchStopReason = 'signedOut' | 'blocked' | 'gone' | 'failing';
+export type WatchStopReason = 'signedOut' | 'blocked' | 'gone' | 'failing' | 'turns';
 
 export interface WatchStop {
   readonly reason: WatchStopReason;

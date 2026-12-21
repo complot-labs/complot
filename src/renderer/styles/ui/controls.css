@@ -7,6 +7,25 @@
     pointer-events: none;
   }
 
+  /* ── A state's mark: the shape says which, the color agrees ───────────── */
+  .ui-state {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-2);
+    &[data-state="unread"] {
+      color: var(--text);
+    }
+    &[data-state="needs"] {
+      color: var(--warn-mark);
+    }
+    &[data-state="failed"] {
+      color: var(--bad);
+    }
+    &[data-state="done"] {
+      color: var(--ok);
+    }
+  }
+
   /* ── Button: a capsule; a glyph alone is a circle ─────────────────────── */
   .ui-btn {
     --btn-h: var(--h-control);
@@ -222,6 +241,8 @@
   .ui-turning {
     display: inline-flex;
     flex: none;
+    /* The set is drawn around a pixel, half of one before the middle of its box: it turns there. */
+    transform-origin: calc(50% - 0.5px) calc(50% - 0.5px);
   }
 
   /* ── Chevron control: a word and a chevron, no box ────────────────────── */

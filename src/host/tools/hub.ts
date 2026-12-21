@@ -11,7 +11,7 @@ import type { ToolServerRef } from '../sessions/driver';
 import type { ActivityLog } from './activity';
 import { type RelaySpec, StdioRelay } from './relay';
 import { acts, asData, type RemoteApp } from './remote';
-import { checkInput } from './schema';
+import { checkInput, offered } from './schema';
 import { HubServer } from './server';
 import {
   type ApprovalHandler,
@@ -241,7 +241,7 @@ export class ToolHub implements ToolsService {
         toolset: id,
         name: tool.name,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: offered(tool.inputSchema),
       })),
     );
   }
@@ -377,7 +377,7 @@ export class ToolHub implements ToolsService {
             tools: this.#available(record, toolset).map((tool) => ({
               name: tool.name,
               description: tool.description,
-              inputSchema: tool.inputSchema,
+              inputSchema: offered(tool.inputSchema),
               ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
             })),
           },
@@ -509,7 +509,7 @@ export class ToolHub implements ToolsService {
     try {
       const tool = (await app.tools(signal)).find((entry) => entry.name === name);
       if (tool === undefined) throw new ToolError(`${app.label} has no tool ${name}`);
-      if (acts(tool) && app.actsFreely?.() !== true) {
+      if (acts(tool) && (await app.actsFreely?.()) !== true) {
         const ask = record.requestApproval;
         const detail = JSON.stringify(input ?? {}, null, 2) ?? '';
         const decision =

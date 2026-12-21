@@ -58,6 +58,7 @@ import {
   useSectionVisible,
   useWhileVisible,
 } from '../shell';
+import { useFetched } from '../ship/store';
 import {
   type FileRef,
   LiveTextContext,
@@ -97,7 +98,7 @@ import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
 import { PrepStatus } from './PrepStatus';
-import { useStartRows } from './PrepSteps';
+import { stepWords, useStartRows } from './PrepSteps';
 import { CodeTimeline } from './services';
 import {
   adopt,
@@ -116,6 +117,7 @@ import { ThreadHeader } from './ThreadHeader';
 import { showTurnChanges } from './TurnChangesDialog';
 import { toolCommandRows, useToolCommands } from './tool-commands';
 import { useTurnTotals } from './turns';
+import { sayUndone } from './undo';
 import {
   activeThread,
   panel,
@@ -294,6 +296,16 @@ function Screen({ current }: { readonly current: View }) {
   const runTools = useMemo(
     () => runnableTools(data.providers, usage.limits),
     [data.providers, usage.limits],
+  );
+  // The project on screen, for the fetch in the background.
+  useFetched(
+    thread === undefined
+      ? resolved.canWorktree
+        ? (resolved.project?.path ?? null)
+        : null
+      : workspace?.repository === true
+        ? folder
+        : null,
   );
   const preparing = workspace?.state === 'preparing';
   const undecided = workspace?.state === 'failed';
@@ -665,6 +677,11 @@ function Screen({ current }: { readonly current: View }) {
 
   // From Send until the tool answers, the row under the first message lists the start's steps.
   const startRows = useStartRows(thread, workspace, items, busy);
+  // A folder that was gone is made again inside the turn: its working line says so meanwhile.
+  const making =
+    workspace?.state === 'ready' && workspace.step !== null
+      ? stepWords(s, workspace.step, provider?.name ?? '', false)
+      : null;
 
   // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
   const said = useMemo(() => resetSaid(items), [items]);
@@ -740,8 +757,7 @@ function Screen({ current }: { readonly current: View }) {
       cancelLabel: s.keepFiles,
     });
     if (!restore) return;
-    const result = await host.call('code.undoTurn', asked);
-    toast(s.filesPutBack(result.restored.length + result.removed.length));
+    sayUndone(id, await host.call('code.undoTurn', asked));
   };
 
   const media = useMediaActions(thread?.id ?? null, showInPanel);
@@ -1228,6 +1244,7 @@ function Screen({ current }: { readonly current: View }) {
                     threadId={thread.id}
                     items={items}
                     running={busy}
+                    activity={making}
                     cwd={workspace?.folder ?? thread.cwd}
                     hasOlder={loaded.hasOlder}
                     loadingOlder={loaded.loadingOlder}

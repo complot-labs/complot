@@ -593,4 +593,58 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_room_messages ADD COLUMN attachments TEXT;
     `,
   },
+  {
+    // What an agent was left to do is not lost when its tool cannot take a turn. A routine's run
+    // that waits for its tool (`waits`: JSON, what for, until when, since when and how many times
+    // passed meanwhile), and what a watch saw and its agent has not been told (`untold`: JSON,
+    // kept until a turn that told it completed). NULL: nothing waits.
+    name: 'kept-until-told',
+    up: `
+      ALTER TABLE agents_routines ADD COLUMN waits TEXT;
+      ALTER TABLE agents_watches ADD COLUMN untold TEXT;
+    `,
+  },
+  {
+    // The chief of staff's template now has the browser and the apps on, and the agents it makes
+    // take its tools. A chief whose tools are still exactly what the template gave gets them;
+    // one the person changed, and every other agent, stays as it is.
+    name: 'chief-browser-and-apps',
+    up: (db) => {
+      const rows = db.prepare('SELECT id, tools FROM agents_agents WHERE is_primary = 1').all() as {
+        id: string;
+        tools: string;
+      }[];
+      const template = { browser: false, memory: true, routines: true, agents: true, apps: false };
+      const set = db.prepare('UPDATE agents_agents SET tools = ? WHERE id = ?');
+      for (const row of rows) {
+        let tools: Record<string, unknown>;
+        try {
+          tools = JSON.parse(row.tools) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        const same =
+          Object.keys(tools).length === Object.keys(template).length &&
+          Object.entries(template).every(([tool, on]) => tools[tool] === on);
+        if (same) set.run(JSON.stringify({ ...template, browser: true, apps: true }), row.id);
+      }
+    },
+  },
+  {
+    // A run of a routine that starts anew each time made its own conversation (`fresh`): it is
+    // the routine's, not the agent's, and goes with the run.
+    name: 'runs-with-their-own-conversation',
+    up: `
+      ALTER TABLE agents_runs ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX agents_runs_fresh ON agents_runs(thread_id) WHERE fresh = 1;
+    `,
+  },
+  {
+    // Whether an agent's sessions carry the person's own setup of the coding tool. Off for all,
+    // the ones that exist too: it travelled in front of every turn they took.
+    name: 'agents-without-the-persons-setup',
+    up: `
+      ALTER TABLE agents_agents ADD COLUMN person_setup INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

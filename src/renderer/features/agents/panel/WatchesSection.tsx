@@ -108,6 +108,8 @@ interface Draft {
   readonly url: string;
   readonly part: string;
   readonly test: WatchTestKind;
+  /** The person picked the test: left as it opens, a list wakes the agent on a new item alone. */
+  readonly testChosen: boolean;
   readonly words: string;
   readonly value: string;
   readonly instruction: string;
@@ -158,6 +160,7 @@ function draftOf(watch: Watch | null, shape: WatchShape, apps: readonly Connecte
     url: target !== null && target.kind !== 'app' ? target.url : '',
     part,
     ...testFields(watch?.test ?? null),
+    testChosen: false,
     instruction: watch?.instruction ?? '',
     everySeconds: watch?.everySeconds ?? (shape === 'mail' ? 60 : 300),
     quietOn: watch?.quiet != null,
@@ -327,7 +330,7 @@ function WatchForm({
       refuse(s.watchAddress, 'url');
       return;
     }
-    const test = mail ? null : testOf(draft);
+    const test = mail || (draft.test === 'changes' && !draft.testChosen) ? null : testOf(draft);
     if (test === 'words' || test === 'value') {
       refuse(test === 'words' ? s.watchTestWords : s.watchTestNumber, 'test');
       return;
@@ -507,7 +510,7 @@ function WatchForm({
               size={28}
               labelledBy={`${ids}wake`}
               value={draft.test}
-              onValueChange={(test) => change({ test })}
+              onValueChange={(test) => change({ test, testChosen: true })}
               options={[
                 { value: 'changes', label: s.watchTestChanges },
                 { value: 'appears', label: s.watchTestAppears },
@@ -915,11 +918,18 @@ function lookWords(
         ? s.lookWokeLine(agent, look.detail)
         : s.lookWokeItems(agent, look.found);
     case 'held':
-      return look.held === 'waiting'
-        ? s.lookHeldWaiting
-        : look.held === 'running'
-          ? s.lookHeldRunning
-          : s.lookHeldWindow;
+      switch (look.held) {
+        case 'waiting':
+          return s.lookHeldWaiting;
+        case 'running':
+          return s.lookHeldRunning;
+        case 'limit':
+          return s.lookHeldLimit;
+        case 'signIn':
+          return s.lookHeldSignIn;
+        default:
+          return s.lookHeldWindow;
+      }
     case 'ceiling':
       return mail ? s.lookCeiling(look.found) : s.lookCeilingLine;
     case 'quiet':
@@ -932,6 +942,8 @@ function lookWords(
       return s.lookEnded;
     default:
       switch (look.reason) {
+        case 'turn':
+          return s.lookTurnFailed(agent);
         case 'lapsed':
           return s.lookLapsed;
         case 'noLister':
@@ -996,8 +1008,10 @@ function WatchLog({
 }
 
 /** Why a watch failed and the app turned it off, in a few words. */
-function stoppedWords(watch: Watch, s: AppsStrings, action: StopAction): string {
+function stoppedWords(watch: Watch, agent: string, s: AppsStrings, action: StopAction): string {
   switch (watch.stopped?.reason) {
+    case 'turns':
+      return s.watchStoppedTurns(agent);
     case 'signedOut':
       return s.watchStoppedSignedOut;
     case 'blocked':
@@ -1155,7 +1169,7 @@ function WatchRow({
           </span>
           {state === 'stopped' && (
             <span className="ag-watch-stopped" role="status">
-              <span>{stoppedWords(watch, s, action)}</span>
+              <span>{stoppedWords(watch, agent.name, s, action)}</span>
               {action === 'signIn' && (
                 <Button
                   size={24}

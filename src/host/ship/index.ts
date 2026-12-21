@@ -22,6 +22,7 @@ export default defineDomain('ship', {
     const sessions = ctx.service('sessions');
     const hosting = ctx.service('hosting');
     const git = ctx.service('git');
+    const code = ctx.service('code');
     const tools = ctx.service('tools');
     let stopped = false;
     const language = () => ctx.settings.get('general.language');
@@ -51,8 +52,8 @@ export default defineDomain('ship', {
       },
       git: () => ({
         inspect: (folder) => git.inspect(folder),
-        cleanupWorktree: (path, mergedHead) => git.cleanupWorktree(path, mergedHead),
       }),
+      leaveWorktree: (threadId, mergedHead) => code.leaveWorktree(threadId, mergedHead),
     });
 
     /** A tool's question, asked in the thread as the coding tool's own approvals are. */

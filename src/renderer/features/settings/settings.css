@@ -314,7 +314,12 @@
     gap: var(--space-32);
     width: 100%;
     max-width: calc(var(--settings-column-w) + 2 * var(--space-24));
-    margin-inline: auto;
+    /* The middle, on a whole pixel (the same as the head's row above). */
+    margin-inline: max(
+        0px,
+        round(down, calc((100% - var(--settings-column-w) - 2 * var(--space-24)) / 2), 1px)
+      )
+      auto;
     padding: var(--space-8) var(--space-24) var(--space-40);
   }
   /* Narrow dialog: the close button would sit over the tools. */
@@ -325,15 +330,15 @@
   /* ── Controls the rows share ──────────────────────────────────────────── */
   .settings-slider {
     display: flex;
-    width: 13.5rem;
+    width: round(13.5rem, 1px);
     max-width: 100%;
   }
   .settings-field {
-    width: 15rem;
+    width: round(15rem, 1px);
     max-width: 100%;
   }
   .settings-field-wide {
-    width: 20rem;
+    width: round(20rem, 1px);
     max-width: 100%;
   }
   /* A value that is only shown: a version, a path, a size. */

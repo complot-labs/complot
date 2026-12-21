@@ -91,7 +91,10 @@ export function PrepStatus({ workspace, stop: showStop, onEditQueued }: PrepStat
   };
 
   if (workspace.state === 'failed') {
-    const canRetry = workspace.failure?.code !== 'code.folder_missing' && workspace.repository;
+    // A thread that works in the project's own folder has no worktree to try again.
+    const canRetry =
+      workspace.repository &&
+      (workspace.kind === 'worktree' || workspace.failure?.code !== 'code.folder_missing');
     return (
       <div className="code-prep" data-tone="bad" role="status">
         <Icon name="triangle-alert" size={14} />
