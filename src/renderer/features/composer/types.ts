@@ -74,6 +74,16 @@ export type ComposerChip = MentionChip | FileChip | ImageChip | TextChip | NoteC
 export interface ComposerDraft {
   readonly text: string;
   readonly chips: readonly ComposerChip[];
+  /** Set while the box holds a message taken up again (`editing.ts`). */
+  readonly edit?: DraftEdit;
+}
+
+/** What an edit gives back when it is sent or dropped, and what its send rewrites. */
+export interface DraftEdit {
+  /** What the box held before; `null` when it held nothing. */
+  readonly kept: ComposerDraft | null;
+  /** The queued message a send rewrites in its place; `null`: a send is a new message. */
+  readonly queuedId: string | null;
 }
 
 /** What a send hands to the caller: ready for `sessions.send`. */
@@ -84,6 +94,8 @@ export interface ComposerMessage {
   readonly whenBusy: 'auto' | 'queue' | 'steer';
   /** The same message as the editor held it, to put back if the send fails. */
   readonly draft: ComposerDraft;
+  /** The queued message this one rewrites, when that is what was being edited. */
+  readonly replaces?: string;
 }
 
 // ------------------------------------------------------------------ sources
@@ -199,6 +211,12 @@ export interface ComposerHandle {
   insertText(text: string): void;
   getDraft(): ComposerDraft;
   setDraft(draft: ComposerDraft | null): void;
+  /**
+   * Takes up a message again (`messageDraft`): it fills the box, and what the box held comes
+   * back once the edit is sent or dropped. `queuedId`: a message that waits, which the send
+   * rewrites in its place (`ComposerMessage.replaces`). False: the box takes no words now.
+   */
+  edit(message: ComposerDraft, queuedId?: string): boolean;
   /** Attaches files as if they were dropped. */
   attach(files: readonly File[]): void;
   /** Whether it takes files now: its tool is ready and it was given where attachments come from. */
