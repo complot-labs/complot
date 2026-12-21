@@ -21,7 +21,7 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication } from '@playwright/test';
 import { buildApp, hostPid, launchApp, ROOT, untilGone } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -136,9 +136,13 @@ for (const port of Object.values(PORTS)) {
 
 /** The PIDs holding a port, from netstat (listening rows: the far end is empty). */
 function holders(port: number): number[] {
-  const text = execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'netstat.exe'), ['-ano'], {
-    encoding: 'utf8',
-  });
+  const text = execFileSync(
+    join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'netstat.exe'),
+    ['-ano'],
+    {
+      encoding: 'utf8',
+    },
+  );
   const pids = new Set<number>();
   for (const line of text.split(/\r?\n/)) {
     const cells = line.trim().split(/\s+/);
