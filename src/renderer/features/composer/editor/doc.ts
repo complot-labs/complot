@@ -365,9 +365,36 @@ export function isBlankDoc(doc: Doc): boolean {
   return doc.chips.length === 0 && doc.text.trim() === '';
 }
 
+/** A file or a picture: it travels as an attachment. */
+export function isAttachment(chip: ComposerChip): boolean {
+  return chip.kind === 'file' || chip.kind === 'image';
+}
+
 /** How many files and pictures the document attaches. */
 export function attachmentCount(doc: Doc): number {
-  return doc.chips.filter((chip) => chip.kind === 'file' || chip.kind === 'image').length;
+  return doc.chips.filter(isAttachment).length;
+}
+
+/**
+ * The files and pictures of a document taken out of its text, each with the one space that set
+ * it off. The box shows them in a row above the text, never among the words; a draft, a sent
+ * message and a copied piece still carry them in the text (`joinAttached`).
+ */
+export function splitAttached(doc: Doc): {
+  readonly doc: Doc;
+  readonly attached: readonly ComposerChip[];
+} {
+  const attached = doc.chips.filter(isAttachment);
+  if (attached.length === 0) return { doc, attached };
+  let state: EditorState = { doc, sel: caret(0) };
+  for (const chip of attached) state = removeChip(state, chip.id);
+  return { doc: state.doc, attached };
+}
+
+/** The row's files and pictures back in the text, at its start: what a draft and a send hold. */
+export function joinAttached(attached: readonly ComposerChip[], doc: Doc): Doc {
+  if (attached.length === 0) return doc;
+  return insertChips({ doc, sel: caret(0) }, attached).doc;
 }
 
 export interface OutgoingMessage {

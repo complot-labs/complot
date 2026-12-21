@@ -15,6 +15,7 @@ import {
   fromDraft,
   insertChips,
   isBlankDoc,
+  joinAttached,
   nextBoundary,
   pastedDoc,
   plainText,
@@ -25,6 +26,7 @@ import {
   SLOT,
   selectedChips,
   sliceDoc,
+  splitAttached,
   textDoc,
   toDraft,
   toMessage,
@@ -280,6 +282,43 @@ describe('what is sent', () => {
     expect(isBlankDoc(textDoc(' \n\t'))).toBe(true);
     expect(isBlankDoc({ text: SLOT, chips: [image('i')] })).toBe(false);
     expect(plainText({ text: `a${SLOT}`, chips: [] })).toBe('a');
+  });
+});
+
+describe('files and pictures stand in a row above the text', () => {
+  it('leave the text with the space that set each off, and keep their order', () => {
+    const doc = {
+      text: `look ${SLOT} at ${SLOT} and ${SLOT} please`,
+      chips: [image('i'), mention('m'), file('f')],
+    };
+    const { doc: text, attached } = splitAttached(doc);
+    expect(text).toEqual({ text: `look at ${SLOT} and please`, chips: [mention('m')] });
+    expect(attached.map((chip) => chip.id)).toEqual(['i', 'f']);
+  });
+
+  it('leave a text that holds none as it is', () => {
+    const doc = { text: `see ${SLOT}`, chips: [mention('m')] };
+    expect(splitAttached(doc).doc).toBe(doc);
+    expect(splitAttached(doc).attached).toEqual([]);
+  });
+
+  it('go back to the start of the text for a draft and a send, and come out again whole', () => {
+    const chips = [image('i'), file('f')];
+    const joined = joinAttached(chips, textDoc('what is this'));
+    expect(joined).toEqual({ text: `${SLOT} ${SLOT} what is this`, chips });
+    expect(toMessage(joined)).toEqual({
+      text: 'shot.png notes.md what is this',
+      attachments: [
+        { kind: 'image', path: 'C:/data/shot.png', name: 'shot.png' },
+        { kind: 'file', path: 'C:/work/notes.md', name: 'notes.md' },
+      ],
+    });
+    expect(splitAttached(joined)).toEqual({ doc: textDoc('what is this'), attached: chips });
+    // Pictures alone: the text is empty again, and the message is not.
+    const alone = joinAttached([image('i')], textDoc(''));
+    expect(isBlankDoc(alone)).toBe(false);
+    expect(splitAttached(alone).doc).toEqual(textDoc(''));
+    expect(joinAttached([], textDoc('x'))).toEqual(textDoc('x'));
   });
 });
 

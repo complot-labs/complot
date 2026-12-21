@@ -38,7 +38,7 @@ export const MediaThumb = memo(function MediaThumb({
   const [clipFailed, setClipFailed] = useState(false);
   const open = useOpenInViewer();
   const broken = src !== undefined && failed === src;
-  const small = size === 'strip';
+  const small = size === 'strip' || size === 'tile';
 
   if (kind === 'image' && (src === undefined || broken)) {
     const why = stored ? s.notKept : s.notFound;
