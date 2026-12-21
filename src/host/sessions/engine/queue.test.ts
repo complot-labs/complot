@@ -182,6 +182,124 @@ describe('Send now', () => {
   });
 });
 
+const PICTURE = { kind: 'image', path: 'C:/pictures/shot.png', name: 'shot.png' } as const;
+
+describe('what a queued message attaches', () => {
+  it('goes with it when Send now meets an open ask: the turn stops and the message goes next', async () => {
+    for (const steer of [true, false]) {
+      const { engine, thread, send, texts, driver } = await setup({ steer });
+      await send('first');
+      await settle();
+      const asked = driver.last.ask({ title: 'Which one?' }).catch(() => 'withdrawn');
+      await send('waits');
+      const { queuedId } = await engine.send({
+        threadId: thread.id,
+        text: 'This one',
+        attachments: [PICTURE],
+        whenBusy: 'queue',
+      });
+      await engine.sendQueued({ threadId: thread.id, queuedId: queuedId ?? '' });
+      await settle();
+      expect(await asked).toBe('withdrawn');
+      expect(driver.last.steered).toEqual([]);
+      expect(driver.last.sent.at(-1)).toMatchObject({ text: 'This one', attachments: [PICTURE] });
+      expect(texts()).toEqual(['waits']);
+    }
+  });
+
+  it('is kept by an edit of its words, and changed by an edit that says so', async () => {
+    const { engine, thread, send, queued } = await setup();
+    await send('first');
+    await settle();
+    const { queuedId } = await engine.send({
+      threadId: thread.id,
+      text: 'Look at it',
+      attachments: [PICTURE],
+      whenBusy: 'queue',
+    });
+    await send('second');
+    const id = queuedId ?? '';
+    engine.editQueued({ threadId: thread.id, queuedId: id, text: 'Look\nat both' });
+    expect(queued()[0]).toMatchObject({ id, text: 'Look\nat both', attachments: [PICTURE] });
+    engine.editQueued({ threadId: thread.id, queuedId: id, text: 'No picture', attachments: [] });
+    expect(queued().map((q) => [q.text, q.attachments])).toEqual([
+      ['No picture', []],
+      ['second', []],
+    ]);
+  });
+});
+
+describe('a message on its way into a turn that ends first', () => {
+  /** A tool that takes a message into its turn only when the test lets it. */
+  async function slowSteer(status: 'completed' | 'failed' | 'interrupted', refuse = false) {
+    const rig = await setup();
+    await rig.send('first');
+    await settle();
+    const gate = Promise.withResolvers<void>();
+    (rig.driver.last as { steer: unknown }).steer = () => gate.promise;
+    const endFirst = async () => {
+      rig.end(status);
+      if (refuse) gate.reject(new Error('no turn is running'));
+      else gate.resolve();
+      await settle();
+    };
+    return { ...rig, endFirst };
+  }
+
+  it('starts the next turn instead of waiting in a queue nothing sends', async () => {
+    for (const [status, refuse] of [
+      ['completed', false],
+      ['completed', true],
+      ['failed', true],
+      ['interrupted', true],
+    ] as const) {
+      const { engine, thread, driver, queued, endFirst } = await slowSteer(status, refuse);
+      const sending = engine.send({
+        threadId: thread.id,
+        text: 'also this',
+        attachments: [PICTURE],
+        whenBusy: 'steer',
+      });
+      await endFirst();
+      await expect(sending).resolves.toMatchObject({ queuedId: null });
+      expect(queued()).toEqual([]);
+      expect(driver.last.sent.at(-1)).toMatchObject({ text: 'also this', attachments: [PICTURE] });
+      expect(engine.thread({ id: thread.id })?.state).toBe('running');
+    }
+  });
+
+  it('Send now: goes once, whether the queue took it first or nothing did', async () => {
+    // Completed: the queue goes on by itself, with this message. Stopped: it is sent here.
+    for (const status of ['completed', 'interrupted'] as const) {
+      const { engine, thread, send, driver, queued, idOf, endFirst } = await slowSteer(
+        status,
+        true,
+      );
+      await send('mine');
+      const sending = engine.sendQueued({ threadId: thread.id, queuedId: idOf('mine') });
+      await endFirst();
+      await expect(sending).resolves.toMatchObject({ queuedId: null });
+      expect(queued()).toEqual([]);
+      expect(sentTexts(driver)).toEqual(['first', 'mine']);
+    }
+  });
+});
+
+describe('a message written after Stop', () => {
+  it('goes when the turn has stopped; what was queued before keeps waiting its turn', async () => {
+    const { engine, thread, send, texts, end, driver } = await setup({ endOnInterrupt: false });
+    await send('first');
+    await settle();
+    await send('before');
+    await engine.interrupt({ threadId: thread.id });
+    await send('do this instead');
+    end('interrupted');
+    await settle();
+    expect(sentTexts(driver)).toEqual(['first', 'do this instead']);
+    expect(texts()).toEqual(['before']);
+  });
+});
+
 describe('the queue when the turn does not complete', () => {
   it('waits after Stop, says so, and lets a routine’s fire go', async () => {
     const { harness, engine, thread, send, texts, end, driver } = await setup();

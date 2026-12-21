@@ -440,24 +440,37 @@ describe('a task whose failure came back as a message', () => {
 });
 
 describe('a turn that stopped offers to send the same message again', () => {
-  const said = (turnId: string, text: string, origin: unknown = null): Item =>
-    ({ id: `u-${turnId}`, kind: 'user', turnId, text, origin, attachments: [] }) as never;
+  const said = (
+    turnId: string,
+    text: string,
+    origin: unknown = null,
+    attachments: unknown[] = [],
+  ): Item => ({ id: `u-${turnId}`, kind: 'user', turnId, text, origin, attachments }) as never;
   const ended = (turnId: string, status: string): Item =>
     ({ id: `e-${turnId}`, kind: 'turnEnd', turnId, summary: { status } }) as never;
   const answer = (turnId: string): Item =>
     ({ id: `t-${turnId}`, kind: 'text', turnId, text: 'Working on it.' }) as never;
 
-  it('when the last turn failed or was stopped, with the words the person wrote', () => {
+  it('when the last turn failed or was stopped, with the words the person wrote and what they attached', () => {
+    const shot = { kind: 'image', path: 'C:/pictures/shot.png', name: 'shot.png' };
     const failed = [
       said('t1', 'Hello'),
       ended('t1', 'completed'),
-      said('t2', 'Find the three sources'),
+      said('t2', 'Find the three sources', null, [shot]),
       answer('t2'),
       ended('t2', 'failed'),
     ];
-    expect(retryOf(failed)).toEqual({ turnId: 't2', text: 'Find the three sources' });
+    expect(retryOf(failed)).toEqual({
+      turnId: 't2',
+      text: 'Find the three sources',
+      attachments: [shot],
+    });
     const stopped = [said('t1', 'Summarise the notes'), ended('t1', 'interrupted')];
-    expect(retryOf(stopped)).toEqual({ turnId: 't1', text: 'Summarise the notes' });
+    expect(retryOf(stopped)).toEqual({
+      turnId: 't1',
+      text: 'Summarise the notes',
+      attachments: [],
+    });
   });
 
   it('never for a turn that went well, nor once another message went out after it', () => {

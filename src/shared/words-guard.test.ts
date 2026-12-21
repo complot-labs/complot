@@ -211,6 +211,8 @@ const PROSE: ReadonlySet<string> = new Set<string>([
     'reviewRequest',
     'commentOnPr',
     'resolveRequest',
+    'resolveHere',
+    'finishHere',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
 ]);
 
@@ -235,6 +237,8 @@ const SENT: ReadonlySet<string> = new Set<string>([
     'reviewRequest',
     'commentOnPr',
     'resolveRequest',
+    'resolveHere',
+    'finishHere',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
   ...[
     'firstMessage',

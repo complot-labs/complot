@@ -22,8 +22,11 @@ export interface AppLapsesOptions {
   readonly note: (threadId: string, notice: Notice, replace: string | null) => string | null;
   /** The conversations of the agents an app reaches. */
   readonly threadsOf: (app: ConnectedApp) => readonly string[];
-  /** Tells the agent of a conversation that the app is back (its next message). */
-  readonly resume: (threadId: string, app: ConnectedApp) => Promise<void>;
+  /**
+   * Tells the agent of a conversation that the app is back (its next message). `moved`: something
+   * else was said there since it stopped, so the work it stopped is not what to go on with.
+   */
+  readonly resume: (threadId: string, app: ConnectedApp, moved: boolean) => Promise<void>;
   readonly words: () => {
     readonly appStopped: (app: string) => string;
     readonly appBack: (app: string) => string;
@@ -53,20 +56,22 @@ export class AppLapses {
     for (const threadId of this.#o.threadsOf(app)) {
       const card = this.#waiting(threadId, app.id);
       if (card === null) continue;
-      this.#o.note(threadId, this.#notice(APP_RENEWED, app), card);
-      await this.#o.resume(threadId, app);
+      this.#o.note(threadId, this.#notice(APP_RENEWED, app), card.id);
+      await this.#o.resume(threadId, app, card.moved);
     }
   }
 
   /** The card of this app that still waits in a conversation, if any. */
-  #waiting(threadId: string, appId: string): string | null {
+  #waiting(threadId: string, appId: string): { id: string; moved: boolean } | null {
     const items = this.#o.items(threadId, LOOK_BACK);
+    let moved = false;
     for (let index = items.length - 1; index >= 0; index--) {
       const item = items[index];
+      if (item?.kind === 'user') moved = true;
       if (item?.kind !== 'notice') continue;
       const { subject, code } = item.notice;
       if (subject?.kind !== 'app' || subject.id !== appId) continue;
-      return code === APP_LAPSED ? item.id : null;
+      return code === APP_LAPSED ? { id: item.id, moved } : null;
     }
     return null;
   }

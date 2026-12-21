@@ -33,7 +33,7 @@ export interface RemoteApp {
   /** Throws an `Error` whose message the model reads (a lapsed sign-in says so). */
   call(tool: string, input: unknown, signal: AbortSignal): Promise<RemoteResult>;
   /** Acting tools run without asking right now (a watch's wake the person allowed to act). */
-  actsFreely?(): boolean;
+  actsFreely?(): boolean | Promise<boolean>;
   /** The question an approval asks before an acting tool runs, in the person's language. */
   approvalTitle?(tool: string): string;
   /**

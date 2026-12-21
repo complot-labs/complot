@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decide } from '../browser/policy';
 import type { ApprovalRequest } from '../tools/types';
 import { clampBrowser } from './access';
-import { agentApprovals, TaskAllowances } from './asks';
+import { agentApprovals, askKey, TaskAllowances } from './asks';
 import type { ApproveResult } from './questions';
 import { agentStrings } from './strings';
 
@@ -95,6 +95,24 @@ describe('who asks, and what an answer covers', () => {
     await chief(send, signal);
     await worker(send, signal);
     expect(shown).toHaveLength(3);
+  });
+});
+
+describe('what joins an answer to an ask made again', () => {
+  const mail = (body: string): ApprovalRequest => ({
+    title: 'Let Mail send mail?',
+    detail: null,
+    origin: null,
+    input: { to: 'ana@example.com', body },
+  });
+
+  it('is all of what it does, to the last letter of a long one', () => {
+    const long = 'x'.repeat(5000);
+    expect(askKey(mail(`${long} at 9`))).toBe(askKey(mail(`${long} at 9`)));
+    expect(askKey(mail(`${long} at 9`))).not.toBe(askKey(mail(`${long} at 5`)));
+    expect(askKey(mail(long)).length).toBeLessThan(2200);
+    // A short one keeps the key it had: an ask left open by the build before is still joined.
+    expect(askKey(mail('Hi'))).toBe('Let Mail send mail?\n\n{"to":"ana@example.com","body":"Hi"}');
   });
 });
 

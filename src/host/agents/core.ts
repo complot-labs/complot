@@ -161,6 +161,7 @@ import { type RunResult, realClock, Scheduler, type SchedulerClock } from './sch
 import type { NotifyService } from './services';
 import { catalogSite, type ListedSite, SiteError, SiteSignIns } from './sites';
 import { abilitiesOf, StatusTracker } from './status';
+import { SteeredTurns } from './steered';
 import { AgentStore } from './store';
 import { agentStrings, lifeStrings } from './strings';
 import type { Waits } from './supervise';
@@ -376,6 +377,8 @@ export class AgentsCore {
   #stopped = false;
   readonly #threadAgent = new Map<string, string | null>();
   readonly #lastTurn = new Map<string, TurnOutcome['status']>();
+  /** Turns another agent started: never looser than that agent. */
+  readonly #steered: SteeredTurns;
   readonly #listeners = new Set<(event: { id: string; agent: Agent | null }) => void>();
   readonly #inlineReplies = new Set<string>();
   readonly #offs: (() => void)[] = [];
@@ -404,6 +407,13 @@ export class AgentsCore {
     this.briefings = new BriefingStore(options.db);
     this.checkInStore = new CheckInStore(options.db);
     this.roomStore = new RoomStore(options.db);
+    this.#steered = new SteeredTurns({
+      levelOf: async (id) => {
+        const agent = this.store.get(id);
+        return agent === null ? 'ask' : this.#levelOf(agent);
+      },
+      items: (threadId) => this.#recentItems(threadId, 300),
+    });
     this.apps = new AppStore(options.db, options.box);
     this.accounts = new Accounts({
       apps: this.apps,
@@ -597,7 +607,7 @@ export class AgentsCore {
       stopped: () => this.#stopped,
       refuse: (code, message) => new AgentsError(code, message),
       // The top level (`shared/levels.ts`): the chief creates without asking there.
-      asksNothing: async (agent) => (await this.#levelOf(agent)) === 'free',
+      asksNothing: async (agent, threadId) => (await this.#levelNow(agent, threadId)) === 'free',
       providers: () => [...this.#providers.values()],
       controlsOf: (providerId, values) => this.#controlsOf(providerId, values),
       create: (draft, creator) => this.create(draft, creator),
@@ -647,7 +657,7 @@ export class AgentsCore {
             ? this.#threads(grant.agentId, false).map((thread) => thread.id)
             : [],
         ),
-      resume: (threadId, app) => this.#appIsBack(threadId, app),
+      resume: (threadId, app, moved) => this.#appIsBack(threadId, app, moved),
       words: () => this.#words(),
     });
     this.drafts = new DraftDesk({
@@ -1427,6 +1437,7 @@ export class AgentsCore {
       profile: `agent:${agent.id}`,
       mode: level,
       asksNothing: level === 'free',
+      levelNow: () => this.#steered.level(thread.id, level),
       spending: spendingAt(level, agent.spending),
       evaluate: false,
       uploadRoots: [agent.workspace, ...additionalDirectories],
@@ -1517,7 +1528,9 @@ export class AgentsCore {
         if (used.has(name)) name = `${name}-${app.id.slice(0, 4)}`;
         used.add(name);
         const remote = this.accounts.remote(app, name, {
-          actsFreely: () => free || this.#watchMayAct(threadId, app.id),
+          actsFreely: async () =>
+            (free && (await this.#steered.level(threadId, 'free')) === 'free') ||
+            this.#watchMayAct(threadId, app.id),
           approvalTitle: (tool) => this.#words().appApproval(app.name, tool),
         });
         // An agent whose app lapses under it leaves the way to renew it right there.
@@ -1534,14 +1547,22 @@ export class AgentsCore {
       });
   }
 
-  /** An app an agent was waiting for works again: its conversation goes on by itself. */
-  async #appIsBack(threadId: string, app: ConnectedApp): Promise<void> {
+  /**
+   * An app an agent was waiting for works again: its conversation goes on by itself. The message
+   * is an answer, so its turn runs at the level of the work it goes on with (`steered.ts`); when
+   * something else was said since (`moved`), that is what it goes on with, never the older work.
+   */
+  async #appIsBack(threadId: string, app: ConnectedApp, moved: boolean): Promise<void> {
     const agentId = this.#agentOfThread(threadId);
     if (agentId === null || this.store.get(agentId)?.paused !== false) return;
     try {
       await this.#o.sessions.send({
         threadId,
-        text: `${app.name} works again: the person renewed its sign-in. Go on with what you were doing with it when it stopped, from where you left it. If nothing is left to do with it, say so in one short line.`,
+        text: `${app.name} works again: the person renewed its sign-in. ${
+          moved
+            ? 'Use it only if what you were last asked still needs it'
+            : 'Go on with what you were doing with it when it stopped, from where you left it'
+        }. If nothing is left to do with it, say so in one short line.`,
         attachments: [],
         whenBusy: 'queue',
         origin: {
@@ -2477,6 +2498,7 @@ export class AgentsCore {
         ? null
         : this.#o.sessions.thread({ id: root.toThreadId });
     const thread = rootThread ?? (await this.#ensureMain(target));
+    this.#steered.made(id, await this.#levelNow(chief, input.threadId));
     const subject = { kind: 'delegation', id };
     // The task's card in the assigning conversation follows its follow-ups: no second event there.
     const fromItemId =
@@ -3325,6 +3347,9 @@ export class AgentsCore {
       at: this.#clock.now(),
     });
     if (mentions.length > 0) {
+      const own = await this.#levelOf(agent);
+      const from = trigger.agentId === null ? null : { agentId: trigger.agentId, id: trigger.id };
+      this.#steered.made(answer.id, from === null ? own : await this.#steered.under(from, own));
       this.#wake(current, mentions, { ...answer, depth: trigger.depth + 1 });
     }
   }
@@ -4067,6 +4092,11 @@ export class AgentsCore {
     return levelOf(controls, agent.controls, agent.browserMode);
   }
 
+  /** The level of the turn that runs in a conversation of the agent (`steered.ts`). */
+  async #levelNow(agent: Agent, threadId: string | null): Promise<PolicyMode> {
+    return this.#steered.level(threadId, await this.#levelOf(agent));
+  }
+
   async #controlsOf(
     providerId: string,
     values: Readonly<Record<string, string>>,
@@ -4524,10 +4554,10 @@ export class AgentsCore {
   }
 
   /** Whether an agent's routine change must be approved, and whether it is the first ever. */
-  async #mustAsk(agent: Agent): Promise<{ ask: boolean; first: boolean }> {
+  async #mustAsk(agent: Agent, threadId: string | null): Promise<{ ask: boolean; first: boolean }> {
     const first = this.store.state(CONSENT_KEY) !== '1';
     // A level that asks nothing asks nothing here either, the first time included.
-    if ((await this.#levelOf(agent)) === 'free') return { ask: false, first };
+    if ((await this.#levelNow(agent, threadId)) === 'free') return { ask: false, first };
     return { ask: true, first };
   }
 
@@ -4568,7 +4598,7 @@ export class AgentsCore {
     } as unknown as RoutineRecord;
     this.#checkRuns(probe);
     this.#checkEnd(probe);
-    const { ask, first } = await this.#mustAsk(agent);
+    const { ask, first } = await this.#mustAsk(agent, threadId);
     if (ask) {
       const words = this.#words();
       const life = probe.life;
@@ -4621,7 +4651,7 @@ export class AgentsCore {
       patch.schedule === null &&
       patch.timeZone === null &&
       patch.target === null;
-    const { ask } = onlyLife ? { ask: false } : await this.#mustAsk(agent);
+    const { ask } = onlyLife ? { ask: false } : await this.#mustAsk(agent, threadId);
     if (ask) {
       const words = this.#words();
       const schedule = patch.schedule ?? current.schedule;
@@ -4772,6 +4802,7 @@ export class AgentsCore {
     }
     const thread = await this.#ensureMain(target);
     message = { ...message, threadId: thread.id };
+    this.#steered.made(message.id, await this.#levelNow(sender, input.threadId));
     this.messages.add(message, input.threadId);
     this.#o.emit('messageChanged', message);
     sentNotice();
@@ -4913,7 +4944,7 @@ export class AgentsCore {
         'Proposed to the person; nothing is created until they accept',
       );
     }
-    const free = (await this.#levelOf(creator)) === 'free';
+    const free = (await this.#levelNow(creator, threadId)) === 'free';
     if (!free && !(await this.#approve(threadId, `${creator.name}: ${name}?`, detail, signal))) {
       throw new AgentsError('agents.denied', 'The person did not approve the new agent');
     }
@@ -4965,6 +4996,7 @@ export class AgentsCore {
           this.status.update(agentId);
         }
         if (agentId !== null) {
+          this.#steered.itemsChanged(event.threadId, event.ops);
           this.#writtenPast(agentId, event.threadId, event.ops);
           this.#delegationsStarted(event.threadId, event.ops);
           this.lead.itemsChanged(event.threadId, event.ops);
