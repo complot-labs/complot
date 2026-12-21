@@ -111,6 +111,14 @@
     line-height: var(--type-meta-line);
     font-variant-numeric: tabular-nums;
   }
+  .code-run-card-checks {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    &[data-tone="bad"] {
+      color: var(--bad);
+    }
+  }
   .code-run-card-answer {
     display: -webkit-box;
     flex: 1;

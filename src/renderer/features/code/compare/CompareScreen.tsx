@@ -1,5 +1,6 @@
 import './compare.css';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import type { TurnChecks } from '../../../../shared/checks';
 import type { ThreadWorkspace } from '../../../../shared/code';
 import {
   type GroupRun,
@@ -19,10 +20,13 @@ import { Input } from '../../../ui/Input';
 import { MiddleTruncate } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { Select } from '../../../ui/Select';
+import { Spinner } from '../../../ui/Spinner';
 import { toast } from '../../../ui/Toast';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { formatDuration } from '../../thread/format';
 import { openThread } from '../actions';
+import { checksLine } from '../checks/model';
+import { checksStrings } from '../checks/strings';
 import { useCodeData } from '../state';
 import { codeStrings } from '../strings';
 import { RunGlyph } from './GroupBlock';
@@ -100,6 +104,41 @@ function Compare({ group }: { readonly group: RunGroup }) {
     };
   }, [group.id, signature, visible]);
 
+  // The project's own checks of each run's latest turn, read again when the host says they moved.
+  const threadIds = started.map((run) => run.threadId as string).join('|');
+  const [checksRound, setChecksRound] = useState(0);
+  useEffect(() => {
+    const members = new Set(threadIds.split('|'));
+    return host.on('checks.changed', ({ threadId }) => {
+      if (members.has(threadId)) setChecksRound((round) => round + 1);
+    });
+  }, [threadIds]);
+  const [checks, setChecks] = useState<ReadonlyMap<string, TurnChecks>>(new Map());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the signature and the round are the triggers
+  useEffect(() => {
+    if (!visible || threadIds === '') return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      Promise.all(
+        threadIds.split('|').map((threadId) =>
+          host.call('checks.turns', { threadId }).then(
+            (turns) => [threadId, turns.at(-1) ?? null] as const,
+            () => [threadId, null] as const,
+          ),
+        ),
+      ).then((entries) => {
+        if (!live) return;
+        const next = new Map<string, TurnChecks>();
+        for (const [threadId, latest] of entries) if (latest !== null) next.set(threadId, latest);
+        setChecks(next);
+      });
+    }, SETTLE_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [threadIds, signature, checksRound, visible]);
+
   // A run still at work: its time counts up once a second while the screen shows.
   const states = group.runs.map((run) => stateOf(run, data.threads, data.workspaces));
   const anyBusy = states.some(isBusy);
@@ -142,6 +181,7 @@ function Compare({ group }: { readonly group: RunGroup }) {
                 run={run}
                 state={states[index] ?? 'gone'}
                 result={results?.find((entry) => entry.runId === run.id)}
+                checks={run.threadId === null ? null : (checks.get(run.threadId) ?? null)}
                 providers={data.providers}
                 now={now}
                 onKeep={() => setKeeping(run.id)}
@@ -287,6 +327,7 @@ function RunCard({
   run,
   state,
   result,
+  checks,
   providers,
   now,
   onKeep,
@@ -294,6 +335,8 @@ function RunCard({
   readonly run: GroupRun;
   readonly state: RunState;
   readonly result: RunResult | undefined;
+  /** The project's own checks of its latest turn; null when none ran. */
+  readonly checks: TurnChecks | null;
   readonly providers: readonly ProviderStatus[];
   readonly now: number;
   readonly onKeep: () => void;
@@ -346,6 +389,7 @@ function RunCard({
               </span>
             </>
           ))}
+        <ChecksFact checks={checks} />
       </p>
       {failure !== null ? (
         <p className="code-run-card-answer" data-tone="bad">
@@ -374,6 +418,38 @@ function RunCard({
       )}
     </article>
   );
+}
+
+/** The project's own checks of a run's latest turn, in the words of a turn's footer. */
+function ChecksFact({ checks }: { readonly checks: TurnChecks | null }) {
+  const s = useStrings(checksStrings);
+  const line = checksLine(checks, false);
+  switch (line.kind) {
+    case 'running':
+      return (
+        <span className="code-run-card-checks">
+          <Spinner size={12} />
+          {s.checking}
+        </span>
+      );
+    case 'passed':
+      return (
+        <span className="code-run-card-checks">
+          <Icon name="check" size={12} />
+          {s.passed}
+        </span>
+      );
+    case 'failed':
+    case 'slow':
+      return (
+        <span className="code-run-card-checks" data-tone="bad">
+          <Icon name={line.kind === 'failed' ? 'circle-x' : 'hourglass'} size={12} />
+          {line.kind === 'failed' ? s.failed(line.count) : s.slow(line.count)}
+        </span>
+      );
+    default:
+      return null;
+  }
 }
 
 /**

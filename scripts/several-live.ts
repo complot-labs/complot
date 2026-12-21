@@ -134,7 +134,9 @@ try {
   const [first, second] = ids as [string, string];
   say(`models: ${first} and ${second}`);
   await picker.locator(`[data-option="${first}"]`).click();
-  await page.keyboard.press('Escape');
+  // The caret goes back to the box: a tooltip of the chip it left would cover the glyph beside it.
+  await page.locator('.code-main [role="textbox"]').click();
+  await page.mouse.move(2, 2);
   await page.waitForTimeout(500);
   // The added run: the second free model.
   await add.click();
