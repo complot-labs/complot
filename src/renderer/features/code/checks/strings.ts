@@ -28,6 +28,8 @@ export const checksStrings = defineStrings({
     earlierLines: (count: number) =>
       count === 1 ? '1 earlier line' : `${count.toLocaleString('en')} earlier lines`,
     copyOutput: 'Copy output',
+    moreLines: (count: number) => (count === 1 ? '1 more line' : `${count} more lines`),
+    fewerLines: 'Fewer lines',
 
     card: 'Checks',
     useFound: 'Use the ones found in the project',
@@ -70,6 +72,8 @@ export const checksStrings = defineStrings({
     earlierLines: (count: number) =>
       count === 1 ? '1 línea anterior' : `${count.toLocaleString('es')} líneas anteriores`,
     copyOutput: 'Copiar la salida',
+    moreLines: (count: number) => (count === 1 ? '1 línea más' : `${count} líneas más`),
+    fewerLines: 'Menos líneas',
 
     card: 'Verificaciones',
     useFound: 'Usar las encontradas en el proyecto',
