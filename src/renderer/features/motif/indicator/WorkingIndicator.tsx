@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { paceStats, stepWhileSeen } from '../../../lib/pacer';
 import {
+  COARSE,
   framesOf,
   INDICATOR_FRAME_MS,
   type IndicatorPattern,
+  isCoarse,
   levelAt,
-  SMALL_FRAME_STEP,
 } from './patterns';
 import '../motif.css';
 
@@ -32,8 +33,8 @@ export function indicatorStats(): { loops: number; ticks: number } {
 /**
  * The sign of work: nine dots and one light, in the current color (what each
  * path of the light says is in `patterns.ts`). Only the opacity of the dots
- * changes, eight times a second beside the words and four in a list (12 px),
- * on the window's one pace (`pacer.ts`): every sign on screen, the light over
+ * changes, eight times a second while it thinks or writes, four while a step
+ * runs and in a list, on the window's one pace (`pacer.ts`): every sign on screen, the light over
  * a word and the seconds a thread counts change in the same picture. A dot is
  * written only when its level changes. Nothing runs off screen, while the
  * window is hidden or covered, or while it is in the background, and under
@@ -46,6 +47,7 @@ export function WorkingIndicator({
   className,
 }: WorkingIndicatorProps) {
   const ref = useRef<HTMLSpanElement>(null);
+  const { step, from } = isCoarse(pattern, size) ? COARSE : { step: 1, from: 0 };
 
   useEffect(() => {
     const element = ref.current;
@@ -54,12 +56,11 @@ export function WorkingIndicator({
     const frames = framesOf(pattern);
     // Start from the rest frame whatever the last loop left on the dots.
     dots.forEach((dot, index) => {
-      dot.style.opacity = String(levelAt(pattern, index, 0));
+      dot.style.opacity = String(levelAt(pattern, index, from));
     });
-    const step = size === 12 ? SMALL_FRAME_STEP : 1;
-    let shown = 0;
+    let shown = from;
     const show = (frame: number): void => {
-      const next = (frame * step) % frames;
+      const next = (frame * step + from) % frames;
       dots.forEach((dot, index) => {
         const level = levelAt(pattern, index, next);
         if (level !== levelAt(pattern, index, shown)) dot.style.opacity = String(level);
@@ -67,7 +68,7 @@ export function WorkingIndicator({
       shown = next;
     };
     return stepWhileSeen(element, INDICATOR_FRAME_MS * step, show);
-  }, [pattern, size]);
+  }, [pattern, step, from]);
 
   const naming =
     label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
@@ -80,7 +81,7 @@ export function WorkingIndicator({
       {...naming}
     >
       {DOTS.map((dot) => (
-        <i key={dot} style={{ opacity: levelAt(pattern, dot, 0) }} />
+        <i key={dot} style={{ opacity: levelAt(pattern, dot, from) }} />
       ))}
     </span>
   );

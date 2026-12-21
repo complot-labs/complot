@@ -16,7 +16,7 @@
  * The sign of work: three by three dots with air between them. Geometry per
  * size is whole pixels (--p pitch, --d dot, --o offset of the first dot). The
  * loop itself is in indicator/patterns.ts: the window's one pace writes the
- * opacity of the dots that change, eight times a second (four at 12 px). There is no CSS animation here on
+ * opacity of the dots that change, eight times a second or four. There is no CSS animation here on
  * purpose: a running animation is sampled at the display's rate however
  * coarse its steps.
  *

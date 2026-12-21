@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  COARSE,
   framesOf,
   INDICATOR_FRAME_MS,
   INDICATOR_PATTERNS,
+  isCoarse,
   levelAt,
   REST_LEVEL,
-  SMALL_FRAME_STEP,
 } from './patterns';
 
 const frame = (pattern: (typeof INDICATOR_PATTERNS)[number], at: number): number[] =>
@@ -88,8 +89,14 @@ describe('the sign of work: nine dots and one light', () => {
     expect(lit(15)).toBe(0);
   });
 
-  it('small, it shows every other frame, on the grid of a second', () => {
-    expect(1000 % (INDICATOR_FRAME_MS * SMALL_FRAME_STEP)).toBe(0);
-    for (const pattern of INDICATOR_PATTERNS) expect(framesOf(pattern) % SMALL_FRAME_STEP).toBe(0);
+  it('shows every other frame while a step runs and in a list, the light full on a dot in each', () => {
+    expect(isCoarse('work', 16)).toBe(true);
+    expect(isCoarse('think', 16)).toBe(false);
+    expect(isCoarse('think', 12)).toBe(true);
+    expect(1000 % (INDICATOR_FRAME_MS * COARSE.step)).toBe(0);
+    for (const pattern of INDICATOR_PATTERNS) expect(framesOf(pattern) % COARSE.step).toBe(0);
+    for (let at = COARSE.from; at < framesOf('work'); at += COARSE.step) {
+      expect(Math.max(...frame('work', at))).toBe(1);
+    }
   });
 });

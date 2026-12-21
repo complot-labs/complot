@@ -19,12 +19,21 @@ export type IndicatorPattern = (typeof INDICATOR_PATTERNS)[number];
 /** How lit a dot is when nothing passes over it. */
 export const REST_LEVEL = 0.22;
 /**
- * Eight frames a second for the sign beside the words, on the grid of the window's pace: the
- * light over a word (`Shimmer`) and a second the thread counts fall in the same pictures. The
- * small one of a list shows every other frame, four a second: a list is not being watched.
+ * Eight frames a second while it thinks or writes, on the grid of the window's pace: the light
+ * over a word (`Shimmer`) and a second the thread counts fall in the same pictures.
  */
 export const INDICATOR_FRAME_MS = 125;
-export const SMALL_FRAME_STEP = 2;
+/**
+ * A step may run for minutes and a list is not being watched: there every other frame is shown,
+ * four a second, the ones where the light stands full on a dot. Each picture costs the window
+ * the same however small the change, so this halves what waiting costs.
+ */
+export const COARSE = { step: 2, from: 1 } as const;
+
+/** Whether a sign shows every other frame. */
+export function isCoarse(pattern: IndicatorPattern, size: number): boolean {
+  return size === 12 || pattern === 'work' || pattern === 'team';
+}
 
 const COLS = [0, 1, 2, 0, 1, 2, 0, 1, 2] as const;
 /** The place of each dot on the way round, clockwise from the top left; the center has none. */
