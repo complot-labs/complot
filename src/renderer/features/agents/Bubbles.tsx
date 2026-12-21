@@ -24,6 +24,7 @@ import {
   type TimelineRowInfo,
   WorkRow,
 } from '../thread';
+import { useItemText } from '../thread/live';
 import { fail, messageOf } from './actions';
 import { AgentAside, RunFace, runMarks } from './aside';
 import { MadeCard } from './chief/MadeCard';
@@ -138,11 +139,7 @@ function AgentText({
           ))}
       </span>
       <div className="ab-bubble">
-        {greeting === null ? (
-          content
-        ) : (
-          <GreetingBody greeting={greeting} text={row.item.text} streaming={row.item.streaming} />
-        )}
+        {greeting === null ? content : <GreetingWords greeting={greeting} item={row.item} />}
       </div>
       <span className="ab-meta">
         <Stamp at={row.item.at} />
@@ -152,6 +149,18 @@ function AgentText({
       </span>
     </div>
   );
+}
+
+/** The chief's first words, as they stand now: while they grow, they alone draw. */
+function GreetingWords({
+  greeting,
+  item,
+}: {
+  readonly greeting: NonNullable<ReturnType<typeof useGreetingOfTurn>>;
+  readonly item: Row<'text'>['item'];
+}) {
+  const words = useItemText(item);
+  return <GreetingBody greeting={greeting} text={words} streaming={item.streaming} />;
 }
 
 /**
