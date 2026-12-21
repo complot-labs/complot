@@ -27,6 +27,11 @@ export class CodexAgents {
   /** A starting call's id → that call as last emitted. */
   readonly #calls = new Map<string, ToolCall>();
 
+  /** Whether an agent it started is still at work. */
+  get working(): boolean {
+    return [...this.#calls.values()].some((call) => call.status === 'running');
+  }
+
   /** The tool events for one collab item: its own, and the starting calls whose agent moved on. */
   events(item: CollabItem, own: readonly ToolEvent[], now: number): ToolEvent[] {
     // A tool that reports no states: its calls are shown as they are.

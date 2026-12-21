@@ -213,7 +213,7 @@
     line-height: var(--type-micro-line);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    translate: -50% 0;
+    translate: var(--half) 0;
     &:first-child {
       translate: 0 0;
     }
@@ -278,7 +278,7 @@
     line-height: var(--type-micro-line);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    translate: -50% 0;
+    translate: var(--half) 0;
     pointer-events: none;
   }
   /*
@@ -296,7 +296,7 @@
     width: 24px;
     height: 24px;
     border-radius: var(--r-sm);
-    translate: -50% -50%;
+    translate: var(--half) var(--half);
     cursor: grab;
     touch-action: none;
     &::before {
@@ -407,7 +407,7 @@
       var(--text-2) 0 calc(var(--past, 0) * 100%),
       var(--text) calc(var(--past, 0) * 100%) 100%
     );
-    translate: 0 -50%;
+    translate: 0 var(--half);
     cursor: default;
   }
 

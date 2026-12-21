@@ -271,6 +271,60 @@ describe('policy gate', () => {
   });
 });
 
+describe('the words of the controls in the other languages', () => {
+  const says = (name: string) => classify({ name, submits: false, fields: [] });
+
+  it('knows a purchase, a send, a deletion and an account change', () => {
+    const words = {
+      purchase: [
+        ['Comprar', 'Finalizar compra', 'Fazer pedido', 'Assinar'],
+        ['Acheter', 'Payer', 'Passer la commande', 'Valider ma commande', 'S’abonner', "S'abonner"],
+        ['Jetzt kaufen', 'Zahlungspflichtig bestellen', 'Bezahlen', 'Abonnieren'],
+        ['Acquista ora', 'Paga', 'Conferma l’ordine', 'Abbonati'],
+      ],
+      send: [
+        ['Enviar mensagem', 'Publicar', 'Responder', 'Partilhar', 'Compartilhar'],
+        ['Envoyer', 'Publier', 'Répondre', 'Partager', 'Commenter'],
+        ['Senden', 'Nachricht senden', 'Veröffentlichen', 'Antworten', 'Teilen'],
+        ['Invia', 'Pubblica', 'Rispondi', 'Condividi'],
+      ],
+      delete: [
+        ['Excluir', 'Apagar mensagem', 'Remover'],
+        ['Supprimer', 'Effacer', 'Mettre à la corbeille'],
+        ['Löschen', 'Entfernen', 'In den Papierkorb'],
+        ['Elimina', 'Cancella', 'Rimuovi'],
+      ],
+      account: [['Alterar senha'], ['Mot de passe'], ['Passwort ändern'], ['Cambia la password']],
+    };
+    for (const [consequence, languages] of Object.entries(words)) {
+      for (const name of languages.flat()) expect(says(name), name).toBe(consequence);
+    }
+  });
+
+  it('reads a word written with separate accents or with breaks that do not show', () => {
+    expect(says('Lo\u0308schen')).toBe('delete');
+    expect(says('Lö\u00ADschen')).toBe('delete');
+  });
+
+  it('leaves alone what only looks, searches or sorts', () => {
+    for (const name of [
+      'Pesquisar',
+      'Próxima página',
+      'Rechercher',
+      'Page suivante',
+      'Suchen',
+      'Weiter',
+      'Alle Zahlen',
+      'Cerca',
+      'Ordina per prezzo',
+      'Avanti',
+      'Commander decks',
+    ]) {
+      expect(says(name), name).toBeNull();
+    }
+  });
+});
+
 describe('keys and options', () => {
   it('parses chords', () => {
     expect(parseChord('Enter')).toMatchObject({
