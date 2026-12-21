@@ -315,6 +315,18 @@ async function connectWithToken(prefix: string): Promise<void> {
   await page.waitForSelector('#ship-token', { state: 'detached', timeout: 20_000 });
 }
 
+/** Picks what the Changes tab compares, from its one menu. */
+async function scopeTo(name: string): Promise<void> {
+  await page.click(ship('scope'));
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
+}
+
+/** Reads the pull request again, from the menu of its tab. */
+async function readAgain(): Promise<void> {
+  await page.click(ship('pr-more'));
+  await page.getByRole('menuitem', { name: 'Refresh' }).click();
+}
+
 async function closePanel(): Promise<void> {
   await setting('workspace.panelOpen', false);
   await page.waitForSelector('.shell-panel', { state: 'detached', timeout: 10_000 });
@@ -365,7 +377,7 @@ async function main(): Promise<void> {
   });
 
   await step('scope: this turn', async () => {
-    await page.locator(ship('changes')).getByText('This turn', { exact: true }).click();
+    await scopeTo('This turn');
     await page.waitForSelector(`${ship('changes')}[data-scope="turn"] .ship-line`);
     await shot('04-changes-this-turn');
   });
@@ -420,7 +432,7 @@ async function main(): Promise<void> {
   });
 
   await step('scope: uncommitted, a file marked as viewed', async () => {
-    await page.locator(ship('changes')).getByText('Uncommitted', { exact: true }).click();
+    await scopeTo('Uncommitted');
     await page.waitForSelector(`${ship('changes')}[data-scope="uncommitted"] .ship-line`);
     await page
       .locator(`${ship('diff')} .ship-viewed`)
@@ -463,10 +475,8 @@ async function main(): Promise<void> {
     }
     say(`      phases seen: ${phases.join(' → ')}`);
     await page.waitForSelector(ship('outcome'), { timeout: 30_000 });
-    // Nothing is left uncommitted: the panel goes to what the branch now holds.
-    await page.waitForSelector(`${ship('changes')}[data-scope="branch"] .ship-line`, {
-      timeout: 20_000,
-    });
+    // The panel was open: what came of the press takes its front.
+    await page.waitForSelector(ship('pull-request'), { timeout: 20_000 });
     await shot('16-pull-request-opened');
   });
 
@@ -487,12 +497,12 @@ async function main(): Promise<void> {
     fake.updatePull('acme', 'storefront', pull.number, {});
     await page.getByRole('tab', { name: 'Pull request' }).click();
     await page.waitForSelector(`${ship('checks')} ${ship('fix')}`, { timeout: 30_000 });
-    await actionIs('view');
+    await quietIs('#1');
     await shot('17-pull-request-check-failing');
   });
 
-  await step('"Fix with the agent" sends the failure to the thread', async () => {
-    await page.click(ship('fix'));
+  await step('the card sends what is open to the thread', async () => {
+    await page.click(ship('fix-all'));
     await page.waitForFunction(() => (window.__shipDev?.received().sent.length ?? 0) === 1);
     const got = await received();
     say(`      sent: ${got.sent[0]?.split('\n')[0]}`);
@@ -540,14 +550,14 @@ async function main(): Promise<void> {
     );
     fake.addReview('acme', 'storefront', pull.number, 'riley', 'APPROVED', 'Looks good.');
     fake.updatePull('acme', 'storefront', pull.number, {});
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await readAgain();
     await page.waitForFunction(
       () => document.querySelector('[data-ship="merge-state"]')?.textContent?.includes('Ready'),
       undefined,
       { timeout: 30_000 },
     );
     await page.waitForSelector(`${ship('conversation')} ${ship('reply')}`);
-    await actionIs('merge');
+    await page.waitForSelector(ship('merge'));
     await shot('19-pull-request-ready');
   });
 
@@ -572,12 +582,12 @@ async function main(): Promise<void> {
 
   await step('scope: branch and commits', async () => {
     await page.getByRole('tab', { name: 'Changes' }).click();
-    await page.locator(ship('changes')).getByText('Branch', { exact: true }).click();
+    await scopeTo('Branch');
     await page.waitForSelector(`${ship('changes')}[data-scope="branch"] .ship-line`, {
       timeout: 20_000,
     });
     await shot('21-changes-branch');
-    await page.locator(ship('changes')).getByText('Commits', { exact: true }).click();
+    await scopeTo('Commits');
     await page.waitForSelector(`${ship('commits')} button`);
     await shot('22-changes-commits');
     await page
@@ -836,7 +846,7 @@ async function hands(): Promise<void> {
   });
 
   await step("undo this turn's changes, after it says what is lost", async () => {
-    await page.locator(ship('changes')).getByText('This turn', { exact: true }).click();
+    await scopeTo('This turn');
     await page.waitForSelector(`${ship('changes')}[data-scope="turn"] .ship-line`);
     await page.click(ship('undo-turn'));
     await page.waitForSelector('.ui-dialog');
@@ -1050,7 +1060,7 @@ async function real(): Promise<void> {
       await page.waitForSelector(`button${ship('chip')}`, { timeout: 20_000 });
       await page.click(ship('chip'));
       await page.waitForSelector(`${ship('changes')} .ship-line`, { timeout: 20_000 });
-      await page.locator(ship('changes')).getByText('This turn', { exact: true }).click();
+      await scopeTo('This turn');
       await page.waitForSelector(`${ship('changes')}[data-scope="turn"] .ship-line`, {
         timeout: 20_000,
       });

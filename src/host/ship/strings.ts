@@ -27,6 +27,11 @@ export const shipStrings = defineStrings({
     worktreeRemoved: (number: number) =>
       `Pull request #${number} was merged. Its worktree was removed.`,
 
+    notMergedMoved: (number: number) =>
+      `Pull request #${number} was not merged: it has new commits`,
+    notMergedRefused: (number: number) =>
+      `Pull request #${number} was not merged: GitHub refused it`,
+
     wakeChecks: (number: number, url: string) =>
       `Checks failed on pull request #${number} (${url}). Fix what fails, commit and push to the same branch.`,
     wakeCheck: (name: string) => `Failed: ${name}`,
@@ -60,6 +65,11 @@ export const shipStrings = defineStrings({
     closed: (number: number) => `El pull request #${number} se cerró sin fusionar`,
     worktreeRemoved: (number: number) =>
       `El pull request #${number} se fusionó. Se quitó su worktree.`,
+
+    notMergedMoved: (number: number) =>
+      `El pull request #${number} no se fusionó: tiene commits nuevos`,
+    notMergedRefused: (number: number) =>
+      `El pull request #${number} no se fusionó: GitHub lo rechazó`,
 
     wakeChecks: (number: number, url: string) =>
       `Fallaron las verificaciones del pull request #${number} (${url}). Arregla lo que falla, haz commit y push a la misma rama.`,

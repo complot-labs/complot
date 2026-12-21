@@ -13,7 +13,6 @@ import { dockStrings } from '../strings';
 import { pageName, readState, shownAddress } from './address';
 import { forgetPage, liveUrl, usePage } from './pages';
 import { requestUrl, routeBrowser } from './route';
-import { browserTabStrings } from './strings';
 
 /** The longest address a tab's tooltip spells out. */
 const TIP_LENGTH = 120;
@@ -25,7 +24,7 @@ const TIP_LENGTH = 120;
  * shows what the tab remembers of it.
  */
 function useLook(tab: DockTab, context: ThreadContext): TabLook {
-  const s = useStrings(browserTabStrings);
+  const { browser } = useStrings(dockStrings);
   const state = readState(tab.state);
   const page = usePage(state.tabId) ?? null;
   const live = page !== null && page.url !== '' && page.url !== 'about:blank';
@@ -35,10 +34,12 @@ function useLook(tab: DockTab, context: ThreadContext): TabLook {
   const title = pageName(
     failed !== null ? null : page !== null ? page.title : state.title,
     url,
-    s.newPage,
+    browser,
   );
   return usePreviewLook(tab, context, {
     title,
+    // A page's own name changes as it is read: its tab keeps one width. With no page it is "Browser".
+    named: url !== '',
     icon: 'globe',
     ...(page !== null && page.favicon !== null
       ? { leading: createElement('img', { src: page.favicon, alt: '', draggable: false }) }

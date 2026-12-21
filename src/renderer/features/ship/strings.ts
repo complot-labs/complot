@@ -192,17 +192,16 @@ export const shipStrings = defineStrings({
     // GitHub connection.
     connectTitle: 'Connect GitHub',
     connectWhy: 'Needed to open, follow and merge pull requests',
-    sourceGh: 'Sign in with the gh command line',
-    sourceGit: 'Use the sign-in Git already has for github.com',
-    sourceToken: 'Paste a token',
-    // Why a way to sign in is not offered on this computer.
-    ghMissing: 'The gh command line is not installed',
-    gitMissing: 'Git is not installed',
+    signIn: 'Sign in to GitHub',
+    // What the press does: said on hover.
+    signInHow: 'Uses the sign-in this computer already has, or opens the browser',
+    inBrowser: 'Finish signing in in the browser',
+    useToken: 'Use a token',
+    back: 'Back',
     tokenField: 'Access token',
     tokenScopes:
-      'A classic token with the scopes repo and workflow, or a fine-grained token that can read and write contents and pull requests',
+      'A classic one with the scopes repo and workflow, or a fine-grained one that can write contents and pull requests',
     createToken: 'Create a token',
-    use: 'Use',
     connect: 'Connect',
     connectedAs: (login: string) => `Connected as ${login}`,
     viaGh: 'through the gh command line',
@@ -213,7 +212,7 @@ export const shipStrings = defineStrings({
     reasonInvalid: 'The sign-in stopped working. Connect again.',
     reasonSourceGone: 'The sign-in it used is gone. Connect again.',
     connectRefused: 'GitHub refused that sign-in: it is wrong, expired or revoked',
-    connectUnavailable: 'That sign-in is not available on this computer',
+    connectNothing: 'No GitHub sign-in was found on this computer',
     connectNoStore: 'This computer has no protected storage, so a token cannot be kept',
     connectFailed: 'Could not connect',
     done: 'Done',
@@ -235,7 +234,8 @@ export const shipStrings = defineStrings({
     noMatches: 'No file matches',
     loadFailed: 'The changes could not be read',
     retry: 'Try again',
-    unified: 'Unified',
+    viewOptions: 'View options',
+    wrapLines: 'Wrap long lines',
     split: 'Side by side',
     ignoreWhitespace: 'Hide whitespace changes',
     findInDiff: 'Find in diff',
@@ -287,7 +287,6 @@ export const shipStrings = defineStrings({
     couldNot: 'That could not be done',
     openFailed: 'The file could not be opened',
     undoTurn: 'Undo this turn’s changes',
-    undoTurnShort: 'Undo this turn',
     undoTurnTitle: 'Undo the changes of this turn?',
     /** `changed` files existed before the turn; `created` ones did not. */
     undoTurnBody: (changed: number, created: number) => {
@@ -360,9 +359,20 @@ export const shipStrings = defineStrings({
     checkSkipped: 'Skipped',
     checkNeutral: 'Neutral',
     fixWithAgent: 'Fix with the agent',
-    fixRequest: (name: string, number: number, url: string) =>
-      `The check “${name}” fails on pull request #${number} (${url}). Find out why, fix it, commit and push to the same branch.`,
-    fixLog: 'The end of its log:',
+    fixAll: 'Fix it all',
+    sendAgain: 'Send again',
+    failedChecks: (count: number) => (count === 1 ? '1 failed check' : `${count} failed checks`),
+    reviewsCount: (count: number) => (count === 1 ? '1 review' : `${count} reviews`),
+    commentsCount: (count: number) => (count === 1 ? '1 comment' : `${count} comments`),
+    // Everything open on the pull request, as one message to the agent.
+    workIntro: (number: number, url: string) => `This is open on pull request #${number} (${url}).`,
+    workConflicts: (base: string) =>
+      `It has conflicts with ${base}. Bring ${base} into this branch and resolve them, keeping the intent of both sides.`,
+    workCheck: (name: string) => `The check “${name}” fails`,
+    workReview: (author: string) => `${author} reviewed it`,
+    workThread: (author: string, where: string) => `${author} on ${where}`,
+    workComment: (author: string) => `${author} commented`,
+    workEnd: 'Address it, then commit and push to the same branch.',
     sentToAgent: 'Sent to the agent',
     checkPage: 'Open the check on GitHub',
     conversation: 'Conversation',
@@ -377,22 +387,37 @@ export const shipStrings = defineStrings({
     commentPlaceholder: 'Write a comment',
     comment: 'Comment',
     sendToAgent: 'Send to the agent',
-    commentRequest: (author: string, where: string, body: string) =>
-      `${author} commented on ${where} of the pull request:\n\n${body}\n\nAddress it, commit and push to the same branch.`,
-    reviewRequest: (author: string, body: string) =>
-      `${author} reviewed the pull request:\n\n${body}\n\nAddress it, commit and push to the same branch.`,
-    commentOnPr: (author: string, body: string) =>
-      `${author} commented on the pull request:\n\n${body}\n\nAddress it, commit and push to the same branch.`,
     mergeHeadChanged: 'New commits arrived since this was read. Nothing was merged; look again.',
     mergeMethodRefused: 'The repository does not allow that way of merging',
     someone: 'Someone',
-    conflictsTitle: 'This branch has conflicts',
-    conflictsLine: (base: string) => `It cannot be merged into ${base} until they are resolved`,
     resolveWithAgent: 'Resolve with the agent',
-    resolveRequest: (number: number, base: string) =>
-      `Pull request #${number} has conflicts with ${base}. Bring ${base} into this branch, resolve the conflicts keeping the intent of both sides, commit and push.`,
-    behindTitle: (base: string) => `This branch is behind ${base}`,
-    behindLine: 'Update it to test the merge against the latest commits',
+    // The card at the top: where the pull request stands, in one line.
+    nextConflicts: (base: string) => `Conflicts with ${base}`,
+    nextChecksFailed: (count: number) =>
+      count === 1 ? 'A check failed' : `${count} checks failed`,
+    nextWorking: 'The agent is on it',
+    nextNotPushed: 'Changes here are not in the pull request yet',
+    nextBehind: (base: string) => `Behind ${base}`,
+    nextChecksRunning: 'Checks are running',
+    nextWaiting: 'Merges when the checks pass',
+    nextSettling: 'Reading the checks',
+    nextReady: 'Ready to merge',
+    checksOf: (passed: number, total: number) => `${passed} of ${total} passed`,
+    allPassed: (count: number) => (count === 1 ? 'The check passed' : `All ${count} checks passed`),
+    approvedBy: (who: string) => `approved by ${who}`,
+    mergeWhenPassed: 'Merge when the checks pass',
+    mergeWhenTitle: (number: number) => `Merge pull request #${number} when its checks pass?`,
+    /** What the merge does, and that it is for the commit on screen. */
+    mergeWhenBody: (method: string, base: string, branch: string, deletes: boolean) =>
+      deletes
+        ? `${method} into ${base}. The branch ${branch} is deleted on GitHub. A new commit cancels it.`
+        : `${method} into ${base}. A new commit cancels it.`,
+    keepOpen: 'Do not merge',
+    moreChecks: (count: number) => (count === 1 ? '1 more check' : `${count} more checks`),
+    moreOnPr: 'More',
+    copyLink: 'Copy link',
+    linkCopied: 'Link copied',
+    pullNumber: (number: number) => `Pull request #${number}`,
     updateBranch: 'Update branch',
     branchUpdated: 'Branch updated',
     readyForReview: 'Ready for review',
@@ -408,7 +433,6 @@ export const shipStrings = defineStrings({
     blockedBlocked: 'A rule of the repository blocks it',
     blockedUnknown: 'GitHub is still working out whether it can merge',
     blockedClosed: 'It is closed',
-    readyToMerge: 'Ready to merge',
     closedLine: 'Closed without merging',
     archiveThread: 'Archive thread',
     watch: 'When it needs attention',
@@ -623,16 +647,15 @@ export const shipStrings = defineStrings({
 
     connectTitle: 'Conectar GitHub',
     connectWhy: 'Hace falta para abrir, seguir y fusionar pull requests',
-    sourceGh: 'Iniciar sesión con la línea de comandos gh',
-    sourceGit: 'Usar la sesión que Git ya tiene para github.com',
-    sourceToken: 'Pegar un token',
-    ghMissing: 'La línea de comandos gh no está instalada',
-    gitMissing: 'Git no está instalado',
+    signIn: 'Iniciar sesión en GitHub',
+    signInHow: 'Usa la sesión que este equipo ya tiene, o abre el navegador',
+    inBrowser: 'Terminar de iniciar sesión en el navegador',
+    useToken: 'Usar un token',
+    back: 'Atrás',
     tokenField: 'Token de acceso',
     tokenScopes:
-      'Un token clásico con los scopes repo y workflow, o un token detallado que pueda leer y escribir contenidos y pull requests',
+      'Uno clásico con los scopes repo y workflow, o uno detallado que pueda escribir contenidos y pull requests',
     createToken: 'Crear un token',
-    use: 'Usar',
     connect: 'Conectar',
     connectedAs: (login: string) => `Conectado como ${login}`,
     viaGh: 'a través de la línea de comandos gh',
@@ -643,7 +666,7 @@ export const shipStrings = defineStrings({
     reasonInvalid: 'La sesión dejó de funcionar. Hay que conectar de nuevo.',
     reasonSourceGone: 'La sesión que usaba ya no está. Hay que conectar de nuevo.',
     connectRefused: 'GitHub rechazó esa sesión: es incorrecta, venció o fue revocada',
-    connectUnavailable: 'Esa sesión no está disponible en este equipo',
+    connectNothing: 'No se encontró una sesión de GitHub en este equipo',
     connectNoStore:
       'Este equipo no tiene almacenamiento protegido, así que no se puede guardar un token',
     connectFailed: 'No se pudo conectar',
@@ -665,7 +688,8 @@ export const shipStrings = defineStrings({
     noMatches: 'Ningún archivo coincide',
     loadFailed: 'No se pudieron leer los cambios',
     retry: 'Reintentar',
-    unified: 'Unificado',
+    viewOptions: 'Opciones de vista',
+    wrapLines: 'Ajustar líneas largas',
     split: 'Lado a lado',
     ignoreWhitespace: 'Ocultar cambios de espacios',
     findInDiff: 'Buscar en el diff',
@@ -718,7 +742,6 @@ export const shipStrings = defineStrings({
     couldNot: 'No se pudo hacer',
     openFailed: 'No se pudo abrir el archivo',
     undoTurn: 'Deshacer los cambios de este turno',
-    undoTurnShort: 'Deshacer este turno',
     undoTurnTitle: '¿Deshacer los cambios de este turno?',
     undoTurnBody: (changed: number, created: number) => {
       const back =
@@ -790,9 +813,21 @@ export const shipStrings = defineStrings({
     checkSkipped: 'Omitida',
     checkNeutral: 'Neutral',
     fixWithAgent: 'Arreglar con el agente',
-    fixRequest: (name: string, number: number, url: string) =>
-      `La verificación «${name}» falla en el pull request #${number} (${url}). Averigua por qué, arréglala, haz commit y push a la misma rama.`,
-    fixLog: 'El final de su registro:',
+    fixAll: 'Arreglar todo',
+    sendAgain: 'Enviar de nuevo',
+    failedChecks: (count: number) =>
+      count === 1 ? '1 verificación fallida' : `${count} verificaciones fallidas`,
+    reviewsCount: (count: number) => (count === 1 ? '1 revisión' : `${count} revisiones`),
+    commentsCount: (count: number) => (count === 1 ? '1 comentario' : `${count} comentarios`),
+    workIntro: (number: number, url: string) =>
+      `Esto está pendiente en el pull request #${number} (${url}).`,
+    workConflicts: (base: string) =>
+      `Tiene conflictos con ${base}. Trae ${base} a esta rama y resuélvelos conservando la intención de ambos lados.`,
+    workCheck: (name: string) => `La verificación «${name}» falla`,
+    workReview: (author: string) => `${author} lo revisó`,
+    workThread: (author: string, where: string) => `${author} en ${where}`,
+    workComment: (author: string) => `${author} comentó`,
+    workEnd: 'Atiéndelo, después haz commit y push a la misma rama.',
     sentToAgent: 'Enviado al agente',
     checkPage: 'Abrir la verificación en GitHub',
     conversation: 'Conversación',
@@ -807,23 +842,39 @@ export const shipStrings = defineStrings({
     commentPlaceholder: 'Escribir un comentario',
     comment: 'Comentar',
     sendToAgent: 'Enviar al agente',
-    commentRequest: (author: string, where: string, body: string) =>
-      `${author} comentó en ${where} del pull request:\n\n${body}\n\nAtiéndelo, haz commit y push a la misma rama.`,
-    reviewRequest: (author: string, body: string) =>
-      `${author} revisó el pull request:\n\n${body}\n\nAtiéndelo, haz commit y push a la misma rama.`,
-    commentOnPr: (author: string, body: string) =>
-      `${author} comentó en el pull request:\n\n${body}\n\nAtiéndelo, haz commit y push a la misma rama.`,
     mergeHeadChanged:
       'Llegaron commits nuevos desde que se leyó. No se fusionó nada; conviene mirar de nuevo.',
     mergeMethodRefused: 'El repositorio no permite esa forma de fusionar',
     someone: 'Alguien',
-    conflictsTitle: 'Esta rama tiene conflictos',
-    conflictsLine: (base: string) => `No se puede fusionar en ${base} hasta resolverlos`,
     resolveWithAgent: 'Resolver con el agente',
-    resolveRequest: (number: number, base: string) =>
-      `El pull request #${number} tiene conflictos con ${base}. Trae ${base} a esta rama, resuelve los conflictos conservando la intención de ambos lados, haz commit y push.`,
-    behindTitle: (base: string) => `Esta rama está por detrás de ${base}`,
-    behindLine: 'Actualizarla para probar la fusión contra los últimos commits',
+    nextConflicts: (base: string) => `Conflictos con ${base}`,
+    nextChecksFailed: (count: number) =>
+      count === 1 ? 'Falló una verificación' : `Fallaron ${count} verificaciones`,
+    nextWorking: 'El agente se está ocupando',
+    nextNotPushed: 'Hay cambios que aún no están en el pull request',
+    nextBehind: (base: string) => `Por detrás de ${base}`,
+    nextChecksRunning: 'Las verificaciones están en curso',
+    nextWaiting: 'Se fusiona cuando pasen las verificaciones',
+    nextSettling: 'Leyendo las verificaciones',
+    nextReady: 'Listo para fusionar',
+    checksOf: (passed: number, total: number) => `${passed} de ${total} pasaron`,
+    allPassed: (count: number) =>
+      count === 1 ? 'Pasó la verificación' : `Pasaron las ${count} verificaciones`,
+    approvedBy: (who: string) => `aprobado por ${who}`,
+    mergeWhenPassed: 'Fusionar cuando pasen',
+    mergeWhenTitle: (number: number) =>
+      `¿Fusionar el pull request #${number} cuando pasen sus verificaciones?`,
+    mergeWhenBody: (method: string, base: string, branch: string, deletes: boolean) =>
+      deletes
+        ? `${method} en ${base}. La rama ${branch} se elimina en GitHub. Un commit nuevo lo cancela.`
+        : `${method} en ${base}. Un commit nuevo lo cancela.`,
+    keepOpen: 'No fusionar',
+    moreChecks: (count: number) =>
+      count === 1 ? '1 verificación más' : `${count} verificaciones más`,
+    moreOnPr: 'Más',
+    copyLink: 'Copiar enlace',
+    linkCopied: 'Enlace copiado',
+    pullNumber: (number: number) => `Pull request #${number}`,
     updateBranch: 'Actualizar rama',
     branchUpdated: 'Rama actualizada',
     readyForReview: 'Listo para revisión',
@@ -839,7 +890,6 @@ export const shipStrings = defineStrings({
     blockedBlocked: 'Una regla del repositorio lo bloquea',
     blockedUnknown: 'GitHub aún está calculando si se puede fusionar',
     blockedClosed: 'Está cerrado',
-    readyToMerge: 'Listo para fusionar',
     closedLine: 'Cerrado sin fusionar',
     archiveThread: 'Archivar hilo',
     watch: 'Cuando necesite atención',

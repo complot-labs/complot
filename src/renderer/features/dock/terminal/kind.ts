@@ -34,7 +34,10 @@ import { lostWords, terminalTabStrings } from './strings';
  * thread and outlive the tab's body, the panel and the window.
  */
 
-/** A terminal tab in the strip: its session's name and what runs in it, known without its view. */
+/**
+ * A terminal tab in the strip. It is called what the menu that opened it calls it, whatever shell
+ * runs in it; the shell, its folder and what runs there are its tooltip, known without its view.
+ */
 function useTerminalLook(tab: DockTab): TabLook {
   const fallback = useStrings(dockStrings).terminal;
   const { sessions } = useSessions();
@@ -43,12 +46,12 @@ function useTerminalLook(tab: DockTab): TabLook {
   const front = sessions.get(focusedSession(state) ?? '') ?? infos[0];
   if (front === undefined) return { title: fallback, icon: 'terminal' };
   const running = isBusy(front) ? front : infos.find(isBusy);
-  const folder = folderOf(front);
+  const place = `${front.title} · ${folderOf(front)}`;
   return {
-    title: front.title,
+    title: fallback,
     icon: 'terminal',
     mark: tabMark(infos, endedByPerson),
-    tip: running === undefined ? folder : `${folder} — ${commandLabel(running)}`,
+    tip: running === undefined ? place : `${place} — ${commandLabel(running)}`,
   };
 }
 

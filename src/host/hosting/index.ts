@@ -41,10 +41,17 @@ export default defineDomain('hosting', {
       sources: () => service.sources(),
       connect: (params) => {
         const p = record(params);
-        const source = oneOf(p.source, 'source', ['gh', 'git', 'token'] as const);
+        const source = oneOf(p.source, 'source', [
+          'computer',
+          'browser',
+          'gh',
+          'git',
+          'token',
+        ] as const);
         const token = p.token === null || p.token === undefined ? null : str(p.token, 'token', 512);
         return service.connect(source, token);
       },
+      cancelConnect: () => service.cancelConnect(),
       disconnect: () => service.disconnect(),
       repository: (params) => service.repository(folderPath(record(params).folder)),
       pullRequestForBranch: (params) => {

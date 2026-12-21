@@ -7,7 +7,7 @@
  * Optional values are `null`; times are epoch milliseconds.
  */
 
-import type { RepoRef } from './hosting';
+import type { MergeMethod, RepoRef } from './hosting';
 import { choice, flag, integer, type SettingSpec } from './setting';
 
 /**
@@ -47,6 +47,21 @@ export interface WatchAction {
   readonly at: number;
 }
 
+/**
+ * The person's word that a thread's pull request is merged as soon as its
+ * checks pass. It is for one commit: a new one takes it back, and so does
+ * anything that needs the person (a failed check, requested changes, a conflict).
+ */
+export interface PendingMerge {
+  readonly threadId: string;
+  readonly repo: RepoRef;
+  readonly number: number;
+  readonly method: MergeMethod;
+  /** The commit the person agreed to merge. */
+  readonly headSha: string;
+  readonly at: number;
+}
+
 /** A remembered answer per project id (or per folder for a thread outside a project). */
 const defaultBranch: SettingSpec<Readonly<Record<string, DefaultBranchChoice>>> = {
   default: {},
@@ -77,6 +92,8 @@ export const shipSettings = {
   defaultBranch,
   /** Two columns in the diff viewer when the panel is wide enough. */
   diffSplit: flag(false),
+  /** Long lines wrap: `auto` where the room is narrow (under 640 px), or always, or never. */
+  diffWrap: choice(['auto', 'on', 'off'] as const, 'auto'),
   /** Hide changes that are only whitespace. */
   diffIgnoreWhitespace: flag(false),
 };
@@ -94,9 +111,26 @@ export interface ShipDomain {
      * waits until this has not been said for a few seconds.
      */
     typing: { params: { readonly threadId: string }; result: void };
+    /** The merge a thread's pull request waits for, if the person asked for one. */
+    pendingMerge: { params: { readonly threadId: string }; result: PendingMerge | null };
+    /** Merges it when its checks pass (at once, when they have). Asked and confirmed by the person. */
+    mergeWhenPassed: {
+      params: {
+        readonly threadId: string;
+        readonly repo: RepoRef;
+        readonly number: number;
+        readonly method: MergeMethod;
+        /** Refuse if the head moved since the person looked. */
+        readonly expectedHead: string;
+      };
+      result: PendingMerge | null;
+    };
+    /** Takes that word back. */
+    dropPendingMerge: { params: { readonly threadId: string }; result: void };
   };
   events: {
     watchChanged: ThreadWatch;
+    pendingMergeChanged: { readonly threadId: string; readonly merge: PendingMerge | null };
     acted: WatchAction;
     /** A pull request seen in the thread's own output was linked to it. */
     linked: { readonly threadId: string; readonly repo: RepoRef; readonly number: number };

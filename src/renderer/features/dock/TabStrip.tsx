@@ -300,6 +300,7 @@ function StripTab({
         data-tab={tab.id}
         data-kind={tab.kind}
         data-mark={mark ?? undefined}
+        data-named={look.named === true ? '' : undefined}
         data-dragging={dragging ? '' : undefined}
         onPointerDown={onPointerDown}
         onClick={onPress}

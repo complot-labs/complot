@@ -3,6 +3,7 @@ import { serverWords } from '../../shared/expo';
 import {
   addressesIn,
   originOf,
+  type PreviewOffers,
   type PreviewServerStatus,
   type PreviewState,
   type PreviewTarget,
@@ -12,8 +13,8 @@ import {
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
 import * as v from '../sessions/engine/validate';
-import { readFolder } from './folder';
-import { keyOf, PreviewFollower } from './follower';
+import { readFolder, webProjectFor } from './folder';
+import { keyOf, PreviewFollower, terminalAddresses } from './follower';
 import { PageServers } from './pages';
 import {
   ancestry,
@@ -195,6 +196,35 @@ export default defineDomain('preview', {
     const threadIdOf = (params: unknown): string => v.id(v.record(params).threadId, 'threadId');
 
     return {
+      offers: async (params): Promise<PreviewOffers> => {
+        const threadId = threadIdOf(params);
+        const thread = sessions.thread({ id: threadId });
+        if (thread === null || thread.scope.kind === 'agent') return { running: [], start: null };
+        const { target } = load(threadId);
+        const known = [
+          ...terminalAddresses(terminal.list(), threadId, thread.cwd),
+          ...(target?.kind === 'server' ? [target.url] : []),
+        ];
+        const byOrigin = new Map(known.map((url) => [originOf(url) ?? url, url]));
+        const urls = [...byOrigin.values()].slice(0, 6);
+        const answers = await Promise.all(urls.map((url) => look(url)));
+        const running = urls.filter((_, index) => answers[index] === 'page');
+        if (running.length > 0) return { running, start: null };
+        const project = await webProjectFor(thread.cwd, []);
+        return {
+          running,
+          start:
+            project === null
+              ? null
+              : {
+                  kind: 'start',
+                  root: project.root,
+                  name: project.name,
+                  script: project.script,
+                  command: project.command,
+                },
+        };
+      },
       state: async (params) => {
         const threadId = threadIdOf(params);
         const state = load(threadId);

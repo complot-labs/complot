@@ -66,8 +66,18 @@ export interface PreviewServerStatus {
   readonly words: readonly string[];
 }
 
+/** What an empty page tab can open for its thread right now. */
+export interface PreviewOffers {
+  /** Addresses of the thread's own servers that answer with a page, the newest first. */
+  readonly running: readonly string[];
+  /** The thread's web project and the script that starts its server; null when one answers already. */
+  readonly start: Extract<PreviewTarget, { kind: 'start' }> | null;
+}
+
 export interface PreviewDomain {
   methods: {
+    /** Asked when a page tab with no page comes to the front. Only this thread's own servers. */
+    offers: { params: { readonly threadId: string }; result: PreviewOffers };
     /** What the thread's preview is now (a page file's address is made live again). */
     state: { params: { readonly threadId: string }; result: PreviewState };
     /** The person closed the preview (or opened it again). */

@@ -15,8 +15,9 @@
 @layer components {
   /* ── The strip: tabs that scroll, then the add glyph ──────────────────── */
   .dock-strip {
-    /* Where a long name stops. */
-    --dock-tab-max: calc(var(--space-48) * 5);
+    /* Where a long name stops, and the one width of a tab named after what it holds. */
+    --dock-tab-max: calc(var(--space-40) * 4);
+    --dock-tab-named: calc(var(--space-32) * 4);
     /* How much of an end fades while tabs are scrolled out behind it. */
     --dock-fade: var(--space-24);
     display: flex;
@@ -63,6 +64,18 @@
     max-width: var(--dock-tab-max);
     /* Brought into view, it stops clear of the fade. */
     scroll-margin-inline: var(--dock-fade);
+    /*
+     * A page's or a file's own name changes in place (another page, the next file of the tree):
+     * these tabs share one width, so the tabs after them stay where they are.
+     */
+    &[data-named] {
+      width: var(--dock-tab-named);
+      justify-content: flex-start;
+      & > .ui-label {
+        flex: 1;
+        text-align: start;
+      }
+    }
   }
   .dock-tab {
     position: relative;
@@ -195,6 +208,7 @@
   /* Narrow: only the tab in front keeps its words; the others are their glyph. */
   @container panel (width < 560px) {
     .dock-tab:not([aria-selected="true"]) {
+      width: auto;
       padding-inline: var(--space-6);
 
       & > .ui-label,

@@ -9,6 +9,7 @@ import type { Database } from '../kernel/database';
 import type { Migration } from '../kernel/migrations';
 import type { SessionsEvent } from '../sessions/engine/service';
 import { pullRequestNumbers } from './links';
+import { mergeLaterMigration } from './merge-later';
 import { shipStrings } from './strings';
 
 type Events = ShipDomain['events'];
@@ -46,6 +47,7 @@ export const shipMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  mergeLaterMigration,
 ];
 
 export interface WatchSessions {
@@ -294,12 +296,25 @@ export class ShipWatch {
     }
   }
 
+  /** A merge the person asked for did not happen, and nothing else in the thread says why. */
+  notMerged(threadId: string, repo: RepoRef, number: number, why: 'moved' | 'refused'): void {
+    if (this.#stopped || this.#o.sessions.thread({ id: threadId }) === null) return;
+    const s = shipStrings[this.#o.settings.language()];
+    this.#note(
+      threadId,
+      'warn',
+      'pullRequest.notMerged',
+      why === 'moved' ? s.notMergedMoved(number) : s.notMergedRefused(number),
+      { repo, number },
+    );
+  }
+
   #note(
     threadId: string,
     level: Notice['level'],
     code: string,
     text: string,
-    notice: WatchNotice,
+    notice: Pick<WatchNotice, 'repo' | 'number'>,
   ): void {
     try {
       this.#o.sessions.note(threadId, {
