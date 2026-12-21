@@ -154,6 +154,11 @@ export const PANEL_LOOKS = [
   'console',
 ] as const;
 
+/** A `panel` grant: its options name the Code thread whose side panel it sees. */
+function inPanel(options: BrowserToolOptions): options is BrowserToolOptions & { thread: string } {
+  return typeof options.thread === 'string';
+}
+
 type Strings = Translation<(typeof browserStrings)['en']>;
 type Context = ToolCallContext<BrowserToolOptions>;
 type Input = Readonly<Record<string, unknown>>;
@@ -776,7 +781,7 @@ export class BrowserTools {
           'Lists the tabs of this thread’s side panel that can be looked at: the person’s pages beside the chat.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true },
-        run: (_input, context) => this.#panelList(context),
+        run: async (_input, context) => this.#panelList(context),
       },
       reused('read'),
       reused('text'),
@@ -972,7 +977,7 @@ export class BrowserTools {
       await this.#gateNavigation(url, context);
       const existing = requested ?? state.tabId;
       // A side panel's page is the person's to open: the tool goes to an address in one of them.
-      if (existing === null && context.options.thread === null) {
+      if (existing === null && !inPanel(context.options)) {
         const tab = await core.open(context.options.profile, url, 'agent');
         state.tabId = tab.id;
         core.agentActing(tab.id, agentOf(context), `Opening ${hostOf(url)}`);
@@ -1468,7 +1473,7 @@ export class BrowserTools {
         };
         params.captureBeyondViewport = true;
         what = `part ${index} of ${parts} of the page (one screen each, from its top)`;
-      } else if (ref === null && context.options.thread !== null && parts > 1) {
+      } else if (ref === null && inPanel(context.options) && parts > 1) {
         what = `what is in view (the page is ${parts} screens tall; part 2 is the screen below the first)`;
       }
       if (ref !== null) {
@@ -1644,7 +1649,7 @@ export class BrowserTools {
   }
 
   #ownTab(tabId: string, options: BrowserToolOptions): EngineTab {
-    if (options.thread !== null) {
+    if (inPanel(options)) {
       const entry = this.#panelEntries(options).find(({ tab }) => tab.id === tabId);
       if (entry === undefined) {
         throw new ToolError(
@@ -1665,9 +1670,10 @@ export class BrowserTools {
    * own browser that are open now. Never an agent's page, a watch's, or another thread's.
    */
   #panelEntries(options: BrowserToolOptions): { page: PanelPage; tab: EngineTab }[] {
-    if (options.thread === null) return [];
+    const thread = inPanel(options) ? options.thread : null;
+    if (thread === null) return [];
     const entries: { page: PanelPage; tab: EngineTab }[] = [];
-    for (const page of this.#o.panelPages?.(options.thread) ?? []) {
+    for (const page of this.#o.panelPages?.(thread) ?? []) {
       const tab = this.#o.core.engineTab(page.tabId);
       if (tab === null || tab.profile !== 'person' || tab.openedBy === 'watch') continue;
       if (!entries.some((entry) => entry.tab.id === tab.id)) entries.push({ page, tab });
@@ -1677,14 +1683,14 @@ export class BrowserTools {
 
   /** The agent's pages: a watch's own page is never one of them (`watch-pages.ts`). */
   #agentTabs(options: BrowserToolOptions): EngineTab[] {
-    if (options.thread !== null) return this.#panelEntries(options).map(({ tab }) => tab);
+    if (inPanel(options)) return this.#panelEntries(options).map(({ tab }) => tab);
     return this.#o.core
       .listSync()
       .filter((tab) => tab.profile === options.profile && tab.openedBy !== 'watch');
   }
 
   #fallbackTab(options: BrowserToolOptions): EngineTab | null {
-    if (options.thread !== null) {
+    if (inPanel(options)) {
       const entries = this.#panelEntries(options);
       return (entries.find(({ page }) => page.shown) ?? entries.at(-1))?.tab ?? null;
     }
@@ -1694,7 +1700,7 @@ export class BrowserTools {
 
   #tabFor(context: Context, requested: string | null): EngineTab {
     const state = this.#state(context);
-    const panel = context.options.thread !== null;
+    const panel = inPanel(context.options);
     // In a side panel, "the page" is the one the person has in front of them.
     const id = requested ?? (panel ? null : state.tabId);
     if (id !== null) {
@@ -1741,7 +1747,7 @@ export class BrowserTools {
         core.agentActing(tab.id, agentOf(context), label);
         // A side panel's page still loading is looked at once it has loaded, or as it is.
         let loading = false;
-        if (!acts && context.options.thread !== null && current.loading) {
+        if (!acts && inPanel(context.options) && current.loading) {
           current = await this.#waitLoad(tab.id, context.signal, false, LOOK_LOAD_MS);
           loading = current.loading;
         }
@@ -1860,7 +1866,7 @@ export class BrowserTools {
     const profile = context.options.profile;
     const rule = call.origin === null ? null : this.#o.sites.rule(profile, call.origin);
     const site = call.origin === null ? null : siteOf(call.origin);
-    if (context.options.thread !== null) {
+    if (inPanel(context.options)) {
       // The coding tool asked by its own access mode before this call ran: the app adds no
       // card. A site the person blocked stays blocked.
       if (rule === 'deny') {

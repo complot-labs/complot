@@ -252,7 +252,7 @@ async function allow(): Promise<string> {
   const index = labels.findIndex(
     (label) => /allow|once|yes/i.test(label) && !/always|never/i.test(label),
   );
-  const at = index >= 0 ? index : 0;
+  const at = Math.max(index, 0);
   await buttons.nth(at).click();
   return labels[at] ?? '';
 }

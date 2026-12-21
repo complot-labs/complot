@@ -49,8 +49,8 @@ import {
   shownAddress,
 } from './address';
 import { CaptureLayer } from './CaptureLayer';
-import { LookReason, SidePointer } from './Looking';
 import { type Area, captureName, type Size } from './capture';
+import { LookReason, SidePointer } from './Looking';
 import { forgetPage, putPage, usePage } from './pages';
 import { cropToPng } from './picture';
 import { requestUrl } from './route';
