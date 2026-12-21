@@ -4,6 +4,7 @@
  * the keyboard, and are never typed on the screen, so nothing reaches another program.
  */
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import type { ElectronApplication } from '@playwright/test';
 
 /** Posts window messages to one window: keys (WM_CHAR) and presses (WM_LBUTTONDOWN/UP). */
 const POSTER = `
@@ -29,6 +30,14 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   [Console]::Out.WriteLine("done $($p[0])")
 }
 `;
+
+/** The app's main window handle, as the poster names it. */
+export function windowHandle(app: ElectronApplication): Promise<string> {
+  return app.evaluate(({ BrowserWindow }) => {
+    const handle = BrowserWindow.getAllWindows()[0]?.getNativeWindowHandle();
+    return handle === undefined ? '0' : handle.readBigUInt64LE(0).toString();
+  });
+}
 
 export class Poster {
   readonly #child: ChildProcessWithoutNullStreams;

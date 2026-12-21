@@ -49,6 +49,7 @@ import { can, sendKind, splitControls, whyNot } from './controls/model';
 import type { ControlScope } from './controls/parts';
 import { SendButton } from './controls/SendButton';
 import { Editor } from './Editor';
+import { onThreadChange } from './editor/carry';
 import type { CoreListener, EditorCore } from './editor/core';
 import {
   attachmentCount,
@@ -143,6 +144,12 @@ export interface ComposerProps {
   readonly recall?: readonly (string | ComposerDraft)[];
   /** Read when `threadId` changes, never in between. Unknown data is fine: it is checked. */
   readonly initialDraft?: unknown;
+  /**
+   * The draft `threadId` was just made from by this composer's own Send (a new thread's
+   * draft, as the thread it started takes its place). The box then keeps what it holds
+   * instead of loading `initialDraft`: what was typed after Send is not lost.
+   */
+  readonly carriedFrom?: string;
   /** The draft changed (debounced; at once when it is sent or cleared). `null`: nothing to keep. */
   readonly onDraftChange?: (draft: ComposerDraft | null, threadId: string) => void;
   /** Sends. A promise keeps the button in its sending state; a rejection puts the message back. */
@@ -382,11 +389,24 @@ export function Composer(props: ComposerProps) {
   );
 
   // The thread: load its draft; hand the last one back when leaving it.
+  const shownThread = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the draft is read when the thread changes, never in between
   useEffect(() => {
     const editor = core.current;
     if (editor === null) return;
     editorRoot.current = editor.root;
+    const previous = shownThread.current;
+    shownThread.current = threadId;
+    const change = { previous, next: threadId, carriedFrom: live.current.carriedFrom };
+    if (previous !== null && onThreadChange(change) === 'keep') {
+      // The thread this box's Send made: what was typed since stays, as this thread's draft.
+      live.current.onDraftChange?.(null, previous);
+      if (!isBlankDoc(docNow.current)) {
+        draftDirty.current = true;
+        flushDraft(threadId);
+      }
+      return () => flushDraft(threadId);
+    }
     loading.current = true;
     editor.reset(fromDraft(parseDraft(live.current.initialDraft)));
     loading.current = false;
