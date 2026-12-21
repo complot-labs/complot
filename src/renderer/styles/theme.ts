@@ -32,11 +32,17 @@ const REPAINTS: ReadonlySet<AppearanceAttribute> = new Set([
 ]);
 
 /**
- * What the accent changes and nothing the system draws depends on: the caption buttons and the
- * window's own color come from the surfaces and the inks, never from the accent. A change of
- * only these is not read back for the native chrome (that read forces a style and a layout).
+ * What nothing the system draws depends on: the caption buttons and the window's own color come
+ * from the surfaces and the inks, never from the accent, and are the same whether the window is
+ * the active one or not. A change of only these is not read back for the native chrome (that
+ * read forces a style and a layout of the whole page).
  */
-const ACCENT_ONLY: ReadonlySet<string> = new Set(['accent', '--seed-accent', '--on-accent']);
+const NOT_CHROME: ReadonlySet<string> = new Set([
+  'accent',
+  '--seed-accent',
+  '--on-accent',
+  'active',
+]);
 
 /**
  * A custom accent shown before it is stored: while the person drags the color, the window takes
@@ -72,7 +78,7 @@ export function applyAppearance(): void {
   let repaint = false;
   let chrome = false;
   const touched = (name: string): void => {
-    if (!ACCENT_ONLY.has(name)) chrome = true;
+    if (!NOT_CHROME.has(name)) chrome = true;
   };
   for (const [name, value] of Object.entries(attributes) as [AppearanceAttribute, string][]) {
     if (root.dataset[name] === value) continue;
@@ -96,7 +102,10 @@ export function applyAppearance(): void {
   }
   root.lang = getSetting('general.language');
 
-  if (chrome) sendChrome();
+  if (chrome || readChromes === null) {
+    readChromes = readChrome();
+    sendChrome();
+  }
 }
 
 /**
@@ -135,9 +144,17 @@ export function previewAccent(color: string | undefined): void {
 
 /** The colors last handed to the system, so the same ones are never sent twice. */
 let sentChrome = '';
+/**
+ * The native colors as the appearance makes them, plain and under a dialog's scrim: read
+ * once per change of appearance, so a dialog that opens or closes only hands the system the
+ * other pair, with nothing on the page restyled or read.
+ */
+let readChromes: { readonly plain: WindowChrome; readonly veiled: WindowChrome } | null = null;
+let veiled = false;
 
 function sendChrome(): void {
-  const chrome = readChrome();
+  if (readChromes === null) return;
+  const chrome = veiled ? readChromes.veiled : readChromes.plain;
   const key = JSON.stringify(chrome);
   if (key === sentChrome) return;
   sentChrome = key;
@@ -180,9 +197,9 @@ function installTrackers(): void {
   window.addEventListener('keydown', () => setInput('key'), { capture: true });
   window.addEventListener('pointerdown', () => setInput('pointer'), { capture: true });
   // The scrim of a dialog reaches the caption buttons, which the system draws: they are told.
-  onModalChange(({ veiled }) => {
-    if (veiled) root.dataset.veiled = '';
-    else delete root.dataset.veiled;
+  // Only them: the page itself is not touched, so a dialog costs its own drawing and its scrim.
+  onModalChange((state) => {
+    veiled = state.veiled;
     sendChrome();
   });
   window.addEventListener('focus', applyAppearance);
@@ -200,10 +217,16 @@ function installTrackers(): void {
 export async function prepareAppearance(timeoutMs = 800): Promise<void> {
   installTrackers();
   applyAppearance();
-  const family = getComputedStyle(root).fontFamily.split(',')[0]?.trim() ?? '';
-  const fonts = Promise.all(
-    ['400', '500', '600'].map((weight) => document.fonts.load(`${weight} 13px ${family}`)),
-  );
+  const style = getComputedStyle(root);
+  const first = (stack: string): string => stack.split(',')[0]?.trim() ?? '';
+  const family = first(style.fontFamily);
+  // The code face too: a path or a block of code in the conversation is on the first picture,
+  // and a face that is not loaded yet draws nothing at all for that moment (`font-display: block`).
+  const mono = first(style.getPropertyValue('--font-mono'));
+  const fonts = Promise.all([
+    ...['400', '500', '600'].map((weight) => document.fonts.load(`${weight} 13px ${family}`)),
+    ...(mono === '' ? [] : [document.fonts.load(`400 13px ${mono}`)]),
+  ]);
   await Promise.race([fonts, new Promise((done) => setTimeout(done, timeoutMs))]).catch(
     () => undefined,
   );
@@ -248,8 +271,8 @@ export function isFontInstalled(family: string): boolean {
   );
 }
 
-/** Resolves tokens to concrete colors and sizes the native side understands. */
-function readChrome(): WindowChrome {
+/** Resolves tokens to concrete colors and sizes the native side understands, plain and veiled. */
+function readChrome(): { readonly plain: WindowChrome; readonly veiled: WindowChrome } {
   const probe = document.createElement('div');
   probe.style.position = 'absolute';
   probe.style.visibility = 'hidden';
@@ -259,14 +282,19 @@ function readChrome(): WindowChrome {
     probe.style.color = `var(${token})`;
     return toRgba(getComputedStyle(probe).color);
   };
-  const chrome: WindowChrome = {
+  const plain: WindowChrome = {
     overlayColor: color('--native-caption-bg'),
     symbolColor: color('--native-caption-fg'),
     backgroundColor: color('--native-window-bg'),
     overlayHeight: probe.getBoundingClientRect().height,
   };
+  const veiledChrome: WindowChrome = {
+    ...plain,
+    overlayColor: color('--native-caption-bg-veiled'),
+    symbolColor: color('--native-caption-fg-veiled'),
+  };
   probe.remove();
-  return chrome;
+  return { plain, veiled: veiledChrome };
 }
 
 const probeCanvas = document.createElement('canvas');

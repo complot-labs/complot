@@ -650,6 +650,13 @@
   --native-caption-bg: var(--bg-window);
   --native-caption-fg: var(--text-2);
   --native-window-bg: var(--bg-window-solid);
+  /*
+   * While a dialog's scrim is up, the caption buttons (drawn by the system over the page, in a
+   * color the app hands it) take the veiled colors too: the veil is one, to the corner. Read
+   * with the plain ones and handed over as a dialog opens, so the page is never restyled for it.
+   */
+  --native-caption-bg-veiled: color-mix(in srgb, #000 var(--scrim-k), var(--native-caption-bg));
+  --native-caption-fg-veiled: color-mix(in srgb, #000 var(--scrim-k), var(--native-caption-fg));
 }
 
 /* ── Accent presets ───────────────────────────────────────────────────── */
@@ -725,16 +732,6 @@
     inset 0 var(--hair) 0 0 var(--glass-lip), inset 0 calc(-1 * var(--hair)) 0 0 var(--glass-heel),
     inset 0 0 0 var(--hair) var(--glass-ring), 0 0 0 var(--hair) var(--glass-outline);
   --dock-veil: color-mix(in srgb, var(--bg-surface) var(--dock-fade), transparent);
-}
-
-/*
- * While a dialog's scrim is up, the caption buttons (drawn by the system over the page, in a
- * color the app hands it) take the veiled colors too: the veil is one, to the corner. With a
- * window material their background is clear and the page's own scrim shows through.
- */
-:root[data-veiled] {
-  --native-caption-bg: color-mix(in srgb, #000 var(--scrim-k), var(--bg-window));
-  --native-caption-fg: color-mix(in srgb, #000 var(--scrim-k), var(--text-2));
 }
 
 /*
