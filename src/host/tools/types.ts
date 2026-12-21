@@ -227,6 +227,13 @@ export interface ToolsetDefinition<O> {
   /** Checks this toolset's options in a grant. Throws when they are invalid. */
   readonly parseOptions: (raw: unknown) => O;
   readonly tools: readonly ToolDefinition<O>[];
+  /**
+   * The toolset asks nothing itself: these tools (they only look) are let through ahead of
+   * time, by name, and every other tool follows the session's access mode
+   * (`ToolServerRef.allowAhead`). Absent: the toolset is the app's own and asks the person
+   * itself when a call deserves it (`ToolServerRef.own`).
+   */
+  readonly allowAhead?: readonly string[];
   /** A grant that included this toolset was revoked: drop per-session state. */
   readonly onRevoke?: (grant: GrantInfo) => void;
 }

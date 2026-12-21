@@ -220,6 +220,16 @@ describe('tool hub', { timeout: 30_000 }, () => {
     await client.close();
   });
 
+  it('names the tools a toolset that asks nothing itself lets through ahead of time', async () => {
+    const { hub } = setup();
+    hub.register({ ...other, id: 'looks', allowAhead: ['noop'] });
+    const grant = await hub.grant({ sessionKey: 'thread:b', toolsets: ['looks'], label: 'B' });
+    const server = grant.servers[0] as ToolServerRef;
+    // Not the app's own server that asks for itself: its other tools follow the access mode.
+    expect(server.own).toBeUndefined();
+    expect(server.allowAhead).toEqual(['noop']);
+  });
+
   it('refuses requests without a valid token, with a foreign origin or host, or for another toolset', async () => {
     const { hub } = setup();
     const grant = await hub.grant({ sessionKey: 'thread:b', toolsets: ['echo'], label: 'B' });
