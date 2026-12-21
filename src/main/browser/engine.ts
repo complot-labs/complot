@@ -97,7 +97,10 @@ export class BrowserEngine {
       openFromPage: (opener, target) => {
         // A watch's page reads one part of itself: what it would open is never a page of the agent.
         if (opener.openedBy === 'watch') return;
-        this.open(opener.profile, target, 'page', opener.id);
+        const opened = this.open(opener.profile, target, 'page', opener.id);
+        // Opened from a page that holds the keyboard (a link to a new tab the person pressed):
+        // it takes the keyboard as it loads, as the page it came from would have.
+        if (opener.contents?.isFocused() === true) this.#tabs.get(opened.id)?.asked();
       },
       cdpEvent: (source, method, params, sessionId) => {
         if (LOCAL_EVENTS.has(method)) {

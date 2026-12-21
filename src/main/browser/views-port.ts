@@ -130,6 +130,9 @@ export class ViewsPort {
         if (this.#placed.has(message.tabId)) this.#engine.find(message.tabId)?.focus();
         else this.#focusWanted.add(message.tabId);
         return;
+      case 'asked':
+        this.#engine.find(message.tabId)?.asked();
+        return;
       case 'thumb':
         if (this.#engine.find(message.tabId) === undefined) return;
         this.#previews.thumb(
@@ -233,6 +236,8 @@ function parse(raw: unknown): ViewsToMain | null {
     }
     case 'focus':
       return isId(m.tabId) ? { type: 'focus', tabId: m.tabId } : null;
+    case 'asked':
+      return isId(m.tabId) ? { type: 'asked', tabId: m.tabId } : null;
     case 'stillShown':
       return isId(m.tabId) && Number.isInteger(m.token)
         ? { type: 'stillShown', tabId: m.tabId, token: m.token as number }

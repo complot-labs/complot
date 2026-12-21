@@ -6,7 +6,7 @@ import { currentLayout, frontTab, openPanel, rememberTab, showTab } from '../../
 import { readState } from '../../dock/browser/address';
 import { forgetPage, liveUrl } from '../../dock/browser/pages';
 import { addTab, type KindInfo } from '../../dock/model';
-import { changeLayout, deliverRequest, getLayout, giveIntent, loadLayout } from '../../dock/store';
+import { changeLayout, getLayout, giveIntent, loadLayout } from '../../dock/store';
 import { activeThread, type ThreadContext } from '../workbench';
 import { loadPreview, noteTarget, previewOf, setClosed, setMarked } from './store';
 import { readPreviewTab } from './tab-state';
@@ -153,7 +153,11 @@ async function hold(threadId: string, target: PreviewTarget, reload: boolean): P
   if (shown === null || shown === '' || moved(shown, target)) {
     rememberTab(threadId, existing.id, stateFor(target));
     // A page on screen goes to the new address itself; one not loaded opens there when shown.
-    if (live !== null) deliverRequest(threadId, existing.id, { kind: 'browser', url: target.url });
+    if (live !== null && page.tabId !== null) {
+      void host
+        .call('browser.navigate', { tabId: page.tabId, url: target.url })
+        .catch(() => undefined);
+    }
   } else {
     rememberTab(threadId, existing.id, { preview: true, previewStart: undefined });
     if (reload && live !== null && page.tabId !== null) {
@@ -185,11 +189,11 @@ function bringForward(threadId: string, tab: DockTab): void {
   setMarked(threadId, false);
   if (context !== null) {
     openPanel();
-    showTab(context, tab.id, 'ask');
+    showTab(context, tab.id, 'show');
     return;
   }
   // Seen later: the panel is open on it, and its page loads when it is drawn.
-  giveIntent(threadId, tab.id, 'ask');
+  giveIntent(threadId, tab.id, 'show');
   changeLayout(threadId, (layout) => ({ ...layout, open: true, activeId: tab.id }));
 }
 
