@@ -362,8 +362,11 @@ export interface RemoveWorktreeResult {
 
 export interface CleanupResult {
   readonly removed: boolean;
-  /** Why nothing was removed: the policy is off, work would be lost, or it is not a managed worktree. */
-  readonly reason: 'policyOff' | 'unsafe' | 'notManaged' | 'missing' | null;
+  /**
+   * Why nothing was removed: the policy is off, work would be lost, it is not a managed worktree,
+   * it was gone already, or something works in the folder (a terminal, a tool that is leaving).
+   */
+  readonly reason: 'policyOff' | 'unsafe' | 'notManaged' | 'missing' | 'inUse' | null;
   readonly branchDeleted: boolean;
 }
 
@@ -613,8 +616,14 @@ export interface GitDomain {
     /**
      * Sets the folders this peer is looking at (replaces the previous set).
      * Watched folders refresh on file changes and publish `statusChanged`.
+     * `fetch`: the folder of the project on screen, whose remote is fetched
+     * at the setting's period while it is named here. A peer that is not on
+     * screen names none of either.
      */
-    watch: { params: { readonly folders: readonly string[] }; result: void };
+    watch: {
+      params: { readonly folders: readonly string[]; readonly fetch?: string | null };
+      result: void;
+    };
 
     diff: { params: Folder & { readonly scope: DiffScope }; result: DiffSummary };
     fileDiff: {
@@ -653,15 +662,6 @@ export interface GitDomain {
     };
 
     snapshot: { params: Folder & { readonly threadId: string }; result: Snapshot };
-    restoreSnapshot: {
-      params: Folder & { readonly snapshot: string; readonly paths: readonly string[] | null };
-      result: RestoreResult;
-    };
-    /** What `restoreSnapshot` would put back now (a file discarded since is not counted); changes nothing. */
-    previewRestore: {
-      params: Folder & { readonly snapshot: string; readonly paths: readonly string[] | null };
-      result: RestoreResult;
-    };
     pruneSnapshots: {
       params: Folder & { readonly threadIds: readonly string[] };
       result: { readonly removed: number };

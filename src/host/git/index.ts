@@ -73,10 +73,12 @@ export default defineDomain('git', {
       status: (params) => service.status(folderPath(record(params).folder)),
       head: (params) => service.folderHead(folderPath(record(params).folder)),
       watch: (params, peer) => {
-        const folders = strArray(record(params).folders, 'folders', 64);
+        const p = record(params);
+        const folders = strArray(p.folders, 'folders', 64);
         service.watchFor(
           peer.id,
           folders.map((folder) => absolutePath(folder, 'folder')),
+          p.fetch === null || p.fetch === undefined ? null : absolutePath(p.fetch, 'fetch'),
         );
       },
 
@@ -116,22 +118,6 @@ export default defineDomain('git', {
       snapshot: (params) => {
         const p = record(params);
         return service.snapshot(folderPath(p.folder), idSegment(p.threadId, 'threadId'));
-      },
-      restoreSnapshot: (params) => {
-        const p = record(params);
-        return service.restoreSnapshot(
-          folderPath(p.folder),
-          refName(p.snapshot, 'snapshot'),
-          p.paths === null || p.paths === undefined ? null : treePaths(p.paths),
-        );
-      },
-      previewRestore: (params) => {
-        const p = record(params);
-        return service.previewRestore(
-          folderPath(p.folder),
-          refName(p.snapshot, 'snapshot'),
-          p.paths === null || p.paths === undefined ? null : treePaths(p.paths),
-        );
       },
       pruneSnapshots: async (params) => {
         const p = record(params);

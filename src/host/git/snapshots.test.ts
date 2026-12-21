@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { GitServiceOptions } from './service';
 import { gitService, type Sandbox, sandbox } from './testing/sandbox';
 
 const boxes: Sandbox[] = [];
@@ -10,10 +11,10 @@ afterEach(() => {
   for (const box of boxes.splice(0)) box.cleanup();
 });
 
-function setup() {
+function setup(overrides: Partial<GitServiceOptions> = {}) {
   const box = sandbox();
   boxes.push(box);
-  const test = gitService(box);
+  const test = gitService(box, overrides);
   closers.push(test.close);
   return { box, ...test };
 }
@@ -90,12 +91,14 @@ describe('snapshots', { timeout: 60_000 }, () => {
       'modified:keep.txt',
     ]);
 
-    const only = await service.restoreSnapshot(root, snapshot.id, ['keep.txt']);
-    expect(only).toEqual({ restored: ['keep.txt'], removed: [] });
+    const back = (paths: readonly string[] | null) =>
+      service.restoreSnapshots(root, [{ snapshot: snapshot.id, paths }], 'thread-2');
+    const only = await back(['keep.txt']);
+    expect(only).toMatchObject({ restored: ['keep.txt'], removed: [] });
     expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v1\n');
     expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('rewritten\n');
 
-    const all = await service.restoreSnapshot(root, snapshot.id, null);
+    const all = await back(null);
     expect([...all.restored].sort()).toEqual(['README.md', 'src/app.ts']);
     expect(all.removed).toEqual(['added-later.txt']);
     expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('# Test\n\nfirst line\n');
@@ -123,8 +126,92 @@ describe('snapshots', { timeout: 60_000 }, () => {
     expect(box.git(root, 'status', '--porcelain')).toBe(status);
     expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v2\n');
 
-    const done = await service.restoreSnapshot(root, snapshot.id, paths);
-    expect(done).toEqual(preview);
+    const done = await service.restoreSnapshots(root, [{ snapshot: snapshot.id, paths }], 't');
+    expect(done).toMatchObject(preview);
+  });
+
+  it('keeps what a restore overwrites, so the restore itself can be put back', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    box.write(root, 'keep.txt', 'v1\n');
+    const before = await service.snapshot(root, 'thread-6');
+    box.write(root, 'keep.txt', 'v2\n');
+    box.write(root, 'made.txt', 'made\n');
+    box.git(root, 'add', 'keep.txt', 'made.txt');
+    box.write(root, 'README.md', 'mine\n');
+    box.git(root, 'add', 'README.md');
+
+    const paths = ['keep.txt', 'made.txt'];
+    let told: string | null = null;
+    const undone = await service.restoreSnapshots(
+      root,
+      [{ snapshot: before.id, paths }],
+      'thread-6',
+      {
+        unstage: true,
+        keeping: (kept) => {
+          // Told before a file moves, with the ref that holds the state already written.
+          told = kept.id;
+          expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v2\n');
+          expect(box.git(root, 'show', `${kept.id}:made.txt`)).toBe('made');
+        },
+      },
+    );
+    expect(undone.kept?.id).toBe(told);
+    expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v1\n');
+    expect(existsSync(join(root, 'made.txt'))).toBe(false);
+    // What was staged of those files leaves the index; the rest of it stays.
+    expect(box.git(root, 'diff', '--cached', '--name-only')).toBe('README.md');
+
+    const kept = undone.kept?.id ?? '';
+    const back = await service.restoreSnapshots(root, [{ snapshot: kept, paths }], 'thread-6');
+    expect([...back.restored].sort()).toEqual(paths);
+    expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v2\n');
+    expect(readFileSync(join(root, 'made.txt'), 'utf8')).toBe('made\n');
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('mine\n');
+  });
+
+  it('moves a file its snapshot could not hold out of the way before writing over it', async () => {
+    const trashed: string[] = [];
+    const { box, service } = setup({
+      os: {
+        trash: async (path: string) => {
+          trashed.push(path);
+          rmSync(path, { recursive: true, force: true });
+        },
+      } as never,
+    });
+    const root = box.repo();
+    box.write(root, 'data.bin', 'small\n');
+    box.write(root, 'notes.txt', 'first\n');
+    const before = await service.snapshot(root, 'thread-7');
+    // Too large for a snapshot now, and ignored now: neither would be in what is kept.
+    box.write(root, 'data.bin', Buffer.alloc(21 * 1024 * 1024, 1));
+    box.write(root, '.git/info/exclude', 'notes.txt\n');
+    box.write(root, 'notes.txt', 'written since\n');
+
+    const paths = ['data.bin', 'notes.txt'];
+    await service.restoreSnapshots(root, [{ snapshot: before.id, paths }], 'thread-7');
+    expect(trashed.map((path) => basename(path)).sort()).toEqual(paths);
+    expect(statSync(join(root, 'data.bin')).size).toBe(6);
+    expect(readFileSync(join(root, 'notes.txt'), 'utf8')).toBe('first\n');
+  });
+
+  it('touches nothing when no file is named or a thread works in the folder', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    const before = await service.snapshot(root, 'thread-8');
+    box.write(root, 'README.md', 'rewritten\n');
+    const none = await service.restoreSnapshots(root, [{ snapshot: before.id, paths: [] }], 'x');
+    expect(none).toEqual({ restored: [], removed: [], kept: null });
+    expect(box.git(root, 'for-each-ref', 'refs/complot/snapshots/x/')).toBe('');
+
+    const release = service.holdFolder(root, 'thread:other');
+    await expect(
+      service.restoreSnapshots(root, [{ snapshot: before.id, paths: null }], 'x'),
+    ).rejects.toMatchObject({ code: 'git.folder_busy' });
+    release();
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toBe('rewritten\n');
   });
 
   it('leaves out huge untracked files and prunes by thread', async () => {
@@ -140,8 +227,8 @@ describe('snapshots', { timeout: 60_000 }, () => {
     expect(box.git(root, 'for-each-ref', '--format=%(refname)', 'refs/complot/')).toMatch(
       /^refs\/complot\/snapshots\/thread-4\//,
     );
-    await expect(service.restoreSnapshot(root, first.id, null)).rejects.toMatchObject({
-      code: 'git.unknown_snapshot',
-    });
+    await expect(
+      service.restoreSnapshots(root, [{ snapshot: first.id, paths: null }], 'thread-3'),
+    ).rejects.toMatchObject({ code: 'git.unknown_snapshot' });
   });
 });

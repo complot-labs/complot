@@ -277,8 +277,8 @@ export const shipStrings = defineStrings({
         changed === 0
           ? ''
           : changed === 1
-            ? '1 file goes back to how it was before the turn. What changed in it since is lost.'
-            : `${changed} files go back to how they were before the turn. What changed in them since is lost.`;
+            ? '1 file goes back to how it was before the turn. What changed in it since goes too.'
+            : `${changed} files go back to how they were before the turn. What changed in them since goes too.`;
       const gone =
         created === 0
           ? ''
@@ -297,6 +297,7 @@ export const shipStrings = defineStrings({
         .filter((part) => part !== '')
         .join(', '),
     turnUndoneTag: 'Undone',
+    redo: 'Redo',
     // Every file of the turn was already put back by hand: the undo has nothing left to do.
     nothingToUndo: 'The files are already as before the turn',
     backToCommits: 'All commits',
@@ -690,8 +691,8 @@ export const shipStrings = defineStrings({
         changed === 0
           ? ''
           : changed === 1
-            ? '1 archivo vuelve a como estaba antes del turno. Lo que cambió en él desde entonces se pierde.'
-            : `${changed} archivos vuelven a como estaban antes del turno. Lo que cambió en ellos desde entonces se pierde.`;
+            ? '1 archivo vuelve a como estaba antes del turno. Lo que cambió en él desde entonces se va también.'
+            : `${changed} archivos vuelven a como estaban antes del turno. Lo que cambió en ellos desde entonces se va también.`;
       const gone =
         created === 0
           ? ''
@@ -713,6 +714,7 @@ export const shipStrings = defineStrings({
         .filter((part) => part !== '')
         .join(', '),
     turnUndoneTag: 'Deshecho',
+    redo: 'Rehacer',
     nothingToUndo: 'Los archivos ya están como antes del turno',
     backToCommits: 'Todos los commits',
 

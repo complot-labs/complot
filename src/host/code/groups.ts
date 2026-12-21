@@ -465,13 +465,14 @@ export class Groups {
           existsSync(workspace.folder)
             ? workspace.folder
             : null;
-        let files = 0;
+        let files: number | null = 0;
         if (folder !== null) {
           files = await git
             .diff(folder, { kind: 'snapshots', from: group.baseCommit, to: null })
             .then(
               (summary) => summary.totals.files,
-              () => 0,
+              // Not read is not empty: the question says so in place of the count.
+              () => null,
             );
         }
         return {

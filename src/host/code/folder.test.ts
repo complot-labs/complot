@@ -1,0 +1,403 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ThreadWorkspace, TurnRecord } from '../../shared/code';
+import type { Contract } from '../../shared/contract';
+import type { WatchNotice } from '../../shared/hosting';
+import { RpcClient } from '../../shared/rpc/client';
+import { createMemoryTransportPair } from '../../shared/rpc/transport';
+import type { Item, Thread } from '../../shared/sessions';
+import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
+import { startKernel } from '../kernel/kernel';
+import { setDriverLoadersForTests } from '../sessions';
+import { createDemoDriver } from '../sessions/drivers/demo';
+import { ShipWatch } from '../ship/watch';
+
+/*
+ * A thread always has its folder, and what is undone in it can be put back: a real host kernel
+ * driven over RPC the way a window does, with the scripted tool and throwaway repositories.
+ */
+
+let box: Sandbox;
+const saved = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+const stops: (() => Promise<void>)[] = [];
+let dataDirs = 0;
+
+beforeAll(() => {
+  box = sandbox();
+  process.env.GIT_CONFIG_GLOBAL = box.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+});
+afterAll(async () => {
+  if (saved.global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+  else process.env.GIT_CONFIG_GLOBAL = saved.global;
+  if (saved.nosystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+  else process.env.GIT_CONFIG_NOSYSTEM = saved.nosystem;
+  // Windows lets go of the stopped host's files a moment later.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      box.cleanup();
+      return;
+    } catch (error) {
+      if (attempt >= 5) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+});
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
+  setDriverLoadersForTests(null);
+  vi.restoreAllMocks();
+});
+
+type Client = RpcClient<Contract>;
+
+/** The app's own watch of pull requests, caught as the host builds it: a merge is told through it. */
+let ship: ShipWatch | null = null;
+
+async function boot(
+  dataDir?: string,
+): Promise<{ client: Client; dataDir: string; stop(): Promise<void> }> {
+  const dir = dataDir ?? join(box.dir, `data-${dataDirs++}`);
+  mkdirSync(dir, { recursive: true });
+  setDriverLoadersForTests({
+    demo: async () => ({ default: (context) => createDemoDriver(context, { delayMs: 1 }) }),
+  });
+  const heard = ShipWatch.prototype.onSessions;
+  vi.spyOn(ShipWatch.prototype, 'onSessions').mockImplementation(function (this: ShipWatch, event) {
+    ship = this;
+    heard.call(this, event);
+  });
+  const kernel = await startKernel({ dataDir: dir, log: silent });
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) return;
+    stopped = true;
+    await kernel.stop();
+  };
+  stops.push(stop);
+  const client = new RpcClient<Contract>({ timeoutMs: 60_000 });
+  const [a, b] = createMemoryTransportPair();
+  kernel.accept(b, { id: 'window:1', kind: 'window' });
+  client.attach(a);
+  return { client, dataDir: dir, stop };
+}
+
+async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
+  const deadline = Date.now() + 90_000;
+  for (;;) {
+    const value = await read();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+const itemsOf = async (client: Client, threadId: string): Promise<readonly Item[]> =>
+  (await client.call('sessions.items', { threadId, beforeSeq: null, limit: 200 })).items;
+
+const workspaceOf = async (client: Client, threadId: string): Promise<ThreadWorkspace> => {
+  const all = await client.call('code.workspaces');
+  const found = all.find((workspace) => workspace.threadId === threadId);
+  if (found === undefined) throw new Error('the workspace is missing');
+  return found;
+};
+
+/** Waits until the thread rests and every turn so far has both its snapshots. */
+const settled = (client: Client, threadId: string, turns: number): Promise<Thread> =>
+  until(async () => {
+    const thread = await client.call('sessions.thread', { id: threadId });
+    if (thread?.state !== 'idle' || thread.queued.length > 0) return undefined;
+    const list = await client.call('code.turns', { threadId });
+    return list.length >= turns && list.every((turn) => turn.after !== null) ? thread : undefined;
+  }, 'the thread to settle');
+
+const start = (
+  client: Client,
+  projectId: string,
+  workspace: 'root' | 'worktree',
+  firstMessage: string,
+) =>
+  client.call('code.startThread', {
+    projectId,
+    workspace,
+    baseRef: null,
+    providerId: 'demo',
+    controls: {},
+    firstMessage,
+    attachments: [],
+  });
+
+const say = (client: Client, threadId: string, text: string) =>
+  client.call('sessions.send', { threadId, text, attachments: [], whenBusy: 'queue' });
+
+/** What the tool heard with its last message: the scripted tool says it back on this word. */
+async function heardWith(client: Client, threadId: string, turns: number): Promise<string> {
+  await say(client, threadId, 'whoami');
+  await settled(client, threadId, turns);
+  const said = (await itemsOf(client, threadId)).flatMap((item) =>
+    item.kind === 'text' ? [item.text] : [],
+  );
+  return said.at(-1) ?? '';
+}
+
+/** A turn that writes files while it runs: the tool stops at an approval meanwhile. */
+async function turnThat(
+  client: Client,
+  threadId: string,
+  write: () => void | Promise<void>,
+): Promise<void> {
+  const waiting = await until(async () => {
+    const thread = await client.call('sessions.thread', { id: threadId });
+    return thread?.state === 'waiting' && thread.pendingRequestId !== null ? thread : undefined;
+  }, 'the approval');
+  await until(async () => {
+    const turns = await client.call('code.turns', { threadId });
+    return turns.at(-1)?.after === null ? true : undefined;
+  }, 'the snapshot before the turn');
+  await write();
+  const request = (await itemsOf(client, threadId)).find(
+    (item) => item.kind === 'request' && item.request.id === waiting.pendingRequestId,
+  );
+  if (request?.kind !== 'request') throw new Error('the approval is missing');
+  const allow = request.request.choices.find((choice) => choice.role === 'allow');
+  await client.call('sessions.answer', {
+    threadId,
+    requestId: request.request.id,
+    answer: { choiceId: allow?.id ?? null, text: null, picks: {} },
+  });
+}
+
+const merged = (threadId: string, headSha: string): WatchNotice =>
+  ({
+    threadId,
+    repo: { host: 'github', owner: 'acme', name: 'widgets' },
+    number: 7,
+    pullRequest: { number: 7, headSha, baseBranch: 'main' },
+    event: { kind: 'merged' },
+  }) as unknown as WatchNotice;
+
+describe('a thread and its folder', { timeout: 240_000 }, () => {
+  it('goes on after its pull request was merged: a folder of its own again, never the project’s', async () => {
+    const { client } = await boot();
+    const repo = box.repo('merge');
+    box.git(repo, 'remote', 'add', 'origin', box.bare('acme', 'merge'));
+    box.git(repo, 'push', '--quiet', '-u', 'origin', 'main');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const started = await start(client, project.id, 'worktree', 'Add a feature');
+    const threadId = started.thread.id;
+    await settled(client, threadId, 1);
+    const folder = (await workspaceOf(client, threadId)).folder ?? '';
+    box.write(folder, 'feature.txt', 'feature\n');
+    box.git(folder, 'add', '--all');
+    box.git(folder, 'commit', '--quiet', '-m', 'Feature');
+    const head = box.git(folder, 'rev-parse', 'HEAD');
+    // Merged on the remote; the project folder has not heard of it.
+    box.git(folder, 'push', '--quiet', 'origin', 'HEAD:main');
+
+    ship?.onNotice(merged(threadId, head));
+    const rested = await until(async () => {
+      const now = await workspaceOf(client, threadId);
+      return now.folder === null ? now : undefined;
+    }, 'the worktree to go');
+    expect(rested).toMatchObject({ state: 'ready', branch: null, failure: null, changes: null });
+    expect(existsSync(folder)).toBe(false);
+
+    const heard = await heardWith(client, threadId, 2);
+    const back = await workspaceOf(client, threadId);
+    expect(back).toMatchObject({ kind: 'worktree', folder, state: 'ready', step: null });
+    expect(back.branch).not.toBeNull();
+    // From the remote's base, which holds what was merged.
+    expect(readFileSync(join(folder, 'feature.txt'), 'utf8')).toBe('feature\n');
+    expect(existsSync(join(repo, 'feature.txt'))).toBe(false);
+    expect((await client.call('sessions.thread', { id: threadId }))?.cwd).toBe(folder);
+    expect(heard).toContain(`on a new branch ${back.branch} from origin/main`);
+    // Said once.
+    expect(await heardWith(client, threadId, 3)).not.toContain('From the app');
+  });
+
+  it('comes back from the archive to its own branch when it is written in', async () => {
+    const { client } = await boot();
+    const repo = box.repo('archive');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const started = await start(client, project.id, 'worktree', 'Work here');
+    const threadId = started.thread.id;
+    await settled(client, threadId, 1);
+    const before = await until(async () => {
+      const now = await workspaceOf(client, threadId);
+      return now.branch !== null && now.branch !== '' ? now : undefined;
+    }, 'the branch');
+    const folder = before.folder ?? '';
+
+    await client.call('code.archive', { threadIds: [threadId], archived: true });
+    await until(async () => (existsSync(folder) ? undefined : true), 'the worktree to go');
+    await client.call('code.archive', { threadIds: [threadId], archived: false });
+    const rested = await until(async () => {
+      const now = await workspaceOf(client, threadId);
+      return now.folder === null ? now : undefined;
+    }, 'the thread to rest');
+    expect(rested).toMatchObject({ state: 'ready', branch: before.branch, failure: null });
+
+    // The branch went with the folder (nothing on it was its own): another takes its name.
+    await say(client, threadId, 'Go on');
+    await settled(client, threadId, 2);
+    const back = await workspaceOf(client, threadId);
+    expect(back).toMatchObject({ kind: 'worktree', folder, state: 'ready' });
+    expect(box.git(folder, 'branch', '--show-current')).toBe(back.branch);
+
+    // Removed from outside the app, with work of its own on the branch: the same one is back.
+    box.write(folder, 'kept.txt', 'kept\n');
+    box.git(folder, 'add', '--all');
+    box.git(folder, 'commit', '--quiet', '-m', 'Kept');
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await say(client, threadId, 'And on');
+    await settled(client, threadId, 3);
+    const again = await workspaceOf(client, threadId);
+    expect(again.branch).toBe(back.branch);
+    expect(existsSync(join(again.folder ?? '', 'kept.txt'))).toBe(true);
+  });
+
+  it('says so when the folder cannot be made, starts nowhere else, and tries again on a press', async () => {
+    const { client } = await boot();
+    const repo = box.repo('broken');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const started = await start(client, project.id, 'worktree', 'Work here');
+    const threadId = started.thread.id;
+    await settled(client, threadId, 1);
+    const folder = (await workspaceOf(client, threadId)).folder ?? '';
+    box.write(folder, 'work.txt', 'work\n');
+    box.git(folder, 'add', '--all');
+    box.git(folder, 'commit', '--quiet', '-m', 'Work');
+    const branch = box.git(folder, 'branch', '--show-current');
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    box.git(repo, 'config', 'filter.fails.smudge', 'false');
+    box.git(repo, 'config', 'filter.fails.required', 'true');
+    mkdirSync(join(repo, '.git', 'info'), { recursive: true });
+    writeFileSync(join(repo, '.git', 'info', 'attributes'), 'work.txt filter=fails\n');
+
+    await say(client, threadId, 'Go on');
+    const failed = await until(async () => {
+      const now = await workspaceOf(client, threadId);
+      return now.state === 'failed' ? now : undefined;
+    }, 'the failure');
+    expect(failed).toMatchObject({ kind: 'worktree', branch });
+    const line = await until(async () => {
+      const found = (await itemsOf(client, threadId)).find(
+        (item) => item.kind === 'notice' && item.notice.code === 'openFailed',
+      );
+      return found?.kind === 'notice' ? found.notice.text : undefined;
+    }, 'the notice');
+    expect(line).toContain('could not be made again');
+    expect(box.git(repo, 'status', '--porcelain')).toBe('');
+
+    rmSync(join(repo, '.git', 'info', 'attributes'));
+    await client.call('code.resolveWorkspace', { threadId, workspace: 'worktree' });
+    const back = await until(async () => {
+      const now = await workspaceOf(client, threadId);
+      return now.state === 'ready' && now.folder !== null ? now : undefined;
+    }, 'the worktree');
+    expect(back.branch).toBe(branch);
+    expect(existsSync(join(back.folder ?? '', 'work.txt'))).toBe(true);
+  });
+
+  it('says it does not know what a worktree git cannot read holds', async () => {
+    const { client } = await boot();
+    const repo = box.repo('unread');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const started = await start(client, project.id, 'worktree', 'Work here');
+    const threadId = started.thread.id;
+    await settled(client, threadId, 1);
+    const folder = (await workspaceOf(client, threadId)).folder ?? '';
+    box.write(folder, 'work.txt', 'not committed\n');
+    const read = async () =>
+      (await client.call('code.removalPreview', { threadIds: [threadId] }))[0]?.worktree;
+    expect(await read()).toMatchObject({ path: folder, uncommitted: 1 });
+    // Git hides its pointer: it is replaced, not written over.
+    rmSync(join(folder, '.git'));
+    writeFileSync(join(folder, '.git'), 'gitdir: C:/nowhere/at/all\n');
+    expect(await read()).toMatchObject({ path: folder, uncommitted: null });
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    expect(await read()).toBeNull();
+  });
+});
+
+describe('undoing the changes of a turn', { timeout: 240_000 }, () => {
+  const undoneOf = async (client: Client, threadId: string): Promise<(string | null)[]> =>
+    (await client.call('code.turns', { threadId })).map((turn: TurnRecord) => turn.undone);
+
+  it('waits for the turn, keeps what it overwrites, tells the tool, and is put back', async () => {
+    const first = await boot();
+    const { client } = first;
+    const repo = box.repo('undo');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const started = await start(client, project.id, 'root', 'Please approve this');
+    const threadId = started.thread.id;
+    const readme = join(repo, 'README.md');
+    let turnId = '';
+    await turnThat(client, threadId, async () => {
+      writeFileSync(readme, 'the turn wrote this\n');
+      writeFileSync(join(repo, 'made.txt'), 'made in the turn\n');
+      turnId = (await client.call('code.turns', { threadId }))[0]?.turnId ?? '';
+      // The agent still works in the folder: nothing is put back under it.
+      await expect(client.call('code.undoTurn', { threadId, turnId })).rejects.toMatchObject({
+        code: 'code.not_ready',
+      });
+      expect(readFileSync(readme, 'utf8')).toBe('the turn wrote this\n');
+    });
+    await settled(client, threadId, 1);
+    // Written by the person after the turn: the undo overwrites it, and keeps it.
+    writeFileSync(readme, 'the turn wrote this\nand the person this\n');
+
+    const undone = await client.call('code.undoTurn', { threadId, turnId });
+    expect(undone).toMatchObject({ restored: ['README.md'], removed: ['made.txt'] });
+    expect(undone.undoId).not.toBeNull();
+    expect(readFileSync(readme, 'utf8')).toBe('# Test\n\nfirst line\n');
+    expect(existsSync(join(repo, 'made.txt'))).toBe(false);
+    expect(await undoneOf(client, threadId)).toEqual([undone.undoId]);
+
+    // The app starts again: the mark, what is kept and what the tool has not heard are still there.
+    await first.stop();
+    const { client: later } = await boot(first.dataDir);
+    expect(await undoneOf(later, threadId)).toEqual([undone.undoId]);
+    const heard = await heardWith(later, threadId, 2);
+    expect(heard).toContain('README.md, made.txt went back to how they were before them');
+    expect(await heardWith(later, threadId, 3)).not.toContain('From the app');
+
+    const back = await later.call('code.putBack', { threadId, undoId: undone.undoId ?? '' });
+    expect([...back.restored].sort()).toEqual(['README.md', 'made.txt']);
+    expect(readFileSync(readme, 'utf8')).toBe('the turn wrote this\nand the person this\n');
+    expect((await undoneOf(later, threadId))[0]).toBeNull();
+    // Pressed twice: the second does nothing.
+    const twice = await later.call('code.putBack', { threadId, undoId: undone.undoId ?? '' });
+    expect(twice).toEqual({ restored: [], removed: [], undoId: null });
+
+    // Undone again and put back before a word is said: the tool hears only of the first redo.
+    const again = await later.call('code.putBack', { threadId, undoId: back.undoId ?? '' });
+    expect(readFileSync(readme, 'utf8')).toBe('# Test\n\nfirst line\n');
+    expect((await undoneOf(later, threadId))[0]).toBe(undone.undoId);
+    await later.call('code.putBack', { threadId, undoId: again.undoId ?? '' });
+    expect(readFileSync(readme, 'utf8')).toBe('the turn wrote this\nand the person this\n');
+    expect(await heardWith(later, threadId, 4)).toContain('put these files back with your changes');
+  });
+
+  it('is refused while another thread works in the same folder', async () => {
+    const { client } = await boot();
+    const repo = box.repo('shared');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const one = await start(client, project.id, 'root', 'Please approve this');
+    await turnThat(client, one.thread.id, () => writeFileSync(join(repo, 'one.txt'), 'one\n'));
+    await settled(client, one.thread.id, 1);
+    const turnId = (await client.call('code.turns', { threadId: one.thread.id }))[0]?.turnId ?? '';
+
+    const two = await start(client, project.id, 'root', 'Please approve this');
+    await turnThat(client, two.thread.id, async () => {
+      await expect(
+        client.call('code.undoTurn', { threadId: one.thread.id, turnId }),
+      ).rejects.toMatchObject({ code: 'git.folder_busy' });
+      expect(existsSync(join(repo, 'one.txt'))).toBe(true);
+    });
+    await settled(client, two.thread.id, 1);
+    const undone = await client.call('code.undoTurn', { threadId: one.thread.id, turnId });
+    expect(undone.removed).toEqual(['one.txt']);
+  });
+});

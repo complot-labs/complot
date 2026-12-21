@@ -562,9 +562,12 @@ describe('code over RPC', { timeout: 120_000 }, () => {
       archived: false,
     });
     const workspaces = await client.call('code.workspaces');
+    // Its worktree is gone, which stops nothing: its next message makes it again.
     expect(workspaces.find((workspace) => workspace.threadId === clean.thread.id)).toMatchObject({
-      state: 'failed',
-      failure: { code: 'code.folder_missing' },
+      state: 'ready',
+      folder: null,
+      branch: seen.workspaces.get(clean.thread.id)?.branch,
+      failure: null,
     });
     expect(workspaces.find((workspace) => workspace.threadId === dirty.thread.id)).toMatchObject({
       state: 'ready',
