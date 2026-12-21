@@ -142,6 +142,6 @@ describe('failureMessage', () => {
       checksHostStrings.es,
     );
     expect(message).toContain('Una verificación del proyecto falla');
-    expect(message).toContain('(no mostró nada)');
+    expect(message).toContain('No mostró nada');
   });
 });

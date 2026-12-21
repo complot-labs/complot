@@ -14,7 +14,7 @@ export const checksHostStrings = defineStrings({
       code === null ? `\`${command}\` failed:` : `\`${command}\` failed (exit code ${code}):`,
     slow: (command: string, minutes: number) =>
       `\`${command}\` did not finish in ${minutes} min and was stopped. What it printed:`,
-    noOutput: '(it printed nothing)',
+    noOutput: 'It printed nothing',
     moreLines: (count: number) => (count === 1 ? '… 1 more line' : `… ${count} more lines`),
     dropped: (count: number) => `[… ${count} characters …]`,
   },
@@ -27,7 +27,7 @@ export const checksHostStrings = defineStrings({
       code === null ? `\`${command}\` falló:` : `\`${command}\` falló (código de salida ${code}):`,
     slow: (command: string, minutes: number) =>
       `\`${command}\` no terminó en ${minutes} min y se detuvo. Lo que mostró:`,
-    noOutput: '(no mostró nada)',
+    noOutput: 'No mostró nada',
     moreLines: (count: number) => (count === 1 ? '… 1 línea más' : `… ${count} líneas más`),
     dropped: (count: number) => `[… ${count} caracteres …]`,
   },
