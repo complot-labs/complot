@@ -770,8 +770,10 @@
   }
 
   /* A kept note under its lines: its words on one line, the two acts at the end. */
+  /* As tall as `metrics.kept` (ChangesPanel): the rows under it are placed by that number. */
   .ship-kept {
     align-items: center;
+    height: 32px;
     gap: var(--space-2);
     padding-inline: var(--space-8) var(--space-2);
     background: color-mix(in srgb, var(--accent) 6%, transparent);
