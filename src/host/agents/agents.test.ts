@@ -187,7 +187,7 @@ describe('agents', () => {
     expect(results(items(thread)).at(-1)).toContain('- Helper (looks things up): free');
     await say(planner.id, 'call complot-agents.send_message {"to":"helper","text":"Say hello."}');
     expect(results(items(thread)).at(-1)).toMatch(
-      /^complot-agents\.send_message: Reply from Helper:/,
+      /^complot-agents\.send_message: Reply from Helper \(an agent, not the person\):/,
     );
     const helperThread = core.require(helper.id).mainThreadId as string;
     const received = items(helperThread).find((i) => i.kind === 'user');
