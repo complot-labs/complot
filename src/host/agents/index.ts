@@ -494,10 +494,7 @@ export default defineDomain('agents', {
     let offAccounts: (() => void) | null = null;
     const accountLimits = (providerId: string) => {
       try {
-        offAccounts ??=
-          accounts.onInUseChanged?.(() => {
-            for (const agent of core.list()) core.status.update(agent.id);
-          }) ?? (() => undefined);
+        offAccounts ??= accounts.onInUseChanged?.(() => core.accountChanged()) ?? (() => undefined);
         return accounts.limitsInUse?.(providerId);
       } catch {
         return undefined;

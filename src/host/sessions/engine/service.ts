@@ -18,6 +18,7 @@ import type {
   TurnSummary,
 } from '../../../shared/sessions';
 import type { HomeAccount, ToolServerRef } from '../driver';
+import type { TurnWait } from './turn-waits';
 
 type Methods = SessionsDomain['methods'];
 type Params<M extends keyof Methods> = Methods[M]['params'];
@@ -151,6 +152,16 @@ export interface TurnOutcome {
   /** The last text block of the answer; empty when there was none. */
   readonly text: string;
   readonly error: string | null;
+  /**
+   * The turn failed because its tool cannot take one now (`turn-waits.ts`): its plan's limit, or
+   * nobody signed in. Never a fault of what was asked. Absent otherwise.
+   */
+  readonly waitsFor?: TurnWait;
+  /**
+   * The message left the queue unread because the turn ahead of it did not finish: how that one
+   * ended (`waitsFor` is then that turn's). Absent when it ran, or when someone took it out.
+   */
+  readonly dropped?: 'failed' | 'interrupted';
 }
 
 /** Events of the engine, the same ones the renderer receives. */
