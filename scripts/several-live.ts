@@ -143,7 +143,6 @@ try {
   await picker.waitFor();
   await picker.locator(`[data-option="${second}"]`).click();
   await page.waitForTimeout(800);
-
   await page.locator('.code-main [role="textbox"]').click();
   await page.keyboard.type(
     'In app.js, make greet() return "Hi, <name>!" and add a function farewell(name) that returns "Bye, <name>." Change nothing else and do not run anything.',
@@ -155,11 +154,30 @@ try {
   await page.locator('.code-run-group').waitFor({ timeout: 60_000 });
   await shot(app, page, 'live-02-running');
   let done = 0;
+  let answered = 0;
   const deadline = Date.now() + 15 * 60_000;
   while (Date.now() < deadline) {
     done = await page.locator('.code-run-card[data-state="done"]').count();
     const failed = await page.locator('.code-run-card[data-state="failed"]').count();
     if (done + failed === 2) break;
+    // Both runs stay in OpenCode's careful mode ("Ask first"). A run that asks is answered in
+    // its own thread, the way a person would: an edit is allowed once, a command is refused.
+    const asking = page.locator('.code-run-card[data-state="needs"]').first();
+    if ((await asking.count()) > 0) {
+      await asking.getByRole('button', { name: 'Open' }).click();
+      const request = page.locator('.th-request').first();
+      await request.waitFor({ timeout: 15_000 });
+      const command = (await request.locator('.th-well-command').count()) > 0;
+      const title = ((await request.getAttribute('aria-label')) ?? '').slice(0, 80);
+      if (answered === 0) await shot(app, page, 'live-02b-a-run-asks');
+      await request.getByRole('button', { name: command ? 'Reject' : 'Allow once' }).click();
+      answered += 1;
+      say(`answered in its own thread: ${command ? 'refused' : 'allowed once'} "${title}"`);
+      await page.waitForTimeout(800);
+      await page.locator('.code-run-group .code-row').first().click();
+      await page.locator('.code-run-card').first().waitFor();
+      continue;
+    }
     await page.waitForTimeout(2000);
   }
   say(`both ended in ${((Date.now() - sentAt) / 1000).toFixed(0)} s, done ${done} of 2`);
