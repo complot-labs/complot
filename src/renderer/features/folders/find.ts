@@ -6,9 +6,10 @@
  * Nothing here knows the disk. A candidate is only what could be a folder;
  * whether it is one is the host's answer (see `check.ts`), and until that
  * answer it stays the text it was. So the rules are cheap, and strict where a
- * sentence is ambiguous: in running text a word is never a candidate, and
- * neither are two words joined by a slash (`and/or`, `input/output`,
- * `TCP/IP`).
+ * sentence is ambiguous: in running text a word is never a candidate. Two
+ * words joined by one slash (`src/renderer`, `and/or`) are, and the host is
+ * strict for them instead: they are a folder only where one of exactly that
+ * spelling is there (`isWordPair`), so `and/or` stays words everywhere else.
  */
 
 /** Where the text stands: running text, the whole of an inline code, or a link's target. */
@@ -32,7 +33,6 @@ const STRICT_NAME = /^[\p{L}\p{N}_.@+()[\]-]+$/u;
 /** A name with spaces, as a path under a drive or the person's own folder may hold. */
 const LOOSE_NAME = /^[^\\/:*?"<>|\s][^\\/:*?"<>|]*$/u;
 const HAS_LETTER = /\p{L}/u;
-const ONLY_LETTERS = /^\p{L}+$/u;
 /** `name.ext`: a dot that is not the first character, then a short run of letters and digits. */
 const EXTENSION = /^.+\.[A-Za-z0-9]{1,10}$/;
 
@@ -60,7 +60,8 @@ const IN_TEXT = new RegExp(
  *  - One leading slash needs two names or an ending separator: `/model` is a
  *    command, `/src/app` a path.
  *  - A name alone (`src`) only as the whole of an inline code or a link's target.
- *  - In running text, two plain words joined by one slash are words.
+ *  - Two plain words joined by one slash are a candidate everywhere; the host takes them
+ *    only as a folder of exactly that spelling (`isWordPair`).
  */
 export function folderShape(path: string, where: Where): boolean {
   if (path === '' || path.length > MAX_PATH) return false;
@@ -86,16 +87,6 @@ export function folderShape(path: string, where: Where): boolean {
   if (root === '/' && names.length < 2 && !trailing) return false;
   const separators = names.length - 1 + (root === '' ? 0 : 1) + (trailing ? 1 : 0);
   if (separators === 0) return where !== 'text';
-  if (
-    where === 'text' &&
-    root === '' &&
-    !trailing &&
-    names.length === 2 &&
-    !path.includes('\\') &&
-    names.every((name) => ONLY_LETTERS.test(name))
-  ) {
-    return false;
-  }
   return true;
 }
 
