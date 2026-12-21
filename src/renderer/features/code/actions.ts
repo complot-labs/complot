@@ -44,6 +44,8 @@ export function explain(error: unknown): string {
     if (error.code === 'projects.exists') return s.projectExists;
     if (error.code === 'code.not_ready') return s.stopBeforeUndo;
     if (error.code === 'git.folder_busy') return s.folderAtWork;
+    // No answer came: that is a sentence of its own already.
+    if (error.code === 'timeout' || error.code === 'disconnected') return error.message;
   }
   return s.couldNot(error instanceof Error ? error.message : String(error));
 }

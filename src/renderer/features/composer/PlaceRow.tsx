@@ -3,11 +3,10 @@ import type { ContextUsage, SessionControl } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { ChevronControl } from '../../ui/ChevronControl';
 import { Icon, type IconName } from '../../ui/Icon';
-import { ProgressRing } from '../../ui/ProgressRing';
 import { Tooltip } from '../../ui/Tooltip';
 import { AccessControl } from './controls/AccessControl';
 import { readContext } from './controls/model';
-import type { ControlScope } from './controls/parts';
+import { ContextWord, type ControlScope } from './controls/parts';
 import { composerStrings } from './strings';
 
 /** Where a begun conversation runs, as the quiet row under its box names it. */
@@ -38,7 +37,6 @@ export interface PlaceRowProps extends ComposerPlace {
 
 /** Below this width the access controls are their glyphs (docs/design.md §6, `xs`). */
 const NARROW = 420;
-const count = new Intl.NumberFormat();
 
 function useNarrow(element: RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
@@ -68,9 +66,9 @@ function Word({ icon, label }: { readonly icon: IconName; readonly label: string
  * The quiet row under the box of a begun conversation, outside the glass, in the second ink.
  * At the start, where the thread runs: the project (it opens the folder) and the branch (it opens
  * the side panel). This row is their one home on the screen; what the branch changed is said
- * beside the Git button. At the end, what is used less
- * than the line above: the tool's access controls; then the context ring with its percent (the
- * plan usage stays in the sidebar's foot).
+ * beside the Git button. At the end, what is used less than the line above: the tool's access
+ * controls; then, once it is worth knowing, how much of the tool's context the conversation takes,
+ * in words (a ring is the plan's use, at the sidebar's foot, and nothing else).
  * Only what is real is drawn.
  */
 export function PlaceRow({
@@ -138,25 +136,7 @@ export function PlaceRow({
               {...(anchor === undefined ? {} : { anchor, align: 'end' as const })}
             />
           ))}
-        {reading !== null && (
-          // The ring with its percent beside it, so the figure reads at a glance.
-          <span className="composer-under-meter" data-control="context">
-            <ProgressRing
-              value={reading.percent}
-              label={s.context}
-              detail={s.contextDetail(
-                count.format(reading.used),
-                count.format(reading.window),
-                reading.percent,
-              )}
-              tone={reading.tone}
-              tooltipSide="top"
-            />
-            <span data-numeric="" aria-hidden="true">
-              {s.contextPercent(reading.percent)}
-            </span>
-          </span>
-        )}
+        <ContextWord reading={reading} />
       </div>
     </div>
   );

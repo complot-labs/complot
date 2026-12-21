@@ -332,14 +332,14 @@ function record(turn: Turn, outcome: Record<string, unknown>): void {
 }
 
 /**
- * What the tool reported after the turn: the context ring by the composer (its tooltip
- * holds the counts) and the plan ring at the foot of the sidebar (its popover).
+ * What the tool reported after the turn: the word on the context under the composer (its tooltip
+ * holds the counts; not there while the conversation is short) and the plan ring at the foot of the sidebar (its popover).
  */
 async function usage(): Promise<string> {
   const parts: string[] = [];
-  const context = page.locator('.code-main [data-control="context"] [role="meter"]');
+  const context = page.locator('.code-main [data-control="context"]');
   if ((await context.count()) > 0) {
-    let said = `context ${(await context.getAttribute('aria-valuetext')) ?? ''}`;
+    let said = ((await context.textContent()) ?? '').trim().toLowerCase();
     try {
       await context.hover();
       const tip = page.getByRole('tooltip');
@@ -352,7 +352,7 @@ async function usage(): Promise<string> {
     parts.push(said);
   }
   // The plan ring opens Settings; its label is read, the windows are read on Accounts.
-  const plan = page.locator('.usage-indicator').first();
+  const plan = page.locator('.usage-indicator:visible').first();
   if ((await plan.count()) > 0) parts.push(`plan ${(await plan.getAttribute('aria-label')) ?? ''}`);
   return parts.join(' · ');
 }
@@ -590,8 +590,13 @@ async function stepOne(): Promise<void> {
     return allowOnce(card, choices);
   };
   const turn = await runTurn(prompt, answer, async () => {
-    if (state.branch === undefined && (await page.locator('[data-control="place-branch"]').count()) > 0) {
-      state.branch = ((await page.locator('[data-control="place-branch"]').textContent()) ?? '').trim();
+    if (
+      state.branch === undefined &&
+      (await page.locator('[data-control="place-branch"]').count()) > 0
+    ) {
+      state.branch = (
+        (await page.locator('[data-control="place-branch"]').textContent()) ?? ''
+      ).trim();
       tree = worktreeOf(state.branch);
       state.worktree = tree;
       saveState();
@@ -886,8 +891,13 @@ async function seen(): Promise<void> {
     }
     await choose();
     turn = await runTurn(prompt, allowOnce, async () => {
-      if (state.branch === undefined && (await page.locator('[data-control="place-branch"]').count()) > 0) {
-        state.branch = ((await page.locator('[data-control="place-branch"]').textContent()) ?? '').trim();
+      if (
+        state.branch === undefined &&
+        (await page.locator('[data-control="place-branch"]').count()) > 0
+      ) {
+        state.branch = (
+          (await page.locator('[data-control="place-branch"]').textContent()) ?? ''
+        ).trim();
         state.worktree = worktreeOf(state.branch);
         saveState();
         say(`  branch ${state.branch} · worktree ${state.worktree}`);
@@ -956,8 +966,13 @@ async function sandboxStep(): Promise<void> {
     return allowOnce(card, choices);
   };
   const turn = await runTurn(prompt, answer, async () => {
-    if (state.branch === undefined && (await page.locator('[data-control="place-branch"]').count()) > 0) {
-      state.branch = ((await page.locator('[data-control="place-branch"]').textContent()) ?? '').trim();
+    if (
+      state.branch === undefined &&
+      (await page.locator('[data-control="place-branch"]').count()) > 0
+    ) {
+      state.branch = (
+        (await page.locator('[data-control="place-branch"]').textContent()) ?? ''
+      ).trim();
       state.worktree = worktreeOf(state.branch);
       saveState();
     }
@@ -1196,7 +1211,11 @@ async function send(text: string): Promise<void> {
 
 /** The new thread's branch and worktree, once the first send made them. */
 async function captureBranch(): Promise<void> {
-  if (state.branch !== undefined || (await page.locator('[data-control="place-branch"]').count()) === 0) return;
+  if (
+    state.branch !== undefined ||
+    (await page.locator('[data-control="place-branch"]').count()) === 0
+  )
+    return;
   state.branch = flat(await page.locator('[data-control="place-branch"]').textContent());
   state.worktree = worktreeOf(state.branch);
   saveState();
@@ -1536,7 +1555,7 @@ async function commandsStep(): Promise<void> {
 
 /** No turn: the usage ring's popover, every address masked. */
 async function popoverStep(): Promise<void> {
-  const ring = page.locator('.usage-indicator').first();
+  const ring = page.locator('.usage-indicator:visible').first();
   // The tools' plan usage is read after the start: the ring comes once a tool has reported.
   await ring.waitFor({ timeout: 45_000 }).catch(() => undefined);
   if ((await ring.count()) === 0) {
