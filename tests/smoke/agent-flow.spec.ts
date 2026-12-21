@@ -460,11 +460,20 @@ test('the queue: three wait in order, one goes now, edits and removals, and a st
       ]);
     });
 
-    await test.step('edit one and remove one', async () => {
+    await test.step('edit one, in the field over a draft that comes back, and remove one', async () => {
+      const field = page.locator(`${room} .composer-editor`);
+      await field.click();
+      await page.keyboard.type('half written');
       await rows.nth(2).getByRole('button', { name: 'Edit' }).click();
-      const field = page.locator(`${room} .th-queued[data-editing] input`);
-      await field.fill('third, edited');
-      await field.press('Enter');
+      await expect(field).toHaveText('third after');
+      await expect(page.locator(`${room} .composer-editing`)).toHaveText('Editing message');
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type('third, edited');
+      await page.keyboard.press('Enter');
+      await expect(field).toHaveText('half written');
+      await expect(page.locator(`${room} .composer-editing`)).toHaveCount(0);
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Backspace');
       await expect(rows.locator('.th-queued-text')).toHaveText([
         'first after',
         'second after',
