@@ -1,4 +1,5 @@
 import type { Attachment } from '../../../../shared/sessions';
+import { noteLabel } from '../attachments';
 import type { ComposerChip, ComposerDraft } from '../types';
 
 /**
@@ -313,16 +314,21 @@ export function chipText(chip: ComposerChip): string {
       return chip.name;
     case 'text':
       return chip.text;
+    case 'note':
+      return noteLabel(chip.selection);
   }
 }
 
-/** The document as plain text: what a copy puts on the clipboard and what a send writes. */
-export function plainText(doc: Doc): string {
+/**
+ * The document as plain text: what a copy puts on the clipboard and what a
+ * send writes. `notes: false` leaves out the places of the notes.
+ */
+export function plainText(doc: Doc, notes = true): string {
   if (!doc.text.includes(SLOT)) return doc.text;
   let index = 0;
   return doc.text.replaceAll(SLOT, () => {
     const chip = doc.chips[index++];
-    return chip === undefined ? '' : chipText(chip);
+    return chip === undefined || (!notes && chip.kind === 'note') ? '' : chipText(chip);
   });
 }
 
@@ -344,22 +350,28 @@ export interface OutgoingMessage {
 /**
  * The message a send hands over. Mentions and folded pastes are part of the
  * text; files and pictures travel as attachments, once each, and leave their
- * name where they stood.
+ * name where they stood. A note travels as its lines with the note, and
+ * leaves its place in the text, unless the message is nothing but notes.
  */
 export function toMessage(doc: Doc): OutgoingMessage {
   const attachments: Attachment[] = [];
   const seen = new Set<string>();
+  let notes = false;
   for (const chip of doc.chips) {
+    if (chip.kind === 'note') {
+      notes = true;
+      attachments.push(chip.selection);
+      continue;
+    }
     if (chip.kind !== 'file' && chip.kind !== 'image') continue;
     const key = `${chip.kind}:${chip.path}`;
     if (seen.has(key)) continue;
     seen.add(key);
     attachments.push({ kind: chip.kind, path: chip.path, name: chip.name });
   }
+  const said = !notes || plainText(doc, false).trim() !== '';
   // Blank lines at the top and white space at the end say nothing; indentation is kept.
-  const text = plainText(doc)
-    .replace(/^(?:[ \t]*\n)+/, '')
-    .trimEnd();
+  const text = (said ? plainText(doc) : '').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
   return { text, attachments };
 }
 
