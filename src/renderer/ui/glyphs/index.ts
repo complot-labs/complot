@@ -3,6 +3,7 @@ import { BASIC } from './basic';
 import type { Glyph } from './draw';
 import { FILES } from './files';
 import { GIT } from './git';
+import { MORE } from './more';
 import { PEOPLE } from './people';
 import { STATUS } from './status';
 import { THINGS } from './things';
@@ -11,6 +12,7 @@ export const DRAWN = {
   ...BASIC,
   ...FILES,
   ...GIT,
+  ...MORE,
   ...PEOPLE,
   ...STATUS,
   ...THINGS,

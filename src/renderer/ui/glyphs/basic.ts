@@ -211,7 +211,7 @@ export const BASIC = {
     kind: 'sign',
     ink: [ring(7.5, 2.5, 1.3), ring(7.5, 7.5, 1.3), ring(7.5, 12.5, 1.3)],
   },
-  dot: { kind: 'sign', ink: [ring(7.5, 7.5, 1.5)] },
+  dot: { kind: 'sign', ink: [ring(7.5, 7.5, 2.5)] },
   grip: {
     kind: 'sign',
     ink: [5.5, 9.5].flatMap((x) => [3.5, 7.5, 11.5].map((y) => ring(x, y, 1.3))),
