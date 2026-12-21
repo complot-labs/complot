@@ -52,10 +52,11 @@ import { ItemLog, realTimers, type Timers } from './items';
 import { LIMITS_FOCUS_MS, type LimitsBook } from './limits';
 import { saysSessionLost } from './lost';
 import { type Ended, turnPreview } from './preview';
-import { errorText, FOCUS_REFRESH_MS, type ProviderRegistry, withTimeout } from './providers';
+import { errorText, type ProviderRegistry, withTimeout } from './providers';
 import type {
   AnswerParams,
   AskAnswer,
+  BackgroundSource,
   BeforeMessage,
   CarryContext,
   CarrySource,
@@ -99,6 +100,8 @@ export interface EngineOptions {
   readonly publish: (event: SessionsEvent) => void;
   /** How long an interrupted turn may take to confirm before the engine closes it. */
   readonly stopTimeoutMs?: number;
+  /** The computer's memory now, in bytes; without it, it is never short (tests). */
+  readonly memory?: () => { readonly free: number; readonly total: number };
   readonly timers?: Timers;
   readonly now?: () => number;
 }
@@ -139,6 +142,8 @@ interface ActiveTurn {
   renewed: boolean;
   /** This turn's new session heard the conversation so far, after a move (`moveThread`). */
   carried: boolean;
+  /** A routine, a watch or a briefing started it: nobody is about to write the next message. */
+  readonly fired: boolean;
   /** What the domains did and say before this turn's message; null until they were asked. */
   before: readonly MessageBefore[] | null;
   /** The tool said in this turn that its plan is at its limit, and when that resets if it said. */
@@ -154,6 +159,11 @@ interface Runtime {
   generation: number;
   turn: ActiveTurn | null;
   idleTimer: unknown;
+  /** When its session was last left with nothing to do, and until when a message of the person's may still find it open. */
+  idleSince: number;
+  keepUntil: number;
+  /** Its last turn ended with a call still open (a sub-agent, a command): it may go on. */
+  leftOpen: boolean;
   restartAfterTurn: boolean;
   /** Send now on a tool that cannot take a message mid-turn: this one goes first when it stops. */
   sendNow: string | null;
@@ -173,6 +183,22 @@ const SCREEN_MS = 8_000;
 /** An added account's usage, read by starting the tool in its home, answers within this. */
 const ACCOUNT_LIMITS_TIMEOUT_MS = 25_000;
 const CLOSE_TIMEOUT_MS = 2_000;
+/**
+ * A tool that is only waiting holds some hundreds of megabytes. These many of the last ones used
+ * stay open for a next message; the setting (`sessions.idleCloseMinutes`) is how long at most.
+ */
+const IDLE_KEPT = 3;
+/** After a routine's or a watch's turn nobody is about to write. */
+const IDLE_FIRED_MS = 60_000;
+/** While the computer is short of memory, a tool waits no longer than this, the last one used a little more. */
+const IDLE_SHORT_MS = 30_000;
+const IDLE_SHORT_LAST_MS = 2 * 60_000;
+const MEMORY_LOOK_MS = 30_000;
+/** Short: less than this free, or less than this share of it all. */
+const MEMORY_SHORT = 1024 ** 3;
+const MEMORY_SHORT_SHARE = 0.08;
+/** One with something still going on in the background is looked at again after this long. */
+const BACKGROUND_LOOK_MS = 60_000;
 /** Where a moved thread's work stands (`addCarrySource`) is read within this, or left out. */
 const CARRY_SOURCE_TIMEOUT_MS = 5_000;
 const PREVIEW_LENGTH = 160;
@@ -255,6 +281,11 @@ export class SessionEngine {
   readonly #screens = new Set<RequestScreen>();
   readonly #limitsRoutes = new Set<LimitsRoute>();
   readonly #forkListeners = new Set<ForkListener>();
+  readonly #backgrounds = new Set<BackgroundSource>();
+  /** Looks at the computer's memory while some session waits. */
+  #memoryTimer: unknown = null;
+  /** False from `waitForWindow` until every tool was looked at: that look reads their usage too. */
+  #looked = true;
   readonly #queuedWaiters = new Map<string, ((outcome: TurnOutcome) => void)[]>();
   /** Session parts given at creation, for this host run only. */
   readonly #extras = new Map<string, SessionContribution>();
@@ -337,9 +368,40 @@ export class SessionEngine {
     return count;
   }
 
-  /** The background work of a running engine: the first probe, then the limits. */
+  /** The window is on its way: no tool is started to be looked at until `start`. */
+  waitForWindow(): void {
+    this.#looked = false;
+    this.#o.providers.waitForStart();
+  }
+
+  /**
+   * The window shows its first picture: every tool is looked at, and its plan usage read, two
+   * tools at a time, the one of the conversation on screen first. Until then each is as it was
+   * last known.
+   */
   start(): void {
-    void this.refreshProviders();
+    if (this.#stopping) return;
+    void this.#o.providers
+      .firstLook(this.#openTool(), (id) =>
+        this.#stopping ? Promise.resolve() : this.#o.limits.refresh(id),
+      )
+      .finally(() => {
+        this.#looked = true;
+      });
+  }
+
+  /** The tool of the conversation the window opened on, as far as the host can tell. */
+  #openTool(): ProviderId | null {
+    if (this.#o.setting('workspace.section') === 'code') {
+      const open = this.#store.getThread(this.#o.setting('code.lastThread'));
+      if (open !== undefined) return open.providerId;
+    }
+    const agents = this.#o.setting('workspace.section') === 'agents';
+    // Listed newest first.
+    const last = this.#store
+      .listThreads(null, false)
+      .find((thread) => (thread.scope.kind === 'agent') === agents);
+    return last?.providerId ?? null;
   }
 
   /**
@@ -355,6 +417,8 @@ export class SessionEngine {
   async #stop(): Promise<void> {
     this.#stopping = true;
     this.#o.limits.stop();
+    if (this.#memoryTimer !== null) this.#timers.clearTimeout(this.#memoryTimer);
+    this.#memoryTimer = null;
     const strings = this.#o.strings();
     const closing: Promise<void>[] = [];
     for (const runtime of this.#runtimes.values()) {
@@ -463,15 +527,16 @@ export class SessionEngine {
   }
 
   windowFocused(): void {
-    if (this.#stopping) return;
-    this.#o.providers.refreshIfOlder(FOCUS_REFRESH_MS);
+    // The first look reads everything by itself.
+    if (this.#stopping || !this.#looked) return;
+    void this.#o.providers.lookAfterAbsence();
     // A usage read can start a tool (Claude Code, Grok): focus asks only what the slow timer would.
     this.#o.limits.refreshIfOlder(LIMITS_FOCUS_MS);
   }
 
   /** Asks one tool, or every tool, for its usage again when the last ask is older than `maxAgeMs`. */
   refreshLimits(providerId: string | null, maxAgeMs: number): void {
-    if (this.#stopping) return;
+    if (this.#stopping || !this.#looked) return;
     this.#o.limits.refreshIfOlder(maxAgeMs, providerId);
   }
 
@@ -1467,6 +1532,7 @@ export class SessionEngine {
       delivered: null,
       renewed: false,
       carried: false,
+      fired: isFire(origin),
       before: null,
       limit: null,
     };
@@ -1594,6 +1660,7 @@ export class SessionEngine {
       }
       // A tool that is updating opens once its update ended, on the new version.
       await this.#o.providers.whenAwake(record.providerId);
+      await this.#o.providers.forUse(record.providerId);
       if (runtime.generation !== generation || this.#stopping) {
         throw new Error('The session was closed while it opened');
       }
@@ -2326,9 +2393,11 @@ export class SessionEngine {
         runtime.log.replace({ ...item, streaming: false });
       }
     }
+    runtime.leftOpen = false;
     for (const itemId of turn.tools.values()) {
       const item = runtime.log.get(itemId);
       if (item?.kind === 'tool' && item.tool.status === 'running') {
+        if (status === 'completed') runtime.leftOpen = true;
         runtime.log.replace({
           ...item,
           tool: { ...item.tool, status: status === 'completed' ? 'done' : 'failed', endedAt: now },
@@ -2414,7 +2483,7 @@ export class SessionEngine {
     runtime.sendNow = null;
     if (chosen !== null && this.#drainQueue(runtime, chosen)) return;
     if (status === 'completed' && this.#drainQueue(runtime)) return;
-    this.#scheduleIdle(runtime);
+    this.#scheduleIdle(runtime, turn.fired);
   }
 
   /** Starts the next queued message (or the one named). Returns true when one started. */
@@ -2561,25 +2630,126 @@ export class SessionEngine {
     if (session !== null) void this.#closeSession(session);
   }
 
-  #scheduleIdle(runtime: Runtime): void {
+  /**
+   * A session was left with nothing to do. It closes after the setting's minutes, or about a
+   * minute after a turn nobody was waiting for (never sooner than a message of the person's
+   * before it allows). The ones over the `IDLE_KEPT` last used close now, and all of them soon
+   * while the computer is short of memory. The next message opens it again where it was.
+   */
+  #scheduleIdle(runtime: Runtime, unasked = false): void {
     this.#clearIdle(runtime);
+    const fired = unasked && !runtime.leftOpen;
     const minutes = this.#o.setting('sessions.idleCloseMinutes');
     if (minutes <= 0) return;
+    const now = this.#now();
+    const longest = minutes * 60_000;
+    runtime.idleSince = now;
+    runtime.keepUntil = fired
+      ? Math.max(runtime.keepUntil, now + Math.min(IDLE_FIRED_MS, longest))
+      : now + longest;
+    this.#closeIn(runtime, runtime.keepUntil - now, fired ? 'fired' : 'time');
+    this.#closeOver();
+    this.#watchMemory();
+  }
+
+  #closeIn(runtime: Runtime, ms: number, why: string): void {
+    this.#clearIdle(runtime);
     runtime.idleTimer = this.#timers.setTimeout(() => {
       runtime.idleTimer = null;
-      if (runtime.turn !== null || runtime.opening !== null) return;
-      const session = runtime.session;
-      runtime.session = null;
-      runtime.generation++;
-      runtime.log.settle();
-      if (this.#runtimes.get(runtime.threadId) === runtime) {
-        this.#runtimes.delete(runtime.threadId);
+      void this.#closeIdle(runtime, why);
+    }, ms);
+  }
+
+  /** Nothing runs in it, nothing waits for an answer, and it is not opening. */
+  #isIdle(runtime: Runtime): boolean {
+    return !this.#stopping && runtime.turn === null && runtime.opening === null;
+  }
+
+  /**
+   * The sessions that wait, the one a person may still write to for longest first: one a watch
+   * just used never pushes out the one the person left a moment ago.
+   */
+  #waiting(): Runtime[] {
+    return [...this.#runtimes.values()]
+      .filter((runtime) => runtime.session !== null && this.#isIdle(runtime))
+      .sort((a, b) => b.keepUntil - a.keepUntil);
+  }
+
+  /** The sessions over the last few used are closed; one that may still work waits its time. */
+  #closeOver(): void {
+    for (const runtime of this.#waiting().slice(IDLE_KEPT)) {
+      if (!runtime.leftOpen) void this.#closeIdle(runtime, 'over');
+    }
+  }
+
+  /** While some session waits, the computer's memory is looked at now and then. */
+  #watchMemory(): void {
+    if (this.#memoryTimer !== null || this.#o.memory === undefined || this.#stopping) return;
+    this.#memoryTimer = this.#timers.setTimeout(() => {
+      this.#memoryTimer = null;
+      const waiting = this.#waiting();
+      if (waiting.length === 0) return;
+      const memory = this.#o.memory?.();
+      const short =
+        memory !== undefined &&
+        (memory.free < MEMORY_SHORT || memory.free < memory.total * MEMORY_SHORT_SHARE);
+      if (short && this.#o.setting('sessions.idleCloseMinutes') > 0) {
+        for (const [index, runtime] of waiting.entries()) {
+          const longest = index === 0 ? IDLE_SHORT_LAST_MS : IDLE_SHORT_MS;
+          if (!runtime.leftOpen && this.#now() - runtime.idleSince >= longest) {
+            void this.#closeIdle(runtime, 'memory');
+          }
+        }
       }
-      if (session !== null) {
-        this.#o.log.info('idle session closed', { thread: runtime.threadId });
-        void this.#closeSession(session);
+      this.#watchMemory();
+    }, MEMORY_LOOK_MS);
+  }
+
+  /** Something the session started goes on after its turn: a command, a sub-agent, a server. */
+  async #inBackground(runtime: Runtime): Promise<boolean> {
+    if (runtime.session?.background?.() === true) return true;
+    for (const source of this.#backgrounds) {
+      try {
+        if (await source(runtime.threadId)) return true;
+      } catch (error) {
+        this.#o.log.warn('a background source failed', { error: errorText(error) });
       }
-    }, minutes * 60_000);
+    }
+    return false;
+  }
+
+  /** Closes a session that waits, unless something of it goes on: it is then looked at again. */
+  async #closeIdle(runtime: Runtime, why: string): Promise<void> {
+    if (!this.#isIdle(runtime)) return;
+    const { generation, idleSince } = runtime;
+    if (runtime.session !== null && (await this.#inBackground(runtime))) {
+      if (this.#isIdle(runtime) && runtime.idleTimer === null) {
+        this.#closeIn(runtime, BACKGROUND_LOOK_MS, why);
+      }
+      return;
+    }
+    // A message came while that was asked: the session is in use.
+    if (!this.#isIdle(runtime) || runtime.generation !== generation) return;
+    if (runtime.idleSince !== idleSince) return;
+    this.#clearIdle(runtime);
+    const session = runtime.session;
+    runtime.session = null;
+    runtime.generation++;
+    runtime.log.settle();
+    // What the tool is still to hear with the next message is kept with the thread.
+    if (runtime.untold.length === 0 && this.#runtimes.get(runtime.threadId) === runtime) {
+      this.#runtimes.delete(runtime.threadId);
+    }
+    if (session !== null) {
+      this.#o.log.info('idle session closed', { thread: runtime.threadId, why });
+      void this.#closeSession(session);
+    }
+  }
+
+  /** Asked before a waiting session is closed (see `BackgroundSource`). Returns the undo. */
+  addBackgroundSource(source: BackgroundSource): () => void {
+    this.#backgrounds.add(source);
+    return () => this.#backgrounds.delete(source);
   }
 
   #clearIdle(runtime: Runtime): void {
@@ -2679,6 +2849,9 @@ export class SessionEngine {
         generation: 0,
         turn: null,
         idleTimer: null,
+        idleSince: 0,
+        keepUntil: 0,
+        leftOpen: false,
         restartAfterTurn: false,
         pendingMove: null,
         sendNow: null,

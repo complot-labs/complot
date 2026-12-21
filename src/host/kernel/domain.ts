@@ -21,6 +21,12 @@ export interface HostContext<D extends DomainName> {
   emit<E extends keyof EventsOf<D> & string>(event: E, payload: EventsOf<D>[E]): void;
   /** Runs when the host stops, in reverse registration order. */
   onShutdown(task: () => void | Promise<void>): void;
+  /**
+   * Work the start of the app does not need: it runs `afterMs` after the window has shown its
+   * first picture (from now, when it already shows), and never once the host is stopping.
+   * Anything that starts a program, reads a repository or clears leftovers belongs here.
+   */
+  afterLaunch(task: () => void, afterMs?: number): void;
   /** Offers an in-process API to other domains (declare it in `src/host/services.ts`). */
   provide<K extends ServiceName>(name: K, api: HostServices[K]): void;
   /**

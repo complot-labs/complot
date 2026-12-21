@@ -120,6 +120,8 @@ export interface CodeServiceOptions {
   readonly undos: UndoStore;
   /** How long after the start what an earlier run left to delete is finished. */
   readonly finishRemovalsAfterMs?: number;
+  /** Holds what an earlier run left to clear until the window shows; at once without it. */
+  readonly afterLaunch?: (task: () => void) => void;
   /** The waits between tries of a folder that could not be deleted. */
   readonly removalWaits?: readonly number[];
   /** Null when the hosting domain is not there (tests). */
@@ -318,9 +320,11 @@ export class CodeService {
     this.#offProjects = this.#o.projects().onRemoved((projectId) => {
       this.#spares.release(projectId);
     });
-    this.#spares.start();
     this.#groups?.start();
-    this.#removals.start(this.#o.finishRemovalsAfterMs ?? 4000);
+    (this.#o.afterLaunch ?? ((task) => task()))(() => {
+      this.#spares.start();
+      this.#removals.start(this.#o.finishRemovalsAfterMs ?? 4000);
+    });
     // Turns a previous run left open get their closing snapshot now.
     for (const turn of this.#store.openTurns()) this.#closeTurn(turn.threadId, turn.turnId);
   }
@@ -1940,14 +1944,16 @@ export class CodeService {
     await this.#readChanges(threadId).catch(() => undefined);
   }
 
-  async refreshChanges(): Promise<void> {
+  /** The change counts of these threads (the rows on screen), read again one after another. */
+  async refreshChanges(threadIds: readonly string[]): Promise<void> {
     const now = this.#now();
     if (now - this.#refreshedAt < REFRESH_EVERY_MS) return;
     this.#refreshedAt = now;
     const sessions = this.#o.sessions();
+    const shown = new Set(threadIds);
     for (const workspace of this.#store.workspaces()) {
       if (this.#stopped) return;
-      if (workspace.kind !== 'worktree') continue;
+      if (workspace.kind !== 'worktree' || !shown.has(workspace.threadId)) continue;
       const thread = sessions.thread({ id: workspace.threadId });
       if (thread === null || thread.archivedAt !== null || thread.state === 'running') continue;
       await this.#readChanges(workspace.threadId).catch(() => undefined);
