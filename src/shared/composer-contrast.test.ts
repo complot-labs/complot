@@ -153,11 +153,11 @@ describe('the message box reads over any background', () => {
     }
   }
 
-  it('fails the third ink on Send asleep: the check of Send is not vacuous', () => {
+  it('fails the ink of what cannot be used on Send asleep: the check of Send is not vacuous', () => {
     const tokens = tokensFor(tokensCss, 'dark', 'mono', 0);
     const plain = body(tokens, weight, harshestBackdrop('dark'));
     const fill = over(tokenColor(tokens, send.fill), plain);
-    const quiet = tokenColor(tokens, '--text-3');
+    const quiet = tokenColor(tokens, '--text-4');
     expect(ratio(quiet.a < 1 ? over(quiet, fill) : quiet, fill)).toBeLessThan(QUIET_FLOOR);
   });
 
