@@ -539,12 +539,14 @@ interface Proc {
   readonly commandLine: string;
   readonly workingSet: number;
   readonly privateBytes: number;
+  /** When it started, in milliseconds; 0 when the system does not say. */
+  readonly created: number;
 }
 
 function allProcesses(): Proc[] {
   const raw = JSON.parse(
     powershell(
-      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize,PrivatePageCount | ConvertTo-Json -Compress',
+      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize,PrivatePageCount,@{n='Created';e={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 } }} | ConvertTo-Json -Compress",
     ),
   ) as {
     ProcessId: number;
@@ -554,6 +556,7 @@ function allProcesses(): Proc[] {
     CommandLine: string | null;
     WorkingSetSize: number | null;
     PrivatePageCount: number | null;
+    Created: number | null;
   }[];
   return raw.map((p) => ({
     pid: p.ProcessId,
@@ -563,10 +566,17 @@ function allProcesses(): Proc[] {
     commandLine: p.CommandLine ?? '',
     workingSet: p.WorkingSetSize ?? 0,
     privateBytes: p.PrivatePageCount ?? 0,
+    created: p.Created ?? 0,
   }));
 }
 
-/** A process and everything below it (children outlive a parent that is gone). */
+/**
+ * A process and everything below it (children outlive a parent that is gone). A child is younger
+ * than its parent: an older process that names this number as its parent only names a dead one
+ * whose number the system gave out again, and is not of this tree. Without that, an app that
+ * happens to get the number of the long-gone parent of the system's own root processes counts
+ * the whole machine as its own.
+ */
 function processTree(root: number, all: readonly Proc[] = allProcesses()): Proc[] {
   const tree: Proc[] = [];
   const seen = new Set<number>();
@@ -577,7 +587,11 @@ function processTree(root: number, all: readonly Proc[] = allProcesses()): Proc[
     seen.add(pid);
     const found = all.find((p) => p.pid === pid);
     if (found !== undefined) tree.push(found);
-    for (const child of all.filter((p) => p.parent === pid && p.pid !== pid)) queue.push(child.pid);
+    for (const child of all) {
+      if (child.parent !== pid || child.pid === pid) continue;
+      if (found !== undefined && child.created < found.created) continue;
+      queue.push(child.pid);
+    }
   }
   return tree;
 }
