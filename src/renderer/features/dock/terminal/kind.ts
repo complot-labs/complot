@@ -1,8 +1,8 @@
-import { lazy } from 'react';
 import type { DockTab } from '../../../../shared/dock';
 import { reportError } from '../../../lib/errors';
 import { host } from '../../../lib/host';
 import { currentStrings, useStrings } from '../../../lib/i18n';
+import { lazyPart } from '../../../lib/parts';
 import { confirm } from '../../../ui/ConfirmDialog';
 import type { PanelRequest, PanelTabKind } from '../../code/workbench';
 import type { DockKindExtra, Route, TabLook } from '../kinds';
@@ -97,7 +97,7 @@ export const terminalKind: { seam: Omit<PanelTabKind, 'Component'>; extra: DockK
   },
   extra: {
     multiple: true,
-    Component: lazy(() => import('./TerminalTab')),
+    Component: lazyPart(() => import('./TerminalTab')),
     useLook: useTerminalLook,
     route,
     beforeClose,

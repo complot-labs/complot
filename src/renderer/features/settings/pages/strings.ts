@@ -308,7 +308,7 @@ export const systemPageStrings = defineStrings({
     deleteArchivedTitle: (count: number) =>
       count === 1 ? 'Delete 1 archived thread?' : `Delete ${count} archived threads?`,
     deleteArchivedBody:
-      'Their conversations are removed from this computer. This cannot be undone.',
+      'Their conversations, and the worktrees they made, are removed from this computer. This cannot be undone.',
     // Advanced
     resetAll: 'Reset',
     resetAllTitle: 'Reset every setting?',
@@ -351,7 +351,8 @@ export const systemPageStrings = defineStrings({
     deleteAll: 'Eliminar todos',
     deleteArchivedTitle: (count: number) =>
       count === 1 ? '¿Eliminar 1 hilo archivado?' : `¿Eliminar ${count} hilos archivados?`,
-    deleteArchivedBody: 'Sus conversaciones se quitan de este equipo. No se puede deshacer.',
+    deleteArchivedBody:
+      'Sus conversaciones, y los worktrees que crearon, se quitan de este equipo. No se puede deshacer.',
     resetAll: 'Restablecer',
     resetAllTitle: '¿Restablecer toda la configuración?',
     resetAllBody:

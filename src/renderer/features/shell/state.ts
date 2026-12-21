@@ -37,8 +37,8 @@ export interface ShellState {
    * sidebar gives way. Never persisted: the remembered choice stays as it is.
    */
   readonly yielded: boolean;
-  /** Side panels currently mounted in the shown section. */
-  readonly panels: number;
+  /** Side panels mounted in each section (outside the shell: counted as Code's, see `panelKeys`). */
+  readonly panels: Readonly<Partial<Record<Section, number>>>;
   readonly sections: Readonly<Partial<Record<Section, SectionRegistration>>>;
 }
 
@@ -47,7 +47,7 @@ export const shellState = createStore<ShellState>({
   narrow: false,
   sheetOpen: false,
   yielded: false,
-  panels: 0,
+  panels: {},
   sections: {},
 });
 
@@ -122,9 +122,16 @@ export function closeSidebarSheet(): void {
  * section keeps its own (`panelKeys`); outside the shell, the keys of Code.
  */
 export function togglePanel(): void {
-  if (shellState.get().panels === 0) return;
+  if (!hasPanel()) return;
   const { open } = panelKeys(sectionOnScreen());
   void setSetting(open, !getSetting(open));
+}
+
+/** A side panel mounted (`1`) or gone (`-1`) in a section; `null`: outside the shell. */
+export function countPanel(section: Section | null, change: 1 | -1): void {
+  const key = section ?? 'code';
+  const panels = shellState.get().panels;
+  patch({ panels: { ...panels, [key]: Math.max(0, (panels[key] ?? 0) + change) } });
 }
 
 /** The section on screen, or `null` while the shell itself is not (a development page). */
@@ -132,8 +139,9 @@ export function sectionOnScreen(): Section | null {
   return shellState.get().mounted ? getSetting('workspace.section') : null;
 }
 
+/** The section on screen has a side panel to toggle. */
 export function hasPanel(): boolean {
-  return shellState.get().panels > 0;
+  return (shellState.get().panels[sectionOnScreen() ?? 'code'] ?? 0) > 0;
 }
 
 /** Used by the shell's own components. */

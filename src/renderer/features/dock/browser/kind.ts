@@ -1,7 +1,8 @@
-import { createElement, lazy } from 'react';
+import { createElement } from 'react';
 import type { DockTab } from '../../../../shared/dock';
 import { host } from '../../../lib/host';
 import { currentStrings, useStrings } from '../../../lib/i18n';
+import { lazyPart } from '../../../lib/parts';
 import { usePreviewLook } from '../../code/preview/look';
 import { setClosed } from '../../code/preview/store';
 import { readPreviewTab, showsStart } from '../../code/preview/tab-state';
@@ -47,8 +48,8 @@ function useLook(tab: DockTab, context: ThreadContext): TabLook {
   });
 }
 
-const BrowserTab = lazy(() => import('./BrowserTab'));
-const PreviewStart = lazy(() => import('../../code/preview/PreviewStart'));
+const BrowserTab = lazyPart(() => import('./BrowserTab'));
+const PreviewStart = lazyPart(() => import('../../code/preview/PreviewStart'));
 
 /** A page tab; the thread's preview offers its one press here while its project has no server. */
 function PageTab(props: DockTabProps) {

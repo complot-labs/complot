@@ -1,6 +1,6 @@
-import { lazy } from 'react';
 import type { DockTab } from '../../../../shared/dock';
 import { currentStrings, useStrings } from '../../../lib/i18n';
+import { lazyPart } from '../../../lib/parts';
 import { confirm } from '../../../ui/ConfirmDialog';
 import type { PanelRequest, PanelTabKind, ThreadContext } from '../../code/workbench';
 import { currentLayout } from '../actions';
@@ -127,7 +127,7 @@ export const fileKind: { seam: Omit<PanelTabKind, 'Component'>; extra: DockKindE
     multiple: true,
     home: false,
     addable: false,
-    Component: lazy(() => import('./FileTab')),
+    Component: lazyPart(() => import('./FileTab')),
     useLook: useFileLook,
     route: routeFile,
     beforeClose: confirmClose,

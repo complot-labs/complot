@@ -31,6 +31,7 @@ import { hostAttachSource } from '../composer/host-attach';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
+import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -643,6 +644,8 @@ export function AgentConversationView({
   const state = useAgents();
   // The list changes when an item comes or ends; an answer that grows draws its own row alone.
   const conversation = useRoomConversation(thread?.id ?? null);
+  // On the way in, the window shows the room with its conversation, never empty first.
+  useHoldFirstPicture(conversation.phase === 'loading');
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
   // Its pages change on every action while it works: the conversation reads only what it draws.
