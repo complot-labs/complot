@@ -5,8 +5,9 @@
 //
 // It answers the way the CLI's dev server answers (SDK 54, measured):
 //   GET /status            `packager-status:running`, header X-React-Native-Project-Root
-//   GET / as a phone       the manifest (header `expo-platform`), with the address it
-//                          announces for the local network in extra.expoClient.hostUri
+//   GET / as a phone       the manifest (header `expo-platform`), slowly (the real one took
+//                          13 to 29 s), with extra.expoClient.hostUri built from the host it
+//                          was asked on, as Expo's CLI does: asked as localhost, 127.0.0.1
 //   GET / in a browser     the web build: here, a page that lays itself out inside its
 //                          safe areas and shows its size, pixel ratio, insets, platform,
 //                          appearance and whether it is touched
@@ -25,14 +26,31 @@ const option = (name, fallback) => {
 let port = Number(option('--port', '8090'));
 const root = resolve(option('--root', process.cwd()));
 const web = !args.includes('--no-web');
+// Busy like Metro on a first bundle: after its first answer, /status does not answer for this long.
+const stallMs = Number(option('--stall-status', '0'));
+let stallUntil = 0;
 
 function lanAddress() {
+  const found = [];
   for (const list of Object.values(networkInterfaces())) {
     for (const entry of list ?? []) {
-      if (entry.family === 'IPv4' && !entry.internal) return entry.address;
+      if (entry.family === 'IPv4' && !entry.internal) found.push(entry.address);
     }
   }
-  return '127.0.0.1';
+  return (
+    found.find((a) => a.startsWith('192.168.')) ??
+    found.find((a) => a.startsWith('10.')) ??
+    found[0] ??
+    '127.0.0.1'
+  );
+}
+
+const manifestMs = Number(option('--manifest-ms', '1500'));
+
+/** The host a request was made to, as Expo's CLI reads it: localhost is 127.0.0.1. */
+function askedHost(req) {
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+  return host === '' || host === 'localhost' ? '127.0.0.1' : host;
 }
 
 const PAGE = `<!doctype html>
@@ -113,16 +131,23 @@ function manifest(address) {
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (url.pathname === '/status') {
+    if (stallMs > 0) {
+      if (stallUntil === 0) stallUntil = Date.now() + stallMs;
+      else if (Date.now() < stallUntil) return;
+    }
     res.writeHead(200, {
       'content-type': 'text/plain',
-      'X-React-Native-Project-Root': root,
+      // Percent-encoded, as Expo's CLI sends it (measured on SDK 54 on Windows).
+      'X-React-Native-Project-Root': encodeURI(root),
     });
     res.end('packager-status:running');
     return;
   }
   if (url.pathname === '/' && typeof req.headers['expo-platform'] === 'string') {
-    res.writeHead(200, { 'content-type': 'application/json', 'expo-protocol-version': '0' });
-    res.end(JSON.stringify(manifest(`${lanAddress()}:${port}`)));
+    setTimeout(() => {
+      res.writeHead(200, { 'content-type': 'application/json', 'expo-protocol-version': '0' });
+      res.end(JSON.stringify(manifest(`${askedHost(req)}:${port}`)));
+    }, manifestMs);
     return;
   }
   if (url.pathname === '/' && web) {

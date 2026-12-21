@@ -358,7 +358,8 @@ try {
   }
 
   // 3. The app on the phone, or the server's own words when it could not start.
-  const wait = real ? 240_000 : 30_000;
+  // A real project's first bundle takes minutes on this machine.
+  const wait = real ? 600_000 : 30_000;
   const words = body(page).locator('.dv-words');
   const startAgain = body(page).getByRole('button', { name: 'Start' });
   const outcome = await Promise.race([
@@ -389,7 +390,15 @@ try {
   }
   if (outcome === 'phone') await phoneSteps();
   async function phoneSteps(): Promise<void> {
-    const drawn = await untilDrawn(app, page, real ? 240_000 : 20_000);
+    if (real) {
+      const building = page.locator('.dv-note', { hasText: 'Building the app' });
+      const seen = await building
+        .waitFor({ timeout: 8000 })
+        .then(() => true)
+        .catch(() => false);
+      if (seen) await shot(app, page, '03-building');
+    }
+    const drawn = await untilDrawn(app, page, real ? 600_000 : 20_000);
     say(`app drawn on the phone: ${drawn}`);
     await page.waitForTimeout(real ? 4000 : 800);
     await report(app, 'iPhone 18 Pro portrait');
@@ -417,12 +426,21 @@ try {
     await shot(app, page, '08-pixel-dark');
 
     // 4. The code to scan.
-    await bar(page).getByRole('button', { name: 'Open on your phone' }).click();
+    // The link comes from the server: printed at once, or its manifest (seconds on a real one).
+    await bar(page)
+      .getByRole('button', { name: 'Open on your phone' })
+      .click({ timeout: real ? 90_000 : 30_000 });
     const code = page.locator('.dv-code');
     await code.waitFor({ timeout: 10_000 });
     say(`  link under the code: ${await code.locator('.dv-code-link').textContent()}`);
     await shot(app, page, '09-scan-code');
     await page.keyboard.press('Escape');
+    if (real) {
+      // What the server printed, in the terminal the press opened.
+      await tab(page, 'terminal').last().click();
+      await shot(app, page, '10-terminal', 1200);
+      await tab(page, 'device').click();
+    }
   }
 
   // 5. The person closes it: it does not come back by itself in this project.

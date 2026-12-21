@@ -155,6 +155,18 @@ export function isRunningStatus(body: string): boolean {
 }
 
 /** Two paths name the same folder (Windows: any case, either slash, a trailing slash or not). */
+/**
+ * The folder a server names in its `X-React-Native-Project-Root` header. Expo's CLI sends it
+ * percent-encoded (`D:%5Cwork%5Cshop`, measured on SDK 54 on Windows); a plain path passes as is.
+ */
+export function projectRootOf(header: string): string {
+  try {
+    return decodeURI(header);
+  } catch {
+    return header;
+  }
+}
+
 export function sameFolder(a: string, b: string): boolean {
   const clean = (path: string): string =>
     path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -216,12 +228,21 @@ export function expoLink(hostUri: string): string {
   return `exp://${hostUri}`;
 }
 
-/** The last `exp://` address a terminal printed whole (a delimiter after it), or null. */
+/** `127.0.0.1:8081`, `localhost:8081`: this computer only, an address no phone can open. */
+export function isLoopback(hostUri: string): boolean {
+  return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)(:|$)/i.test(hostUri);
+}
+
+/**
+ * The last `exp://` address a terminal printed whole (a delimiter after it) that a phone can
+ * open, or null.
+ */
 export function linkInLines(lines: readonly string[]): string | null {
   let found: string | null = null;
   for (const line of lines) {
     for (const match of line.matchAll(/\bexp:\/\/([A-Za-z0-9.-]+(?::\d{1,5})?)(?=[\s'")\]>]|$)/g)) {
-      found = expoLink(match[1] as string);
+      const hostUri = match[1] as string;
+      if (!isLoopback(hostUri)) found = expoLink(hostUri);
     }
   }
   return found;

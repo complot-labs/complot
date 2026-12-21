@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   expoLink,
   hostUriOf,
+  isLoopback,
   isRunningStatus,
   linkInLines,
   manifestOf,
   portsInUrls,
   portsOf,
+  projectRootOf,
   readExpoProject,
   START_COMMAND,
   sameFolder,
@@ -149,6 +151,10 @@ describe("the server's answers", () => {
     expect(isRunningStatus('Cannot GET /status')).toBe(false);
     expect(sameFolder('C:\\work\\Shop\\', 'c:/work/shop')).toBe(true);
     expect(sameFolder('C:/work/shop', 'C:/work/shop2')).toBe(false);
+    // As Expo's CLI sends it: percent-encoded.
+    expect(sameFolder(projectRootOf('D:%5Cwork%5CMy%20shop'), 'D:\\work\\My shop')).toBe(true);
+    expect(projectRootOf('C:\\work\\shop')).toBe('C:\\work\\shop');
+    expect(projectRootOf('C:/work/100%')).toBe('C:/work/100%');
   });
 
   it('the announced address from a manifest, plain or in parts', () => {
@@ -179,6 +185,17 @@ describe("the server's answers", () => {
     );
     expect(linkInLines(['› Metro waiting on exp://192.168.1.5:80'])).toBe('exp://192.168.1.5:80');
     expect(linkInLines(['nothing here'])).toBeNull();
+    // An address of this computer only is no link for a phone (`expo start --localhost`).
+    expect(linkInLines(['› Metro waiting on exp://127.0.0.1:8081'])).toBeNull();
+  });
+
+  it('knows an address no phone can open', () => {
+    // Expo answers its manifest with the host it was asked on: asked as localhost, 127.0.0.1.
+    expect(isLoopback('127.0.0.1:8081')).toBe(true);
+    expect(isLoopback('localhost:8081')).toBe(true);
+    expect(isLoopback('[::1]:8081')).toBe(true);
+    expect(isLoopback('192.168.1.5:8081')).toBe(false);
+    expect(isLoopback('127.example.com:8081')).toBe(false);
   });
 });
 

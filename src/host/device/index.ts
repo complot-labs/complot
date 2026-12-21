@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { networkInterfaces } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import {
   type DeviceSpec,
@@ -13,10 +14,12 @@ import {
   type ExpoProject,
   expoLink,
   hostUriOf,
+  isLoopback,
   isRunningStatus,
   linkInLines,
   manifestOf,
   portsInUrls,
+  projectRootOf,
   readExpoProject,
   sameFolder,
   serverWords,
@@ -49,8 +52,16 @@ export const deviceMigrations: readonly Migration[] = [
 
 const FILE_LIMIT = 1024 * 1024;
 const STATUS_MS = 900;
-const MANIFEST_MS = 5000;
+/** Expo's CLI builds its manifest on each ask: 13 to 29 s measured on a real project. */
+const MANIFEST_MS = 60_000;
+/** How long a look for the link waits on a manifest being asked; a later look picks it up. */
+const LINK_WAIT_MS = 1500;
 const CDP_MS = 8000;
+/**
+ * A server that answered and then does not, while nothing says it ended: still running for
+ * this long. Metro building a first bundle can hold its loop well past a status look.
+ */
+const BUSY_MS = 20_000;
 
 /** Reads a folder's project files and decides. Null for a folder that is not an Expo app. */
 export async function detectProject(cwd: string): Promise<ExpoProject | null> {
@@ -137,11 +148,52 @@ const header = (answer: Answer, name: string): string | null => {
  * and names this folder. A server that names no folder (an older CLI) counts
  * only on a port the project itself gave or its terminal printed.
  */
+/**
+ * This computer's address on the local network, the one a phone on the same network reaches:
+ * a home or office range first (virtual adapters often sit elsewhere); null without a network.
+ */
+export function lanAddress(): string | null {
+  const found: string[] = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const entry of list ?? []) {
+      if (entry.family === 'IPv4' && !entry.internal) found.push(entry.address);
+    }
+  }
+  return (
+    found.find((address) => address.startsWith('192.168.')) ??
+    found.find((address) => address.startsWith('10.')) ??
+    found[0] ??
+    null
+  );
+}
+
+/**
+ * The link the server gives a phone. Expo's CLI writes into its manifest the host it was asked
+ * on (asked as localhost it answers 127.0.0.1), so it is asked as the computer's network address.
+ */
+async function manifestLink(port: number): Promise<string | null> {
+  const lan = lanAddress();
+  if (lan === null) return null;
+  const answer = await getLocal(
+    port,
+    '/',
+    {
+      'expo-platform': 'ios',
+      accept: 'application/expo+json,application/json',
+      host: `${lan}:${port}`,
+    },
+    MANIFEST_MS,
+  );
+  if (answer === null) return null;
+  const hostUri = hostUriOf(manifestOf(answer.body, header(answer, 'content-type')));
+  return hostUri === null || isLoopback(hostUri) ? null : expoLink(hostUri);
+}
+
 export async function serves(root: string, port: number, trusted: boolean): Promise<boolean> {
   const answer = await getLocal(port, '/status', {}, STATUS_MS, 64 * 1024);
   if (answer === null || answer.status !== 200 || !isRunningStatus(answer.body)) return false;
   const folder = header(answer, 'x-react-native-project-root');
-  return folder === null ? trusted : sameFolder(folder, root);
+  return folder === null ? trusted : sameFolder(projectRootOf(folder), root);
 }
 
 export default defineDomain('device', {
@@ -173,6 +225,12 @@ export default defineDomain('device', {
       return typeof value === 'string' && value !== '' && value.length <= 200 ? value : null;
     };
     const missing = new Set<string>();
+    /** Per terminal: the link it printed (it scrolls out of the recent lines; it stays true). */
+    const printedLinks = new Map<string, string>();
+    /** Per folder and port: the manifest's link, asked once (each ask costs the server seconds). */
+    const manifestLinks = new Map<string, Promise<string | null>>();
+    /** Per folder: the port that last answered, when, and the terminal it was started in. */
+    const answered = new Map<string, { port: number; at: number; sessionId: string | null }>();
     const sessionInfo = (id: string | null) => {
       if (id === null) return null;
       const info = terminal.list().find((item) => item.id === id) ?? null;
@@ -195,17 +253,39 @@ export default defineDomain('device', {
           if (stopped) break;
           const trusted = printed.includes(port) || declared.includes(port);
           if (await serves(project.root, port, trusted)) {
+            answered.set(project.root, { port, at: Date.now(), sessionId });
             return { state: 'running', port, url: `http://localhost:${port}/`, words: [] };
           }
         }
       }
-      if (session === null) return { state: 'stopped', port: null, url: null, words: [] };
-      const words = serverWords(terminal.recentLines(session.id));
       // A command runs now, or a task's command has not started or ended yet (the shell is still
       // getting ready). A command that ended has stopped the server, whatever the shell does next.
       const working =
+        session !== null &&
         session.status === 'running' &&
         (session.command !== null || (session.kind === 'task' && session.lastCommand === null));
+      // It answered before and did not now: busy, not dead. One started elsewhere is held for a
+      // short while.
+      const known = project === null ? undefined : answered.get(project.root);
+      if (project !== null && known !== undefined) {
+        // Started here: held while that terminal's command runs, dropped the moment it ends or
+        // its terminal closes.
+        const held =
+          known.sessionId !== null
+            ? known.sessionId === sessionId && working
+            : Date.now() - known.at < BUSY_MS;
+        if (held) {
+          return {
+            state: 'running',
+            port: known.port,
+            url: `http://localhost:${known.port}/`,
+            words: [],
+          };
+        }
+        answered.delete(project.root);
+      }
+      if (session === null) return { state: 'stopped', port: null, url: null, words: [] };
+      const words = serverWords(terminal.recentLines(session.id));
       return { state: working ? 'starting' : 'stopped', port: null, url: null, words };
     };
 
@@ -370,22 +450,36 @@ export default defineDomain('device', {
         const cwd = cwdOf(params);
         const port = v.int(v.record(params).port, 'port', 1, 65535);
         const sessionId = sessionOf(params);
-        const project = await detectProject(cwd);
-        if (project !== null && (await serves(project.root, port, true))) {
-          const answer = await getLocal(
-            port,
-            '/',
-            { 'expo-platform': 'ios', accept: 'application/expo+json,application/json' },
-            MANIFEST_MS,
-          );
-          const hostUri =
-            answer === null
-              ? null
-              : hostUriOf(manifestOf(answer.body, header(answer, 'content-type')));
-          if (hostUri !== null) return expoLink(hostUri);
-        }
+        // What the server printed in the terminal it was started in: its own announcement.
         const session = sessionInfo(sessionId);
-        return session === null ? null : linkInLines(terminal.recentLines(session.id));
+        if (session !== null) {
+          const printed = linkInLines(terminal.recentLines(session.id));
+          if (printed !== null) printedLinks.set(session.id, printed);
+          const known = printedLinks.get(session.id);
+          if (known !== undefined) return known;
+        }
+        // A server started elsewhere: its manifest, asked once in the background.
+        const project = await detectProject(cwd);
+        if (project === null || !(await serves(project.root, port, true))) return null;
+        const key = `${project.root}|${port}`;
+        let asking = manifestLinks.get(key);
+        if (asking === undefined) {
+          asking = manifestLink(port).then((link) => {
+            // Nothing came: asked again on a later look.
+            if (link === null) manifestLinks.delete(key);
+            return link;
+          });
+          manifestLinks.set(key, asking);
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const later = new Promise<null>((done) => {
+          timer = setTimeout(() => done(null), LINK_WAIT_MS);
+        });
+        try {
+          return await Promise.race([asking, later]);
+        } finally {
+          clearTimeout(timer);
+        }
       },
       show: async (params) => {
         const p = v.record(params);

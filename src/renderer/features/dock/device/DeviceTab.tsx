@@ -64,6 +64,9 @@ export default function DeviceTab({ tab, context, remember }: DockTabProps) {
 }
 
 /** How often the server is asked, by what it said last: a start is followed closely. */
+/** How soon the link is asked again while the server has not given one. */
+const LINK_RETRY_MS = 3000;
+
 const POLL_MS: Readonly<Record<ServerStatus['state'], number>> = {
   running: 8000,
   starting: 1500,
@@ -172,7 +175,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   const page = useDevicePage(state.tabId, running && project.web, remember);
   const model = phoneById(state.model);
   const port = running ? status.port : null;
-  const link = useLink(root, port, state.sessionId);
+  const link = useLink(root, port, state.sessionId, shown);
 
   const inTerminal = async (run: () => Promise<{ readonly id: string }>, front: boolean) => {
     try {
@@ -320,24 +323,42 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   );
 }
 
-/** The link Expo's phone app opens for the server on a port, once per port. */
-function useLink(cwd: string, port: number | null, sessionId: string | null): string | null {
-  const [link, setLink] = useState<string | null>(null);
+/**
+ * The link Expo's phone app opens for the server on a port. Asked again until one comes: the
+ * server prints it a moment after it answers, and its manifest takes seconds to build.
+ */
+function useLink(
+  cwd: string,
+  port: number | null,
+  sessionId: string | null,
+  active: boolean,
+): string | null {
+  const [link, setLink] = useState<{ readonly key: string; readonly value: string } | null>(null);
+  const key = `${cwd}|${port}|${sessionId}`;
+  const found = link !== null && link.key === key;
   useEffect(() => {
-    setLink(null);
-    if (port === null) return;
+    if (port === null || found || !active) return;
     let live = true;
-    host
-      .call('device.link', { cwd, port, sessionId })
-      .then((value) => {
-        if (live) setLink(value);
-      })
-      .catch(() => undefined);
+    let timer = 0;
+    const ask = (): void => {
+      host
+        .call('device.link', { cwd, port, sessionId })
+        .then((value) => {
+          if (!live) return;
+          if (value !== null) setLink({ key, value });
+          else timer = window.setTimeout(ask, LINK_RETRY_MS);
+        })
+        .catch(() => {
+          if (live) timer = window.setTimeout(ask, LINK_RETRY_MS);
+        });
+    };
+    ask();
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
-  }, [cwd, port, sessionId]);
-  return link;
+  }, [cwd, port, sessionId, key, found, active]);
+  return found ? link.value : null;
 }
 
 /** A state without a phone: one line, the server's own words when it said something, one action. */
@@ -484,6 +505,7 @@ function Phone({
           </div>
         </div>
       )}
+      {ready && page?.loading === true && <p className="dv-note">{s.building}</p>}
       {told !== null && !told.insets && <p className="dv-note">{s.noInsets}</p>}
     </div>
   );

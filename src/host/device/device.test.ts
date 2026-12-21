@@ -154,8 +154,14 @@ describe('device domain', () => {
       words: [],
     });
 
-    // The link the phone app opens: the address the server announces, as it printed it.
-    const link = await client.call('device.link', { cwd: other, port, sessionId: null });
+    // The link the phone app opens: the address the server announces, as it printed it. Its
+    // manifest takes a while to build: a first look may come back empty, a later one has it.
+    let link: string | null = null;
+    const asked = Date.now();
+    while (link === null && Date.now() - asked < 15_000) {
+      link = await client.call('device.link', { cwd: other, port, sessionId: null });
+      if (link === null) await new Promise((done) => setTimeout(done, 500));
+    }
     const printed = server.lines
       .find((line) => line.includes('exp://'))
       ?.split('on ')[1]
@@ -165,6 +171,43 @@ describe('device domain', () => {
     // Asked for a project the server is not: nothing.
     expect(await client.call('device.link', { cwd: app, port, sessionId: null })).toBeNull();
   });
+
+  it('keeps a server it started as running while it is too busy to answer', async () => {
+    const client = await boot();
+    const port = await freePort();
+    const app = appFolder(port, {
+      scripts: {
+        start: `node "${STAND_IN}" --port ${port} --stall-status 5000`,
+        serve: `expo start --port ${port}`,
+      },
+    });
+    const run = await client.call('terminal.runScript', { root: app, name: 'start', owner: 't1' });
+    cleanup.push(() => client.call('terminal.close', { id: run.id }).catch(() => undefined));
+    const look = () => client.call('device.status', { cwd: app, sessionId: run.id });
+    const started = Date.now();
+    while ((await look()).state !== 'running') {
+      if (Date.now() - started > 30_000) throw new Error('the stand-in never answered');
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    // The link it printed in its terminal, at once: a phone's address, never this computer's.
+    const link = await client.call('device.link', { cwd: app, port, sessionId: run.id });
+    expect(link).toMatch(new RegExp(`^exp://[\\d.]+:${port}$`));
+    expect(link?.startsWith('exp://127.')).toBe(false);
+    // It answered once; now it bundles and does not answer. Its command still runs: it is not dead.
+    const until = Date.now() + 3500;
+    while (Date.now() < until) {
+      expect(await look()).toMatchObject({ state: 'running', port });
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    // Stopped in its terminal: not running, at once, not after a grace.
+    await client.call('terminal.write', { id: run.id, data: '\u0003' });
+    const stopping = Date.now();
+    while ((await look()).state === 'running') {
+      if (Date.now() - stopping > 10_000) throw new Error('still running after its command ended');
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    expect((await look()).state).toBe('stopped');
+  }, 60_000);
 
   it("says, in the server's own words, why a start in a terminal failed", async () => {
     const client = await boot();
