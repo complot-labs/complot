@@ -6,14 +6,26 @@
  * Settings. Prints how long each check took and the machine's processor load around them.
  *
  *   node scripts/checks-shots.ts --out <folder> --scratch <folder> [--no-build]
+ *                                [--model <a free OpenCode model's id>]
  *
  * The scratch project is made under --scratch (never a project of the owner's): a git
  * repository with a `package.json` whose scripts are a real `tsc --noEmit`, a lint stand-in that
  * takes a few seconds, a test and a dev server. Its `node_modules` is a junction to this tree's
  * own, so nothing is installed or downloaded; the junction is removed at the end.
+ *
+ * With --model the turns are OpenCode's on that free model, in a scratch home (every home
+ * variable moved): two model turns. A permission card it raises in the scratch project is
+ * answered with its first "Allow", and each one is printed. Run it by hand, never from a test.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -26,6 +38,7 @@ const { values } = parseArgs({
   options: {
     out: { type: 'string' },
     scratch: { type: 'string' },
+    model: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
   },
 });
@@ -33,6 +46,13 @@ if (values.out === undefined || values.scratch === undefined) {
   process.stderr.write('Missing --out <folder> or --scratch <folder>\n');
   process.exit(2);
 }
+if (values.model !== undefined && !values.model.endsWith('free')) {
+  process.stderr.write('--model must name a free model (its id ends in "free")\n');
+  process.exit(2);
+}
+const real = values.model !== undefined;
+/** Picture names of a real run are kept apart from the demo run's. */
+const named = (name: string): string => (real ? `real-${name}` : name);
 const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 const say = (line: string): void => {
@@ -157,8 +177,9 @@ interface Sample {
 
 /**
  * Watches, about twice a second, the machine's load and the processes the app started for the
- * checks: everything under the app's main process except the app's own processes and git (the
- * turn's pictures of the folder). Read-only; the watcher is a program this script starts.
+ * checks: everything under the app's main process except the app's own processes, git (the
+ * turn's pictures of the folder) and the coding tool with all it starts. Read-only; the watcher
+ * is a program this script starts.
  */
 function watchChecks(root: number): { stop: () => Sample[] } {
   const samples: Sample[] = [];
@@ -175,6 +196,8 @@ function watchChecks(root: number): { stop: () => Sample[] } {
     '    $id = $todo.Dequeue()',
     '    foreach ($c in $kids[[int]$id]) {',
     '      if ($c.ProcessId -eq $id) { continue }',
+    // The coding tool and what it runs (its own type check too) are not the checks.
+    "      if ($c.Name -like 'opencode*') { continue }",
     '      $todo.Enqueue([int]$c.ProcessId)',
     "      if ($c.Name -ne 'electron.exe' -and $c.Name -ne 'git.exe') { $line += \" $($c.ProcessId):$($c.KernelModeTime + $c.UserModeTime):$($c.Name)\" }",
     '    }',
@@ -268,6 +291,29 @@ function checksCpu(
   };
 }
 
+// A real run's scratch home: every variable a tool finds its home by.
+const home = join(work, 'home');
+const homeEnv: Record<string, string> = {
+  USERPROFILE: home,
+  HOME: home,
+  APPDATA: join(home, 'AppData', 'Roaming'),
+  LOCALAPPDATA: join(home, 'AppData', 'Local'),
+  XDG_CONFIG_HOME: join(home, '.config'),
+  XDG_DATA_HOME: join(home, '.local', 'share'),
+  XDG_CACHE_HOME: join(home, '.cache'),
+  XDG_STATE_HOME: join(home, '.local', 'state'),
+};
+if (real) for (const dir of Object.values(homeEnv)) mkdirSync(dir, { recursive: true });
+
+const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
+const spent = (step: string, prompt: string): void => {
+  if (!real) return;
+  appendFileSync(
+    ledger,
+    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', lane: 't15-checks', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
+  );
+};
+
 const { app, page } = await launchApp({
   dataDir: join(work, 'data'),
   settings: {
@@ -276,12 +322,42 @@ const { app, page } = await launchApp({
     'appearance.accent': 'custom',
     'appearance.accentColor': '#e07a3f',
     'appearance.backdropColor': 'accent',
+    ...(real
+      ? {
+          'code.lastProvider': 'opencode',
+          'code.lastControls': { opencode: { model: values.model } },
+        }
+      : {}),
   },
+  ...(real ? { env: { ...homeEnv, COMPLOT_PROVIDERS: 'opencode', COMPLOT_DEMO_DRIVER: '0' } } : {}),
 });
 const problems: string[] = [];
 page.on('pageerror', (error) => problems.push(String(error)));
 const appPid = app.process().pid;
 const load = watchChecks(appPid ?? 0);
+
+/** Answers each permission card of the real tool with its first "Allow", and says what it was. */
+let answering = real;
+const answered: string[] = [];
+async function answerRequests(): Promise<void> {
+  while (answering) {
+    const allow = page.locator('.th-request-actions button', { hasText: /^Allow/ }).first();
+    if (await allow.isVisible().catch(() => false)) {
+      const card = await page
+        .locator('.th-request')
+        .last()
+        .textContent()
+        .catch(() => '');
+      answered.push((card ?? '').replace(/\s+/g, ' ').slice(0, 200));
+      await allow.click().catch(() => undefined);
+    }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+const answeringDone = answerRequests();
+const FIRST_PROMPT = real
+  ? "Create the file src/total.ts containing exactly this one line: export const total: number = 'twelve'; Write only that file. Do not run any command and do not change anything else."
+  : 'typeerror: add the order total';
 try {
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
@@ -297,21 +373,23 @@ try {
   await page.locator('[data-control="workspace"]').click();
   await page.getByRole('menuitemradio', { name: 'Project folder' }).click();
   await page.locator('.code-main [role="textbox"]').click();
-  await page.keyboard.type('typeerror: add the order total');
+  await page.keyboard.type(FIRST_PROMPT);
   const sentAt = Date.now();
   await page.keyboard.press('Enter');
+  spent('a file with a type error', FIRST_PROMPT);
 
   const piece = page.locator('.checks-piece');
-  await piece.filter({ hasText: 'Checking' }).waitFor({ timeout: 60_000 });
+  const turnMs = real ? 300_000 : 60_000;
+  await piece.filter({ hasText: 'Checking' }).waitFor({ timeout: turnMs });
   const checkingAt = Date.now();
-  await shot(app, page, '1-checking', 300);
+  await shot(app, page, named('1-checking'), 300);
   await piece.filter({ hasText: 'failed' }).waitFor({ timeout: 120_000 });
   const failedAt = Date.now();
-  await shot(app, page, '2-failed');
+  await shot(app, page, named('2-failed'));
   await piece.filter({ hasText: 'failed' }).click();
   await page.locator('.checks-dialog').waitFor();
   await page.locator('.checks-row-meta').first().waitFor();
-  await shot(app, page, '3-detail');
+  await shot(app, page, named('3-detail'));
   const metas = await page
     .locator('.checks-row')
     .evaluateAll((rows) =>
@@ -326,25 +404,45 @@ try {
 
   const mendSentAt = Date.now();
   await page.getByRole('button', { name: 'Send to agent' }).click();
-  await page.getByText('The total is a number now.').waitFor({ timeout: 60_000 });
+  spent('the failure sent back', '(the checks message)');
+  if (!real) await page.getByText('The total is a number now.').waitFor({ timeout: 60_000 });
   const checking2At = await piece
     .filter({ hasText: 'Checking' })
-    .waitFor({ timeout: 30_000 })
+    .waitFor({ timeout: real ? turnMs : 30_000 })
     .then(
       () => Date.now(),
       () => mendSentAt,
     );
-  await piece.filter({ hasText: 'Checks passed' }).waitFor({ timeout: 120_000 });
-  const passedAt = Date.now();
-  await shot(app, page, '4-after-send');
+  const passedAt = await piece
+    .filter({ hasText: 'Checks passed' })
+    .waitFor({ timeout: 120_000 })
+    .then(
+      () => Date.now(),
+      async (error: unknown) => {
+        if (!real) throw error;
+        // A real model may answer otherwise: what the footers say is what is reported.
+        await shot(app, page, named('4-after-send'));
+        const footers = await page.locator('.checks-piece').allTextContents();
+        say(`no "Checks passed" on the next turn; the pieces read: ${footers.join(' | ')}`);
+        return null;
+      },
+    );
+  if (passedAt !== null) await shot(app, page, named('4-after-send'));
+  if (real) {
+    const file = await page.evaluate(() => document.querySelector('.code-main')?.textContent ?? '');
+    say(`thread text (end): ${file.replace(/\s+/g, ' ').slice(-400)}`);
+  }
 
   // The project's card in Settings › Code.
-  await page.keyboard.press('Control+Comma');
-  await page.locator('.settings-nav-item[data-page="code"]').click();
-  const card = page.getByRole('heading', { name: 'Checks', exact: true });
-  await card.waitFor({ timeout: 15_000 });
-  await card.scrollIntoViewIfNeeded();
-  await shot(app, page, '5-settings');
+  if (!real) {
+    await page.keyboard.press('Control+Comma');
+    await page.locator('.settings-nav-item[data-page="code"]').click();
+    const card = page.getByRole('heading', { name: 'Checks', exact: true });
+    await card.waitFor({ timeout: 15_000 });
+    await card.scrollIntoViewIfNeeded();
+    await shot(app, page, '5-settings');
+  }
+  for (const request of answered) say(`answered "Allow" on: ${request}`);
 
   const samples = load.stop();
   const before = samples.filter((s) => s.at < sentAt).map((s) => s.load);
@@ -353,17 +451,21 @@ try {
   const wall = failedAt - checkingAt;
   const share = (used: { total: number; byName: string }, ms: number): string =>
     `  processes under the app used ${Math.round(used.total)} ms of processor (${used.byName}): ${((used.total / ms) * 100).toFixed(0)} % of one processor, ${((used.total / (ms * cores)) * 100).toFixed(1)} % of the machine`;
-  const wall2 = passedAt - checking2At;
   say(`samples ${samples.length}, logical processors ${cores}`);
   say(`turn sent -> checks running: ${checkingAt - sentAt} ms`);
   say(`checks running -> failed piece: ${wall} ms`);
   say(share(checksCpu(samples, checkingAt, failedAt), wall));
   say(`send to agent -> next turn's checks running: ${checking2At - mendSentAt} ms`);
-  say(`next turn's checks running -> checks passed: ${wall2} ms`);
-  say(share(checksCpu(samples, checking2At, passedAt), wall2));
+  if (passedAt !== null) {
+    const wall2 = passedAt - checking2At;
+    say(`next turn's checks running -> checks passed: ${wall2} ms`);
+    say(share(checksCpu(samples, checking2At, passedAt), wall2));
+  }
   say(`machine load before the turn ${average(before)}, while the checks ran ${average(during)}`);
   if (problems.length > 0) say(`page errors:\n${problems.join('\n')}`);
 } finally {
+  answering = false;
+  await answeringDone.catch(() => undefined);
   load.stop();
   await app.close().catch(() => undefined);
   // The junction goes, never what it points at.
