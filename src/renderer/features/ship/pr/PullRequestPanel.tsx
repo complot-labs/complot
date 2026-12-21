@@ -12,6 +12,7 @@ import {
 import type { ThreadWatch, WatchMode } from '../../../../shared/ship';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
+import { useSetting } from '../../../lib/settings';
 import {
   Badge,
   Button,
@@ -22,6 +23,7 @@ import {
   IconButton,
   type IconName,
   Menu,
+  MenuCheckItem,
   MenuItem,
   MenuSeparator,
   MiddleTruncate,
@@ -45,6 +47,7 @@ import {
   useThreadPullRequest,
 } from '../store';
 import { type ShipWords, shipStrings } from '../strings';
+import { AutoFix } from './AutoFix';
 import { workMessage } from './hand';
 import { askMerge, dropPendingMerge, mergeWhenPassed, usePendingMerge } from './merge';
 import { hostFailure, isSettled, orderChecks, timeline } from './model';
@@ -127,6 +130,7 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
   const plan = useFolder(folder)?.plan ?? null;
   const sent = useSent(`${threadId}#${number}`);
   const pending = usePendingMerge(threadId);
+  const byDefault = useSetting('ship.watch');
   // The card here has the next step: the header's git control steps back while it is in front.
   useEffect(() => (active ? showPullInFront(threadId) : undefined), [active, threadId]);
 
@@ -276,6 +280,7 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
           self,
           busy: running,
           sent,
+          woken: watch?.lastWake?.headSha ?? null,
           plan,
           waiting: pending !== null && pending.number === number,
           agent: target !== null,
@@ -307,15 +312,11 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
     });
   };
 
-  const modes: readonly (WatchMode | null)[] = [null, 'notify', 'wake', 'off'];
-  const modeWord = (mode: WatchMode | null): string =>
-    mode === null
-      ? s.watchFollow
-      : mode === 'wake'
-        ? s.watchWake
-        : mode === 'off'
-          ? s.watchOff
-          : s.watchNotify;
+  const setMode = (mode: WatchMode | null): void =>
+    void host
+      .call('ship.setWatch', { threadId, mode })
+      .then(setWatch)
+      .catch(() => toast({ text: s.couldNot, tone: 'error' }));
 
   return (
     <div
@@ -337,34 +338,6 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
             <MiddleTruncate text={pull.headBranch} keep={12} className="ship-branch" />
           </span>
           <span className="ship-grow" />
-          {open && watch !== null && (
-            <Menu
-              align="end"
-              trigger={
-                <IconButton
-                  label={`${s.watch}: ${modeWord(watch.mode === null ? watch.effective : watch.mode)}`}
-                  icon={watch.effective === 'off' ? 'bell-off' : 'bell'}
-                  size={24}
-                  data-ship="watch"
-                />
-              }
-            >
-              {modes.map((mode) => (
-                <MenuItem
-                  key={mode ?? 'follow'}
-                  current={watch.mode === mode}
-                  onSelect={() =>
-                    void host
-                      .call('ship.setWatch', { threadId, mode })
-                      .then(setWatch)
-                      .catch(() => toast({ text: s.couldNot, tone: 'error' }))
-                  }
-                >
-                  {modeWord(mode)}
-                </MenuItem>
-              ))}
-            </Menu>
-          )}
           <a
             className="ui-btn ship-out"
             data-variant="quiet"
@@ -402,6 +375,19 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
             >
               {s.copyLink}
             </MenuItem>
+            {/* While it fixes by itself, telling is what is left when it cannot. */}
+            {open && watch !== null && watch.effective !== 'wake' && (
+              <MenuCheckItem
+                icon={watch.effective === 'off' ? 'bell-off' : 'bell'}
+                checked={watch.effective === 'notify'}
+                onCheckedChange={(on) => {
+                  const next = on ? 'notify' : 'off';
+                  setMode(byDefault === next ? null : next);
+                }}
+              >
+                {s.watchNotify}
+              </MenuCheckItem>
+            )}
             {open && (
               <>
                 <MenuSeparator />
@@ -420,13 +406,6 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
       </header>
 
       <div className="ship-pr-body">
-        {open && watch !== null && watch.effective === 'wake' && watch.wakes >= watch.limit && (
-          <p className="ship-warnline">
-            <Icon name="triangle-alert" size={14} />
-            {s.watchLimit(watch.limit)}
-          </p>
-        )}
-
         {/* Merged, nothing is left to do here: the badge says it, and the header offers Archive. */}
         {pull.state !== 'merged' &&
           (detail === null || step === null ? (
@@ -462,6 +441,11 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
               onMerge={merge}
               onWhenPassed={() => mergeWhenPassed(threadId, detail, s)}
               onKeepOpen={() => dropPendingMerge(threadId)}
+              foot={
+                open && target !== null && watch !== null ? (
+                  <AutoFix watch={watch} words={s} onMode={setMode} />
+                ) : undefined
+              }
             />
           ))}
 

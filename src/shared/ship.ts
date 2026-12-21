@@ -32,6 +32,17 @@ export interface ThreadWatch {
   readonly wakes: number;
   /** The `ship.maxWakes` setting: at this many the app only notifies. */
   readonly limit: number;
+  /** The last time the app woke the agent in this thread, and what for. */
+  readonly lastWake: LastWake | null;
+}
+
+export interface LastWake {
+  readonly at: number;
+  readonly kind: 'checksFailed' | 'changesRequested';
+  /** The names of the checks that failed, or of the reviewer; '' when nobody is named. */
+  readonly what: string;
+  /** The commit it was for. */
+  readonly headSha: string;
 }
 
 /** Something the watch did in a thread. */
@@ -84,6 +95,8 @@ export const shipSettings = {
   watch: choice(WATCH_MODES, 'notify'),
   /** Automatic messages in a row before the app only notifies, until the person writes. */
   maxWakes: integer(3, { min: 1, max: 20 }),
+  /** Whether fixing by itself was offered on a pull request: it is asked once. */
+  autofixOffered: flag(false),
   /** Archive a thread when its pull request merges. */
   archiveOnMerge: flag(false),
   /** Offer the pull request tools to coding tools in Code threads. */

@@ -1122,15 +1122,61 @@
    * the button at the end. Under 420 px of panel the button takes a line of its own.
    */
   .ship-next {
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    background: var(--fill-1);
+  }
+  .ship-next-main {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-12);
     min-height: calc(var(--h-control) + 2 * var(--space-12));
     padding: var(--space-12);
-    border-radius: var(--r-lg);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-    background: var(--fill-1);
+  }
+  /* Under the step, whether what fails is fixed without asking: its words on the title's column. */
+  .ship-auto {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-height: var(--h-control-lg);
+    margin-inline-start: calc(var(--space-12) + var(--space-20) + var(--space-8));
+    padding: var(--space-6) var(--space-12) var(--space-6) 0;
+    border-top: var(--hair) solid var(--line);
+  }
+  .ship-auto-text {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-8);
+    min-width: 0;
+  }
+  .ship-auto-name {
+    color: var(--text);
+  }
+  .ship-auto-said {
+    display: inline-flex;
+    gap: var(--space-4);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    &[data-tone="warn"] {
+      color: var(--warn);
+      white-space: normal;
+    }
+  }
+  .ship-auto-what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ship-auto-acts {
+    display: flex;
+    flex: none;
+    gap: var(--space-4);
   }
   .ship-next-glyph {
     display: grid;
@@ -1139,16 +1185,16 @@
     width: var(--space-20);
     height: var(--space-20);
     color: var(--text-2);
-    [data-tone="ok"] > & {
+    [data-tone="ok"] > .ship-next-main > & {
       color: var(--ok);
     }
-    [data-tone="bad"] > & {
+    [data-tone="bad"] > .ship-next-main > & {
       color: var(--bad);
     }
-    [data-tone="warn"] > & {
+    [data-tone="warn"] > .ship-next-main > & {
       color: var(--warn);
     }
-    [data-tone="busy"] > & {
+    [data-tone="busy"] > .ship-next-main > & {
       color: var(--busy);
     }
   }

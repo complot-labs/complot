@@ -23,6 +23,8 @@ export interface NextCardProps {
   readonly onMerge: () => void;
   readonly onWhenPassed: () => Promise<void>;
   readonly onKeepOpen: () => Promise<void>;
+  /** What stands under the step, inside the card. */
+  readonly foot?: ReactNode;
 }
 
 interface Look {
@@ -61,22 +63,25 @@ export function NextCard(props: NextCardProps) {
       data-tone={look.tone}
       aria-label={look.title}
     >
-      <span className="ship-next-glyph">
-        {look.glyph === null ? <Spinner size={16} /> : <Icon name={look.glyph} size={16} />}
-      </span>
-      <div className="ship-next-text">
-        <p className="ship-next-title" data-ship="merge-state">
-          {look.title}
-        </p>
-        {look.detail !== undefined && look.detail !== null && look.detail !== '' && (
-          <p className="ship-next-detail">{look.detail}</p>
+      <div className="ship-next-main">
+        <span className="ship-next-glyph">
+          {look.glyph === null ? <Spinner size={16} /> : <Icon name={look.glyph} size={16} />}
+        </span>
+        <div className="ship-next-text">
+          <p className="ship-next-title" data-ship="merge-state">
+            {look.title}
+          </p>
+          {look.detail !== undefined && look.detail !== null && look.detail !== '' && (
+            <p className="ship-next-detail">{look.detail}</p>
+          )}
+        </div>
+        {look.action !== undefined && (
+          <div className="ship-next-acts" key={`${step.kind}:${detail.headSha}`}>
+            {look.action}
+          </div>
         )}
       </div>
-      {look.action !== undefined && (
-        <div className="ship-next-acts" key={`${step.kind}:${detail.headSha}`}>
-          {look.action}
-        </div>
-      )}
+      {props.foot}
     </section>
   );
 

@@ -88,6 +88,7 @@ const next = (pull: PullRequestDetail, overrides: Partial<NextInput> = {}) =>
     self: 'pat',
     busy: false,
     sent: null,
+    woken: null,
     plan: { action: 'view' },
     waiting: false,
     agent: true,
@@ -135,6 +136,9 @@ describe('the next step of a pull request', () => {
     const pull = failing();
     const sent = { head: HEAD, ids: new Set(['check:run:test']) };
     expect(next(pull, { sent, busy: true })).toEqual({ kind: 'working' });
+    // Woken by the app for this very commit, nobody has to hand it over.
+    expect(next(pull, { busy: true, woken: HEAD })).toEqual({ kind: 'working' });
+    expect(next(pull, { busy: true, woken: 'b'.repeat(40) })).toMatchObject({ kind: 'fix' });
     // The agent works on something else and nothing was handed over: the work is still the step.
     expect(next(pull, { busy: true })).toMatchObject({ kind: 'fix' });
     expect(next(pull, { sent, plan: { action: 'commitPush' } })).toEqual({

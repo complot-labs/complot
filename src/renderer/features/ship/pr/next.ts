@@ -156,6 +156,8 @@ export interface NextInput {
   readonly busy: boolean;
   /** What was handed to it from here, and the commit the head stood at then. */
   readonly sent: { readonly head: string; readonly ids: ReadonlySet<string> } | null;
+  /** The commit the app last woke the agent for by itself. */
+  readonly woken: string | null;
   /** The next step of the thread's own folder. Null: it has none (removed, not read yet). */
   readonly plan: Pick<ShipPlan, 'action'> | null;
   /** A merge already waits for the checks. */
@@ -175,7 +177,8 @@ export function nextOf(input: NextInput): NextStep {
   const work = openWork(detail, input.self, moved ? sent.ids : new Set());
   const again =
     sent !== null && !moved && some(work) && workIds(work).every((id) => sent.ids.has(id));
-  if (input.busy && (again || (sent !== null && !moved && !some(work)))) return { kind: 'working' };
+  const has = again || (sent !== null && !moved && !some(work)) || input.woken === detail.headSha;
+  if (input.busy && has) return { kind: 'working' };
 
   if (!input.busy && (plan?.action === 'commitPush' || plan?.action === 'push')) {
     return { kind: 'ship', action: plan.action };

@@ -441,11 +441,19 @@ export const shipStrings = defineStrings({
     blockedClosed: 'It is closed',
     closedLine: 'Closed without merging',
     archiveThread: 'Archive thread',
-    watch: 'When it needs attention',
+    autoFix: 'Fix what fails by itself',
+    autoFixTip: (limit: number) =>
+      limit === 1
+        ? 'Failed checks and requested changes go to the agent, once until the next message here'
+        : `Failed checks and requested changes go to the agent, at most ${limit} times in a row`,
+    turnOn: 'Turn on',
+    notNow: 'Not now',
+    woke: 'Woke the agent',
+    wokeForChecks: (names: string) => `Woke the agent: ${names} failed`,
+    wokeForReview: (who: string) => `Woke the agent: ${who} requested changes`,
     watchOff: 'Do nothing',
     watchNotify: 'Notify me',
-    watchWake: 'Wake the agent',
-    watchFollow: 'Follow the setting',
+    watchWake: 'Fix it by itself',
     watchLimit: (limit: number) =>
       `The agent was woken ${limit} times in a row. Write in the thread to let it be woken again.`,
     prNotConnected: 'Connect GitHub to see this pull request',
@@ -456,7 +464,8 @@ export const shipStrings = defineStrings({
     // Settings.
     settingsCard: 'Shipping',
     settingWatch: 'Pull request needs attention',
-    settingWatchTip: 'Failing checks and requested changes on a thread’s pull request',
+    settingWatchTip:
+      'What a new pull request starts with when a check fails or a review asks for changes',
     settingMaxWakes: 'Wake-ups in a row',
     settingMaxWakesTip:
       'After this many the agent is not woken again until you write in the thread',
@@ -904,11 +913,19 @@ export const shipStrings = defineStrings({
     blockedClosed: 'Está cerrado',
     closedLine: 'Cerrado sin fusionar',
     archiveThread: 'Archivar hilo',
-    watch: 'Cuando necesite atención',
+    autoFix: 'Arreglar solo lo que falle',
+    autoFixTip: (limit: number) =>
+      limit === 1
+        ? 'Las verificaciones fallidas y los cambios pedidos van al agente, una vez hasta el próximo mensaje aquí'
+        : `Las verificaciones fallidas y los cambios pedidos van al agente, como máximo ${limit} veces seguidas`,
+    turnOn: 'Activar',
+    notNow: 'Ahora no',
+    woke: 'Se despertó al agente',
+    wokeForChecks: (names: string) => `Se despertó al agente: falló ${names}`,
+    wokeForReview: (who: string) => `Se despertó al agente: ${who} pidió cambios`,
     watchOff: 'No hacer nada',
     watchNotify: 'Avisar',
-    watchWake: 'Despertar al agente',
-    watchFollow: 'Seguir la configuración',
+    watchWake: 'Arreglarlo solo',
     watchLimit: (limit: number) =>
       `Se despertó al agente ${limit} veces seguidas. Al escribir en el hilo se le puede despertar de nuevo.`,
     prNotConnected: 'Conectar GitHub para ver este pull request',
@@ -918,7 +935,8 @@ export const shipStrings = defineStrings({
 
     settingsCard: 'Envío',
     settingWatch: 'Cuando un pull request requiere atención',
-    settingWatchTip: 'Verificaciones que fallan y cambios pedidos en el pull request de un hilo',
+    settingWatchTip:
+      'Con qué empieza un pull request nuevo cuando falla una verificación o se piden cambios',
     settingMaxWakes: 'Mensajes automáticos seguidos',
     settingMaxWakesTip:
       'Pasado este número no se despierta al agente hasta que alguien escriba en el hilo',
