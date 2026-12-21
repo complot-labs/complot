@@ -47,6 +47,8 @@ export const sessionStrings = defineStrings({
     nowOn: (what: string) => `Now on ${what}`,
     /** The same, said while a turn runs: the change applies to the next message. */
     nextOn: (what: string) => `From the next message: ${what}`,
+    /** A mode that was on (the tool's word for it) and that the model now picked does not have. */
+    modeDropped: (mode: string, model: string) => `${mode} is off: ${model} does not have it`,
     /** A request for a side panel page tool (`name`, its input as JSON), titled in words. */
     panelAsk: (name: string, input: string | null) => panelAskTitle(name, input, 'en') ?? name,
   },
@@ -89,6 +91,7 @@ export const sessionStrings = defineStrings({
     renewedMessage: 'El mensaje nuevo',
     nowOn: (what: string) => `Ahora con ${what}`,
     nextOn: (what: string) => `Desde el próximo mensaje: ${what}`,
+    modeDropped: (mode: string, model: string) => `${mode} se apagó: ${model} no lo tiene`,
     panelAsk: (name: string, input: string | null) => panelAskTitle(name, input, 'es') ?? name,
   },
 });

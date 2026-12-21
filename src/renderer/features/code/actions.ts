@@ -15,6 +15,7 @@ import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
 import { shell } from '../shell';
+import { withoutModes } from './controls';
 import { titleOf } from './derive';
 import {
   activeThreadId,
@@ -132,20 +133,31 @@ export async function startThread(
   });
   void setSetting('code.lastProvider', resolved.provider.id);
   rememberControls(resolved.provider.id, controls);
+  leaveModes(resolved.provider.id);
   if (resolved.project !== null) void setSetting('code.lastProject', resolved.project.id);
   adopt(started.thread, started.workspace);
   // The new thread takes the place of the draft it was written in: keys typed since stay.
   if (!background) setView(started.thread.id, NEW_DRAFT);
 }
 
-/** What was chosen in a tool's controls becomes what the next new thread starts with. */
+/** A mode that was on belongs to the thread just started: the next draft begins without it. */
+export function leaveModes(providerId: string): void {
+  choices.set((now) =>
+    now.controls === undefined ? now : { ...now, controls: withoutModes(providerId, now.controls) },
+  );
+}
+
+/**
+ * What was chosen in a tool's controls becomes what the next new thread starts with. A mode of a
+ * control does not: it stays with its thread, and the level chosen before it stays remembered.
+ */
 export function rememberControls(
   providerId: string,
   controls: Readonly<Record<string, string>>,
 ): void {
   const all = getSetting('code.lastControls');
   const before = all[providerId] ?? {};
-  const next = { ...before, ...controls };
+  const next = { ...before, ...withoutModes(providerId, controls) };
   if (JSON.stringify(next) === JSON.stringify(before)) return;
   void setSetting('code.lastControls', { ...all, [providerId]: next });
 }

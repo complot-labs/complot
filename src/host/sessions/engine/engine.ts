@@ -22,6 +22,7 @@ import type {
   ToolCall,
   TurnSummary,
 } from '../../../shared/sessions';
+import { isModeValue } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
 import { limitsStrings } from '../../limits/strings';
 import { buildTranscript } from '../../limits/transcript';
@@ -608,14 +609,18 @@ export class SessionEngine {
     const current = this.#requireThread(params.id);
     let controls = current.controls;
     if (params.controls !== null) {
+      // What this change asks for has to be on the tool's lists. What the thread already held
+      // may leave them with the change (another model, without the mode that was on): it then
+      // falls to the tool's own value for it.
       const resolved = await this.#resolveControls(
         current.providerId,
         { ...current.controls, ...params.controls },
-        { remembered: {}, strict: true },
+        { remembered: {}, strict: true, asked: params.controls },
       );
       controls = resolved.values;
       await this.#applyControls(current, controls);
       this.#remember(current.providerId, controls, resolved.list);
+      await this.#noteModesDropped(current, resolved);
     }
     const record = this.#requireThread(params.id);
     if (params.title !== null) {
@@ -722,6 +727,51 @@ export class SessionEngine {
       },
       replace,
     );
+  }
+
+  /**
+   * A mode of a control (`ControlOption.mode`) that was on and that the thread's controls no
+   * longer offer, after a change of model: the control went to its level, and one line says so,
+   * in the tool's word for the mode and its name for the model. A mode the person turned off is
+   * still offered, and gets no line; neither does a thread with nothing in it yet.
+   */
+  async #noteModesDropped(
+    before: ThreadRecord,
+    after: { values: Record<string, string>; list: readonly SessionControl[] },
+  ): Promise<void> {
+    const changed = after.list.filter((control) => {
+      const was = before.controls[control.id];
+      return (
+        was !== undefined &&
+        was !== after.values[control.id] &&
+        !control.options.some((option) => option.id === was)
+      );
+    });
+    if (changed.length === 0) return;
+    this.#runtimes.get(before.id)?.log.write();
+    if (this.#store.readItems(before.id, null, 1).items.length === 0) return;
+    // The lists the thread had before the change name the mode.
+    const earlier = await this.#resolveControls(before.providerId, before.controls, {
+      remembered: {},
+      strict: false,
+    });
+    const picked = after.list.find((control) => control.role === 'model');
+    const model =
+      picked?.options.find((option) => option.id === after.values[picked.id])?.label ?? null;
+    for (const control of changed) {
+      const was = before.controls[control.id];
+      const mode = earlier.list
+        .find((entry) => entry.id === control.id)
+        ?.options.find((option) => option.mode === true && option.id === was);
+      if (mode === undefined) continue;
+      const tool = this.#o.providers.status(before.providerId)?.name ?? before.providerId;
+      this.note(before.id, {
+        level: 'info',
+        code: 'modeDropped',
+        text: this.#o.strings().modeDropped(mode.label, model ?? tool),
+        resetsAt: null,
+      });
+    }
   }
 
   /** The record now runs on another tool; its next new session hears what was said. */
@@ -2423,7 +2473,12 @@ export class SessionEngine {
   async #resolveControls(
     providerId: ProviderId,
     requested: Readonly<Record<string, string>>,
-    options: { remembered: Readonly<Record<string, string>>; strict: boolean },
+    options: {
+      remembered: Readonly<Record<string, string>>;
+      strict: boolean;
+      /** With `strict`: only these values are refused when the tool does not offer them. */
+      asked?: Readonly<Record<string, string>>;
+    },
   ): Promise<{ values: Record<string, string>; list: readonly SessionControl[] }> {
     let list: readonly SessionControl[];
     try {
@@ -2442,7 +2497,7 @@ export class SessionEngine {
         value !== undefined &&
         control.options.some((option) => option.id === value && option.unavailable === null);
       if (asked !== undefined && !usable(asked)) {
-        if (options.strict) {
+        if (options.strict && (options.asked === undefined || control.id in options.asked)) {
           throw new RpcError(
             'invalid_params',
             this.#o.strings().invalidControl(control.label, asked),
@@ -2452,23 +2507,35 @@ export class SessionEngine {
       const remembered = options.remembered[control.id];
       values[control.id] = usable(asked)
         ? asked
-        : usable(remembered) && !isUnrestricted(control, remembered)
+        : usable(remembered) &&
+            !isUnrestricted(control, remembered) &&
+            !isModeValue(control, remembered)
           ? remembered
           : control.value;
     }
     return { values, list };
   }
 
-  /** The values a person used last with a provider; unrestricted access is never carried over. */
+  /**
+   * The values a person used last with a provider; unrestricted access is never carried over.
+   * Neither is a mode (`ControlOption.mode`): it stays with the thread it was set in, and the
+   * level used before it stays the one remembered.
+   */
   #remember(
     providerId: ProviderId,
     values: Readonly<Record<string, string>>,
     list: readonly SessionControl[],
   ): void {
+    const before = this.#store.providerDefaults(providerId);
     const kept: Record<string, string> = {};
     for (const [id, value] of Object.entries(values)) {
       const control = list.find((c) => c.id === id);
       if (control !== undefined && isUnrestricted(control, value)) continue;
+      if (control !== undefined && isModeValue(control, value)) {
+        const level = before[id];
+        if (level !== undefined && !isModeValue(control, level)) kept[id] = level;
+        continue;
+      }
       kept[id] = value;
     }
     this.#store.setProviderDefaults(providerId, kept);

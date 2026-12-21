@@ -8,11 +8,12 @@ import {
   useState,
 } from 'react';
 import { withModelEffort } from '../../../../shared/composer';
-import type {
-  ControlOption,
-  ProviderId,
-  ProviderStatus,
-  SessionControl,
+import {
+  type ControlOption,
+  isModeValue,
+  type ProviderId,
+  type ProviderStatus,
+  type SessionControl,
 } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
@@ -25,6 +26,7 @@ import { WorkingMark } from '../motif';
 import { composerStrings } from '../strings';
 import type { ProviderPick } from '../types';
 import { EffortSlider } from './EffortSlider';
+import { restingLevel } from './effort';
 import {
   type ControlSets,
   chosenModelName,
@@ -90,15 +92,25 @@ export function ModelControl(props: ModelControlProps) {
   useEffect(() => {
     const wanted = chosen.current;
     if (wanted === null || provider.id !== wanted.providerId || modelId !== wanted.modelId) return;
+    // A mode was on: whether the chosen model has it too is known once the tool has answered for
+    // that model. Until then the list is the one before it, with the model's name laid over.
+    if (wanted.held !== null && effortControl === wanted.held) return;
     chosen.current = null;
     if (effortControl === null) return;
+    // A mode that is on is the thread's, not a level kept with a model: it stays where the
+    // chosen model has it too.
+    if (isModeValue(effortControl, effortControl.value)) return;
     const last = efforts[wanted.providerId]?.[wanted.modelId];
     const target =
       last !== undefined &&
+      !isModeValue(effortControl, last) &&
       effortControl.options.some((option) => option.id === last && option.unavailable === null)
         ? last
         : effortControl.defaultValue;
-    if (target !== '' && target !== effortControl.value) {
+    // A mode the chosen model does not have is over: the level is set in its place, so going
+    // back to a model that has it does not bring it back.
+    const over = wanted.held !== null;
+    if (target !== '' && (over || target !== effortControl.value)) {
       scope.onControlChange(effortControl.id, target);
     }
   }, [provider.id, modelId, effortControl]);
@@ -171,6 +183,8 @@ export function ModelControl(props: ModelControlProps) {
 interface Chosen {
   readonly providerId: string;
   readonly modelId: string;
+  /** The effort control as it stood when the model was picked with a mode of it on; else `null`. */
+  readonly held: SessionControl | null;
 }
 
 type Loaded =
@@ -214,6 +228,7 @@ function ModelPicker({
   const railBox = useRef<HTMLDivElement>(null);
   const noteText = useNoteText();
   const recent = useSetting('composer.recentModels');
+  const efforts = useSetting('composer.modelEfforts');
   const { provider } = scope;
   const [browsing, setBrowsing] = useState<ProviderId>(provider.id);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -265,11 +280,17 @@ function ModelPicker({
       adding.onAdd({ providerId: browsing, modelId: option.id });
     } else if (own) {
       // The same model again changes nothing, its effort included.
-      if (option.id !== model.value)
-        chosen.current = { providerId: provider.id, modelId: option.id };
+      if (option.id !== model.value) {
+        const held = ownSets.effort;
+        chosen.current = {
+          providerId: provider.id,
+          modelId: option.id,
+          held: held !== null && isModeValue(held, held.value) ? held : null,
+        };
+      }
       pick(model, option.id);
     } else if (canSwitchProvider) {
-      chosen.current = { providerId: browsing, modelId: option.id };
+      chosen.current = { providerId: browsing, modelId: option.id, held: null };
       onProviderChange?.({ providerId: browsing, modelId: option.id });
     } else {
       onHandOff?.({ providerId: browsing, modelId: option.id });
@@ -277,11 +298,12 @@ function ModelPicker({
     close();
   };
 
-  // The slider sets the effort, and what it sets is remembered for this tool and model.
+  // The slider sets the effort, and what it sets is remembered for this tool and model. A mode
+  // is not: it is on for this thread, and the level kept is the one it goes back to.
   const setEffort = (control: SessionControl, id: string): void => {
     chosen.current = null;
     pick(control, id);
-    if (model === null || id === control.value) return;
+    if (model === null || id === control.value || isModeValue(control, id)) return;
     const next = withModelEffort(getSetting('composer.modelEfforts'), provider.id, model.value, id);
     void setSetting('composer.modelEfforts', next);
   };
@@ -315,6 +337,7 @@ function ModelPicker({
     : [provider, ...(onHandOff === undefined ? [] : otherTools(providers, provider.id))];
   const browsingName = rail.find((entry) => entry.id === browsing)?.name ?? null;
   const effort = own && adding === undefined ? ownSets.effort : null;
+  const lastEffort = efforts[provider.id]?.[ownSets.model?.value ?? ''];
   const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));
   // A short list has nothing to search: the field keeps the keyboard and is not drawn.
   const searchable = (model?.options.length ?? 0) > SEARCH_ABOVE;
@@ -457,7 +480,14 @@ function ModelPicker({
             );
           })}
         </div>
-        {effort !== null && <EffortSlider control={effort} scope={scope} onPick={setEffort} />}
+        {effort !== null && (
+          <EffortSlider
+            control={effort}
+            scope={scope}
+            rest={restingLevel(effort, lastEffort)}
+            onPick={setEffort}
+          />
+        )}
       </div>
     </>
   );

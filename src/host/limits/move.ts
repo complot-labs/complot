@@ -10,11 +10,13 @@
  * another (a careful mode must never become another tool's open one): the thread takes, for
  * every access control of the new tool, the value last chosen for THAT tool in the same project
  * (the latest other thread of the project on it), never an unrestricted one; else the tool's own
- * default. The effort is the one last set with the model picked, else that model's own.
+ * default. The effort is the one last set with the model picked, else that model's own. A mode
+ * of the effort that is on (`ControlOption.mode`) goes with the thread to a model of the same
+ * tool that offers it: it is the thread's, not a level kept with a model.
  */
 import type { ModelEfforts } from '../../shared/composer';
 import { RpcError } from '../../shared/rpc/errors';
-import type { SessionControl, Thread } from '../../shared/sessions';
+import { isModeValue, type SessionControl, type Thread } from '../../shared/sessions';
 import type { SessionsService } from '../sessions/engine/service';
 import { targetControls } from './handoff';
 
@@ -88,9 +90,15 @@ export async function moveThread(
     const remembered = efforts()[params.providerId]?.[params.model];
     const list = await sessions.controls({ providerId: params.providerId, values: controls });
     const effort = list.find((control) => control.role === 'effort');
-    if (effort !== undefined) {
-      if (usable(effort, remembered)) controls[effort.id] = remembered;
-      else if (!sameTool && effort.defaultValue !== '') controls[effort.id] = effort.defaultValue;
+    // The thread's mode, where the model picked offers it too: the engine keeps what it held.
+    const held =
+      sameTool && effort !== undefined && isModeValue(effort, source.controls[effort.id]);
+    if (effort !== undefined && !held) {
+      if (usable(effort, remembered) && !isModeValue(effort, remembered)) {
+        controls[effort.id] = remembered;
+      } else if (!sameTool && effort.defaultValue !== '') {
+        controls[effort.id] = effort.defaultValue;
+      }
     }
   }
   if (!sameTool) {

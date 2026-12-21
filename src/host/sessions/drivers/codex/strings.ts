@@ -24,6 +24,29 @@ export const codexStrings = defineStrings({
     unknownOption: (control: string, value: string) => `${value} is not an option of ${control}`,
     unknownControl: (control: string) => `Codex has no control named ${control}`,
     compacted: 'Context compacted',
+    // Persistent is Codex's word for its mode; the tool stopped offering it with the model.
+    persistentUnavailable: 'Persistent is off: Codex no longer offers it with this model',
+    // Long-running work waits between two checks, spending nothing.
+    resting: (minutes: number) => `Codex rests for ${minutes} min, then checks again`,
+    // The thread's goal, by the state Codex reports for it.
+    goal: (status: string, objective: string) =>
+      status === 'active'
+        ? objective === ''
+          ? 'Codex is pursuing a goal'
+          : `Codex is pursuing a goal: ${objective}`
+        : status === 'paused'
+          ? 'Codex paused its goal'
+          : status === 'blocked'
+            ? 'Codex is blocked on its goal'
+            : status === 'usageLimited'
+              ? "Codex stopped its goal at the plan's usage limit"
+              : status === 'budgetLimited'
+                ? "Codex stopped its goal at the goal's token budget"
+                : status === 'complete'
+                  ? 'Codex reached its goal'
+                  : status === 'cleared'
+                    ? "Codex's goal was cleared"
+                    : "Codex's goal changed",
     // Codex's Windows sandbox readiness (`notConfigured`, `updateRequired`), said in words.
     sandboxNotReady: (status: string) =>
       status === 'updateRequired'
@@ -91,6 +114,26 @@ export const codexStrings = defineStrings({
     unknownOption: (control: string, value: string) => `${value} no es una opción de ${control}`,
     unknownControl: (control: string) => `Codex no tiene un control llamado ${control}`,
     compacted: 'Contexto compactado',
+    persistentUnavailable: 'Persistent se apagó: Codex ya no lo ofrece con este modelo',
+    resting: (minutes: number) => `Codex descansa ${minutes} min y vuelve a revisar`,
+    goal: (status: string, objective: string) =>
+      status === 'active'
+        ? objective === ''
+          ? 'Codex persigue un objetivo'
+          : `Codex persigue un objetivo: ${objective}`
+        : status === 'paused'
+          ? 'Codex pausó su objetivo'
+          : status === 'blocked'
+            ? 'Codex está bloqueado en su objetivo'
+            : status === 'usageLimited'
+              ? 'Codex detuvo su objetivo en el límite de uso del plan'
+              : status === 'budgetLimited'
+                ? 'Codex detuvo su objetivo en el presupuesto de tokens del objetivo'
+                : status === 'complete'
+                  ? 'Codex alcanzó su objetivo'
+                  : status === 'cleared'
+                    ? 'El objetivo de Codex se quitó'
+                    : 'El objetivo de Codex cambió',
     sandboxNotReady: (status: string) =>
       status === 'updateRequired'
         ? 'Codex indica que su sandbox de Windows se tiene que configurar de nuevo, y no ejecuta ningún comando hasta que lo esté'
