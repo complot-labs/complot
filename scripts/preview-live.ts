@@ -262,6 +262,10 @@ async function threadIn(folder: string, prompt: string, step: string): Promise<s
   await page.keyboard.insertText(prompt);
   spent(step, prompt);
   await page.keyboard.press('Enter');
+  const sent = await panel();
+  say(
+    `  focus when sent: app ${sent.appFocused} window ${sent.windowFocused} composer ${sent.typingStays}`,
+  );
   return untilTurnEnds(null);
 }
 
@@ -307,6 +311,8 @@ interface PanelLook {
   readonly pages: { url: string; title: string; focused: boolean }[];
   /** The app's own page holds the keyboard (no page view took it). */
   readonly appFocused: boolean;
+  /** The window is the one the system gives the keyboard to. */
+  readonly windowFocused: boolean;
 }
 
 /** What the side panel shows now, and which page the app's own browser has loaded. */
@@ -331,10 +337,14 @@ async function panel(): Promise<PanelLook> {
         focused: contents.isFocused(),
       })),
   );
-  const appFocused = await app.evaluate(
-    ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.isFocused() ?? false,
-  );
-  return { ...look, pages, appFocused };
+  const { appFocused, windowFocused } = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    return {
+      appFocused: win?.webContents.isFocused() ?? false,
+      windowFocused: win?.isFocused() ?? false,
+    };
+  });
+  return { ...look, pages, appFocused, windowFocused };
 }
 
 async function untilPanel(test: (look: PanelLook) => boolean, ms: number): Promise<PanelLook> {
@@ -371,6 +381,13 @@ try {
     );
     ran.bakerySteps = await steps();
     ran.bakeryPanel = await untilPanel((look) => onPage(look, '127.0.0.1'), 20_000);
+    for (const ms of [1000, 3000]) {
+      await page.waitForTimeout(ms);
+      const look = await panel();
+      say(
+        `  focus +${ms} ms: app ${look.appFocused} window ${look.windowFocused} composer ${look.typingStays} page ${look.pages.map((p) => p.focused).join(',')}`,
+      );
+    }
     await page.waitForTimeout(1500);
     await shot(app, '01-page-opens-by-itself');
   }
