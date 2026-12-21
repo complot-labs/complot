@@ -6,6 +6,7 @@
  */
 import type {
   AppKeyFailure,
+  AppMailFailure,
   AppSignState,
   AppStoreFailure,
   AppTest,
@@ -127,6 +128,49 @@ export function storeFailureWords(
   }
 }
 
+/** What to do after a mailbox did not take what was given: the field to change, or try again. */
+export type MailAction = 'address' | 'password' | 'again';
+
+/**
+ * Why a mailbox did not take the address and app password, and its one
+ * action: nothing of the password is in it.
+ */
+export function mailFailureWords(
+  failed: AppMailFailure,
+  entry: CatalogApp,
+  w: EntryStrings,
+): { readonly words: string; readonly action: MailAction } {
+  const app = entry.name;
+  switch (failed) {
+    case 'address':
+      return { words: w.mailAddressWrong(app), action: 'address' };
+    case 'refused':
+      return { words: w.mailRefused(app), action: 'password' };
+    case 'appPassword':
+      return { words: w.mailAppPassword(app), action: 'password' };
+    case 'imapOff':
+      return { words: w.mailImapOff(app), action: 'again' };
+    case 'webLogin':
+      return { words: w.mailWebLogin(app), action: 'again' };
+    case 'busy':
+      return { words: w.mailBusy(app), action: 'again' };
+    case 'storage':
+      return { words: w.storeStorage, action: 'again' };
+    case 'timeout':
+      return { words: w.keyFailedTimeout, action: 'again' };
+    default:
+      return { words: w.mailUnreachable(app), action: 'again' };
+  }
+}
+
+/** The address of an app connected as a mailbox (`CatalogApp.mail`), else `null`. */
+export function mailAddressOf(app: ConnectedApp): string | null {
+  const transport = app.transport;
+  if (transport.kind !== 'key' || transport.service === null) return null;
+  if (catalogApp(transport.service)?.mail === undefined) return null;
+  return transport.account ?? null;
+}
+
 /** The store's own address of an app connected as a store (`CatalogApp.store`), else `null`. */
 export function storeAddressOf(app: ConnectedApp): string | null {
   const transport = app.transport;
@@ -182,6 +226,7 @@ export function storeWords(entry: CatalogApp, w: EntryStrings) {
 /** How a listed service connects, said once, under its name. */
 export function wayLine(entry: CatalogApp, w: EntryStrings): string {
   const way = wayOf(entry);
+  if (way === 'mail') return w.wayMail(entry.name);
   if (way === 'browser') return w.wayBrowser;
   if (way === 'store') return w.wayStore(entry.name);
   if (way === 'ownApp') return w.wayOwnApp(entry.name);

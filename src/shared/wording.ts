@@ -62,6 +62,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Codex',
   'Complot',
   'Cursor',
+  'Discord',
   'Expo',
   'Gemini',
   'Geist',
@@ -75,6 +76,7 @@ export const PROPER_NAMES: readonly string[] = [
   'OpenCode',
   'PowerShell',
   'WebP',
+  'WhatsApp',
   'Windows',
   // Keys.
   'Alt',
