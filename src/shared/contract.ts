@@ -28,6 +28,7 @@ export type Contract = {
   media: import('./media').MediaDomain;
   toolUpdates: import('./toolUpdates').ToolUpdatesDomain;
   accounts: import('./accounts').AccountsDomain;
+  checks: import('./checks').ChecksDomain;
 };
 
 export type DomainName = keyof Contract;

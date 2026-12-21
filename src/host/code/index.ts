@@ -59,6 +59,10 @@ export default defineDomain('code', {
     });
     service.start();
     ctx.onShutdown(() => service.stop());
+    ctx.provide('code', {
+      onTurn: (listener) => service.onTurn(listener),
+      workspace: (id) => service.workspace(id),
+    });
     // A thread that goes on with another tool tells it where the work stands (`carry.ts`).
     const offCarry = sessions.addCarrySource?.((thread) => service.carry(thread));
     if (offCarry !== undefined) ctx.onShutdown(offCarry);
