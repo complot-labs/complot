@@ -34,6 +34,7 @@ import { currentLayout, openTab } from '../actions';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
 import { FindBar } from '../parts/FindBar';
+import type { Intent } from '../store';
 import { dockStrings } from '../strings';
 import { AddressField } from './AddressField';
 import {
@@ -103,8 +104,8 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
   /** The address being opened, until its page exists. */
   const [opening, setOpening] = useState<string | null>(null);
   const openingNow = useRef(false);
-  /** The person asked for this tab (`ask`) or reached it with the keyboard (`focus`); acted on once its page is known. */
-  const [intent, setIntent] = useState<'ask' | 'focus' | null>(null);
+  /** Why this tab came to the front (`store.ts`); acted on once its page is known. */
+  const [intent, setIntent] = useState<Intent | null>(null);
   const [deviceOpen, setDeviceOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -141,10 +142,21 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
     toast({ text: bad ? s.badAddress : s.openFailed, tone: 'error' });
   };
 
-  /** Goes to an address: in the page this tab holds, or in a page opened for it now. */
-  const go = (target: string): void => {
+  /**
+   * Goes to an address: in the page this tab holds, or in a page opened for it now. `asked`: the
+   * person asked for it (its address, its tab, a link they pressed), so the page may take the
+   * keyboard as it loads; a page shown by itself never takes it.
+   */
+  const go = (target: string, asked = true): void => {
+    const ask = (pageId: string): void => {
+      if (asked) views.send({ type: 'asked', tabId: pageId });
+    };
     if (live !== null) {
-      void host.call('browser.navigate', { tabId: live.id, url: target }).catch(fail);
+      const pageId = live.id;
+      void host
+        .call('browser.navigate', { tabId: pageId, url: target })
+        .then(() => ask(pageId))
+        .catch(fail);
       return;
     }
     if (openingNow.current) return;
@@ -160,6 +172,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
         }
         putPage(opened);
         remember({ tabId: opened.id, url: target });
+        ask(opened.id);
       })
       .catch(fail)
       .finally(() => {
@@ -171,7 +184,14 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
 
   const history = (action: HistoryAction): void => {
     if (live === null) return;
-    void host.call('browser.go', { tabId: live.id, action }).catch(() => undefined);
+    const pageId = live.id;
+    void host
+      .call('browser.go', { tabId: pageId, action })
+      // The person's own back, forward or reload: the page loads as one they asked for.
+      .then(() => {
+        if (action !== 'stop') views.send({ type: 'asked', tabId: pageId });
+      })
+      .catch(() => undefined);
   };
   const zoom = (level: 'in' | 'out' | 'reset'): void => {
     if (live === null) return;
@@ -214,10 +234,11 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
     setIntent(null);
     if (mode === 'page') return;
     if (mode === 'rest') {
-      // Asked for: the page loads. Reached by the keyboard: its one action takes the focus.
-      if (intent === 'ask' && state.url !== null) go(state.url);
-      else loadButton.current?.focus();
-    } else address.current?.focus();
+      // Asked for: the page loads. Shown by itself: it loads, and the keyboard stays where it is.
+      // Reached by the keyboard: its one action takes the focus.
+      if (intent === 'focus') loadButton.current?.focus();
+      else if (state.url !== null) go(state.url, intent === 'ask');
+    } else if (intent !== 'show') address.current?.focus();
   }, [intent, mode]);
 
   // An empty tab lists the pages visited lately.

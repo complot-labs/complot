@@ -10,6 +10,7 @@ import {
 import type { Logger } from '../../node/log';
 import type { EngineTab, LoadError, ProfileId, Rect } from '../../shared/browser';
 import { keepOwnNavigationRules } from '../security';
+import { LoadKeys } from './load-keys';
 
 /** The viewport an agent's tab has before anyone shows it: also its screenshot size. */
 export const AGENT_VIEWPORT = { width: 1280, height: 800 } as const;
@@ -99,6 +100,8 @@ export class Tab {
   lastUsedAt = Date.now();
   #faviconUrl: string | null = null;
   #findText = '';
+  /** When a load takes the keyboard: one the person asked for, or one begun in it (`load-keys.ts`). */
+  readonly #keys = new LoadKeys();
 
   constructor(
     id: string,
@@ -178,6 +181,8 @@ export class Tab {
         safeDialogs: true,
         spellcheck: false,
         backgroundThrottling: true,
+        // A load never takes the keyboard by itself: see `#keys`.
+        focusOnNavigation: false,
       },
     });
     keepOwnNavigationRules(view.webContents);
@@ -266,6 +271,7 @@ export class Tab {
     }
     if (!same) this.#mount();
     else this.#fit(view);
+    if (this.#keys.placed()) this.#takeKeys();
   }
 
   /** Rounds the page's corners where it is shown (a phone's screen of the Device tab); 0, square. */
@@ -352,6 +358,29 @@ export class Tab {
   focus(): void {
     const contents = this.contents;
     if (contents !== null && !contents.isDestroyed()) contents.focus();
+  }
+
+  /**
+   * The person asked for what the page loads now (its address, its tab, its own buttons, a
+   * link they pressed): it takes the keyboard as it commits, as a page they open does. A word
+   * that comes after the commit acts at once; one that comes when nothing loads does nothing.
+   */
+  asked(): void {
+    const contents = this.contents;
+    if (contents !== null && this.#keys.asked(contents.isLoading())) this.#takeKeys();
+  }
+
+  /** The page takes the keyboard: now if it is on screen and the window is in front. */
+  #takeKeys(): void {
+    const contents = this.contents;
+    const window = this.#placement?.window;
+    if (contents === null) return;
+    if (window === undefined) {
+      this.#keys.waitForPlace();
+      return;
+    }
+    // Focusing a page brings its window to the front on Windows: never while the person is elsewhere.
+    if (!window.isDestroyed() && window.isFocused()) contents.focus();
   }
 
   get readOnly(): boolean {
@@ -569,14 +598,20 @@ export class Tab {
     });
     contents.on('did-stop-loading', () => {
       this.#state.loading = false;
+      this.#keys.stopped();
       changed();
     });
     contents.on('did-start-navigation', (details) => {
       if (details.isMainFrame && !details.isSameDocument) {
         this.#state.error = null;
         this.#state.crashed = false;
+        // A page that holds the keyboard keeps it into the page it goes to (a link pressed in it).
+        this.#keys.started(contents.isFocused());
       }
     });
+    const committed = (): void => {
+      if (this.#keys.committed()) this.#takeKeys();
+    };
     const navigated = (url: string) => {
       this.#state.url = url;
       changed();
@@ -584,6 +619,7 @@ export class Tab {
     contents.on('did-navigate', (_event, url) => {
       this.#state.favicon = null;
       this.#faviconUrl = null;
+      committed();
       navigated(url);
     });
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
@@ -599,6 +635,8 @@ export class Tab {
     });
     contents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === ERR_ABORTED) return;
+      // An address that fails shows its error page: it is what was asked for.
+      committed();
       this.#state.error = { code, description, url };
       this.#state.url = url;
       changed();

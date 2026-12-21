@@ -64,7 +64,8 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
             );
           }
           remembered.current({ url: next.url, title: undefined, previewStart: undefined });
-          giveIntent(threadId, tab.id, 'ask');
+          // It loads by itself, seconds after the press: what the person types meanwhile stays put.
+          giveIntent(threadId, tab.id, 'show');
           return;
         }
         setStatus((previous) =>
