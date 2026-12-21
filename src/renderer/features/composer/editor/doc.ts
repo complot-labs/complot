@@ -323,13 +323,41 @@ export function chipText(chip: ComposerChip): string {
  * The document as plain text: what a copy puts on the clipboard and what a
  * send writes. `notes: false` leaves out the places of the notes.
  */
-export function plainText(doc: Doc, notes = true): string {
+export function plainText(doc: Doc): string {
   if (!doc.text.includes(SLOT)) return doc.text;
   let index = 0;
   return doc.text.replaceAll(SLOT, () => {
     const chip = doc.chips[index++];
-    return chip === undefined || (!notes && chip.kind === 'note') ? '' : chipText(chip);
+    return chip === undefined ? '' : chipText(chip);
   });
+}
+
+/**
+ * The words a send carries. A note's card already says where it points, so the
+ * places of the notes that open the message (with only white space among them,
+ * as "Add to message" leaves them) are left out; a place after the first words
+ * stays, as the words may refer to it.
+ */
+function messageText(doc: Doc): string {
+  const parts: (string | ComposerChip)[] = [];
+  const pieces = doc.text.split(SLOT);
+  pieces.forEach((piece, index) => {
+    parts.push(piece);
+    const chip = index < pieces.length - 1 ? doc.chips[index] : undefined;
+    if (chip !== undefined) parts.push(chip);
+  });
+  let start = 0;
+  let notes = false;
+  for (; start < parts.length; start++) {
+    const part = parts[start] as string | ComposerChip;
+    if (typeof part === 'string' ? part.trim() !== '' : part.kind !== 'note') break;
+    if (typeof part !== 'string') notes = true;
+  }
+  if (!notes) start = 0;
+  const kept = parts.slice(start).map((part) => (typeof part === 'string' ? part : chipText(part)));
+  // The words that followed the dropped places start the message, without the space before them.
+  if (start > 0 && kept.length > 0) kept[0] = (kept[0] as string).replace(/^[ \t]+/, '');
+  return kept.join('');
 }
 
 /** Nothing to send: no chip and only white space. */
@@ -351,15 +379,13 @@ export interface OutgoingMessage {
  * The message a send hands over. Mentions and folded pastes are part of the
  * text; files and pictures travel as attachments, once each, and leave their
  * name where they stood. A note travels as its lines with the note, and
- * leaves its place in the text, unless the message is nothing but notes.
+ * leaves its place in the text only among the person's words.
  */
 export function toMessage(doc: Doc): OutgoingMessage {
   const attachments: Attachment[] = [];
   const seen = new Set<string>();
-  let notes = false;
   for (const chip of doc.chips) {
     if (chip.kind === 'note') {
-      notes = true;
       attachments.push(chip.selection);
       continue;
     }
@@ -369,9 +395,10 @@ export function toMessage(doc: Doc): OutgoingMessage {
     seen.add(key);
     attachments.push({ kind: chip.kind, path: chip.path, name: chip.name });
   }
-  const said = !notes || plainText(doc, false).trim() !== '';
   // Blank lines at the top and white space at the end say nothing; indentation is kept.
-  const text = (said ? plainText(doc) : '').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+  const text = messageText(doc)
+    .replace(/^(?:[ \t]*\n)+/, '')
+    .trimEnd();
   return { text, attachments };
 }
 
