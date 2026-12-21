@@ -6,16 +6,23 @@ import {
   type PreviewServerStatus,
   type PreviewState,
   type PreviewTarget,
+  portOf,
   readWebProject,
 } from '../../shared/preview';
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
 import * as v from '../sessions/engine/validate';
-import { processTable } from '../terminal/processes';
 import { readFolder } from './folder';
 import { keyOf, PreviewFollower } from './follower';
 import { PageServers } from './pages';
-import { holderOf, type Lineage, listeningPorts, probe } from './ports';
+import {
+  ancestry,
+  type Lineage,
+  listeningPorts,
+  namedProcesses,
+  probe,
+  threadPorts,
+} from './ports';
 
 /**
  * The preview domain: when a Code thread's turn makes or changes something a
@@ -146,11 +153,12 @@ export default defineDomain('preview', {
         if (!stopped) ctx.emit('changed', change);
       },
       warn,
-      // The processes the thread started that listen: in its terminals, or by its tool alone.
+      note: (fields) => ctx.log.info('preview: a turn ended', { ...fields }),
+      // The processes the thread started that listen: in its terminals, or by its tool's commands.
       heldBy: async (asked) => {
         const listening = await listeningPorts();
         if (listening.length === 0 || stopped) return [];
-        const table = new Map((await processTable()).map((row) => [row.pid, row]));
+        const table = new Map((await namedProcesses()).map((row) => [row.pid, row]));
         if (table.size === 0 || stopped) return [];
         const all = terminal.list();
         const own = new Set(await pages.ports());
@@ -160,10 +168,16 @@ export default defineDomain('preview', {
           appPid: process.pid,
           toolsStarted: (at) => at >= asked.startedAt - 2000 && asked.alone(at),
         };
-        return listening
-          .filter((item) => !own.has(item.port) && holderOf(item.pid, table, lineage) === 'ours')
-          .sort((a, b) => (table.get(b.pid)?.createdAt ?? 0) - (table.get(a.pid)?.createdAt ?? 0))
-          .map((item) => `http://localhost:${item.port}/`);
+        const named = new Set(
+          asked.named.map((url) => portOf(url)).filter((port): port is number => port !== null),
+        );
+        const taken = threadPorts(listening, table, lineage, named, own);
+        for (const item of taken) {
+          // Program names only: how the process that holds the port was started.
+          const chain = ancestry(item.pid, table).map((id) => table.get(id)?.name ?? '?');
+          ctx.log.info('preview: a port of the thread', { port: item.port, chain });
+        }
+        return taken.map((item) => `http://localhost:${item.port}/`);
       },
     });
     const unsubscribe = sessions.subscribe((event) => {
