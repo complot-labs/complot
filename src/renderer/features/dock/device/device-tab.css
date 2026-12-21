@@ -111,4 +111,90 @@
     line-height: var(--type-meta-line);
     text-align: center;
   }
+
+  /*
+   * The Android source: the live screen in a plain body at its true proportions (the device
+   * draws its own bars), the device's keys in a column beside it, notes under both.
+   */
+  .dv-device {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  .dv-android {
+    position: relative;
+  }
+  .dv-body {
+    display: flex;
+    flex: none;
+    background: #050506; /* design-guard: allow the device's body is black, in either theme */
+    box-shadow: 0 0 0 var(--hair) var(--line);
+  }
+  .dv-live {
+    display: block;
+    background: #000; /* design-guard: allow an unlit screen is black until its first frame */
+    outline: none;
+    touch-action: none;
+  }
+  .dv-connecting {
+    position: absolute;
+  }
+  .dv-keys {
+    display: flex;
+    flex-direction: column;
+    align-self: center;
+    gap: var(--space-4);
+    padding: var(--space-8) var(--space-8) var(--space-8) 0;
+  }
+  .dv-notes {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: 0 var(--space-16) var(--space-12);
+  }
+
+  /* The devices: one line each, its state under its name, its one action at the end. */
+  .dv-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+    padding: var(--space-8) var(--space-16);
+    overflow: auto;
+    list-style: none;
+  }
+  .dv-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--space-12);
+    row-gap: var(--space-2);
+    padding: var(--space-12) 0;
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .dv-row-name {
+    grid-column: 1;
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .dv-row-meta {
+    grid-column: 1;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--type-meta-line);
+  }
+  .dv-row > button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .dv-row > .dv-words {
+    grid-column: 1 / -1;
+  }
 }
