@@ -3,7 +3,7 @@ import { mediaKindOf } from '../../../shared/media';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Tooltip } from '../../ui/Tooltip';
-import { clipLength, noteLabel } from './attachments';
+import { clipLength, noteLabel, pictureOf } from './attachments';
 import { composerStrings } from './strings';
 import type { ComposerChip } from './types';
 
@@ -11,6 +11,8 @@ export interface ChipBodyProps {
   readonly chip: ComposerChip;
   readonly onRemove: (id: string) => void;
   readonly onExpand: (id: string) => void;
+  /** A picture pressed: shown large. */
+  readonly onView: (id: string) => void;
 }
 
 function glyphOf(chip: ComposerChip): IconName {
@@ -37,11 +39,17 @@ function keepFocus(event: { preventDefault(): void }): void {
 }
 
 /**
- * The inside of a chip: a glyph that says what it is (the picture itself for
- * an image), its name, and under the pointer a way to take it out. Where it
- * is on disk, or how much text it folds, is in the tooltip.
+ * The inside of a chip. A picture is the picture itself, as large as a thumbnail of the thread:
+ * a press shows it large, its cross takes it out, its name is in the tooltip. Anything else is a
+ * glyph that says what it is, its name, and under the pointer a way to take it out; where it is
+ * on disk, or how much text it folds, is in the tooltip.
  */
-export const ChipBody = memo(function ChipBody({ chip, onRemove, onExpand }: ChipBodyProps) {
+export const ChipBody = memo(function ChipBody({
+  chip,
+  onRemove,
+  onExpand,
+  onView,
+}: ChipBodyProps) {
   const s = useStrings(composerStrings);
   const name =
     chip.kind === 'text'
@@ -49,9 +57,37 @@ export const ChipBody = memo(function ChipBody({ chip, onRemove, onExpand }: Chi
       : chip.kind === 'note'
         ? noteLabel(chip.selection)
         : chip.name;
-  // The picture itself for an image, a frame of it for a clip.
-  const picture =
-    chip.kind === 'image' ? chip.thumb : chip.kind === 'file' ? (chip.clip?.thumb ?? null) : null;
+  const shown = pictureOf(chip);
+  if (shown !== null) {
+    return (
+      <Tooltip label={name} side="top">
+        <span className="composer-chip-picture">
+          <button
+            type="button"
+            tabIndex={-1}
+            className="composer-chip-view"
+            aria-label={s.viewPicture(name)}
+            onMouseDown={keepFocus}
+            onClick={() => onView(chip.id)}
+          >
+            <img src={shown} alt="" draggable={false} />
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="composer-chip-remove"
+            aria-label={s.removeChip(name)}
+            onMouseDown={keepFocus}
+            onClick={() => onRemove(chip.id)}
+          >
+            <Icon name="x" size={12} />
+          </button>
+        </span>
+      </Tooltip>
+    );
+  }
+  // A frame of a clip.
+  const picture = chip.kind === 'file' ? (chip.clip?.thumb ?? null) : null;
   const seconds = chip.kind === 'file' ? (chip.clip?.seconds ?? null) : null;
   let tip: React.ReactNode;
   if (chip.kind === 'text') {

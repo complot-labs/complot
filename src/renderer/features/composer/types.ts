@@ -33,6 +33,8 @@ export interface FileChip {
    * Absent for any other file, and after a saved draft is read back.
    */
   readonly clip?: { readonly thumb: string | null; readonly seconds: number | null };
+  /** A picture too large to go as one, sent as its path: a small `data:` picture of it for the chip. */
+  readonly thumb?: string;
 }
 
 /** A pasted, dropped or picked picture. It is sent as an attachment. */
@@ -186,6 +188,10 @@ export interface ComposerHandle {
   setDraft(draft: ComposerDraft | null): void;
   /** Attaches files as if they were dropped. */
   attach(files: readonly File[]): void;
+  /** Whether it takes files now: its tool is ready and it was given where attachments come from. */
+  canAttach(): boolean;
+  /** Attaches the files of a drop let go elsewhere on its chat (folders as folders). */
+  drop(transfer: DataTransfer): void;
 }
 
 /** A provider the person may switch to from the model picker. */

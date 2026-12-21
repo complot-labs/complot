@@ -4,6 +4,7 @@
  */
 import type { Agent, AgentPatch } from '../../../shared/agents';
 import { RpcError } from '../../../shared/rpc/errors';
+import type { Attachment } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { toast } from '../../ui/Toast';
@@ -119,8 +120,16 @@ export async function sendToAgent(
   threadId: string | null,
   text: string,
   whenBusy: 'auto' | 'queue' | 'steer' = 'auto',
+  /** Pictures and files from the field: they go to the agent's tool its own way, as in Code. */
+  attachments: readonly Attachment[] = [],
 ): Promise<void> {
-  const sent = await host.call('agents.send', { agentId, threadId, text, whenBusy });
+  const sent = await host.call('agents.send', {
+    agentId,
+    threadId,
+    text,
+    whenBusy,
+    attachments: [...attachments],
+  });
   // The first message of an agent creates its main conversation: show that one.
   if (threadId === null && agentsStore.get().chosenThread[agentId] !== undefined) {
     chooseThread(agentId, null);
