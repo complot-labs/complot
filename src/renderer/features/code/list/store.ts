@@ -82,7 +82,7 @@ async function startTasks(
   leaveModes(provider.id);
   void setSetting('code.lastProvider', provider.id);
   void setSetting('code.lastProject', project.id);
-  if (!stay) openBoard();
+  if (!stay) openBoard(true);
 }
 
 /** Sends the message as a list. */

@@ -97,7 +97,7 @@ setCodeKeyHandler((key, position) => {
   else if (key === 'stop') stop();
   else if (key === 'nextThread') step(1);
   else if (key === 'previousThread') step(-1);
-  else if (key === 'board') toCode(openBoard)();
+  else if (key === 'board') toCode(() => openBoard())();
   else if (key === 'next') goNext();
   else {
     const id = listed()[position - 1];
@@ -150,7 +150,7 @@ commandPalette.register(
     icon: 'list-checks',
     shortcut: 'code.board',
     keywords: ['progress', 'review', 'curso', 'revisar', 'pull request'],
-    run: toCode(openBoard),
+    run: toCode(() => openBoard()),
   },
   {
     id: 'code.next',

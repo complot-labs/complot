@@ -56,6 +56,21 @@
     gap: var(--space-4);
   }
 
+  /* The number stands at the row's end, where every row's does; under the pointer the keys take it. */
+  .code-waits {
+    position: relative;
+    & > .ui-row-reveal {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: var(--space-8);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .code-waits:is(:hover, :focus-within) > .ui-row-trail:not(.ui-row-reveal) {
+      visibility: hidden;
+    }
+  }
+
   /* The time gives its place to the row's actions; nothing shifts. */
   :is(.code-row, .code-project-head) > .ui-row {
     position: relative;

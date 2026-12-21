@@ -15,12 +15,12 @@
   .board-grid {
     display: grid;
     grid-template-columns:
-      var(--icon) minmax(0, 6fr) minmax(0, 7fr) fit-content(calc(var(--space-48) * 3))
+      var(--icon) minmax(0, 1fr) minmax(0, 1fr) fit-content(calc(var(--space-48) * 3))
       auto auto auto;
     column-gap: var(--space-12);
     align-content: start;
     width: 100%;
-    max-width: calc(var(--space-48) * 23);
+    max-width: calc(var(--space-48) * 26);
     margin-inline: auto;
     padding: calc(var(--h-header) + var(--space-12)) var(--space-16) var(--space-48);
   }

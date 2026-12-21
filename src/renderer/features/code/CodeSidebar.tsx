@@ -353,6 +353,7 @@ export function CodeSidebar() {
               onClick={startSearch}
             />
             <Row
+              className="code-waits"
               icon="list-checks"
               title={s.needsYou}
               selected={current.kind === 'board'}

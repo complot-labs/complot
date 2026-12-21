@@ -1,11 +1,21 @@
 import './board.css';
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
+import { plainLine } from '../../../../shared/plain';
 import type { Project } from '../../../../shared/projects';
-import type { ProviderLimits } from '../../../../shared/sessions';
+import type { PersonRequest, ProviderLimits } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
+import { useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -26,6 +36,7 @@ import { RequestCard, ThreadScope } from '../../thread';
 import { Elapsed } from '../../thread/Work';
 import { useUsage } from '../../usage';
 import { archiveThreads, openNew, openThread } from '../actions';
+import { checksStrings } from '../checks/strings';
 import { groupTitle } from '../compare/model';
 import { openGroup } from '../compare/store';
 import { projectIdOf, titleOf } from '../derive';
@@ -45,7 +56,7 @@ import {
 } from './actions';
 import { mergeHome, undoMerge } from './home';
 import { type GroupLine, type Home, type Line, mergeable, waysHome } from './model';
-import { putTasks, useAsk, useBoard, useFreshWork, useTasks } from './store';
+import { boardAim, putTasks, useAsk, useBoard, useFreshWork, useTasks } from './store';
 import { boardStrings } from './strings';
 
 type Words = (typeof boardStrings)['en'];
@@ -95,9 +106,23 @@ export function BoardScreen() {
       onConnect={() => setConnecting(entry.thread.id)}
     />
   );
-  const group = (label: string, lines: readonly Line[], trailing?: ReactNode): ReactNode =>
+  // A list was just started: what it started comes into view, wherever the rest of the board ends.
+  const working = useRef<HTMLHeadingElement>(null);
+  const aimed = useStore(boardAim);
+  const works = board.working.length > 0;
+  useEffect(() => {
+    if (!aimed || !works) return;
+    boardAim.set(false);
+    working.current?.scrollIntoView({ block: 'center' });
+  }, [aimed, works]);
+  const group = (
+    label: string,
+    lines: readonly Line[],
+    trailing?: ReactNode,
+    head?: Ref<HTMLHeadingElement>,
+  ): ReactNode =>
     lines.length === 0 ? null : (
-      <Group label={label} count={lines.length} trailing={trailing}>
+      <Group label={label} count={lines.length} trailing={trailing} head={head}>
         {lines.map(line)}
       </Group>
     );
@@ -148,7 +173,7 @@ export function BoardScreen() {
               </Group>
             )}
             {group(s.pulls, board.pull)}
-            {group(s.working, board.working)}
+            {group(s.working, board.working, undefined, working)}
             <Waiting projects={projects} />
             {group(
               s.mergedToday,
@@ -202,16 +227,18 @@ function Group({
   label,
   count,
   trailing,
+  head,
   children,
 }: {
   readonly label: string;
   readonly count: number;
   readonly trailing?: ReactNode;
+  readonly head?: Ref<HTMLHeadingElement> | undefined;
   readonly children: ReactNode;
 }) {
   return (
     <section className="board-group" aria-label={label}>
-      <h2 className="board-label">
+      <h2 ref={head} className="board-label">
         <span>{label}</span>
         <span className="board-count">{count}</span>
         {trailing !== undefined && <span className="board-label-end">{trailing}</span>}
@@ -304,8 +331,26 @@ function pullState(pull: PullRequestSummary, s: Words): string {
   return pull.mergeable === null ? s.pullOpen : s.pullBlocked;
 }
 
+type ChecksStrings = (typeof checksStrings)['en'];
+
+const failedWords = (names: readonly string[], c: ChecksStrings): string =>
+  `${c.failed(names.length)} · ${names.join(', ')}`;
+
+/** What is asked, in the tool's own words: a question's own, not the name it gives the asking. */
+function askedWords(ask: PersonRequest | null): string | null {
+  if (ask === null) return null;
+  const prompt = ask.type === 'question' ? ask.questions[0]?.prompt.trim() : undefined;
+  return prompt === undefined || prompt === '' ? ask.title : prompt;
+}
+
 /** What a line says after its title: why it is where it is. */
-function noteOf(line: Line, asked: string | null, atLimit: boolean, s: Words): string {
+function noteOf(
+  line: Line,
+  asked: string | null,
+  atLimit: boolean,
+  s: Words,
+  c: ChecksStrings,
+): string {
   const { thread, work, workspace, need, stage } = line;
   const pull = work?.pull ?? null;
   const base = pull?.baseBranch ?? work?.base ?? '';
@@ -319,7 +364,7 @@ function noteOf(line: Line, asked: string | null, atLimit: boolean, s: Words): s
     case 'unfinished':
       return s.halfMerged;
     case 'checks':
-      return s.checkFailed((work?.checks?.failed ?? []).join(', '));
+      return failedWords(work?.checks?.failed ?? [], c);
     case 'pullConflicts':
       return s.pull(pull?.number ?? 0, s.pullConflicts(base));
     case 'pullChecks':
@@ -336,12 +381,12 @@ function noteOf(line: Line, asked: string | null, atLimit: boolean, s: Words): s
   if (stage === 'pull' && pull !== null) return s.pull(pull.number, pullState(pull, s));
   if (stage === 'working' && workspace?.state === 'preparing') return s.preparing;
   if (stage === 'working' && thread.state !== 'running') return s.goesOnAtReset;
-  const said = thread.preview?.replace(/\s+/g, ' ').trim() ?? '';
+  const said = plainLine(thread.preview ?? '');
   if (stage === 'working') return said;
   const checks = work?.checks ?? null;
   if (checks?.state === 'running') return s.checking;
   if (checks !== null && checks.state === 'done') {
-    return checks.failed.length === 0 ? s.checksPassed : s.checkFailed(checks.failed.join(', '));
+    return checks.failed.length === 0 ? c.passed : failedWords(checks.failed, c);
   }
   return said;
 }
@@ -371,6 +416,7 @@ function ThreadLine({
   const s = useStrings(boardStrings);
   const c = useStrings(codeStrings);
   const { thread, workspace, work, need, stage } = line;
+  const checksWords = useStrings(checksStrings);
   const ask = useAsk(thread.id, need === 'ask' ? thread.pendingRequestId : null);
   const { limits } = useUsage();
   const usage = limits?.find((entry) => entry.providerId === thread.providerId);
@@ -390,7 +436,10 @@ function ThreadLine({
         <BoardRow
           lead={<Lead line={line} />}
           title={title}
-          note={noteOf(line, ask?.title ?? null, atLimit, s)}
+          // Open under the line, the question is said there and not twice.
+          note={
+            asking && ask !== null ? '' : noteOf(line, askedWords(ask), atLimit, s, checksWords)
+          }
           place={project?.name ?? (thread.scope.kind === 'scratch' ? c.noProject : undefined)}
           counts={counts}
           time={

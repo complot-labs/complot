@@ -166,7 +166,11 @@ export function useAsk(threadId: string, requestId: string | null): PersonReques
   return ask ?? null;
 }
 
-/** Shows everything in progress in the main area. */
-export function openBoard(): void {
+/** The board was opened to see what was just started, not what waits. */
+export const boardAim = createStore(false);
+
+/** Shows everything in progress in the main area; `started`: at what works. */
+export function openBoard(started = false): void {
+  boardAim.set(started);
   if (view.get().kind !== 'board') view.set({ kind: 'board' });
 }

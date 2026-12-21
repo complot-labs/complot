@@ -448,8 +448,9 @@ async function act(name: string, work: (page: Page) => Promise<void>): Promise<v
     await work(page);
     say(`ok    ${name}`);
   } catch (error) {
-    problems.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
-    say(`FAIL  ${name}`);
+    const why = error instanceof Error ? error.message : String(error);
+    problems.push(`${name}: ${why}`);
+    say(`FAIL  ${name}: ${why}`);
     await shot(`stopped-${name}`).catch(() => undefined);
     await page.keyboard.press('Escape');
   }
@@ -491,7 +492,9 @@ try {
     await page.waitForTimeout(3000);
     await shot('before-connecting');
     // The code host is asked for where it is needed: the first pull request.
-    await row('Redirect to the cart').getByRole('button', { name: b.openPull }).click();
+    await row('Redirect to the cart')
+      .getByRole('button', { name: b.openPull, exact: true })
+      .click();
     await page.waitForSelector('#ship-token', { timeout: 15_000 });
     await shot('connect');
     await page.fill('#ship-token', TOKEN);
@@ -517,9 +520,9 @@ try {
       .first()
       .click();
     await shot('the-next-question-opens', 1200);
-    await row('Search by brand').getByRole('button', { name: b.sendToAgent }).click();
+    await row('Search by brand').getByRole('button', { name: b.sendToAgent, exact: true }).click();
     await shot('checks-sent-to-the-agent', 2500);
-    await row('Discounts per line').getByRole('button', { name: b.mergePull }).click();
+    await row('Discounts per line').getByRole('button', { name: b.mergePull, exact: true }).click();
     await shot('merge-asks');
     await page.getByRole('alertdialog').getByRole('button').last().click();
     await page.waitForTimeout(6000);
