@@ -291,6 +291,24 @@ describe("codex's persistent mode: what the tool reports", () => {
     await session.close();
   });
 
+  it('turns it off, with the same line, when a thread that had it opens on a tool without it', async () => {
+    // The `one-word` recording: 0.172.0, whose list has the mode with no model.
+    const { driver, replay } = setup(loadFixture('one-word'));
+    const seen = new Collector();
+    const session = await driver.open(
+      seen.options({ controls: { model: 'gpt-6-luna', effort: PERSISTENT } }),
+    );
+    const config = (written(replay, 'thread/start')[0]?.params as { config?: unknown })?.config;
+    const level = (config as { model_reasoning_effort?: string }).model_reasoning_effort;
+    expect(level).toBeDefined();
+    expect(level).not.toBe(PERSISTENT);
+    expect(seen.of('control')).toEqual([{ type: 'control', id: 'effort', value: level }]);
+    expect(
+      seen.of('notice').filter((notice) => notice.code === 'persistentUnavailable'),
+    ).toHaveLength(1);
+    await session.close();
+  });
+
   it('leaves the option alone while the tool still reports the mode', async () => {
     const { driver } = setup(withLines('persistent', settings(PERSISTENT)));
     const seen = new Collector();

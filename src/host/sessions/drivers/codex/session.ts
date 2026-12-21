@@ -362,6 +362,14 @@ export class CodexSession implements DriverSession {
             : null,
       };
       this.emit({ type: 'session', providerSessionId: threadId });
+      // The thread had Persistent on, and the tool does not offer it with its model now (another
+      // version, another account's list): its control goes to the level, and a line says so.
+      if (this.options.controls[CONTROL.effort] === PERSISTENT && wanted?.effort) {
+        if (wanted.effort !== PERSISTENT) {
+          this.emit({ type: 'control', id: CONTROL.effort, value: wanted.effort });
+          this.say('warn', 'persistentUnavailable', this.deps.strings.persistentUnavailable);
+        }
+      }
       for (const [method, params] of this.early.splice(0)) this.notification(method, params);
       this.sandboxStatus = this.checkSandbox();
     } catch (error) {
