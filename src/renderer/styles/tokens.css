@@ -581,6 +581,8 @@
    * plain hairline, and no filter at all. `data-glass="on"` swaps them below.
    */
   --glass-blur: 22px;
+  /* The veil over the chat while files are dragged: a lighter blur, what is behind stays a shape. */
+  --drop-veil-blur: 10px;
   --glass-saturate: 1.7;
   --glass-filter: none;
   --glass-body: var(--bg-raised);
