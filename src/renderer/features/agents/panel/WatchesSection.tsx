@@ -918,11 +918,18 @@ function lookWords(
         ? s.lookWokeLine(agent, look.detail)
         : s.lookWokeItems(agent, look.found);
     case 'held':
-      return look.held === 'waiting'
-        ? s.lookHeldWaiting
-        : look.held === 'running'
-          ? s.lookHeldRunning
-          : s.lookHeldWindow;
+      switch (look.held) {
+        case 'waiting':
+          return s.lookHeldWaiting;
+        case 'running':
+          return s.lookHeldRunning;
+        case 'limit':
+          return s.lookHeldLimit;
+        case 'signIn':
+          return s.lookHeldSignIn;
+        default:
+          return s.lookHeldWindow;
+      }
     case 'ceiling':
       return mail ? s.lookCeiling(look.found) : s.lookCeilingLine;
     case 'quiet':
@@ -935,6 +942,8 @@ function lookWords(
       return s.lookEnded;
     default:
       switch (look.reason) {
+        case 'turn':
+          return s.lookTurnFailed(agent);
         case 'lapsed':
           return s.lookLapsed;
         case 'noLister':
@@ -999,8 +1008,10 @@ function WatchLog({
 }
 
 /** Why a watch failed and the app turned it off, in a few words. */
-function stoppedWords(watch: Watch, s: AppsStrings, action: StopAction): string {
+function stoppedWords(watch: Watch, agent: string, s: AppsStrings, action: StopAction): string {
   switch (watch.stopped?.reason) {
+    case 'turns':
+      return s.watchStoppedTurns(agent);
     case 'signedOut':
       return s.watchStoppedSignedOut;
     case 'blocked':
@@ -1158,7 +1169,7 @@ function WatchRow({
           </span>
           {state === 'stopped' && (
             <span className="ag-watch-stopped" role="status">
-              <span>{stoppedWords(watch, s, action)}</span>
+              <span>{stoppedWords(watch, agent.name, s, action)}</span>
               {action === 'signIn' && (
                 <Button
                   size={24}

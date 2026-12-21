@@ -710,6 +710,8 @@ export function secondLine(
   if (routine.running) return `${line} · ${s.routineRunning}`;
   const cycle = routine.schedule.kind === 'interval' || routine.schedule.kind === 'cron';
   if (!cycle || !routine.active || agent.paused || routine.nextRunAt === null) return line;
+  // A run that waits is the next one, and the line said until when.
+  if (routine.waits != null) return line;
   return `${line} · ${s.routineNext(whenWords(routine.nextRunAt, now, language, s))}`;
 }
 
@@ -748,6 +750,8 @@ function RoutineRow({
   // A one-time routine that ran is done: no Ended, no Start again (its time has passed).
   const ranOnce = routine.ended?.by === 'ran';
   const ended = routine.ended != null && !ranOnce;
+  // One that was missed can only be run by hand: its time will not come again.
+  const missedOnce = !routine.active && routine.pausedReason === 'finished' && !ranOnce;
   const [now, setNow] = useState(() => Date.now());
   // "next in 12 min" is read again when the routine changes; nothing ticks.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a changed routine is the moment to read the clock again
@@ -871,6 +875,29 @@ function RoutineRow({
               </Tail>
             </span>
           )}
+        {/* Its time passed with the app closed or the computer asleep: it is not run late by
+            itself, and one press runs it. */}
+        {!ended &&
+          !routine.running &&
+          routine.waits == null &&
+          routine.lastOutcome === 'missed' &&
+          routine.missedAt != null && (
+            <span className="ag-routine-last" data-outcome="missed">
+              <Tail text={w.markMissed(pastWords(routine.missedAt, now, language, s))}>
+                <button
+                  type="button"
+                  className="ag-link"
+                  data-action="run-now"
+                  disabled={agent.paused}
+                  onClick={() =>
+                    void host.call('agents.runRoutine', { id: routine.id }).catch(fail)
+                  }
+                >
+                  {s.routineRunNow}
+                </button>
+              </Tail>
+            </span>
+          )}
         {!ended &&
           !routine.running &&
           routine.lastRunAt !== null &&
@@ -887,7 +914,7 @@ function RoutineRow({
             </span>
           )}
       </div>
-      {ranOnce ? null : ended ? (
+      {ranOnce || missedOnce ? null : ended ? (
         <StartAgain kind="routine" id={routine.id} name={routine.name} variant="outline" />
       ) : (
         <Switch

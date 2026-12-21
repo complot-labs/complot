@@ -5,6 +5,7 @@ import {
   type RoutineSchedule,
   type RoutineTarget,
   type RunOutcome,
+  type ToolWait,
 } from '../../shared/agents';
 import { type EndedBy, type Ending, type Life, parseLife } from '../../shared/routine-life';
 import type { Database } from '../kernel/database';
@@ -18,8 +19,19 @@ export function routineTarget(raw: unknown): RoutineTarget {
   return ROUTINE_TARGETS.find((target) => target === raw) ?? 'main';
 }
 
+/**
+ * A run that waits for its tool: it runs once when that is over, whatever number of its times
+ * passed meanwhile (`times`), the first of them being `since`.
+ */
+export interface WaitingRun extends ToolWait {
+  readonly since: number;
+  readonly times: number;
+}
+
 /** A routine as stored: the contract's shape without `running`, plus its interval anchor. */
-export interface RoutineRecord extends Omit<Routine, 'running' | 'reason' | 'life' | 'ended'> {
+export interface RoutineRecord
+  extends Omit<Routine, 'running' | 'reason' | 'life' | 'ended' | 'waits'> {
+  readonly waits?: WaitingRun | null;
   /** When an interval without allowed hours started counting. */
   readonly anchor: number;
   readonly reason: string | null;
@@ -74,6 +86,7 @@ interface RoutineRow {
   quiet_runs?: number | null;
   asked_at?: number | null;
   asked_notice?: string | null;
+  waits?: string | null;
 }
 
 interface RunRow {
@@ -103,6 +116,23 @@ function lifeOf(text: string | null | undefined): Life | null {
     return parseLife(JSON.parse(text));
   } catch {
     // A life that does not read is no life: the agent records it again on its next run.
+    return null;
+  }
+}
+
+function waitsOf(text: string | null | undefined): WaitingRun | null {
+  if (text === null || text === undefined) return null;
+  try {
+    const value = JSON.parse(text) as Partial<WaitingRun>;
+    if (value.for !== 'limit' && value.for !== 'signIn') return null;
+    if (typeof value.since !== 'number') return null;
+    return {
+      for: value.for,
+      until: typeof value.until === 'number' ? value.until : null,
+      since: value.since,
+      times: typeof value.times === 'number' ? value.times : 1,
+    };
+  } catch {
     return null;
   }
 }
@@ -140,6 +170,7 @@ function toRecord(row: RoutineRow): RoutineRecord {
       row.asked_at === null || row.asked_at === undefined
         ? null
         : { at: row.asked_at, notice: row.asked_notice ?? null },
+    waits: waitsOf(row.waits),
   };
 }
 
@@ -196,6 +227,7 @@ const ROUTINE_COLUMNS = [
   'quiet_runs',
   'asked_at',
   'asked_notice',
+  'waits',
 ] as const;
 
 /**
@@ -238,6 +270,7 @@ function routineValues(r: RoutineRecord): (string | number | null)[] {
     r.quiet.runs,
     r.asked?.at ?? null,
     r.asked?.notice ?? null,
+    r.waits == null ? null : JSON.stringify(r.waits),
   ];
 }
 

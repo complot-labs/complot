@@ -6,7 +6,7 @@ import { silent } from '../sessions/engine/testing';
 import { agentsMigrations } from './migrations';
 import { FakeClock } from './testing';
 import { type Reading, reading } from './watch-read';
-import { type WatchNews, WatchRunner, WatchStore } from './watches';
+import { type WakeEnd, type WatchNews, WatchRunner, WatchStore } from './watches';
 
 /**
  * One wake at a time per watch (ag-flow's `heldBy`): while a wake's turn
@@ -38,8 +38,8 @@ function rig(pace?: number, test?: WatchTest) {
         woke.push(news);
         return {
           threadId: 'thread-1',
-          done: new Promise<void>((resolve) => {
-            finish = resolve;
+          done: new Promise<WakeEnd>((resolve) => {
+            finish = () => resolve({ kind: 'told' });
           }),
         };
       },

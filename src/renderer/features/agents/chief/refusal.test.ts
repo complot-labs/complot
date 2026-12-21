@@ -78,6 +78,9 @@ describe('why a task did not finish', () => {
     expect(failureWords(ended('stopped'), en)).toBe('Stopped before it finished');
     expect(failureWords(ended('cancelled'), es)).toBe('Retirado de la cola antes de empezar');
     expect(failureWords(ended('appStopped'), en)).toBe('Complot closed before the answer came');
+    expect(failureWords(ended('notStarted'), en)).toBe(
+      'Did not start: the turn before it did not finish',
+    );
     expect(failureWords(ended('failed', 'Network down'), en)).toBe('Network down');
     expect(failureWords(ended('failed'), en)).toBeNull();
     expect(DELEGATION_REASONS).toContain('appStopped');

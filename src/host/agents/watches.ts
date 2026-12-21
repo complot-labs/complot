@@ -18,10 +18,17 @@
  * Every watch knows why it exists and when it ends (`watch-life.ts`). One that
  * keeps failing stops on its own after `STOP_AFTER_TRIES` looks and says so
  * once; a network that is down only makes it wait longer between looks.
+ *
+ * What it saw is told when the turn it started completed, not when the message
+ * was sent. Until then it is kept (`Untold`, on the watch, so a restart keeps it
+ * too) and told again: when the agent's tool can take a turn, after its plan's
+ * limit or a sign-out; at a next look, after a turn that failed, which stops the
+ * watch after `STOP_AFTER_TRIES` in a row.
  */
 import type {
   ConnectedApp,
   RunHold,
+  ToolWait,
   Watch,
   WatchDraft,
   WatchFailure,
@@ -80,6 +87,21 @@ export interface WatchRecord extends Watch {
    * and the notice that asked (`<thread>:<item>`). Asked once: kept, it is never asked again.
    */
   readonly asked: WatchAsked | null;
+  /** What it saw and its agent has not been told; `null`: nothing. */
+  readonly untold: Untold | null;
+}
+
+/** What a watch saw, as kept until its agent is told: `WatchNews` without the app. */
+export type KeptNews =
+  | { readonly kind: 'arrived'; readonly found: readonly Found[] }
+  | Extract<WatchNews, { kind: 'changed' }>;
+
+export interface Untold {
+  readonly news: KeptNews;
+  /** Turns in a row that failed with it. */
+  readonly tries: number;
+  /** What its agent's tool waited for when it was last tried: told as soon as that is over. */
+  readonly wait: ToolWait['for'] | null;
 }
 
 export interface WatchAsked {
@@ -113,6 +135,7 @@ interface Row {
   failures: number;
   said_at: number | null;
   asked: string | null;
+  untold?: string | null;
   reason: string | null;
   life: string | null;
   ended: string | null;
@@ -144,6 +167,8 @@ const NAME_LIMIT = 80;
 const SEEN_LIMIT = 500;
 const LOOKS_KEPT = 100;
 const DAY = 24 * 60 * 60_000;
+/** The most new items kept with what they say while they wait to be told (the newest). */
+const UNTOLD_ITEMS = 100;
 const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 export class WatchError extends Error {
@@ -196,6 +221,7 @@ function toWatch(row: Row): WatchRecord {
     failures: row.failures,
     saidAt: row.said_at,
     asked: json<WatchAsked>(row.asked),
+    untold: json<Untold>(row.untold ?? null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -228,6 +254,7 @@ export function publicWatch(record: WatchRecord): Watch {
     failures: _failures,
     saidAt: _saidAt,
     asked: _asked,
+    untold: _untold,
     ...watch
   } = record;
   return watch;
@@ -314,6 +341,18 @@ export interface LookedFields {
   readonly changedAt?: number;
   readonly failures?: number;
   readonly saidAt?: number | null;
+  readonly untold?: Untold | null;
+}
+
+/** News as kept: readings without the items' contents twice, and a bounded number of items. */
+function kept(news: KeptNews): KeptNews {
+  const items = (list: readonly Found[]): Found[] =>
+    list
+      .slice(0, UNTOLD_ITEMS)
+      .map(({ id, data }) => ({ id, data: data.slice(0, ITEM_LIMIT + 1) }));
+  if (news.kind === 'arrived') return { kind: 'arrived', found: items(news.found) };
+  const bare = ({ text, ids }: Reading): Reading => ({ text, ids });
+  return { ...news, before: bare(news.before), after: bare(news.after), added: items(news.added) };
 }
 
 export class WatchStore {
@@ -433,7 +472,7 @@ export class WatchStore {
     if (testChanged || patch.url !== undefined) {
       this.#db
         .prepare(
-          'UPDATE agents_watches SET baseline = NULL, reading = NULL, armed = 1, pending = 0 WHERE id = ?',
+          'UPDATE agents_watches SET baseline = NULL, reading = NULL, armed = 1, pending = 0, untold = NULL WHERE id = ?',
         )
         .run(id);
     }
@@ -445,17 +484,20 @@ export class WatchStore {
    * end (Start again); the caller checks an end that is still ahead.
    */
   setActive(id: string, active: boolean, now: number): WatchRecord {
-    this.#require(id);
+    const { untold } = this.#require(id);
     if (active) {
+      // What it saw before it stopped is told now, with its tries counted anew.
+      const again = untold === null ? null : JSON.stringify({ ...untold, tries: 0, wait: null });
       this.#db
         .prepare(
           `UPDATE agents_watches SET active = 1, stopped = NULL, ended = NULL, failures = 0,
-             said_at = NULL, updated_at = ? WHERE id = ?`,
+             said_at = NULL, untold = ?, updated_at = ? WHERE id = ?`,
         )
-        .run(now, id);
+        .run(again, now, id);
     } else {
+      // Off by hand: what it saw is not wanted. On again, it compares with what was last told.
       this.#db
-        .prepare('UPDATE agents_watches SET active = 0, updated_at = ? WHERE id = ?')
+        .prepare('UPDATE agents_watches SET active = 0, untold = NULL, updated_at = ? WHERE id = ?')
         .run(now, id);
     }
     return this.get(id) as WatchRecord;
@@ -465,7 +507,9 @@ export class WatchStore {
   end(id: string, ending: Ending): WatchRecord {
     this.#require(id);
     this.#db
-      .prepare('UPDATE agents_watches SET active = 0, ended = ?, updated_at = ? WHERE id = ?')
+      .prepare(
+        'UPDATE agents_watches SET active = 0, ended = ?, untold = NULL, updated_at = ? WHERE id = ?',
+      )
       .run(JSON.stringify(ending), ending.at, id);
     return this.get(id) as WatchRecord;
   }
@@ -508,6 +552,13 @@ export class WatchStore {
     if (fields.changedAt !== undefined) put('changed_at', fields.changedAt);
     if (fields.failures !== undefined) put('failures', fields.failures);
     if (fields.saidAt !== undefined) put('said_at', fields.saidAt);
+    if (fields.untold !== undefined) {
+      const { untold } = fields;
+      put(
+        'untold',
+        untold === null ? null : JSON.stringify({ ...untold, news: kept(untold.news) }),
+      );
+    }
     values.push(id);
     this.#db.prepare(`UPDATE agents_watches SET ${sets.join(', ')} WHERE id = ?`).run(...values);
   }
@@ -612,6 +663,22 @@ export class WatchStore {
       )
       .run(look.watchId, look.watchId, LOOKS_KEPT);
     return this.looks(look.watchId, 1)[0] as WatchLook;
+  }
+
+  /** A look's entry says how it went on: the turn it woke the agent with did not tell it. */
+  amendLook(
+    id: number,
+    patch: Pick<WatchLook, 'outcome' | 'reason' | 'detail'> & Pick<WatchLook, 'held'>,
+  ): WatchLook | null {
+    this.#db
+      .prepare(
+        'UPDATE agents_watch_looks SET outcome = ?, reason = ?, detail = ?, held = ? WHERE id = ?',
+      )
+      .run(patch.outcome, patch.reason, patch.detail, patch.held ?? null, id);
+    const row = this.#db.prepare('SELECT * FROM agents_watch_looks WHERE id = ?').get(id) as
+      | LookRow
+      | undefined;
+    return row === undefined ? null : toLook(row);
   }
 
   #require(id: string): WatchRecord {
@@ -776,6 +843,17 @@ export type WatchNews =
       readonly removed: number;
     };
 
+/** How a wake's turn ended, for what the watch saw. */
+export type WakeEnd =
+  /** The agent heard it: the turn completed, or the person stopped it or took it off the queue. */
+  | { readonly kind: 'told' }
+  /** It never got to the agent (the turn ahead did not finish, the agent was paused): again. */
+  | { readonly kind: 'again' }
+  /** The agent's tool can take no turn now: told as soon as it can. */
+  | { readonly kind: 'waits'; readonly wait: ToolWait }
+  /** The turn failed: told again at a next look, a few times. */
+  | { readonly kind: 'failed'; readonly detail: string | null };
+
 export interface WatchHost {
   readonly store: WatchStore;
   app(appId: string): ConnectedApp | null;
@@ -796,12 +874,11 @@ export interface WatchHost {
   read?(watch: WatchRecord, app: ConnectedApp | null, signal: AbortSignal): Promise<Reading>;
   /**
    * Wakes the agent with what is new: resolves once the message is sent, with
-   * its conversation and the end of the turn it started.
+   * its conversation and how the turn it started ended.
    */
-  wake(
-    watch: WatchRecord,
-    news: WatchNews,
-  ): Promise<{ readonly threadId: string | null; readonly done: Promise<unknown> }>;
+  wake(watch: WatchRecord, news: WatchNews): Promise<Sent>;
+  /** What the agent's tool makes a turn wait for now (`tool-waits.ts`); `null`: it can take one. */
+  waits?(agentId: string): ToolWait | null;
   /** Whether an ask raised in a conversation since then still waits for the person. */
   waiting?(threadId: string, since: number): boolean;
   /** Why a look failed, in the log's terms. */
@@ -825,6 +902,42 @@ export interface WatchHost {
   /** The page watches looking now: every other watch's page closes. */
   keepPages?(ids: ReadonlySet<string>): void;
 }
+
+/** A wake on its way: its conversation, and how its turn ends. */
+export interface Sent {
+  readonly threadId: string | null;
+  readonly done: Promise<WakeEnd>;
+}
+
+type Log = (
+  outcome: WatchOutcome,
+  found: number,
+  reason?: WatchFailure | null,
+  detail?: string | null,
+  threadId?: string | null,
+  held?: WatchLook['held'],
+) => WatchLook;
+
+/** What a look has to tell, and what the watch learns with it. */
+interface Telling {
+  readonly news: KeptNews;
+  /** How many new items, for the log. */
+  readonly found: number;
+  /** What changed in one line, for the log. */
+  readonly line: string | null;
+  /** Saved whatever happens next. */
+  readonly learned: Omit<LookedFields, 'at'>;
+  /** Saved while a hold or the ceiling keeps the news back. */
+  readonly heldBack: Omit<LookedFields, 'at'>;
+  /** Saved once the agent was told. */
+  readonly told: Omit<LookedFields, 'at'>;
+}
+
+/**
+ * What was not told is tried again after this long, whatever the watch's own pace; after a second
+ * turn that failed, after four times it.
+ */
+const TELL_AGAIN_MS = 60_000;
 
 const LOOK_MS = 30_000;
 /** A page reloaded on every look gets longer: it loads the whole page first. */
@@ -864,8 +977,12 @@ export class WatchRunner {
   readonly #clock: SchedulerClock;
   #timer: unknown = null;
   #stopped = true;
+  /** The engine stopped for good: turns end with it, and what they were telling stays kept. */
+  #over = false;
   /** The system went to sleep (its own power event): nothing is looked at until it wakes. */
   #asleep = false;
+  /** When a watch with something to tell looks again, in place of its pace. */
+  readonly #again = new Map<string, number>();
   readonly #looking = new Set<string>();
   /** A wake whose turn still works, per watch. */
   readonly #running = new Map<string, { readonly at: number; readonly threadId: string | null }>();
@@ -879,10 +996,20 @@ export class WatchRunner {
 
   start(): void {
     this.#stopped = false;
+    this.#over = false;
+    // What the app closed on before it was told is told now, not at the pace of a daily watch.
+    for (const watch of this.#host.store.list(null)) {
+      if (watch.untold !== null) this.#again.set(watch.id, 0);
+    }
     this.#arm();
   }
 
   stop(): void {
+    this.#over = true;
+    this.#halt();
+  }
+
+  #halt(): void {
     this.#stopped = true;
     this.#asleep = false;
     if (this.#timer !== null) this.#clock.clearTimeout(this.#timer);
@@ -892,7 +1019,7 @@ export class WatchRunner {
   /** The system is going to sleep: no timer runs and nothing is read until it wakes. */
   suspend(): void {
     if (this.#stopped) return;
-    this.stop();
+    this.#halt();
     this.#asleep = true;
   }
 
@@ -929,6 +1056,12 @@ export class WatchRunner {
     if (watch.lastLookAt === null) return now;
     // The clock went back: look rather than wait for a time that passed.
     if (watch.lastLookAt > now) return now;
+    // Something it kept to tell: what its agent's tool waited for is over, or it is time again.
+    if (watch.untold !== null) {
+      if (watch.untold.wait !== null && this.#waits(watch) === null) return now;
+      const again = this.#again.get(watch.id);
+      if (again !== undefined) return again;
+    }
     const due = watch.lastLookAt + (watch.everySeconds * 1000) / (this.#host.pace ?? 1);
     const backoff = this.#backoff.get(watch.id);
     return backoff === undefined ? due : Math.max(due, backoff.until);
@@ -963,9 +1096,10 @@ export class WatchRunner {
     if (this.#stopped) return;
     const now = this.#clock.now();
     const store = this.#host.store;
-    // A date that passed ends its watch: no look, no turn.
+    // A date that passed ends its watch: no look, no turn; what it saw before is told first.
     for (const watch of store.list(null)) {
-      if (watch.ended === null && datePassed(watch.life, now)) {
+      const telling = this.#looking.has(watch.id) || (watch.active && watch.untold !== null);
+      if (watch.ended === null && !telling && datePassed(watch.life, now)) {
         const ended = store.end(watch.id, { at: now, by: 'date', reason: '' });
         this.#host.onWatch(ended);
         this.#host.onEnded?.(ended);
@@ -1014,19 +1148,30 @@ export class WatchRunner {
     return null;
   }
 
+  /** What it kept to tell cannot be told now: tried again soon, however slow the watch is. */
+  #soon(watch: WatchRecord, at: number): void {
+    if (watch.everySeconds * 1000 > TELL_AGAIN_MS) this.#again.set(watch.id, at + TELL_AGAIN_MS);
+  }
+
+  #waits(watch: WatchRecord): ToolWait | null {
+    return this.#host.waits?.(watch.agentId) ?? null;
+  }
+
   async #look(watch: WatchRecord): Promise<void> {
     if (this.#looking.has(watch.id)) return;
     this.#looking.add(watch.id);
+    this.#again.delete(watch.id);
     const at = this.#clock.now();
+
     const store = this.#host.store;
-    const log = (
-      outcome: WatchOutcome,
-      found: number,
-      reason: WatchFailure | null = null,
-      detail: string | null = null,
-      threadId: string | null = null,
-      held: WatchLook['held'] = null,
-    ): void => {
+    const log: Log = (
+      outcome,
+      found,
+      reason = null,
+      detail = null,
+      threadId = null,
+      held = null,
+    ) => {
       const look = store.addLook({
         watchId: watch.id,
         at,
@@ -1038,20 +1183,34 @@ export class WatchRunner {
         held,
       });
       this.#host.onLook(look);
+      return look;
     };
     try {
+      if (watch.untold !== null && watch.untold.wait !== null && this.#waits(watch) === null) {
+        // The tool can take a turn again: from here the watch goes on at its own pace.
+        const untold = { ...watch.untold, wait: null };
+        store.looked(watch.id, { at, untold });
+        watch = { ...watch, untold };
+      }
       if (this.#host.paused(watch.agentId)) {
         store.looked(watch.id, { at });
         log('paused', 0);
+        this.#soon(watch, at);
         return;
       }
       if (inQuiet(watch.quiet, new Date(at))) {
         store.looked(watch.id, { at });
         log('quiet', 0);
+        this.#soon(watch, at);
         return;
       }
-      if (isMailWatch(watch)) await this.#lookForMail(watch, at, log);
-      else await this.#lookForChange(watch, at, log);
+      // Its date passed with something still to tell: it only tells that.
+      const read =
+        !datePassed(watch.life, at) &&
+        (isMailWatch(watch)
+          ? await this.#lookForMail(watch, at, log)
+          : await this.#lookForChange(watch, at, log));
+      if (!read && watch.untold !== null) await this.#tellKept(watch.id, at, log);
     } finally {
       this.#looking.delete(watch.id);
       const after = store.get(watch.id);
@@ -1064,7 +1223,7 @@ export class WatchRunner {
   #failed(
     watch: WatchRecord,
     at: number,
-    log: (o: WatchOutcome, f: number, r?: WatchFailure | null, d?: string | null) => void,
+    log: Log,
     reason: WatchFailure,
     detail: string | null,
   ): void {
@@ -1098,17 +1257,142 @@ export class WatchRunner {
    * turn, so the watch looks again only after it (what changed meanwhile is
    * still told: what was told stays the baseline).
    */
-  async #sent(
-    watch: WatchRecord,
-    at: number,
-    sent: { threadId: string | null; done: Promise<unknown> },
-  ): Promise<void> {
+  async #sent(watch: WatchRecord, at: number, sent: Sent): Promise<WakeEnd> {
     this.#running.set(watch.id, { at, threadId: sent.threadId });
     try {
-      await sent.done.catch(() => undefined);
+      return await sent.done;
+    } catch (error) {
+      return { kind: 'failed', detail: this.#host.failure(error).detail };
     } finally {
       if (this.#running.get(watch.id)?.at === at) this.#running.delete(watch.id);
     }
+  }
+
+  /**
+   * Tells the agent what the watch saw, unless something holds it back. It is saved as told only
+   * once the turn it started completed; until then it is kept on the watch, from before the turn
+   * starts, so an app that closes in the middle of it still tells it.
+   */
+  async #tell(watch: WatchRecord, at: number, log: Log, telling: Telling): Promise<void> {
+    const store = this.#host.store;
+    const { news, found, line, learned, heldBack } = telling;
+    const tries = watch.untold?.tries ?? 0;
+    const held = this.#hold(watch, at);
+    if (held !== null) {
+      store.looked(watch.id, { at, ...learned, ...heldBack });
+      log('held', found, null, line, null, held);
+      this.#soon(watch, at);
+      return;
+    }
+    const wait = this.#waits(watch);
+    if (wait !== null) {
+      store.looked(watch.id, { at, ...learned, ...keeping(watch, news, wait.for) });
+      log('held', found, null, line, null, wait.for);
+      return;
+    }
+    if (watch.perHour !== null && store.wakes(watch.id, at - HOUR) >= watch.perHour) {
+      const first = watch.saidAt === null && !isMailWatch(watch);
+      store.looked(watch.id, {
+        at,
+        ...learned,
+        ...heldBack,
+        ...(isMailWatch(watch) ? {} : { saidAt: watch.saidAt ?? at }),
+      });
+      log('ceiling', found, null, line);
+      this.#soon(watch, at);
+      const after = first ? store.get(watch.id) : null;
+      if (after !== null) this.#host.onCeiling?.(after);
+      return;
+    }
+    const app = watch.appId === null ? null : this.#host.app(watch.appId);
+    if (news.kind === 'arrived' && app === null) return;
+    store.looked(watch.id, { at, ...learned, untold: { news, tries, wait: null } });
+    let sent: Sent;
+    try {
+      sent = await this.#host.wake(
+        watch,
+        news.kind === 'arrived' ? { ...news, app: app as ConnectedApp } : news,
+      );
+    } catch (error) {
+      // Not told: the next look tries again with it.
+      const failure = this.#host.failure(error);
+      log('failed', found, failure.reason, failure.detail);
+      this.#soon(watch, at);
+      return;
+    }
+    // Logged as soon as the message is sent, so the ceiling counts a wake still working.
+    const woke = log('woke', found, null, line, sent.threadId);
+    const end = await this.#sent(watch, at, sent);
+    this.#ended(watch, at, telling, woke, end);
+  }
+
+  /** The wake's turn ended: what it told is saved as told, or kept to be told again. */
+  #ended(
+    watch: WatchRecord,
+    at: number,
+    { news, line, told }: Telling,
+    woke: WatchLook,
+    end: WakeEnd,
+  ): void {
+    const store = this.#host.store;
+    // The app closes, or the watch went, ended or follows something else since: as it is.
+    const now = store.get(watch.id);
+    if (this.#over || now === null || now.ended !== null) return;
+    const same =
+      JSON.stringify([now.target, now.test]) === JSON.stringify([watch.target, watch.test]);
+    if (!same) return;
+    if (end.kind === 'told') {
+      store.looked(watch.id, { at, ...told, untold: null });
+      this.#toldOnce(now, at);
+      return;
+    }
+    // Switched off meanwhile: what it saw is not wanted any more.
+    if (!now.active && now.stopped === null) return;
+    const amend = (patch: Parameters<WatchStore['amendLook']>[1]): void => {
+      const look = store.amendLook(woke.id, patch);
+      if (look !== null) this.#host.onLook(look);
+    };
+    const tries = now.untold?.tries ?? 0;
+    const later = this.#clock.now() + TELL_AGAIN_MS;
+    if (end.kind === 'waits' || end.kind === 'again') {
+      const wait = end.kind === 'waits' ? end.wait.for : null;
+      store.looked(watch.id, { at, untold: { news, tries, wait } });
+      if (wait === null) this.#again.set(watch.id, later);
+      amend({ outcome: 'held', reason: null, detail: line, held: wait ?? 'running' });
+      return;
+    }
+    const failed = tries + 1;
+    store.looked(watch.id, { at, untold: { news, tries: failed, wait: null } });
+    amend({ outcome: 'failed', reason: 'turn', detail: end.detail, held: null });
+    if (failed < STOP_AFTER_TRIES) {
+      this.#again.set(watch.id, failed === 1 ? later : later + 3 * TELL_AGAIN_MS);
+      return;
+    }
+    const stopped = store.stop(watch.id, {
+      reason: 'turns',
+      at: this.#clock.now(),
+      detail: end.detail,
+    });
+    this.#host.onStopped?.(stopped);
+  }
+
+  /** The look could not read (or its date passed): what was seen before it is told all the same. */
+  async #tellKept(id: string, at: number, log: Log): Promise<void> {
+    const watch = this.#host.store.get(id);
+    const untold = watch?.untold ?? null;
+    if (watch === null || untold === null || watch.ended !== null) return;
+    const { news } = untold;
+    const mail = news.kind === 'arrived';
+    await this.#tell(watch, at, log, {
+      news,
+      found: mail ? news.found.length : Math.max(1, news.added.length),
+      line: mail ? null : news.line,
+      learned: {},
+      heldBack: {},
+      told: mail
+        ? { seen: seenWith(watch, news.found) }
+        : { baseline: news.after, pending: false, saidAt: null },
+    });
   }
 
   /** It told once: a "tell me when" ends now. */
@@ -1118,29 +1402,19 @@ export class WatchRunner {
     this.#host.onEnded?.(ended);
   }
 
-  async #lookForMail(
-    watch: WatchRecord,
-    at: number,
-    log: (
-      o: WatchOutcome,
-      f: number,
-      r?: WatchFailure | null,
-      d?: string | null,
-      t?: string | null,
-      h?: WatchLook['held'],
-    ) => void,
-  ): Promise<void> {
+  /** Looks for what arrived, and tells it; `false` when the look could not read. */
+  async #lookForMail(watch: WatchRecord, at: number, log: Log): Promise<boolean> {
     const store = this.#host.store;
     const app = watch.appId === null ? null : this.#host.app(watch.appId);
     if (app === null) {
       store.looked(watch.id, { at });
       log('failed', 0, 'appGone');
-      return;
+      return false;
     }
     if (app.signIn?.state !== 'connected') {
       store.looked(watch.id, { at });
       log('failed', 0, 'lapsed');
-      return;
+      return false;
     }
     const signal = AbortSignal.timeout(LOOK_MS);
     let found: Found[] | null;
@@ -1154,96 +1428,68 @@ export class WatchRunner {
         if (lister === null) {
           store.looked(watch.id, { at });
           log('failed', 0, 'noLister');
-          return;
+          return false;
         }
         found = itemsOf(await this.#host.call(app, lister.tool.name, lister.args, signal));
         if (found === null) {
           store.looked(watch.id, { at });
           log('failed', 0, 'noLister', `${lister.tool.name} gave no list`);
-          return;
+          return false;
         }
       }
     } catch (error) {
       const failure = this.#host.failure(error);
       store.looked(watch.id, { at });
       log('failed', 0, failure.reason, failure.detail);
-      return;
+      return false;
     }
     if (watch.seen === null) {
       // The first look learns what is already there: only what arrives after it wakes the agent.
       store.looked(watch.id, { at, seen: found.map((item) => item.id).reverse() });
       log('first', found.length);
-      return;
+      return true;
     }
-    const seen = new Set(watch.seen);
+    // What waits to be told is told with what arrived since, also once the app lists it no more.
+    const waiting = watch.untold?.news.kind === 'arrived' ? watch.untold.news.found : [];
+    const seen = new Set([...watch.seen, ...waiting.map((item) => item.id)]);
     const fresh = found.filter((item) => !seen.has(item.id));
-    if (fresh.length === 0) {
+    const all = [...fresh, ...waiting];
+    if (all.length === 0) {
       store.looked(watch.id, { at });
       log('nothingNew', 0);
-      return;
+      return true;
     }
-    const held = this.#hold(watch, at);
-    if (held !== null) {
-      // Not marked as told: the first look after the hold wakes with it.
-      store.looked(watch.id, { at, changedAt: at });
-      log('held', fresh.length, null, null, null, held);
-      return;
-    }
-    if (watch.perHour !== null && store.wakes(watch.id, at - HOUR) >= watch.perHour) {
-      // What it found is not marked as told: the first look after the hour wakes with it.
-      store.looked(watch.id, { at, changedAt: at });
-      log('ceiling', fresh.length);
-      return;
-    }
-    let sent: { readonly threadId: string | null; readonly done: Promise<unknown> };
-    try {
-      sent = await this.#host.wake(watch, { kind: 'arrived', app, found: fresh });
-    } catch (error) {
-      // Not told: the next look tries again with it.
-      const failure = this.#host.failure(error);
-      store.looked(watch.id, { at });
-      log('failed', fresh.length, failure.reason, failure.detail);
-      return;
-    }
-    store.looked(watch.id, {
-      at,
-      seen: [...watch.seen, ...fresh.map((item) => item.id).reverse()],
-      changedAt: at,
+    const news: KeptNews = { kind: 'arrived', found: all };
+    await this.#tell(watch, at, log, {
+      news,
+      found: all.length,
+      line: null,
+      learned: fresh.length > 0 ? { changedAt: at } : {},
+      // Not marked as told: the first look after the hold, or the hour, wakes with it.
+      heldBack: keeping(watch, news, null),
+      told: { seen: seenWith(watch, all) },
     });
-    // Logged as soon as the message is sent, so the ceiling counts a wake still working.
-    log('woke', fresh.length, null, null, sent.threadId);
-    this.#toldOnce(watch, at);
-    await this.#sent(watch, at, sent);
+    return true;
   }
 
-  async #lookForChange(
-    watch: WatchRecord,
-    at: number,
-    log: (
-      o: WatchOutcome,
-      f: number,
-      r?: WatchFailure | null,
-      d?: string | null,
-      t?: string | null,
-      h?: WatchLook['held'],
-    ) => void,
-  ): Promise<void> {
+  /** Looks for a change, and tells it; `false` when the look could not read. */
+  async #lookForChange(watch: WatchRecord, at: number, log: Log): Promise<boolean> {
     const store = this.#host.store;
     let app: ConnectedApp | null = null;
     if (watch.kind === 'app') {
       app = watch.appId === null ? null : this.#host.app(watch.appId);
       if (app === null) {
         this.#failed(watch, at, log, 'appGone', null);
-        return;
+        return false;
       }
       if (app.signIn?.state !== 'connected') {
         this.#failed(watch, at, log, 'lapsed', null);
-        return;
+        return false;
       }
     }
     if (this.#host.read === undefined) {
       this.#failed(watch, at, log, 'unreachable', 'Read only inside the app');
-      return;
+      return false;
     }
     const reloads = watch.target?.kind === 'page' && watch.target.reload;
     const signal = AbortSignal.timeout(reloads ? PAGE_LOOK_MS : LOOK_MS);
@@ -1253,7 +1499,7 @@ export class WatchRunner {
     } catch (error) {
       const failure = this.#host.failure(error);
       this.#failed(watch, at, log, failure.reason, failure.detail);
-      return;
+      return false;
     }
     this.#backoff.delete(watch.id);
     const count = (reading: Reading) => reading.ids?.length ?? 0;
@@ -1273,79 +1519,82 @@ export class WatchRunner {
         changedAt: at,
       });
       log('first', count(now));
-      return;
+      return true;
     }
     const verdict = judge(watch.test, watch.baseline, watch.last, now, watch.armed);
     const changed = verdict.changed ? { changedAt: at } : {};
-    if (!verdict.fires && !watch.pending) {
+    const untold = watch.untold?.news.kind === 'changed' ? watch.untold.news : null;
+    if (!verdict.fires && !watch.pending && untold === null) {
       store.looked(watch.id, { at, last: now, armed: verdict.armed, failures: 0, ...changed });
       log('nothingNew', 0);
-      return;
-    }
-    const line = changeLine(watch.baseline, now);
-    const found = now.ids === null ? 1 : Math.max(1, verdict.added.length);
-    // A level test that fired is told even if it turned false while held.
-    const pending = isLevel(watch.test) ? true : watch.pending;
-    const held = this.#hold(watch, at);
-    if (held !== null) {
-      store.looked(watch.id, {
-        at,
-        last: now,
-        armed: verdict.armed,
-        pending,
-        failures: 0,
-        ...changed,
-      });
-      log('held', found, null, line, null, held);
-      return;
-    }
-    if (watch.perHour !== null && store.wakes(watch.id, at - HOUR) >= watch.perHour) {
-      store.looked(watch.id, {
-        at,
-        last: now,
-        armed: verdict.armed,
-        pending,
-        failures: 0,
-        saidAt: watch.saidAt ?? at,
-        ...changed,
-      });
-      log('ceiling', found, null, line);
-      if (watch.saidAt === null) {
-        const after = store.get(watch.id);
-        if (after !== null) this.#host.onCeiling?.(after);
-      }
-      return;
+      return true;
     }
     const items = new Map((now.items ?? []).map((item) => [item.id, item.data]));
-    let sent: { readonly threadId: string | null; readonly done: Promise<unknown> };
-    try {
-      sent = await this.#host.wake(watch, {
-        kind: 'changed',
-        before: watch.baseline,
-        after: now,
-        line,
-        added: verdict.added.map((id) => ({ id, data: items.get(id) ?? id })),
-        removed: verdict.removed.length,
-      });
-    } catch (error) {
-      // Not told: the next look tries again with it (what was told stays the baseline).
-      const failure = this.#host.failure(error);
-      store.looked(watch.id, { at, last: now, armed: verdict.armed, pending, ...changed });
-      log('failed', found, failure.reason, failure.detail);
-      return;
-    }
-    store.looked(watch.id, {
-      at,
-      last: now,
-      baseline: now,
-      armed: verdict.armed,
-      pending: false,
-      failures: 0,
-      saidAt: null,
-      changedAt: at,
+    const seen: Extract<KeptNews, { kind: 'changed' }> = {
+      kind: 'changed',
+      before: watch.baseline,
+      after: now,
+      line: changeLine(watch.baseline, now),
+      added: verdict.added.map((id) => ({ id, data: items.get(id) ?? id })),
+      removed: verdict.removed.length,
+    };
+    const news = untold === null ? seen : joined(watch, untold, seen, now);
+    // Told, a change is measured from what is there now: what went back is not told again.
+    await this.#tell(watch, at, log, {
+      news,
+      found: news.after.ids === null ? 1 : Math.max(1, news.added.length),
+      line: news.line,
+      learned: {
+        last: now,
+        armed: verdict.armed,
+        // A level test that fired is told even if it turned false while held.
+        pending: isLevel(watch.test) ? true : watch.pending,
+        failures: 0,
+        ...changed,
+      },
+      heldBack: {},
+      told: { baseline: now, pending: false, saidAt: null, changedAt: at },
     });
-    log('woke', found, null, line, sent.threadId);
-    this.#toldOnce(watch, at);
-    await this.#sent(watch, at, sent);
+    return true;
   }
+}
+
+/** News kept while it cannot be told; nothing to save when the watch keeps just that already. */
+function keeping(
+  watch: WatchRecord,
+  news: KeptNews,
+  wait: Untold['wait'],
+): Pick<LookedFields, 'untold'> {
+  const { untold } = watch;
+  const same =
+    untold !== null &&
+    untold.wait === wait &&
+    JSON.stringify(kept(news)) === JSON.stringify(untold.news);
+  return same ? {} : { untold: { news, tries: untold?.tries ?? 0, wait } };
+}
+
+/** The ids already told with these (the newest first, as an app lists them). */
+function seenWith(watch: WatchRecord, found: readonly Found[]): string[] {
+  return [...(watch.seen ?? []), ...found.map((item) => item.id).reverse()];
+}
+
+/**
+ * What waited to be told, with what is there now: the change up to now, and the new items that
+ * already left the list. Back to how it was, what was seen is told as it was seen.
+ */
+function joined(
+  watch: WatchRecord,
+  untold: Extract<KeptNews, { kind: 'changed' }>,
+  seen: Extract<KeptNews, { kind: 'changed' }>,
+  now: Reading,
+): Extract<KeptNews, { kind: 'changed' }> {
+  const back = isLevel(watch.test)
+    ? !holds(watch.test, now)
+    : seen.line === null && seen.added.length === 0 && seen.removed === 0;
+  if (back) return untold;
+  const listed = new Set(seen.added.map((item) => item.id));
+  return {
+    ...seen,
+    added: [...seen.added, ...untold.added.filter((item) => !listed.has(item.id))],
+  };
 }

@@ -56,6 +56,8 @@ export function failureWords(
       return s.failedCancelled;
     case 'appStopped':
       return s.failedAppStopped;
+    case 'notStarted':
+      return s.failedNotStarted;
     default:
       return delegation.toolError;
   }

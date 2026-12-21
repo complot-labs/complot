@@ -101,18 +101,25 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'settingsTasksUnit',
   ].map((key) => `renderer/features/agents/strings.ts:${key}`),
   // A routine's life and zone after its schedule: "Every day at 9:30 am in New York · until
-  // December 13 · paused since yesterday at 6:00 pm"; the field's next run: "· next tomorrow";
-  // the week strip's today among lowercase Spanish days ("hoy, martes, miércoles").
+  // December 13 · paused since yesterday at 6:00 pm", "… · waits until 3:00 am"; the field's
+  // next run: "· next tomorrow"; the week strip's today among lowercase Spanish days ("hoy,
+  // martes, miércoles").
   ...[
     'untilDate',
     'untilWhen',
     'otherZone',
     'pausedSince',
+    'waitsUntilTime',
+    'waitsUntilDay',
+    'waitsLimit',
+    'waitsSignIn',
     'dayToday',
     'dayTomorrow',
     'dayOn',
     'stripToday',
   ].map((key) => `renderer/features/agents/schedule/strings.ts:${key}`),
+  // After a routine's name: "Missed “Mail” at 9:00 am", "Missed “Mail” on December 20 at 9:00 am".
+  'host/agents/strings.ts:missedAt',
   // The unit after the chief's ceilings in Settings: "[5] a day", "[12] agents".
   'renderer/features/agents/chief/strings.ts:settingsPerDayUnit',
   'renderer/features/agents/chief/strings.ts:settingsTeamSizeUnit',

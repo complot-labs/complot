@@ -137,7 +137,14 @@ export interface AgentToolHost extends RoutineLifeHost {
     input: Partial<RoutineInput>,
     signal: AbortSignal,
   ): Promise<Routine>;
-  pauseRoutine(agentId: string, id: string, paused: boolean): Routine;
+  /** Turning on again what the person (or the app) stopped asks the person first. */
+  pauseRoutine(
+    agentId: string,
+    threadId: string | null,
+    id: string,
+    paused: boolean,
+    signal: AbortSignal,
+  ): Promise<Routine>;
   deleteRoutine(agentId: string, id: string): void;
 
   agents(agentId: string): readonly {
@@ -575,9 +582,15 @@ export function routinesToolset(host: AgentToolHost): ToolsetDefinition<WaitOpti
           required: ['id', 'paused'],
           additionalProperties: false,
         },
-        (input, context) => {
-          const { agentId } = caller(context);
-          const routine = host.pauseRoutine(agentId, str(input.id), input.paused === true);
+        async (input, context) => {
+          const { agentId, threadId } = caller(context);
+          const routine = await host.pauseRoutine(
+            agentId,
+            threadId,
+            str(input.id),
+            input.paused === true,
+            context.signal,
+          );
           return routine.active ? 'Resumed.' : 'Paused.';
         },
       ),
