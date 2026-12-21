@@ -29,7 +29,7 @@ import { useSetupAgain } from './useSetupAgain';
  * What the section passes itself wins.
  */
 export function CodeTimeline(props: ComponentProps<typeof Timeline>) {
-  const { noticeChoices: limitChoices } = useLimitActions(props.threadId);
+  const { noticeChoices: limitChoices } = useLimitActions(props.threadId, props.items);
   const setup = useSetupAgain(props.threadId, props.items);
   const latest = useRef({ limitChoices, setup: setup.choices });
   latest.current = { limitChoices, setup: setup.choices };

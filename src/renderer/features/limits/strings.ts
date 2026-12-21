@@ -15,12 +15,8 @@ export const limitStrings = defineStrings({
     switchTo: (model: string) => `Switch to ${model}`,
     switchTip: (model: string) =>
       `The limit is for this model only. The next message goes to ${model}.`,
-    handOff: (tool: string) => `Hand off to ${tool}`,
-    handOffTip: (tool: string) =>
-      `Starts a new thread on ${tool} in the same folder, with a brief of what was done and what is left`,
-    switched: (model: string) => `The next message goes to ${model}`,
     handedOff: (tool: string) => `Handed off to ${tool}`,
-    // An agent's conversation goes on in place: nothing is handed anywhere.
+    // A conversation goes on in place (an agent's, a Code thread): nothing is handed anywhere.
     goOnWith: (tool: string) => `Go on with ${tool}`,
     otherAccount: 'Use another account',
     failed: 'That did not work',
@@ -38,10 +34,6 @@ export const limitStrings = defineStrings({
     switchTo: (model: string) => `Cambiar a ${model}`,
     switchTip: (model: string) =>
       `El límite es solo de este modelo. El próximo mensaje va a ${model}.`,
-    handOff: (tool: string) => `Pasar a ${tool}`,
-    handOffTip: (tool: string) =>
-      `Abre un hilo nuevo en ${tool} en la misma carpeta, con un resumen de lo hecho y lo que falta`,
-    switched: (model: string) => `El próximo mensaje va a ${model}`,
     handedOff: (tool: string) => `Pasado a ${tool}`,
     goOnWith: (tool: string) => `Seguir con ${tool}`,
     otherAccount: 'Usar otra cuenta',

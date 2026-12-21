@@ -8,6 +8,7 @@ import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
 import { commandPalette, type PaletteCommand } from '../../ui/palette-store';
+import { handOffThread } from '../limits';
 import { shell } from '../shell';
 import { shellState } from '../shell/state';
 import {
@@ -253,6 +254,23 @@ function liveCommands(): PaletteCommand[] {
           run: () => screenControls.get()?.change(control.id, option.id),
         });
       }
+    }
+  }
+
+  // Changing the tool keeps the thread; a new thread on another tool, with a brief of this one,
+  // is its own act, named here.
+  const now = inCode() ? current() : null;
+  if (now !== null && now.thread.archivedAt === null && now.thread.preview !== null) {
+    const { thread } = now;
+    for (const provider of data.providers) {
+      if (provider.id === thread.providerId || provider.state !== 'ready') continue;
+      commands.push({
+        id: `code.handOff.${provider.id}`,
+        title: s.handOffTo(provider.name),
+        group: s.groupTool,
+        icon: 'message-square-plus',
+        run: () => void handOffThread(thread.id, provider.id, provider.name),
+      });
     }
   }
 

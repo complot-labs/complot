@@ -5,7 +5,8 @@
  * Every line comes from the thread, in order: what was said to the agent and what it answered,
  * in their own words; what it did, one line a step (files, commands, pages, messages it sent);
  * what it asked and was told. Nothing is summarised by a model. Earlier pictures and files are
- * named, never sent again.
+ * named, never sent again. A Code thread's new session hears first where the work stands: the
+ * folder, the branch and every file the thread has changed so far, by name (`where`).
  *
  * The budget (`CARRY_BUDGET`, characters) fits the smallest window a tool may have: 24,000
  * characters are about 6,000 tokens, which leaves room in a 32,000-token window for the fixed
@@ -15,6 +16,7 @@
  */
 import type { Translation } from '../../shared/i18n';
 import type { Attachment, Item, ToolCall } from '../../shared/sessions';
+import type { CarryContext, CarryFile } from '../sessions/engine/service';
 import type { limitsStrings } from './strings';
 
 type Words = Translation<(typeof limitsStrings)['en']>;
@@ -30,6 +32,8 @@ const STEPS = 12;
 const SHORT_STEPS = 3;
 /** One step's line. */
 const STEP = 200;
+/** Changed files named one by one; past that, a count. */
+const FILES = 80;
 
 type UserItem = Extract<Item, { kind: 'user' }>;
 
@@ -183,12 +187,65 @@ function render(exchange: Exchange, words: Words, short: boolean): string {
   return parts.join('\n\n');
 }
 
+/** A path as the folder's own: relative to it when it is inside it, with forward slashes. */
+function inFolder(path: string, folder: string | null): string {
+  const slashed = path.replace(/\\/g, '/');
+  if (folder === null) return slashed;
+  const root = folder.replace(/\\/g, '/').replace(/\/+$/, '');
+  const prefix = `${root}/`;
+  return slashed.toLowerCase().startsWith(prefix.toLowerCase())
+    ? slashed.slice(prefix.length)
+    : slashed;
+}
+
+/** The files the tool edited in the thread, each once, when nobody can say better. */
+function editedFiles(items: readonly Item[], folder: string | null): CarryFile[] {
+  const seen = new Set<string>();
+  const out: CarryFile[] = [];
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.tool.status !== 'done') continue;
+    const detail = item.tool.detail;
+    if (detail?.type !== 'edit') continue;
+    const path = inFolder(detail.path, folder);
+    if (seen.has(path)) continue;
+    seen.add(path);
+    out.push({ path, status: 'modified' });
+  }
+  return out;
+}
+
+/** "Where the work stands": the folder, the branch and the files changed so far, by name. */
+function whereBlock(where: CarryContext, items: readonly Item[], words: Words): string {
+  const lines: string[] = [];
+  if (where.folder !== null) lines.push(words.carryFolder(where.folder));
+  if (where.branch !== null) lines.push(words.carryBranch(where.branch));
+  const files = where.files ?? editedFiles(items, where.folder);
+  const head = [`## ${words.carryWhere}`, ...(lines.length === 0 ? [] : [lines.join('\n')])];
+  if (files.length === 0) return [...head, words.briefNothing].join('\n\n');
+  const named = files.slice(0, FILES).map((file) => {
+    const mark =
+      file.status === 'added'
+        ? words.carryFileAdded
+        : file.status === 'deleted'
+          ? words.carryFileDeleted
+          : '';
+    return `- ${file.path}${mark}`;
+  });
+  if (files.length > FILES) named.push(`- ${words.carryFilesMore(files.length - FILES)}`);
+  return [...head, `${words.carryFiles}\n${named.join('\n')}`].join('\n\n');
+}
+
 export interface TranscriptInput {
   /** The thread's items before the new message, oldest first. */
   readonly items: readonly Item[];
   readonly words: Words;
   /** The opening lines (why a new session hears this). */
   readonly intro: string;
+  /**
+   * Where the work stands (a Code thread's folder, branch and changed files), said before the
+   * conversation and never cut by the budget; left out when `null`.
+   */
+  readonly where?: CarryContext | null;
   /** Characters at most; `CARRY_BUDGET` when left out. */
   readonly budget?: number;
 }
@@ -198,16 +255,20 @@ export function buildTranscript({
   items,
   words,
   intro,
+  where = null,
   budget = CARRY_BUDGET,
 }: TranscriptInput): string | null {
   const all = exchanges(items, words);
   if (all.length === 0) return null;
-  const edited = items.some(
-    (item) =>
-      item.kind === 'tool' && item.tool.detail?.type === 'edit' && item.tool.status === 'done',
-  );
+  const edited =
+    items.some(
+      (item) =>
+        item.kind === 'tool' && item.tool.detail?.type === 'edit' && item.tool.status === 'done',
+    ) || (where?.files?.length ?? 0) > 0;
   const tail = [...(edited ? [words.briefCheck] : []), words.carryNoRedo].join('\n\n');
-  const frame = `${intro}\n\n## ${words.carryHeading}\n\n\n\n${tail}`.length;
+  const stands = where === null ? [] : [whereBlock(where, items, words)];
+  const opening = [intro, ...stands].join('\n\n');
+  const frame = `${opening}\n\n## ${words.carryHeading}\n\n\n\n${tail}`.length;
 
   const short = all.map(() => false);
   let first = 0;
@@ -226,5 +287,5 @@ export function buildTranscript({
     body = body.map((block) => clip(block, share));
   }
   const left = first > 0 ? [words.carryLeftOut(first)] : [];
-  return [intro, `## ${words.carryHeading}`, ...left, ...body, tail].join('\n\n');
+  return [opening, `## ${words.carryHeading}`, ...left, ...body, tail].join('\n\n');
 }

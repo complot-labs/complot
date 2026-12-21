@@ -181,6 +181,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     note: (threadId, notice, replace) => engine.note(threadId, notice, replace ?? null),
     restartSession: (threadId) => engine.restartSession(threadId),
     moveThread: (params) => engine.moveThread(params),
+    addCarrySource: (source) => engine.addCarrySource(source),
     addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),
     setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
     quiet: (providerId) => engine.quiet(providerId),

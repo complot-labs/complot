@@ -5,9 +5,12 @@
  *   <Timeline … {...limitActions} />
  *
  * `noticeChoices` offers, next to a notice that a turn stopped on a plan limit,
- * "Continue at <reset>", "Switch to <model>" and "Hand off to <tool>" (see
- * `model.ts` for when each exists). `onNoticeAction` copies the fix a tool
- * names, for the person to run; the app never runs it.
+ * "Continue at <reset>", "Use another account", "Switch to <model>" and "Go on
+ * with <tool>" (see `model.ts` for when each exists). Every one goes on in the
+ * same thread. Given the thread's items, a notice the thread has moved on from
+ * (a line of another tool, model or account after it) offers nothing.
+ * `onNoticeAction` copies the fix a tool names, for the person to run; the app
+ * never runs it.
  *
  * Rows of the timeline draw their choices once, so `noticeChoices` is only
  * present once everything it reads has arrived: its appearing redraws them.
@@ -17,6 +20,7 @@ import { OWN_HOME } from '../../../shared/accounts';
 import type { AgentPatch } from '../../../shared/agents';
 import { CONTINUE_GRACE_MS } from '../../../shared/limits';
 import {
+  type Item,
   type NoticeAction,
   ownStatusOf,
   type ProviderLimits,
@@ -30,23 +34,18 @@ import { getSetting } from '../../lib/settings';
 import { copyText, toast } from '../../ui';
 import { inUseOf, switchAccount, useAccounts } from '../accounts/store';
 import { listPanelTabs, panel } from '../code/workbench';
-import { openThing } from '../notify/seams';
 import { clockText } from '../settings/data/usage-model';
 import type { NoticeChoice, ThreadActions } from '../thread/context';
 import { useUsage } from '../usage/store';
 import { hasRoom, type LimitChoice, limitChoices } from './model';
-import { dropContinuation, putContinuation, useContinuation } from './store';
+import { failed, moveThread } from './move';
+import { continuationOf, dropContinuation, putContinuation, useContinuation } from './store';
 import { limitStrings } from './strings';
 
 export type LimitActions = Pick<ThreadActions, 'noticeChoices' | 'onNoticeAction'>;
 
 const words = () => currentStrings(limitStrings);
 const clock = (at: number) => clockText(at, Date.now(), getSetting('general.language'));
-
-function failed(error: unknown): void {
-  const reason = error instanceof Error ? error.message : String(error);
-  toast({ text: `${words().failed}: ${reason}`, tone: 'error' });
-}
 
 /**
  * Continue at the reset: scheduled by the host, kept across restarts, cancelable until it runs.
@@ -68,39 +67,6 @@ export async function cancelContinuation(threadId: string): Promise<void> {
   try {
     await host.call('limits.cancel', { threadId });
     dropContinuation(threadId);
-  } catch (error) {
-    failed(error);
-  }
-}
-
-async function switchModel(thread: Thread, control: string, modelId: string, model: string) {
-  try {
-    await host.call('sessions.updateThread', {
-      id: thread.id,
-      title: null,
-      controls: { ...thread.controls, [control]: modelId },
-      cwd: null,
-      archived: null,
-      unread: null,
-    });
-    toast({ id: `limits:${thread.id}`, text: words().switched(model) });
-  } catch (error) {
-    failed(error);
-  }
-}
-
-async function handOff(threadId: string, providerId: string, tool: string): Promise<void> {
-  try {
-    const result = await host.call('limits.handOff', { threadId, providerId });
-    openThing({ kind: 'thread', threadId: result.threadId });
-    toast({
-      id: `limits:${threadId}`,
-      text: words().handedOff(tool),
-      action: {
-        label: words().open,
-        run: () => openThing({ kind: 'thread', threadId: result.threadId }),
-      },
-    });
   } catch (error) {
     failed(error);
   }
@@ -132,13 +98,18 @@ async function moveAgent(agentId: string, change: Partial<AgentPatch>): Promise<
   }
 }
 
-/** The account in use of a tool goes to another; every conversation goes on with it. */
-async function takeAccount(providerId: string, homeId: string): Promise<void> {
+/**
+ * The account in use of a tool goes to another; every conversation goes on with it, and each
+ * says so with its own line. A continuation for the old account's reset is moot.
+ */
+async function takeAccount(threadId: string, providerId: string, homeId: string): Promise<void> {
   try {
     await switchAccount(providerId, homeId);
   } catch (error) {
     failed(error);
+    return;
   }
+  if (continuationOf(threadId) !== null) await cancelContinuation(threadId);
 }
 
 type AccountsState = ReturnType<typeof useAccounts>;
@@ -204,7 +175,7 @@ function choiceOf(
   written: number | null,
 ): NoticeChoice {
   const s = words();
-  // An agent's conversation goes on in place: the agent moves, not the thread.
+  // Every conversation goes on in place: an agent moves as a whole, a Code thread by itself.
   const agentId = thread.scope.kind === 'agent' ? thread.scope.agentId : null;
   switch (choice.kind) {
     case 'continue': {
@@ -225,23 +196,23 @@ function choiceOf(
           if (control === null) return;
           if (agentId !== null) {
             void moveAgent(agentId, { controls: { [control.id]: choice.modelId } });
-          } else void switchModel(thread, control.id, choice.modelId, choice.model);
+          } else void moveThread(thread.id, thread.providerId, choice.modelId);
         },
       };
     case 'handOff':
       return {
         id: `handoff:${choice.providerId}`,
-        label: agentId !== null ? s.goOnWith(choice.tool) : s.handOff(choice.tool),
+        label: s.goOnWith(choice.tool),
         onSelect: () => {
           if (agentId !== null) void moveAgent(agentId, { providerId: choice.providerId });
-          else void handOff(thread.id, choice.providerId, choice.tool);
+          else void moveThread(thread.id, choice.providerId);
         },
       };
     case 'account':
       return {
         id: `account:${choice.homeId}`,
         label: s.otherAccount,
-        onSelect: () => void takeAccount(thread.providerId, choice.homeId),
+        onSelect: () => void takeAccount(thread.id, thread.providerId, choice.homeId),
       };
   }
 }
@@ -269,21 +240,38 @@ function useThreadRecord(threadId: string): Thread | null {
   return thread;
 }
 
-export function useLimitActions(threadId: string): LimitActions {
+/** Lines that say the thread went on with another tool, model or account from there. */
+const MOVED = new Set(['continuedOn', 'accountChanged']);
+
+/** The place of the latest such line in the thread; 0 when there is none. */
+function lastMove(items: readonly Item[] | undefined): number {
+  if (items === undefined) return 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item?.kind === 'notice' && MOVED.has(item.notice.code)) return item.seq;
+  }
+  return 0;
+}
+
+/**
+ * `items`: the thread's items as the screen holds them, so a limit the thread has gone on from
+ * offers nothing. Without them every limit notice offers what applies now.
+ */
+export function useLimitActions(threadId: string, items?: readonly Item[]): LimitActions {
   const thread = useThreadRecord(threadId);
   const usage = useUsage();
   const accounts = useAccounts();
   const providers = usage.providers;
-  // An agent runs on the account in use of its tool: its limit is that account's.
-  const agentThread = thread !== null && thread.scope.kind === 'agent';
+  // A thread runs on the account in use of its tool: its limit is that account's.
   const limits =
-    agentThread && usage.limits !== undefined
+    thread !== null && usage.limits !== undefined
       ? inUseLimits(accounts, usage.limits, thread.providerId)
       : usage.limits;
   const otherAccount =
-    agentThread && usage.limits !== undefined && providers !== undefined
+    thread !== null && usage.limits !== undefined && providers !== undefined
       ? otherAccountOf(accounts, usage.limits, providers, thread.providerId)
       : null;
+  const movedAt = lastMove(items);
   const own = limits?.find((entry) => entry.providerId === thread?.providerId);
   // The model list matters only while the tool is at a limit and the turn has stopped.
   const atLimit =
@@ -320,13 +308,15 @@ export function useLimitActions(threadId: string): LimitActions {
 
   // An offer already taken is not offered again: "Continue at" leaves while one is scheduled.
   const scheduled = useContinuation(threadId) !== null;
-  // A row draws its choices once, and again when they appear: when the schedule changes they
-  // step out for one render, before anything is painted, and come back as they are now.
-  const [drawn, setDrawn] = useState(scheduled);
-  useLayoutEffect(() => setDrawn(scheduled), [scheduled]);
+  // A row draws its choices once, and again when they appear: when the schedule changes, or the
+  // thread goes on with something else, they step out for one render, before anything is
+  // painted, and come back as they are now.
+  const drawKey = `${scheduled}|${movedAt}`;
+  const [drawn, setDrawn] = useState(drawKey);
+  useLayoutEffect(() => setDrawn(drawKey), [drawKey]);
 
-  const latest = useRef({ thread, limits, providers, control, scheduled, otherAccount });
-  latest.current = { thread, limits, providers, control, scheduled, otherAccount };
+  const latest = useRef({ thread, limits, providers, control, scheduled, otherAccount, movedAt });
+  latest.current = { thread, limits, providers, control, scheduled, otherAccount, movedAt };
 
   const noticeChoices = useMemo(
     () => (item: Parameters<NonNullable<ThreadActions['noticeChoices']>>[0]) => {
@@ -340,6 +330,7 @@ export function useLimitActions(threadId: string): LimitActions {
         model: current.control,
         now: Date.now(),
         otherAccount: current.otherAccount,
+        moved: current.movedAt > item.seq,
       })
         .filter((choice) => !(choice.kind === 'continue' && current.scheduled))
         .map((choice) =>
@@ -353,5 +344,5 @@ export function useLimitActions(threadId: string): LimitActions {
     [],
   );
 
-  return settled && drawn === scheduled ? { noticeChoices, onNoticeAction } : { onNoticeAction };
+  return settled && drawn === drawKey ? { noticeChoices, onNoticeAction } : { onNoticeAction };
 }

@@ -23,7 +23,8 @@ import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
 import type { SpareWorktree } from '../git/worktrees';
 import type { HostServices } from '../services';
-import type { SessionsEvent } from '../sessions/engine/service';
+import type { CarryContext, SessionsEvent } from '../sessions/engine/service';
+import { carryOf } from './carry';
 import { repoKeyOf, Spares } from './spares';
 import type { CodeStore } from './store';
 import { codeHostStrings } from './strings';
@@ -1211,6 +1212,16 @@ export class CodeService {
 
   get scratchDir(): string {
     return join(this.#o.dataDir, 'scratch');
+  }
+
+  /**
+   * Where the thread's work stands, for a new session that continues its conversation (a move
+   * to another tool, a lost session): see `carry.ts`. Waits for its snapshots in flight first.
+   */
+  async carry(thread: Thread): Promise<CarryContext | null> {
+    await this.#chains.get(thread.id);
+    if (this.#stopped) return null;
+    return carryOf({ store: this.#store, git: this.#o.git() }, thread);
   }
 
   async storeImage(name: string, data: string): Promise<{ path: string; name: string }> {
