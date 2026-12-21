@@ -6,9 +6,11 @@ import './code.css';
 import './commands';
 import './snapshots';
 import { CodeBreadcrumb } from './CodeBreadcrumb';
+import { CompareScreen } from './compare/CompareScreen';
+import { followGroups } from './compare/store';
 import { EarlierSessions } from './EarlierSessions';
 import { CodeFoot, useCodeOpeners } from './services';
-import { followHost } from './state';
+import { followHost, useView } from './state';
 import { ThreadScreen } from './ThreadScreen';
 import { TurnChangesDialog } from './TurnChangesDialog';
 
@@ -18,7 +20,9 @@ shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb, sidebarFoot: Cod
 /** The Code section's content card: the thread on screen, or the thread that has not started. */
 export function CodeMain() {
   followHost();
+  followGroups();
   useCodeOpeners();
+  const view = useView();
   // The side panel's tabs (files, terminal, browser) belong to this section.
   useEffect(registerDock, []);
   const visible = useSectionVisible('code');
@@ -37,7 +41,7 @@ export function CodeMain() {
 
   return (
     <>
-      <ThreadScreen />
+      {view.kind === 'group' ? <CompareScreen groupId={view.groupId} /> : <ThreadScreen />}
       <TurnChangesDialog />
       <EarlierSessions />
     </>
