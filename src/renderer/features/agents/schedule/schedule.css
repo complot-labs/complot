@@ -282,9 +282,10 @@
     pointer-events: none;
   }
   /*
-   * A mark is 24 px to hit; what it draws says what it is, never in the agent's colour:
-   * to come and draggable, a solid bar; to come and fixed, an outlined one; past, its result
-   * by form (ran a dot, news a ring around a dot, failed a cross, skipped an empty ring).
+   * A mark is 24 px to hit. It is one dot, never in the agent's colour, and says one of three
+   * things: it ran (a quiet dot), it had news (a larger one, in the full ink), it failed (a cross).
+   * A ring is a time with nothing in it: still ahead, or passed without a run. That is the family
+   * of states of the whole app (docs/design.md §3). What can be moved says so under the pointer.
    * Every form holds 3:1 against the lane.
    */
   .sc-ruler-mark {
@@ -301,39 +302,36 @@
     touch-action: none;
     &::before {
       content: "";
-      width: var(--space-6);
-      height: var(--space-16);
+      width: 10px;
+      height: 10px;
       border-radius: var(--r-full);
-      background: var(--text);
+      box-shadow: inset 0 0 0 1.5px var(--text);
     }
     &[data-drag="no"] {
       cursor: default;
-      &::before {
-        background: transparent;
-        box-shadow: inset 0 0 0 var(--focus-w) var(--text);
-      }
     }
     &[data-past] {
       cursor: pointer;
       &::before {
-        width: var(--space-8);
-        height: var(--space-8);
+        width: var(--space-6);
+        height: var(--space-6);
         background: var(--text-2);
         box-shadow: none;
       }
       &[data-mark="news"]::before {
-        background: var(--text-2);
-        box-shadow:
-          0 0 0 var(--space-2) var(--bg-window-solid),
-          0 0 0 calc(var(--space-2) + var(--focus-w)) var(--text-2);
+        width: 10px;
+        height: 10px;
+        background: var(--text);
       }
       &[data-mark="skipped"]::before {
+        width: 10px;
+        height: 10px;
         background: transparent;
-        box-shadow: inset 0 0 0 var(--focus-w) var(--text-2);
+        box-shadow: inset 0 0 0 1.5px var(--text-3);
       }
       &[data-mark="failed"]::before {
-        width: var(--space-10, 10px);
-        height: var(--space-10, 10px);
+        width: 10px;
+        height: 10px;
         border-radius: unset;
         background:
           linear-gradient(
@@ -380,8 +378,8 @@
     height: 18px;
     padding-inline: var(--space-4);
     border-radius: var(--r-full);
-    background: var(--text);
-    color: var(--bg-window-solid);
+    box-shadow: inset 0 0 0 1.5px var(--text);
+    color: var(--text);
     font-size: var(--type-micro);
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -389,6 +387,8 @@
   }
   .sc-ruler-mark[data-cluster][data-past] .sc-cluster-count {
     background: var(--text-2);
+    box-shadow: none;
+    color: var(--bg-window-solid);
   }
   .sc-ruler[data-dragging] .sc-track {
     cursor: grabbing;
@@ -398,15 +398,16 @@
     position: absolute;
     top: 50%;
     left: calc(var(--at) * 100%);
-    width: max(var(--space-8), calc(var(--to) * 100%));
-    height: var(--space-8);
+    width: max(var(--space-6), calc(var(--to) * 100%));
+    height: var(--space-6);
     border-radius: var(--r-full);
-    /* What already passed of it, in the second ink; what comes, in the first. */
+    /* Many times in a row, as one line: filled up to now, outlined ahead, as a single time is. */
     background: linear-gradient(
       to right,
       var(--text-2) 0 calc(var(--past, 0) * 100%),
-      var(--text) calc(var(--past, 0) * 100%) 100%
+      transparent calc(var(--past, 0) * 100%) 100%
     );
+    box-shadow: inset 0 0 0 var(--hair) var(--text-2);
     translate: 0 var(--half);
     cursor: default;
   }
@@ -416,13 +417,17 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+    /* Now with nothing going on is not a part of the page. */
+    &[data-part="now"]:not(:has(li)) {
+      display: none;
+    }
   }
   .sc-group {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-4);
     & + .sc-group {
-      margin-top: var(--space-8);
+      margin-top: var(--space-20);
     }
   }
   .sc-group-label {
@@ -439,10 +444,6 @@
   }
   /* An open row is drawn by a line around it, not a layer: the reason's field sits on the
      surface as every field does. */
-  /* A watch in Now is something going on: "nothing is running" is not said beside it. */
-  .sc-list:has(> li) + .sc-now-quiet {
-    display: none;
-  }
   .sc-row {
     display: flex;
     flex-direction: column;
@@ -452,12 +453,14 @@
     }
   }
   .sc-row-line {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-8);
-    min-height: var(--h-item);
+    gap: var(--space-12);
+    min-height: var(--h-settings-row);
     padding-inline-end: var(--space-8);
     border-radius: var(--r-md);
+    transition: background-color var(--dur-2) var(--ease-out);
     /* Focus on the row rings the whole line, its switch included, clear of the text. */
     &:has(> .sc-row-hit:focus-visible) {
       outline: var(--focus-w) solid var(--focus);
@@ -468,25 +471,38 @@
     display: flex;
     flex: 1;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-12);
     min-width: 0;
     align-self: stretch;
-    padding-inline: var(--space-8);
-    border-radius: var(--r-md);
+    padding: var(--space-6) 0 var(--space-6) var(--space-8);
     color: var(--text);
     text-align: start;
     cursor: default;
-    transition: background-color var(--dur-2) var(--ease-out);
-    &:is(button):hover {
-      background: var(--fill-1);
-      transition-duration: var(--dur-0);
+    /* The whole line is the button, its time included; the switch stands over it. */
+    &:is(button)::after {
+      content: "";
+      position: absolute;
+      inset: 0;
     }
     &:focus-visible {
       outline: none;
     }
   }
-  .sc-row[data-open] .sc-row-hit:hover {
-    background: transparent;
+  @media (hover: hover) and (pointer: fine) {
+    .sc-row:not([data-open]) > .sc-row-line:has(> button.sc-row-hit):hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+    /* Under the pointer, with the keyboard in the row, while it is open, or while it is off. */
+    .sc-row[data-active]:not([data-open], :hover, :focus-within) .sc-row-switch {
+      opacity: 0;
+    }
+  }
+  .sc-row-switch {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex: none;
   }
   .sc-row-text {
     display: flex;
@@ -512,6 +528,7 @@
   .sc-row-when {
     display: inline-flex;
     flex: none;
+    justify-content: flex-end;
     align-items: baseline;
     gap: var(--space-6);
     font-variant-numeric: tabular-nums;
@@ -536,7 +553,8 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-    padding: 0 var(--space-8) var(--space-8) calc(var(--space-8) * 2 + 20px);
+    padding: var(--space-4) var(--space-8) var(--space-12)
+      calc(var(--space-8) + 24px + var(--space-12));
   }
   .sc-row-words {
     color: var(--text-2);
@@ -598,8 +616,8 @@
     cursor: default;
     &::before {
       content: "";
-      width: var(--space-8);
-      height: var(--space-8);
+      width: var(--space-6);
+      height: var(--space-6);
       border-radius: var(--r-full);
       background: var(--text-2);
     }
@@ -610,12 +628,11 @@
       outline: var(--focus-w) solid var(--focus);
       outline-offset: var(--focus-off);
     }
-    /* Told apart by form, in grey as in colour: news a ring around the dot, failed a cross,
-       skipped an empty ring. */
+    /* The ruler's marks, by the same forms. */
     &[data-mark="news"]::before {
-      box-shadow:
-        0 0 0 var(--space-2) var(--bg-window-solid),
-        0 0 0 calc(var(--space-2) + var(--focus-w)) var(--text-2);
+      width: 10px;
+      height: 10px;
+      background: var(--text);
     }
     &[data-mark="failed"]::before {
       width: 10px;
@@ -636,8 +653,10 @@
         );
     }
     &[data-mark="skipped"]::before {
+      width: 10px;
+      height: 10px;
       background: transparent;
-      box-shadow: inset 0 0 0 var(--focus-w) var(--text-2);
+      box-shadow: inset 0 0 0 1.5px var(--text-3);
     }
   }
 }

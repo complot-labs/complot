@@ -50,6 +50,8 @@ export class StageLayer {
   #pill: { width: number; height: number } | null = null;
   /** The radius of the open panel's surface, as its document draws it. */
   #radius = 0;
+  /** The height its words ask for, open. */
+  #words: number | null = null;
   #idle: ReturnType<typeof setTimeout> | undefined;
   #unlisten: (() => void) | null = null;
 
@@ -199,7 +201,7 @@ export class StageLayer {
           // The pill is drawn: the view takes its size now.
           this.#pill = { width: act.width, height: act.height };
           this.#folded = true;
-        }
+        } else this.#words = act.height;
         this.#fit();
         return;
       case 'fold':
@@ -242,7 +244,7 @@ export class StageLayer {
     const folded = this.#folded;
     const pill = this.#pill;
     view.setBorderRadius(folded ? Math.ceil((pill?.height ?? 0) / 2) : Math.round(this.#radius));
-    tab.setOverlay(view, (size) => layerPlace(size, folded, model.side, pill));
+    tab.setOverlay(view, (size) => layerPlace(size, folded, model.side, pill, this.#words));
   }
 
   #detach(): void {

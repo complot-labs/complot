@@ -12,6 +12,7 @@ import { shell } from '../../shell';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { chiefStrings } from '../chief/strings';
+import { useScreen } from '../place';
 import { type AgentsState, selectRoom } from '../store';
 import type { TeamState } from '../team';
 import { openRoomDialog } from './RoomDialog';
@@ -65,7 +66,8 @@ export function MemberStack({
 function RoomRow({ room, state }: { readonly room: Room; readonly state: AgentsState }) {
   const s = useStrings(chiefStrings);
   const members = membersOf(room, state.agents);
-  const selected = state.roomId === room.id;
+  const screen = useScreen();
+  const selected = screen === null && state.roomId === room.id;
   const working = members.filter((agent) => {
     const status = state.statuses[agent.id];
     if (status?.state !== 'working') return false;
@@ -126,7 +128,7 @@ function RoomRow({ room, state }: { readonly room: Room; readonly state: AgentsS
   );
 }
 
-/** The group: shown once there is a room, or enough agents to make one. */
+/** The group: shown once there is a room, or enough agents to make one; its + makes one. */
 export function RoomRows({
   state,
   team,
@@ -154,8 +156,6 @@ export function RoomRows({
       {team.rooms.map((room) => (
         <RoomRow key={room.id} room={room} state={state} />
       ))}
-      {/* Every list says when it is empty; its action is the + on the label. */}
-      {team.rooms.length === 0 && <p className="ag-rooms-none">{s.noRooms}</p>}
     </section>
   );
 }

@@ -10,7 +10,7 @@ import type { RoutineRun, ScheduleView } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { createStore, useStore } from '../../../lib/store';
 import { onWindowVisibility } from '../../../lib/visibility';
-import { agentsStore } from '../store';
+import { leaveScreen, openScreen, placeStore, useScreen } from '../place';
 import { dayStartOf } from './model';
 
 export interface ScheduleState {
@@ -29,9 +29,6 @@ export const scheduleStore = createStore<ScheduleState>({
   error: null,
   view: null,
 });
-
-/** The schedule screen is on screen in place of the agent's room. */
-export const scheduleOpen = createStore<boolean>(false);
 
 let wired = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -98,15 +95,6 @@ function wire(): void {
     stale = false;
     void readSchedule();
   });
-  // Another agent or room on screen: the schedule gives the main area back.
-  let { selectedId, roomId, chosenThread } = agentsStore.get();
-  agentsStore.subscribe(() => {
-    const now = agentsStore.get();
-    if (now.selectedId === selectedId && now.roomId === roomId && now.chosenThread === chosenThread)
-      return;
-    ({ selectedId, roomId, chosenThread } = now);
-    if (scheduleOpen.get()) scheduleOpen.set(false);
-  });
   void readSchedule();
 }
 
@@ -117,21 +105,21 @@ export function useSchedule(): ScheduleState {
 }
 
 export function useScheduleOpen(): boolean {
-  return useStore(scheduleOpen);
+  return useScreen() === 'schedule';
 }
 
 export function openSchedule(): void {
   wire();
-  if (!scheduleOpen.get()) scheduleOpen.set(true);
+  openScreen('schedule');
   // Opened again: what it shows is read again, behind what is already drawn.
   void readSchedule();
 }
 
 export function closeSchedule(): void {
-  if (scheduleOpen.get()) scheduleOpen.set(false);
+  leaveScreen('schedule');
 }
 
 export function toggleSchedule(): void {
-  if (scheduleOpen.get()) closeSchedule();
+  if (placeStore.get() === 'schedule') closeSchedule();
   else openSchedule();
 }

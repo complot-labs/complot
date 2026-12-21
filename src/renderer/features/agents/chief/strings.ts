@@ -12,6 +12,7 @@ export const chiefStrings = defineStrings({
     teamLimited: (count: number) =>
       count === 1 ? '1 at its plan limit' : `${count} at their plan limit`,
     teamQuiet: 'All quiet',
+    teamWaits: 'Waits for you',
     teamLine: (name: string, line: string) => `${name} ·\u00a0${line}`,
     replaceChief: 'Choose who leads',
     replaceTitle: 'Choose who leads',
@@ -32,7 +33,6 @@ export const chiefStrings = defineStrings({
     chiefDefaultName: 'Vera',
     createChiefTitle: 'New chief of staff',
     createChiefAction: 'Create chief of staff',
-    createChiefLine: 'Starts with the team tools and careful access',
     briefDaily: 'Brief me every day at',
     briefDailyNote: 'A day with nothing new spends no turn',
     briefTurnOn: 'Turn on',
@@ -104,7 +104,6 @@ export const chiefStrings = defineStrings({
 
     // Rooms
     rooms: 'Rooms',
-    noRooms: 'No rooms yet',
     newRoom: 'New room',
     roomDefaultName: 'Team room',
     roomName: 'Name',
@@ -122,6 +121,7 @@ export const chiefStrings = defineStrings({
     messageRoom: (name: string) => `Message ${name}`,
     roomHello: (host: string) => `${host} answers; @ an agent to ask another`,
     roomHasNoHost: 'Type @ to choose who answers',
+    roomFirst: 'What should the room start with?',
     everyone: 'Everyone',
     reply: 'Reply',
     replyingTo: (name: string) => `Replying to ${name}`,
@@ -191,6 +191,7 @@ export const chiefStrings = defineStrings({
     teamFailed: (count: number) => (count === 1 ? '1 falló' : `${count} fallaron`),
     teamLimited: (count: number) => `${count} en el límite del plan`,
     teamQuiet: 'Todo en calma',
+    teamWaits: 'A la espera',
     teamLine: (name: string, line: string) => `${name} ·\u00a0${line}`,
     replaceChief: 'Elegir quién dirige',
     replaceTitle: 'Elegir quién dirige',
@@ -211,7 +212,6 @@ export const chiefStrings = defineStrings({
     chiefDefaultName: 'Vera',
     createChiefTitle: 'Nuevo jefe de gabinete',
     createChiefAction: 'Crear el jefe de gabinete',
-    createChiefLine: 'Empieza con las herramientas del equipo y un acceso prudente',
     briefDaily: 'Hora del informe diario',
     briefDailyNote: 'Un día sin novedades no gasta ningún turno',
     briefTurnOn: 'Activar',
@@ -280,7 +280,6 @@ export const chiefStrings = defineStrings({
     open: 'Abrir',
 
     rooms: 'Salas',
-    noRooms: 'Todavía no hay salas',
     newRoom: 'Nueva sala',
     roomDefaultName: 'Sala del equipo',
     roomName: 'Nombre',
@@ -298,6 +297,7 @@ export const chiefStrings = defineStrings({
     messageRoom: (name: string) => `Mensaje para ${name}`,
     roomHello: (host: string) => `${host} responde; con @ se elige a otro agente`,
     roomHasNoHost: 'Con @ se elige quién responde',
+    roomFirst: '¿Con qué empieza la sala?',
     everyone: 'Todos',
     reply: 'Responder',
     replyingTo: (name: string) => `Respondiendo a ${name}`,

@@ -178,7 +178,10 @@ export type LayerAct =
   | { readonly type: 'back' }
   /** The person moves it to the page's other corner. */
   | { readonly type: 'side'; readonly side: LayerSide }
-  /** The size its pill takes, and the radius its surface is drawn with (CSS pixels). */
+  /**
+   * The size its pill takes, or the height the open panel's words ask for (the most of them it
+   * can show), and the radius its surface is drawn with (CSS pixels).
+   */
   | {
       readonly type: 'size';
       readonly width: number;
@@ -203,7 +206,7 @@ export function parseLayerAct(raw: unknown): LayerAct | null {
     case 'side':
       return a.side === 'start' || a.side === 'end' ? { type: 'side', side: a.side } : null;
     case 'size':
-      return isPx(a.width, 2000) && isPx(a.height, 400) && isPx(a.radius, 200)
+      return isPx(a.width, 2000) && isPx(a.height, LAYER.maxHeight) && isPx(a.radius, 200)
         ? { type: 'size', width: a.width, height: a.height, radius: a.radius }
         : null;
     default:
@@ -338,10 +341,12 @@ export const LAYER = {
   margin: 12,
   /** Kept clear at the page's right edge, where a page draws its scrollbar. */
   scrollbar: 16,
-  /** Open, the share of the page's height it takes, between these heights. */
+  /** Open, the most of the page's height it takes, between these heights. */
   share: 0.45,
   minHeight: 180,
   maxHeight: 480,
+  /** As tall as its words under that, never less than a line of them over its foot. */
+  leastOpen: 72,
   /** The pill's size until its document has measured it. */
   pill: { width: 168, height: 36 },
 } as const;
@@ -355,14 +360,16 @@ export interface LayerBox {
 
 /**
  * Where the layer sits over a page `page` wide and high (relative to the page):
- * open, a column of its corner, as tall as the share the page gives it; folded,
- * its pill in that corner. `null` where the page has no room for it.
+ * open, a column of its corner, as tall as its words (`words`, once its document has measured
+ * them) up to the share the page gives it; folded, its pill in that corner. `null` where the
+ * page has no room for it.
  */
 export function layerPlace(
   page: { readonly width: number; readonly height: number },
   folded: boolean,
   side: LayerSide,
   pill: { readonly width: number; readonly height: number } | null,
+  words: number | null = null,
 ): LayerBox | null {
   const m = LAYER.margin;
   const roomW = page.width - 2 * m - LAYER.scrollbar;
@@ -379,6 +386,7 @@ export function layerPlace(
     width = Math.min(roomW, LAYER.width);
     const wanted = Math.round(page.height * LAYER.share);
     height = Math.min(roomH, LAYER.maxHeight, Math.max(LAYER.minHeight, wanted));
+    if (words !== null) height = Math.min(height, Math.max(LAYER.leastOpen, Math.ceil(words)));
   }
   const x = side === 'end' ? page.width - m - LAYER.scrollbar - width : m;
   return { x: Math.round(x), y: Math.round(page.height - m - height), width, height };

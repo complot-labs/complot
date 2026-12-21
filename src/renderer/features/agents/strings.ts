@@ -7,10 +7,14 @@ export const agentsStrings = defineStrings({
 
     // Roster
     newAgent: 'New agent',
-    searchAgents: 'Search agents',
+    searchAgents: 'Search',
     clearSearch: 'Clear the search',
     noMatches: (query: string) => `No agent matches “${query}”`,
-    groupNeedsYou: (_count: number) => 'Needs you',
+    needsYou: 'Needs you',
+    needsCount: (count: number) =>
+      count === 1 ? '1 thing waits for you' : `${count} things wait for you`,
+    needsNothing: 'Nothing waits for you',
+    needsOpen: 'Open',
     groupPinned: 'Pinned',
     groupAgents: 'Agents',
     verbAnswer: 'Answer',
@@ -107,10 +111,7 @@ export const agentsStrings = defineStrings({
 
     // Create
     createTitle: 'New agent',
-    createLine: 'Starts by asking what it needs to know',
     createAction: 'Create agent',
-    defaultName: 'Assistant',
-    defaultRole: 'General helper',
     fieldName: 'Name',
     fieldRole: 'Role',
     rolePlaceholder: 'One short line: what it is for',
@@ -303,6 +304,8 @@ export const agentsStrings = defineStrings({
       'Tell me in a few lines what you can do here and what you would need from me',
 
     // The agent's browser
+    whatFirst: (name: string) => `What should ${name} start with?`,
+    moreActions: 'More',
     takeOverTitle: (name: string) => `${name} asks you to take over`,
     signInTitle: (name: string, site: string) => `${name} needs you to sign in to ${site}`,
     signInThenHandBack: 'Sign in on this page, then hand it back',
@@ -374,8 +377,6 @@ export const agentsStrings = defineStrings({
     routines: 'Routines',
     // What it does by itself, one card: at a time, or when something happens.
     onItsOwn: 'On its own',
-    onItsOwnLine: (agent: string) =>
-      `What ${agent} does without being asked: at a time, or when something happens`,
     onItsOwnEmpty: (agent: string) =>
       `Ask ${agent}: “Every day at 9:00, sum up my mail” or “Tell me when the price drops”`,
     onItsOwnAdd: 'Add',
@@ -384,7 +385,11 @@ export const agentsStrings = defineStrings({
     // What has ended, out of the list: one closed line that opens its history.
     endedCount: (count: number) => `Ended · ${count}`,
     tools: 'Tools',
-    danger: 'Danger',
+    groupDoes: 'What it does',
+    groupUses: 'What it may use',
+    groupAsks: 'What it asks first',
+    groupAbout: 'About it',
+    deleteShort: 'Delete',
     unrestricted: (label: string) =>
       `“${label}” removes the limits: the agent acts without asking and can reach outside its folders`,
     elevated: (label: string) => `“${label}” widens what the agent may do without asking`,
@@ -491,7 +496,6 @@ export const agentsStrings = defineStrings({
     whenDay: (day: string, time: string) => `${day} at ${time}`,
     whenAgoMinutes: (count: number) => (count <= 1 ? 'just now' : `${count} min ago`),
 
-    browserMode: 'In its browser',
     // How much it may do without asking: the app's own level, one for every ask of the app.
     // What the app's own level rules: its sites and apps. Not 'Permission': the tool's own mode
     // ("Ask first") sits a few rows above and is another thing.
@@ -546,15 +550,12 @@ export const agentsStrings = defineStrings({
     toolAgentsLine: 'List and message them',
     toolApps: 'Connected apps',
     toolAppsLine: 'Uses those switched on below',
-    apps: 'Apps it may use',
+    apps: 'Apps',
     appsConnect: 'Connect an app in Settings',
     appsManage: 'Manage apps in Settings',
-    dangerPause: 'Stops its routines and takes no messages',
-    dangerPaused: 'Paused: no routines run, no messages arrive',
     dangerDelete: 'Deletes its conversations, memory and routines',
-    folders: 'Folders it may use',
+    folders: 'Folders',
     workspace: 'Workspace',
-    workspaceLine: (agent: string) => `${agent}’s own folder, kept by Complot`,
     folderAdd: 'Add a project folder',
     folderRemove: 'Remove the folder',
     folderChoose: 'Choose a folder',
@@ -625,10 +626,13 @@ export const agentsStrings = defineStrings({
     noAgents: 'Todavía no hay agentes',
 
     newAgent: 'Nuevo agente',
-    searchAgents: 'Buscar agentes',
+    searchAgents: 'Buscar',
     clearSearch: 'Borrar la búsqueda',
     noMatches: (query: string) => `Ningún agente coincide con «${query}»`,
-    groupNeedsYou: (count: number) => (count === 1 ? 'Requiere atención' : 'Requieren atención'),
+    needsYou: 'Requiere atención',
+    needsCount: (count: number) => (count === 1 ? '1 cosa pendiente' : `${count} cosas pendientes`),
+    needsNothing: 'Nada pendiente',
+    needsOpen: 'Abrir',
     groupPinned: 'Fijados',
     groupAgents: 'Agentes',
     verbAnswer: 'Responder',
@@ -717,10 +721,7 @@ export const agentsStrings = defineStrings({
     startBlankLine: 'Nombre, tarea y modelo a elegir',
 
     createTitle: 'Nuevo agente',
-    createLine: 'Empieza preguntando lo que necesita saber',
     createAction: 'Crear agente',
-    defaultName: 'Asistente',
-    defaultRole: 'Ayudante general',
     fieldName: 'Nombre',
     fieldRole: 'Rol',
     rolePlaceholder: 'Una línea corta: para qué sirve',
@@ -903,6 +904,8 @@ export const agentsStrings = defineStrings({
     suggestAbilities: 'Dime qué puedes hacer aquí',
     suggestAbilitiesSend: 'Dime en pocas líneas qué puedes hacer aquí y qué necesitarías de mí',
 
+    whatFirst: (name: string) => `¿Con qué empieza ${name}?`,
+    moreActions: 'Más',
     takeOverTitle: (name: string) => `${name} pide que se tome el control`,
     signInTitle: (name: string, site: string) => `${name} necesita que se inicie sesión en ${site}`,
     signInThenHandBack: 'Iniciar sesión en esta página y devolver',
@@ -968,8 +971,6 @@ export const agentsStrings = defineStrings({
     memory: 'Memoria',
     routines: 'Rutinas',
     onItsOwn: 'Por su cuenta',
-    onItsOwnLine: (agent: string) =>
-      `Lo que ${agent} hace sin que se le pida: a una hora, o cuando pasa algo`,
     onItsOwnEmpty: (agent: string) =>
       `Se le puede pedir a ${agent}: «Cada día a las 9:00, resumir mi correo» o «Avisar cuando baje el precio»`,
     onItsOwnAdd: 'Agregar',
@@ -977,7 +978,11 @@ export const agentsStrings = defineStrings({
     addWhenHappens: 'Cuando pase algo',
     endedCount: (count: number) => `Terminados · ${count}`,
     tools: 'Herramientas',
-    danger: 'Peligro',
+    groupDoes: 'Qué hace',
+    groupUses: 'Qué puede usar',
+    groupAsks: 'Qué pregunta antes',
+    groupAbout: 'Quién es',
+    deleteShort: 'Eliminar',
     unrestricted: (label: string) =>
       `«${label}» quita los límites: el agente actúa sin preguntar y puede salir de sus carpetas`,
     elevated: (label: string) => `«${label}» amplía lo que el agente puede hacer sin preguntar`,
@@ -1086,7 +1091,6 @@ export const agentsStrings = defineStrings({
     whenDay: (day: string, time: string) => `el ${day} a ${laHora(time)} ${time}`,
     whenAgoMinutes: (count: number) => (count <= 1 ? 'ahora mismo' : `hace ${count} min`),
 
-    browserMode: 'En su navegador',
     permission: 'Sitios y aplicaciones',
     modeAsk: 'Cuidadoso',
     modeAskLine:
@@ -1137,15 +1141,12 @@ export const agentsStrings = defineStrings({
     toolAgentsLine: 'Verlos y enviarles mensajes',
     toolApps: 'Aplicaciones conectadas',
     toolAppsLine: 'Usa las que estén activadas abajo',
-    apps: 'Aplicaciones que puede usar',
+    apps: 'Aplicaciones',
     appsConnect: 'Conectar una aplicación en Configuración',
     appsManage: 'Administrar aplicaciones en Configuración',
-    dangerPause: 'Detiene sus rutinas y no recibe mensajes',
-    dangerPaused: 'En pausa: no hay rutinas ni llegan mensajes',
     dangerDelete: 'Elimina sus conversaciones, memoria y rutinas',
-    folders: 'Carpetas que puede usar',
+    folders: 'Carpetas',
     workspace: 'Espacio de trabajo',
-    workspaceLine: (agent: string) => `La carpeta propia de ${agent}, que guarda Complot`,
     folderAdd: 'Agregar una carpeta de proyecto',
     folderRemove: 'Quitar la carpeta',
     folderChoose: 'Elegir una carpeta',
