@@ -2,6 +2,7 @@ import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import type { SiteRuleKind } from '../../../../shared/browser';
 import type { KnownFolder } from '../../../../shared/machine';
 import { defaultSettings, type SettingKey, settingSpecs } from '../../../../shared/settings';
+import { reportError } from '../../../lib/errors';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { getSettings, resetSetting, setSetting, useSettings } from '../../../lib/settings';
@@ -246,7 +247,10 @@ export function ArchivedThreadsControl(_: RowProps) {
     if (!yes) return;
     setBusy(true);
     try {
-      for (const thread of list) await host.call('sessions.removeThread', { id: thread.id });
+      // As every deletion of a thread: its session closes and its own worktree goes with it.
+      await host.call('code.remove', { threadIds: list.map((thread) => thread.id) });
+    } catch (error) {
+      reportError('error', error);
     } finally {
       setBusy(false);
       await archivedThreads.refresh();
