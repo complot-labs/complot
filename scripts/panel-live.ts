@@ -381,6 +381,11 @@ try {
       if (n === 1) say(`  pointer: ${probe === null ? 'not caught' : JSON.stringify(probe)}`);
       await until('the turn to end', () => (done() ? true : null), 300_000);
       await page.waitForTimeout(1500);
+      // The turn's steps, opened: what each says is in the picture.
+      for (const fold of await page.locator('.th-row[data-group][aria-expanded="false"]').all()) {
+        await fold.click().catch(() => undefined);
+      }
+      await page.waitForTimeout(400);
       await shot(app, `${tag}-${n + 1}-done`);
       const turn = record().threads?.[t]?.turns[n];
       summary.push(
