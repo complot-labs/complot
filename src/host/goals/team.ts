@@ -1,4 +1,5 @@
 import type { Agent, AgentStatus, Delegation } from '../../shared/agents';
+import type { PolicyMode } from '../../shared/browser';
 
 /** What an agent's tool makes its work wait for: its plan's limit, or the person signing in. */
 export interface Wait {
@@ -15,6 +16,8 @@ export interface HandOut {
   readonly said: string;
   /** The task as the agent's tool gets it. */
   readonly text: string;
+  /** The level the turn that asked for it worked at: its owner's turn is never looser. */
+  readonly level: PolicyMode;
   /** The delegation it goes on with, in the same conversation; `null`: a fresh task. */
   readonly follows: string | null;
 }
@@ -34,4 +37,8 @@ export interface TeamPort {
   /** Takes a plan's task back: out of the queue, or its turn stopped. */
   takeBack(delegationId: string): Promise<void>;
   delegation(id: string): Delegation | null;
+  /** The level the turn that runs in an agent's conversation works at (`agents/steered.ts`). */
+  levelNow(agentId: string, threadId: string | null): Promise<PolicyMode>;
+  /** What is about to be sent under this id was asked at this level. */
+  askedAt(id: string, level: PolicyMode): void;
 }

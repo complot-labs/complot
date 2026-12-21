@@ -41,6 +41,7 @@ async function team() {
       agentId: scout.id,
       said: 'Find the sources',
       text,
+      level: 'guided',
       follows,
     });
   return { ...test, chief, handOut, main, port, scout };

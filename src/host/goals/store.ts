@@ -1,3 +1,4 @@
+import type { PolicyMode } from '../../shared/browser';
 import type { CodeAccess, CodeResult, Goal, GoalTask, TaskOwner } from '../../shared/goals';
 import type { ProviderId } from '../../shared/sessions';
 import { type Database, transaction } from '../kernel/database';
@@ -18,6 +19,7 @@ export const goalsMigrations: readonly Migration[] = [
         item_id TEXT,
         title TEXT NOT NULL,
         state TEXT NOT NULL,
+        level TEXT NOT NULL,
         wake TEXT,
         held TEXT,
         news TEXT NOT NULL DEFAULT '[]',
@@ -101,6 +103,8 @@ export interface Wake {
 }
 
 export interface GoalRecord extends Omit<Goal, 'tasks' | 'reading' | 'held' | 'asks'> {
+  /** The strictest level of the turns that asked for it: nothing it starts works looser. */
+  readonly level: PolicyMode;
   readonly tasks: readonly TaskRecord[];
   readonly wake: Wake | null;
   readonly held: {
@@ -121,6 +125,7 @@ interface GoalRow {
   item_id: string | null;
   title: string;
   state: string;
+  level: string;
   wake: string | null;
   held: string | null;
   news: string;
@@ -157,6 +162,7 @@ export class GoalStore {
       itemId: row.item_id,
       title: row.title,
       state: row.state as Goal['state'],
+      level: row.level as PolicyMode,
       wake: row.wake === null ? null : (JSON.parse(row.wake) as Wake),
       held: row.held === null ? null : (JSON.parse(row.held) as GoalRecord['held']),
       news: JSON.parse(row.news) as string[],
@@ -197,11 +203,12 @@ export class GoalStore {
     transaction(this.#db, () => {
       this.#db
         .prepare(
-          `INSERT INTO goals_goals (id, agent_id, thread_id, item_id, title, state, wake, held, news,
+          `INSERT INTO goals_goals (id, agent_id, thread_id, item_id, title, state, level, wake, held, news,
              created_at, updated_at, ended_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (id) DO UPDATE SET agent_id = excluded.agent_id, thread_id = excluded.thread_id,
              item_id = excluded.item_id, title = excluded.title, state = excluded.state,
+             level = excluded.level,
              wake = excluded.wake, held = excluded.held, news = excluded.news,
              updated_at = excluded.updated_at, ended_at = excluded.ended_at`,
         )
@@ -212,6 +219,7 @@ export class GoalStore {
           goal.itemId,
           goal.title,
           goal.state,
+          goal.level,
           goal.wake === null ? null : JSON.stringify(goal.wake),
           goal.held === null ? null : JSON.stringify(goal.held),
           JSON.stringify(goal.news),

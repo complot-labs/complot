@@ -1,4 +1,5 @@
 import type { Agent, AttentionItem } from '../../shared/agents';
+import type { PolicyMode } from '../../shared/browser';
 import {
   type CodeAccess,
   GOAL_LIMITS,
@@ -173,10 +174,17 @@ export default defineDomain('goals', {
       accessMoved(agentId);
     };
     /**
+     * The widest access a thread may start with: the agent's own, and no more than the level of
+     * the turn that asked for it allows (`agents/steered.ts`). One that asks about everything
+     * starts nothing but careful threads.
+     */
+    const ceiling = async (agent: Agent, level: PolicyMode): Promise<number> =>
+      Math.min(await plans.access(agent), { ask: 0, guided: 1, free: 2 }[level]);
+    /**
      * The tool a thread started for an agent runs on: the one the person chose for its work in
      * Code, else the one their own new threads take. Its access never goes past the agent's own.
      */
-    const codeTool: ConstructorParameters<typeof GoalRunner>[0]['codeTool'] = async (agent) => {
+    const codeTool = async (agent: Agent, level: PolicyMode) => {
       const chosen = access.get(agent.id).tool;
       const last = ctx.settings.get('code.lastProvider');
       const providerId =
@@ -189,16 +197,20 @@ export default defineDomain('goals', {
           : (ctx.settings.get('code.lastControls')[providerId] ?? {});
       const controls = await sessions.controls({ providerId, values: requested });
       const values = safeControls(controls, requested);
-      return { providerId, controls: clampControls(controls, values, await plans.access(agent)) };
+      return { providerId, controls: clampControls(controls, values, await ceiling(agent, level)) };
     };
-    const widerThan = async (threadId: string, agent: Agent): Promise<boolean> => {
+    const widerThan = async (
+      threadId: string,
+      agent: Agent,
+      level: PolicyMode,
+    ): Promise<boolean> => {
       const thread = sessions.thread({ id: threadId });
       if (thread === null) return false;
       const controls = await sessions.controls({
         providerId: thread.providerId,
         values: thread.controls,
       });
-      return accessRisk(controls, thread.controls) > (await plans.access(agent));
+      return accessRisk(controls, thread.controls) > (await ceiling(agent, level));
     };
 
     // ------------------------------------------------------- the two engines
@@ -384,8 +396,16 @@ export default defineDomain('goals', {
         }
         return { kind: 'agent', agentId: agent.id, name: agent.name };
       },
-      plan: (agentId, threadId, input) => runner.plan(chiefOf(agentId), threadId, input),
-      change: (agentId, input) => runner.change(chiefOf(agentId), input),
+      plan: async (agentId, threadId, input) =>
+        runner.plan(chiefOf(agentId), threadId, {
+          ...input,
+          level: await plans.team.levelNow(agentId, threadId),
+        }),
+      change: async (agentId, threadId, input) =>
+        runner.change(chiefOf(agentId), {
+          ...input,
+          level: await plans.team.levelNow(agentId, threadId),
+        }),
       workInCode: async (input, context) => {
         const agent = agents.get(input.agentId);
         if (agent === null || !mayUseCode(agent)) {
@@ -417,6 +437,8 @@ export default defineDomain('goals', {
           );
           allow(agent.id, found.id);
         }
+        // Never looser than the turn that asks for it.
+        const level = await plans.team.levelNow(agent.id, input.threadId);
         const title = input.title === '' ? firstWords(input.task) : input.title;
         const common = {
           agentId: agent.id,
@@ -441,7 +463,7 @@ export default defineDomain('goals', {
         if (last?.threadId != null && sessions.thread({ id: last.threadId }) !== null) {
           if (works.isOpen(last))
             throw new ToolError('That thread still works; wait for its result');
-          if (await widerThan(last.threadId, agent)) {
+          if (await widerThan(last.threadId, agent, level)) {
             throw new ToolError(
               'The person gave that thread more access than you have: only they go on with it',
             );
@@ -453,7 +475,7 @@ export default defineDomain('goals', {
           ...common,
           project: { id: found.id, name: found.name },
           title,
-          tool: await codeTool(agent),
+          tool: await codeTool(agent, level),
         });
         if (work.threadId !== null) {
           sessions.note(input.threadId, {

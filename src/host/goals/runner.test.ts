@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentStatus, Delegation } from '../../shared/agents';
+import type { PolicyMode } from '../../shared/browser';
 import type { CodeResult, Goal, TaskOwner } from '../../shared/goals';
 import { FakeClock, flush } from '../agents/testing';
 import { openDatabase } from '../kernel/database';
@@ -43,7 +44,12 @@ const task = (title: string, owner: TaskOwner, more: Partial<TaskDraft> = {}): T
 });
 
 function world(
-  options: { atOnce?: number; allowed?: string[]; db?: ReturnType<typeof openDatabase> } = {},
+  options: {
+    atOnce?: number;
+    allowed?: string[];
+    db?: ReturnType<typeof openDatabase>;
+    wider?: boolean;
+  } = {},
 ) {
   const db = options.db ?? openDatabase(':memory:');
   if (options.db === undefined) {
@@ -72,6 +78,9 @@ function world(
   }[] = [];
   const told: Goal[] = [];
   const asked: string[] = [];
+  const level: { now: PolicyMode } = { now: 'guided' };
+  const askedAt: [string, PolicyMode][] = [];
+  const toolLevels: PolicyMode[] = [];
   let chiefState: 'idle' | 'running' = 'idle';
 
   const team: TeamPort = {
@@ -100,6 +109,10 @@ function world(
       takenBack.push(id);
     },
     delegation: (id) => delegations.get(id) ?? null,
+    levelNow: async () => level.now,
+    askedAt: (id, at) => {
+      askedAt.push([id, at]);
+    },
   };
   const open = (work: CodeWork): boolean => work.state === 'working' || work.state === 'checking';
   const makeWork = (input: Partial<StartWork>, id: string, threadId: string): CodeWork =>
@@ -171,8 +184,11 @@ function world(
     },
     atOnce: () => options.atOnce ?? 4,
     mayStart: (_agent, project) => allowed.has(project),
-    codeTool: async () => ({ providerId: 'demo', controls: {} }),
-    widerThan: async () => false,
+    codeTool: async (_agent, at) => {
+      toolLevels.push(at);
+      return { providerId: 'demo', controls: {} };
+    },
+    widerThan: async () => options.wider === true,
     project: (id) => ({ id, name: id }),
     changed: (goal) => told.push(goal),
     removed: () => undefined,
@@ -211,8 +227,8 @@ function world(
     runner.workEnded(work, code);
     await flush();
   };
-  const plan = async (tasks: readonly TaskDraft[], add = false): Promise<string> => {
-    const text = runner.plan(chief, 'main', { goal: 'Spring sale', add, tasks });
+  const plan = async (tasks: readonly TaskDraft[], at: PolicyMode = 'guided'): Promise<string> => {
+    const text = runner.plan(chief, 'main', { goal: 'Spring sale', add: false, tasks, level: at });
     await flush();
     return text;
   };
@@ -221,6 +237,7 @@ function world(
     answers,
     allowed,
     asked,
+    askedAt,
     chief,
     clock,
     codeEnds,
@@ -228,6 +245,8 @@ function world(
     ends,
     fails,
     halted,
+    level,
+    toolLevels,
     handed,
     now,
     plan,
@@ -333,6 +352,7 @@ describe('the order of a plan', () => {
     expect(() =>
       w.runner.plan(w.chief, 'main', {
         goal: 'x',
+        level: 'guided',
         add: false,
         tasks: [task('a', to('Scout'), { after: [4] })],
       }),
@@ -367,7 +387,13 @@ describe('what goes wrong', () => {
     expect(w.wakes[0]?.text).toContain('Still no network');
 
     // The chief gives it to someone else in that turn.
-    await w.runner.change(w.chief, { number: 1, to: 'give_to', text: '', owner: to('Kai') });
+    await w.runner.change(w.chief, {
+      number: 1,
+      to: 'give_to',
+      text: '',
+      owner: to('Kai'),
+      level: 'guided',
+    });
     await w.wakes[0]?.end();
     expect(w.handed.at(-1)?.agentId).toBe('Kai');
     expect(w.now().state).toBe('running');
@@ -433,14 +459,26 @@ describe('what goes wrong', () => {
     await w.plan([task('a', to('Scout'))]);
     for (let round = 0; round < 3; round++) {
       await w.answers('Scout', `Try ${round}`);
-      await w.runner.change(w.chief, { number: 1, to: 'send_back', text: 'Cite it', owner: null });
+      await w.runner.change(w.chief, {
+        number: 1,
+        to: 'send_back',
+        text: 'Cite it',
+        owner: null,
+        level: 'guided',
+      });
       await w.wakes[round]?.end();
       expect(w.now().state).toBe('running');
       expect(w.handed.at(-1)?.text).toContain('Cite it');
     }
     await w.answers('Scout', 'Last');
     await expect(
-      w.runner.change(w.chief, { number: 1, to: 'send_back', text: 'Again', owner: null }),
+      w.runner.change(w.chief, {
+        number: 1,
+        to: 'send_back',
+        text: 'Again',
+        owner: null,
+        level: 'guided',
+      }),
     ).rejects.toThrow(/3 times/);
   });
 
@@ -576,6 +614,7 @@ describe('work in Code', () => {
       to: 'send_back',
       text: 'Fix the test',
       owner: null,
+      level: 'guided',
     });
     await w.wakes[0]?.end();
     expect(w.started[2]).toMatchObject({ again: true, task: 2 });
@@ -588,6 +627,55 @@ describe('work in Code', () => {
     await w.codeEnds(0, 'failed', null, { error: 'It crashed' });
     expect(w.states()).toBe('failed');
     expect(w.wakes[0]?.text).toContain('It crashed');
+  });
+});
+
+describe('the level a plan was asked at', () => {
+  it('goes with every task and every wake, and a stricter turn makes it stricter', async () => {
+    const w = await world();
+    await w.plan([task('a', to('Scout')), task('b', to('Rita'), { after: [1] })], 'free');
+    expect(w.handed[0]?.level).toBe('free');
+    await w.answers('Scout', 'A');
+    expect(w.askedAt.at(-1)).toEqual([w.now().id, 'free']);
+    // The chief sends it back in a turn that a careful agent's words started.
+    await w.runner.change(w.chief, {
+      number: 1,
+      to: 'send_back',
+      text: 'Again',
+      owner: null,
+      level: 'ask',
+    });
+    await w.wakes[0]?.end();
+    expect(w.handed.at(-1)?.level).toBe('ask');
+    await w.answers('Scout', 'A2');
+    await w.wakes[1]?.end();
+    expect(w.handed.at(-1)).toMatchObject({ agentId: 'Rita', level: 'ask' });
+  });
+
+  it('holds a thread of Code to the stricter of the plan’s and the chief’s level now', async () => {
+    const w = await world();
+    w.level.now = 'free';
+    await w.plan([task('a', inCode('shop'))], 'guided');
+    expect(w.toolLevels).toEqual(['guided']);
+    const other = await world();
+    other.level.now = 'ask';
+    await other.plan([task('a', inCode('shop'))], 'free');
+    expect(other.toolLevels).toEqual(['ask']);
+  });
+
+  it('never goes on in a thread the person gave more access than the chief has', async () => {
+    const w = await world({ wider: true });
+    await w.plan([task('a', inCode('shop'))]);
+    await w.codeEnds(0, 'answered');
+    await w.runner.change(w.chief, {
+      number: 1,
+      to: 'send_back',
+      text: 'More',
+      owner: null,
+      level: 'guided',
+    });
+    await flush();
+    expect(w.started.filter((entry) => entry.again)).toHaveLength(0);
   });
 });
 

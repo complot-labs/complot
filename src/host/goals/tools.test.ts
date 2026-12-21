@@ -26,11 +26,11 @@ function host() {
         ? { kind: 'code', projectId: project ?? '', name: project ?? '' }
         : { kind: 'agent', agentId: who.toLowerCase(), name: who };
     },
-    plan: (_agent, _thread, input) => {
+    plan: async (_agent, _thread, input) => {
       planned.push(input);
       return 'runs';
     },
-    change: async (_agent, input) => {
+    change: async (_agent, _thread, input) => {
       changed.push(input);
       return 'changed';
     },

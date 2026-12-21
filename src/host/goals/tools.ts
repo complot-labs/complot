@@ -22,9 +22,10 @@ export interface GoalToolHost {
     agentId: string,
     threadId: string,
     input: { readonly goal: string; readonly add: boolean; readonly tasks: readonly TaskDraft[] },
-  ): string;
+  ): Promise<string>;
   change(
     agentId: string,
+    threadId: string,
     input: {
       readonly number: number;
       readonly to: 'send_back' | 'give_to' | 'skip';
@@ -165,9 +166,9 @@ export function planToolset(host: GoalToolHost): ToolsetDefinition<Record<string
     },
     run: (input, context) =>
       said(async () => {
-        const { agentId } = caller(context);
+        const { agentId, threadId } = caller(context);
         const who = str(input.who);
-        return host.change(agentId, {
+        return host.change(agentId, threadId, {
           number: input.task as number,
           to: input.do as 'send_back' | 'give_to' | 'skip',
           text: str(input.text),

@@ -184,6 +184,8 @@ export function messageAuthor(origin: MessageOrigin | null): Author {
     case 'briefing':
     case 'greeting':
     case 'presence':
+    case 'goal':
+    case 'code':
       return 'none';
     default:
       return 'person';

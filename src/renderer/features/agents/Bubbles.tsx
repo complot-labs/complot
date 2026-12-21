@@ -43,6 +43,8 @@ import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { Folded } from './Folded';
 import { clock, dayLabel, whenWords } from './format';
+import { CodeWorkCard } from './goals/CodeWorkCard';
+import { GoalCard } from './goals/GoalCard';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';

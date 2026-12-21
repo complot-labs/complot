@@ -7,6 +7,7 @@
  */
 import type { Logger } from '../../node/log';
 import type { Agent, AgentStatus, Delegation } from '../../shared/agents';
+import type { PolicyMode } from '../../shared/browser';
 import {
   type CodeResult,
   GOAL_LIMITS,
@@ -17,6 +18,7 @@ import {
   type TaskHold,
   type TaskOwner,
 } from '../../shared/goals';
+import { clampBrowser } from '../agents/access';
 import type { SchedulerClock } from '../agents/scheduler';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import { type CodeWorks, limitAfter } from './code-work';
@@ -72,13 +74,19 @@ export interface RunnerHost {
   readonly atOnce: () => number;
   /** The person said this agent may start threads in that project. */
   mayStart(agentId: string, projectId: string): boolean;
-  /** The tool a thread started for this agent runs on, never with more access than the agent. */
-  codeTool(agent: Agent): Promise<{
+  /**
+   * The tool a thread started for this agent runs on, never with more access than the agent has
+   * at that level.
+   */
+  codeTool(
+    agent: Agent,
+    level: PolicyMode,
+  ): Promise<{
     readonly providerId: string;
     readonly controls: Readonly<Record<string, string>>;
   }>;
-  /** Whether a thread runs with more access than the agent has (the person widened it). */
-  widerThan(threadId: string, agent: Agent): Promise<boolean>;
+  /** Whether a thread runs with more access than the agent has at that level (the person widened it). */
+  widerThan(threadId: string, agent: Agent, level: PolicyMode): Promise<boolean>;
   project(id: string): { readonly id: string; readonly name: string } | null;
   changed(goal: Goal): void;
   removed(id: string): void;
@@ -146,6 +154,9 @@ export class GoalRunner {
     const delegation =
       task.delegationId === null ? null : this.#h.team.delegation(task.delegationId);
     if (delegation !== null) {
+      // The level it was asked at is kept with the plan, not with the message.
+      const level = this.#running.get(goalId)?.level;
+      if (level !== undefined) this.#h.team.askedAt(delegation.id, level);
       this.delegationChanged(delegation);
       return;
     }
@@ -281,7 +292,13 @@ export class GoalRunner {
   plan(
     chief: Agent,
     threadId: string,
-    input: { readonly goal: string; readonly add: boolean; readonly tasks: readonly TaskDraft[] },
+    input: {
+      readonly goal: string;
+      readonly add: boolean;
+      readonly tasks: readonly TaskDraft[];
+      /** The level the turn that plans works at. */
+      readonly level: PolicyMode;
+    },
   ): string {
     if (input.tasks.length === 0) throw new GoalError('The plan has no tasks.');
     const mine = [...this.#running.values()].filter((goal) => goal.agentId === chief.id);
@@ -313,14 +330,25 @@ export class GoalRunner {
     if (circle !== null) {
       throw new GoalError(`Tasks ${circle.join(', ')} wait for each other; one has to go first.`);
     }
-    const goalId = running?.id ?? this.#create(chief, threadId, input.goal, tasks);
-    if (running !== null) this.#edit(goalId, (before) => ({ ...before, tasks: all }));
+    const goalId = running?.id ?? this.#create(chief, threadId, input, tasks);
+    if (running !== null) {
+      this.#edit(goalId, (before) => ({
+        ...before,
+        tasks: all,
+        level: clampBrowser(input.level, before.level),
+      }));
+    }
     this.#pump(goalId);
     const shown = this.view(this.#require(goalId));
     return plannedForModel(shown.title, shown.tasks.map(taskLineForModel));
   }
 
-  #create(chief: Agent, threadId: string, goal: string, tasks: readonly TaskRecord[]): string {
+  #create(
+    chief: Agent,
+    threadId: string,
+    { goal, level }: { readonly goal: string; readonly level: PolicyMode },
+    tasks: readonly TaskRecord[],
+  ): string {
     const now = this.#h.clock.now();
     const id = crypto.randomUUID();
     const title = goal.trim().slice(0, GOAL_LIMITS.title);
@@ -339,6 +367,7 @@ export class GoalRunner {
       itemId,
       title,
       state: 'running',
+      level,
       tasks,
       wake: null,
       held: null,
@@ -361,6 +390,7 @@ export class GoalRunner {
       readonly to: 'send_back' | 'give_to' | 'skip';
       readonly text: string;
       readonly owner: TaskOwner | null;
+      readonly level: PolicyMode;
     },
   ): Promise<string> {
     const { number } = input;
@@ -369,6 +399,8 @@ export class GoalRunner {
     if (goal === null || task === undefined) {
       throw new GoalError(`No plan of yours has a task ${number}.`);
     }
+    // What a stricter turn changes keeps its level, and so does what the plan does after it.
+    const stricter = clampBrowser(input.level, goal.level);
     if (input.to === 'skip') {
       this.#task(goal.id, number, (now) => ({
         ...stopped(now, this.#h.clock.now()),
@@ -381,6 +413,7 @@ export class GoalRunner {
     if (input.to === 'give_to') {
       if (input.owner === null) throw new GoalError('Say who takes it.');
       this.#reopen(goal.id);
+      this.#edit(goal.id, (now) => ({ ...now, level: stricter }));
       await this.#move(goal.id, task, input.owner, input.text, 'chief');
       return `Task ${number} goes to ${ownerWords(input.owner)}.`;
     }
@@ -394,6 +427,7 @@ export class GoalRunner {
       );
     }
     this.#reopen(goal.id);
+    this.#edit(goal.id, (now) => ({ ...now, level: stricter }));
     this.#task(goal.id, number, (now) => ({
       ...restarted(now, { why: input.text.trim(), by: 'chief' }, true),
       sentBack: now.sentBack + 1,
@@ -880,6 +914,7 @@ export class GoalRunner {
         agentId: task.owner.agentId,
         said: saidOf(task),
         text: planTaskForModel(input),
+        level: goal.level,
         follows: task.goesOn ? task.delegationId : null,
       });
       if (!this.#stillWorks(goalId, number, task.owner)) {
@@ -911,7 +946,9 @@ export class GoalRunner {
       fromThreadId: null,
     };
     const goesOn = task.goesOn && task.workId !== null ? task.threadId : null;
-    if (goesOn !== null && (await this.#h.widerThan(goesOn, chief))) {
+    // The level the plan was asked at, never looser than the chief works at now.
+    const level = clampBrowser(goal.level, await this.#h.team.levelNow(chief.id, null));
+    if (goesOn !== null && (await this.#h.widerThan(goesOn, chief, level))) {
       throw new GoalError(
         'The person gave that thread more access than its chief has: only they go on with it',
       );
@@ -923,7 +960,7 @@ export class GoalRunner {
             ...common,
             project,
             title: task.title,
-            tool: await this.#h.codeTool(chief),
+            tool: await this.#h.codeTool(chief, level),
           });
     if (!this.#stillWorks(goalId, number, task.owner)) {
       await this.#h.works.halt(work.id);
@@ -1062,6 +1099,8 @@ export class GoalRunner {
         task.state === 'failed' && !task.told ? { ...task, told: true } : task,
       ),
     }));
+    // What the chief does in that turn goes on with the plan: at the level it was asked at.
+    this.#h.team.askedAt(goalId, goal.level);
     this.#h.sessions
       .sendAndWait({ threadId: goal.threadId, text, origin: { kind: 'goal', goalId, step } })
       .catch(

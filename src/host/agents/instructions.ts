@@ -27,6 +27,8 @@ export interface InstructionInput {
     readonly sites?: readonly { readonly name: string; readonly url: string }[];
     /** How the agent may spend money in its browser (`browser` only); absent: no buying tool. */
     readonly spending?: SpendingRule;
+    /** It may start threads in the person's projects (`host/goals`). */
+    readonly code?: boolean;
     /** Its level asks nothing (`shared/levels.ts`): nothing of the app waits for an Allow. */
     readonly asksNothing?: boolean;
   };
@@ -53,6 +55,8 @@ export interface TeamInput {
   readonly tools: boolean;
   /** How it gets a new agent: it creates it itself, or the person is asked first (default). */
   readonly creates?: 'itself' | 'ask';
+  /** It can hand the app a plan of several tasks (`host/goals`). */
+  readonly plans?: boolean;
 }
 
 /** The first line of an agent's instructions, short: what it is for. */
@@ -88,6 +92,11 @@ function teamSection(team: TeamInput): string[] {
     const server = appServerName('agents');
     rules.push(
       `- Your team tools (${server}): assign (agent, task) hands a task to an agent and returns at once; its answer arrives later as your next message, naming the delegation, so never poll for it. delegations lists the open and recent ones. team_status shows every agent's state now. team_digest gives the facts for a briefing.`,
+      ...(team.plans === true
+        ? [
+            `- A goal that takes two or more tasks is a plan (${appServerName('plan')}): call plan once with all of them, never assign them one by one. The app runs it and the person sees it as it goes; you check results, decide, and have the last word.`,
+          ]
+        : []),
       // Recorded with a real model: told only the line above, a chief asked to have
       // something remembered sent it with send_message, and no delegation existed.
       '- Anything you want an agent to do, however small (look something up, make something, remember something), is a task: hand it over with assign. Use send_message only to pass on news or a question that needs no work.',
@@ -237,6 +246,11 @@ export function composeInstructions(input: InstructionInput): string {
       leads
         ? `- Other agents (${appServerName('agents')}): list_agents shows who else works here. Anything you want one of them to do goes through assign (agent, task); send_message (to, text) only passes on news or a question that needs no work, and returns the reply. Send only what they need.`
         : `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message (to, text) asks one of them for something and returns its reply (or, when it takes longer, the reply arrives as your next message). Send only what they need.`,
+    );
+  }
+  if (tools.code === true) {
+    how.push(
+      `- Code (${appServerName('code')}): a change to one of the person's projects is a thread of Code, started with work_in_code${input.team?.plans === true ? ' or as a task of a plan' : ''}, one per piece of work.`,
     );
   }
   if (tools.apps.length > 0) {
