@@ -155,6 +155,9 @@ export class StageLayer {
         spellcheck: false,
         // Off screen it draws nothing; on screen it is always seen with the page under it.
         backgroundThrottling: true,
+        // Its load never takes the keyboard: it comes and goes while the person may be typing
+        // (the composer, the page), and only shows what the agent does.
+        focusOnNavigation: false,
       },
     });
     // Nothing of its own is painted before its document is: the page shows through its corners.
