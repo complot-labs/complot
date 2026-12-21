@@ -15,7 +15,7 @@ import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
 import { IconButton, List, MiddleTruncate, Popover, Row } from '../../ui';
-import { useControls } from '../code/controls';
+import { controlsMark, useControls } from '../code/controls';
 import { useThreadItems } from '../code/items';
 import { useCodeData } from '../code/state';
 import { openSubagent, panel, type ThreadContext } from '../code/workbench';
@@ -312,11 +312,7 @@ function WorkingCard({
   readonly provider: ProviderStatus | undefined;
 }) {
   const s = useStrings(environmentStrings);
-  const controls = useControls(
-    thread.providerId,
-    thread.controls,
-    `${provider?.state ?? ''}:${provider?.version ?? ''}`,
-  );
+  const controls = useControls(thread.providerId, thread.controls, controlsMark(provider, thread));
   const model = modelLabel(controls);
   const items = useThreadItems(thread.id).items;
   const agents = useMemo(() => subagentsOf(items).slice(-AGENTS_SHOWN), [items]);

@@ -32,6 +32,7 @@ import { codeStrings } from '../strings';
 import { RunGlyph } from './GroupBlock';
 import { KeepDialog } from './KeepDialog';
 import { answerLines, groupTitle, isBusy, pairFor, type RunState, runState } from './model';
+import { useRunModelNames } from './names';
 import { useGroups } from './store';
 import { compareStrings } from './strings';
 
@@ -59,13 +60,15 @@ function Compare({ group }: { readonly group: RunGroup }) {
   const visible = useSectionVisible('code');
   useHeaderNames('code');
   const title = groupTitle(group, data.threads, c.newThread);
+  const models = useRunModelNames(group.runs, data.threads, data.providers);
   const nameOf = useCallback(
     (runId: string): string =>
       runName(
         group.runs.find((run) => run.id === runId),
         data.providers,
+        models,
       ),
-    [group.runs, data.providers],
+    [group.runs, data.providers, models],
   );
 
   // ------------------------------------------------------------ results
@@ -181,6 +184,7 @@ function Compare({ group }: { readonly group: RunGroup }) {
                 run={run}
                 state={states[index] ?? 'gone'}
                 result={results?.find((entry) => entry.runId === run.id)}
+                model={models.get(run.id) ?? null}
                 checks={run.threadId === null ? null : (checks.get(run.threadId) ?? null)}
                 providers={data.providers}
                 now={now}
@@ -286,10 +290,15 @@ function toolName(providerId: string, providers: readonly ProviderStatus[]): str
 }
 
 /** "Tool · model": two runs of one tool are told apart by their models. */
-function runName(run: GroupRun | undefined, providers: readonly ProviderStatus[]): string {
+function runName(
+  run: GroupRun | undefined,
+  providers: readonly ProviderStatus[],
+  models: ReadonlyMap<string, string>,
+): string {
   if (run === undefined) return '';
   const tool = toolName(run.providerId, providers);
-  return run.model === null ? tool : `${tool} · ${run.model}`;
+  const model = models.get(run.id);
+  return model === undefined ? tool : `${tool} · ${model}`;
 }
 
 function folderOfRun(
@@ -327,6 +336,7 @@ function RunCard({
   run,
   state,
   result,
+  model,
   checks,
   providers,
   now,
@@ -335,6 +345,8 @@ function RunCard({
   readonly run: GroupRun;
   readonly state: RunState;
   readonly result: RunResult | undefined;
+  /** The model's name as the run's thread names it; null: the run is named by its tool. */
+  readonly model: string | null;
   /** The project's own checks of its latest turn; null when none ran. */
   readonly checks: TurnChecks | null;
   readonly providers: readonly ProviderStatus[];
@@ -365,8 +377,8 @@ function RunCard({
       <header className="code-run-card-head">
         <ProviderMark id={run.providerId} size={14} />
         <span className="code-run-card-name">
-          <span className="code-run-card-model">{run.model ?? tool}</span>
-          {run.model !== null && <span className="code-run-card-tool">{tool}</span>}
+          <span className="code-run-card-model">{model ?? tool}</span>
+          {model !== null && <span className="code-run-card-tool">{tool}</span>}
         </span>
         <RunGlyph state={state} />
       </header>

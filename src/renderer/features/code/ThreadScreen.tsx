@@ -71,7 +71,7 @@ import { runnableTools } from './compare/model';
 import { RunsRow, startingValues } from './compare/RunsRow';
 import { addedRuns, addRun, useAddedRuns } from './compare/store';
 import { compareStrings } from './compare/strings';
-import { loadControls, useControls } from './controls';
+import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
 import { imageSource } from './images';
@@ -308,11 +308,7 @@ function Screen() {
         : { ...thread.controls, ...(picked.key === key ? picked.values : {}) },
     [thread, chosen.controls, remembered, picked, key],
   );
-  const controls = useControls(
-    provider?.id ?? null,
-    values,
-    `${provider?.state ?? ''}:${provider?.version ?? ''}`,
-  );
+  const controls = useControls(provider?.id ?? null, values, controlsMark(provider, thread));
   // What the composer shows is what a new thread starts with, value by value.
   const shown = useMemo(() => {
     const all: Record<string, string> = { ...values };
