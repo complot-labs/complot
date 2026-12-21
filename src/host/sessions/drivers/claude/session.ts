@@ -30,6 +30,7 @@ import { DISPOSE_GRACE_MS, settlesWithin } from '../lifecycle';
 import { type Catalog, carefulMode, modeName, sdkMode } from './catalog';
 import type { ClaudeLimits } from './limits';
 import { ClaudeMapper } from './mapper';
+import type { OwnSetup } from './own-setup';
 import { killTree, toolEnvironment } from './process';
 import type { ClaudeStrings } from './strings';
 import { detailOf, planRequest, titleOf } from './tools';
@@ -168,6 +169,8 @@ export interface SessionDeps {
   readonly limits: ClaudeLimits;
   readonly strings: () => ClaudeStrings;
   readonly log: DriverContext['log'];
+  /** An agent's session: what it starts with in place of the person's setup (`ownSetup`). */
+  readonly setup?: OwnSetup | null;
   /** Called once when the session has ended and its process is gone. */
   readonly onGone?: () => void;
 }
@@ -217,11 +220,13 @@ export class ClaudeSession implements DriverSession {
       ]),
     );
     const trusted = ownServerRules(options.toolServers);
+    const setup = deps.setup ?? null;
     const sdkOptions: Options = {
       pathToClaudeCodeExecutable: deps.executable,
       cwd: options.cwd,
-      env: toolEnvironment(options.env),
-      settingSources: ['user', 'project', 'local'],
+      env: toolEnvironment(setup === null ? options.env : { ...options.env, ...setup.env }),
+      settingSources: setup === null ? ['user', 'project', 'local'] : setup.settingSources,
+      ...(setup === null ? {} : { settings: setup.settings }),
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
