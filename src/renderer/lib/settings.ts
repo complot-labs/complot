@@ -62,6 +62,16 @@ function keep(): void {
   }
 }
 
+const firstFromHost = Promise.withResolvers<SettingsSnapshot>();
+
+/**
+ * The settings as the host itself first gave them: never the ones this window kept, nor the
+ * defaults it used while the host was slow. Asked of the host once, with the window's own read.
+ */
+export function hostSettings(): Promise<SettingsSnapshot> {
+  return firstFromHost.promise;
+}
+
 /**
  * Starts following the host (call before connecting). With the settings this window saw last
  * time it resolves at once (the first frame draws with them; the host's copy follows within the
@@ -87,6 +97,7 @@ export function initSettings(timeoutMs: number): Promise<void> {
         store.set(snapshot);
         keep();
         loaded();
+        firstFromHost.resolve(snapshot);
       })
       .catch((error: unknown) => reportError('error', error));
   });

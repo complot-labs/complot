@@ -1,6 +1,6 @@
-import { lazy } from 'react';
 import type { DockTab } from '../../../../shared/dock';
 import { currentStrings, useStrings } from '../../../lib/i18n';
+import { lazyPart } from '../../../lib/parts';
 import type { PanelTabKind, ThreadContext } from '../../code/workbench';
 import { type DockKindExtra, registerDockKind, type TabLook } from '../kinds';
 import { closedIn, followProjects, isHome } from './projects';
@@ -12,7 +12,7 @@ import { deviceStrings } from './strings';
  * on purpose: the tab's body (and the phone) load the first time it is in front.
  */
 
-const DeviceTab = lazy(() => import('./DeviceTab'));
+const DeviceTab = lazyPart(() => import('./DeviceTab'));
 
 function useLook(): TabLook {
   const s = useStrings(deviceStrings);

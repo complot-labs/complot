@@ -1,6 +1,6 @@
 import type { Item, ItemOp } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
-import { getSetting } from '../../../lib/settings';
+import { getSetting, hostSettings } from '../../../lib/settings';
 import { activeThread, panel } from '../../code/workbench';
 import { frontTab } from '../actions';
 import { documents } from './documents';
@@ -119,11 +119,11 @@ export function followAgent(): () => void {
     if (change.key === 'dock.followAgent') apply(change.value);
   });
   apply(getSetting('dock.followAgent'));
-  // The window's copy of the settings may not be here yet when this starts: ask the host once.
-  host
-    .call('settings.getAll')
-    .then((snapshot) => apply(snapshot['dock.followAgent']))
-    .catch(() => undefined);
+  // The window's copy of the settings may not be here yet when this starts: the host's own
+  // first answer, read once for the whole window, says it.
+  void hostSettings().then((snapshot) => {
+    if (!stopped) apply(snapshot['dock.followAgent']);
+  });
 
   return () => {
     stopped = true;

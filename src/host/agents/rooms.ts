@@ -1,4 +1,5 @@
 import type { Room, RoomMessage, RoomNoticeCode } from '../../shared/agents';
+import type { Attachment } from '../../shared/sessions';
 import { type Database, transaction } from '../kernel/database';
 
 /** A room as stored: the host the person picked; the one that answers is worked out on reading. */
@@ -42,6 +43,7 @@ interface MessageRow {
   resets_at: number | null;
   depth: number;
   at: number;
+  attachments: string | null;
 }
 
 const toRecord = (row: RoomRow): RoomRecord => ({
@@ -70,6 +72,9 @@ const toMessage = (row: MessageRow): RoomMessageRecord => ({
   resetsAt: row.resets_at,
   depth: row.depth,
   at: row.at,
+  ...(row.attachments === null
+    ? {}
+    : { attachments: JSON.parse(row.attachments) as readonly Attachment[] }),
 });
 
 /** The message without what only the engine needs. */
@@ -187,8 +192,8 @@ export class RoomStore {
     this.#db
       .prepare(
         `INSERT INTO agents_room_messages (id, room_id, seq, kind, agent_id, name, text, mentions,
-           reply_to, thread_id, item_id, turn_id, code, resets_at, depth, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           reply_to, thread_id, item_id, turn_id, code, resets_at, depth, at, attachments)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         saved.id,
@@ -207,6 +212,9 @@ export class RoomStore {
         saved.resetsAt,
         saved.depth,
         saved.at,
+        saved.attachments === undefined || saved.attachments.length === 0
+          ? null
+          : JSON.stringify(saved.attachments),
       );
     this.#db
       .prepare('DELETE FROM agents_room_messages WHERE room_id = ? AND seq <= ?')

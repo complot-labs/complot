@@ -18,7 +18,7 @@
 import type { PolicyMode } from './browser';
 import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { Ending, Life } from './routine-life';
-import type { PersonRequest, ProviderId, Thread } from './sessions';
+import type { Attachment, PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer } from './setting';
 import type {
   AddressPart,
@@ -1318,6 +1318,8 @@ export interface RoomMessage {
   /** A `limited` notice: when the member's plan limit resets, when known. */
   readonly resetsAt: number | null;
   readonly at: number;
+  /** What the person attached to their message (pictures, files); absent when nothing was. */
+  readonly attachments?: readonly Attachment[];
 }
 
 // ----------------------------------------------------------------- contract
@@ -1387,6 +1389,11 @@ export interface AgentsDomain {
         readonly threadId: string | null;
         readonly text: string;
         readonly whenBusy: 'auto' | 'queue' | 'steer';
+        /**
+         * Pictures and files the person attached, as `sessions.send` takes them: the agent's
+         * tool gets them its own way. Absent: none.
+         */
+        readonly attachments?: readonly Attachment[];
       };
       result: {
         readonly threadId: string;
@@ -1732,6 +1739,8 @@ export interface AgentsDomain {
         readonly text: string;
         readonly mentions: readonly string[];
         readonly replyTo?: string | null;
+        /** What the person attached: each woken member's tool takes it its own way. */
+        readonly attachments?: readonly Attachment[];
       };
       result: { readonly message: RoomMessage; readonly woken: number };
     };

@@ -5,6 +5,7 @@ import { IPC } from '../../shared/bridge';
 import {
   type BrowserEngineContract,
   type HistoryAction,
+  type KeptTab,
   type PreviewAction,
   parseProfile,
 } from '../../shared/browser';
@@ -130,6 +131,18 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
     stopFind: (params) => engine.tab(tabId(params)).stopFind(),
     devtools: (params) => engine.devtools(tabId(params)),
     wake: (params) => engine.wake(tabId(params)),
+    kept: (params) => {
+      const ids = p(params).tabIds;
+      if (!Array.isArray(ids)) throw new Error('tabIds is required');
+      return engine.kept(ids.filter((id): id is string => typeof id === 'string').slice(0, 500));
+    },
+    restore: (params) => {
+      const tabs = p(params).tabs;
+      if (!Array.isArray(tabs)) throw new Error('tabs is required');
+      return engine.restore(
+        tabs.filter((tab): tab is KeptTab => typeof tab === 'object' && tab !== null).slice(0, 500),
+      );
+    },
     cdp: (params) => {
       const q = p(params);
       if (typeof q.method !== 'string') throw new Error('method is required');

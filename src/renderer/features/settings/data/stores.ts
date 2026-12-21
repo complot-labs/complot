@@ -84,6 +84,21 @@ function projectFacts(): void {
   );
 }
 
+/**
+ * Reads what the pages show before the dialog first opens (the window at rest after its
+ * start), and what decides which pages there are. The opening reads it all again and draws
+ * these values meanwhile.
+ */
+export async function readAhead(): Promise<void> {
+  await Promise.allSettled(
+    [providers, limits, projects, hosting, machine, gitIdentity, archivedThreads, siteRules].map(
+      (resource) => resource.refresh(),
+    ),
+  );
+  projectFacts();
+  setFact('archived-threads', (archivedThreads.store.get().value?.length ?? 0) > 0);
+}
+
 onSettingsOpen(() => {
   // Accounts and usage change while the dialog is closed (a turn, a reset, another account):
   // both are read on every open, and what the ring already holds shows at once, so the card

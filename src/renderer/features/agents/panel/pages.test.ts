@@ -275,6 +275,15 @@ describe('the agent’s computer, one card however many pages are open', () => {
     expect(usedIn([...opened.slice(0, 2), fading], null)).toBe('c');
   });
 
+  it('read after a quit: the page that was in front, not the last it opened', () => {
+    const kept = [
+      tab('a', 1, { openedBy: 'agent', asleep: true, front: true }),
+      tab('b', 2, { openedBy: 'agent', asleep: true }),
+    ];
+    expect(usedIn(kept, null)).toBe('a');
+    expect(computerCard(kept, null, usedIn(kept, null))?.page.id).toBe('a');
+  });
+
   it('shows a page that asks the person first, then one the person holds', () => {
     const asks = five.map((entry) =>
       entry.id === 'a' ? { ...entry, request: { reason: 'Sign in', at: 1 } } : entry,

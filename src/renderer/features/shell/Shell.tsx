@@ -1,4 +1,11 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { SECTIONS, type Section } from '../../../shared/workspace';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
@@ -9,6 +16,7 @@ import { ShellBackdrop } from '../motif/backdrop/ShellBackdrop';
 import { openSettings } from '../settings/dialog-store';
 import { ToolUpdateRows, useRowsInSight } from '../toolUpdates';
 import './commands';
+import { afterFirstPicture } from './first-picture';
 import { clipLeft, slideX, tokenMs, tokenPx, usePresence, windowShown } from './motion';
 import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
@@ -21,9 +29,9 @@ const NARROW = '(width < 720px)';
 
 /**
  * The window: a title bar over the sidebar (on the window layer) and the
- * content card. Each section keeps its own sidebar and main area; a section
- * is mounted the first time it is shown and then stays mounted, hidden, so
- * switching back finds it exactly as it was.
+ * content card. Each section keeps its own sidebar and main area; the one the
+ * window opens in is mounted first, the others once the window is at rest, and
+ * each stays mounted, hidden, so switching finds it exactly as it was left.
  */
 export function Shell() {
   const s = useStrings(shellStrings);
@@ -41,6 +49,11 @@ export function Shell() {
   const root = useRef<HTMLDivElement>(null);
   const visited = useRef(new Set<Section>());
   visited.current.add(active);
+  // Once the window shows the section it opened in, the others are drawn behind it while it
+  // rests: a change of section finds its screen made, never built from nothing as it slides in.
+  // Drawn in a transition: in slices between frames, never one long stop the person could feel.
+  const [allMade, setAllMade] = useState(false);
+  useEffect(() => afterFirstPicture(() => startTransition(() => setAllMade(true))), []);
 
   // The window under 720 px: the sidebar becomes a sheet over the card.
   useLayoutEffect(() => {
@@ -124,7 +137,7 @@ export function Shell() {
       <TitleBar />
       <div className="shell-body">
         <div className="shell-card" />
-        {SECTIONS.filter((section) => visited.current.has(section)).map((section) => (
+        {SECTIONS.filter((section) => allMade || visited.current.has(section)).map((section) => (
           <SectionFrame
             key={section}
             section={section}

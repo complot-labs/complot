@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { win32 } from 'node:path';
+import { isWordPair } from '../../shared/files';
 import { RpcError } from '../../shared/rpc/errors';
 import { normalizeRoot } from './roots';
 
@@ -11,8 +12,9 @@ import { normalizeRoot } from './roots';
  *
  * Unlike the rest of the domain these look outside the registered roots,
  * because an answer may well name a folder elsewhere on the disk. So they do
- * very little: a path is only ever asked "are you a folder" (nothing is
- * listed, read or written), and a folder is only ever opened as a folder.
+ * very little: a path is only ever asked "are you a folder" (nothing is read
+ * or written; a folder of the answer's own is listed only to see how the
+ * folders in it are spelled), and a folder is only ever opened as a folder.
  * A path on another computer is never looked at: asking Windows about
  * `\\server\share` makes it sign in to that server, and the text of an answer
  * must never be able to cause that.
@@ -28,8 +30,11 @@ const AT_ONCE = 16;
 export interface FolderPlace {
   /** The absolute path the text stands for. */
   readonly path: string;
-  /** A name alone (`src`): a folder right in the base, spelled exactly as it is on disk. */
-  readonly bare: boolean;
+  /**
+   * The names that must be spelled exactly as they are on disk, from the base down, or null:
+   * a name alone (`src`) is one, two words joined by one slash (`isWordPair`) are two.
+   */
+  readonly spelled: readonly string[] | null;
 }
 
 /**
@@ -51,13 +56,14 @@ export function folderPlace(base: string, raw: string): FolderPlace | null {
   // A colon anywhere else names a stream of a file, never a folder.
   if ((drive ? text.slice(2) : text).includes(':')) return null;
   if (/[<>"|?*]/.test(text)) return null;
-  if (drive) return { path: normalizeRoot(text), bare: false };
+  if (drive) return { path: normalizeRoot(text), spelled: null };
   if (/^~[\\/]/.test(text))
-    return { path: normalizeRoot(win32.join(homedir(), text.slice(2))), bare: false };
+    return { path: normalizeRoot(win32.join(homedir(), text.slice(2))), spelled: null };
   const relative = text.replace(/^[\\/]/, '');
   if (relative === '') return null;
   const bare = !/[\\/]/.test(relative) && relative !== '.' && relative !== '..';
-  return { path: normalizeRoot(win32.resolve(base, relative)), bare };
+  const spelled = bare ? [relative] : isWordPair(text) ? text.split('/') : null;
+  return { path: normalizeRoot(win32.resolve(base, relative)), spelled };
 }
 
 async function isFolder(path: string): Promise<boolean> {
@@ -90,15 +96,34 @@ async function folderNames(base: string): Promise<ReadonlySet<string>> {
  * the folder the answer was written in.
  *
  * A name alone counts only when a folder right in `base` is spelled exactly
- * so: Windows would also answer for `App` when the folder is `app`, and a
- * word of an answer that merely looks like a folder's name must stay a word.
+ * so, and two words joined by one slash only when both are, one in the other:
+ * Windows would also answer for `App` when the folder is `app`, and words of
+ * an answer that merely look like a folder's names must stay words.
  */
 export async function whichFolders(
   base: string,
   paths: readonly string[],
 ): Promise<(string | null)[]> {
   const places = paths.map((raw) => folderPlace(base, raw));
-  const names = places.some((place) => place?.bare === true) ? await folderNames(base) : null;
+  // Each folder is listed once per call, however many names are asked of it.
+  const listed = new Map<string, Promise<ReadonlySet<string>>>();
+  const namesIn = (folder: string): Promise<ReadonlySet<string>> => {
+    const key = folder.toLowerCase();
+    let names = listed.get(key);
+    if (names === undefined) {
+      names = folderNames(folder);
+      listed.set(key, names);
+    }
+    return names;
+  };
+  const spelledExactly = async (names: readonly string[]): Promise<boolean> => {
+    let folder = base;
+    for (const name of names) {
+      if (!(await namesIn(folder)).has(name)) return false;
+      folder = win32.join(folder, name);
+    }
+    return true;
+  };
   const answers: (string | null)[] = new Array(paths.length).fill(null);
   let next = 0;
   const worker = async (): Promise<void> => {
@@ -106,8 +131,8 @@ export async function whichFolders(
       const index = next++;
       const place = places[index];
       if (place == null) continue;
-      if (place.bare) {
-        if (names?.has(win32.basename(place.path)) === true) answers[index] = place.path;
+      if (place.spelled !== null) {
+        if (await spelledExactly(place.spelled)) answers[index] = place.path;
       } else if (await isFolder(place.path)) {
         answers[index] = place.path;
       }

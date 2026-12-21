@@ -188,13 +188,15 @@ export function usedAfter(
 /**
  * The page the agent used last among pages read all at once (oldest first): one
  * an action runs on now; else the one kept from before, still open; else one
- * still marked from an action just over; else the last the agent opened.
+ * still marked from an action just over; else the page in front of its browser
+ * (the host's word, kept across a quit); else the last the agent opened.
  */
 export function usedIn(tabs: readonly BrowserTab[], kept: string | null): string | null {
   return (
     tabs.find((tab) => tab.agent != null && tab.agent.action !== null)?.id ??
     (tabs.some((tab) => tab.id === kept) ? kept : null) ??
     tabs.find((tab) => tab.agent != null)?.id ??
+    tabs.find((tab) => tab.front === true)?.id ??
     tabs.findLast((tab) => tab.openedBy === 'agent')?.id ??
     null
   );

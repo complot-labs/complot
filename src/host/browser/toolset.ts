@@ -1234,6 +1234,12 @@ export class BrowserTools {
     if (rawUrl !== null) {
       const url = this.#address(rawUrl);
       await this.#gateNavigation(url, context);
+      // Already open at that address (a page kept from before a quit, one another conversation
+      // left there): that page is the one it goes on with, not a second copy of it.
+      if (requested === null && state.tabId === null && !inPanel(context.options)) {
+        const there = this.#openAt(url, context);
+        if (there !== null) state.tabId = there.id;
+      }
       const existing = requested ?? state.tabId;
       // A side panel's page is the person's to open: the tool goes to an address in one of them.
       if (existing === null && !inPanel(context.options)) {
@@ -1246,6 +1252,8 @@ export class BrowserTools {
           core.agentDone(tab.id);
         }
       }
+      // A page asleep at this very address loads it as it wakes: it is not loaded twice.
+      const sleeping = existing !== null && core.engineTab(existing)?.asleep === true;
       return this.#onTab(input, context, `Opening ${hostOf(url)}`, true, async (pilot, tab) => {
         pilot.show({
           kind: 'navigate',
@@ -1254,7 +1262,9 @@ export class BrowserTools {
           box: null,
           label: `Opening ${hostOf(url)}`,
         });
-        await core.call('navigate', { tabId: tab.id, url });
+        if (!sleeping || samePage(tab.url) !== samePage(url)) {
+          await core.call('navigate', { tabId: tab.id, url });
+        }
         return this.#loaded(await this.#waitLoad(tab.id, context.signal, true));
       });
     }
@@ -2000,7 +2010,29 @@ export class BrowserTools {
       return (entries.find(({ page }) => page.shown) ?? entries.at(-1))?.tab ?? null;
     }
     const tabs = this.#agentTabs(options).sort((a, b) => b.createdAt - a.createdAt);
-    return tabs[0] ?? null;
+    // The page in front: the one the agent used last, kept across a quit; else the newest.
+    const front = this.#o.core.front(options.profile);
+    return tabs.find((tab) => tab.id === front) ?? tabs[0] ?? null;
+  }
+
+  /**
+   * A page of the agent's own already at this address, free to use: not in the person's hands,
+   * not being acted on by another of its conversations. Going there again opens no second copy.
+   */
+  #openAt(url: string, context: Context): EngineTab | null {
+    const { core } = this.#o;
+    const wanted = samePage(url);
+    const sessionKey = context.grant.sessionKey;
+    const free = this.#agentTabs(context.options).filter((tab) => {
+      const acting = core.get(tab.id)?.agent ?? null;
+      return (
+        samePage(tab.url) === wanted &&
+        !core.held(tab.id) &&
+        (acting === null || acting.action === null || acting.sessionKey === sessionKey)
+      );
+    });
+    const front = core.front(context.options.profile);
+    return free.find((tab) => tab.id === front) ?? free.at(-1) ?? null;
   }
 
   #tabFor(context: Context, requested: string | null): EngineTab {
@@ -2383,6 +2415,17 @@ export class BrowserTools {
 }
 
 // -------------------------------------------------------------- helpers
+
+/** One page however its address is written: its fragment and a closing `/` do not count. */
+function samePage(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : '/';
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
 
 interface ElementKind {
   readonly tag: string;

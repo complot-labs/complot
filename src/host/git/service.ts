@@ -197,6 +197,12 @@ interface Operation {
 }
 
 const INSPECT_TTL_MS = 3000;
+/**
+ * How long a followed folder's status answers whoever asks after it was read, while nothing
+ * in its tree or done here has changed since. A thread that opens asks it of several parts at
+ * once (its header's branch, the git action, the Files tab, the sidebar's change count).
+ */
+const STATUS_SHARED_MS = 1000;
 
 /** Processes that write a worktree made ahead: half the machine. */
 const CHECKOUT_WORKERS = Math.max(1, Math.floor(availableParallelism() / 2));
@@ -213,6 +219,8 @@ export class GitService {
   #runner: GitRunner | null = null;
   #watcher: TreeWatcher | null = null;
   readonly #inspectCache = new Map<string, { at: number; info: Promise<RepoInfo> }>();
+  /** Status reads by folder: under way (`done` null), or ended at `done`. */
+  readonly #statusReads = new Map<string, { done: number | null; read: Promise<GitStatus> }>();
   readonly #pathsCache = new Map<string, { at: number; paths: RepoPaths }>();
   readonly #refWrites = new Map<string, Promise<void>>();
   readonly #locks = new Map<string, string>();
@@ -403,6 +411,8 @@ export class GitService {
   }
 
   #invalidate(root: string): void {
+    // Something changed in a repository: the next reader of any status reads it anew.
+    this.#statusReads.clear();
     for (const [key, value] of this.#inspectCache) {
       void value.info.then(
         (info) => {
@@ -435,9 +445,38 @@ export class GitService {
     return info;
   }
 
+  /**
+   * The folder's status. Whoever asks while a read of it is under way gets that same answer;
+   * so does whoever asks within a moment of its end when the folder's tree is followed (each
+   * change there, or done here, reads it anew: `#invalidate`). One read of git serves every
+   * part that asks at once; a folder nobody follows is read for each one who asks after.
+   */
   async status(folder: string): Promise<GitStatus> {
-    const { git, paths } = await this.#context(folder);
-    return readStatus(git, folder, paths);
+    const key = folder.toLowerCase();
+    const shared = this.#statusReads.get(key);
+    const fresh =
+      shared !== undefined &&
+      (shared.done === null ||
+        (this.#tracked.has(key) && Date.now() - shared.done < STATUS_SHARED_MS));
+    if (shared !== undefined && fresh) return shared.read;
+    const entry: { done: number | null; read: Promise<GitStatus> } = {
+      done: null,
+      read: (async () => {
+        const { git, paths } = await this.#context(folder);
+        return readStatus(git, folder, paths);
+      })(),
+    };
+    this.#statusReads.set(key, entry);
+    entry.read.then(
+      () => {
+        entry.done = Date.now();
+      },
+      () => {
+        // A read that failed is never handed to the next one who asks.
+        if (this.#statusReads.get(key) === entry) this.#statusReads.delete(key);
+      },
+    );
+    return entry.read;
   }
 
   async #diffContext(folder: string): Promise<DiffContext> {
@@ -1345,7 +1384,10 @@ export class GitService {
     const read = changes ?? (await this.folderChanges(folder, signal));
     if (read === null || read.head !== head || read.paths.length === 0) return none;
     onStart?.();
-    const brought = await bringPaths(read.root, worktree, read.paths, signal);
+    const brought = await bringPaths(read.root, worktree, read.paths, signal).finally(() =>
+      // The worktree's files moved: its status is read anew by the next one who asks.
+      this.#statusReads.clear(),
+    );
     this.#log.info('uncommitted work brought', {
       ...brought,
       ms: Math.round(performance.now() - started),

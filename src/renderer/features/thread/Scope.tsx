@@ -10,6 +10,8 @@ import {
 export interface ThreadScopeProps extends ThreadActions {
   /** Whether the text of the tool's thinking can be opened. */
   readonly showReasoning?: boolean;
+  /** The folder the thread works in: paths in its words are read from it (folder chips). */
+  readonly cwd?: string | null;
   readonly className?: string;
   readonly children: ReactNode;
 }
@@ -21,14 +23,15 @@ export interface ThreadScopeProps extends ThreadActions {
  */
 export function ThreadScope({
   showReasoning = true,
+  cwd = null,
   className,
   children,
   ...callbacks
 }: ThreadScopeProps) {
   const actions = useStableActions(callbacks);
   const value = useMemo<ThreadContextValue>(
-    () => ({ actions, showReasoning }),
-    [actions, showReasoning],
+    () => ({ actions, showReasoning, cwd }),
+    [actions, showReasoning, cwd],
   );
   return (
     <div className={cx('th-scope', className)}>

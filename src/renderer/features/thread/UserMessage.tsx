@@ -171,6 +171,20 @@ function HandoffLine({ text, handoff }: { readonly text: string; readonly handof
   );
 }
 
+/** What the person attached, above their words: pictures as pictures, lines as cards, files by name. */
+export function UserAttachments({ attachments }: { readonly attachments: readonly Attachment[] }) {
+  return (
+    <div className="th-user-chips">
+      {attachments.map((attachment, index) => {
+        const key = `${attachment.kind}:${attachment.path}:${index}`;
+        if (attachment.kind === 'image') return <ImageChip key={key} attachment={attachment} />;
+        if (attachment.kind === 'selection') return <NoteCard key={key} attachment={attachment} />;
+        return <FileChip key={key} attachment={attachment} />;
+      })}
+    </div>
+  );
+}
+
 export interface UserMessageProps {
   readonly text: string;
   readonly attachments?: readonly Attachment[];
@@ -225,18 +239,7 @@ export const UserMessage = memo(function UserMessage({
   if (handoff !== null) return <HandoffLine text={text} handoff={handoff} />;
   return (
     <div className="th-user" data-enter={entering ? '' : undefined}>
-      {attachments.length > 0 && (
-        <div className="th-user-chips">
-          {attachments.map((attachment, index) => {
-            const key = `${attachment.kind}:${attachment.path}:${index}`;
-            if (attachment.kind === 'image') return <ImageChip key={key} attachment={attachment} />;
-            if (attachment.kind === 'selection') {
-              return <NoteCard key={key} attachment={attachment} />;
-            }
-            return <FileChip key={key} attachment={attachment} />;
-          })}
-        </div>
-      )}
+      {attachments.length > 0 && <UserAttachments attachments={attachments} />}
       <div className="th-user-line">
         {checks !== null && <ChecksNote checks={checks} />}
         {text !== '' && checks === null && (

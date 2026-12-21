@@ -18,6 +18,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import { PageThumb } from '../browser/PageThumb';
 import {
+  ChatDrop,
   Composer,
   type ComposerDraft,
   type ComposerHandle,
@@ -26,9 +27,11 @@ import {
   type ProviderPick,
   type RowLevel,
 } from '../composer';
+import { hostAttachSource } from '../composer/host-attach';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
+import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
@@ -44,7 +47,7 @@ import { LeadMark } from './chief/mark';
 import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
-import { useConversation } from './conversation';
+import { useRoomConversation } from './conversation';
 import { headerState } from './header-state';
 import {
   faceStateOf,
@@ -639,7 +642,10 @@ export function AgentConversationView({
   const c = useStrings(chiefStrings);
   const language = useLanguage();
   const state = useAgents();
-  const conversation = useConversation(thread?.id ?? null);
+  // The list changes when an item comes or ends; an answer that grows draws its own row alone.
+  const conversation = useRoomConversation(thread?.id ?? null);
+  // On the way in, the window shows the room with its conversation, never empty first.
+  useHoldFirstPicture(conversation.phase === 'loading');
   const visible = useSectionVisible('agents');
   const windowShown = useWindowVisibility() !== 'hidden';
   // Its pages change on every action while it works: the conversation reads only what it draws.
@@ -795,7 +801,8 @@ export function AgentConversationView({
   );
 
   const send = useCallback(
-    (message: ComposerMessage) => sendToAgent(agent.id, threadId, message.text, message.whenBusy),
+    (message: ComposerMessage) =>
+      sendToAgent(agent.id, threadId, message.text, message.whenBusy, message.attachments),
     [agent.id, threadId],
   );
   const say = (text: string): void => {
@@ -1046,6 +1053,7 @@ export function AgentConversationView({
                   state={threadState}
                   started={threadId !== null}
                   files={searchFiles}
+                  attach={hostAttachSource}
                   initialDraft={conversationDrafts.get(key)}
                   onDraftChange={(draft, id) => {
                     if (draft === null) conversationDrafts.delete(id);
@@ -1062,11 +1070,14 @@ export function AgentConversationView({
               )
             }
           >
+            {/* Files dropped anywhere on the conversation go to its field, as in a Code thread. */}
+            <ChatDrop composer={composer} />
             {conversation.phase === 'ready' && threadId !== null && (
               <AgentTimeline
                 className="ag-thread"
                 threadId={threadId}
                 items={shownItems}
+                liveTexts={conversation.liveTexts}
                 cwd={agent.workspace}
                 running={running}
                 activity={null}

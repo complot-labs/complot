@@ -1,12 +1,14 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import type { Agent } from '../../../shared/agents';
 import { useStrings } from '../../lib/i18n';
+import { lazyPart } from '../../lib/parts';
 import { useSetting } from '../../lib/settings';
 import { Breadcrumb } from '../../ui/Breadcrumb';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { Tab, TabList, TabPanel, Tabs } from '../../ui/Tabs';
 import { SidePanelFrame, shell, useNamedByHeader } from '../shell';
+import { FirstPictureHold, useHoldFirstPicture } from '../shell/first-picture';
 import './agents.css';
 import './chief/chief.css';
 import { AgentFace } from './AgentFace';
@@ -39,8 +41,8 @@ import {
 import { agentsStrings } from './strings';
 import { chiefOf, shownRoom, useTeam, wireTeam } from './team';
 
-/** The Schedule, read from its own chunk the first time it opens. */
-const ScheduleScreen = lazy(() => import('./schedule/ScheduleScreen'));
+/** The Schedule, from its own chunk, read ahead while the window starts (`lib/parts`). */
+const ScheduleScreen = lazyPart(() => import('./schedule/ScheduleScreen'));
 
 /** The agent on screen: the selected one, else the chief of staff, else the first of the roster. */
 function shownAgent(state: AgentsState): Agent | null {
@@ -162,6 +164,9 @@ export function AgentsMain() {
   const selectedId = state.selectedId;
   const room = shownRoom(state, team);
   const scheduleOpen = useScheduleOpen();
+  // On the way in, the window waits for the roster and what it opens on (a room is known
+  // once the rooms are read: before that the agent's own room would show, then give way).
+  useHoldFirstPicture(state.phase === 'loading' || (state.roomId !== null && !team.roomsRead));
   // A room that was deleted while it was remembered gives the screen back to the agent.
   const lostRoom = team.roomsRead && state.roomId !== null && room === null;
   useEffect(() => {
@@ -189,7 +194,7 @@ export function AgentsMain() {
       )}
       {/* The Schedule stands in place of the room; the room stays as it was underneath. */}
       {scheduleOpen && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<FirstPictureHold />}>
           <ScheduleScreen />
         </Suspense>
       )}

@@ -1,5 +1,5 @@
-import { lazy } from 'react';
 import { currentStrings } from '../../../lib/i18n';
+import { lazyPart } from '../../../lib/parts';
 import type { PanelTabKind } from '../../code/workbench';
 import type { DockKindExtra } from '../kinds';
 import { dockStrings } from '../strings';
@@ -13,7 +13,7 @@ export const filesKind: { seam: Omit<PanelTabKind, 'Component'>; extra: DockKind
     order: 20,
   },
   extra: {
-    Component: lazy(() => import('./FilesTab')),
+    Component: lazyPart(() => import('./FilesTab')),
     shortcut: 'dock.showFiles',
   },
 };

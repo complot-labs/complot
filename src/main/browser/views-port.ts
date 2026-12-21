@@ -135,6 +135,8 @@ export class ViewsPort {
         return;
       case 'thumb':
         if (this.#engine.find(message.tabId) === undefined) return;
+        // A page kept from before a quit loads when its card is first seen.
+        this.#engine.seen(message.tabId);
         this.#previews.thumb(
           message.thumbId,
           this.#send,

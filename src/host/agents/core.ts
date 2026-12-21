@@ -65,6 +65,7 @@ import {
   parseLife,
 } from '../../shared/routine-life';
 import type {
+  Attachment,
   Item,
   ItemOp,
   MessageOrigin,
@@ -1259,6 +1260,8 @@ export class AgentsCore {
     threadId: string | null,
     text: string,
     whenBusy: 'auto' | 'queue' | 'steer',
+    /** What the person attached: the agent's tool takes it its own way, as a Code thread's does. */
+    attachments: readonly Attachment[] = [],
   ): Promise<{ threadId: string; turnId: string | null; queuedId: string | null }> {
     const agent = this.require(agentId);
     if (agent.paused) throw new AgentsError('agents.paused', this.#words().paused(agent.name));
@@ -1266,7 +1269,7 @@ export class AgentsCore {
       threadId === null
         ? (await this.#ensureMain(agent)).id
         : this.#requireThreadOf(agentId, threadId);
-    const sent = await this.#o.sessions.send({ threadId: target, text, attachments: [], whenBusy });
+    const sent = await this.#o.sessions.send({ threadId: target, text, attachments, whenBusy });
     return { threadId: target, ...sent };
   }
 
@@ -2988,15 +2991,18 @@ export class AgentsCore {
   /**
    * The person's message: it wakes the agents mentioned (`everyone`: every
    * member), else the author of the message it replies to, else the host.
+   * What the person attached goes with it to each member woken.
    */
   async postToRoom(
     roomId: string,
     text: string,
     mentions: readonly string[],
     replyTo: string | null,
+    attachments: readonly Attachment[] = [],
   ): Promise<{ message: RoomMessage; woken: number }> {
     const room = this.#requireRoom(roomId);
-    const body = clean(text, MESSAGE_LIMIT, 'The message');
+    // A picture alone is a message too.
+    const body = clean(text, MESSAGE_LIMIT, 'The message', attachments.length === 0);
     let targets: string[];
     if (mentions.includes('everyone')) targets = [...room.memberIds];
     else {
@@ -3035,6 +3041,7 @@ export class AgentsCore {
       resetsAt: null,
       depth: 0,
       at: this.#clock.now(),
+      ...(attachments.length === 0 ? {} : { attachments }),
     });
     const woken = this.#wake(room, targets, message);
     return { message: publicMessage(message), woken };
@@ -3203,6 +3210,11 @@ export class AgentsCore {
       outcome = await this.#o.sessions.sendAndWait({
         threadId: thread.id,
         text: input?.text ?? this.#roomPrompt(room, agent, trigger),
+        // What the person attached reaches the member with the message that woke it, never
+        // again with a later answer of theirs.
+        ...(input === null && trigger.attachments !== undefined
+          ? { attachments: trigger.attachments }
+          : {}),
         origin: input?.origin ?? {
           kind: 'room',
           roomId: room.id,

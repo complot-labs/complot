@@ -15,8 +15,8 @@ import { IconButton } from '../../ui/IconButton';
 import { Splitter } from '../../ui/Splitter';
 import { slideX, tokenMs, usePresence, windowShown } from './motion';
 import { PANEL, sheetWidth } from './panel-size';
-import { usePanelKeys, usePanelOpen } from './section-context';
-import { shellInternals, shellState, togglePanel } from './state';
+import { SectionContext, usePanelKeys, usePanelOpen } from './section-context';
+import { countPanel, togglePanel } from './state';
 import { shellStrings } from './strings';
 
 /** The left of the head of the panel a component is inside of. */
@@ -93,12 +93,14 @@ export function SidePanelFrame({
     return () => observer.disconnect();
   }, []);
 
-  // The shell counts mounted panels so its toggle knows there is something to toggle.
+  // The shell counts mounted panels, each section its own, so its toggle knows there is
+  // something to toggle in the section on screen (the other one stays mounted behind it).
+  const section = useContext(SectionContext);
   useEffect(() => {
     if (disabled) return;
-    shellInternals.patch({ panels: shellState.get().panels + 1 });
-    return () => shellInternals.patch({ panels: Math.max(0, shellState.get().panels - 1) });
-  }, [disabled]);
+    countPanel(section, 1);
+    return () => countPanel(section, -1);
+  }, [disabled, section]);
 
   const sheet = space > 0 && space < PANEL.sheetUnder;
   const auto = Math.round(space * PANEL.share);
