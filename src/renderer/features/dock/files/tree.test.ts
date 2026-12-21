@@ -432,6 +432,24 @@ describe('showing a path', () => {
     // A file in the way of a longer path is as far as it goes.
     expect(revealStep(tree, 'readme.md/x')).toMatchObject({ done: true, select: 'readme.md' });
   });
+
+  it('opens a folder it was asked to open, and only then', () => {
+    const tree = listed(open(rootOnly(), 'src'), disk, 'src');
+    const shown = revealStep(tree, 'src/util');
+    expect(shown).toMatchObject({ done: true, select: 'src/util' });
+    expect(shown.tree.open.has('src/util')).toBe(false);
+
+    const opened = revealStep(tree, 'src/util', true);
+    expect(opened).toMatchObject({ done: true, select: 'src/util' });
+    expect(opened.tree.open.has('src/util')).toBe(true);
+    expect(wanted(opened.tree)).toEqual([{ key: 'src/util', path: 'C:\\repo\\src\\util' }]);
+
+    // A heavy folder is selected and left closed; a file is only selected.
+    const heavy = revealStep(rootOnly(), 'node_modules', true);
+    expect(heavy).toMatchObject({ done: true, select: 'node_modules' });
+    expect(heavy.tree.open.has('node_modules')).toBe(false);
+    expect(revealStep(rootOnly(), 'readme.md', true)).toMatchObject({ select: 'readme.md' });
+  });
 });
 
 describe('what a tab remembers', () => {

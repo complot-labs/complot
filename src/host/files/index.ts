@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { RpcError } from '../../shared/rpc/errors';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
+import { MAX_FOLDER_PATHS, MAX_FOLDER_TEXT } from './folders';
 import { FilesService } from './service';
 import * as v from './validate';
 
@@ -78,6 +79,20 @@ export default defineDomain('files', {
       trash: (params) => service.trash(path(params)),
       reveal: (params) => service.reveal(path(params)),
       openDefault: (params) => service.openDefault(path(params)),
+      folders: (params) => {
+        const p = v.record(params);
+        if (!Array.isArray(p.paths) || p.paths.length > MAX_FOLDER_PATHS) {
+          throw new RpcError(
+            'invalid_params',
+            `paths must be a list of at most ${MAX_FOLDER_PATHS}`,
+          );
+        }
+        return service.folders(
+          v.pathText(p.base, 'base'),
+          p.paths.map((item: unknown) => v.str(item, 'paths', MAX_FOLDER_TEXT)),
+        );
+      },
+      openFolder: (params) => service.openFolder(path(params)),
       editors: () => service.editors(),
       open: (params) => {
         const p = v.record(params);
