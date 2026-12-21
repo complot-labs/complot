@@ -556,10 +556,10 @@
     max-width: none;
   }
   .th-stage[data-empty] .composer[data-presentation="card"] .composer-editor {
-    --composer-big-line: calc(var(--type-prose-line) * 12 / 11);
+    --composer-big-line: round(calc(var(--type-prose-line) * 12 / 11), 2px);
     min-height: calc(var(--composer-big-line) * 2 + var(--space-20) + var(--space-8));
     padding: var(--space-20) var(--space-20) var(--space-8);
-    font-size: calc(var(--type-prose) * 8 / 7);
+    font-size: round(calc(var(--type-prose) * 8 / 7), 0.5px);
     line-height: var(--composer-big-line);
     &[data-empty]::before {
       inset-inline: var(--space-20);
