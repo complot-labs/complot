@@ -34,4 +34,5 @@ export const hostDomains: {
   media: () => import('./media'),
   toolUpdates: () => import('./toolUpdates'),
   accounts: () => import('./accounts'),
+  preview: () => import('./preview'),
 };
