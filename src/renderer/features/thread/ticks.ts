@@ -81,6 +81,31 @@ export function scrollTicks(
   return ticks;
 }
 
+/**
+ * The ticks to draw: `before` itself when `next` says the same, so a map that did not change
+ * is not drawn again each time a row of the thread changes its height.
+ */
+export function keepTicks(
+  before: readonly ScrollTick[],
+  next: readonly ScrollTick[],
+): readonly ScrollTick[] {
+  if (before.length !== next.length) return next;
+  for (let index = 0; index < next.length; index++) {
+    const a = before[index] as ScrollTick;
+    const b = next[index] as ScrollTick;
+    if (
+      a.key !== b.key ||
+      a.words !== b.words ||
+      a.long !== b.long ||
+      a.from !== b.from ||
+      a.to !== b.to
+    ) {
+      return next;
+    }
+  }
+  return before;
+}
+
 /** The space from one tick to the next for this many ticks in this room. */
 export function tickStep(count: number, room: number): number {
   if (count <= 0) return TICK_STEP;

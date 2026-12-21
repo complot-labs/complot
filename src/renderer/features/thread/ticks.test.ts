@@ -3,8 +3,10 @@ import type { TimelineRow } from './model';
 import { layoutRows } from './pinning';
 import {
   firstWords,
+  keepTicks,
   MAP_FROM,
   messageRows,
+  type ScrollTick,
   scrollTicks,
   seenMessages,
   TICK_STEP,
@@ -84,5 +86,31 @@ describe('the map of the scroll', () => {
   it('says a message by its first words, cut at a word', () => {
     expect(firstWords('  Fix   the\nbuild  ')).toBe('Fix the build');
     expect(firstWords('one two three four five', 12)).toBe('one two…');
+  });
+});
+
+describe('a map that did not change', () => {
+  const tick = (key: string, long = false): ScrollTick => ({
+    key,
+    words: `Message ${key}`,
+    long,
+    from: 0,
+    to: 0,
+  });
+
+  it('is the one already drawn, so it is not drawn again', () => {
+    const before = [tick('a'), tick('b', true)];
+    expect(keepTicks(before, [tick('a'), tick('b', true)])).toBe(before);
+    expect(keepTicks([], [])).toEqual([]);
+  });
+
+  it('is the new one when a tick came, went or changed', () => {
+    const before = [tick('a'), tick('b')];
+    const longer = [tick('a'), tick('b', true)];
+    expect(keepTicks(before, longer)).toBe(longer);
+    const more = [tick('a'), tick('b'), tick('c')];
+    expect(keepTicks(before, more)).toBe(more);
+    const other = [tick('a'), { ...tick('b'), words: 'Edited' }];
+    expect(keepTicks(before, other)).toBe(other);
   });
 });
