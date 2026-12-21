@@ -27,7 +27,7 @@ import type { ProviderPick } from '../types';
 import { EffortSlider } from './EffortSlider';
 import {
   type ControlSets,
-  chipName,
+  chosenModelName,
   flattenGroups,
   groupOptions,
   otherTools,
@@ -103,7 +103,7 @@ export function ModelControl(props: ModelControlProps) {
     }
   }, [provider.id, modelId, effortControl]);
   // The chip names the model without its context window's size: the picker keeps the whole label.
-  const model = sets.model === null ? provider.name : chipName(valueLabel(sets.model));
+  const model = sets.model === null ? provider.name : chosenModelName(sets.model);
   const effort = sets.effort === null ? null : valueLabel(sets.effort);
   const said = [provider.name, sets.model === null ? null : model, effort]
     .filter((part) => part !== null)

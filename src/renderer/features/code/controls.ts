@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ProviderId, SessionControl } from '../../../shared/sessions';
+import type { ProviderId, ProviderStatus, SessionControl, Thread } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 
@@ -77,6 +77,18 @@ export function useControls(
   const exact = cache.get(key);
   if (exact !== undefined) return exact;
   return last !== null && last.providerId === providerId ? overlay(last.list, values) : NONE;
+}
+
+/**
+ * What may change a tool's answer for a thread's same values: the tool's state and version,
+ * and the thread's own state. A session that opens tells the tool's names (a model read
+ * as an id alone gets its own name), so its turn starting, asking or ending reads again.
+ */
+export function controlsMark(
+  provider: ProviderStatus | null | undefined,
+  thread?: Thread | undefined,
+): string {
+  return `${provider?.state ?? ''}:${provider?.version ?? ''}:${thread?.state ?? ''}`;
 }
 
 /** The controls a tool starts with, for the model picker's list of another tool. */
