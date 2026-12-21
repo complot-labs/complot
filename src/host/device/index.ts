@@ -3,6 +3,13 @@ import { request } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import {
+  type AndroidBuildInfo,
+  type BuildSigns,
+  buildWords,
+  missingNativeLine,
+  readBuildSigns,
+} from '../../shared/android-build';
+import {
   type DeviceSpec,
   frameOf,
   parseSpec,
@@ -73,17 +80,29 @@ const CDP_MS = 8000;
  */
 const BUSY_MS = 20_000;
 
+/** A small text file of a project; null when it is missing or too large. */
+async function readSmall(cwd: string, name: string): Promise<string | null> {
+  try {
+    const text = await readFile(join(cwd, name), 'utf8');
+    return text.length > FILE_LIMIT ? null : text;
+  } catch {
+    return null;
+  }
+}
+
+async function readJson(cwd: string, name: string): Promise<unknown> {
+  const text = await readSmall(cwd, name);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads a folder's project files and decides. Null for a folder that is not an Expo app. */
 export async function detectProject(cwd: string): Promise<ExpoProject | null> {
-  const json = async (name: string): Promise<unknown> => {
-    try {
-      const text = await readFile(join(cwd, name), 'utf8');
-      return text.length > FILE_LIMIT ? null : (JSON.parse(text) as unknown);
-    } catch {
-      return null;
-    }
-  };
-  const manifest = await json('package.json');
+  const manifest = await readJson(cwd, 'package.json');
   if (manifest === null) return null;
   let names: string[] = [];
   try {
@@ -91,7 +110,27 @@ export async function detectProject(cwd: string): Promise<ExpoProject | null> {
   } catch {
     return null;
   }
-  return readExpoProject({ root: cwd, manifest, appJson: await json('app.json'), names });
+  return readExpoProject({ root: cwd, manifest, appJson: await readJson(cwd, 'app.json'), names });
+}
+
+const CONFIG_SCRIPTS = ['app.config.ts', 'app.config.js', 'app.config.mjs', 'app.config.cjs'];
+
+/** The signs of a project that runs in its own build, from its files and its server's lines. */
+export async function projectBuildSigns(
+  cwd: string,
+  serverLines: readonly string[],
+): Promise<BuildSigns> {
+  let configText: string | null = null;
+  for (const name of CONFIG_SCRIPTS) {
+    configText = await readSmall(cwd, name);
+    if (configText !== null) break;
+  }
+  return readBuildSigns({
+    manifest: await readJson(cwd, 'package.json'),
+    appJson: await readJson(cwd, 'app.json'),
+    configText,
+    serverLines,
+  });
 }
 
 interface Answer {
@@ -333,6 +372,69 @@ export default defineDomain('device', {
       if (session === null) return { state: 'stopped', port: null, url: null, words: [] };
       const words = serverWords(terminal.recentLines(session.id));
       return { state: working ? 'starting' : 'stopped', port: null, url: null, words };
+    };
+
+    /**
+     * Per folder: the server's line that said a native module of the project is missing, the
+     * certain sign that Expo Go cannot run it. Kept while the app runs: the line scrolls away.
+     * Per terminal: the latest such line it printed, heard as it is printed (a long error after
+     * it can push it out of the recent lines before the tab looks).
+     */
+    const refused = new Map<string, string>();
+    const heard = new Map<string, string>();
+    const offLines = terminal.onLine((id, text) => {
+      if (!/linked|native|TurboModule/i.test(text)) return;
+      const line = missingNativeLine([text]);
+      if (line !== null) heard.set(id, line);
+    });
+    ctx.onShutdown(offLines);
+    const signsOf = async (cwd: string, sessionId: string | null): Promise<BuildSigns> => {
+      const session = sessionInfo(sessionId);
+      const lines = session === null ? [] : [...terminal.recentLines(session.id)];
+      const said = session === null ? undefined : heard.get(session.id);
+      if (said !== undefined) lines.unshift(said);
+      const signs = await projectBuildSigns(cwd, lines);
+      if (signs.line !== null && !refused.has(cwd)) {
+        refused.set(cwd, signs.line);
+        ctx.log.info('device: Expo Go cannot run the project, a native module is missing');
+      }
+      return signs.reason === null && refused.has(cwd)
+        ? { ...signs, reason: 'native-module', line: refused.get(cwd) ?? null }
+        : signs;
+    };
+    const buildInfo = async (
+      cwd: string,
+      sessionId: string | null,
+      buildId: string | null,
+      serial: string | null,
+    ): Promise<AndroidBuildInfo> => {
+      const signs = await signsOf(cwd, sessionId);
+      const needed = signs.reason !== null;
+      let installed: boolean | null = null;
+      if (needed && serial !== null && signs.package !== null) {
+        installed = await android.installed(serial, signs.package).catch(() => null);
+      }
+      const java = needed ? ((await android.java())?.root ?? null) : null;
+      // The build's terminal: building while its one command has not ended.
+      const run =
+        buildId === null ? undefined : terminal.list().find((item) => item.id === buildId);
+      const building =
+        run !== undefined &&
+        run.status === 'running' &&
+        (run.command !== null || run.lastCommand === null);
+      const ended = run !== undefined && !building ? run.lastCommand : null;
+      const failed = ended !== null && ended.exitCode !== 0;
+      return {
+        reason: signs.reason,
+        package: signs.package,
+        installed,
+        java,
+        build: signs.build,
+        building,
+        since: building ? (run.command?.startedAt ?? run.createdAt) : null,
+        exitCode: ended?.exitCode ?? null,
+        words: failed && run !== undefined ? buildWords(terminal.recentLines(run.id)) : [],
+      };
     };
 
     /** One debugger command, bounded: a page that does not answer is an error, never a wait. */
@@ -610,6 +712,35 @@ export default defineDomain('device', {
       androidExpoGo: (params) => android.hasExpoGo(serialOf(params)),
       androidOpenExpo: (params) =>
         android.openExpo(serialOf(params), v.int(v.record(params).port, 'port', 1, 65535)),
+      androidBuild: (params) => {
+        const p = v.record(params);
+        const buildId = sessionOf({ sessionId: p.buildId });
+        return buildInfo(
+          cwdOf(params),
+          sessionOf(params),
+          buildId,
+          p.serial === null || p.serial === undefined ? null : serialOf(params),
+        );
+      },
+      androidPickJava: (params) => {
+        const path = v.pathText(v.record(params).path, 'path');
+        if (!isAbsolute(path))
+          throw new RpcError('invalid_params', 'path must be an absolute path');
+        return android.pickJava(path);
+      },
+      androidOpenBuild: async (params) => {
+        const cwd = cwdOf(params);
+        const signs = await signsOf(cwd, null);
+        if (signs.package === null) {
+          throw new RpcError('device.no_build', 'The project names no Android package');
+        }
+        await android.openBuild(serialOf(params), {
+          package: signs.package,
+          // Only a development build answers the link that loads a project from a server.
+          scheme: signs.devClient ? signs.scheme : null,
+          port: v.int(v.record(params).port, 'port', 1, 65535),
+        });
+      },
     };
   },
 });

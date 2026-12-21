@@ -5,6 +5,7 @@ import type {
   AndroidStatus,
   AndroidVideo,
 } from './android';
+import type { AndroidBuildInfo } from './android-build';
 import type { ExpoProject } from './expo';
 
 /**
@@ -468,6 +469,26 @@ export interface DeviceDomain {
     androidOpenExpo: {
       params: { readonly serial: string; readonly port: number };
       result: 'opened' | 'missing';
+    };
+    /**
+     * Whether the project runs in its own build rather than in Expo Go, and that build's state:
+     * on the device (`serial`), being built in the terminal `buildId`, or what its tool said.
+     */
+    androidBuild: {
+      params: {
+        readonly cwd: string;
+        readonly sessionId: string | null;
+        readonly buildId: string | null;
+        readonly serial: string | null;
+      };
+      result: AndroidBuildInfo;
+    };
+    /** A folder the person picked as the Java home for the build: remembered when it is one. */
+    androidPickJava: { params: { readonly path: string }; result: boolean };
+    /** Opens the project's own build on a device, connected to the project's server. */
+    androidOpenBuild: {
+      params: { readonly serial: string; readonly cwd: string; readonly port: number };
+      result: void;
     };
   };
   events: {

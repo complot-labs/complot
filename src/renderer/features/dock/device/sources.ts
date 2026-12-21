@@ -22,6 +22,8 @@ export interface DeviceTabState {
   readonly serial: string | null;
   /** The emulator device the tab started and shows once Android is up in it. */
   readonly want: string | null;
+  /** The terminal the tab started the project's own Android build in. */
+  readonly buildId: string | null;
 }
 
 const text = (value: unknown): string | null =>
@@ -37,6 +39,7 @@ export function readDeviceState(raw: Readonly<Record<string, unknown>>): DeviceT
     sessionId: text(raw.sessionId),
     serial: text(raw.serial),
     want: text(raw.want),
+    buildId: text(raw.buildId),
   };
 }
 
