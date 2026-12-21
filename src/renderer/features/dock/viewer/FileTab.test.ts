@@ -198,14 +198,15 @@ describe('the file tab, as drawn', () => {
     expect(missing).toMatch(/>Close<\/span><\/button>.*>Retry<\/span><\/button>/s);
   });
 
-  it('offers a preview for Markdown and shows the source first', async () => {
+  it('opens Markdown to be read, its source a press away', async () => {
     const notes = 'C:\\repo\\docs\\notes.md';
     await open(notes, { text: '# Notes\n\nSome **text**.\n', mtime: 10 });
     const html = draw(notes);
-    expect(html).toContain('aria-label="Preview"');
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain('# Notes');
-    expect(html).not.toContain('<strong>');
+    expect(html).toMatch(
+      /aria-label="Preview"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Preview"/,
+    );
+    expect(html).not.toContain('# Notes');
+    expect(html).toContain('<strong');
   });
 
   it('shows a picture as a picture: no text tools', () => {

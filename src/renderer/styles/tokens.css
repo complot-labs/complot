@@ -567,6 +567,8 @@
   --seed-accent: var(--seed-ink);
   --accent: var(--seed-accent);
   --on-accent: var(--seed-surface);
+  /* The knob of a switch that is on: a light piece on a colored track, never a hole in it. */
+  --knob-on: var(--on-accent);
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   /* The accent as text on a surface: pulled toward the ink in light mode so it stays readable. */
   --accent-text: color-mix(in srgb, var(--accent), var(--seed-ink) var(--mix-link));
@@ -691,6 +693,7 @@
 /* A chromatic accent: every preset is light enough to carry black; the runtime computes it for a custom color. */
 :root[data-accent]:not([data-accent="mono"]) {
   --on-accent: #000000;
+  --knob-on: #ffffff;
   --focus: var(--accent);
   --selection: color-mix(in srgb, var(--accent) 26%, transparent);
   --link: var(--accent-text);

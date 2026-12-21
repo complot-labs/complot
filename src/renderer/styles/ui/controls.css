@@ -394,7 +394,7 @@
 
     &[data-checked] {
       translate: calc(var(--switch-w) - var(--switch-thumb) - 2 * var(--inset)) 0;
-      background: var(--on-accent);
+      background: var(--knob-on);
     }
   }
 

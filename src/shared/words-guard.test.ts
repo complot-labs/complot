@@ -491,9 +491,10 @@ describe('every strings table', () => {
       }
     }
     expect(fixed).toEqual([]);
-    // Each list that had the fixed line keeps the count: Code's sidebar, the roster, a
-    // briefing's card. (The chief's tile says its count in words and opens no list.)
-    expect(byCount).toBeGreaterThanOrEqual(3);
+    // Each list that had the fixed line keeps the count: the roster, a briefing's card. (Code's
+    // sidebar has no such list: a thread that waits says so on its own row. The chief's tile says
+    // its count in words and opens no list.)
+    expect(byCount).toBeGreaterThanOrEqual(2);
   });
 
   // A feature that writes its own settings page is outside the schema, where a row's name is
