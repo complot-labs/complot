@@ -6,25 +6,28 @@
  * edge. A line runs through the middle of its pixels: what is straight sits on halves (0.5, 1.5,
  * … 14.5), and there it stays at every size.
  *
- * The three sizes the app shows, 16, 14 and 12 px, are three pictures and not one stretched. All
- * of them are written in the same coordinates around the same centre, and a smaller one is seen
- * through a smaller window (`FRAME`). Up to three pixels from the centre nothing moves from one
- * size to the next; what is further out steps a whole pixel out or in (`STEPS`). So the detail
- * keeps its size, the body around it grows, and no edge ever lands between two pixels. Any other
- * size is the 16 px picture, scaled.
+ * The sizes the app shows, 16, 14 and 12 px, and 20 in an empty state, are pictures of their own
+ * and not one stretched. All of them are written in the same coordinates around the same centre,
+ * and each is seen through its own window (`FRAME`). From one of the three small sizes to the next
+ * nothing moves up to three pixels from the centre, and what is further out steps a whole pixel out
+ * or in (`STEPS`): the detail keeps its size, the body around it grows, and no edge ever lands
+ * between two pixels. Any other size is the 16 px picture, scaled.
  */
 
-export type Size = 16 | 14 | 12;
+export type Size = 20 | 16 | 14 | 12;
 
 /** The window each size looks through. */
 export const FRAME: Readonly<Record<Size, string>> = {
+  20: '-2 -2 20 20',
   16: '0 0 16 16',
   14: '1 1 14 14',
   12: '2 2 12 12',
 };
 
-/** Where each whole step from the centre lands: a pixel out, as written, a pixel in. */
+/** Where each whole step from the centre lands: far and wide out (20 px), a pixel out, as written, a pixel in. */
 const STEPS = {
+  far: [0, 1, 3, 4, 6, 8, 9, 10],
+  wide: [0, 1, 3, 4, 5, 6, 8, 9],
   out: [0, 1, 2, 3, 5, 6, 7, 8],
   as: [0, 1, 2, 3, 4, 5, 6, 7],
   in: [0, 1, 2, 3, 3, 4, 5, 6],
@@ -37,9 +40,9 @@ type Step = keyof typeof STEPS;
  * weigh the same; what stands tall (a sheet, a shield) grows in height before it grows in width.
  */
 const KINDS = {
-  body: { 16: ['out', 'out'], 14: ['as', 'as'], 12: ['in', 'in'] },
-  sign: { 16: ['as', 'as'], 14: ['in', 'in'], 12: ['in', 'in'] },
-  tall: { 16: ['as', 'out'], 14: ['in', 'as'], 12: ['in', 'in'] },
+  body: { 20: ['far', 'far'], 16: ['out', 'out'], 14: ['as', 'as'], 12: ['in', 'in'] },
+  sign: { 20: ['wide', 'wide'], 16: ['as', 'as'], 14: ['in', 'in'], 12: ['in', 'in'] },
+  tall: { 20: ['wide', 'far'], 16: ['as', 'out'], 14: ['in', 'as'], 12: ['in', 'in'] },
 } as const satisfies Record<string, Record<Size, readonly [Step, Step]>>;
 export type Kind = keyof typeof KINDS;
 
@@ -51,7 +54,7 @@ export type Shape = (cut: Cut) => string;
 
 const CENTRE = 7.5;
 /** A corner a pixel in loses some of its radius; a pixel out, it gains it. */
-const CORNER: Readonly<Record<Step, number>> = { out: 1.2, as: 1, in: 0.8 };
+const CORNER: Readonly<Record<Step, number>> = { far: 1.5, wide: 1.4, out: 1.2, as: 1, in: 0.8 };
 
 /** A coordinate, carried to the picture being drawn. */
 function at(value: number, step: Step): number {
@@ -82,16 +85,9 @@ const n = (value: number): string => String(Math.round(value * 1000) / 1000);
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
 
 const AS_WRITTEN: Cut = ['as', 'as'];
-/**
- * A drawing with one of its own for the smallest picture and, where the step out does not suit it,
- * for the largest. Those two are drawn as written.
- */
-export function by(usual: Shape, smallest: Shape, largest?: Shape): Shape {
-  return (cut) => {
-    if (cut[0] === 'in' && cut[1] === 'in') return smallest(AS_WRITTEN);
-    if (largest !== undefined && cut[1] === 'out') return largest(AS_WRITTEN);
-    return usual(cut);
-  };
+/** A drawing with one of its own for the smallest picture, drawn as written. */
+export function by(usual: Shape, smallest: Shape): Shape {
+  return (cut) => (cut[0] === 'in' && cut[1] === 'in' ? smallest(AS_WRITTEN) : usual(cut));
 }
 
 /** A cross cut out of a solid shape: two strokes `width` wide, `reach` from the centre. */

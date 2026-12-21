@@ -3,7 +3,7 @@ import { DRAWN } from '.';
 import { FRAME, type Glyph, picture, type Size } from './draw';
 import { STATUS } from './status';
 
-const SIZES: readonly Size[] = [16, 14, 12];
+const SIZES: readonly Size[] = [20, 16, 14, 12];
 const glyphs = Object.entries(DRAWN) as [string, Glyph][];
 
 /** Every corner a path passes through: the last two numbers of each of its commands. */

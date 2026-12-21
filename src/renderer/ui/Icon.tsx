@@ -13,7 +13,7 @@ export type IconName = keyof typeof DRAWN;
 export const ICON_NAMES = (Object.keys(DRAWN) as IconName[]).sort();
 
 /** The line: a whole pixel in full ink and a breath on each side, the weight of the text beside it. */
-const LINE = 1.2;
+const LINE: Readonly<Record<Size, number>> = { 20: 1.4, 16: 1.2, 14: 1.2, 12: 1.2 };
 /** The quiet layer inside the line. */
 const TONE = 0.18;
 
@@ -51,7 +51,7 @@ export interface IconProps {
  * its optical centre is in the drawing.
  */
 export function Icon({ name, size = 16, filled = false, className, style }: IconProps) {
-  const drawn: Size = size === 14 || size === 12 ? size : 16;
+  const drawn: Size = size === 14 || size === 12 || size === 20 ? size : 16;
   const { line, tone, ink } = pictureOf(name, drawn, filled);
   return (
     <svg
@@ -70,7 +70,7 @@ export function Icon({ name, size = 16, filled = false, className, style }: Icon
         <path
           d={line}
           stroke="currentColor"
-          strokeWidth={LINE}
+          strokeWidth={LINE[drawn]}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
