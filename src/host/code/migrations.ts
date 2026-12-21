@@ -73,4 +73,27 @@ export const codeMigrations: readonly Migration[] = [
       CREATE INDEX code_group_runs_thread ON code_group_runs (thread_id);
     `,
   },
+  {
+    // What deleted and archived threads leave to do on disk, written down before anything goes
+    // so a start after a quit in the middle finishes it (`removals.ts`). Added beside the
+    // tables above; nothing of theirs changes.
+    name: 'create-code-removals',
+    up: `
+      CREATE TABLE code_removals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        thread_id TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        kind TEXT,
+        folder TEXT,
+        repository INTEGER NOT NULL DEFAULT 0,
+        drop_folder INTEGER NOT NULL DEFAULT 0,
+        aside TEXT,
+        state TEXT NOT NULL DEFAULT 'waiting',
+        error TEXT,
+        told INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX code_removals_thread ON code_removals (thread_id);
+    `,
+  },
 ];

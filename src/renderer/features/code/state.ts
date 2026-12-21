@@ -41,8 +41,14 @@ export function useCodeData(): CodeData {
   return useStore(codeData);
 }
 
+/** Applies a change; one that changes nothing tells nobody (a removal's events after the row left). */
 const patch = (change: Partial<CodeData>): void => {
-  codeData.set((previous) => ({ ...previous, ...change }));
+  codeData.set((previous) => {
+    for (const key of Object.keys(change) as (keyof CodeData)[]) {
+      if (previous[key] !== change[key]) return { ...previous, ...change };
+    }
+    return previous;
+  });
 };
 
 function withEntry<V>(
@@ -216,6 +222,86 @@ export function clearSelection(): void {
   if (selection.get().size > 0) selection.set(new Set());
 }
 
+// ----------------------------------------------------------------- ahead
+
+/**
+ * Shows at once what a press makes true (a new name, a pin, an archive), before the host has
+ * said so. The host's own word about the thread follows and wins.
+ */
+export function showThread(threadId: string, change: Partial<Thread>): void {
+  const thread = codeData.get().threads.get(threadId);
+  if (thread === undefined) return;
+  patch({ threads: withEntry(codeData.get().threads, threadId, { ...thread, ...change }) });
+}
+
+/** The same for where a thread works. */
+export function showWorkspace(threadId: string, change: Partial<ThreadWorkspace>): void {
+  const workspace = codeData.get().workspaces.get(threadId);
+  if (workspace === undefined) return;
+  patch({
+    workspaces: withEntry(codeData.get().workspaces, threadId, { ...workspace, ...change }),
+  });
+}
+
+/** The same for projects: `change` gives what differs for each, or nothing. */
+export function showProjects(change: (project: Project) => Partial<Project> | null): void {
+  let changed = false;
+  const projects = codeData.get().projects.map((project) => {
+    const next = change(project);
+    if (next === null) return project;
+    changed = true;
+    return { ...project, ...next };
+  });
+  if (changed) patch({ projects });
+}
+
+// --------------------------------------------------------------- leaving
+
+/**
+ * What the person removed a moment ago. It is off the screen at once; until the host has
+ * answered, nothing it still says about these (a turn that ends as its thread goes, a reading
+ * that lands late) puts them back.
+ */
+const leavingProjects = new Set<string>();
+const leavingThreads = new Set<string>();
+
+/**
+ * Takes threads, and a project with them, off the screen now. What it returns is called once
+ * the host has answered; with `failed`, everything is read again so what stayed comes back.
+ */
+export function dismiss(
+  projectId: string | null,
+  threadIds: readonly string[],
+): (failed: boolean) => void {
+  if (projectId !== null) leavingProjects.add(projectId);
+  for (const id of threadIds) leavingThreads.add(id);
+  const data = codeData.get();
+  const threads = new Map(data.threads);
+  const workspaces = new Map(data.workspaces);
+  for (const id of threadIds) {
+    threads.delete(id);
+    workspaces.delete(id);
+  }
+  patch({
+    projects:
+      projectId === null
+        ? data.projects
+        : data.projects.filter((project) => project.id !== projectId),
+    threads,
+    workspaces,
+  });
+  if (threadIds.some((id) => selection.get().has(id))) {
+    const next = new Set(selection.get());
+    for (const id of threadIds) next.delete(id);
+    selection.set(next);
+  }
+  return (failed) => {
+    if (projectId !== null) leavingProjects.delete(projectId);
+    for (const id of threadIds) leavingThreads.delete(id);
+    if (failed) void load();
+  };
+}
+
 // ------------------------------------------------------------- following
 
 function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGlyph {
@@ -232,7 +318,9 @@ function mergeThreads(archived: boolean, list: readonly Thread[]): void {
   for (const [id, thread] of codeData.get().threads) {
     if ((thread.archivedAt !== null) !== archived) next.set(id, thread);
   }
-  for (const thread of list) if (isCodeThread(thread)) next.set(thread.id, thread);
+  for (const thread of list) {
+    if (isCodeThread(thread) && !leavingThreads.has(thread.id)) next.set(thread.id, thread);
+  }
   patch({ threads: next });
 }
 
@@ -248,7 +336,11 @@ async function load(): Promise<void> {
     };
   const quiet = (error: unknown): void => reportError('error', error);
   await Promise.all([
-    host.call('projects.list').then(guard((projects) => patch({ projects }))),
+    host.call('projects.list').then(
+      guard((projects) => {
+        patch({ projects: projects.filter((project) => !leavingProjects.has(project.id)) });
+      }),
+    ),
     host
       .call('sessions.threads', { scope: null, archived: false })
       .then(guard((list) => mergeThreads(false, list))),
@@ -257,7 +349,8 @@ async function load(): Promise<void> {
       .then(guard((list) => mergeThreads(true, list))),
     host.call('code.workspaces').then(
       guard((list) => {
-        patch({ workspaces: new Map(list.map((workspace) => [workspace.threadId, workspace])) });
+        const staying = list.filter((workspace) => !leavingThreads.has(workspace.threadId));
+        patch({ workspaces: new Map(staying.map((workspace) => [workspace.threadId, workspace])) });
       }),
     ),
     host.call('sessions.providers').then(guard((providers) => patch({ providers }))),
@@ -300,8 +393,11 @@ export function followHost(): void {
   if (following) return;
   following = true;
   host.on('projects.changed', (project) => {
+    if (leavingProjects.has(project.id)) return;
     const projects = codeData.get().projects;
     const at = projects.findIndex((entry) => entry.id === project.id);
+    // Said again as it already stands here (every project is, after a reorder): nothing to draw.
+    if (at >= 0 && JSON.stringify(projects[at]) === JSON.stringify(project)) return;
     patch({
       projects:
         at < 0
@@ -313,7 +409,7 @@ export function followHost(): void {
     patch({ projects: codeData.get().projects.filter((project) => project.id !== id) });
   });
   host.on('sessions.threadChanged', (thread) => {
-    if (!isCodeThread(thread)) return;
+    if (!isCodeThread(thread) || leavingThreads.has(thread.id)) return;
     patch({ threads: withEntry(codeData.get().threads, thread.id, thread) });
   });
   host.on('sessions.threadRemoved', ({ id }) => {
@@ -330,6 +426,7 @@ export function followHost(): void {
   });
   host.on('sessions.providersChanged', (providers) => patch({ providers }));
   host.on('code.workspaceChanged', (workspace) => {
+    if (leavingThreads.has(workspace.threadId)) return;
     patch({ workspaces: withEntry(codeData.get().workspaces, workspace.threadId, workspace) });
   });
   host.on('code.workspaceRemoved', ({ threadId }) => {

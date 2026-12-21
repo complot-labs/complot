@@ -22,7 +22,14 @@ import { List, Row } from '../../ui/Row';
 import { ScrollArea } from '../../ui/ScrollArea';
 import { SearchField } from '../../ui/SearchField';
 import './code.css';
-import { addProject, addProjectAt, openNew, openThread, reorderProjects } from './actions';
+import {
+  addProject,
+  addProjectAt,
+  followRemovals,
+  openNew,
+  openThread,
+  reorderProjects,
+} from './actions';
 import { followGroups, runsByThread, useGroups } from './compare/store';
 import {
   groupThreads,
@@ -35,6 +42,7 @@ import {
   titleOf,
 } from './derive';
 import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
+import { RemovalQuestion } from './sidebar/RemovalQuestion';
 import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
 import {
   clearSelection,
@@ -62,6 +70,7 @@ interface Drop {
 export function CodeSidebar() {
   followHost();
   followGroups();
+  followRemovals();
   const s = useStrings(codeStrings);
   const data = useCodeData();
   const current = useView();
@@ -316,7 +325,7 @@ export function CodeSidebar() {
         )}
       </div>
       <ScrollArea className="code-side-scroll" viewportClassName="code-side-view" fade>
-        {searching ? (
+        {searching && (
           <List label={s.search}>
             <div id="code-search-results" className="contents">
               {hits.length === 0 && <EmptyState size="sm" line={s.noResults} />}
@@ -352,96 +361,97 @@ export function CodeSidebar() {
               )}
             </div>
           </List>
-        ) : (
-          data.ready && (
-            <>
-              {attention(s.needsYouOver(grouped.needs.length), grouped.needs)}
-              {attention(s.working, working)}
-              <section className="code-group">
-                <GroupLabel
-                  trailing={
-                    <span className="code-label-tools">
-                      {(hasArchived || showArchived) && (
-                        <IconButton
-                          size={24}
-                          icon="archive"
-                          label={s.showArchived}
-                          pressed={showArchived}
-                          onClick={() => void setSetting('code.showArchived', !showArchived)}
-                        />
-                      )}
-                      {/* With no project yet the list itself says how to add one. */}
-                      {data.projects.length > 0 && (
-                        <IconButton
-                          size={24}
-                          icon="folder-plus"
-                          label={s.addProject}
-                          onClick={() => void addProject()}
-                        />
-                      )}
-                    </span>
-                  }
-                >
-                  {s.projects}
-                </GroupLabel>
-                {data.projects.length === 0 ? (
-                  <EmptyState
-                    size="sm"
-                    line={s.emptyProjects}
-                    action={
-                      <Button
-                        size={28}
-                        variant="outline"
+        )}
+        {/* The lists stay in the page under a search: three hundred rows taken out at the first
+            letter and built again at Escape are what the person would wait for. */}
+        {data.ready && (
+          <div className="code-side-lists" hidden={searching}>
+            {attention(s.needsYouOver(grouped.needs.length), grouped.needs)}
+            {attention(s.working, working)}
+            <section className="code-group">
+              <GroupLabel
+                trailing={
+                  <span className="code-label-tools">
+                    {(hasArchived || showArchived) && (
+                      <IconButton
+                        size={24}
+                        icon="archive"
+                        label={s.showArchived}
+                        pressed={showArchived}
+                        onClick={() => void setSetting('code.showArchived', !showArchived)}
+                      />
+                    )}
+                    {/* With no project yet the list itself says how to add one. */}
+                    {data.projects.length > 0 && (
+                      <IconButton
+                        size={24}
                         icon="folder-plus"
+                        label={s.addProject}
                         onClick={() => void addProject()}
-                      >
-                        {s.addProject}
-                      </Button>
-                    }
-                  />
-                ) : (
-                  <List label={s.projects}>
-                    {grouped.groups.map((group) => (
-                      <ProjectBlock
-                        key={group.project.id}
-                        group={group}
-                        collapsed={collapsed.includes(group.project.id)}
-                        renaming={ui.renaming}
-                        openId={openId}
-                        chosen={chosen}
-                        workspaces={data.workspaces}
-                        pullRequests={data.pullRequests}
-                        drop={drop?.id === group.project.id ? drop.where : null}
-                        onToggle={onToggle}
-                        onPick={onPick}
-                        runs={runs}
                       />
-                    ))}
-                  </List>
-                )}
-              </section>
-              {grouped.loose.length > 0 && (
-                <section className="code-group">
-                  <GroupLabel>{s.noProject}</GroupLabel>
-                  <List label={s.noProject}>
-                    {grouped.loose.map((thread) => (
-                      <ThreadRow
-                        key={thread.id}
-                        thread={thread}
-                        workspace={data.workspaces.get(thread.id)}
-                        pullRequest={data.pullRequests.get(thread.id)}
-                        open={openId === thread.id}
-                        chosen={chosen.has(thread.id)}
-                        together={chosen.has(thread.id) ? together : NONE}
-                        renaming={ui.renaming === `thread:${thread.id}`}
-                        onPick={onPick}
-                      />
-                    ))}
-                  </List>
-                </section>
+                    )}
+                  </span>
+                }
+              >
+                {s.projects}
+              </GroupLabel>
+              {data.projects.length === 0 ? (
+                <EmptyState
+                  size="sm"
+                  line={s.emptyProjects}
+                  action={
+                    <Button
+                      size={28}
+                      variant="outline"
+                      icon="folder-plus"
+                      onClick={() => void addProject()}
+                    >
+                      {s.addProject}
+                    </Button>
+                  }
+                />
+              ) : (
+                <List label={s.projects}>
+                  {grouped.groups.map((group) => (
+                    <ProjectBlock
+                      key={group.project.id}
+                      group={group}
+                      collapsed={collapsed.includes(group.project.id)}
+                      renaming={ui.renaming}
+                      openId={openId}
+                      chosen={chosen}
+                      workspaces={data.workspaces}
+                      pullRequests={data.pullRequests}
+                      drop={drop?.id === group.project.id ? drop.where : null}
+                      onToggle={onToggle}
+                      onPick={onPick}
+                      runs={runs}
+                    />
+                  ))}
+                </List>
               )}
-            </>
-          )
+            </section>
+            {grouped.loose.length > 0 && (
+              <section className="code-group">
+                <GroupLabel>{s.noProject}</GroupLabel>
+                <List label={s.noProject}>
+                  {grouped.loose.map((thread) => (
+                    <ThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      workspace={data.workspaces.get(thread.id)}
+                      pullRequest={data.pullRequests.get(thread.id)}
+                      open={openId === thread.id}
+                      chosen={chosen.has(thread.id)}
+                      together={chosen.has(thread.id) ? together : NONE}
+                      renaming={ui.renaming === `thread:${thread.id}`}
+                      onPick={onPick}
+                    />
+                  ))}
+                </List>
+              </section>
+            )}
+          </div>
         )}
         {folderOver && (
           <p className="code-drop-hint">
@@ -450,6 +460,7 @@ export function CodeSidebar() {
           </p>
         )}
       </ScrollArea>
+      <RemovalQuestion />
     </nav>
   );
 }

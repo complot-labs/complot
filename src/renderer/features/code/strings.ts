@@ -89,6 +89,23 @@ export const codeStrings = defineStrings({
       return `The folder and its files stay where they are. ${count} deleted${trees}${lost}.`;
     },
     remove: 'Remove',
+    /** Under what a deletion takes with it, while the worktrees are read. */
+    checkingFiles: 'Checking for uncommitted files…',
+    /** The same line once they are read: what is lost with the worktrees that go. */
+    uncommittedLost: (files: number, worktrees: number) => {
+      const them = worktrees === 1 ? 'it' : 'them';
+      if (files === 0) {
+        return worktrees === 1
+          ? 'It holds no uncommitted files.'
+          : 'They hold no uncommitted files.';
+      }
+      return files === 1
+        ? `1 uncommitted file is lost with ${them}.`
+        : `${files} uncommitted files are lost with ${them}.`;
+    },
+    /** A deleted thread's folder that something still held: said once, with the folder named before it. */
+    folderLeft: 'This folder could not be deleted',
+    showFolder: 'Show',
 
     notAFolder: 'That is not a folder',
     projectExists: 'That folder is already a project',
@@ -246,6 +263,17 @@ export const codeStrings = defineStrings({
       return `La carpeta y sus archivos se quedan donde están. ${count}${trees}${lost}.`;
     },
     remove: 'Quitar',
+    checkingFiles: 'Buscando archivos sin commit…',
+    uncommittedLost: (files: number, worktrees: number) => {
+      if (files === 0) {
+        return worktrees === 1 ? 'No tiene archivos sin commit.' : 'No tienen archivos sin commit.';
+      }
+      return files === 1
+        ? 'Se pierde 1 archivo sin commit.'
+        : `Se pierden ${files} archivos sin commit.`;
+    },
+    folderLeft: 'No se pudo eliminar esta carpeta',
+    showFolder: 'Mostrar',
 
     notAFolder: 'Eso no es una carpeta',
     projectExists: 'Esa carpeta ya es un proyecto',

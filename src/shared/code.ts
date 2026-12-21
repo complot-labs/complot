@@ -112,6 +112,14 @@ export interface RemovalPreview {
   } | null;
 }
 
+/**
+ * A folder a deleted thread left behind: it was to go with the thread and could not be
+ * deleted (something still held it). The person is told once, with the folder.
+ */
+export interface RemovalFailure {
+  readonly folder: string;
+}
+
 /** Something real to start from in a project. The interface writes the words. */
 export type Suggestion =
   /** The latest thread that works on a branch of its own. */
@@ -195,7 +203,10 @@ export interface CodeDomain {
     };
     /** A new thread that continues from this one, in the same folder. */
     forkThread: { params: { readonly threadId: string }; result: StartedThread };
-    /** Archives or restores threads. Archiving applies the worktree cleanup policy. */
+    /**
+     * Archives or restores threads; answers once every one of them is. Archiving applies the
+     * worktree cleanup policy after that, behind: a worktree goes only when nothing would be lost.
+     */
     archive: {
       params: { readonly threadIds: readonly string[]; readonly archived: boolean };
       result: void;
@@ -204,8 +215,23 @@ export interface CodeDomain {
       params: { readonly threadIds: readonly string[] };
       result: readonly RemovalPreview[];
     };
-    /** Deletes threads for good, with their own worktrees (the person was told what is lost). */
+    /**
+     * Deletes threads for good, with their own worktrees (the person was told what is lost).
+     * Answers once the threads are out of every list and what they leave on disk is written
+     * down; the folders are deleted behind, and by the next start when the app stops first.
+     * A folder that could not be deleted is told with `removalFailed`.
+     */
     remove: { params: { readonly threadIds: readonly string[] }; result: void };
+    /**
+     * Forgets a project and deletes every thread of it, as `remove` does, in one step. The
+     * project's own folder is never touched.
+     */
+    removeProject: { params: { readonly projectId: string }; result: void };
+    /**
+     * The folders that could not be deleted and were not told yet. Asking is telling: each
+     * comes back once.
+     */
+    removalFailures: { params: undefined; result: readonly RemovalFailure[] };
 
     /** Oldest first. Empty when the thread's folder is not a repository. */
     turns: { params: { readonly threadId: string }; result: readonly TurnRecord[] };
@@ -276,6 +302,8 @@ export interface CodeDomain {
   events: {
     workspaceChanged: ThreadWorkspace;
     workspaceRemoved: { readonly threadId: string };
+    /** A deleted thread's folder could not be deleted: ask `removalFailures` and say it. */
+    removalFailed: RemovalFailure;
     /** A thread's turn snapshots changed: read `turns` again. */
     turnsChanged: { readonly threadId: string };
     /** A group started, changed (a run answered, was kept) or is over (`settledAt`). */
