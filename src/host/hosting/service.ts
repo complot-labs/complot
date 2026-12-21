@@ -14,6 +14,7 @@ import type {
   ReviewComment,
 } from '../../shared/hosting';
 import { RpcError } from '../../shared/rpc/errors';
+import type { Issue } from '../../shared/work';
 import type { HostingForGit } from '../git/service';
 import type { Database } from '../kernel/database';
 import type { CredentialSources } from './credentials';
@@ -25,6 +26,7 @@ import {
   checkFromStatus,
   type GhCheckRun,
   type GhComment,
+  type GhIssue,
   type GhPull,
   type GhRepo,
   type GhReview,
@@ -744,6 +746,29 @@ export class HostingService {
       .filter(Boolean)
       .join('\n\n');
     return output === '' ? null : tail(output, 8000);
+  }
+
+  // ------------------------------------------------------------ issues
+
+  /** The repository's open issues, the latest changed first; pull requests left out. */
+  async openIssues(repo: RepoRef): Promise<Issue[]> {
+    const list = await this.#client.get<GhIssue[]>(
+      `/repos/${enc(repo.owner)}/${enc(repo.name)}/issues?state=open&sort=updated&direction=desc&per_page=60`,
+    );
+    return (list.data ?? [])
+      .filter((issue) => issue.pull_request === undefined)
+      .map((issue) => ({
+        number: issue.number,
+        title: issue.title,
+        body: issue.body ?? '',
+        url: issue.html_url,
+        author: issue.user?.login ?? null,
+        labels: (issue.labels ?? []).flatMap((label) => {
+          const name = typeof label === 'string' ? label : label.name;
+          return name == null || name === '' ? [] : [name];
+        }),
+        updatedAt: Date.parse(issue.updated_at) || 0,
+      }));
   }
 
   // ------------------------------------------------------------- links

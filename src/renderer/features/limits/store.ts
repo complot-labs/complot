@@ -43,6 +43,9 @@ export function useContinuations(): readonly Continuation[] {
   return useStore(store);
 }
 
+/** The continuations as the store holds them now (outside a component). */
+export const continuationsNow = (): readonly Continuation[] => store.get();
+
 export function useContinuation(threadId: string): Continuation | null {
   return useContinuations().find((entry) => entry.threadId === threadId) ?? null;
 }

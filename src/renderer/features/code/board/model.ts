@@ -1,0 +1,313 @@
+/**
+ * Everything in progress, as lines: where each thread's work stands and what it needs next.
+ * Pure functions: the screen, the sidebar's count and the key to the next one read the same
+ * answer, so a number and a list never disagree.
+ */
+import type { ThreadWorkspace } from '../../../../shared/code';
+import type { RunGroup } from '../../../../shared/code-groups';
+import type { PullRequestSummary } from '../../../../shared/hosting';
+import type { Thread } from '../../../../shared/sessions';
+import type { ThreadWork } from '../../../../shared/work';
+import { activityOf, attentionOf } from '../derive';
+
+/** Why a thread waits for the person. */
+export type Need =
+  /** A question, an approval or a plan. */
+  | 'ask'
+  /** Its last turn failed. */
+  | 'failed'
+  /** Its copy of the project could not be made, or is gone. */
+  | 'folder'
+  /** A merge or a rebase was left half done in its worktree. */
+  | 'unfinished'
+  /** The project's own checks failed after its last turn. */
+  | 'checks'
+  | 'pullConflicts'
+  | 'pullChecks'
+  | 'pullReview';
+
+export type Stage = 'needs' | 'ready' | 'pull' | 'working' | 'merged';
+
+export interface Line {
+  readonly thread: Thread;
+  readonly workspace: ThreadWorkspace | undefined;
+  readonly work: ThreadWork | undefined;
+  readonly stage: Stage;
+  readonly need: Need | null;
+  /** What its place in the list goes by: when it began to wait, when it was last worked in. */
+  readonly at: number;
+}
+
+/** One request on several tools, once none of its runs works or asks: they are compared together. */
+export interface GroupLine {
+  readonly group: RunGroup;
+  readonly at: number;
+}
+
+export interface Board {
+  readonly needs: readonly Line[];
+  readonly ready: readonly Line[];
+  readonly compare: readonly GroupLine[];
+  readonly pull: readonly Line[];
+  readonly working: readonly Line[];
+  readonly merged: readonly Line[];
+}
+
+export interface BoardInput {
+  readonly threads: ReadonlyMap<string, Thread>;
+  readonly workspaces: ReadonlyMap<string, ThreadWorkspace>;
+  readonly works: ReadonlyMap<string, ThreadWork>;
+  readonly groups: ReadonlyMap<string, RunGroup>;
+  /** Threads that go on by themselves when their plan's limit resets. */
+  readonly continuing: ReadonlySet<string>;
+  readonly now: number;
+}
+
+const openPull = (work: ThreadWork | undefined): PullRequestSummary | null =>
+  work?.pull?.state === 'open' ? work.pull : null;
+
+/** The worktree has something its pull request does not show yet. */
+function aheadOfPull(
+  workspace: ThreadWorkspace | undefined,
+  work: ThreadWork | undefined,
+  pull: PullRequestSummary,
+): boolean {
+  if ((workspace?.changes ?? null) !== null) return true;
+  return work != null && work.head !== null && work.head !== pull.headSha;
+}
+
+/** Whether the thread has work of its own that is nowhere else. */
+export function hasWork(
+  workspace: ThreadWorkspace | undefined,
+  work: ThreadWork | undefined,
+): boolean {
+  return (
+    (workspace?.changes ?? null) !== null ||
+    (workspace?.kind === 'worktree' && (work?.ahead ?? 0) > 0) ||
+    (work?.folder ?? null) !== null
+  );
+}
+
+/** When the thread's work reached its base, while nothing was added to it since; else null. */
+export function mergedAt(
+  workspace: ThreadWorkspace | undefined,
+  work: ThreadWork | undefined,
+): number | null {
+  if (work === undefined || (workspace?.changes ?? null) !== null) return null;
+  const { merged, pull } = work;
+  // A squashed merge leaves the branch's own commits outside the base: the pull request's word
+  // counts while the branch still stands where it was merged.
+  if (pull?.state === 'merged' && (work.head === null || work.head === pull.headSha)) {
+    return pull.mergedAt ?? pull.updatedAt;
+  }
+  if (merged !== null && (work.ahead ?? 0) === 0) return merged.at;
+  return null;
+}
+
+/** What a thread at rest needs from the person; null when it needs nothing. */
+export function needOf(
+  thread: Thread,
+  workspace: ThreadWorkspace | undefined,
+  work: ThreadWork | undefined,
+  continuing: boolean,
+): Need | null {
+  const attention = attentionOf(thread, workspace);
+  if (thread.archivedAt !== null || attention === 'working') return null;
+  if (thread.state === 'waiting') return 'ask';
+  if (workspace?.state === 'failed') return 'folder';
+  if (thread.state === 'failed') return continuing ? null : 'failed';
+  if (work === undefined) return null;
+  if (work.unfinished) return 'unfinished';
+  const { checks } = work;
+  const failing =
+    checks !== null &&
+    checks.state === 'done' &&
+    checks.failed.length > 0 &&
+    checks.sentAt === null;
+  if (failing && mergedAt(workspace, work) === null && hasWork(workspace, work)) return 'checks';
+  const pull = openPull(work);
+  // What was done since is not on the code host yet: sending it comes first.
+  if (pull === null || aheadOfPull(workspace, work, pull)) return null;
+  if (pull.mergeable === false || pull.mergeableState === 'dirty') return 'pullConflicts';
+  if (pull.checks.state === 'failed') return 'pullChecks';
+  if (pull.reviewDecision === 'changesRequested') return 'pullReview';
+  return null;
+}
+
+const startOfDay = (now: number): number => new Date(now).setHours(0, 0, 0, 0);
+
+function stageOf(
+  thread: Thread,
+  workspace: ThreadWorkspace | undefined,
+  work: ThreadWork | undefined,
+  continuing: boolean,
+  now: number,
+): { stage: Stage; need: Need | null } | null {
+  const merged = mergedAt(workspace, work);
+  const today = merged !== null && merged >= startOfDay(now);
+  if (thread.archivedAt !== null) return today ? { stage: 'merged', need: null } : null;
+  const need = needOf(thread, workspace, work, continuing);
+  if (need !== null) return { stage: 'needs', need };
+  if (attentionOf(thread, workspace) === 'working' || continuing) {
+    return { stage: 'working', need: null };
+  }
+  if (merged !== null) return today ? { stage: 'merged', need: null } : null;
+  const pull = openPull(work);
+  if (pull !== null) {
+    return { stage: aheadOfPull(workspace, work, pull) ? 'ready' : 'pull', need: null };
+  }
+  return hasWork(workspace, work) ? { stage: 'ready', need: null } : null;
+}
+
+/**
+ * The order in which things that wait are taken: what holds an agent up first (it asked, and
+ * stands still until it is answered), and among equals the one that has waited longest.
+ */
+const NEED_ORDER: Readonly<Record<Need, number>> = {
+  ask: 0,
+  failed: 1,
+  folder: 1,
+  unfinished: 1,
+  checks: 1,
+  pullConflicts: 2,
+  pullChecks: 2,
+  pullReview: 2,
+};
+
+export const byNeed = (a: Line, b: Line): number =>
+  NEED_ORDER[a.need ?? 'pullReview'] - NEED_ORDER[b.need ?? 'pullReview'] ||
+  a.at - b.at ||
+  (a.thread.id < b.thread.id ? -1 : 1);
+
+const latest = (a: { readonly at: number }, b: { readonly at: number }): number => b.at - a.at;
+
+export function boardOf(input: BoardInput): Board {
+  const { threads, workspaces, works, groups, continuing, now } = input;
+  const needs: Line[] = [];
+  const ready: Line[] = [];
+  const pull: Line[] = [];
+  const working: Line[] = [];
+  const merged: Line[] = [];
+  const compare: GroupLine[] = [];
+
+  /** Runs of one request, until one is kept: they are one line, not as many as there are tools. */
+  const runs = new Map<string, RunGroup>();
+  for (const group of groups.values()) {
+    for (const run of group.runs) {
+      if (run.threadId !== null && !run.kept) runs.set(run.threadId, group);
+    }
+  }
+  const busy = new Set<string>();
+  const seen = new Map<string, number>();
+
+  for (const thread of threads.values()) {
+    const workspace = workspaces.get(thread.id);
+    const work = works.get(thread.id);
+    const placed = stageOf(thread, workspace, work, continuing.has(thread.id), now);
+    const group = runs.get(thread.id);
+    if (group !== undefined && thread.archivedAt === null) {
+      const at = activityOf(thread, workspace);
+      seen.set(group.id, Math.max(seen.get(group.id) ?? 0, at));
+      if (placed?.stage === 'working' || placed?.need === 'ask') busy.add(group.id);
+      // Only what holds a run up is said of the run itself.
+      if (placed !== null && placed.need !== 'ask' && placed.stage !== 'working') continue;
+    }
+    if (placed === null) continue;
+    const { stage, need } = placed;
+    const at =
+      stage === 'merged'
+        ? (mergedAt(workspace, work) ?? 0)
+        : need === 'ask' || need === 'failed'
+          ? thread.updatedAt
+          : activityOf(thread, workspace);
+    const line: Line = { thread, workspace, work, stage, need, at };
+    if (stage === 'needs') needs.push(line);
+    else if (stage === 'ready') ready.push(line);
+    else if (stage === 'pull') pull.push(line);
+    else if (stage === 'working') working.push(line);
+    else merged.push(line);
+  }
+  for (const [groupId, at] of seen) {
+    const group = groups.get(groupId);
+    if (group !== undefined && !busy.has(groupId)) compare.push({ group, at });
+  }
+  return {
+    needs: needs.sort(byNeed),
+    ready: ready.sort(latest),
+    compare: compare.sort(latest),
+    pull: pull.sort(latest),
+    working: working.sort(latest),
+    merged: merged.sort(latest),
+  };
+}
+
+// ---------------------------------------------------------------------- next
+
+/** Where the person was in the order of what waits, so a skipped one is not met again at once. */
+export interface Cursor {
+  readonly threadId: string;
+  readonly order: number;
+  readonly at: number;
+}
+
+export const cursorOf = (line: Line): Cursor => ({
+  threadId: line.thread.id,
+  order: NEED_ORDER[line.need ?? 'pullReview'],
+  at: line.at,
+});
+
+/**
+ * The thread to go to: the first one waiting after the cursor, round to the beginning. The one on
+ * screen is passed over while another waits. Null when nothing waits elsewhere.
+ */
+export function nextNeed(
+  needs: readonly Line[],
+  onScreen: string | null,
+  cursor: Cursor | null,
+): Line | null {
+  const others = needs.filter((line) => line.thread.id !== onScreen);
+  if (cursor === null) return others[0] ?? null;
+  const after = others.find((line) => {
+    const place = cursorOf(line);
+    if (place.threadId === cursor.threadId) return false;
+    if (place.order !== cursor.order) return place.order > cursor.order;
+    return place.at !== cursor.at ? place.at > cursor.at : place.threadId > cursor.threadId;
+  });
+  return after ?? others.find((line) => line.thread.id !== cursor.threadId) ?? others[0] ?? null;
+}
+
+// ------------------------------------------------------------ what moves it on
+
+/** What takes a thread's finished work home from its line. */
+export type Home =
+  /** On the code host: a pull request, or the commits a pull request lacks. */
+  | 'open'
+  | 'push'
+  /** Into its base on this computer. */
+  | 'merge';
+
+/** The ways home of a line that is ready, the usual one for this project first. */
+export function waysHome(line: Line, hosted: boolean): readonly Home[] {
+  const { workspace, work } = line;
+  if (workspace?.kind !== 'worktree') return [];
+  if (openPull(work) !== null) return ['push'];
+  const ways: Home[] = [];
+  if (hosted) ways.push('open');
+  if (work?.base != null) ways.push('merge');
+  return ways;
+}
+
+/** Whether a pull request can be merged now, by what is known of it. */
+export function mergeable(pull: PullRequestSummary): boolean {
+  return (
+    pull.state === 'open' &&
+    !pull.draft &&
+    pull.mergeable === true &&
+    pull.checks.state !== 'failed' &&
+    pull.checks.state !== 'pending' &&
+    pull.reviewDecision !== 'changesRequested' &&
+    pull.reviewDecision !== 'reviewRequired' &&
+    pull.mergeableState !== 'blocked' &&
+    pull.mergeableState !== 'dirty'
+  );
+}

@@ -159,6 +159,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     removeThread: (params) => engine.removeThread(params),
     forkThread: (params) => engine.forkThread(params),
     items: (params) => engine.items(params),
+    itemsLike: (threadId, patterns, limit) => engine.itemsLike(threadId, patterns, limit),
     send: (params) => engine.send(params),
     sendAndWait: (params) => engine.sendAndWait(params),
     sendQueued: (params) => engine.sendQueued(params),

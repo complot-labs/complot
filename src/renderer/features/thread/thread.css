@@ -12,6 +12,18 @@
 /* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
 @layer properties, theme, base, components, utilities;
 
+/*
+ * Words found in the conversation (`finding.ts`): every match under a tint of the tone that asks
+ * for the eye, the one the keys are on in the tone whole with the ink made for it, as in a file.
+ */
+::highlight(thread-find) {
+  background-color: color-mix(in srgb, var(--warn) 28%, transparent);
+}
+::highlight(thread-find-on) {
+  background-color: var(--warn);
+  color: var(--on-warn);
+}
+
 @layer components {
   .th-root,
   .th-stage,

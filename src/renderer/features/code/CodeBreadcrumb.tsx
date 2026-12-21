@@ -3,6 +3,7 @@ import { useStrings } from '../../lib/i18n';
 import { useSetting } from '../../lib/settings';
 import { Breadcrumb } from '../../ui/Breadcrumb';
 import { useNamedByHeader } from '../shell';
+import { boardStrings } from './board/strings';
 import { groupTitle } from './compare/model';
 import { useGroups } from './compare/store';
 import { projectIdOf, titleOf } from './derive';
@@ -20,6 +21,7 @@ const PRODUCT = 'Complot';
  */
 export function CodeBreadcrumb() {
   const s = useStrings(codeStrings);
+  const board = useStrings(boardStrings);
   const data = useCodeData();
   const view = useView();
   const section = useSetting('workspace.section');
@@ -38,9 +40,11 @@ export function CodeBreadcrumb() {
   const title =
     group !== undefined
       ? groupTitle(group, data.threads, s.newThread)
-      : thread === undefined
-        ? null
-        : titleOf(thread, workspace, s.newThread);
+      : view.kind === 'board'
+        ? board.inProgress
+        : thread === undefined
+          ? null
+          : titleOf(thread, workspace, s.newThread);
   const headed = useNamedByHeader('code');
 
   useEffect(() => {

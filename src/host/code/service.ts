@@ -77,6 +77,10 @@ export type CodeTurnEvent =
 export interface CodeTurns {
   onTurn(listener: (event: CodeTurnEvent) => void): () => void;
   workspace(threadId: string): ThreadWorkspace | null;
+  turns(threadId: string): readonly TurnRecord[];
+  startThread(params: StartThreadParams): Promise<StartedThread>;
+  /** The thread's folder changed outside a turn: its count is read again. */
+  recountChanges(threadId: string): Promise<void>;
 }
 
 export interface CodeServiceOptions {

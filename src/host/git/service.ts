@@ -385,6 +385,22 @@ export class GitService {
     return this.#locks.has(key) && !this.#quiet.has(key);
   }
 
+  /**
+   * Runs another domain's own git steps (`host/work`) as the only action of the app in the
+   * working tree a folder belongs to. Refused while a thread works there (`git.folder_busy`).
+   */
+  async inFolder<T>(
+    folder: string,
+    label: string,
+    work: (git: GitRunner, paths: RepoPaths, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const { git, paths } = await this.#context(folder);
+    return this.#exclusive(paths.root, label, null, (signal) => {
+      this.#refuseIfHeld(paths.root);
+      return work(git, paths, signal);
+    });
+  }
+
   cancel(operationId: string): boolean {
     const operation = this.#operations.get(operationId);
     if (operation === undefined) return false;

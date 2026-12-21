@@ -22,7 +22,12 @@ import {
   report,
   revealFolder,
 } from './actions';
+import { goNext, upNext } from './board/actions';
+import { openBoard } from './board/store';
+import { boardStrings } from './board/strings';
 import { folderOf, groupThreads, listedThreads, neighbor } from './derive';
+import { openFind } from './find/store';
+import { findStrings } from './find/strings';
 import { setCodeKeyHandler } from './shortcuts';
 import { activeThreadId, codeData, screenControls, startSearch } from './state';
 import { codeStrings } from './strings';
@@ -87,10 +92,13 @@ function search(): void {
 setCodeKeyHandler((key, position) => {
   if (key === 'newThread') openNew();
   else if (key === 'search') search();
+  else if (key === 'find') openFind();
   else if (key === 'focusComposer') focusComposer();
   else if (key === 'stop') stop();
   else if (key === 'nextThread') step(1);
   else if (key === 'previousThread') step(-1);
+  else if (key === 'board') toCode(openBoard)();
+  else if (key === 'next') goNext();
   else {
     const id = listed()[position - 1];
     if (id !== undefined) openThread(id);
@@ -136,6 +144,24 @@ commandPalette.register(
     run: toCode(search),
   },
   {
+    id: 'code.board',
+    title: (language) => boardStrings[language].inProgress,
+    group: (language) => codeStrings[language].groupCode,
+    icon: 'list-checks',
+    shortcut: 'code.board',
+    keywords: ['progress', 'review', 'curso', 'revisar', 'pull request'],
+    run: toCode(openBoard),
+  },
+  {
+    id: 'code.next',
+    title: (language) => boardStrings[language].next,
+    group: (language) => codeStrings[language].groupCode,
+    icon: 'arrow-right',
+    shortcut: 'code.next',
+    when: () => upNext() !== null,
+    run: goNext,
+  },
+  {
     id: 'code.showArchived',
     title: (language) => codeStrings[language].showArchived,
     group: (language) => codeStrings[language].groupCode,
@@ -145,6 +171,15 @@ commandPalette.register(
       !getSetting('code.showArchived') &&
       [...codeData.get().threads.values()].some((thread) => thread.archivedAt !== null),
     run: () => void setSetting('code.showArchived', true),
+  },
+  {
+    id: 'code.find',
+    title: (language) => findStrings[language].findHere,
+    group: (language) => codeStrings[language].groupTool,
+    icon: 'search',
+    shortcut: 'code.find',
+    when: () => inCode() && current() !== null,
+    run: () => openFind(),
   },
   {
     id: 'code.focusComposer',

@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import type { Project } from '../../../shared/projects';
+import type { FoundWords } from '../../../shared/work';
 import { bridge } from '../../lib/bridge';
 import { useStrings } from '../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../lib/settings';
@@ -21,6 +22,7 @@ import { Keycap } from '../../ui/Keycap';
 import { List, Row } from '../../ui/Row';
 import { ScrollArea } from '../../ui/ScrollArea';
 import { SearchField } from '../../ui/SearchField';
+import { shell } from '../shell';
 import './code.css';
 import {
   addProject,
@@ -30,6 +32,8 @@ import {
   openThread,
   reorderProjects,
 } from './actions';
+import { openBoard, useBoard } from './board/store';
+import { boardStrings } from './board/strings';
 import { followGroups, runsByThread, useGroups } from './compare/store';
 import {
   groupThreads,
@@ -41,6 +45,10 @@ import {
   search,
   titleOf,
 } from './derive';
+import { openFind } from './find/store';
+import { findStrings } from './find/strings';
+import { useFoundWords } from './find/useFoundWords';
+import './find/find.css';
 import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
 import { RemovalQuestion } from './sidebar/RemovalQuestion';
 import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
@@ -72,6 +80,9 @@ export function CodeSidebar() {
   followGroups();
   followRemovals();
   const s = useStrings(codeStrings);
+  const b = useStrings(boardStrings);
+  const f = useStrings(findStrings);
+  const board = useBoard();
   const data = useCodeData();
   const current = useView();
   const ui = useStore(sidebarUi);
@@ -101,6 +112,8 @@ export function CodeSidebar() {
     () => grouped.working.filter((thread) => !runs.byThread.has(thread.id)),
     [grouped.working, runs.byThread],
   );
+  // What waits for the person, as the screen this row opens lists it: one number, one list.
+  const waits = board.needs.length;
   const projects = useMemo(
     () => new Map(data.projects.map((project) => [project.id, project])),
     [data.projects],
@@ -151,10 +164,28 @@ export function CodeSidebar() {
     [ui.searching, data, query, s.newThread],
   );
   const searching = ui.searching && query.trim() !== '';
+  // Words inside the conversations, for the threads whose title did not match already.
+  const words = useFoundWords(ui.searching ? query : '');
+  const found = useMemo(() => {
+    const titled = new Set(hits.flatMap((hit) => (hit.kind === 'thread' ? [hit.thread.id] : [])));
+    return words.filter((entry) => !titled.has(entry.threadId) && data.threads.has(entry.threadId));
+  }, [words, hits, data.threads]);
+  const rows = hits.length + found.length;
   const closeSearch = (): void => {
     setQuery('');
     setActive(0);
     stopSearch();
+  };
+  const openFound = (entry: FoundWords): void => {
+    const asked = query;
+    closeSearch();
+    openThread(entry.threadId);
+    openFind(entry, asked.trim());
+  };
+  const openAt = (at: number): void => {
+    const entry = found[at - hits.length];
+    if (entry === undefined) openHit(hits[at]);
+    else openFound(entry);
   };
   const openHit = (hit: SearchHit | undefined): void => {
     if (hit === undefined) return;
@@ -169,12 +200,12 @@ export function CodeSidebar() {
       closeSearch();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      if (hits.length === 0) return;
+      if (rows === 0) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActive((at) => (at + step + hits.length) % hits.length);
+      setActive((at) => (at + step + rows) % rows);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      openHit(hits[Math.min(active, hits.length - 1)]);
+      if (rows > 0) openAt(Math.min(active, rows - 1));
     }
   };
 
@@ -321,6 +352,26 @@ export function CodeSidebar() {
               actions={<Keycap shortcut="code.search" />}
               onClick={startSearch}
             />
+            <Row
+              icon="list-checks"
+              title={s.needsYou}
+              selected={current.kind === 'board'}
+              trailing={
+                <span
+                  className="code-row-meta code-waiting"
+                  data-none={waits === 0 ? '' : undefined}
+                  role="img"
+                  aria-label={b.waitForYou(waits)}
+                >
+                  {waits}
+                </span>
+              }
+              actions={<Keycap shortcut="code.board" />}
+              onClick={() => {
+                openBoard();
+                shell.closeSidebarSheet();
+              }}
+            />
           </List>
         )}
       </div>
@@ -328,7 +379,7 @@ export function CodeSidebar() {
         {searching && (
           <List label={s.search}>
             <div id="code-search-results" className="contents">
-              {hits.length === 0 && <EmptyState size="sm" line={s.noResults} />}
+              {rows === 0 && <EmptyState size="sm" line={s.noResults} />}
               {hits.map((hit, index) =>
                 hit.kind === 'project' ? (
                   <Row
@@ -359,6 +410,28 @@ export function CodeSidebar() {
                   />
                 ),
               )}
+              {found.length > 0 && <GroupLabel>{f.inConversations}</GroupLabel>}
+              {found.map((entry, index) => {
+                const thread = data.threads.get(entry.threadId);
+                return thread === undefined ? null : (
+                  <button
+                    key={entry.threadId}
+                    type="button"
+                    className="code-found"
+                    data-active={hits.length + index === active ? '' : undefined}
+                    onClick={() => openFound(entry)}
+                  >
+                    <span className="code-found-title">
+                      {titleOf(thread, data.workspaces.get(thread.id), s.newThread)}
+                    </span>
+                    <span className="code-found-line">
+                      {entry.before}
+                      <b>{entry.match}</b>
+                      {entry.after}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </List>
         )}

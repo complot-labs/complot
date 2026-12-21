@@ -161,6 +161,12 @@ export class ChecksService {
     return this.#store.ofThread(threadId).map(asView);
   }
 
+  /** The checks of the thread's latest turn that has any. */
+  latest(threadId: string): TurnChecks | null {
+    const record = this.#store.latest(threadId);
+    return record === null ? null : asView(record);
+  }
+
   output(threadId: string, turnId: string): Readonly<Record<string, string>> {
     const record = this.#record(threadId, turnId);
     const current = this.#current;

@@ -44,6 +44,18 @@ export interface GhPull {
   readonly requested_teams?: readonly unknown[];
 }
 
+export interface GhIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly body?: string | null;
+  readonly html_url: string;
+  readonly user?: GhUser | null;
+  readonly labels?: readonly (string | { readonly name?: string | null })[];
+  readonly updated_at: string;
+  /** Present when the entry is a pull request: the service lists both together. */
+  readonly pull_request?: unknown;
+}
+
 export interface GhCheckRun {
   readonly id: number;
   readonly name: string;

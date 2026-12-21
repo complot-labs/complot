@@ -146,6 +146,24 @@
   .code-del {
     color: var(--diff-del);
   }
+  /* How many threads wait for the person: the number a glance looks for, quiet at zero. */
+  .code-waiting {
+    color: var(--warn);
+    font-weight: var(--weight-medium);
+    &[data-none] {
+      color: var(--text-3);
+      font-weight: var(--weight-regular);
+    }
+  }
+  /* The next thread that waits, by its name, above the message box. */
+  .code-next {
+    max-width: calc(var(--space-48) * 6);
+    & > .ui-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
   .code-dot {
     width: var(--space-6);
     height: var(--space-6);

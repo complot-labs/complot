@@ -158,6 +158,16 @@ export class ChecksStore {
     return rows.map(toRecord);
   }
 
+  /** The checks of a thread's latest turn that has any. */
+  latest(threadId: string): RunRecord | null {
+    const row = this.#db
+      .prepare(
+        `SELECT ${COLUMNS} FROM checks_runs WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(threadId) as Record<string, unknown> | undefined;
+    return row === undefined ? null : toRecord(row);
+  }
+
   /** Finished runs of the same folder at the same content, newest first. */
   sameContent(folder: string, tree: string): RunRecord[] {
     const rows = this.#db

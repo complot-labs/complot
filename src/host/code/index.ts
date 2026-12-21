@@ -73,6 +73,9 @@ export default defineDomain('code', {
     ctx.provide('code', {
       onTurn: (listener) => service.onTurn(listener),
       workspace: (id) => service.workspace(id),
+      turns: (id) => service.turns(id),
+      startThread: (params) => service.startThread(params),
+      recountChanges: (id) => service.recountChanges(id),
     });
     // A thread that goes on with another tool tells it where the work stands (`carry.ts`).
     const offCarry = sessions.addCarrySource?.((thread) => service.carry(thread));
