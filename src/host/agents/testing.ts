@@ -139,6 +139,8 @@ export async function makeCore(
     ownAppPort?: number;
     storeOrigin?: (domain: string) => string;
     storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+    /** Where a mailbox's servers are reached (stand-ins on this computer). */
+    mailServers?: CoreOptions['mailServers'];
     /** A listed service signed in to on an agent's computer (a stand-in). */
     site?: (service: string) => ListedSite | null;
     /** The person's projects and their changes (stand-ins). */
@@ -220,6 +222,7 @@ export async function makeCore(
     ...(options.ownAppPort === undefined ? {} : { ownAppPort: options.ownAppPort }),
     ...(options.storeOrigin === undefined ? {} : { storeOrigin: options.storeOrigin }),
     ...(options.storeSleep === undefined ? {} : { storeSleep: options.storeSleep }),
+    ...(options.mailServers === undefined ? {} : { mailServers: options.mailServers }),
     ...(options.site === undefined ? {} : { site: options.site }),
     ...(options.code === undefined ? {} : { code: () => options.code ?? null }),
     ...(options.watchFetch === undefined ? {} : { watchFetch: options.watchFetch }),

@@ -129,6 +129,7 @@ import { composeInstructions, purposeOf, type TeamMember } from './instructions'
 import { TeamLead } from './lead';
 import { type LegacyLookups, legacyOrigin } from './legacy';
 import { LifeAnswerError, lifeLine, publicRoutine, RoutineLives, runText } from './lives';
+import type { MailServers } from './mail';
 import { MEMORY_COUNT_LIMIT, MEMORY_TEXT_LIMIT, MemoryStore } from './memory';
 import { MessageStore } from './messages';
 import type { Fetch } from './oauth';
@@ -247,6 +248,8 @@ export interface CoreOptions {
   readonly storeOrigin?: (domain: string) => string;
   /** The wait after a store asked to slow down (tests make it instant). */
   readonly storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Where a mailbox's servers are reached (tests point them at stand-ins). */
+  readonly mailServers?: (service: string) => MailServers | null;
   /** A listed service signed in to on an agent's computer (tests point it at a stand-in). */
   readonly site?: (service: string) => ListedSite | null;
   /** How an address watch reads where there is no browser (tests point it at a stand-in). */
@@ -420,6 +423,7 @@ export class AgentsCore {
       ...(options.ownAppPort === undefined ? {} : { ownAppPort: options.ownAppPort }),
       ...(options.storeOrigin === undefined ? {} : { storeOrigin: options.storeOrigin }),
       ...(options.storeSleep === undefined ? {} : { storeSleep: options.storeSleep }),
+      ...(options.mailServers === undefined ? {} : { mailServers: options.mailServers }),
     });
     this.sites = new SiteSignIns({
       apps: this.apps,

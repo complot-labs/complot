@@ -305,6 +305,22 @@ export class AppStore {
     return this.get(id) as ConnectedApp;
   }
 
+  /**
+   * A mailbox's address, once its service took it with the app password
+   * given. What was sealed for it before is replaced by the caller.
+   */
+  setAccount(id: string, account: string, now: number): ConnectedApp {
+    const row = this.#row(id);
+    if (row === null) throw new AppError('No such app');
+    const before = JSON.parse(row.transport) as AppTransport;
+    if (before.kind !== 'key') throw new AppError('This app is not a mailbox');
+    const transport: AppTransport = { ...before, account };
+    this.#db
+      .prepare('UPDATE agents_apps SET transport = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(transport), now, id);
+    return this.get(id) as ConnectedApp;
+  }
+
   /** The app a listed service was connected as with a key, if it is. */
   ofServiceKey(service: string): ConnectedApp | null {
     return (

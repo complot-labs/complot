@@ -8,12 +8,15 @@
  * through the tool hub (`remote`), never with its token or its key. A service
  * that lets in only apps registered with it is signed in to through the
  * person's own app: its client ID travels with the app, its secret only in
- * memory until the sign-in worked, then sealed with the tokens.
+ * memory until the sign-in worked, then sealed with the tokens. A mailbox
+ * reached through the app's own mail connector is kept as a key is: its app
+ * password sealed once the service took it, a refusal later lapsing it.
  */
 import { randomBytes } from 'node:crypto';
 import type { Logger } from '../../node/log';
 import type {
   AppKeyFailure,
+  AppMailFailure,
   AppSignIn,
   AppSignReason,
   AppSignState,
@@ -23,6 +26,15 @@ import type {
 import { catalogApp, OWN_APP_PORT } from '../../shared/app-catalog';
 import type { RemoteApp, RemoteTool } from '../tools/remote';
 import { AppError, type AppStore } from './apps';
+import {
+  MAIL_LAPSES,
+  MailClient,
+  MailError,
+  type MailServers,
+  mailFailure,
+  mailOf,
+  serversOf,
+} from './mail';
 import {
   type AuthServer,
   authorizationUrl,
@@ -97,6 +109,8 @@ export interface AccountsOptions {
   readonly storeOrigin?: (domain: string) => string;
   /** The wait after a store asked to slow down (a test makes it instant). */
   readonly storeSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Where a mailbox's servers are reached (the service's own; a test points them at stand-ins). */
+  readonly mailServers?: (service: string) => MailServers | null;
 }
 
 /** How a first answer with a key ended: the server's tools, or why it did not answer them. */
@@ -108,6 +122,11 @@ export type KeyCheck =
 export type StoreCheck =
   | { readonly tools: readonly RemoteTool[] }
   | { readonly failed: AppStoreFailure; readonly detail: string | null };
+
+/** How a first sign-in to a mailbox ended: its tools, or why it did not sign in. */
+export type MailCheck =
+  | { readonly tools: readonly RemoteTool[] }
+  | { readonly failed: AppMailFailure };
 
 const KEY_CHECK_MS = 10_000;
 
@@ -297,6 +316,55 @@ export class Accounts {
     return { tools };
   }
 
+  /**
+   * Gives a mailbox reached through the app's own mail connector the address
+   * and app password the person typed: the service is signed in to with them
+   * once first, and only what it took is kept (the address beside the app,
+   * the app password sealed). Anything else comes back as the reason, and the
+   * app stays as it was.
+   */
+  async takeMail(
+    appId: string,
+    address: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<MailCheck> {
+    const app = this.#require(appId);
+    const mailbox = mailOf(app);
+    if (mailbox === null) throw new AppError('This app is not a mailbox');
+    const servers = this.#mailServers(mailbox.service);
+    const probe = new MailClient(address, async () => password, servers, {
+      timeoutMs: this.#o.keyCheckMs ?? KEY_CHECK_MS,
+    });
+    const started = this.#o.now();
+    let tools: readonly RemoteTool[];
+    try {
+      tools = await probe.check(signal);
+    } catch (error) {
+      if (error instanceof MailError) return { failed: error.reason };
+      if (signal.aborted) throw error;
+      return { failed: 'unreachable' };
+    }
+    try {
+      this.#o.apps.setAccount(appId, address, this.#o.now());
+      await this.#o.apps.sealSignIn(appId, { key: password });
+    } catch {
+      return { failed: 'storage' };
+    }
+    this.#keys.set(appId, password);
+    this.#clients.get(appId)?.reset();
+    this.#clients.delete(appId);
+    this.#o.apps.recordTest(appId, {
+      ok: true,
+      tools: tools.map((tool) => tool.name),
+      error: null,
+      at: started,
+      ms: this.#o.now() - started,
+    });
+    this.#set(appId, 'connected', null, null, [servers.imap.host, servers.smtp.host]);
+    return { tools };
+  }
+
   stop(): void {
     for (const controller of this.#pending.values()) controller.abort();
     this.#pending.clear();
@@ -468,6 +536,11 @@ export class Accounts {
 
   #client(app: ConnectedApp): AppClient {
     let client = this.#clients.get(app.id);
+    const mailbox = mailOf(app);
+    if (client === undefined && mailbox !== null) {
+      client = this.#mailClient(app.id, mailbox.address, mailbox.service);
+      this.#clients.set(app.id, client);
+    }
     const store = storeOf(app);
     if (client === undefined && store !== null) {
       client = this.#storeClient(app.id, store);
@@ -527,6 +600,29 @@ export class Accounts {
     };
   }
 
+  /** A mailbox's connector, with its sealed app password; a refusal of it lapses the mailbox. */
+  #mailClient(appId: string, address: string, service: string): AppClient {
+    const mail = new MailClient(address, () => this.#key(appId), this.#mailServers(service));
+    const said = (error: unknown): never => {
+      if (error instanceof MailError && MAIL_LAPSES.has(error.reason)) {
+        throw new RemoteError('lapsed', error.message);
+      }
+      // Anything else is said to the model as it is: a server busy or out of reach, a step refused.
+      throw error;
+    };
+    return {
+      tools: (signal, fresh) => mail.tools(signal, fresh).catch(said),
+      call: (name, input, signal) => mail.call(name, input, signal).catch(said),
+      reset: () => mail.reset(),
+    };
+  }
+
+  #mailServers(service: string): MailServers {
+    const servers = (this.#o.mailServers ?? serversOf)(service);
+    if (servers === null) throw mailFailure('unreachable');
+    return servers;
+  }
+
   #shop(
     domain: string,
     credential: () => Promise<StoreCredential>,
@@ -565,11 +661,13 @@ export class Accounts {
     const current = this.#o.apps.get(app.id);
     if (current === null) throw new Error(`${app.name} is no longer connected`);
     const words = (): string =>
-      storeOf(current) !== null
-        ? storeLapsedWords(current.name)
-        : current.transport.kind === 'key'
-          ? keyLapsedWords(current.name)
-          : lapsedWords(current.name);
+      mailOf(current) !== null
+        ? mailLapsedWords(current.name)
+        : storeOf(current) !== null
+          ? storeLapsedWords(current.name)
+          : current.transport.kind === 'key'
+            ? keyLapsedWords(current.name)
+            : lapsedWords(current.name);
     if (current.signIn?.state !== 'connected') throw new Error(words());
     try {
       return await work();
@@ -700,6 +798,11 @@ export class Accounts {
 /** What an agent's call reads when the app's key is no longer taken. */
 export function keyLapsedWords(name: string): string {
   return `${name} no longer takes its key. Tell the person it needs a new key in Settings › Apps; until then ${name} cannot be used.`;
+}
+
+/** What an agent's call reads when a mailbox no longer takes its app password. */
+export function mailLapsedWords(name: string): string {
+  return `${name} no longer takes its app password. Tell the person to connect it again in Settings › Apps with a new app password; until then ${name} cannot be used.`;
 }
 
 /** What an agent's call reads when a store no longer lets the app in. */

@@ -29,6 +29,7 @@ import {
 import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
+import { connectMail, type MailTarget } from './app-mail';
 import { connectStore, type StoreGiven, type StoreTarget } from './app-stores';
 import { AppError, grantTarget, toolAppsListing } from './apps';
 import { AgentsCore, AgentsError } from './core';
@@ -918,6 +919,21 @@ export default defineDomain('agents', {
             { apps: core.apps, accounts: core.accounts, now: Date.now },
             target,
             given,
+            AbortSignal.timeout(30_000),
+          );
+          appsChanged();
+          return result;
+        });
+      },
+      connectMail: (params) => {
+        const p = obj(params);
+        return guard(async () => {
+          const target: MailTarget =
+            p.id !== undefined ? { id: id(p.id) } : { service: id(p.service, 'service') };
+          const result = await connectMail(
+            { apps: core.apps, accounts: core.accounts, now: Date.now },
+            target,
+            { address: str(p.address, 'address', 300), password: str(p.password, 'password', 300) },
             AbortSignal.timeout(30_000),
           );
           appsChanged();
