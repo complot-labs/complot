@@ -71,6 +71,7 @@ import type {
   SessionContribution,
   SessionContributor,
   SessionsEvent,
+  TurnNote,
   TurnOutcome,
 } from './service';
 import type { SessionStore, ThreadRecord } from './store';
@@ -245,6 +246,7 @@ export class SessionEngine {
   readonly #runtimes = new Map<string, Runtime>();
   readonly #listeners = new Set<Listener>();
   readonly #contributors = new Set<SessionContributor>();
+  readonly #turnNotes = new Set<TurnNote>();
   readonly #carrySources = new Set<CarrySource>();
   readonly #befores = new Set<BeforeMessage>();
   readonly #guards = new Set<SendGuard>();
@@ -1182,6 +1184,21 @@ export class SessionEngine {
     return () => this.#contributors.delete(contributor);
   }
 
+  addTurnNote(note: TurnNote): () => void {
+    this.#turnNotes.add(note);
+    return () => this.#turnNotes.delete(note);
+  }
+
+  /** What the thread's owner adds behind a message; nothing behind a command, which it would become part of. */
+  #noted(threadId: string, text: string): string {
+    if (this.#turnNotes.size === 0 || /^\s*\/\S/.test(text)) return text;
+    const thread = this.#toThread(this.#requireThread(threadId));
+    const notes = [...this.#turnNotes]
+      .map((note) => note(thread))
+      .filter((note): note is string => note !== null && note !== '');
+    return [text, ...notes].join('\n\n');
+  }
+
   addCarrySource(source: CarrySource): () => void {
     this.#carrySources.add(source);
     return () => this.#carrySources.delete(source);
@@ -1529,9 +1546,9 @@ export class SessionEngine {
       ...before.flatMap((entry) => (entry.note === null ? [] : [entry.note])),
     ];
     try {
-      await session.send(
-        notes.length === 0 ? told : { ...told, text: [...notes, told.text].join('\n\n') },
-      );
+      // What the domains say with it stands before the words; what only moves (the time), behind.
+      const text = [...notes, this.#noted(runtime.threadId, told.text)].join('\n\n');
+      await session.send({ ...told, text });
       for (const entry of before) entry.taken?.();
     } catch (error) {
       runtime.untold.unshift(...untold);
@@ -1599,6 +1616,9 @@ export class SessionEngine {
         instructions: extras.instructions,
         toolServers: extras.toolServers,
         additionalDirectories: extras.additionalDirectories,
+        ...(extras.withoutPersonSetup && status?.capabilities.includes('ownSetup') === true
+          ? { withoutPersonSetup: true }
+          : {}),
         onEvent: (event) => {
           if (runtime.generation !== generation && event.type !== 'session') return;
           this.#onEvent(runtime, event);
@@ -1633,6 +1653,7 @@ export class SessionEngine {
     toolServers: ToolServerRef[];
     env: Record<string, string>;
     additionalDirectories: string[];
+    withoutPersonSetup: boolean;
   }> {
     const thread = this.#toThread(record);
     const parts: SessionContribution[] = [];
@@ -1659,6 +1680,7 @@ export class SessionEngine {
       additionalDirectories: [
         ...new Set(parts.flatMap((part) => part.additionalDirectories ?? [])),
       ],
+      withoutPersonSetup: parts.some((part) => part.withoutPersonSetup === true),
     };
   }
 

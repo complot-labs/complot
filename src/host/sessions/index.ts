@@ -168,6 +168,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     limits: () => engine.limits(),
     generate: (request) => engine.generate(request),
     addContributor: (contributor) => engine.addContributor(contributor),
+    addTurnNote: (note) => engine.addTurnNote(note),
     addSendGuard: (guard) => engine.addSendGuard(guard),
     addRequestScreen: (screen) => engine.addRequestScreen(screen),
     ask: (threadId, request, signal) => engine.ask(threadId, request, signal),
