@@ -13,7 +13,7 @@ import { chooseThread, selectAgent } from './store';
 
 /** The timeline of an agent's conversation, with the choices of a turn that stopped on a plan limit. */
 export function AgentTimeline(props: ComponentProps<typeof Timeline>) {
-  const limitActions = useLimitActions(props.threadId);
+  const limitActions = useLimitActions(props.threadId, props.items);
   const media = useMediaActions(props.threadId);
   return <Timeline {...props} {...limitActions} {...media} />;
 }

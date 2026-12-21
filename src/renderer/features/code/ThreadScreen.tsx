@@ -37,7 +37,7 @@ import {
   type ProviderPick,
 } from '../composer';
 import { EnvironmentCards } from '../environment';
-import { ContinuingLine, useContinuation } from '../limits';
+import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
@@ -322,19 +322,26 @@ function Screen() {
       key,
       values: { ...(now.key === key ? now.values : {}), [controlId]: value },
     }));
-    host
-      .call('sessions.updateThread', {
-        id: thread.id,
-        controls: { [controlId]: value },
-        title: null,
-        cwd: null,
-        archived: null,
-        unread: null,
-      })
-      .catch((error: unknown) => {
-        setPicked({ key, values: {} });
-        report(error);
-      });
+    // Another model goes on in the same thread, which says so in one quiet line, as a change of
+    // tool does. Changes reach the host in the order they were made (a model, then its effort).
+    const model = controls.find((control) => control.id === controlId)?.role === 'model';
+    const change = model
+      ? () => requestMove(thread.id, thread.providerId, value)
+      : () =>
+          inOrder(thread.id, () =>
+            host.call('sessions.updateThread', {
+              id: thread.id,
+              controls: { [controlId]: value },
+              title: null,
+              cwd: null,
+              archived: null,
+              unread: null,
+            }),
+          );
+    change().catch((error: unknown) => {
+      setPicked({ key, values: {} });
+      report(error);
+    });
   };
 
   // The same controls are reachable from the command palette.
@@ -1103,16 +1110,10 @@ function Screen() {
                 {...(thread === undefined
                   ? {}
                   : {
-                      // Another company's model: the conversation goes on there, with its brief.
+                      // Another tool's model: the same thread goes on there, in place. While a
+                      // turn runs, it finishes first and the thread's line says so.
                       onHandOff: ({ providerId, modelId }: ProviderPick) => {
-                        host
-                          .call('limits.handOff', {
-                            threadId: thread.id,
-                            providerId,
-                            model: modelId,
-                            reason: 'switch',
-                          })
-                          .then((result) => openThread(result.threadId), report);
+                        void moveThread(thread.id, providerId, modelId);
                       },
                     })}
                 onOpenProviderSettings={() => openSettings('accounts')}
