@@ -197,8 +197,8 @@ export default defineDomain('browser', {
     const offSessions = sessions.subscribe((event: SessionsEvent) => {
       if (event.type === 'threadRemoved') tools.revoke(`thread:${event.threadId}`);
     });
-    // A side panel call that will act on nothing (a phone's hover, a covered press) is not asked
-    // about: it answers its own line.
+    // A side panel call that will act on nothing (a phone's hover or drag) is not asked about: it
+    // answers its own line.
     const offScreen =
       sessions.addRequestScreen?.((call) =>
         browserTools.screenPanel(call.threadId, call.tool, call.input),

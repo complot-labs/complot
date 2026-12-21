@@ -12,10 +12,7 @@
  * answers `packager-status:running` with the header
  * `X-React-Native-Project-Root` naming the folder it serves; with web support
  * installed it serves the web build at `/` and prints
- * `Web is waiting on http://localhost:8081`; its manifest (`GET /` asked as a
- * phone, `expo-platform: ios`) carries the address it announces for the local
- * network (`extra.expoClient.hostUri`), the one it prints as
- * `Metro waiting on exp://192.168.1.5:8081`.
+ * `Web is waiting on http://localhost:8081`.
  */
 
 export interface ExpoProject {
@@ -182,70 +179,6 @@ export function portsInUrls(urls: readonly string[]): number[] {
     if (port !== null && port < 65536 && !ports.includes(port)) ports.push(port);
   }
   return ports;
-}
-
-const HOST_PORT = /^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/;
-
-/** The address the manifest announces for the local network (`192.168.1.5:8081`), or null. */
-export function hostUriOf(manifest: unknown): string | null {
-  const root = record(manifest);
-  if (root === null) return null;
-  const extra = record(root.extra);
-  const candidates = [
-    record(extra?.expoClient)?.hostUri,
-    record(extra?.expoGo)?.debuggerHost,
-    root.hostUri,
-    root.debuggerHost,
-  ];
-  for (const value of candidates) {
-    if (typeof value === 'string' && HOST_PORT.test(value)) return value;
-  }
-  return null;
-}
-
-/**
- * The manifest out of the server's answer: plain JSON, or the JSON part of a
- * `multipart/mixed` answer (what the CLI sends a client that accepts it).
- */
-export function manifestOf(body: string, contentType: string | null): unknown {
-  const boundary = /boundary="?([^";]+)"?/i.exec(contentType ?? '')?.[1];
-  const parts = boundary === undefined ? [body] : body.split(`--${boundary}`);
-  for (const part of parts) {
-    const start = part.indexOf('{');
-    const end = part.lastIndexOf('}');
-    if (start < 0 || end <= start) continue;
-    try {
-      return JSON.parse(part.slice(start, end + 1));
-    } catch {
-      // not this part
-    }
-  }
-  return null;
-}
-
-/** The link Expo's phone app opens for an announced address. */
-export function expoLink(hostUri: string): string {
-  return `exp://${hostUri}`;
-}
-
-/** `127.0.0.1:8081`, `localhost:8081`: this computer only, an address no phone can open. */
-export function isLoopback(hostUri: string): boolean {
-  return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)(:|$)/i.test(hostUri);
-}
-
-/**
- * The last `exp://` address a terminal printed whole (a delimiter after it) that a phone can
- * open, or null.
- */
-export function linkInLines(lines: readonly string[]): string | null {
-  let found: string | null = null;
-  for (const line of lines) {
-    for (const match of line.matchAll(/\bexp:\/\/([A-Za-z0-9.-]+(?::\d{1,5})?)(?=[\s'")\]>]|$)/g)) {
-      const hostUri = match[1] as string;
-      if (!isLoopback(hostUri)) found = expoLink(hostUri);
-    }
-  }
-  return found;
 }
 
 /**

@@ -201,12 +201,9 @@ describe('the side panel’s pages, as its agent sees them', () => {
     };
     const device = {
       dockTabId: 'd1',
-      source: 'web',
       model: '',
       orientation: 'portrait',
       pageTabId: 'e9',
-      serial: null,
-      want: null,
       sessionId: null,
     };
     expect(panelPages(panel)).toEqual([
@@ -217,30 +214,24 @@ describe('the side panel’s pages, as its agent sees them', () => {
     expect(panelPages(null)).toEqual([]);
   });
 
-  it('name each Device tab, with what it shows and what it started', () => {
+  it('name each Device tab, with the phone it draws and what it started', () => {
     const tab = (id: string, state: Record<string, unknown>) =>
       ({ id, kind: 'device', state }) as const;
     const pages = panelPages({
       tabs: [
-        tab('d1', {
-          source: 'android',
-          serial: 'emulator-5554',
-          sessionId: 't1',
-          orientation: 'landscape',
-        }),
-        tab('d2', { source: 'web', model: 'pixel-10', tabId: 'e3' }),
+        tab('d1', { sessionId: 't1', orientation: 'landscape' }),
+        tab('d2', { model: 'pixel-10', tabId: 'e3' }),
       ],
       activeId: 'd1',
       closed: [],
       width: null,
       open: true,
     });
-    expect(pages.map((page) => [page.tabId, page.shown, page.device?.source])).toEqual([
-      ['device', true, 'android'],
-      ['device-2', false, 'web'],
+    expect(pages.map((page) => [page.tabId, page.shown, page.device?.model])).toEqual([
+      ['device', true, ''],
+      ['device-2', false, 'pixel-10'],
     ]);
     expect(pages[0]?.device).toMatchObject({
-      serial: 'emulator-5554',
       sessionId: 't1',
       orientation: 'landscape',
       pageTabId: null,

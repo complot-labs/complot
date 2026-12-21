@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   bezelAt,
+  DEFAULT_PHONE,
   type DeviceSpec,
   fitScale,
   frameOf,
@@ -15,8 +16,7 @@ import { useStrings } from '../../../lib/i18n';
 import { useWindowVisibility } from '../../../lib/visibility';
 import { EmptyState } from '../../../ui/EmptyState';
 import { IconButton } from '../../../ui/IconButton';
-import { Menu, MenuRadioGroup, MenuRadioItem } from '../../../ui/Menu';
-import { Popover } from '../../../ui/Popover';
+import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../../ui/Menu';
 import { BrowserView } from '../../browser/BrowserView';
 import { useBrowserTab } from '../../browser/views';
 import { useInstallOffer } from '../../code/install';
@@ -26,17 +26,16 @@ import { LookReason, SidePointer } from '../browser/Looking';
 import { useCoverWhenOverlapped } from '../browser/useCoverWhenOverlapped';
 import type { DockTabProps } from '../kinds';
 import { Loading, PreparingWorkspace } from '../parts/Waiting';
-import { AndroidSource } from './AndroidSource';
-import { SourceMenu, useRoom, Waits } from './parts';
-import { useProject } from './projects';
-import { ScanCode } from './ScanCode';
+import { useRoom, Waits } from './parts';
+import { pickPhone, useProject, useProjectPhone } from './projects';
 import { useExpoServer } from './server';
 import { readDeviceState } from './sources';
 import { deviceStrings } from './strings';
 import './device-tab.css';
 
 /**
- * The Device tab: the thread's Expo app on a drawn phone. It finds the
+ * The Device tab: the web build of the thread's Expo app on a drawn phone, an
+ * iPhone or an Android phone, as the person picks per project. It finds the
  * project's dev server by itself; when none answers, one press starts it in
  * a terminal tab the person sees and can stop. Only while it is in front does
  * it look at the server (and only while the window is shown); the phone's page
@@ -54,9 +53,8 @@ export default function DeviceTab({ tab, context, remember }: DockTabProps) {
       </div>
     );
   }
-  const Source = readDeviceState(tab.state).source === 'android' ? AndroidSource : WebSource;
   return (
-    <Source
+    <WebSource
       tabId={tab.id}
       raw={tab.state}
       context={context}
@@ -65,9 +63,6 @@ export default function DeviceTab({ tab, context, remember }: DockTabProps) {
     />
   );
 }
-
-/** How soon the link is asked again while the server has not given one. */
-const LINK_RETRY_MS = 3000;
 
 /** The page of the device's own browser: opened the first time it is needed, again if it closed. */
 function useDevicePage(
@@ -92,7 +87,7 @@ function useDevicePage(
   return gone || page === undefined ? null : tabId;
 }
 
-export interface WebSourceProps {
+interface WebSourceProps {
   readonly tabId: string;
   readonly raw: Readonly<Record<string, unknown>>;
   readonly context: ThreadContext;
@@ -120,11 +115,16 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   const stopped = status !== undefined && status.state === 'stopped' && !waiting;
   const offer = useInstallOffer({ root, context, on: shown && stopped, onInstalled: start });
   const page = useDevicePage(state.tabId, running && project.web, remember);
-  const model = phoneById(state.model);
-  const port = running ? status.port : null;
-  const link = useLink(root, port, state.sessionId, shown);
+  // The project's phone, as the person last picked it in any thread of it; the tab keeps the
+  // same in its own state, so the thread's agent is told the phone that is drawn.
+  const projectPhone = useProjectPhone(context);
+  const model = phoneById(projectPhone ?? state.model ?? DEFAULT_PHONE);
+  useEffect(() => {
+    if (projectPhone != null && projectPhone !== state.model) remember({ model: projectPhone });
+  }, [projectPhone, state.model, remember]);
 
-  const phoneShown = running && project.web && page !== null;
+  // Drawn once the project's phone is known: a phone that changed after it showed would jump.
+  const phoneShown = running && project.web && page !== null && projectPhone !== undefined;
   // The thread's agent turns the drawn phone as the person's own control does.
   const orientation = state.orientation;
   useEffect(
@@ -141,6 +141,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   else if (phoneShown) {
     body = (
       <Phone
+        key={page}
         pageId={page}
         threadId={context.threadId}
         url={status.url ?? ''}
@@ -195,7 +196,6 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
         <span className="dock-bar-title" title={root}>
           {project.name}
         </span>
-        <SourceMenu source="web" remember={remember} />
         {phoneShown && (
           <>
             <Menu
@@ -204,12 +204,21 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
             >
               <MenuRadioGroup<string>
                 value={model.id}
-                onValueChange={(id) => remember({ model: id })}
+                onValueChange={(id) => {
+                  remember({ model: id });
+                  pickPhone(context, id);
+                }}
               >
-                {PHONES.map((phone) => (
-                  <MenuRadioItem key={phone.id} value={phone.id} icon="smartphone">
-                    {phone.name}
-                  </MenuRadioItem>
+                {/* The iPhones, then the Android phones: one line between the two. */}
+                {PHONES.map((phone, index) => (
+                  <Fragment key={phone.id}>
+                    {index > 0 && PHONES[index - 1]?.platform !== phone.platform && (
+                      <MenuSeparator />
+                    )}
+                    <MenuRadioItem value={phone.id} icon="smartphone">
+                      {phone.name}
+                    </MenuRadioItem>
+                  </Fragment>
                 ))}
               </MenuRadioGroup>
             </Menu>
@@ -243,16 +252,6 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
             />
           </>
         )}
-        {link !== null && (
-          <Popover
-            align="end"
-            title={s.onYourPhone}
-            hideTitle
-            trigger={<IconButton label={s.onYourPhone} icon="qr-code" tooltipSide="top" />}
-          >
-            <ScanCode link={link} line={s.scanWith} />
-          </Popover>
-        )}
       </div>
       <LookReason threadId={context.threadId} />
       {body}
@@ -260,48 +259,28 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   );
 }
 
-/**
- * The link Expo's phone app opens for the server on a port. Asked again until one comes: the
- * server prints it a moment after it answers, and its manifest takes seconds to build.
- */
-function useLink(
-  cwd: string,
-  port: number | null,
-  sessionId: string | null,
-  active: boolean,
-): string | null {
-  const [link, setLink] = useState<{ readonly key: string; readonly value: string } | null>(null);
-  const key = `${cwd}|${port}|${sessionId}`;
-  const found = link !== null && link.key === key;
-  useEffect(() => {
-    if (port === null || found || !active) return;
-    let live = true;
-    let timer = 0;
-    const ask = (): void => {
-      host
-        .call('device.link', { cwd, port, sessionId })
-        .then((value) => {
-          if (!live) return;
-          if (value !== null) setLink({ key, value });
-          else timer = window.setTimeout(ask, LINK_RETRY_MS);
-        })
-        .catch(() => {
-          if (live) timer = window.setTimeout(ask, LINK_RETRY_MS);
-        });
-    };
-    ask();
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [cwd, port, sessionId, key, found, active]);
-  return found ? link.value : null;
+/** How long the room keeps its size before the page is first told it (an opening panel). */
+const SETTLE_MS = 160;
+
+/** The phone, its turn and its appearance: what the page lays out for, apart from its size. */
+const shapeOf = (spec: DeviceSpec): string =>
+  `${spec.model}|${spec.orientation}|${spec.appearance}`;
+const specKey = (spec: DeviceSpec): string => `${shapeOf(spec)}|${spec.scale}`;
+
+/** The page shows the server's web build (any path of it). */
+function onApp(pageUrl: string, url: string): boolean {
+  return url !== '' && pageUrl.startsWith(url.replace(/\/$/, ''));
 }
 
 /**
  * The phone: the black body, the glass and, on it, the page of the device's own
  * browser, told which phone it is on before it loads anything. Shrunk to fit
  * the panel, true size when there is room.
+ *
+ * The page comes on the glass once, when it was told the phone as it is drawn
+ * and has loaded the app: until then the glass stays unlit, in its place, so
+ * the first thing seen is the settled one. A note under the phone has a line
+ * of its own, there with or without words, so it never moves the phone.
  */
 function Phone({
   pageId,
@@ -320,75 +299,127 @@ function Phone({
   readonly appearance: DeviceSpec['appearance'];
 }) {
   const s = useStrings(deviceStrings);
-  const stage = useRef<HTMLDivElement>(null);
-  const room = useRoom(stage);
-  const covered = useCoverWhenOverlapped(stage, true);
+  const box = useRef<HTMLDivElement>(null);
+  const room = useRoom(box);
+  const covered = useCoverWhenOverlapped(box, true);
   const page = useBrowserTab(pageId);
-  const frame = frameOf(model, orientation);
-  const scale = room === null ? null : fitScale(model, orientation, room.width, room.height);
-  const [told, setTold] = useState<{ key: string; insets: boolean } | null>(null);
-  const toldKey = useRef<string | null>(null);
+  const wanted: DeviceSpec | null =
+    room === null
+      ? null
+      : {
+          model: model.id,
+          orientation,
+          appearance,
+          scale: fitScale(model, orientation, room.width, room.height),
+        };
+  const wantedKey = wanted === null ? null : specKey(wanted);
+  const [told, setTold] = useState<{ spec: DeviceSpec; insets: boolean } | null>(null);
+  const toldKey = told === null ? null : specKey(told.spec);
   // A page that did not take what it was told is told again, twice at most.
   const [attempt, setAttempt] = useState(0);
-  const key = `${pageId}|${model.id}|${orientation}|${appearance}`;
-
-  // Tell the page; a change of scale alone (the panel resized) waits for the panel to settle.
+  const latest = useRef(wanted);
+  latest.current = wanted;
+  // One word to the page at a time; what changed meanwhile goes when it answered.
+  const busy = useRef(false);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (scale === null) return;
-    const spec: DeviceSpec = { model: model.id, orientation, appearance, scale };
-    let live = true;
-    let retry = 0;
-    const timer = window.setTimeout(
-      () => {
-        host
-          .call('device.show', { tabId: pageId, spec })
-          .then((result) => {
-            if (!live) return;
-            toldKey.current = key;
-            setTold({ key, insets: result.insets });
-          })
-          .catch((error: unknown) => {
-            reportError('error', error);
-            if (live && attempt < 2)
-              retry = window.setTimeout(() => setAttempt((n) => n + 1), 1500);
-          });
-      },
-      toldKey.current === key ? 160 : 0,
-    );
+    mounted.current = true;
     return () => {
-      live = false;
-      window.clearTimeout(timer);
-      window.clearTimeout(retry);
+      mounted.current = false;
     };
-  }, [pageId, model.id, orientation, appearance, scale, key, attempt]);
+  }, []);
+
+  // Tell the page. The first word waits until the room keeps its size (an opening panel is told
+  // once, at its end); after it, every change goes at once, the newest when the page answered.
+  const first = told === null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `wantedKey` stands for `latest`
+  useEffect(() => {
+    const spec = latest.current;
+    if (spec === null || wantedKey === toldKey || busy.current) return;
+    const send = (): void => {
+      busy.current = true;
+      host
+        .call('device.show', { tabId: pageId, spec })
+        .then((result) => {
+          busy.current = false;
+          if (mounted.current) setTold({ spec, insets: result.insets });
+        })
+        .catch((error: unknown) => {
+          busy.current = false;
+          reportError('error', error);
+          if (attempt >= 2) return;
+          window.setTimeout(() => {
+            if (mounted.current) setAttempt((n) => n + 1);
+          }, 1500);
+        });
+    };
+    if (!first) {
+      send();
+      return;
+    }
+    const timer = window.setTimeout(send, SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pageId, wantedKey, toldKey, attempt]);
 
   // Once told, the page loads the server's web build (again only when it shows another address).
-  const ready = told !== null;
   const pageUrl = page?.url ?? null;
   useEffect(() => {
-    if (!ready || pageUrl === null || url === '') return;
-    if (pageUrl.startsWith(url.replace(/\/$/, ''))) return;
+    if (first || pageUrl === null || url === '' || onApp(pageUrl, url)) return;
     void host.call('browser.navigate', { tabId: pageId, url }).catch((error: unknown) => {
       reportError('error', error);
     });
-  }, [ready, pageUrl, url, pageId]);
+  }, [first, pageUrl, url, pageId]);
 
-  const bezel = scale === null ? 0 : bezelAt(model, scale);
-  const radius = scale === null ? 0 : frame.radius * scale;
+  // The page comes on the glass once, when it has the app (or says why it has not) and was told
+  // the phone as it is drawn now; from then on it stays, through its own loads.
+  const [lit, setLit] = useState(false);
+  const loaded =
+    page != null &&
+    !page.loading &&
+    (page.crashed || page.error !== null || (pageUrl !== null && onApp(pageUrl, url)));
+  useEffect(() => {
+    if (!lit && loaded && toldKey !== null && toldKey === wantedKey) setLit(true);
+  }, [lit, loaded, toldKey, wantedKey]);
+
+  // The phone follows the room as it changes size. Another phone or a turn is drawn when the page
+  // has it: until then the glass keeps the phone the page lays out for.
+  const drawn =
+    lit && told !== null && wanted !== null && shapeOf(told.spec) !== shapeOf(wanted)
+      ? told.spec
+      : wanted;
+  if (drawn === null) {
+    return (
+      <div className="dv-stage">
+        <div ref={box} className="dv-room" />
+        <p className="dv-note" />
+      </div>
+    );
+  }
+  const shape = phoneById(drawn.model);
+  const frame = frameOf(shape, drawn.orientation);
+  const bezel = bezelAt(shape, drawn.scale);
+  const radius = frame.radius * drawn.scale;
+  // Building: only while the glass waits for the app's first load.
+  const note =
+    !lit && told !== null && page?.loading === true
+      ? s.building
+      : told !== null && !told.insets
+        ? s.noInsets
+        : '';
   return (
-    <div ref={stage} className="dv-stage">
-      {scale !== null && (
+    <div className="dv-stage">
+      <div ref={box} className="dv-room">
         <div className="dv-phone" style={{ padding: bezel, borderRadius: radius + bezel }}>
           <div
             className="dv-screen"
             style={{
-              width: Math.round(frame.width * scale),
-              height: Math.round(frame.height * scale),
+              width: Math.round(frame.width * drawn.scale),
+              height: Math.round(frame.height * drawn.scale),
               borderRadius: radius,
             }}
           >
-            {ready && <BrowserView tabId={pageId} covered={covered} radius={Math.round(radius)} />}
-            {ready && (
+            {lit && <BrowserView tabId={pageId} covered={covered} radius={Math.round(radius)} />}
+            {lit && (
               <SidePointer
                 tabId={pageId}
                 threadId={threadId}
@@ -398,9 +429,8 @@ function Phone({
             )}
           </div>
         </div>
-      )}
-      {ready && page?.loading === true && <p className="dv-note">{s.building}</p>}
-      {told !== null && !told.insets && <p className="dv-note">{s.noInsets}</p>}
+      </div>
+      <p className="dv-note">{note}</p>
     </div>
   );
 }

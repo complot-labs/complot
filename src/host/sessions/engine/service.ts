@@ -72,9 +72,9 @@ export interface ScreenedCall {
 
 /**
  * Says that a call the person is about to be asked about acts on nothing whatever is answered:
- * it is certain to answer in a line of its own and change nothing (a press that would land on
- * another control, refused before it is made). The call then goes through without a card, and
- * the line is only logged. Return `null` to ask as usual, and for calls that are not yours.
+ * it is certain to answer in a line of its own and change nothing (a pointer's hover on a
+ * phone, which has none). The call then goes through without a card, and the line is only
+ * logged. Return `null` to ask as usual, and for calls that are not yours.
  */
 export type RequestScreen = (call: ScreenedCall) => Promise<string | null> | string | null;
 

@@ -1,17 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { request } from 'node:http';
-import { networkInterfaces } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import {
-  type AndroidBuildInfo,
-  type BuildSigns,
-  buildWords,
-  missingNativeLine,
-  readBuildSigns,
-} from '../../shared/android-build';
 import {
   type DeviceSpec,
   frameOf,
+  PHONES,
   parseSpec,
   phoneById,
   type ServerStatus,
@@ -19,12 +12,7 @@ import {
 } from '../../shared/device';
 import {
   type ExpoProject,
-  expoLink,
-  hostUriOf,
-  isLoopback,
   isRunningStatus,
-  linkInLines,
-  manifestOf,
   portsInUrls,
   projectRootOf,
   readExpoProject,
@@ -35,14 +23,13 @@ import { RpcError } from '../../shared/rpc/errors';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
-import { AndroidService, type AndroidServiceOptions } from './android/service';
 import { CHROME_TAG, chromeConfig, chromeScript, chromeUpdate } from './chrome';
-import { DeviceLooks, type DeviceLooksOptions } from './look';
+import { DeviceLooks } from './look';
 
 /**
  * The device domain: whether a thread's folder is an Expo app, whether its
- * dev server answers, the link its phone app opens, and telling a page of the
- * Device tab's own browser which phone it is on. It starts nothing: the
+ * dev server answers, telling a page of the Device tab's own browser which
+ * phone it is on, and which phone each project draws. It starts nothing: the
  * renderer starts the server in a terminal the person sees.
  */
 
@@ -66,14 +53,26 @@ export const deviceMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // The Android source left the Device tab: the folders it remembered go with it. This drops
+    // only that table of this domain, nothing else.
+    name: 'android-gone',
+    up: 'DROP TABLE IF EXISTS device_android;',
+  },
+  {
+    name: 'phone-per-project',
+    up: `
+      CREATE TABLE device_phone (
+        project TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 const FILE_LIMIT = 1024 * 1024;
 const STATUS_MS = 900;
-/** Expo's CLI builds its manifest on each ask: 13 to 29 s measured on a real project. */
-const MANIFEST_MS = 60_000;
-/** How long a look for the link waits on a manifest being asked; a later look picks it up. */
-const LINK_WAIT_MS = 1500;
 const CDP_MS = 8000;
 /**
  * A server that answered and then does not, while nothing says it ended: still running for
@@ -112,26 +111,6 @@ export async function detectProject(cwd: string): Promise<ExpoProject | null> {
     return null;
   }
   return readExpoProject({ root: cwd, manifest, appJson: await readJson(cwd, 'app.json'), names });
-}
-
-const CONFIG_SCRIPTS = ['app.config.ts', 'app.config.js', 'app.config.mjs', 'app.config.cjs'];
-
-/** The signs of a project that runs in its own build, from its files and its server's lines. */
-export async function projectBuildSigns(
-  cwd: string,
-  serverLines: readonly string[],
-): Promise<BuildSigns> {
-  let configText: string | null = null;
-  for (const name of CONFIG_SCRIPTS) {
-    configText = await readSmall(cwd, name);
-    if (configText !== null) break;
-  }
-  return readBuildSigns({
-    manifest: await readJson(cwd, 'package.json'),
-    appJson: await readJson(cwd, 'app.json'),
-    configText,
-    serverLines,
-  });
 }
 
 interface Answer {
@@ -198,47 +177,6 @@ const header = (answer: Answer, name: string): string | null => {
  * and names this folder. A server that names no folder (an older CLI) counts
  * only on a port the project itself gave or its terminal printed.
  */
-/**
- * This computer's address on the local network, the one a phone on the same network reaches:
- * a home or office range first (virtual adapters often sit elsewhere); null without a network.
- */
-export function lanAddress(): string | null {
-  const found: string[] = [];
-  for (const list of Object.values(networkInterfaces())) {
-    for (const entry of list ?? []) {
-      if (entry.family === 'IPv4' && !entry.internal) found.push(entry.address);
-    }
-  }
-  return (
-    found.find((address) => address.startsWith('192.168.')) ??
-    found.find((address) => address.startsWith('10.')) ??
-    found[0] ??
-    null
-  );
-}
-
-/**
- * The link the server gives a phone. Expo's CLI writes into its manifest the host it was asked
- * on (asked as localhost it answers 127.0.0.1), so it is asked as the computer's network address.
- */
-async function manifestLink(port: number): Promise<string | null> {
-  const lan = lanAddress();
-  if (lan === null) return null;
-  const answer = await getLocal(
-    port,
-    '/',
-    {
-      'expo-platform': 'ios',
-      accept: 'application/expo+json,application/json',
-      host: `${lan}:${port}`,
-    },
-    MANIFEST_MS,
-  );
-  if (answer === null) return null;
-  const hostUri = hostUriOf(manifestOf(answer.body, header(answer, 'content-type')));
-  return hostUri === null || isLoopback(hostUri) ? null : expoLink(hostUri);
-}
-
 export async function serves(root: string, port: number, trusted: boolean): Promise<boolean> {
   const answer = await getLocal(port, '/status', {}, STATUS_MS, 64 * 1024);
   if (answer === null || answer.status !== 200 || !isRunningStatus(answer.body)) return false;
@@ -251,8 +189,8 @@ export default defineDomain('device', {
   setup(ctx) {
     const terminal = ctx.service('terminal');
     const browser = ctx.service('browser');
-    /** Per page: the script that draws the system's pieces, and the spec last shown. */
-    const shown = new Map<string, { script: string | null; spec: DeviceSpec }>();
+    /** Per page: the script that draws the system's pieces, the spec last shown, the insets answer. */
+    const shown = new Map<string, { script: string | null; spec: DeviceSpec; insets: boolean }>();
     let engineMajor: number | null = null;
     let stopped = false;
 
@@ -265,38 +203,8 @@ export default defineDomain('device', {
       offBrowser();
     });
 
-    // The Android source: the SDK, its emulators and phones. Small values are kept in a table.
-    const memoryGet = ctx.db.prepare('SELECT value FROM device_android WHERE key = ?');
-    const memorySet = ctx.db.prepare(
-      `INSERT INTO device_android (key, value) VALUES (?, ?)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-    );
-    const android = new AndroidService({
-      log: ctx.log,
-      env: process.env,
-      emit: ((event: 'androidFrame' | 'androidVideo', payload: never) =>
-        ctx.emit(event, payload)) as AndroidServiceOptions['emit'],
-      memory: {
-        get: (key) => {
-          const row = memoryGet.get(key) as { value?: unknown } | undefined;
-          return typeof row?.value === 'string' ? row.value : null;
-        },
-        set: (key, value) => {
-          memorySet.run(key, value);
-        },
-      },
-    });
-    // A thread that goes takes the emulators it started with it.
-    const offSessions = ctx.service('sessions').subscribe((event) => {
-      if (event.type === 'threadRemoved') void android.release({ threadId: event.threadId });
-    });
-    ctx.onShutdown(async () => {
-      offSessions();
-      await android.shutdown();
-    });
     // A Code thread's agent looks at its Device tab and acts on it with the side panel's tools.
     const looks = new DeviceLooks({
-      android,
       serverWorking: (id) => {
         const session = id === null ? undefined : terminal.list().find((item) => item.id === id);
         return (
@@ -305,20 +213,11 @@ export default defineDomain('device', {
           (session.command !== null || (session.kind === 'task' && session.lastCommand === null))
         );
       },
-      emit: ((event: 'agentPointer' | 'agentRotate', payload: never) =>
-        ctx.emit(event, payload)) as DeviceLooksOptions['emit'],
-      log: ctx.log,
+      emit: (event, payload) => ctx.emit(event, payload),
       shrinkOf: (tabId) => shown.get(tabId)?.spec.scale ?? 1,
     });
     const offLooks = browser.setPanelDevices?.(looks);
     ctx.onShutdown(() => offLooks?.());
-    const serialOf = (params: unknown): string => {
-      const serial = v.nonEmpty(v.record(params).serial, 'serial', 100);
-      if (!/^[\w.:-]+$/.test(serial))
-        throw new RpcError('invalid_params', 'serial is not a device');
-      return serial;
-    };
-
     const cwdOf = (params: unknown): string => {
       const cwd = v.nonEmpty(v.record(params).cwd, 'cwd', 1000);
       if (!isAbsolute(cwd)) throw new RpcError('invalid_params', 'cwd must be an absolute path');
@@ -329,10 +228,6 @@ export default defineDomain('device', {
       return typeof value === 'string' && value !== '' && value.length <= 200 ? value : null;
     };
     const missing = new Set<string>();
-    /** Per terminal: the link it printed (it scrolls out of the recent lines; it stays true). */
-    const printedLinks = new Map<string, string>();
-    /** Per folder and port: the manifest's link, asked once (each ask costs the server seconds). */
-    const manifestLinks = new Map<string, Promise<string | null>>();
     /** Per folder: the port that last answered, when, and the terminal it was started in. */
     const answered = new Map<string, { port: number; at: number; sessionId: string | null }>();
     const sessionInfo = (id: string | null) => {
@@ -391,69 +286,6 @@ export default defineDomain('device', {
       if (session === null) return { state: 'stopped', port: null, url: null, words: [] };
       const words = serverWords(terminal.recentLines(session.id));
       return { state: working ? 'starting' : 'stopped', port: null, url: null, words };
-    };
-
-    /**
-     * Per folder: the server's line that said a native module of the project is missing, the
-     * certain sign that Expo Go cannot run it. Kept while the app runs: the line scrolls away.
-     * Per terminal: the latest such line it printed, heard as it is printed (a long error after
-     * it can push it out of the recent lines before the tab looks).
-     */
-    const refused = new Map<string, string>();
-    const heard = new Map<string, string>();
-    const offLines = terminal.onLine((id, text) => {
-      if (!/linked|native|TurboModule/i.test(text)) return;
-      const line = missingNativeLine([text]);
-      if (line !== null) heard.set(id, line);
-    });
-    ctx.onShutdown(offLines);
-    const signsOf = async (cwd: string, sessionId: string | null): Promise<BuildSigns> => {
-      const session = sessionInfo(sessionId);
-      const lines = session === null ? [] : [...terminal.recentLines(session.id)];
-      const said = session === null ? undefined : heard.get(session.id);
-      if (said !== undefined) lines.unshift(said);
-      const signs = await projectBuildSigns(cwd, lines);
-      if (signs.line !== null && !refused.has(cwd)) {
-        refused.set(cwd, signs.line);
-        ctx.log.info('device: Expo Go cannot run the project, a native module is missing');
-      }
-      return signs.reason === null && refused.has(cwd)
-        ? { ...signs, reason: 'native-module', line: refused.get(cwd) ?? null }
-        : signs;
-    };
-    const buildInfo = async (
-      cwd: string,
-      sessionId: string | null,
-      buildId: string | null,
-      serial: string | null,
-    ): Promise<AndroidBuildInfo> => {
-      const signs = await signsOf(cwd, sessionId);
-      const needed = signs.reason !== null;
-      let installed: boolean | null = null;
-      if (needed && serial !== null && signs.package !== null) {
-        installed = await android.installed(serial, signs.package).catch(() => null);
-      }
-      const java = needed ? ((await android.java())?.root ?? null) : null;
-      // The build's terminal: building while its one command has not ended.
-      const run =
-        buildId === null ? undefined : terminal.list().find((item) => item.id === buildId);
-      const building =
-        run !== undefined &&
-        run.status === 'running' &&
-        (run.command !== null || run.lastCommand === null);
-      const ended = run !== undefined && !building ? run.lastCommand : null;
-      const failed = ended !== null && ended.exitCode !== 0;
-      return {
-        reason: signs.reason,
-        package: signs.package,
-        installed,
-        java,
-        build: signs.build,
-        building,
-        since: building ? (run.command?.startedAt ?? run.createdAt) : null,
-        exitCode: ended?.exitCode ?? null,
-        words: failed && run !== undefined ? buildWords(terminal.recentLines(run.id)) : [],
-      };
     };
 
     /** One debugger command, bounded: a page that does not answer is an error, never a wait. */
@@ -523,8 +355,8 @@ export default defineDomain('device', {
         before.spec.orientation === spec.orientation &&
         before.spec.appearance === spec.appearance;
       if (same) {
-        shown.set(tabId, { script: before.script, spec });
-        return { insets: true };
+        shown.set(tabId, { script: before.script, spec, insets: before.insets });
+        return { insets: before.insets };
       }
       await send(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
       await send(tabId, 'Emulation.setEmitTouchEventsForMouse', {
@@ -600,7 +432,7 @@ export default defineDomain('device', {
           expression: `if (document.querySelector(${JSON.stringify(CHROME_TAG)})) { ${chromeUpdate(config)} } else { ${chromeScript(config)} }`,
         }).catch(() => undefined);
       }
-      shown.set(tabId, { script, spec });
+      shown.set(tabId, { script, spec, insets });
       return { insets };
     };
 
@@ -609,45 +441,15 @@ export default defineDomain('device', {
       `INSERT INTO device_seen (project, state, updated_at) VALUES (?, ?, ?)
        ON CONFLICT (project) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`,
     );
+    const phoneGet = ctx.db.prepare('SELECT model FROM device_phone WHERE project = ?');
+    const phoneSet = ctx.db.prepare(
+      `INSERT INTO device_phone (project, model, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (project) DO UPDATE SET model = excluded.model, updated_at = excluded.updated_at`,
+    );
 
     return {
       detect: (params) => detectProject(cwdOf(params)),
       status: (params) => status(cwdOf(params), sessionOf(params)),
-      link: async (params) => {
-        const cwd = cwdOf(params);
-        const port = v.int(v.record(params).port, 'port', 1, 65535);
-        const sessionId = sessionOf(params);
-        // What the server printed in the terminal it was started in: its own announcement.
-        const session = sessionInfo(sessionId);
-        if (session !== null) {
-          const printed = linkInLines(terminal.recentLines(session.id));
-          if (printed !== null) printedLinks.set(session.id, printed);
-          const known = printedLinks.get(session.id);
-          if (known !== undefined) return known;
-        }
-        // A server started elsewhere: its manifest, asked once in the background.
-        const project = await detectProject(cwd);
-        if (project === null || !(await serves(project.root, port, true))) return null;
-        const key = `${project.root}|${port}`;
-        let asking = manifestLinks.get(key);
-        if (asking === undefined) {
-          asking = manifestLink(port).then((link) => {
-            // Nothing came: asked again on a later look.
-            if (link === null) manifestLinks.delete(key);
-            return link;
-          });
-          manifestLinks.set(key, asking);
-        }
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const later = new Promise<null>((done) => {
-          timer = setTimeout(() => done(null), LINK_WAIT_MS);
-        });
-        try {
-          return await Promise.race([asking, later]);
-        } finally {
-          clearTimeout(timer);
-        }
-      },
       show: async (params) => {
         const p = v.record(params);
         const tabId = v.nonEmpty(p.tabId, 'tabId', 64);
@@ -668,97 +470,19 @@ export default defineDomain('device', {
         }
         seenSet.run(project, p.state, Date.now());
       },
-
-      androidSdk: async () => {
-        const sdk = await android.sdk();
-        return sdk === null ? null : { root: sdk.root, emulator: sdk.emulator !== null };
+      phone: (params) => {
+        const project = v.nonEmpty(v.record(params).project, 'project', 1000);
+        const row = phoneGet.get(project) as { model?: unknown } | undefined;
+        // A phone the list no longer has is forgotten: the tab draws its own then.
+        return PHONES.some((phone) => phone.id === row?.model) ? (row?.model as string) : null;
       },
-      androidStatus: () => android.status(),
-      androidPickSdk: (params) => {
-        const path = v.pathText(v.record(params).path, 'path');
-        if (!isAbsolute(path))
-          throw new RpcError('invalid_params', 'path must be an absolute path');
-        return android.pickSdk(path);
-      },
-      androidStart: (params) => {
+      setPhone: (params) => {
         const p = v.record(params);
-        return android.start(
-          v.nonEmpty(p.name, 'name', 200),
-          v.nonEmpty(p.tabId, 'tabId', 200),
-          v.nonEmpty(p.threadId, 'threadId', 200),
-        );
-      },
-      androidRelease: (params) =>
-        android.release({ tabId: v.nonEmpty(v.record(params).tabId, 'tabId', 200) }),
-      androidStop: (params) => android.stop(serialOf(params)),
-      androidWatch: async (params) => {
-        const p = v.record(params);
-        return {
-          mode: await android.watch(serialOf(params), {
-            width: v.int(p.width, 'width', 16, 8192),
-            height: v.int(p.height, 'height', 16, 8192),
-          }),
-        };
-      },
-      androidUnwatch: (params) => android.unwatch(serialOf(params)),
-      androidAck: (params) =>
-        android.ack(
-          serialOf(params),
-          v.int(v.record(params).seq, 'seq', 0, Number.MAX_SAFE_INTEGER),
-        ),
-      androidTouch: (params) => {
-        const p = v.record(params);
-        if (p.phase !== 'down' && p.phase !== 'move' && p.phase !== 'up') {
-          throw new RpcError('invalid_params', 'phase must be down, move or up');
+        const project = v.nonEmpty(p.project, 'project', 1000);
+        if (!PHONES.some((phone) => phone.id === p.model)) {
+          throw new RpcError('invalid_params', 'model is not a phone of the list');
         }
-        return android.touch(
-          serialOf(params),
-          v.int(p.x, 'x', 0, 20_000),
-          v.int(p.y, 'y', 0, 20_000),
-          p.phase,
-        );
-      },
-      androidKey: (params) => {
-        const p = v.record(params);
-        const key = v.optStr(p.key, 'key', 40);
-        const text = v.optStr(p.text, 'text', 2000);
-        if (key === undefined && text === undefined) {
-          throw new RpcError('invalid_params', 'a key or a text is needed');
-        }
-        return android.key(serialOf(params), key, text);
-      },
-      androidRotate: (params) => android.rotate(serialOf(params)),
-      androidExpoGo: (params) => android.hasExpoGo(serialOf(params)),
-      androidOpenExpo: (params) =>
-        android.openExpo(serialOf(params), v.int(v.record(params).port, 'port', 1, 65535)),
-      androidBuild: (params) => {
-        const p = v.record(params);
-        const buildId = sessionOf({ sessionId: p.buildId });
-        return buildInfo(
-          cwdOf(params),
-          sessionOf(params),
-          buildId,
-          p.serial === null || p.serial === undefined ? null : serialOf(params),
-        );
-      },
-      androidPickJava: (params) => {
-        const path = v.pathText(v.record(params).path, 'path');
-        if (!isAbsolute(path))
-          throw new RpcError('invalid_params', 'path must be an absolute path');
-        return android.pickJava(path);
-      },
-      androidOpenBuild: async (params) => {
-        const cwd = cwdOf(params);
-        const signs = await signsOf(cwd, null);
-        if (signs.package === null) {
-          throw new RpcError('device.no_build', 'The project names no Android package');
-        }
-        await android.openBuild(serialOf(params), {
-          package: signs.package,
-          // Only a development build answers the link that loads a project from a server.
-          scheme: signs.devClient ? signs.scheme : null,
-          port: v.int(v.record(params).port, 'port', 1, 65535),
-        });
+        phoneSet.run(project, p.model as string, Date.now());
       },
     };
   },

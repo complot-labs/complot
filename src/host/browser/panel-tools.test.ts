@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EngineTab } from '../../shared/browser';
 import type { BrowserCore } from './core';
 import { PHONE_NO_MOUSE, PHONE_SCROLL, type PhoneScroll, Pilot, problemOf } from './pilot';
-import type { DeviceAct, PanelDevice, PanelDevices, PanelPage } from './service';
+import type { PanelDevice, PanelDevices, PanelPage } from './service';
 import type { SiteRules } from './sites';
 import { BrowserTools, consoleLines, PANEL_LOOKS, parsePanelOptions } from './toolset';
 
@@ -330,38 +330,31 @@ describe('a page’s console, in words', () => {
   });
 });
 
-const ANDROID: PanelDevice = {
+const WEB: PanelDevice = {
   dockTabId: 'd1',
-  source: 'android',
-  model: '',
+  model: 'pixel-10',
   orientation: 'portrait',
-  pageTabId: null,
-  serial: 'emulator-5554',
-  want: null,
+  pageTabId: 'w1',
   sessionId: 't1',
 };
+const STOPPED = 'The Device tab shows no app: its dev server is not running.';
 
-/** The device domain's side, recorded: a live device unless `state` says otherwise. */
-function devicesOf(state: string | null = null) {
-  const acts: DeviceAct[] = [];
-  const reads: (string | null)[] = [];
+/** The device domain's side, recorded: the drawn phone, its state, its turns. */
+function devicesOf(state = STOPPED) {
+  const turns: string[] = [];
   const devices: PanelDevices = {
     shrink: () => 1,
-    now: async () => ({ what: '"Android emulator Pixel 9" 1080×2424 portrait', state }),
-    read: async (_thread, _id, _device, query) => {
-      reads.push(query);
-      return 'Device screen 1080×2424 portrait.\n- text "Hello"\n- button "Count" [d1]';
-    },
-    picture: async () => ({ text: 'A picture of the device', png: 'iVBOR' }),
-    act: async (_thread, _id, _device, act) => {
-      acts.push(act);
-      return `did ${act.kind}`;
+    now: () => ({ what: '"the project\'s web build on a drawn Pixel 10" 412×924 portrait', state }),
+    rotate: (threadId) => {
+      turns.push(threadId);
+      return 'The drawn phone is turned on its side.';
     },
   };
-  return { devices, acts, reads };
+  return { devices, turns };
 }
 
 describe('the side panel’s toolset on the Device tab', () => {
+  const inPhone = tabOf({ id: 'w1', profile: 'device', title: 'Expo Min' });
   const withDevice = (device: PanelDevice, shown = true): Record<string, PanelPage[]> => ({
     a: [
       { tabId: 'p1', kind: 'page', shown: false },
@@ -370,26 +363,22 @@ describe('the side panel’s toolset on the Device tab', () => {
   });
 
   it('lists the thread’s Device tab with what it is and whether it is live', async () => {
-    const live = devicesOf();
+    const { devices } = devicesOf();
     const listed = text(
-      await panelOver([mine], withDevice(ANDROID), undefined, live.devices).run('tabs', {}),
+      await panelOver([mine, inPhone], withDevice(WEB), undefined, devices).run('tabs', {}),
     );
     expect(listed).toContain('- p1 page');
     expect(listed).toContain(
-      '- device device "Android emulator Pixel 9" 1080×2424 portrait (shown, live)',
+      '- device device "the project\'s web build on a drawn Pixel 10" 412×924 portrait (shown, live)',
     );
-    const stopped = devicesOf('The Android device emulator-5554 is stopped.');
     const said = text(
-      await panelOver([mine], withDevice(ANDROID, false), undefined, stopped.devices).run(
-        'tabs',
-        {},
-      ),
+      await panelOver([mine], withDevice(WEB, false), undefined, devices).run('tabs', {}),
     );
-    expect(said).toMatch(/- device device [^\n]* The Android device emulator-5554 is stopped\./);
+    expect(said).toMatch(/- device device [^\n]*portrait The Device tab shows no app/);
     // Another thread sees no Device tab of this one.
     expect(
       text(
-        await panelOver([theirs], withDevice(ANDROID), undefined, live.devices).run(
+        await panelOver([theirs, inPhone], withDevice(WEB), undefined, devices).run(
           'tabs',
           {},
           'b',
@@ -398,70 +387,22 @@ describe('the side panel’s toolset on the Device tab', () => {
     ).not.toContain('device');
   });
 
-  it('reads and pictures an Android screen without asking, in words as well', async () => {
-    const { devices, reads } = devicesOf();
-    const { run, requestApproval } = panelOver([mine], withDevice(ANDROID), undefined, devices);
-    expect(text(await run('read', { tabId: 'device' }))).toContain('button "Count" [d1]');
-    expect(text(await run('find', { tabId: 'device', query: 'Count' }))).toContain('Count');
-    expect(reads).toEqual([null, 'Count']);
-    const picture = await run('screenshot', { tabId: 'device' });
-    expect(picture).toMatchObject({
-      content: [
-        { type: 'text', text: 'A picture of the device' },
-        { type: 'image', data: 'iVBOR', mimeType: 'image/png' },
-      ],
-    });
-    expect(requestApproval).not.toHaveBeenCalled();
-  });
-
-  it('a stopped device answers its state in one line and nothing is started or read', async () => {
-    const { devices, reads, acts } = devicesOf('The Android device emulator-5554 is stopped.');
-    const { run, core } = panelOver([mine], withDevice(ANDROID), undefined, devices);
-    expect(await run('read', { tabId: 'device' })).toBe(
-      'The Android device emulator-5554 is stopped.',
+  it('turns the drawn phone without asking; only the Device tab turns', async () => {
+    const { devices, turns } = devicesOf();
+    const { run, requestApproval } = panelOver(
+      [mine, inPhone],
+      withDevice(WEB),
+      undefined,
+      devices,
     );
-    expect(await run('click', { tabId: 'device', ref: 'd1' })).toBe(
-      'The Android device emulator-5554 is stopped.',
-    );
-    expect(reads).toEqual([]);
-    expect(acts).toEqual([]);
-    expect(core.open).not.toHaveBeenCalled();
-  });
-
-  it('acts on the device by reference, by a point of its picture, by key and turn, with no card of the app’s', async () => {
-    const { devices, acts } = devicesOf();
-    const { run, requestApproval } = panelOver([mine], withDevice(ANDROID), undefined, devices);
-    await run('click', { tabId: 'device', ref: 'd1' });
-    await run('click', { tabId: 'device', x: 100, y: 200 });
-    await run('type', { tabId: 'device', text: 'hola', submit: true });
-    await run('press', { tabId: 'device', key: 'Back' });
-    await run('navigate', { tabId: 'device', action: 'back' });
-    await run('scroll', { tabId: 'device', direction: 'up' });
-    await run('rotate', { tabId: 'device' });
-    expect(acts).toEqual([
-      { kind: 'press', ref: 'd1', x: null, y: null },
-      { kind: 'press', ref: null, x: 100, y: 200 },
-      { kind: 'type', text: 'hola', ref: null },
-      { kind: 'key', key: 'Enter' },
-      { kind: 'key', key: 'Back' },
-      { kind: 'key', key: 'GoBack' },
-      { kind: 'scroll', direction: 'up' },
-      { kind: 'rotate' },
-    ]);
+    expect(await run('rotate', { tabId: 'device' })).toBe('The drawn phone is turned on its side.');
+    expect(turns).toEqual(['a']);
     expect(requestApproval).not.toHaveBeenCalled();
-  });
-
-  it('a page is pressed by reference only, and only the Device tab turns', async () => {
-    const { devices } = devicesOf();
-    const { run } = panelOver([mine], withDevice(ANDROID), undefined, devices);
-    await expect(run('click', { tabId: 'p1', x: 3, y: 4 })).rejects.toThrow(/reference/);
     await expect(run('rotate', {})).rejects.toThrow(/Only the Device tab turns/);
     await expect(run('read', { tabId: 'device-2' })).rejects.toThrow(/no device-2/);
   });
 
   it('a web build is its page in the phone: the page tools read it by the device id', async () => {
-    const web: PanelDevice = { ...ANDROID, source: 'web', serial: null, pageTabId: 'w1' };
-    const inPhone = tabOf({ id: 'w1', profile: 'device', title: 'Expo Min' });
     let emit: ((tabId: string, method: string, params: unknown) => void) | null = null;
     const replayed: Cdp = (method) => {
       if (method === 'Runtime.enable') {
@@ -472,24 +413,21 @@ describe('the side panel’s toolset on the Device tab', () => {
       }
       return {};
     };
-    const { devices } = devicesOf('The Device tab shows no app: its dev server is not running.');
+    const { devices } = devicesOf();
     const over = panelOver(
       [mine, inPhone],
-      { a: [{ tabId: 'device', kind: 'device', shown: true, device: web }] },
+      { a: [{ tabId: 'device', kind: 'device', shown: true, device: WEB }] },
       replayed,
       devices,
     );
     emit = over.emit;
     expect(text(await over.run('tabs', {}))).toMatch(/^- device device [^\n]*\(shown, live\)$/);
     expect(text(await over.run('console', { tabId: 'device' }))).toContain('error: in the phone');
-    await expect(over.run('click', { tabId: 'device', x: 1, y: 2 })).rejects.toThrow(
-      /by reference/,
-    );
   });
 
   it('a phone has no pointer: hover, drag and another button answer one line at once, and are not asked about', async () => {
-    const { devices, acts } = devicesOf();
-    const { run, tools, calls } = panelOver([mine], withDevice(ANDROID), undefined, devices);
+    const { devices } = devicesOf();
+    const { run, tools, calls } = panelOver([mine], withDevice(WEB), undefined, devices);
     expect(await run('hover', { tabId: 'device', ref: 'd1' })).toMatch(/^A phone has no pointer/);
     expect(await run('drag', { tabId: 'device', from: 'd1', to: 'd2' })).toMatch(/^A phone is not/);
     expect(await run('click', { tabId: 'device', ref: 'd1', button: 'right' })).toMatch(
@@ -498,7 +436,6 @@ describe('the side panel’s toolset on the Device tab', () => {
     expect(await run('click', { tabId: 'device', ref: 'd1', modifiers: ['Shift'] })).toMatch(
       /one kind of press/,
     );
-    expect(acts).toEqual([]);
     // Said before the person is asked: no card for a call that acts on nothing.
     const hover = JSON.stringify({ tabId: 'device', ref: 'd1' });
     expect(await tools.screenPanel('a', 'complot-panel_hover', hover)).toMatch(/no pointer/);
@@ -515,33 +452,7 @@ describe('the side panel’s toolset on the Device tab', () => {
     expect(calls.filter((call) => call.method === 'cdp')).toEqual([]);
   });
 
-  it('an Android press by reference that would land elsewhere is refused before it is asked about', async () => {
-    const { devices } = devicesOf();
-    const screened: string[] = [];
-    devices.screenPress = async (_thread, _id, _device, ref) => {
-      screened.push(ref);
-      return ref === 'd14' ? 'd14 “Count” is covered by “Reload” where it would be pressed.' : null;
-    };
-    const { tools } = panelOver([mine], withDevice(ANDROID), undefined, devices);
-    const press = (input: Record<string, unknown>) =>
-      tools.screenPanel('a', 'complot-panel_click', JSON.stringify(input));
-    expect(await press({ tabId: 'device', ref: 'd14' })).toMatch(/covered by “Reload”/);
-    expect(await press({ tabId: 'device', ref: 'd2' })).toBe(null);
-    expect(
-      await tools.screenPanel(
-        'a',
-        'complot-panel_type',
-        '{"tabId":"device","ref":"d3","text":"a"}',
-      ),
-    ).toBe(null);
-    // A point of the picture is the agent's own aim: asked about as it is.
-    expect(await press({ tabId: 'device', x: 10, y: 20 })).toBe(null);
-    expect(screened).toEqual(['d14', 'd2', 'd3']);
-  });
-
   it('on the phone’s page no scripted mouse is sent: a swipe moves the nearest list, a hover is one line', async () => {
-    const web: PanelDevice = { ...ANDROID, source: 'web', serial: null, pageTabId: 'w1' };
-    const inPhone = tabOf({ id: 'w1', profile: 'device', title: 'Expo Min' });
     const page: Cdp = (method) => {
       if (method === 'Page.getLayoutMetrics') {
         return {
@@ -560,7 +471,7 @@ describe('the side panel’s toolset on the Device tab', () => {
     const { devices } = devicesOf();
     const { run, calls } = panelOver(
       [mine, inPhone],
-      { a: [{ tabId: 'device', kind: 'device', shown: true, device: web }] },
+      { a: [{ tabId: 'device', kind: 'device', shown: true, device: WEB }] },
       page,
       devices,
     );
@@ -640,7 +551,6 @@ describe('the side panel’s toolset on the Device tab', () => {
   });
 
   it('one guard: no scripted mouse reaches a phone’s page, whatever path sends it; it fails at once', async () => {
-    const inPhone = tabOf({ id: 'w1', profile: 'device', title: 'Expo Min' });
     const { core, calls } = panelOver([mine, inPhone], {});
     const log = { child: () => log, info() {}, warn() {}, error() {}, debug() {} } as never;
     const phone = new Pilot(core as unknown as BrowserCore, 'w1', log);
@@ -660,11 +570,10 @@ describe('the side panel’s toolset on the Device tab', () => {
   });
 
   it('a web build with no page yet says the Device tab’s state; no page stands in for the device', async () => {
-    const web: PanelDevice = { ...ANDROID, source: 'web', serial: null, pageTabId: 'w1' };
-    const { devices } = devicesOf('The Device tab shows no app: its dev server is not running.');
+    const { devices } = devicesOf();
     const { run } = panelOver(
       [],
-      { a: [{ tabId: 'device', kind: 'device', shown: true, device: web }] },
+      { a: [{ tabId: 'device', kind: 'device', shown: true, device: WEB }] },
       undefined,
       devices,
     );
