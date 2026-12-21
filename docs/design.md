@@ -203,7 +203,7 @@ How the rules above are carried out:
 
 ## 3. Iconography and marks
 
-- One icon set, drawn by hand for this app and shown through a single `<Icon name size filled />`. The glyphs live in `src/renderer/ui/glyphs/`, a file to a family, and are added there; nothing else in the app draws a glyph of its own. Icons take `--text-2` at rest and `--text` on hover or when active.
+- One icon set, drawn by hand for this app and shown through a single `<Icon name size filled />`. The glyphs live in `src/renderer/ui/glyphs/`, a file to a family, and are added there. Icons take `--text-2` at rest and `--text` on hover or when active.
 - **The grammar**, in five lines:
   1. **Around one pixel.** A glyph is centred on the pixel at 7.5, 7.5 of its slot, not between two, so a stem, a plus and the middle row of three are one crisp pixel, and every upright and level line runs through the middle of its pixels.
   2. **Three pictures, not one stretched.** 16, 14 and 12 px share their coordinates; up to three pixels from the centre nothing moves, and what is further out steps a whole pixel. The detail keeps its size, the body around it grows, no edge falls between two pixels. `glyphs.test.ts` holds it for every glyph.

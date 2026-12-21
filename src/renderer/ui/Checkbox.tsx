@@ -37,7 +37,7 @@ export function Checkbox({
         render={
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
             <path
-              d={indeterminate ? 'M4.5 8h7' : 'M4.25 8.4 6.9 11 11.75 5.4'}
+              d={indeterminate ? 'M4.5 8h7' : 'M4.5 8.5 6.5 10.5 11.5 5.5'}
               stroke="currentColor"
               strokeWidth="1.6"
               strokeLinecap="round"

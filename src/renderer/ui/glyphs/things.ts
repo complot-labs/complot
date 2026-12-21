@@ -59,6 +59,11 @@ const RAYS = [0, 45, 90, 135, 180, 225, 270, 315].map((bearing) => {
   return line(`${spot(5.2)}, ${spot(6.4)}`);
 });
 const SHELL = box(4.5, 5.5, 10.5, 13.5, 3);
+/** Two rows of keys, a pixel each. */
+const KEYS = [
+  ...[4.5, 6.5, 8.5, 10.5].map((x) => ring(x, 5.5, 0.6)),
+  ...[5.5, 7.5, 9.5].map((x) => ring(x, 7.5, 0.6)),
+];
 const LOCK = box(2.5, 6.5, 12.5, 13.5, 2.5);
 const EYE = path(
   'M1.3 7.5 C2.6 4.8 4.8 3.2 7.5 3.2 C10.2 3.2 12.4 4.8 13.7 7.5 C12.4 10.2 10.2 11.8 7.5 11.8 C4.8 11.8 2.6 10.2 1.3 7.5 Z',
@@ -312,16 +317,8 @@ export const THINGS = {
   keyboard: {
     line: [PAD, line('5.5 9.5, 9.5 9.5')],
     tone: [PAD],
-    ink: [ring(4.5, 5.5, 1), ring(7.5, 5.5, 1), ring(10.5, 5.5, 1)],
-    solid: {
-      body: [PAD],
-      cut: [
-        ring(4.5, 5.5, 1),
-        ring(7.5, 5.5, 1),
-        ring(10.5, 5.5, 1),
-        slit('5.5 9.5, 9.5 9.5', 1.1),
-      ],
-    },
+    ink: KEYS,
+    solid: { body: [PAD], cut: [...KEYS, slit('5.5 9.5, 9.5 9.5', 1.1)] },
   },
   command: {
     kind: 'sign',

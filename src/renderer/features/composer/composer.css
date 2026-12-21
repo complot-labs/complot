@@ -891,10 +891,6 @@
     ) {
       color: var(--text);
     }
-    & .ui-icon {
-      width: var(--icon-sm);
-      height: var(--icon-sm);
-    }
   }
   @media (hover: hover) and (pointer: fine) {
     .composer-under .ui-chev:not([data-tone]):hover {
