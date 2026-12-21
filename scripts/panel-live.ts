@@ -262,15 +262,23 @@ async function allow(): Promise<string> {
 }
 
 /**
- * Waits for the pointer to show a press over the side panel's page and takes its picture as it
- * is drawn (nothing held still), then another two seconds later: the part around it, and the
- * whole window. Gives up a few seconds after the turn ended.
+ * Waits for the pointer to show a press over the side panel's page and takes its picture once it
+ * is in full view (nothing held still), then another two seconds later: the part around it, and
+ * the whole window. Gives up a few seconds after the turn ended.
  */
 async function catchPointer(name: string, ended: () => boolean): Promise<Probe | null> {
   let endedAt = 0;
   for (;;) {
     const seen = await layerEval<Probe>(PROBE).catch(() => null);
     if (seen !== null && seen.kind === 'click' && !seen.idle) {
+      // Its fade in (a few hundred ms) ends before the picture: the press as the eye sees it.
+      let full = seen;
+      const seenAt = Date.now();
+      while (full.opacity < 0.99 && Date.now() - seenAt < 1000) {
+        await new Promise((done) => setTimeout(done, 30));
+        full = (await layerEval<Probe>(PROBE).catch(() => null)) ?? full;
+      }
+      say(`  pressed, in full view after ${Date.now() - seenAt} ms: ${JSON.stringify(full)}`);
       const at = Date.now();
       const rect = await pageRect();
       const near = { x: rect.x + seen.x - 220, y: rect.y + seen.y - 140, width: 480, height: 300 };
