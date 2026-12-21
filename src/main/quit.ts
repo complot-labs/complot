@@ -44,6 +44,8 @@ export function createQuitFlow(options: QuitFlowOptions): QuitFlow {
   let phase: 'running' | 'asking' | 'quitting' = 'running';
 
   const busyCount = async (): Promise<number> => {
+    // A host that cannot open its database runs nothing, and would never answer.
+    if (options.supervisor.faulty) return 0;
     try {
       const { count } = await options.supervisor.client.call('system.busy', undefined, {
         timeoutMs: 1500,

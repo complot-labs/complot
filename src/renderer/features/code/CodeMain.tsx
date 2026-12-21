@@ -15,8 +15,9 @@ import { followGroups } from './compare/store';
 import { EarlierSessions } from './EarlierSessions';
 import { useThreadItems } from './items';
 import { IssuesDialog } from './list/IssuesDialog';
+import { threadsOnScreen } from './rows-on-screen';
 import { CodeFoot, useCodeOpeners } from './services';
-import { followHost, useCodeData, useView } from './state';
+import { activeThreadId, followHost, useCodeData, useView } from './state';
 import { ThreadScreen } from './ThreadScreen';
 import { TurnChangesDialog } from './TurnChangesDialog';
 
@@ -50,17 +51,20 @@ export function CodeMain() {
   useEffect(registerDock, []);
   const visible = useSectionVisible('code');
 
-  // Coming back to the window: unread marks and change counts are read again.
+  // Coming back to the window: what may have changed meanwhile is read again, for the rows on
+  // screen. Nothing of it belongs to the first picture: the window shows first.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !pictured) return;
     const refresh = (): void => {
       host.call('sessions.windowFocused').catch(() => undefined);
-      host.call('code.refreshChanges').catch(() => undefined);
+      const threadIds = threadsOnScreen(activeThreadId());
+      if (threadIds.length === 0) return;
+      host.call('code.refreshChanges', { threadIds }).catch(() => undefined);
     };
     refresh();
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [visible]);
+  }, [visible, pictured]);
 
   return (
     <>

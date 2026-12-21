@@ -48,7 +48,7 @@ export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
             aria-label={usual}
             onClick={() => onSend('auto')}
           >
-            <Icon name="arrow-up" />
+            <Icon name="arrow-up" filled />
           </button>
         </Tooltip>
         <Menu
@@ -92,7 +92,13 @@ export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
         aria-label={label}
         onClick={stop ? onStop : () => onSend('auto')}
       >
-        {working ? <WorkingMark size={14} /> : stop ? <StopGlyph /> : <Icon name="arrow-up" />}
+        {working ? (
+          <WorkingMark size={14} />
+        ) : stop ? (
+          <StopGlyph />
+        ) : (
+          <Icon name="arrow-up" filled />
+        )}
       </button>
     </Tooltip>
   );

@@ -4,8 +4,8 @@ import { type FetchedOnce, fetchOnce } from './fetch-once';
 /**
  * The parts of the app that are fetched apart from its start (a screen, a tab
  * of the side panel, a dialog's pages), and fetched ahead: once the window has
- * started, every one is read in turn while it waits, so the first opening of
- * any of them draws in the same pass as whatever opened it.
+ * shown its first picture, every one is read in turn while it rests, so the
+ * first opening of any of them draws in the same pass as whatever opened it.
  */
 
 const ahead: (() => Promise<unknown>)[] = [];
@@ -17,15 +17,26 @@ export function fetchAhead(load: () => Promise<unknown>): void {
   if (reading !== null) void load().catch(() => undefined);
 }
 
+/** A window that never rests still has every part at hand soon after. */
+const REST_WITHIN_MS = 1000;
+
+/** Resolves when the window has nothing else to do, or after a moment. */
+function rest(): Promise<void> {
+  return new Promise((done) => {
+    window.requestIdleCallback(() => done(), { timeout: REST_WITHIN_MS });
+  });
+}
+
 /**
- * Fetches every declared part, one after another, so the window's own work (the host's
- * answers, a frame) is never queued behind all of them at once. Safe to call more than once.
+ * Fetches every declared part, one at each rest of the window, so its own work (the host's
+ * answers, a frame) is never queued behind them. Safe to call more than once.
  */
 export function fetchAllAhead(): Promise<void> {
   reading ??= (async () => {
     for (const load of [...ahead]) {
       // A part that fails here is tried again by its first opening.
       await load().catch(() => undefined);
+      await rest();
     }
   })();
   return reading;

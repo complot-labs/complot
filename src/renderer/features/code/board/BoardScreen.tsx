@@ -25,6 +25,7 @@ import { MenuItem } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { SplitButton } from '../../../ui/SplitButton';
+import { type MarkedState, StateMark } from '../../../ui/StateMark';
 import { toast } from '../../../ui/Toast';
 import { continueAt } from '../../limits';
 import { limitStrings } from '../../limits/strings';
@@ -296,19 +297,19 @@ function BoardRow({ lead, title, note, place, counts, time, acts, onOpen, quiet 
   );
 }
 
-const DOT: Readonly<Record<NonNullable<Line['need']>, 'warn' | 'bad'>> = {
-  ask: 'warn',
-  failed: 'bad',
-  folder: 'bad',
-  unfinished: 'warn',
-  checks: 'bad',
-  pullConflicts: 'warn',
-  pullChecks: 'bad',
-  pullReview: 'warn',
+const MARK: Readonly<Record<NonNullable<Line['need']>, MarkedState>> = {
+  ask: 'needs',
+  failed: 'failed',
+  folder: 'failed',
+  unfinished: 'needs',
+  checks: 'failed',
+  pullConflicts: 'needs',
+  pullChecks: 'failed',
+  pullReview: 'needs',
 };
 
 function Lead({ line }: { readonly line: Line }) {
-  if (line.need !== null) return <span className="code-dot" data-tone={DOT[line.need]} />;
+  if (line.need !== null) return <StateMark state={MARK[line.need]} size={14} />;
   if (line.stage === 'working') return <WorkingIndicator size={12} />;
   const pull = line.work?.pull ?? null;
   const glyph: IconName =
@@ -715,7 +716,7 @@ function Waiting({ projects }: { readonly projects: ReadonlyMap<string, Project>
         <div key={task.id} className="board-item" data-task={task.id}>
           <BoardRow
             quiet
-            lead={<Icon name="clock" size={14} />}
+            lead={<StateMark state="waiting" size={14} />}
             title={task.title}
             note={index === 0 && hold === null ? s.startsNext : ''}
             place={projects.get(task.projectId)?.name}

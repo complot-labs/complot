@@ -9,6 +9,7 @@ import type { Project } from '../../../shared/projects';
 import type { ProviderStatus, SessionControl, Thread } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
+import { markLaunch } from '../../lib/launch';
 import { getSetting, setSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
 import type { WorkspaceChoice } from '../composer';
@@ -385,6 +386,7 @@ async function load(): Promise<void> {
     if (thread !== undefined && thread.archivedAt === null)
       view.set({ kind: 'thread', threadId: last });
     patch({ ready: true });
+    markLaunch('lists');
   }
 }
 
