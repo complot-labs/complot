@@ -1,9 +1,10 @@
 /**
  * The limits domain: what the app offers when a tool stops on its plan's
  * limit. `continueAt` keeps a continuation for the reset (see
- * `continuations.ts`); `handOff` starts the same work on another installed
- * tool with a brief assembled from the thread (see `brief.ts`). Neither ever
- * runs unless the person asked for exactly that.
+ * `continuations.ts`); `moveThread` lets a Code thread go on in place with
+ * another tool or model (see `move.ts`); `handOff` starts the same work in a
+ * new thread on another installed tool with a brief assembled from the thread
+ * (see `brief.ts`). None ever runs unless the person asked for exactly that.
  */
 import type { Continuation, HandOffReason } from '../../shared/limits';
 import { RpcError } from '../../shared/rpc/errors';
@@ -12,6 +13,7 @@ import { defineDomain } from '../kernel/domain';
 import { buildBrief, readItems, toolName } from './brief';
 import { type ContinuationStore, Continuations } from './continuations';
 import { handOff } from './handoff';
+import { moveThread } from './move';
 import { limitsStrings } from './strings';
 
 export const limitsMigrations = [
@@ -178,6 +180,21 @@ export default defineDomain('limits', {
             effort: optional(p.effort, 'effort'),
             reason: reasonOf(p.reason),
           },
+          (threadId) => continuations.cancel(threadId),
+        );
+      },
+      // The thread goes on in place: a continuation for the reset of what it ran on is moot.
+      moveThread: (params) => {
+        const p = record(params);
+        return moveThread(
+          sessions,
+          {
+            threadId: str(p.threadId, 'threadId'),
+            providerId: str(p.providerId, 'providerId'),
+            model: optional(p.model, 'model'),
+            effort: optional(p.effort, 'effort'),
+          },
+          () => ctx.settings.get('composer.modelEfforts'),
           (threadId) => continuations.cancel(threadId),
         );
       },

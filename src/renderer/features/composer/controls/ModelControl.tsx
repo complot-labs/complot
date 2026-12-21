@@ -307,14 +307,12 @@ function ModelPicker({
     }
   };
 
-  // A begun conversation offers the other ready tools beside its own, to hand it over; not while
-  // a turn runs: the conversation stays where it is until the turn ends.
+  // A begun conversation offers the other ready tools beside its own, to go on there in place.
+  // Also while a turn runs: that turn finishes where it began, and the conversation's own line
+  // says the change comes with the next message.
   const rail = canSwitchProvider
     ? providers
-    : [
-        provider,
-        ...(onHandOff === undefined || scope.busy ? [] : otherTools(providers, provider.id)),
-      ];
+    : [provider, ...(onHandOff === undefined ? [] : otherTools(providers, provider.id))];
   const browsingName = rail.find((entry) => entry.id === browsing)?.name ?? null;
   const effort = own && adding === undefined ? ownSets.effort : null;
   const modelNote = model === null || !own ? null : noteText(noteOf(model, scope));

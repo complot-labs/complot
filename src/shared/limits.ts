@@ -7,7 +7,7 @@
  * Payload rule (see rpc/spec.ts): plain JSON only. Optional values are `null`.
  */
 
-import type { ProviderId } from './sessions';
+import type { ProviderId, Thread } from './sessions';
 import { integer } from './setting';
 
 /** A thread that sends on by itself at a time the person chose (the limit's reset). */
@@ -69,6 +69,25 @@ export interface LimitsDomain {
         readonly reason?: HandOffReason | null;
       };
       result: { readonly threadId: string };
+    };
+    /**
+     * A Code thread goes on in place with another installed tool, or another model of its own:
+     * the same thread, folder, branch and items; one quiet line says on what from here; the new
+     * tool's first session hears the conversation so far and where the work stands. A running
+     * turn finishes first, and the line says the change comes with the next message. `model` /
+     * `effort` are option ids of the target's own controls (`null`: the effort last used with
+     * that model, else its own). The target's access controls are never the thread's: they are
+     * the ones last chosen for that tool in the same project (never an unrestricted one), else
+     * the tool's own default. An agent's conversation moves with its agent (`agents.update`).
+     */
+    moveThread: {
+      params: {
+        readonly threadId: string;
+        readonly providerId: ProviderId;
+        readonly model?: string | null;
+        readonly effort?: string | null;
+      };
+      result: Thread;
     };
   };
   events: {

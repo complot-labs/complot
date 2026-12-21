@@ -144,7 +144,7 @@ describe('the limit card', () => {
     expect(otherModel(family, only)).toBeNull();
   });
 
-  it('hands off only to a signed-in tool with room; an agent also to another account', () => {
+  it('goes on only with a signed-in tool with room, or another account with room', () => {
     const input = {
       notice: notice(),
       thread: thread(),
@@ -174,9 +174,23 @@ describe('the limit card', () => {
       otherAccount: 'home-2',
     });
     expect(agent.map((choice) => choice.kind)).toEqual(['continue', 'account', 'handOff']);
-    // A thread of the Code section is never offered an account here.
+    // A thread of the Code section goes on with another account the same way.
     expect(limitChoices({ ...input, otherAccount: 'home-2' }).map((choice) => choice.kind)).toEqual(
-      ['continue', 'handOff'],
+      ['continue', 'account', 'handOff'],
     );
+  });
+
+  it('offers nothing once the thread went on with another tool, model or account', () => {
+    const input = {
+      notice: notice(),
+      thread: thread(),
+      limits: [limits('alpha', [{ id: 'five_hour', used: 100, resetsAt: NOW + HOUR }], 'reached')],
+      providers: [provider('alpha'), provider('beta')],
+      model: models,
+      now: NOW,
+      otherAccount: 'home-2',
+    };
+    expect(limitChoices(input)).not.toHaveLength(0);
+    expect(limitChoices({ ...input, moved: true })).toEqual([]);
   });
 });

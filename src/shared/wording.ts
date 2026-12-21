@@ -55,6 +55,7 @@ const ACRONYMS: Readonly<Record<string, string>> = {
  */
 export const PROPER_NAMES: readonly string[] = [
   // Tools, makers and services the app integrates with.
+  'Android',
   'Antigravity',
   'ChatGPT',
   'Claude',

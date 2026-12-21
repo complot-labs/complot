@@ -195,6 +195,10 @@ const PROSE: ReadonlySet<string> = new Set<string>([
     'carryMore',
     'carryLeftOut',
     'carryNoRedo',
+    // Where a Code thread's work stands: a mark after a file's name, the count after the list.
+    'carryFileAdded',
+    'carryFileDeleted',
+    'carryFilesMore',
   ].map((key) => `host/limits/strings.ts:${key}`),
   // What the chief of staff is told to be and to write, in the person's voice.
   'host/agents/strings.ts:chiefInstructions',
