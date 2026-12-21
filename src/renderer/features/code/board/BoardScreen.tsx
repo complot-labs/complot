@@ -25,7 +25,7 @@ import { MenuItem } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { SplitButton } from '../../../ui/SplitButton';
-import { type MarkedState, StateMark } from '../../../ui/StateMark';
+import { StateMark } from '../../../ui/StateMark';
 import { toast } from '../../../ui/Toast';
 import { continueAt } from '../../limits';
 import { limitStrings } from '../../limits/strings';
@@ -297,19 +297,8 @@ function BoardRow({ lead, title, note, place, counts, time, acts, onOpen, quiet 
   );
 }
 
-const MARK: Readonly<Record<NonNullable<Line['need']>, MarkedState>> = {
-  ask: 'needs',
-  failed: 'failed',
-  folder: 'failed',
-  unfinished: 'needs',
-  checks: 'failed',
-  pullConflicts: 'needs',
-  pullChecks: 'failed',
-  pullReview: 'needs',
-};
-
 function Lead({ line }: { readonly line: Line }) {
-  if (line.need !== null) return <StateMark state={MARK[line.need]} size={14} />;
+  if (line.need !== null) return <StateMark state={markOf(line.need)} size={14} />;
   if (line.stage === 'working') return <WorkingIndicator size={12} />;
   const pull = line.work?.pull ?? null;
   const glyph: IconName =

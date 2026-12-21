@@ -4,10 +4,12 @@
  * now (a project, a thread, the tool's controls) are listed when the palette
  * opens and taken back when it closes.
  */
+import type { Thread } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
 import { commandPalette, type PaletteCommand } from '../../ui/palette-store';
+import type { MarkedState } from '../../ui/StateMark';
 import { handOffThread } from '../limits';
 import { shell } from '../shell';
 import { shellState } from '../shell/state';
@@ -23,9 +25,18 @@ import {
   revealFolder,
 } from './actions';
 import { goNext, upNext } from './board/actions';
-import { openBoard } from './board/store';
+import { markOf } from './board/model';
+import { boardNow, openBoard } from './board/store';
 import { boardStrings } from './board/strings';
-import { folderOf, groupThreads, listedThreads, neighbor } from './derive';
+import {
+  activityOf,
+  folderOf,
+  groupThreads,
+  listedThreads,
+  neighbor,
+  projectIdOf,
+  titleOf,
+} from './derive';
 import { openFind } from './find/store';
 import { findStrings } from './find/strings';
 import { setCodeKeyHandler } from './shortcuts';
@@ -286,6 +297,7 @@ function liveCommands(): PaletteCommand[] {
           title: s.setControl(control.label, option.label),
           group: s.groupTool,
           icon: control.role === 'model' ? 'sparkles' : 'sliders',
+          typed: true,
           run: () => screenControls.get()?.change(control.id, option.id),
         });
       }
@@ -304,6 +316,7 @@ function liveCommands(): PaletteCommand[] {
         title: s.handOffTo(provider.name),
         group: s.groupTool,
         icon: 'message-square-plus',
+        typed: true,
         run: () => void handOffThread(thread.id, provider.id, provider.name),
       });
     }
@@ -316,6 +329,7 @@ function liveCommands(): PaletteCommand[] {
       title: s.newThreadIn(project.name),
       group: s.groupCode,
       icon: 'folder',
+      typed: true,
       keywords: ['project', 'proyecto', 'switch', 'cambiar'],
       run: toCode(() => openNew(project.id)),
     });
@@ -323,6 +337,58 @@ function liveCommands(): PaletteCommand[] {
 
   return commands;
 }
+
+/** What waits that shows before anything is typed; the rest is a key away, in its own screen. */
+const WAITING_SHOWN = 5;
+const LATEST_SHOWN = 5;
+
+// Before a word is typed: what needs the person, by the same reading as the screen of everything
+// in progress, then the threads worked in last.
+commandPalette.addSource({
+  id: 'code.now',
+  placement: 'before',
+  find: () => [],
+  start: (language) => {
+    const data = codeData.get();
+    const { needs } = boardNow();
+    const toOpen = (
+      thread: Thread,
+      group: string,
+      mark: MarkedState | undefined,
+    ): PaletteCommand => {
+      const workspace = data.workspaces.get(thread.id);
+      const projectId = projectIdOf(thread, workspace);
+      const project = data.projects.find((entry) => entry.id === projectId);
+      return {
+        id: `thread:${thread.id}`,
+        title: titleOf(thread, workspace, codeStrings[language].newThread),
+        group,
+        ...(mark === undefined ? { icon: 'message-square' } : { mark }),
+        ...(project === undefined ? {} : { note: project.name }),
+        run: toCode(() => openThread(thread.id)),
+      };
+    };
+    const waiting = needs
+      .slice(0, WAITING_SHOWN)
+      .map((line) =>
+        toOpen(
+          line.thread,
+          boardStrings[language].needsYou,
+          line.need === null ? undefined : markOf(line.need),
+        ),
+      );
+    if (!inCode()) return waiting;
+    const waits = new Set(needs.map((line) => line.thread.id));
+    const open = activeThreadId();
+    const at = (thread: Thread): number => activityOf(thread, data.workspaces.get(thread.id));
+    const latest = [...data.threads.values()]
+      .filter((it) => it.archivedAt === null && it.id !== open && !waits.has(it.id))
+      .sort((a, b) => at(b) - at(a))
+      .slice(0, LATEST_SHOWN)
+      .map((thread) => toOpen(thread, boardStrings[language].latest, undefined));
+    return [...waiting, ...latest];
+  },
+});
 
 let takeBack: (() => void) | null = null;
 let wasOpen = false;

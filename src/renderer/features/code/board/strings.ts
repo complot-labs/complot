@@ -13,6 +13,7 @@ export const boardStrings = defineStrings({
     working: 'Working',
     waiting: 'Waiting their turn',
     mergedToday: 'Merged today',
+    latest: 'Latest threads',
     empty: 'Nothing in progress',
     newThread: 'New thread',
     /** Beside the row in the sidebar: how many wait. */
@@ -108,6 +109,7 @@ export const boardStrings = defineStrings({
     working: 'Trabajando',
     waiting: 'Esperan su turno',
     mergedToday: 'Fusionado hoy',
+    latest: 'Últimos hilos',
     empty: 'No hay nada en curso',
     newThread: 'Nuevo hilo',
     waitForYou: (count: number) =>

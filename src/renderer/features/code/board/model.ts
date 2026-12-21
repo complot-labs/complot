@@ -159,6 +159,12 @@ function stageOf(
   return hasWork(workspace, work) ? { stage: 'ready', need: null } : null;
 }
 
+/** The mark of what a thread needs: something failed, or it is the person's turn. */
+export const markOf = (need: Need): 'failed' | 'needs' =>
+  need === 'failed' || need === 'folder' || need === 'checks' || need === 'pullChecks'
+    ? 'failed'
+    : 'needs';
+
 /**
  * The order in which things that wait are taken: what holds an agent up first (it asked, and
  * stands still until it is answered), and among equals the one that has waited longest.

@@ -468,7 +468,7 @@ export async function undoMerge(
 ): Promise<void> {
   const block = await undoBlock(git, cwd, base, merge);
   if (block !== null) throw new Blocked(block, base.name);
-  await holdWork(git, cwd, merge.branch, merge.head);
+  const holder = await holdWork(git, cwd, merge.branch, merge.head);
   if (base.folder === null) {
     await git.run({
       cwd,
@@ -491,5 +491,5 @@ export async function undoMerge(
   }
   // Its worktree may have been put away in between, and the branch with it while the base still
   // had it all: from here on the base has not, so the branch stays.
-  await holdWork(git, cwd, merge.branch, merge.head);
+  await holdWork(git, cwd, holder, merge.head);
 }

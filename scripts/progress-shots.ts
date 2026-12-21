@@ -572,7 +572,8 @@ try {
       .click();
     await page.locator('.ui-toast', { hasText: b.merged('main') }).waitFor({ timeout: 60_000 });
     await shot('merged-into-main', 600);
-    await page.locator('.ui-toast').getByRole('button', { name: b.undo }).click();
+    // The toast says it for a few seconds; its line keeps the way back all day.
+    await row('Totals with two tax rates').getByRole('button', { name: b.undoMerge }).click();
     await page
       .locator('.ui-toast', { hasText: b.mergeUndone('main') })
       .waitFor({ timeout: 30_000 });
