@@ -12,10 +12,11 @@ import {
 } from 'react';
 import type { Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
-import type { Attachment, Item, RequestAnswer } from '../../../shared/sessions';
+import { panelCallWords } from '../../../shared/panel/words';
+import type { Attachment, Item, RequestAnswer, ToolCall } from '../../../shared/sessions';
 import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
-import { useStrings } from '../../lib/i18n';
+import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { confirm } from '../../ui/ConfirmDialog';
@@ -240,6 +241,7 @@ export function ThreadScreen() {
 
 function Screen() {
   const s = useStrings(codeStrings);
+  const language = useLanguage();
   const runWords = useStrings(compareStrings);
   const data = useCodeData();
   const current = useView();
@@ -710,6 +712,13 @@ function Screen() {
       ? null
       : {
           ...media,
+          // The side panel's page tools say what they did in words, never their identifier.
+          toolWords: (tool: ToolCall) =>
+            panelCallWords(
+              tool.name,
+              tool.detail?.type === 'generic' ? tool.detail.input : null,
+              language,
+            ),
           onOpenLink: (url: string) => {
             if (!panel.open({ kind: 'browser', url })) window.open(url, '_blank', 'noopener');
           },

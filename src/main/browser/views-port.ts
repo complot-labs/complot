@@ -33,6 +33,9 @@ export class ViewsPort {
   readonly #covers = new Map<string, Cover>();
   readonly #send = (message: MainToViews): void => this.#port.postMessage(message);
   readonly #layer: StageLayer;
+  /** The pointer over a Code thread's side panel page, and the page it is on. */
+  readonly #sideLayer: StageLayer;
+  #sideTab: string | null = null;
   #closed = false;
 
   constructor(
@@ -55,6 +58,14 @@ export class ViewsPort {
       focusApp: app.focus,
       log: log.child('layer'),
     });
+    this.#sideLayer = new StageLayer({
+      engine,
+      acts: previews,
+      url: app.layerUrl,
+      send: this.#send,
+      focusApp: app.focus,
+      log: log.child('side-layer'),
+    });
     port.on('message', (event) => this.#receive(event.data));
     port.on('close', () => this.close());
     port.start();
@@ -65,6 +76,7 @@ export class ViewsPort {
     this.#closed = true;
     this.#previews.stopAll(this.#send);
     this.#layer.dispose();
+    this.#sideLayer.dispose();
     for (const tabId of this.#placed) {
       this.#engine.find(tabId)?.setLiveVisible(true);
       this.#engine.place(tabId, null);
@@ -133,6 +145,13 @@ export class ViewsPort {
         return;
       case 'layer':
         this.#layer.update(message.tabId, message.model);
+        return;
+      case 'sideLayer':
+        // Another page's word does not take the pointer away from the page it is on.
+        if (message.model !== null) this.#sideTab = message.tabId;
+        else if (this.#sideTab !== message.tabId) return;
+        else this.#sideTab = null;
+        this.#sideLayer.update(this.#sideTab, message.model);
         return;
     }
   }
@@ -249,6 +268,12 @@ function parse(raw: unknown): ViewsToMain | null {
       if (m.tabId === null) return { type: 'layer', tabId: null, model: null };
       const model = parseLayerModel(m.model);
       return isId(m.tabId) && model !== null ? { type: 'layer', tabId: m.tabId, model } : null;
+    }
+    case 'sideLayer': {
+      if (!isId(m.tabId)) return null;
+      if (m.model === null) return { type: 'sideLayer', tabId: m.tabId, model: null };
+      const model = parseLayerModel(m.model);
+      return model === null ? null : { type: 'sideLayer', tabId: m.tabId, model };
     }
     default:
       return null;

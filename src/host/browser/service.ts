@@ -11,6 +11,21 @@ import type { PartRead } from './watch-pages';
  */
 export type SignedInTest = (profile: ProfileId, url: string) => boolean;
 
+/**
+ * One tab of a Code thread's side panel that its agent may look at, as the side panel
+ * (`dock`) lists it. Another kind (the Device tab: a picture and its size) joins `page` here.
+ */
+export interface PanelPage {
+  /** The browser tab that draws it. */
+  readonly tabId: string;
+  readonly kind: 'page';
+  /** The tab the side panel shows now. */
+  readonly shown: boolean;
+}
+
+/** The tabs of a Code thread's side panel, in the panel's order; none for a thread never seen. */
+export type PanelPages = (threadId: string) => readonly PanelPage[];
+
 /** A tab changed (`tab`) or closed (`tab: null`), as the interface hears it. */
 export interface BrowserTabEvent {
   readonly tabId: string;
@@ -50,6 +65,11 @@ export interface BrowserService {
   ): Promise<void>;
   /** Tells the toolset which pages are on a signed-in site. Returns the remover. */
   setSignedIn(test: SignedInTest): () => void;
+  /**
+   * Tells the side panel's toolset what each Code thread's panel holds (the dock domain).
+   * Optional: test doubles leave it out. Returns the remover.
+   */
+  setPanelPages?(pages: PanelPages): () => void;
   /**
    * Keeps "Always allow" for a site in a profile (an approval answered after
    * its call returned). Optional: test doubles leave it out.

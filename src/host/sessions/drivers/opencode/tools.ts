@@ -4,6 +4,7 @@
  * title; later updates replace the title with the command or the path.
  */
 
+import { isPageServer } from '../../../../shared/tools.ts';
 import type { ToolHooks } from '../acp/tools.ts';
 
 export const openCodeToolHooks: ToolHooks = {
@@ -15,6 +16,9 @@ export const openCodeToolHooks: ToolHooks = {
   category: (_fields, name) => {
     if (name === 'todowrite') return 'todo';
     if (name === 'task') return 'agent';
+    // OpenCode names a server's tool `<server>_<tool>`: the app's page tools are the browser's.
+    const cut = name.indexOf('_');
+    if (cut > 0 && isPageServer(name.slice(0, cut))) return 'browser';
     return null;
   },
 };

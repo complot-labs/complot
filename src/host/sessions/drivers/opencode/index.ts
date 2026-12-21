@@ -196,26 +196,48 @@ export function permissionEnv(
   mode: string | undefined,
   agentName: string | undefined,
   ownServers: readonly string[] = [],
+  ahead: readonly AheadServer[] = [],
 ): Record<string, string> {
-  const rules = permissionRules(catalog, mode, agentName, ownServers);
+  const rules = permissionRules(catalog, mode, agentName, ownServers, ahead);
   return Object.keys(rules).length === 0 ? {} : { OPENCODE_PERMISSION: JSON.stringify(rules) };
 }
 
-/** The rules themselves, in OpenCode's configuration names, for either way of passing them. */
+/** An app's server that asks nothing itself, and the tools of it that only look. */
+export interface AheadServer {
+  readonly name: string;
+  readonly tools: readonly string[];
+}
+
+/**
+ * The rules themselves, in OpenCode's configuration names, for either way of passing them.
+ * A server that asks nothing itself (`ahead`) gets an allow rule per tool it names, in every
+ * mode; under "Ask first" its other tools ask, placed before those allows (the last matching
+ * rule wins). Under "As configured" its other tools follow OpenCode's own settings.
+ */
 export function permissionRules(
   catalog: OpenCodeCatalog | null,
   mode: string | undefined,
   agentName: string | undefined,
   ownServers: readonly string[] = [],
+  ahead: readonly AheadServer[] = [],
 ): Record<string, string> {
+  const key = (name: string): string => name.replace(/[^A-Za-z0-9_-]/g, '_');
   const trusted = Object.fromEntries(
-    ownServers.map((name) => [`${name.replace(/[^A-Za-z0-9_-]/g, '_')}_*`, 'allow' as const]),
+    ownServers.map((name) => [`${key(name)}_*`, 'allow' as const]),
   );
-  const careful =
-    isPermissionMode(mode) && mode === 'config'
-      ? {}
-      : carefulRules(catalog?.agents.find((entry) => entry.name === agentName) ?? null);
-  return { ...careful, ...trusted };
+  const asConfigured = isPermissionMode(mode) && mode === 'config';
+  const careful = asConfigured
+    ? {}
+    : carefulRules(catalog?.agents.find((entry) => entry.name === agentName) ?? null);
+  const acting = asConfigured
+    ? {}
+    : Object.fromEntries(ahead.map((server) => [`${key(server.name)}_*`, 'ask' as const]));
+  const looking = Object.fromEntries(
+    ahead.flatMap((server) =>
+      server.tools.map((tool) => [`${key(server.name)}_${tool}`, 'allow' as const]),
+    ),
+  );
+  return { ...careful, ...trusted, ...acting, ...looking };
 }
 
 /**
@@ -355,6 +377,12 @@ export function directServers(
 
 function ownServerNames(options: SessionOptions): string[] {
   return options.toolServers.filter((server) => server.own === true).map((server) => server.name);
+}
+
+function aheadServers(options: SessionOptions): AheadServer[] {
+  return options.toolServers.flatMap((server) =>
+    server.allowAhead === undefined ? [] : [{ name: server.name, tools: server.allowAhead }],
+  );
 }
 
 export class OpenCodeDriver implements ProviderDriver {
@@ -696,19 +724,26 @@ export class OpenCodeDriver implements ProviderDriver {
     return buildControls(this.#catalog, values, this.#words());
   }
 
-  #hooks(rules: Readonly<Record<string, string>>, mode: string, own: readonly string[]): AcpHooks {
+  #hooks(
+    rules: Readonly<Record<string, string>>,
+    mode: string,
+    own: readonly string[],
+    ahead: readonly AheadServer[],
+  ): AcpHooks {
     return {
       ...openCodeToolHooks,
       configIds: CONFIG_IDS,
       localControls: [CONTROL.permissionMode],
       // The rules are part of the process: new ones need a new process.
       setLocalControl: async (session, _id, value) => {
-        const next = permissionRules(this.#catalog, value, session.values[CONTROL.agent], own);
+        const agent = session.values[CONTROL.agent];
+        const next = permissionRules(this.#catalog, value, agent, own, ahead);
         return JSON.stringify(next) === JSON.stringify(rules) ? 'applied' : 'restartNeeded';
       },
       needsRestart: (id, value) =>
         id === CONTROL.agent &&
-        JSON.stringify(permissionRules(this.#catalog, mode, value, own)) !== JSON.stringify(rules),
+        JSON.stringify(permissionRules(this.#catalog, mode, value, own, ahead)) !==
+          JSON.stringify(rules),
       describeStartError: (error) => (isAuthError(error) ? this.#words().signedOut : null),
       // A refusal is said only in OpenCode's log: unless OpenCode goes on, it ends the
       // turn, in OpenCode's words.
@@ -746,7 +781,8 @@ export class OpenCodeDriver implements ProviderDriver {
     const controls = resolveValues(catalog, options.controls);
     const mode = controls[CONTROL.permissionMode] ?? 'ask';
     const own = ownServerNames(options);
-    const rules = permissionRules(catalog, mode, controls[CONTROL.agent], own);
+    const ahead = aheadServers(options);
+    const rules = permissionRules(catalog, mode, controls[CONTROL.agent], own, ahead);
     const inherited = options.env.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT;
     const told = versionAtLeast(this.#version, INSTRUCTIONS_SINCE)
       ? instructionsEnv(this.#context.cacheDir, options.instructions, inherited)
@@ -755,11 +791,14 @@ export class OpenCodeDriver implements ProviderDriver {
     const shape = this.#shape();
     const direct =
       shape === 2
-        ? options.toolServers.filter((server) => server.own === true && server.preload === true)
+        ? options.toolServers.filter(
+            (server) =>
+              (server.own === true || server.allowAhead !== undefined) && server.preload === true,
+          )
         : [];
     const ruled =
       shape === 1
-        ? permissionEnv(catalog, mode, controls[CONTROL.agent], own)
+        ? permissionEnv(catalog, mode, controls[CONTROL.agent], own, ahead)
         : inlineRules(told.OPENCODE_CONFIG_CONTENT ?? inherited, rules);
     const env =
       shape === 1
@@ -782,7 +821,7 @@ export class OpenCodeDriver implements ProviderDriver {
         },
       },
       start: this.#start(),
-      hooks: this.#hooks(rules, mode, own),
+      hooks: this.#hooks(rules, mode, own, ahead),
       words: () => acpWords('OpenCode', this.#context.language),
       session: {
         ...options,
