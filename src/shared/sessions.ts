@@ -767,11 +767,14 @@ export interface SessionsDomain {
       };
       result: void;
     };
+    /** Rewrites a queued message in its place; `text: null` takes it out of the queue. */
     editQueued: {
       params: {
         readonly threadId: string;
         readonly queuedId: string;
         readonly text: string | null;
+        /** What it attaches from now on. Left out: what it had. */
+        readonly attachments?: readonly Attachment[];
       };
       result: void;
     };

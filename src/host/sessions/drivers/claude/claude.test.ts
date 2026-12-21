@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RequestAnswer } from '../../../../shared/sessions';
 import { planWindowName } from '../../../../shared/wording';
@@ -879,6 +880,60 @@ function hangingQuery(tool: ReturnType<typeof harmlessTool>): QueryFactory {
     };
   };
 }
+
+describe('claude driver: a message on its way into the turn', () => {
+  it('is refused when the turn ends while its picture is read, not handed over late', async () => {
+    const handed: SDKUserMessage[] = [];
+    const wakes: (() => void)[] = [];
+    const results: SDKMessage[] = [];
+    let open = true;
+    const query: QueryFactory = ({ prompt }) => {
+      void (async () => {
+        for await (const message of prompt as AsyncIterable<SDKUserMessage>) handed.push(message);
+      })();
+      return {
+        async *[Symbol.asyncIterator]() {
+          while (open) {
+            const next = results.shift();
+            if (next !== undefined) yield next;
+            else await new Promise<void>((resolve) => wakes.push(resolve));
+          }
+        },
+        interrupt: async () => undefined,
+        setModel: async () => undefined,
+        setPermissionMode: async () => undefined,
+        applyFlagSettings: async () => undefined,
+        initializationResult: async () => ({ models: [] }),
+        close: () => {
+          open = false;
+          for (const wake of wakes.splice(0)) wake();
+        },
+      };
+    };
+    const driver = new ClaudeDriver(context(), {
+      ...fakeDeps([]),
+      loadSdk: async () => ({ query, resolveSettings: async () => ({ effective: {} }) }),
+    });
+    cleanup.push(() => driver.dispose());
+    const session = await driver.open(recorder('C:/work').options());
+    await session.send({ text: 'first', attachments: [] });
+
+    const dir = mkdtempSync(join(tmpdir(), 'complot-claude-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'shot.png');
+    writeFileSync(path, 'not really a picture');
+    const shot = { kind: 'image', path, name: 'shot.png' } as const;
+
+    await session.steer?.({ text: 'joins', attachments: [shot] });
+    await expect.poll(() => handed.length).toBe(2);
+
+    const late = session.steer?.({ text: 'too late', attachments: [shot] });
+    results.push({ type: 'result', subtype: 'success', is_error: false } as unknown as SDKMessage);
+    for (const wake of wakes.splice(0)) wake();
+    await expect(late).rejects.toThrow('ended first');
+    expect(handed).toHaveLength(2);
+  });
+});
 
 describe('claude driver: stop', () => {
   function stand(deps: Partial<ClaudeDeps> = {}) {

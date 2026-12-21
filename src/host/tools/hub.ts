@@ -509,7 +509,7 @@ export class ToolHub implements ToolsService {
     try {
       const tool = (await app.tools(signal)).find((entry) => entry.name === name);
       if (tool === undefined) throw new ToolError(`${app.label} has no tool ${name}`);
-      if (acts(tool) && app.actsFreely?.() !== true) {
+      if (acts(tool) && (await app.actsFreely?.()) !== true) {
         const ask = record.requestApproval;
         const detail = JSON.stringify(input ?? {}, null, 2) ?? '';
         const decision =

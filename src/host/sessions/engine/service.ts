@@ -197,10 +197,11 @@ export interface SessionsService {
 
   /**
    * Sends a message. `origin` marks a message the person did not type (another
-   * agent, a routine, a delivered answer); the renderer can never set it.
+   * agent, a routine, a delivered answer); the renderer can never set it. `id`: what the
+   * message is called if it has to queue, for one that waited somewhere else before.
    */
   send(
-    params: Params<'send'> & { readonly origin?: MessageOrigin | null },
+    params: Params<'send'> & { readonly origin?: MessageOrigin | null; readonly id?: string },
   ): Promise<Result<'send'>>;
   /**
    * Sends and resolves when the turn that message ran in has ended (it may

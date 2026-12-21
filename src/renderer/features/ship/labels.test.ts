@@ -10,6 +10,7 @@ import {
   outcomeText,
   phasesOf,
   projectKey,
+  resolveWords,
   withAction,
 } from './labels';
 import { shipStrings } from './strings';
@@ -403,6 +404,32 @@ describe('the actions behind the chevron', () => {
       newBranch: false,
       discardAll: false,
     });
+  });
+
+  it('has a way out of conflicts and of an operation in progress: the agent, and giving it up', () => {
+    // A merge or a rebase in the thread's own folder.
+    for (const operation of ['merge', 'rebase', 'cherryPick', 'revert'] as const) {
+      const stuck = plan({ conflicts: 2, changes, operation });
+      expect(menuOf(stuck)).toMatchObject({ commit: false, agent: 'resolve', abort: operation });
+      const resolved = plan({ changes, operation });
+      expect(menuOf(resolved)).toMatchObject({ commit: false, agent: 'finish', abort: operation });
+    }
+    // Conflicts of a stash put back: nothing is in progress, so there is nothing to abort.
+    expect(menuOf(plan({ conflicts: 1, changes }))).toMatchObject({
+      agent: 'resolve',
+      abort: null,
+    });
+    // A bisect holds no work, and a folder with nothing in progress needs no way out.
+    expect(menuOf(plan({ operation: 'bisect' }))).toMatchObject({ agent: null, abort: null });
+    expect(menuOf(plan({ changes }))).toMatchObject({ agent: null, abort: null });
+  });
+
+  it('tells the agent what is in progress, by git’s own name', () => {
+    const words = (overrides: Partial<ShipFacts>) => resolveWords(facts(overrides), s);
+    expect(words({ conflicts: 1, operation: 'rebase' })).toContain('finish the rebase');
+    expect(words({ conflicts: 1, operation: 'cherryPick' })).toContain('a cherry-pick in progress');
+    expect(words({ conflicts: 1 })).toBe(s.resolveHere(null));
+    expect(words({ operation: 'merge' })).toBe(s.finishHere('merge'));
   });
 
   it('does not offer a pull request from the default branch', () => {

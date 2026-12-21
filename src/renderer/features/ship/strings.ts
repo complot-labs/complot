@@ -72,6 +72,8 @@ export const shipStrings = defineStrings({
     menuNewBranch: 'New branch',
     menuDiscardAll: 'Discard all changes',
     menuAskSync: 'Ask the agent to sync',
+    menuFinish: 'Finish with the agent',
+    menuAbort: (operation: string) => `Abort the ${operation}`,
     archive: 'Archive',
     archived: 'Thread archived',
 
@@ -101,6 +103,22 @@ export const shipStrings = defineStrings({
           : `${added} added and ${removed} removed lines are lost, and ${created} new files are deleted. The rest goes back to the last commit.`,
     discard: 'Discard',
     discarded: 'Changes discarded',
+
+    abortTitle: (operation: string) => `Abort the ${operation}?`,
+    /** `everything`: a rebase takes back every change without a commit; the others, what is staged. */
+    abortBody: (operation: string, everything: boolean) =>
+      everything
+        ? `The branch goes back to how it was before the ${operation}. What was resolved so far is lost, and so is any other change without a commit.`
+        : `The branch goes back to how it was before the ${operation}. What was resolved so far is lost, and so is any other staged change.`,
+    abort: 'Abort',
+    aborted: (operation: string) => `The ${operation} was aborted`,
+    folderBusy: 'The agent is working in this folder',
+    resolveHere: (operation: string | null) =>
+      operation === null
+        ? 'There are unresolved conflicts in this folder. Resolve them, keeping the intent of both sides.'
+        : `There is a ${operation} in progress in this folder with unresolved conflicts. Resolve them, keeping the intent of both sides, and finish the ${operation}.`,
+    finishHere: (operation: string) =>
+      `There is a ${operation} in progress in this folder with no conflicts left. Check that it is right and finish the ${operation}.`,
     syncRequest: (branch: string, upstream: string) =>
       `The branch ${branch} has diverged from ${upstream}. Bring in the remote commits (rebase or merge), resolve any conflicts, and leave the branch ready to push.`,
 
@@ -487,6 +505,8 @@ export const shipStrings = defineStrings({
     menuNewBranch: 'Nueva rama',
     menuDiscardAll: 'Descartar todos los cambios',
     menuAskSync: 'Pedir al agente que sincronice',
+    menuFinish: 'Terminar con el agente',
+    menuAbort: (operation: string) => `Abortar el ${operation}`,
     archive: 'Archivar',
     archived: 'Hilo archivado',
 
@@ -518,6 +538,21 @@ export const shipStrings = defineStrings({
           : `Se pierden ${added} líneas agregadas y ${removed} quitadas, y se eliminan ${created} archivos nuevos. El resto vuelve al último commit.`,
     discard: 'Descartar',
     discarded: 'Cambios descartados',
+
+    abortTitle: (operation: string) => `¿Abortar el ${operation}?`,
+    abortBody: (operation: string, everything: boolean) =>
+      everything
+        ? `La rama vuelve a como estaba antes del ${operation}. Se pierde lo resuelto hasta ahora y cualquier otro cambio sin commit.`
+        : `La rama vuelve a como estaba antes del ${operation}. Se pierde lo resuelto hasta ahora y cualquier otro cambio preparado.`,
+    abort: 'Abortar',
+    aborted: (operation: string) => `Se abortó el ${operation}`,
+    folderBusy: 'El agente está trabajando en esta carpeta',
+    resolveHere: (operation: string | null) =>
+      operation === null
+        ? 'Hay conflictos sin resolver en esta carpeta. Resuélvelos conservando la intención de ambos lados.'
+        : `Hay un ${operation} en curso en esta carpeta con conflictos sin resolver. Resuélvelos conservando la intención de ambos lados y termina el ${operation}.`,
+    finishHere: (operation: string) =>
+      `Hay un ${operation} en curso en esta carpeta sin conflictos pendientes. Comprueba que esté bien y termina el ${operation}.`,
     syncRequest: (branch: string, upstream: string) =>
       `La rama ${branch} divergió de ${upstream}. Trae los commits del remoto (rebase o merge), resuelve los conflictos y deja la rama lista para hacer push.`,
 
