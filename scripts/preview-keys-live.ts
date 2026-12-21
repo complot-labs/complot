@@ -212,7 +212,9 @@ try {
   await page.getByRole('button', { name: 'Add project' }).first().click();
   await composer.click();
 
-  // The keys reach the message box at all (nothing loads yet).
+  // The keys reach the message box at all (nothing loads yet). Posted keys go nowhere while
+  // another window is in front (another run's app): that is said, not taken for a result.
+  if (!(await focus(null)).window) throw new Error("the app's window is not in front");
   await poster.type('a', 10, 30);
   await until(async () => (await typed('a')) === 10, 5000, 'keys in the message box');
   say(`keys reach the message box: ${await typed('a')}/10`);
