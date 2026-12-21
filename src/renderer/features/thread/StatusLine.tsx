@@ -6,7 +6,8 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { useSeconds } from './clock';
-import { formatElapsed } from './format';
+import { elapsedRoom, formatElapsed } from './format';
+import { WorkingIndicator } from './motif';
 import { threadStrings } from './strings';
 
 export interface StatusLineProps {
@@ -15,6 +16,11 @@ export interface StatusLineProps {
   readonly since?: number | null;
   /** What the tool says it is doing right now, in its own words. */
   readonly activity?: string | null;
+  /**
+   * The answer is being written: the words that arrive are the sign in the thread, so the line
+   * carries the app's own and says so. At any other moment the thread's own row carries it.
+   */
+  readonly writing?: boolean;
   /** Messages waiting for the turn to end. */
   readonly queued?: readonly QueuedMessage[];
   /** "Stop", the one action word on the right. Without it the word is not there. */
@@ -126,6 +132,7 @@ export const StatusLine = memo(function StatusLine({
   state,
   since = null,
   activity = null,
+  writing = false,
   queued = [],
   onStop,
   onEditQueued,
@@ -157,19 +164,25 @@ export const StatusLine = memo(function StatusLine({
         </ul>
       )}
       <div className="th-status-line" role="status">
+        {busy && writing && <WorkingIndicator size={12} pattern="write" />}
         {busy && (
           <span className="th-status-state" data-tone={state === 'waiting' ? 'warn' : undefined}>
             {state === 'waiting'
               ? s.statusWaiting
               : activity !== null && activity !== ''
                 ? activity
-                : s.working}
+                : writing
+                  ? s.writing
+                  : s.working}
           </span>
         )}
         {counting && since !== null && (
           <>
             <i aria-hidden="true">·</i>
-            <span className="th-status-time">{formatElapsed(now - since)}</span>
+            {/* Its widest reading stands behind it, unseen: the line keeps its width as it counts. */}
+            <span className="th-status-time" data-room={elapsedRoom(now - since)}>
+              {formatElapsed(now - since)}
+            </span>
           </>
         )}
         {queued.length > 0 && (

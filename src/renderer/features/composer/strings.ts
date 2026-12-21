@@ -69,6 +69,8 @@ export const composerStrings = defineStrings({
     expand: 'Expand',
     removeChip: (name: string) => `Remove ${name}`,
     viewPicture: (name: string) => `Open ${name}`,
+    file: 'File',
+    folder: 'Folder',
 
     dropHere: 'Drop to attach',
     noImages: (tool: string) => `${tool} cannot take images`,
@@ -173,6 +175,8 @@ export const composerStrings = defineStrings({
     expand: 'Expandir',
     removeChip: (name: string) => `Quitar ${name}`,
     viewPicture: (name: string) => `Abrir ${name}`,
+    file: 'Archivo',
+    folder: 'Carpeta',
 
     dropHere: 'Soltar para adjuntar',
     noImages: (tool: string) => `${tool} no admite imágenes`,

@@ -35,7 +35,8 @@ export function IndicatorSection() {
           ))}
         </ul>
         <p className="text-meta text-ink-3">
-          Each pattern enlarged, then at 12, 14 and 16 px, then in a work row. The default is orbit.
+          Each pattern enlarged, then at 12, 14 and 16 px, then in a work row. Thinking, working,
+          writing, several at once. The default is work.
         </p>
         <div className="flex flex-wrap items-center gap-24">
           <span className="flex items-center gap-6 text-ui text-ink-3">

@@ -295,6 +295,7 @@ const RowView = memo(function RowView({
           turnId={row.item.turnId}
           reason={row.reason}
           latest={latest}
+          landing={entering}
           {...(texts.length === 0
             ? {}
             : { answer: () => texts.map((text) => text.text.trim()).join('\n\n') })}
@@ -995,7 +996,9 @@ function TimelineView({
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index] as Item;
     if (item.seq <= arrivals.seen) break;
-    if (item.kind === 'user') arrivals.fresh.set(item.id, stamp + PRESS_MS);
+    if (item.kind === 'user' || item.kind === 'turnEnd') {
+      arrivals.fresh.set(item.id, stamp + PRESS_MS);
+    }
   }
   arrivals.seen = Math.max(arrivals.seen, items.at(-1)?.seq ?? -1);
   for (const [id, until] of arrivals.fresh) if (until < stamp) arrivals.fresh.delete(id);
@@ -1025,7 +1028,7 @@ function TimelineView({
         attach={attach}
         activity={lively ? activity : null}
         keyboard={row.key === waiting}
-        entering={row.kind === 'user' && arrivals.fresh.has(row.item.id)}
+        entering={(row.kind === 'user' || row.kind === 'footer') && arrivals.fresh.has(row.item.id)}
         latest={row.key === lastFooter && index === count - 1}
         actions={actions}
         render={renderRow}

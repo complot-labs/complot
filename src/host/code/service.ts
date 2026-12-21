@@ -34,6 +34,7 @@ import type {
 } from '../../shared/git';
 import type { Language } from '../../shared/i18n';
 import { mediaKindOf } from '../../shared/media';
+import { ownWords } from '../../shared/own-words';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Thread } from '../../shared/sessions';
 import { parsePorcelainV2 } from '../git/parse';
@@ -577,10 +578,14 @@ export class CodeService {
       if (workspace.projectId === null) throw new RpcError('code.not_found', 'No project');
       const project = await this.#o.projects().get(workspace.projectId);
       const pending = workspace.pending;
+      // What the person wrote names the branch, never the files they attached to it.
+      const asked = pending === null ? '' : ownWords(pending.text, pending.attachments).trim();
       const subject =
-        pending !== null && pending.text.trim() !== ''
-          ? pending.text
-          : (sessions.thread({ id: threadId })?.title ?? '');
+        asked !== ''
+          ? asked
+          : pending !== null && pending.text.trim() !== ''
+            ? pending.text
+            : (sessions.thread({ id: threadId })?.title ?? '');
       const naming = sessions
         .generate({ purpose: 'branchName', input: subject.slice(0, 4000), cwd: project.path })
         .then(

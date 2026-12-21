@@ -45,6 +45,7 @@ import { openSettings } from '../settings/dialog-store';
 import { SidePanelFrame, shell, usePanelOpen, useSectionVisible } from '../shell';
 import {
   type FileRef,
+  isWriting,
   LiveTextContext,
   StatusLine,
   SubagentFrame,
@@ -630,6 +631,8 @@ function Screen({ current }: { readonly current: View }) {
   // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
   const said = useMemo(() => resetSaid(items), [items]);
 
+  const writing = useMemo(() => isWriting(items, thread?.state ?? 'idle'), [items, thread?.state]);
+
   const since = useMemo(() => {
     for (let at = items.length - 1; at >= 0; at--) {
       const item = items[at];
@@ -1054,6 +1057,7 @@ function Screen({ current }: { readonly current: View }) {
                     <StatusLine
                       state={state}
                       since={since}
+                      writing={writing}
                       queued={thread.queued}
                       // Stop is said once: the pill's own button stops the turn while the field
                       // is empty, so the word stands here only when that button sends a message

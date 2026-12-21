@@ -121,7 +121,6 @@ export function PrepStatus({ workspace, stop: showStop }: PrepStatusProps) {
       <StatusLine
         state="running"
         since={running?.since ?? workspace.activeAt}
-        activity={running === undefined ? s.stepWorktree : start.words(running.step)}
         queued={waiting}
         {...(showStop ? { onStop: () => stop(false) } : {})}
         onEditQueued={(id, text) => later(id, text)}

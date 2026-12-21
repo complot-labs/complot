@@ -1,3 +1,4 @@
+import { ownWords } from '../../../shared/own-words';
 import type {
   Attachment,
   ContextUsage,
@@ -66,6 +67,13 @@ export interface TurnRecord {
   readonly model: string | null;
   readonly startedAt: number;
   readonly endedAt: number | null;
+}
+
+/** What a message asks, for a title: its words; the names of what it attaches when it has none. */
+function askedIn(item: Item): string | null {
+  if (item.kind !== 'user') return null;
+  const words = ownWords(item.text, item.attachments);
+  return words === '' ? item.text : words;
 }
 
 function scopeColumns(scope: ThreadScope): [string, string | null] {
@@ -327,8 +335,7 @@ export class SessionStore {
       )
       .get(threadId) as { data: string } | undefined;
     if (row === undefined) return null;
-    const item = JSON.parse(row.data) as Item;
-    return item.kind === 'user' ? item.text : null;
+    return askedIn(JSON.parse(row.data) as Item);
   }
 
   /**
@@ -344,8 +351,7 @@ export class SessionStore {
       )
       .get(threadId) as { data: string } | undefined;
     if (row === undefined) return null;
-    const item = JSON.parse(row.data) as Item;
-    return item.kind === 'user' ? item.text : null;
+    return askedIn(JSON.parse(row.data) as Item);
   }
 
   /** Whether the thread ran a turn of its own other than `turnId`. */

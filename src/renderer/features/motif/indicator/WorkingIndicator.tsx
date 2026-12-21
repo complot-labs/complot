@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { paceStats, stepWhileSeen } from '../../../lib/pacer';
-import { framesOf, INDICATOR_FRAME_MS, type IndicatorPattern, levelAt } from './patterns';
+import {
+  framesOf,
+  INDICATOR_FRAME_MS,
+  type IndicatorPattern,
+  levelAt,
+  SMALL_FRAME_STEP,
+} from './patterns';
 import '../motif.css';
 
 export { INDICATOR_PATTERNS, type IndicatorPattern } from './patterns';
@@ -24,17 +30,18 @@ export function indicatorStats(): { loops: number; ticks: number } {
 }
 
 /**
- * The "working" glyph: three by three dots that light in a loop, in the
- * current color. Only the opacity of the dots changes, four times a second,
- * on the window's one pace (`pacer.ts`): every indicator on screen, and the
- * seconds a thread counts, change in the same picture. A dot is written only
- * when its level changes. Nothing runs off screen, while the window is hidden
- * or covered, or while it is in the background, and under reduced motion the
- * glyph holds its rest frame.
+ * The sign of work: nine dots and one light, in the current color (what each
+ * path of the light says is in `patterns.ts`). Only the opacity of the dots
+ * changes, eight times a second beside the words and four in a list (12 px),
+ * on the window's one pace (`pacer.ts`): every sign on screen, the light over
+ * a word and the seconds a thread counts change in the same picture. A dot is
+ * written only when its level changes. Nothing runs off screen, while the
+ * window is hidden or covered, or while it is in the background, and under
+ * reduced motion the sign holds its rest frame.
  */
 export function WorkingIndicator({
   size = 14,
-  pattern = 'orbit',
+  pattern = 'work',
   label,
   className,
 }: WorkingIndicatorProps) {
@@ -49,17 +56,18 @@ export function WorkingIndicator({
     dots.forEach((dot, index) => {
       dot.style.opacity = String(levelAt(pattern, index, 0));
     });
+    const step = size === 12 ? SMALL_FRAME_STEP : 1;
     let shown = 0;
     const show = (frame: number): void => {
-      const next = frame % frames;
+      const next = (frame * step) % frames;
       dots.forEach((dot, index) => {
         const level = levelAt(pattern, index, next);
         if (level !== levelAt(pattern, index, shown)) dot.style.opacity = String(level);
       });
       shown = next;
     };
-    return stepWhileSeen(element, INDICATOR_FRAME_MS, show);
-  }, [pattern]);
+    return stepWhileSeen(element, INDICATOR_FRAME_MS * step, show);
+  }, [pattern, size]);
 
   const naming =
     label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };

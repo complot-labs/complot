@@ -29,6 +29,8 @@ export const MOTION = {
   slide: 200,
   /** --dur-2: a word of streaming text has finished fading in after this long. */
   wordFade: 150,
+  /** Words that change by themselves (the step under way) stand at least this long. */
+  calmWords: 420,
   /** One frame of a stepped spinner: 12 frames at 10 fps. */
   spinnerFrame: 100,
   /** A busy control is busy at least this long, and its turning glyph turns once in it. */

@@ -16,6 +16,7 @@ export const threadStrings = defineStrings({
 
     working: 'Working',
     thinking: 'Thinking',
+    writing: 'Writing',
     thought: 'Thought',
     thoughtFor: (time: string) => `Thought for ${time}`,
     steps: (count: number) => (count === 1 ? '1 step' : `${count} steps`),
@@ -137,6 +138,7 @@ export const threadStrings = defineStrings({
 
     working: 'Trabajando',
     thinking: 'Pensando',
+    writing: 'Escribiendo',
     thought: 'Pensó',
     thoughtFor: (time: string) => `Pensó ${time}`,
     steps: (count: number) => (count === 1 ? '1 paso' : `${count} pasos`),

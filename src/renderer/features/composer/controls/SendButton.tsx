@@ -19,7 +19,7 @@ export interface SendButtonProps {
 function StopGlyph() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1.25" fill="currentColor" />
+      <rect x="4" y="4" width="8" height="8" rx="2" fill="currentColor" />
     </svg>
   );
 }
@@ -76,8 +76,9 @@ export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
       </span>
     );
   }
-  // One button through asleep, Send, Stop and a send on its way: the element stays, so what
-  // changes between them (its fill, its warmth, the arrow waking) is seen to change.
+  // One button through asleep, Send, Stop and a send on its way: the element stays and its three
+  // signs share one place, so one is seen to give way to the next: the arrow leaves upward as the
+  // message does, the square stands where it was, and at the turn's end the arrow comes back.
   const stop = !working && kind === 'stop';
   const asleep = working || kind === 'none';
   const label = working ? s.sending : stop ? s.stop : kind === 'queue' ? s.queue : s.send;
@@ -92,7 +93,13 @@ export function SendButton({ kind, working, onSend, onStop }: SendButtonProps) {
         aria-label={label}
         onClick={stop ? onStop : () => onSend('auto')}
       >
-        {working ? <WorkingMark size={14} /> : stop ? <StopGlyph /> : <Icon name="arrow-up" />}
+        <span className="composer-send-face" data-face="send" data-on={!working && !stop}>
+          <Icon name="arrow-up" />
+        </span>
+        <span className="composer-send-face" data-face="stop" data-on={stop}>
+          <StopGlyph />
+        </span>
+        {working && <WorkingMark size={14} pattern="think" />}
       </button>
     </Tooltip>
   );

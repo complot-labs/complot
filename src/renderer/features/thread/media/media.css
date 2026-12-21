@@ -35,7 +35,19 @@
     &[data-size="tile"] {
       width: 64px;
       height: 64px;
-      border-radius: var(--r-sm);
+      border-radius: calc(var(--r-lg) * var(--smooth-k));
+      corner-shape: squircle;
+      box-shadow: none;
+      /* Its edge lies over the picture, as every tile's (styles/ui/tile.css). */
+      &::after {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        corner-shape: inherit;
+        box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+        content: "";
+        pointer-events: none;
+      }
     }
     & > img,
     & > video {
@@ -126,6 +138,11 @@
       outline: var(--focus-w) solid var(--focus);
       outline-offset: calc(var(--focus-w) * -1);
     }
+  }
+  /* Over a tile the mark is the tile's (styles/ui/tile.css). */
+  .md-thumb[data-size="tile"] > .md-thumb-play {
+    background: var(--over-picture);
+    color: var(--on-picture);
   }
   .md-clip-open {
     position: absolute;
@@ -327,12 +344,22 @@
     padding: var(--space-16);
     overflow: hidden;
     background: var(--bg-inset);
+    /* One cell the size of the stage: without it a tall picture sized the row to itself and ran out below. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     & > img {
       max-width: 100%;
       max-height: 100%;
+      border-radius: var(--r-xs);
       object-fit: contain;
       user-select: none;
+      /* A picture with nothing behind it stands on the plate its ink reads on, as its tile does. */
+      &[data-plate="light"] {
+        background: var(--plate-light);
+      }
+      &[data-plate="dark"] {
+        background: var(--plate-dark);
+      }
     }
     & > video {
       max-width: 100%;
@@ -343,6 +370,7 @@
       width: min(480px, 100%);
     }
     &[data-zoomed] {
+      grid-template: auto / auto;
       place-items: start;
       overflow: auto;
       cursor: grab;

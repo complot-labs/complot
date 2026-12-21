@@ -4,6 +4,7 @@ import { useStrings } from '../../../lib/i18n';
 import { MOTION } from '../../../styles/motion';
 import { Dialog } from '../../../ui/Dialog';
 import { IconButton } from '../../../ui/IconButton';
+import { lookOfImage } from '../../../ui/tile-look';
 import { useThread } from '../context';
 import { sameKey, type Viewable } from './derive';
 import { useImageSrc } from './source';
@@ -64,6 +65,7 @@ function Stage({
   const src = entry.src ?? loaded;
   const stage = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [plate, setPlate] = useState<'light' | 'dark' | null>(null);
   const anchor = useRef<{ x: number; y: number; ratio: number; left: number; top: number } | null>(
     null,
   );
@@ -147,6 +149,8 @@ function Stage({
           crossOrigin="anonymous"
           draggable={false}
           decoding="async"
+          data-plate={plate ?? undefined}
+          onLoad={(event) => setPlate(lookOfImage(event.currentTarget).plate)}
           onError={() => setFailed(src)}
           style={
             scale === null

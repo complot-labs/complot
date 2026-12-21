@@ -2,17 +2,19 @@ import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readChecksMessage } from '../../../shared/checks-message/message';
 import { mediaKindOf } from '../../../shared/media';
+import { ownWords } from '../../../shared/own-words';
 import type { Attachment } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
-import { Chip } from '../../ui/Badge';
 import { CopyButton } from '../../ui/CopyButton';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MiddleTruncate } from '../../ui/Row';
+import { endingOf, FileTile, PictureTile } from '../../ui/Tile';
 import { ChecksNote } from '../code/checks/ChecksNote';
 import { useThread } from './context';
 import { formatClock } from './format';
 import { type Handoff, handoffOf } from './handoff';
+import { fileGlyph } from './media/FileCard';
 import { thumbPixels } from './media/source';
 import { MediaThumb } from './media/Thumb';
 import { useOpenInViewer } from './media/viewer-context';
@@ -34,35 +36,24 @@ function ImageChip({ attachment }: { readonly attachment: ImageAttachment }) {
   const [failed, setFailed] = useState(false);
   const [viewing, setViewing] = useState(false);
   const view = useOpenInViewer();
-  if (src === undefined || failed) return <Chip icon="image">{attachment.name}</Chip>;
+  const { name } = attachment;
+  if (src === undefined || failed) {
+    return <FileTile label={name} name={name} kind={endingOf(name)} icon="image-off" />;
+  }
   return (
     <>
-      <button
-        type="button"
-        className="th-thumb"
-        aria-label={attachment.name}
-        onClick={() => {
+      <PictureTile
+        label={name}
+        src={src}
+        onFailed={() => setFailed(true)}
+        onPress={() => {
           // In a thread, the thread's viewer, which walks through all its pictures.
           if (view === null) setViewing(true);
-          else view({ path: attachment.path, name: attachment.name, kind: 'image', stored: false });
+          else view({ path: attachment.path, name, kind: 'image', stored: false });
         }}
-      >
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          onError={() => setFailed(true)}
-        />
-      </button>
+      />
       {viewing && (
-        <ImageViewer
-          open={viewing}
-          onOpenChange={setViewing}
-          src={full ?? src}
-          name={attachment.name}
-        />
+        <ImageViewer open={viewing} onOpenChange={setViewing} src={full ?? src} name={name} />
       )}
     </>
   );
@@ -135,14 +126,19 @@ function FileChip({ attachment }: { readonly attachment: Extract<Attachment, { k
   const view = useOpenInViewer();
   const open = actions.onOpenFile;
   // A clip the person sent: a frame of it, the size its tile had in the box, played in the thread's viewer.
-  if (view !== null && mediaKindOf(attachment.path) === 'video') {
-    return <MediaThumb path={attachment.path} name={attachment.name} kind="video" size="tile" />;
+  const { name, path } = attachment;
+  if (view !== null && mediaKindOf(path) === 'video') {
+    return <MediaThumb path={path} name={name} kind="video" size="tile" />;
   }
-  if (open === undefined) return <Chip icon="file">{attachment.name}</Chip>;
   return (
-    <Chip icon="file" onClick={() => open({ path: attachment.path, line: null, column: null })}>
-      {attachment.name}
-    </Chip>
+    <FileTile
+      label={name}
+      tip={path}
+      name={name}
+      kind={endingOf(name)}
+      icon={fileGlyph(path, mediaKindOf(path))}
+      {...(open === undefined ? {} : { onPress: () => open({ path, line: null, column: null }) })}
+    />
   );
 }
 
@@ -212,13 +208,15 @@ export const UserMessage = memo(function UserMessage({
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
+  // The names that open the message are for the tool: here the tiles above say them.
+  const words = useMemo(() => ownWords(text, attachments), [text, attachments]);
   const handoff = handoffOf(text);
   // The failed checks "Send to agent" handed over: drawn as a card, the text kept for the copy.
   const checks = useMemo(() => readChecksMessage(text), [text]);
   const measured =
     handoff === null &&
     checks === null &&
-    (text.length >= MEASURE_FROM || text.split('\n').length > FOLD_LINES);
+    (words.length >= MEASURE_FROM || words.split('\n').length > FOLD_LINES);
 
   useLayoutEffect(() => {
     const element = body.current;
@@ -242,10 +240,10 @@ export const UserMessage = memo(function UserMessage({
       {attachments.length > 0 && <UserAttachments attachments={attachments} />}
       <div className="th-user-line">
         {checks !== null && <ChecksNote checks={checks} />}
-        {text !== '' && checks === null && (
+        {words !== '' && checks === null && (
           <div className="th-user-bubble">
             <div ref={body} className="th-user-text" data-clamped={long && !open ? '' : undefined}>
-              {text}
+              {words}
             </div>
             {long && (
               <button
@@ -261,8 +259,8 @@ export const UserMessage = memo(function UserMessage({
         )}
         <div className="th-user-meta">
           <time dateTime={new Date(at).toISOString()}>{formatClock(at, language)}</time>
-          {text !== '' && (
-            <CopyButton text={text} label={s.copyMessage} size={24} tooltipSide="bottom" />
+          {words !== '' && (
+            <CopyButton text={words} label={s.copyMessage} size={24} tooltipSide="bottom" />
           )}
           {onEdit !== undefined && (
             <IconButton label={s.editMessage} icon="pencil" size={24} onClick={onEdit} />

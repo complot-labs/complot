@@ -22,6 +22,8 @@ export interface TurnFooterProps {
   readonly reason?: string | null;
   /** The newest turn keeps its actions in view; older ones show them on hover. */
   readonly latest?: boolean;
+  /** The turn ended just now, on screen: its mark is drawn once, then rests. */
+  readonly landing?: boolean;
 }
 
 /**
@@ -34,6 +36,7 @@ export const TurnFooter = memo(function TurnFooter({
   answer,
   reason = null,
   latest = false,
+  landing = false,
 }: TurnFooterProps) {
   const s = useStrings(threadStrings);
   const { actions } = useThread();
@@ -87,12 +90,20 @@ export const TurnFooter = memo(function TurnFooter({
       )),
   ].filter((part) => part !== false);
 
+  // How the turn ended, in the slot its working sign stood in: what was light is now a mark.
+  const mark = (
+    <span className="th-row-lead th-ended" data-landing={landing ? '' : undefined}>
+      <Icon name={failed ? 'circle-x' : stopped ? 'circle-slash' : 'check'} size={14} />
+    </span>
+  );
   const footer = (
     <div
       className="th-footer"
       data-tone={failed ? 'bad' : undefined}
       data-latest={latest ? '' : undefined}
+      data-told={told ? '' : undefined}
     >
+      {!told && mark}
       <div className="th-footer-text">
         {parts.map((part, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one footer are a fixed list
@@ -133,7 +144,7 @@ export const TurnFooter = memo(function TurnFooter({
   return (
     <div className="th-footer-stack">
       <p className="th-footer-error" data-tone={failed ? 'bad' : undefined}>
-        <Icon name={failed ? 'circle-x' : 'circle-slash'} size={14} />
+        {mark}
         <span className="th-footer-error-text">
           <span data-status="">{status}</span>
           <span data-reason="">{why}</span>

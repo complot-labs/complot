@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
+import { ownWords } from '../../../shared/own-words';
 import { panelToolOf } from '../../../shared/panel/words';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
@@ -1434,7 +1435,8 @@ export class SessionEngine {
       record.titleSource === 'placeholder' &&
       (record.title === '' || !this.#store.hasOtherTurn(threadId, turn.id))
     ) {
-      record.title = clip(firstLine(input.text), 60);
+      const words = ownWords(input.text, input.attachments);
+      record.title = clip(firstLine(words === '' ? input.text : words), 60);
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);

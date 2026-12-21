@@ -13,10 +13,10 @@
 }
 
 /*
- * Working indicator: three by three dots. Geometry per size is whole pixels
- * (--p pitch, --d dot, --o offset of the first dot). The loop itself is in
- * indicator/patterns.ts: the window's one pace writes the opacity of the dots
- * that change, four times a second. There is no CSS animation here on
+ * The sign of work: three by three dots with air between them. Geometry per
+ * size is whole pixels (--p pitch, --d dot, --o offset of the first dot). The
+ * loop itself is in indicator/patterns.ts: the window's one pace writes the
+ * opacity of the dots that change, eight times a second (four at 12 px). There is no CSS animation here on
  * purpose: a running animation is sampled at the display's rate however
  * coarse its steps.
  *
@@ -37,9 +37,9 @@
   }
   .motif-ind[data-size="12"] {
     --s: 12px;
-    --p: 3px;
+    --p: 4px;
     --d: 2px;
-    --o: 2px;
+    --o: 1px;
   }
   .motif-ind[data-size="14"] {
     --s: 14px;
@@ -100,6 +100,10 @@
     position: relative;
     display: inline-block;
     white-space: nowrap;
+    /* Under the light the word is a step quieter, so the light is seen to pass over it. */
+    &[data-active="true"] {
+      color: var(--text-3);
+    }
   }
   .motif-shimmer-window {
     position: absolute;

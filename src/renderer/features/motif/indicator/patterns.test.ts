@@ -1,83 +1,95 @@
 import { describe, expect, it } from 'vitest';
-import { framesOf, INDICATOR_PATTERNS, levelAt, REST_LEVEL } from './patterns';
+import {
+  framesOf,
+  INDICATOR_FRAME_MS,
+  INDICATOR_PATTERNS,
+  levelAt,
+  REST_LEVEL,
+  SMALL_FRAME_STEP,
+} from './patterns';
 
 const frame = (pattern: (typeof INDICATOR_PATTERNS)[number], at: number): number[] =>
   Array.from({ length: 9 }, (_, dot) => levelAt(pattern, dot, at));
+/** The brightest dot of a frame. */
+const head = (levels: readonly number[]): number => levels.indexOf(Math.max(...levels));
 
-describe('the indicator patterns', () => {
+describe('the sign of work: nine dots and one light', () => {
   it.each(INDICATOR_PATTERNS)('%s loops, and moves while it does', (pattern) => {
     const frames = framesOf(pattern);
     expect(frame(pattern, frames)).toEqual(frame(pattern, 0));
     expect(frame(pattern, frames * 3 + 2)).toEqual(frame(pattern, 2));
-    // A loop may rest for a few frames at its end, but most of it moves.
     const different = new Set(
       Array.from({ length: frames }, (_, at) => frame(pattern, at).join(' ')),
     );
-    expect(different.size).toBeGreaterThanOrEqual(5);
+    expect(different.size).toBeGreaterThanOrEqual(7);
     expect(frame(pattern, 1)).not.toEqual(frame(pattern, 0));
   });
 
-  it.each(INDICATOR_PATTERNS)('%s keeps every dot between rest and full', (pattern) => {
-    for (let at = 0; at < framesOf(pattern); at++) {
-      for (const level of frame(pattern, at)) {
-        expect(level).toBeGreaterThanOrEqual(REST_LEVEL);
-        expect(level).toBeLessThanOrEqual(1);
+  it.each(INDICATOR_PATTERNS)(
+    '%s keeps every dot of its shape between rest and full',
+    (pattern) => {
+      for (let at = 0; at < framesOf(pattern); at++) {
+        for (const level of frame(pattern, at)) {
+          if (level === 0) continue;
+          expect(level).toBeGreaterThanOrEqual(REST_LEVEL);
+          expect(level).toBeLessThanOrEqual(1);
+        }
       }
+    },
+  );
+
+  it.each(INDICATOR_PATTERNS)('%s never jumps: no dot changes by more than half', (pattern) => {
+    for (let at = 0; at < framesOf(pattern); at++) {
+      const now = frame(pattern, at);
+      const next = frame(pattern, at + 1);
+      now.forEach((level, dot) => {
+        expect(Math.abs((next[dot] ?? 0) - level)).toBeLessThanOrEqual(0.5);
+      });
     }
   });
 
-  it('orbit carries one light around the outer dots, clockwise, and leaves the center alone', () => {
+  it('thinking is a row of three and nothing else, so its shape is told from work at a glance', () => {
+    for (let at = 0; at < framesOf('think'); at++) {
+      frame('think', at).forEach((level, dot) => {
+        if (dot >= 3 && dot <= 5) expect(level).toBeGreaterThan(0);
+        else expect(level).toBe(0);
+      });
+    }
+    // Left, middle, right.
+    expect([2, 5, 8].map((at) => head(frame('think', at)))).toEqual([3, 4, 5]);
+  });
+
+  it('work carries one light around the outer dots, clockwise, and leaves the center alone', () => {
     const ring = [0, 1, 2, 5, 8, 7, 6, 3];
-    for (let at = 0; at < 8; at++) {
-      const levels = frame('orbit', at);
-      expect(levels.indexOf(1)).toBe(ring[at]);
+    ring.forEach((dot, place) => {
+      const levels = frame('work', place * 2 + 1);
+      expect(head(levels)).toBe(dot);
       expect(levels.filter((level) => level === 1)).toHaveLength(1);
       expect(levels[4]).toBe(REST_LEVEL);
       // The tail follows the head.
-      expect(levels[ring[(at + 7) % 8] ?? 0]).toBe(0.66);
-      expect(levels[ring[(at + 6) % 8] ?? 0]).toBe(0.44);
+      expect(levels[ring[(place + 7) % 8] ?? 0]).toBeGreaterThan(REST_LEVEL);
+    });
+  });
+
+  it('a team is two lights, one across from the other', () => {
+    const across = [8, 7, 6, 5, 4, 3, 2, 1, 0];
+    for (let at = 0; at < framesOf('team'); at++) {
+      const levels = frame('team', at);
+      expect(across.map((dot) => levels[dot])).toEqual(levels);
+      if (at % 2 === 1) expect(levels.filter((level) => level === 1)).toHaveLength(2);
     }
   });
 
-  it('scan lights a whole column at a time, left to right', () => {
-    expect(frame('scan', 0).map((level) => level === 1)).toEqual([
-      true,
-      false,
-      false,
-      true,
-      false,
-      false,
-      true,
-      false,
-      false,
-    ]);
-    expect(frame('scan', 2).map((level) => level === 1)).toEqual([
-      false,
-      true,
-      false,
-      false,
-      true,
-      false,
-      false,
-      true,
-      false,
-    ]);
-    expect(frame('scan', 4).map((level) => level === 1)).toEqual([
-      false,
-      false,
-      true,
-      false,
-      false,
-      true,
-      false,
-      false,
-      true,
-    ]);
+  it('writing fills the rows in order and clears them together', () => {
+    const lit = (at: number): number =>
+      frame('write', at).filter((level) => level > REST_LEVEL).length;
+    expect([0, 1, 4, 8].map(lit)).toEqual([1, 2, 5, 9]);
+    expect(new Set(frame('write', 11)).size).toBe(1);
+    expect(lit(14)).toBe(0);
   });
 
-  it('pulse starts at the center and reaches the corners last', () => {
-    expect(frame('pulse', 0)[4]).toBe(1);
-    expect(frame('pulse', 1)[1]).toBe(1);
-    expect(frame('pulse', 2)[0]).toBe(1);
+  it('small, it shows every other frame, on the grid of a second', () => {
+    expect(1000 % (INDICATOR_FRAME_MS * SMALL_FRAME_STEP)).toBe(0);
+    for (const pattern of INDICATOR_PATTERNS) expect(framesOf(pattern) % SMALL_FRAME_STEP).toBe(0);
   });
 });

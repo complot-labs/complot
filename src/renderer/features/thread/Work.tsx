@@ -10,6 +10,7 @@ import { actionName, repeatsAction } from '../../../shared/wording';
 import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
+import { useCalm } from './calm';
 import { useSeconds } from './clock';
 import { type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
@@ -17,9 +18,10 @@ import { formatDuration, formatElapsed, MINUS } from './format';
 import { useItemText } from './live';
 import { CallMedia, GroupMedia } from './media/Parts';
 import { type ReasoningItem, stepCount, type WorkItem, type WorkNode } from './model';
-import { WorkingIndicator } from './motif';
+import { Shimmer, WorkingIndicator } from './motif';
 import { useToggle } from './open-state';
 import { PlanList } from './Plan';
+import { signOf } from './phase';
 import { askedOf, settledLine } from './request-line';
 import { type ThreadStrings, threadStrings } from './strings';
 
@@ -380,7 +382,7 @@ export const WorkRow = memo(function WorkRow({
     <>
       <span className="th-row-lead">
         {active ? (
-          <WorkingIndicator />
+          <WorkingIndicator pattern={signOf(item)} />
         ) : (
           <>
             {lead === undefined ? (
@@ -394,7 +396,9 @@ export const WorkRow = memo(function WorkRow({
           </>
         )}
       </span>
-      <span className="th-row-name">{view.name}</span>
+      <span className="th-row-name">
+        {active && item.kind === 'reasoning' ? <Shimmer>{view.name}</Shimmer> : view.name}
+      </span>
       {view.target !== null && (
         <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
           {view.apart === true && <i aria-hidden="true">·</i>}
@@ -519,8 +523,10 @@ function activeIn(
 }
 
 /**
- * The steps of the turn under way, in one line: what happens now in the step's own words (or
- * "Working" between two steps) and how many steps so far; the seconds are the status chip's. The steps
+ * The steps of the turn under way, in one line: how many steps so far, then what happens now in
+ * the step's own words ("Thinking" between two steps); the seconds are the status chip's. The
+ * count leads so nothing on the line moves as the words change after it, and the closed row this
+ * line becomes when the turn ends ("6 steps") has its words exactly where they stood. The steps
  * already done open above it on a press.
  */
 function LiveSteps({
@@ -541,7 +547,7 @@ function LiveSteps({
   const finished = active === null ? nodes : nodes.filter((node) => node !== active.top);
   const said = activity !== null && activity !== '' ? activity : null;
   let view: Pick<RowView, 'name' | 'target' | 'mono'> = {
-    name: said ?? s.working,
+    name: said ?? s.thinking,
     target: null,
     mono: false,
   };
@@ -550,21 +556,33 @@ function LiveSteps({
     const words = item.kind === 'tool' ? (actions.toolWords?.(item.tool) ?? null) : null;
     view = describe(item, s, true, false, words, cwd);
   }
+  const item = active?.node.item ?? null;
+  const sign = signOf(item);
+  // Steps that come and go in an instant are not each shown for theirs.
+  const now = useCalm(
+    { ...view, sign, more: active !== null ? said : null },
+    item === null ? `:${said ?? ''}` : item.id,
+  );
+  const shown = now.value;
   const line = (
     <>
       <span className="th-row-lead">
-        <WorkingIndicator />
+        <WorkingIndicator pattern={shown.sign} />
       </span>
-      <span className="th-row-name">{view.name}</span>
-      {view.target !== null && (
-        <span className="th-row-target" data-mono={view.mono ? '' : undefined}>
-          {view.target}
-        </span>
-      )}
+      <span className="th-row-name">{s.steps(stepCount(nodes))}</span>
       <i aria-hidden="true">·</i>
-      <span className="th-row-note">{s.steps(stepCount(nodes))}</span>
+      <span key={now.key} className="th-now">
+        <span className="th-row-name">
+          {shown.sign === 'think' ? <Shimmer>{shown.name}</Shimmer> : shown.name}
+        </span>
+        {shown.target !== null && (
+          <span className="th-row-target" data-mono={shown.mono ? '' : undefined}>
+            {shown.target}
+          </span>
+        )}
+        {shown.more !== null && <span className="th-row-text">{shown.more}</span>}
+      </span>
       <span className="th-row-fill" />
-      {active !== null && said !== null && <span className="th-row-text">{said}</span>}
     </>
   );
   return (
@@ -671,18 +689,17 @@ export interface WorkingRowProps {
   readonly activity?: string | null;
 }
 
-/** The turn runs and nothing else shows it: the indicator, a word, the seconds. */
+/** The turn runs and nothing else shows it: the sign, a word with the light over it, the seconds. */
 export function WorkingRow({ since, activity = null }: WorkingRowProps) {
   const s = useStrings(threadStrings);
   const { foldSteps = false } = useThread();
+  const own = activity !== null && activity !== '';
   return (
     <div className="th-row" role="status">
       <span className="th-row-lead">
-        <WorkingIndicator />
+        <WorkingIndicator pattern={own ? 'work' : 'think'} />
       </span>
-      <span className="th-row-name">
-        {activity !== null && activity !== '' ? activity : s.working}
-      </span>
+      <span className="th-row-name">{own ? activity : <Shimmer>{s.thinking}</Shimmer>}</span>
       {!foldSteps && <Elapsed since={since} />}
     </div>
   );
