@@ -31,6 +31,7 @@ interface AgentRow {
   updated_at: number;
   is_primary: number;
   spending: string;
+  person_setup: number;
 }
 
 function toAgent(row: AgentRow): Agent {
@@ -63,6 +64,7 @@ function toAgent(row: AgentRow): Agent {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     primary: row.is_primary === 1,
+    personSetup: row.person_setup === 1,
   };
 }
 
@@ -89,6 +91,7 @@ function toRow(agent: Agent): AgentRow {
     updated_at: agent.updatedAt,
     is_primary: agent.primary ? 1 : 0,
     spending: agent.spending,
+    person_setup: agent.personSetup === true ? 1 : 0,
   };
 }
 
@@ -114,6 +117,7 @@ const COLUMNS = [
   'updated_at',
   'is_primary',
   'spending',
+  'person_setup',
 ] as const;
 
 /** The agents table, and a small key-value table for the domain's own state. */

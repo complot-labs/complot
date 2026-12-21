@@ -1187,6 +1187,34 @@ describe('session engine: threads, controls and lifecycle', () => {
     });
   });
 
+  it('sends a domain’s note behind a message, never behind a command, and never shows it', async () => {
+    const { driver, engine } = await setup();
+    const off = engine.addTurnNote((thread) =>
+      thread.scope.kind === 'agent' ? '(Now: 9.)' : null,
+    );
+    const thread = await engine.createThread({
+      ...threadParams(),
+      scope: { kind: 'agent', agentId: 'a1' },
+    });
+    const say = async (text: string): Promise<string | undefined> => {
+      await engine.send({ threadId: thread.id, text, attachments: [], whenBusy: 'auto' });
+      await settle();
+      const sent = driver.last.sent.at(-1)?.text;
+      driver.last.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+      await settle();
+      return sent;
+    };
+    expect(await say('hi')).toBe('hi\n\n(Now: 9.)');
+    expect(await say('/compact')).toBe('/compact');
+    const shown = engine.items({ threadId: thread.id, beforeSeq: null, limit: 50 }).items;
+    expect(shown.flatMap((item) => (item.kind === 'user' ? [item.text] : []))).toEqual([
+      'hi',
+      '/compact',
+    ]);
+    off();
+    expect(await say('again')).toBe('again');
+  });
+
   it('falls back to a plain answer when no tool can write', async () => {
     const { engine } = await setup();
     await expect(

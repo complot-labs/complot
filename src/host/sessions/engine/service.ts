@@ -36,6 +36,8 @@ export interface SessionContribution {
   readonly toolServers?: readonly ToolServerRef[];
   readonly env?: Readonly<Record<string, string>>;
   readonly additionalDirectories?: readonly string[];
+  /** The session starts without the person's own setup of the tool, where the tool can. */
+  readonly withoutPersonSetup?: boolean;
 }
 
 /** An answer to a request, with how it arrived: `via` is the app's, never a renderer's. */
@@ -48,6 +50,13 @@ export type AskAnswer = RequestAnswer & { readonly via: AnswerVia };
 export type SessionContributor = (
   thread: Thread,
 ) => SessionContribution | null | Promise<SessionContribution | null>;
+
+/**
+ * Words the owner of a thread sends the tool behind a message, never shown in the conversation:
+ * what moves between two messages (the time), which does not belong in the instructions, where a
+ * change makes the tool's maker read the whole conversation again. `null` for other threads.
+ */
+export type TurnNote = (thread: Thread) => string | null;
 
 /**
  * Why a domain refuses a message to one of its threads right now, in words
@@ -245,6 +254,8 @@ export interface SessionsService {
 
   /** Adds session parts to the threads a domain owns. Returns the remover. */
   addContributor(contributor: SessionContributor): () => void;
+  /** Adds words behind each message of a turn (`TurnNote`). Returns the remover. Test doubles leave it out. */
+  addTurnNote?(note: TurnNote): () => void;
   /**
    * Lets a domain refuse messages to the threads it owns (a paused agent).
    * Asked on every way a message reaches the tool: send, sendAndWait (also
