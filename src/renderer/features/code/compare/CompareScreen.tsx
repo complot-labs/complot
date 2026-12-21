@@ -175,7 +175,7 @@ function Compare({ group }: { readonly group: RunGroup }) {
                             >
                               <ProviderMark
                                 id={run.providerId}
-                                size={12}
+                                size={14}
                                 label={
                                   entry.byRun[run.id] === undefined
                                     ? `${nameOf(run.id)} · ${s.notInRun}`
@@ -328,7 +328,7 @@ function RunCard({
   return (
     <article className="code-run-card" data-state={state} data-run={run.id}>
       <header className="code-run-card-head">
-        <ProviderMark id={run.providerId} size={16} />
+        <ProviderMark id={run.providerId} size={14} />
         <span className="code-run-card-name">
           <span className="code-run-card-model">{run.model ?? tool}</span>
           {run.model !== null && <span className="code-run-card-tool">{tool}</span>}

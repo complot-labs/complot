@@ -71,6 +71,19 @@ git(repo, 'init', '--quiet', '--initial-branch=main');
 git(repo, 'add', '--all');
 git(repo, 'commit', '--quiet', '-m', 'Initial commit');
 
+/** The repository's worktrees that are on a branch, the repository itself left out. */
+function runWorktrees(): string[] {
+  return git(repo, 'worktree', 'list', '--porcelain')
+    .split(/\r?\n\r?\n/)
+    .filter((block) => /^branch /m.test(block))
+    .flatMap((block) => {
+      const path = /^worktree (.+)$/m.exec(block)?.[1]?.trim();
+      return path === undefined || resolve(path).toLowerCase() === resolve(repo).toLowerCase()
+        ? []
+        : [path];
+    });
+}
+
 /** The window as the screen shows it. */
 async function shot(app: ElectronApplication, page: Page, name: string, ms = 500): Promise<void> {
   await page.waitForTimeout(ms);
@@ -201,12 +214,9 @@ try {
     `load: before ${samples[0]?.cpu.toFixed(0)} % cpu, ${samples[0]?.memoryMb} MB; peak ${peakCpu.toFixed(0)} % cpu (of one core), ${peakMemory} MB over ${samples.length} samples`,
   );
 
-  // What each run would have changed, written into its own worktree.
-  const worktrees = git(repo, 'worktree', 'list', '--porcelain')
-    .split('\n')
-    .filter((line) => line.startsWith('worktree '))
-    .map((line) => line.slice('worktree '.length).trim())
-    .filter((path) => resolve(path).toLowerCase() !== resolve(repo).toLowerCase());
+  // What each run would have changed, written into its own worktree: the ones on a branch (a
+  // worktree made ahead for the next thread is detached).
+  const worktrees = runWorktrees();
   say(`worktrees: ${worktrees.length}`);
   const bodies = [
     ["  return 'Hello, ' + name + '! Nice to see you.';"],
@@ -255,11 +265,10 @@ try {
   await page.locator('.code-run-group').waitFor({ state: 'detached', timeout: 30_000 });
   await page.mouse.move(2, 2);
   await shot(app, page, '05-after-keeping-one', 800);
-  const left = git(repo, 'worktree', 'list', '--porcelain')
-    .split('\n')
-    .filter((line) => line.startsWith('worktree ')).length;
   const branches = git(repo, 'branch', '--list').trim().split('\n').length;
-  say(`after keeping: worktrees ${left - 1}, branches ${branches} (main included)`);
+  say(
+    `after keeping: run worktrees ${runWorktrees().length}, branches ${branches} (main included)`,
+  );
   say(problems.length === 0 ? 'page errors: none' : `page errors: ${problems.join(' | ')}`);
 } finally {
   await app.close().catch(() => undefined);

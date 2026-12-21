@@ -97,7 +97,7 @@ export const GroupBlock = memo(function GroupBlock({
         return (
           <div key={run.id} className="code-row code-run-row" data-run={run.id}>
             <Row
-              leading={<ProviderMark id={run.providerId} size={12} label={name(run.providerId)} />}
+              leading={<ProviderMark id={run.providerId} size={14} label={name(run.providerId)} />}
               title={label}
               trailing={
                 <span className="code-row-meta">
