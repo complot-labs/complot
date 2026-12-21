@@ -62,12 +62,9 @@ const repo = join(work, `repo-${Date.now()}`);
 mkdirSync(join(repo, 'src'), { recursive: true });
 writeFileSync(
   join(repo, 'src', 'greet.ts'),
-  [
-    'export function greet(name: string): string {',
-    "  return 'Hello, ' + name;",
-    '}',
-    '',
-  ].join('\n'),
+  ['export function greet(name: string): string {', "  return 'Hello, ' + name;", '}', ''].join(
+    '\n',
+  ),
 );
 writeFileSync(join(repo, 'README.md'), '# Greeter\n\nSays hello.\n');
 git(repo, 'init', '--quiet', '--initial-branch=main');
@@ -247,7 +244,11 @@ try {
   await shot(app, page, '03-compare-side-by-side');
 
   // 4. Keep one: the one confirmation says what goes.
-  await page.locator('.code-run-card').nth(1).getByRole('button', { name: 'Keep this one' }).click();
+  await page
+    .locator('.code-run-card')
+    .nth(1)
+    .getByRole('button', { name: 'Keep this one' })
+    .click();
   await page.locator('.code-keep-list').waitFor({ timeout: 15_000 });
   await shot(app, page, '04-keep-confirmation', 300);
   await page.locator('[data-action="keep"]').last().click();

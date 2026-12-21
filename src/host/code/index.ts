@@ -188,8 +188,7 @@ export default defineDomain('code', {
         });
       },
       groups: () => service.groups(),
-      groupResults: (params) =>
-        service.groupResults(idSegment(record(params).groupId, 'groupId')),
+      groupResults: (params) => service.groupResults(idSegment(record(params).groupId, 'groupId')),
       discardPreview: (params) =>
         service.discardPreview(
           idSegment(record(params).groupId, 'groupId'),

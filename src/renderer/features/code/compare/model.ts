@@ -48,7 +48,11 @@ export function groupTitle(
 ): string {
   for (const run of group.runs) {
     const thread = run.threadId === null ? undefined : threads.get(run.threadId);
-    if (thread !== undefined && thread.titleSource !== 'placeholder' && thread.title.trim() !== '') {
+    if (
+      thread !== undefined &&
+      thread.titleSource !== 'placeholder' &&
+      thread.title.trim() !== ''
+    ) {
       return thread.title.trim();
     }
   }
@@ -56,7 +60,10 @@ export function groupTitle(
 }
 
 /** The tool is at its plan's limit (a figure that says so, or a turn it refused on its limit). */
-export function atLimit(providerId: string, limits: readonly ProviderLimits[] | undefined): boolean {
+export function atLimit(
+  providerId: string,
+  limits: readonly ProviderLimits[] | undefined,
+): boolean {
   const entry = limits?.find((candidate) => candidate.providerId === providerId);
   return entry !== undefined && (entry.state === 'reached' || entry.refusal != null);
 }

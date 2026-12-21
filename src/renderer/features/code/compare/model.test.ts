@@ -57,7 +57,9 @@ describe('a run’s state', () => {
 
   it('names the group by a run’s written title, else by the request', () => {
     expect(groupTitle(group, new Map(), 'New thread')).toBe('Add a health check');
-    const named = new Map([['b', thread('b', { title: 'Health check', titleSource: 'generated' })]]);
+    const named = new Map([
+      ['b', thread('b', { title: 'Health check', titleSource: 'generated' })],
+    ]);
     expect(groupTitle(group, named, 'New thread')).toBe('Health check');
     expect(groupTitle({ ...group, title: '' }, new Map(), 'New thread')).toBe('New thread');
   });
@@ -73,9 +75,11 @@ describe('the sidebar', () => {
         ['b', member],
       ]),
     );
-    expect(entries.map((entry) => (entry.kind === 'thread' ? entry.thread.id : 'group'))).toEqual(
-      ['t1', 'group', 't2'],
-    );
+    expect(entries.map((entry) => (entry.kind === 'thread' ? entry.thread.id : 'group'))).toEqual([
+      't1',
+      'group',
+      't2',
+    ]);
     const listed = entries[1];
     // In the order the runs were chosen, not the order of activity.
     expect(listed?.kind === 'group' ? listed.threads.map((entry) => entry.id) : []).toEqual([

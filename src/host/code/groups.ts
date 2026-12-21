@@ -167,9 +167,9 @@ export class GroupStore {
   }
 
   answer(runId: string): string | null {
-    const row = this.#db.prepare('SELECT answer FROM code_group_runs WHERE run_id = ?').get(runId) as
-      | { answer: string | null }
-      | undefined;
+    const row = this.#db
+      .prepare('SELECT answer FROM code_group_runs WHERE run_id = ?')
+      .get(runId) as { answer: string | null } | undefined;
     return row?.answer ?? null;
   }
 
@@ -180,9 +180,7 @@ export class GroupStore {
         'UPDATE code_group_runs SET kept = 1 WHERE group_id = ? AND run_id = ?',
       );
       for (const runId of kept) mark.run(groupId, runId);
-      this.#db
-        .prepare('UPDATE code_groups SET settled_at = ? WHERE group_id = ?')
-        .run(at, groupId);
+      this.#db.prepare('UPDATE code_groups SET settled_at = ? WHERE group_id = ?').run(at, groupId);
     });
   }
 
@@ -462,7 +460,9 @@ export class Groups {
         const threadId = run.threadId as string;
         const workspace = this.#o.workspace(threadId);
         const folder =
-          workspace?.kind === 'worktree' && workspace.folder !== null && existsSync(workspace.folder)
+          workspace?.kind === 'worktree' &&
+          workspace.folder !== null &&
+          existsSync(workspace.folder)
             ? workspace.folder
             : null;
         let files = 0;

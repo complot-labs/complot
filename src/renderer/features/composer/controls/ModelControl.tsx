@@ -144,21 +144,21 @@ export function ModelControl(props: ModelControlProps) {
             chevron={false}
           />
         ) : (
-        <TipControl
-          text={props.text ?? 'meta'}
-          className="composer-model"
-          tip={unsaid}
-          tipSide="left"
-          tipOff={open || unsaid === ''}
-          aria-label={said}
-          data-control="model"
-          mark={<ProviderMark id={provider.id} size={14} />}
-          // Narrowest, the label goes but the chevron stays: it still reads as a menu, as the
-          // controls beside it do.
-          chevron
-          {...(level < 3 ? { label: model } : {})}
-          {...(level === 0 && effort !== null ? { detail: effort } : {})}
-        />
+          <TipControl
+            text={props.text ?? 'meta'}
+            className="composer-model"
+            tip={unsaid}
+            tipSide="left"
+            tipOff={open || unsaid === ''}
+            aria-label={said}
+            data-control="model"
+            mark={<ProviderMark id={provider.id} size={14} />}
+            // Narrowest, the label goes but the chevron stays: it still reads as a menu, as the
+            // controls beside it do.
+            chevron
+            {...(level < 3 ? { label: model } : {})}
+            {...(level === 0 && effort !== null ? { detail: effort } : {})}
+          />
         )
       }
     >

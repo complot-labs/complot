@@ -23,6 +23,7 @@ import { ScrollArea } from '../../ui/ScrollArea';
 import { SearchField } from '../../ui/SearchField';
 import './code.css';
 import { addProject, addProjectAt, openNew, openThread, reorderProjects } from './actions';
+import { followGroups, runsByThread, useGroups } from './compare/store';
 import {
   groupThreads,
   listedThreads,
@@ -33,7 +34,6 @@ import {
   search,
   titleOf,
 } from './derive';
-import { followGroups, runsByThread, useGroups } from './compare/store';
 import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
 import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
 import {

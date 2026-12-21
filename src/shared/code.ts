@@ -9,12 +9,7 @@
  * Optional values are `null`; times are epoch milliseconds.
  */
 
-import type {
-  DiscardPreview,
-  RunGroup,
-  RunResult,
-  StartGroupParams,
-} from './code-groups';
+import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './code-groups';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
 import type { Attachment, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';

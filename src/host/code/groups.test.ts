@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ThreadWorkspace } from '../../shared/code';
-import type { RunGroup } from '../../shared/code-groups';
+import type { RunChoice, RunGroup } from '../../shared/code-groups';
 import type { Contract } from '../../shared/contract';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
@@ -97,11 +97,14 @@ describe('one request on several tools', { timeout: 120_000 }, () => {
     const project = await client.call('projects.add', { path: repo, name: null });
     const base = head(repo);
 
-    const chosen = [
+    const chosen: RunChoice[] = [
       { providerId: 'demo', controls: { model: 'demo-deep', effort: 'high', access: 'ask' } },
       { providerId: 'codex', controls: { model: 'demo-swift', effort: 'low', access: 'edits' } },
       // The same tool twice, another model: allowed, and nothing is shared between the two.
-      { providerId: 'demo', controls: { model: 'demo-swift', effort: 'medium', access: 'never-ask' } },
+      {
+        providerId: 'demo',
+        controls: { model: 'demo-swift', effort: 'medium', access: 'never-ask' },
+      },
       { providerId: 'grok', controls: {} },
     ];
     const group = await client.call('code.startGroup', {

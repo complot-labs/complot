@@ -44,7 +44,10 @@ export function KeepDialog({ group, runId, nameOf, onClose }: KeepDialogProps) {
       (error: unknown) => {
         if (!live) return;
         onClose();
-        toast({ text: s.keepFailed(error instanceof Error ? error.message : String(error)), tone: 'error' });
+        toast({
+          text: s.keepFailed(error instanceof Error ? error.message : String(error)),
+          tone: 'error',
+        });
       },
     );
     return () => {

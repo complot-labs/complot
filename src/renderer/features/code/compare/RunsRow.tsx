@@ -5,12 +5,7 @@ import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { getSetting } from '../../../lib/settings';
 import { IconButton } from '../../../ui/IconButton';
-import {
-  AccessControl,
-  type ControlScope,
-  ModelControl,
-  splitControls,
-} from '../../composer';
+import { AccessControl, type ControlScope, ModelControl, splitControls } from '../../composer';
 import { loadControls, useControls } from '../controls';
 import { NEW_DRAFT } from '../state';
 import { type AddedRun, changeRun, removeRun, retoolRun } from './store';
@@ -120,13 +115,7 @@ function RunLine({
           onOpenProviderSettings={undefined}
         />
         {sets.access.map((control, index) => (
-          <AccessControl
-            key={control.id}
-            control={control}
-            index={index}
-            level={1}
-            scope={scope}
-          />
+          <AccessControl key={control.id} control={control} index={index} level={1} scope={scope} />
         ))}
       </div>
       <div className="composer-under-end">

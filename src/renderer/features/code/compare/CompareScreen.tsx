@@ -58,7 +58,11 @@ function Compare({ group }: { readonly group: RunGroup }) {
   useHeaderNames('code');
   const title = groupTitle(group, data.threads, c.newThread);
   const nameOf = useCallback(
-    (runId: string): string => runName(group.runs.find((run) => run.id === runId), data.providers),
+    (runId: string): string =>
+      runName(
+        group.runs.find((run) => run.id === runId),
+        data.providers,
+      ),
     [group.runs, data.providers],
   );
 
@@ -187,23 +191,26 @@ function Compare({ group }: { readonly group: RunGroup }) {
                 </ul>
                 {file !== null && pair !== null && (
                   <div className="code-compare-pair">
-                    {pair.map((runId, side) => (
-                      <DiffColumn
-                        key={side}
-                        path={file.path}
-                        runId={runId}
-                        runIds={runIds}
-                        other={pair[side === 0 ? 1 : 0]}
-                        nameOf={nameOf}
-                        folder={folderOfRun(group, runId, data.workspaces)}
-                        baseCommit={group.baseCommit}
-                        touched={file.byRun[runId] !== undefined}
-                        stamp={results}
-                        onPick={(next) =>
-                          setPicked(side === 0 ? [next, pair[1]] : [pair[0], next])
-                        }
-                      />
-                    ))}
+                    {([0, 1] as const).map((side) => {
+                      const runId = pair[side];
+                      return (
+                        <DiffColumn
+                          key={side === 0 ? 'left' : 'right'}
+                          path={file.path}
+                          runId={runId}
+                          runIds={runIds}
+                          other={pair[side === 0 ? 1 : 0]}
+                          nameOf={nameOf}
+                          folder={folderOfRun(group, runId, data.workspaces)}
+                          baseCommit={group.baseCommit}
+                          touched={file.byRun[runId] !== undefined}
+                          stamp={results}
+                          onPick={(next) =>
+                            setPicked(side === 0 ? [next, pair[1]] : [pair[0], next])
+                          }
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </>
@@ -298,7 +305,8 @@ function RunCard({
   const worked =
     result === undefined
       ? null
-      : result.workedMs + (result.runningSince === null ? 0 : Math.max(0, now - result.runningSince));
+      : result.workedMs +
+        (result.runningSince === null ? 0 : Math.max(0, now - result.runningSince));
   const answer =
     result?.answer
       ?.split('\n')
@@ -421,7 +429,13 @@ function MessageAll({ threadIds }: { readonly threadIds: readonly string[] }) {
         size={32}
         fieldClassName="code-compare-all-field"
       />
-      <Button type="submit" size={32} variant="primary" loading={busy} disabled={text.trim() === ''}>
+      <Button
+        type="submit"
+        size={32}
+        variant="primary"
+        loading={busy}
+        disabled={text.trim() === ''}
+      >
         {s.send}
       </Button>
     </form>

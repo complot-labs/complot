@@ -937,9 +937,7 @@ function Screen() {
             },
           }
         : {}),
-      ...(project !== null &&
-      resolved.canWorktree &&
-      (resolved.workspace === 'worktree' || several)
+      ...(project !== null && resolved.canWorktree && (resolved.workspace === 'worktree' || several)
         ? {
             branch: {
               value: resolved.baseRef ?? project.git.defaultBranch,

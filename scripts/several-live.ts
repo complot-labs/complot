@@ -169,21 +169,21 @@ try {
   }
   await page.mouse.move(2, 2);
   await shot(app, page, 'live-03-compare');
-  const cards = await page.locator('.code-run-card').evaluateAll((list) =>
-    list.map((card) => (card.textContent ?? '').replace(/\s+/g, ' ').slice(0, 300)),
-  );
-  for (const card of cards) say(`card: ${card}`);
-  const sides = await page
-    .locator('.code-compare-side')
+  const cards = await page
+    .locator('.code-run-card')
     .evaluateAll((list) =>
-      list.map((side) =>
-        [...side.querySelectorAll('.code-compare-line')]
-          .filter((line) => line.getAttribute('data-kind') !== 'context')
-          .map((line) => (line.textContent ?? '').trim())
-          .join(' / ')
-          .slice(0, 400),
-      ),
+      list.map((card) => (card.textContent ?? '').replace(/\s+/g, ' ').slice(0, 300)),
     );
+  for (const card of cards) say(`card: ${card}`);
+  const sides = await page.locator('.code-compare-side').evaluateAll((list) =>
+    list.map((side) =>
+      [...side.querySelectorAll('.code-compare-line')]
+        .filter((line) => line.getAttribute('data-kind') !== 'context')
+        .map((line) => (line.textContent ?? '').trim())
+        .join(' / ')
+        .slice(0, 400),
+    ),
+  );
   for (const side of sides) say(`side: ${side}`);
   for (const line of git(repo, 'worktree', 'list').trim().split('\n')) say(`worktree: ${line}`);
 } finally {
