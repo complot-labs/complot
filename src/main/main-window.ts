@@ -2,6 +2,7 @@ import { app, BrowserWindow } from 'electron';
 import type { Logger } from '../node/log';
 import { IPC, type WindowChrome, type WindowVisibility } from '../shared/bridge';
 import { matchesBinding } from './binding';
+import { CrashCount } from './crash-count';
 import { PRODUCT_NAME } from './paths';
 import { MIN_SIZE, WindowStateFile } from './window-state';
 
@@ -26,6 +27,11 @@ export interface MainWindowOptions {
   readonly mayClose: () => boolean;
   /** The key that toggles full screen, as the person set it (`F11` unless changed). */
   readonly fullScreenBinding: () => string;
+  /**
+   * The page stopped three times within a minute: it is not read again by itself. Says so and
+   * resolves whether the person wants another try.
+   */
+  readonly keepsStopping: () => Promise<boolean>;
 }
 
 /** Shown anyway if the renderer never reports its first frame. */
@@ -101,9 +107,20 @@ export class MainWindow {
     win.on('minimize', () => this.#sendVisibility('hidden'));
 
     const contents = win.webContents;
+    const crashes = new CrashCount();
     contents.on('render-process-gone', (_event, details) => {
       this.#log.error('renderer gone', { reason: details.reason, exitCode: details.exitCode });
-      if (details.reason !== 'clean-exit' && !win.isDestroyed()) contents.reload();
+      if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+      if (!crashes.tooMany()) {
+        contents.reload();
+        return;
+      }
+      this.#log.error('the page keeps stopping; not read again by itself');
+      void options.keepsStopping().then((again) => {
+        if (!again || win.isDestroyed()) return;
+        crashes.reset();
+        contents.reload();
+      });
     });
     contents.on('unresponsive', () => this.#log.warn('renderer unresponsive'));
     if (!app.isPackaged) {

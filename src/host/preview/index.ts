@@ -185,9 +185,17 @@ export default defineDomain('preview', {
       if (event.type === 'threadRemoved' && !stopped) rowDrop.run(event.threadId);
     });
 
+    // A server the thread's tool started ends with the tool: while one of its pages answers, the
+    // tool is not closed for being idle.
+    const offBackground = sessions.addBackgroundSource?.(async (threadId) => {
+      const { target } = load(threadId);
+      return target?.kind === 'server' && (await look(target.url)) !== null;
+    });
+
     ctx.onShutdown(() => {
       stopped = true;
       unsubscribe();
+      offBackground?.();
       follower.stop();
       pages.close();
     });

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, Menu, nativeTheme, session } from 'electron';
+import { app, dialog, Menu, nativeTheme, session } from 'electron';
 import appIcon from '../../resources/icon.ico?asset';
 import trayOnDark from '../../resources/tray-on-dark.ico?asset';
 import trayOnDarkAttention from '../../resources/tray-on-dark-attention.ico?asset';
@@ -10,12 +10,15 @@ import { IPC } from '../shared/bridge';
 import { FULL_SCREEN_BINDING, FULL_SCREEN_SHORTCUT } from '../shared/shortcuts';
 import { createWindowAsker } from './ask';
 import { startBrowser } from './browser';
+import { DOWNLOAD_CACHE_LIMIT } from './browser/cache-trim';
 import { HostSupervisor } from './host-supervisor';
 import { registerIpc } from './ipc';
+import { LaunchTimes } from './launch';
+import { LaunchPriority } from './launch-priority';
 import { MainWindow, prepareTestScale } from './main-window';
 import { serveMedia } from './media';
 import { startMainNotify } from './notify';
-import { APP_ID, configurePaths, resolveDataDir } from './paths';
+import { APP_ID, configurePaths, PRODUCT_NAME, resolveDataDir } from './paths';
 import { startPower } from './power';
 import { createQuitFlow } from './quit';
 import {
@@ -27,6 +30,7 @@ import {
   serveRenderer,
 } from './security';
 import { SettingsMirror } from './settings-mirror';
+import { StartFiles } from './start-files';
 import { mainStrings } from './strings';
 import { createTray } from './tray';
 import { startUpdater } from './updates';
@@ -41,14 +45,18 @@ registerAppScheme();
 app.enableSandbox();
 prepareVoice();
 prepareTestScale();
+// The browser engine keeps what each profile downloaded under this, by itself.
+app.commandLine.appendSwitch('disk-cache-size', String(DOWNLOAD_CACHE_LIMIT));
+
+const rendererDir = join(import.meta.dirname, '../renderer');
 
 if (app.requestSingleInstanceLock()) {
-  void start();
+  void start(new StartFiles(rendererDir));
 } else {
   app.exit(0);
 }
 
-async function start(): Promise<void> {
+async function start(startFiles: StartFiles): Promise<void> {
   const log = createFileLogger({
     dir: join(dataDir, 'logs'),
     name: 'main',
@@ -68,19 +76,26 @@ async function start(): Promise<void> {
   app.setAppUserModelId(APP_ID);
   await app.whenReady();
   log.info('electron ready', { ms: Math.round(performance.now()) });
+  const launch = new LaunchTimes(log);
+  launch.mark('electron');
   Menu.setApplicationMenu(null);
 
   const devUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
   const devOrigin = devUrl === undefined ? undefined : originOf(devUrl);
   const allowedOrigins = devOrigin === undefined ? [APP_ORIGIN] : [APP_ORIGIN, devOrigin];
-  serveRenderer(join(import.meta.dirname, '../renderer'), log.child('protocol'));
+  serveRenderer(rendererDir, log.child('protocol'), {
+    ahead: startFiles,
+    onPage: () => launch.mark('page'),
+  });
   hardenSession(session.defaultSession, devOrigin, log.child('security'));
   hardenWebContents(allowedOrigins, log.child('security'));
 
   const supervisor = new HostSupervisor({
     dataDir,
+    version: app.getVersion(),
     log: log.child('host'),
     allowTestHooks: !app.isPackaged,
+    onReady: () => launch.mark('host'),
   });
   supervisor.start();
   serveMedia({ client: supervisor.client, log: log.child('media'), origins: allowedOrigins });
@@ -148,6 +163,7 @@ async function start(): Promise<void> {
     allowedOrigins,
     asker,
     dataDir,
+    launch,
     log: log.child('ipc'),
   });
   const browser = startBrowser({
@@ -171,8 +187,42 @@ async function start(): Promise<void> {
     state: new WindowStateFile(dataDir),
     log: log.child('window'),
     mayClose: () => quit.quitting,
+    keepsStopping: async () => {
+      const s = strings();
+      const { response } = await dialog.showMessageBox({
+        type: 'error',
+        title: PRODUCT_NAME,
+        message: s.windowStopped,
+        detail: s.windowStoppedDetail,
+        buttons: [s.windowAgain, s.windowQuit],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response === 1) void quit.request();
+      return response === 0;
+    },
     fullScreenBinding: () =>
       settings.get('shortcuts.bindings')[FULL_SCREEN_SHORTCUT] ?? FULL_SCREEN_BINDING,
+  });
+  launch.mark('window');
+  const priority = new LaunchPriority([
+    () => process.pid,
+    () => supervisor.pid,
+    () => {
+      const contents = mainWindow?.window.webContents;
+      return contents === undefined || contents.isDestroyed()
+        ? undefined
+        : contents.getOSProcessId();
+    },
+  ]);
+  priority.raise();
+  mainWindow.window.once('show', () => {
+    launch.mark('shown');
+    priority.settle();
+    startFiles.drop();
+    // What only makes the window slower to come (a dozen tools asked who they are) starts now.
+    supervisor.launched();
   });
   mainWindow.window.on('session-end', () => void quit.force());
 

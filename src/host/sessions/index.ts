@@ -1,3 +1,4 @@
+import { freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
 import type { SessionsDomain } from '../../shared/sessions';
 import { defineDomain, type HostContext } from '../kernel/domain';
@@ -13,6 +14,9 @@ import { Writer } from './engine/writer';
 import { MediaStore, mediaRoot } from './media/store';
 import { sessionsMigrations } from './migrations';
 import { sessionStrings } from './strings';
+
+/** The picture settles (the other section is drawn behind it) before the first tool starts. */
+const FIRST_LOOK_AFTER_MS = 400;
 
 /** Test hook: replaces the driver registry (kernel tests). Never set in the app. */
 let loadersOverride: Readonly<Record<string, DriverLoader>> | null = null;
@@ -105,13 +109,16 @@ async function createEngine(ctx: HostContext<'sessions'>): Promise<SessionEngine
     outputsDir: join(root, 'outputs'),
     media: new MediaStore({ root: mediaRoot(ctx.dataDir), log: ctx.log.child('media') }),
     strings,
+    memory: () => ({ free: freemem(), total: totalmem() }),
     publish: (event) => publish(ctx, event),
   });
   engine.recover();
 
-  // The first probe runs in the background: startup never waits on a tool.
-  // Through the engine, so that a probe still running at quit reports nothing.
-  engine.start();
+  // No tool is started on the way to the window: what each said last is used until then, and
+  // the first look begins a breath after the first picture.
+  engine.waitForWindow();
+  const running = engine;
+  ctx.afterLaunch(() => running.start(), FIRST_LOOK_AFTER_MS);
   const off = ctx.settings.subscribe((change) => {
     if (change.key === 'sessions.executablePaths') void providers.probe();
     if (change.key === 'general.language') void engine?.languageChanged();
@@ -174,6 +181,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     ask: (threadId, request, signal) => engine.ask(threadId, request, signal),
     subscribe: (listener, filter) => engine.subscribe(listener, filter),
     isReady: (providerId) => engine.isReady(providerId),
+    addBackgroundSource: (source) => engine.addBackgroundSource(source),
     setSignedInElsewhere: (providerId, signedIn) =>
       engine.setSignedInElsewhere(providerId, signedIn),
     readAccount: (providerId, env) => engine.readAccount(providerId, env),

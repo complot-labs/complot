@@ -36,9 +36,8 @@ export default defineDomain('terminal', {
       offSettings();
       await service.stop();
     });
-    // A crashed earlier host may have left shells running: end them, off the startup path.
-    const cleanup = setTimeout(() => void service.cleanLeftovers(), 1500);
-    ctx.onShutdown(() => clearTimeout(cleanup));
+    // A crashed earlier host may have left shells running: end them, once the window shows.
+    ctx.afterLaunch(() => void service.cleanLeftovers(), 1500);
 
     const id = (params: unknown): string => v.nonEmpty(v.record(params).id, 'id', MAX_ID);
     const size = (p: Record<string, unknown>) => ({

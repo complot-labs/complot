@@ -272,7 +272,15 @@ export default defineDomain('accounts', {
     const readAllOnce = () => {
       if (readOnce) return;
       readOnce = true;
-      for (const home of homes.list()) if (!home.removed) void readHome(home.id);
+      // Each starts its tool: once the window shows, one after another, the ones in use first.
+      ctx.afterLaunch(() => {
+        const inUse = new Set(Object.values(homes.defaults()));
+        const live = homes.list().filter((home) => !home.removed);
+        live.sort((a, b) => Number(inUse.has(b.id)) - Number(inUse.has(a.id)));
+        void (async () => {
+          for (const home of live) await readHome(home.id);
+        })();
+      }, 600);
     };
 
     const signIns = new SignIns({
