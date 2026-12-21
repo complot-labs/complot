@@ -82,6 +82,40 @@
     &[data-menu]:not([aria-selected="true"]) {
       background: var(--fill-1);
     }
+
+    /*
+     * A file's glyph takes the calm hue of its family; its name keeps its ink and the git
+     * sign keeps the end. The hue stays when the row is selected: the fill says that.
+     */
+    & > .ui-row-lead {
+      &[data-hue="ts"] {
+        color: var(--file-ts);
+      }
+      &[data-hue="js"] {
+        color: var(--file-js);
+      }
+      &[data-hue="style"] {
+        color: var(--file-style);
+      }
+      &[data-hue="markup"] {
+        color: var(--file-markup);
+      }
+      &[data-hue="data"] {
+        color: var(--file-data);
+      }
+      &[data-hue="doc"] {
+        color: var(--file-doc);
+      }
+      &[data-hue="media"] {
+        color: var(--file-media);
+      }
+      &[data-hue="script"] {
+        color: var(--file-script);
+      }
+      &[data-hue="compiled"] {
+        color: var(--file-compiled);
+      }
+    }
   }
   .df-fold {
     display: inline-grid;

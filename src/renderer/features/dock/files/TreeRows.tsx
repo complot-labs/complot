@@ -5,7 +5,7 @@ import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Menu } from '../../../ui/Menu';
 import { EntryMenu, type TreeActions } from './EntryMenu';
-import { iconOf } from './icons';
+import { lookOf } from './icons';
 import { NameField } from './NameField';
 import { filesStrings } from './strings';
 import { type DraftRow, type EntryRow, MARK_LETTERS, type Mark, type NoteRow } from './tree';
@@ -61,6 +61,7 @@ export const EntryRowView = memo(function EntryRowView({
 }: EntryRowViewProps) {
   const s = useStrings(filesStrings);
   const { entry } = row;
+  const look = row.folder ? null : lookOf(entry.name, entry.ignored);
   const markNames: Readonly<Record<Mark, string>> = {
     modified: s.markModified,
     added: s.markAdded,
@@ -89,8 +90,8 @@ export const EntryRowView = memo(function EntryRowView({
       <span className="df-fold">
         {row.folder && <Icon name={row.open ? 'chevron-down' : 'chevron-right'} size={12} />}
       </span>
-      <span className="ui-row-lead">
-        <Icon name={row.folder ? (row.open ? 'folder-open' : 'folder') : iconOf(entry.name)} />
+      <span className="ui-row-lead" data-hue={look?.hue ?? undefined}>
+        <Icon name={look === null ? (row.open ? 'folder-open' : 'folder') : look.glyph} />
       </span>
       {renaming ? (
         <NameField

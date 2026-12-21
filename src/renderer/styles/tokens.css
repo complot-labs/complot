@@ -699,6 +699,34 @@
 }
 
 /*
+ * ── Files: the calm hue of a family of files (docs/design.md §3) ─────────
+ * A file's glyph in the Files tab is tinted by its family (features/dock/files/hues.ts). One
+ * lightness and one chroma per mode, the hue the only thing that changes, so every family has
+ * the same weight: about the second ink's on dark, a little lighter than it on light, where a
+ * hue as dark as that ink reads as brown. A tint, not a signal: the chroma stays low, and every
+ * hue keeps 4.5:1 on every layer, hovered and selected (src/shared/file-hues.test.ts).
+ */
+:root[data-theme="dark"] {
+  --file-l: 80%;
+  --file-c: 0.08;
+}
+:root[data-theme="light"] {
+  --file-l: 48%;
+  --file-c: 0.08;
+}
+:root {
+  --file-compiled: oklch(var(--file-l) var(--file-c) 28);
+  --file-markup: oklch(var(--file-l) var(--file-c) 60);
+  --file-js: oklch(var(--file-l) var(--file-c) 95);
+  --file-script: oklch(var(--file-l) var(--file-c) 145);
+  --file-data: oklch(var(--file-l) var(--file-c) 182);
+  --file-media: oklch(var(--file-l) var(--file-c) 222);
+  --file-ts: oklch(var(--file-l) var(--file-c) 262);
+  --file-doc: oklch(var(--file-l) var(--file-c) 302);
+  --file-style: oklch(var(--file-l) var(--file-c) 345);
+}
+
+/*
  * Glass on. The body lets the blurred backdrop through; the rim is what makes
  * it read as glass: one device pixel inside the edge, brighter along the top
  * lip than anywhere else, a darker heel at the bottom, and a hairline outside
