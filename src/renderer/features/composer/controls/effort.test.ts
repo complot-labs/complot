@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ControlOption } from '../../../../shared/sessions';
-import { endStop, lifeOf, nearestStop, stepStop, stopAt } from './effort';
+import type { ControlOption, SessionControl } from '../../../../shared/sessions';
+import { endStop, levelsOf, lifeOf, nearestStop, restingLevel, stepStop, stopAt } from './effort';
 
 const option = (id: string, unavailable: string | null = null): ControlOption => ({
   id,
@@ -72,5 +72,34 @@ describe('lifeOf', () => {
   it('keeps a single level, or none chosen, calm', () => {
     expect(lifeOf(0, 1)).toBe(0);
     expect(lifeOf(-1, 5)).toBe(0);
+  });
+});
+
+describe('a mode beside the levels', () => {
+  const mode: ControlOption = { ...option('persistent'), label: 'Persistent', mode: true };
+  const control = (value: string, defaultValue = 'low'): SessionControl => ({
+    id: 'effort',
+    role: 'effort',
+    label: 'Reasoning effort',
+    options: [...five, mode],
+    value,
+    defaultValue,
+    applies: 'nextTurn',
+  });
+
+  it('is not a stop on the track', () => {
+    expect(levelsOf(control('high')).map((level) => level.id)).toEqual(five.map((o) => o.id));
+  });
+
+  it('rests the knob on the level in force, whatever was set before', () => {
+    expect(restingLevel(control('high'), 'max')).toBe('high');
+  });
+
+  it('while the mode is on, rests it on the level last set with the model, else the control’s own', () => {
+    expect(restingLevel(control('persistent'), 'max')).toBe('max');
+    expect(restingLevel(control('persistent', 'medium'), undefined)).toBe('medium');
+    // A level the model no longer has, and a mode kept as a level by an older build.
+    expect(restingLevel(control('persistent', 'medium'), 'ultra')).toBe('medium');
+    expect(restingLevel(control('persistent', 'medium'), 'persistent')).toBe('medium');
   });
 });

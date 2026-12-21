@@ -19,9 +19,11 @@ function ready(provider: ProviderStatus): boolean {
 }
 
 /** What can be a default: what the tool offers now, minus what stops asking or leaves the sandbox. */
+/** What a new thread can start with: not a value that asks nothing, not a mode of its thread. */
 function offered(control: SessionControl): readonly ControlOption[] {
   return control.options.filter(
-    (option) => option.unavailable === null && option.risk !== 'unrestricted',
+    (option) =>
+      option.unavailable === null && option.risk !== 'unrestricted' && option.mode !== true,
   );
 }
 
