@@ -49,6 +49,11 @@ const STARTING_MS = 1000;
 /** How often Expo Go is looked for while Expo installs it, and for how long. */
 const EXPO_GO_MS = 3000;
 const EXPO_GO_LIMIT_MS = 5 * 60_000;
+/**
+ * How long Open the app may take: the host builds the project's bundle first (`warm.ts`, at most
+ * ten minutes), then opens it in the device.
+ */
+const OPEN_MS = 11 * 60_000;
 /** After Expo Go arrives, how long Expo's own opening is left to happen first. */
 const AFTER_INSTALL_MS = 8000;
 /** The asked picture's size moves in these steps, so a small resize does not restart the stream. */
@@ -149,7 +154,9 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
   const ownInfo = own.info;
   const needsBuild = ownInfo !== undefined && ownInfo.reason !== null;
   const building = ownInfo?.building === true;
-  const now = useNow(building);
+  // Open the app, while the project's bundle is built before the device asks for it.
+  const [preparing, setPreparing] = useState<{ serial: string; since: number } | null>(null);
+  const now = useNow(building || preparing !== null);
   const [installing, setInstalling] = useState<{
     serial: string;
     port: number;
@@ -192,7 +199,9 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
           // through the bridge, which always reaches it.
           const { serial, port } = installing;
           window.setTimeout(() => {
-            void host.call('device.androidOpenExpo', { serial, port }).catch(() => undefined);
+            void host
+              .call('device.androidOpenExpo', { serial, port }, { timeoutMs: OPEN_MS })
+              .catch(() => undefined);
           }, AFTER_INSTALL_MS);
         })
         .catch(() => {
@@ -240,9 +249,14 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
   };
   const port = server.status?.state === 'running' ? server.status.port : null;
   const openApp = async (serial: string) => {
-    if (port === null) return;
+    if (port === null || preparing !== null) return;
+    setPreparing({ serial, since: Date.now() });
     try {
-      const result = await host.call('device.androidOpenExpo', { serial, port });
+      const result = await host.call(
+        'device.androidOpenExpo',
+        { serial, port },
+        { timeoutMs: OPEN_MS },
+      );
       if (result === 'opened') return;
       // Expo Go is not there: Expo's own tool installs it when told to open the project on the
       // device, in the terminal it runs in. It picks the device itself, so only with this one up.
@@ -256,12 +270,17 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
     } catch (error) {
       reportError('error', error);
       toast({ text: s.openFailed, tone: 'error' });
+    } finally {
+      setPreparing(null);
     }
   };
 
   const notes: string[] = [];
   if (server.waiting || server.status?.state === 'starting') notes.push(s.starting);
   if (installing !== null && installing.serial === device?.serial) notes.push(s.installingExpoGo);
+  if (preparing !== null && preparing.serial === device?.serial) {
+    notes.push(s.preparingApp(clock(now - preparing.since)));
+  }
   let words: readonly string[] = [];
   if (ownInfo !== undefined && needsBuild) {
     notes.push(s.ownBuild);
@@ -339,7 +358,8 @@ export function AndroidSource({ tabId, raw, context, project, remember }: WebSou
             />
             {needsBuild
               ? ownControl
-              : port !== null && (
+              : port !== null &&
+                preparing === null && (
                   <IconButton
                     label={s.openApp}
                     icon="play"

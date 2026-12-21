@@ -48,6 +48,7 @@ export const deviceStrings = defineStrings({
     openApp: 'Open the app on this device',
     startServer: 'Start the dev server',
     installingExpoGo: 'Installing Expo Go in the device, as Expo does the first time…',
+    preparingApp: (time: string) => `Bundling the project for the device · ${time}`,
     expoGoMissing:
       'Expo Go is not on this device: press a in the terminal where Expo runs and Expo installs it',
     openFailed: 'The app could not be opened on the device',
@@ -110,6 +111,7 @@ export const deviceStrings = defineStrings({
     openApp: 'Abrir la app en este dispositivo',
     startServer: 'Iniciar el servidor de desarrollo',
     installingExpoGo: 'Instalando Expo Go en el dispositivo, como hace Expo la primera vez…',
+    preparingApp: (time: string) => `Empaquetando el proyecto para el dispositivo · ${time}`,
     expoGoMissing:
       'Expo Go no está en este dispositivo: pulsa a en la terminal donde corre Expo y Expo lo instala',
     openFailed: 'No se pudo abrir la app en el dispositivo',

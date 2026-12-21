@@ -35,6 +35,7 @@ import {
   listEmulatorDevices,
   sdkAt,
 } from './sdk';
+import { warmBundle } from './warm';
 
 /** The bridge's server listens here; when the app started it, the app stops it on quit. */
 const BRIDGE_PORT = 5037;
@@ -1029,10 +1030,14 @@ export class AndroidService {
    * Opens the project in Expo Go the way Expo's own tool does: the server's port reversed to the
    * device, Expo Go launched, then the project's link (Expo Go started by the link alone does not
    * open it). Expo Go is stopped first: a link it already shows only brings back what it held,
-   * which may come from a server that is gone (an emulator's snapshot keeps a running app).
+   * which may come from a server that is gone (an emulator's snapshot keeps a running app). The
+   * project's bundle is built before the link goes (`warm.ts`): Expo Go gives up on a long build.
    */
   async openExpo(serial: string, port: number): Promise<'opened' | 'missing'> {
     if (!(await this.hasExpoGo(serial))) return 'missing';
+    const warmAt = Date.now();
+    const warmed = await warmBundle(port);
+    this.#options.log.info('android: bundle ready', { port, warmed, ms: Date.now() - warmAt });
     await this.#adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`], 10_000);
     await this.#adb(['-s', serial, 'shell', 'am', 'force-stop', 'host.exp.exponent'], 10_000);
     const launcher = await this.#screenFor(serial, 'host.exp.exponent', [
