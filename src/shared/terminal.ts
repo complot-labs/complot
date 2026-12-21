@@ -100,7 +100,15 @@ export interface CreateTerminal {
   readonly command?: string;
   readonly title?: string;
   readonly owner?: string;
+  /** Variables for this terminal only; only the names in `TERMINAL_ENV_NAMES` are taken. */
+  readonly env?: Readonly<Record<string, string>>;
 }
+
+/**
+ * The variables a caller may give one terminal: where the Android SDK is, so a project's own
+ * tool finds the debug bridge without anything set on the computer.
+ */
+export const TERMINAL_ENV_NAMES: readonly string[] = ['ANDROID_HOME', 'ANDROID_SDK_ROOT'];
 
 export interface RunScriptParams {
   /** The project folder. */
@@ -109,6 +117,7 @@ export interface RunScriptParams {
   readonly owner?: string;
   readonly cols?: number;
   readonly rows?: number;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface TerminalSnapshot {
