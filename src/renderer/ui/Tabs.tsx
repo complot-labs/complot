@@ -1,5 +1,5 @@
 import { Tabs as Base } from '@base-ui/react/tabs';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, use } from 'react';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 
@@ -9,6 +9,9 @@ export interface TabsProps<T extends string> {
   readonly children: ReactNode;
   readonly className?: string;
 }
+
+/** The tab that shows, for the glyph of each one. */
+const Showing = createContext('');
 
 /** Tabs switch what a surface shows. Compose with `TabList`, `Tab` and `TabPanel`. */
 export function Tabs<T extends string>({
@@ -23,7 +26,7 @@ export function Tabs<T extends string>({
       onValueChange={(next) => onValueChange(next as T)}
       className={cx('ui-tabs', className)}
     >
-      {children}
+      <Showing value={value}>{children}</Showing>
     </Base.Root>
   );
 }
@@ -54,9 +57,10 @@ export interface TabProps {
 
 /** 28 px. The active tab is cut out in `--fill-2`; nothing slides. */
 export function Tab({ value, icon, children, label, disabled }: TabProps) {
+  const showing = use(Showing) === value;
   return (
     <Base.Tab value={value} disabled={disabled} aria-label={label} className="ui-tab">
-      {icon !== undefined && <Icon name={icon} />}
+      {icon !== undefined && <Icon name={icon} filled={showing} />}
       {children !== undefined && <span className="ui-label">{children}</span>}
     </Base.Tab>
   );

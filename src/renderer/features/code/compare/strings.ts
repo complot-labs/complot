@@ -40,10 +40,12 @@ export const compareStrings = defineStrings({
     keepTitle: (run: string) => `Keep ${run}?`,
     keepBody: 'The other runs are archived. Their worktrees and branches are deleted.',
     alsoKeep: 'Keep too',
-    worktreeOf: (branch: string, files: number) =>
-      files === 0
-        ? `${branch} · no changes`
-        : `${branch} · ${files === 1 ? '1 changed file' : `${files} changed files`}`,
+    worktreeOf: (branch: string, files: number | null) =>
+      files === null
+        ? `${branch} · could not be read`
+        : files === 0
+          ? `${branch} · no changes`
+          : `${branch} · ${files === 1 ? '1 changed file' : `${files} changed files`}`,
     worktreeGone: 'Its worktree is already gone',
     keepAndDelete: (count: number) =>
       count === 0
@@ -92,10 +94,12 @@ export const compareStrings = defineStrings({
     keepTitle: (run: string) => `¿Quedarse con ${run}?`,
     keepBody: 'Las demás ejecuciones se archivan. Sus worktrees y ramas se eliminan.',
     alsoKeep: 'Quedarse también',
-    worktreeOf: (branch: string, files: number) =>
-      files === 0
-        ? `${branch} · sin cambios`
-        : `${branch} · ${files === 1 ? '1 archivo cambiado' : `${files} archivos cambiados`}`,
+    worktreeOf: (branch: string, files: number | null) =>
+      files === null
+        ? `${branch} · no se pudo leer`
+        : files === 0
+          ? `${branch} · sin cambios`
+          : `${branch} · ${files === 1 ? '1 archivo cambiado' : `${files} archivos cambiados`}`,
     worktreeGone: 'Su worktree ya no está',
     keepAndDelete: (count: number) =>
       count === 0

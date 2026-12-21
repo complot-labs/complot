@@ -102,8 +102,8 @@ export interface DiscardPreview {
   /** The worktree that goes; null when it is gone already. */
   readonly path: string | null;
   readonly branch: string | null;
-  /** Files changed since the group's commit (committed or not). */
-  readonly files: number;
+  /** Files changed since the group's commit (committed or not); null when they cannot be read. */
+  readonly files: number | null;
 }
 
 /**

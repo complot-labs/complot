@@ -56,6 +56,13 @@ export interface ObjectSchema {
   readonly properties: Readonly<Record<string, PropertySchema>>;
   readonly required?: readonly string[];
   readonly additionalProperties?: false;
+  /**
+   * Arguments of an earlier shape: still taken (a conversation that goes on learned them),
+   * never offered (`offered` in `schema.ts`).
+   */
+  readonly unlisted?: Readonly<Record<string, PropertySchema>>;
+  /** Takes any argument: another tool's own inputs, which that tool checks. */
+  readonly open?: true;
 }
 
 export type PropertySchema =
@@ -64,6 +71,8 @@ export type PropertySchema =
       readonly description?: string;
       readonly enum?: readonly string[];
       readonly maxLength?: number;
+      /** An earlier shape of this argument: still taken, never offered. */
+      readonly also?: ObjectSchema;
     }
   | {
       readonly type: 'integer' | 'number';
