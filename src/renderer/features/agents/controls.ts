@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ProviderId, SessionControl } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { createKeptControls } from '../../lib/kept-controls';
+import { startValues } from './new-agent-start';
 
 const cache = new Map<string, Promise<readonly SessionControl[]>>();
 
@@ -80,6 +81,29 @@ export function useControls(
   if (last !== undefined) return { controls: last, error: null };
   // While new values are read, the controls of the values before stay on screen.
   return read.reading.controls !== null ? read.reading : NOTHING;
+}
+
+/**
+ * What a new agent of a tool starts with, of the values kept for it. The model is read first: which
+ * other controls there are (its effort, its variant) depends on it. Without `access`, what says how
+ * much it may do is left out.
+ */
+export function useStartValues(
+  providerId: ProviderId | null,
+  kept: Readonly<Record<string, string>> | undefined,
+  live: boolean,
+  access = true,
+): Readonly<Record<string, string>> {
+  const plain = useControls(providerId, {}, live);
+  const model = startValues(
+    kept,
+    (plain.controls ?? []).filter((control) => control.role === 'model'),
+  );
+  const reading = useControls(providerId, model, live);
+  return startValues(
+    kept,
+    (reading.controls ?? []).filter((control) => access || control.role !== 'access'),
+  );
 }
 
 /** The option a control is set to, with its risk. */

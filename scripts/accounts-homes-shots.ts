@@ -169,7 +169,7 @@ for (const variant of VARIANTS) {
 
     await page.keyboard.press('Escape');
     await settings(page).waitFor({ state: 'detached' });
-    await page.locator('.usage-indicator[data-provider="claude"]').hover();
+    await page.locator('.usage-indicator[data-provider="claude"]:visible').hover();
     await page.locator('.usage-popover [data-account-block]').nth(1).waitFor();
     await page.waitForTimeout(400);
     await shot(

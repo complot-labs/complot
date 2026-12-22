@@ -1,8 +1,9 @@
 /**
- * How much the agent may do without asking, in one place: the level that rules
- * every ask of the app, what no level changes (passwords and card details), and
- * money, which keeps its own choice. The way out of an ask card leads here.
+ * What the agent asks before it does it, in one place: the tool's own mode in the tool's words,
+ * the level that rules every ask of the app, and money, which keeps its own choice. The way out
+ * of an ask card leads here.
  */
+import type { ReactNode } from 'react';
 import type { Agent, SpendingRule } from '../../../../shared/agents';
 import type { PolicyMode } from '../../../../shared/browser';
 import { levelOf, spendingAt } from '../../../../shared/levels';
@@ -16,7 +17,14 @@ import { LevelChoice } from '../LevelChoice';
 import { useAgents } from '../store';
 import { agentsStrings } from '../strings';
 
-export function PermissionSection({ agent }: { readonly agent: Agent }) {
+export function PermissionSection({
+  agent,
+  modes,
+}: {
+  readonly agent: Agent;
+  /** The tool's own access controls, first: they decide what its own steps ask. */
+  readonly modes: ReactNode;
+}) {
   const s = useStrings(agentsStrings);
   const { providers } = useAgents();
   const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
@@ -48,19 +56,27 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
     { value: 'never', label: s.spendingNever },
   ];
   return (
-    <SettingsCard label={s.permission}>
-      <LevelChoice
-        name={`level-${agent.id}`}
-        tool={provider?.name ?? ''}
-        controls={controls}
-        values={agent.controls}
-        level={agent.browserMode}
-        onPick={pick}
-      />
+    <SettingsCard>
+      {modes}
+      {/* What holds at every level (it never types a password or a card) is said on its name. */}
+      <SettingsRow
+        label={s.permission}
+        layout="stack"
+        className="ag-level-row"
+        {...(agent.tools.browser ? { tip: s.levelKeeps } : {})}
+      >
+        <LevelChoice
+          name={`level-${agent.id}`}
+          tool={provider?.name ?? ''}
+          controls={controls}
+          values={agent.controls}
+          level={agent.browserMode}
+          onPick={pick}
+        />
+      </SettingsRow>
       {agent.tools.browser && (
         // Three choices of a few words each do not fit side by side in a narrow panel (nor in
         // Spanish at its default width): one under the other, under the title, as the level is.
-        // The choices say what they do; the note under them says what holds at every level.
         <SettingsRow label={s.spending} layout="stack">
           {(labelId) => (
             <RadioGroup
@@ -72,7 +88,6 @@ export function PermissionSection({ agent }: { readonly agent: Agent }) {
           )}
         </SettingsRow>
       )}
-      {agent.tools.browser && <p className="ag-detail-note ag-level-keeps">{s.levelKeeps}</p>}
     </SettingsCard>
   );
 }

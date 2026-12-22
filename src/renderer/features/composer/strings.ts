@@ -39,7 +39,6 @@ export const composerStrings = defineStrings({
     withNote: (noun: string, note: string) => `${noun} · ${lowerFirst(note)}`,
     valueOf: (noun: string, value: string) => `${noun}: ${value}`,
 
-    context: 'Context',
     contextDetail: (used: string, window: string, percent: number) =>
       `Context ${used} of ${window} tokens · ${percent} %`,
 
@@ -107,8 +106,8 @@ export const composerStrings = defineStrings({
     /** …and the branch opens the side panel, where its changes are. */
     openPanel: 'Open the side panel',
     closePanel: 'Close the side panel',
-    /** Beside the context ring under a begun conversation. */
-    contextPercent: (percent: number) => `${percent} %`,
+    /** Under a begun conversation, once it takes a good part of what the tool can hold. */
+    contextWord: (percent: number) => `Context ${percent} %`,
 
     settingsSection: 'Composer',
     sendKey: 'Send with',
@@ -144,7 +143,6 @@ export const composerStrings = defineStrings({
     withNote: (noun: string, note: string) => `${noun} · ${lowerFirst(note)}`,
     valueOf: (noun: string, value: string) => `${noun}: ${value}`,
 
-    context: 'Contexto',
     contextDetail: (used: string, window: string, percent: number) =>
       `Contexto ${used} de ${window} tokens · ${percent} %`,
 
@@ -211,7 +209,7 @@ export const composerStrings = defineStrings({
     openFolder: (project: string) => `Abrir ${project}`,
     openPanel: 'Abrir el panel lateral',
     closePanel: 'Cerrar el panel lateral',
-    contextPercent: (percent: number) => `${percent} %`,
+    contextWord: (percent: number) => `Contexto ${percent} %`,
 
     settingsSection: 'Editor de mensajes',
     sendKey: 'Enviar con',

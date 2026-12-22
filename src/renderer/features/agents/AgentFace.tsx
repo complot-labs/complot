@@ -16,6 +16,8 @@ export interface AgentFaceProps {
   readonly size?: number;
   /** A portrait: it never moves and says nothing on hover (the start of a past message). */
   readonly still?: boolean;
+  /** In the roster: a ring round it while it waits for the person (`Face`). */
+  readonly ringed?: boolean;
   /**
    * One line on hover: what the agent is doing, what it waits for, or its role at rest.
    * Default: shown. A hint never repeats what stands beside the character: `'state'` speaks
@@ -38,6 +40,7 @@ export function AgentFace({
   status,
   size = 32,
   still = false,
+  ringed = false,
   hint = true,
   who,
   label,
@@ -53,6 +56,7 @@ export function AgentFace({
         size={size}
         state={faceStateOf(status)}
         still={still}
+        ringed={ringed}
         {...(label === undefined ? {} : { label })}
       />
     </span>

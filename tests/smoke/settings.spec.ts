@@ -58,11 +58,12 @@ test.afterAll(async () => {
   removeDir(dataDir);
 });
 
-test('opens on the search, lists only the pages that have something, and gives the focus back', async () => {
+test('opens on itself, lists only the pages that have something, and gives the focus back', async () => {
   const gear = page.getByRole('button', { name: 'Settings' }).first();
   await gear.click();
   await expect(dialog()).toBeVisible();
-  await expect(search()).toBeFocused();
+  // No field asks for the eye: the dialog has the focus, and what is typed still searches.
+  await expect(dialog()).toBeFocused();
   // A page without content is not in the navigation: no project yet, so no Code;
   // nothing registered for the terminal.
   expect(await navPages()).toEqual([
@@ -101,10 +102,13 @@ test('opens on the search, lists only the pages that have something, and gives t
 
 test('the search finds rows by name, by another language, by an option and by keys, and lands on the row', async () => {
   await page.keyboard.press('Control+,');
-  await expect(search()).toBeFocused();
+  await expect(dialog()).toBeFocused();
 
-  // Results replace the navigation; the first one is preselected.
-  await search().fill('accent');
+  // Typed on the dialog, the letters land in the search. Results replace the navigation; the
+  // first one is preselected.
+  await page.keyboard.type('accent');
+  await expect(search()).toBeFocused();
+  await expect(search()).toHaveValue('accent');
   await expect(results().first()).toContainText('Accent');
   await expect(results().first()).toHaveAttribute('aria-selected', 'true');
   await expect(dialog().locator('.settings-nav-item')).toHaveCount(0);
@@ -338,10 +342,10 @@ test('accounts and models show the tool in its own words, and never offer what i
 
   await show('#/settings/models');
   const models = dialog().locator('.settings-page-scroll');
-  await expect(models).toContainText('threads start with');
+  await expect(models).toContainText('New threads start with');
   await expect(models).toContainText('Mode');
-  // The value that leaves every check is chosen per thread: it is named, not offered.
-  await expect(models).toContainText('Never ask: per thread only');
+  // The value that leaves every check is chosen per thread: it is not offered here.
+  await expect(models).not.toContainText('Never ask');
   await close();
 });
 
@@ -414,10 +418,10 @@ test('in a narrow window the navigation is a rail, and the search opens over it'
   await page.keyboard.press('Escape');
   await expect(workspace).not.toHaveAttribute('data-expanded', '');
   await expect(dialog()).toBeVisible();
-  // Typing with the folded field focused searches at once.
+  // Typing with the field folded searches at once.
   await close();
   await page.keyboard.press('Control+,');
-  await expect(search()).toBeFocused();
+  await expect(dialog()).toBeFocused();
   await expect(workspace).not.toHaveAttribute('data-expanded', '');
   await page.keyboard.type('prefix');
   await expect(results().first()).toContainText('Prefix');
@@ -455,10 +459,12 @@ test('over fixtures: every state of an account, a project behind the scope switc
   await address.getByRole('button', { name: 'Hide address' }).click();
   await expect(address.locator('.acc-address-text')).toHaveText('a…@example.com');
 
-  // Models: each tool's own words, and its unrestricted values named, not offered.
+  // Models: one card with a tab per tool, each in its own words; an unrestricted value is not offered.
   await open('models');
-  await expect(body).toContainText('New Claude Code threads start with');
-  await expect(body).toContainText('Bypass permissions: per thread only');
+  await expect(body).toContainText('New threads start with');
+  await body.getByRole('tab', { name: 'Claude Code' }).click();
+  await expect(body).toContainText('Where it is');
+  await expect(body).not.toContainText('Bypass permissions');
 
   // Code: the project's own settings, behind the scope switch of the title line.
   await open('code');

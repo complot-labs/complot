@@ -47,6 +47,7 @@ function tempDataDir(): string {
   return mkdtempSync(join(ROOT, '.tmp', 'calm-data-'));
 }
 
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { type CpuRow, cpuOver, formatCpu, machineLoad } from './lib/measure.ts';
 import { ask, installThreadProbe } from './lib/thread-page.ts';
 
@@ -472,9 +473,7 @@ async function agentsSection(): Promise<void> {
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
-    await form.getByLabel('Name').fill('Agent 1');
-    await form.getByLabel('Role').fill('Measured');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Agent 1', role: 'Measured', say: 'Be brief.' });
     await form.getByRole('button', { name: 'Blue', exact: true }).click();
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector('.ag-head-name:text-is("Agent 1")');
@@ -566,9 +565,7 @@ async function agentsBrowser(): Promise<void> {
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
-    await form.getByLabel('Name').fill('Agent 1');
-    await form.getByLabel('Role').fill('Measured');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Agent 1', role: 'Measured', say: 'Be brief.' });
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector('.ag-head-name:text-is("Agent 1")');
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -735,7 +732,7 @@ async function chiefParts(): Promise<void> {
     await timers();
 
     // Its browser with no page (the chief's browser is off until it is turned on).
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     const turnOn = page.getByRole('button', { name: 'Turn it on' });
     await turnOn.waitFor({ timeout: 15_000 }).catch(() => undefined);
     if ((await turnOn.count()) > 0) await turnOn.click();

@@ -57,11 +57,15 @@ export const MAX_WAVES = 3;
 
 /** Design values. Distances in CSS pixels, places as shares of the box. */
 export const TUNING = {
-  /** Where the light comes from: just past the bottom right corner. */
-  anchorX: 0.94,
-  anchorY: 1.08,
-  /** How far it reaches, as a share of the box's diagonal (where it is down to about a third). */
-  reach: 0.4,
+  /** Where the light comes from: past the bottom right corner, so its source is never on screen. */
+  anchorX: 0.98,
+  anchorY: 1.16,
+  /**
+   * How far it reaches, as a share of the box's diagonal (where it is down to about a third): the
+   * corner and no more. The greeting and the box stand on the plain surface, and it is gone well
+   * before the window's strip, so nothing has to cut it there.
+   */
+  reach: 0.3,
   /** The size of the clouds that break its edge, large and small. */
   cloud: 460,
   cloudFine: 170,

@@ -1,14 +1,16 @@
-import { useEffect } from 'react';
-import type { ControlOption, ProviderStatus, SessionControl } from '../../../../shared/sessions';
-import { valueGlyphs } from '../../../../shared/wording';
+import { useEffect, useState } from 'react';
+import type { ProviderStatus, SessionControl } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { setSetting, useSetting } from '../../../lib/settings';
+import { getSetting, setSetting, useSetting } from '../../../lib/settings';
 import { useStore } from '../../../lib/store';
-import { Select, SettingsCard, SettingsRow } from '../../../ui';
+import { Button, Select, SettingsCard, SettingsRow, Tab, TabList, Tabs } from '../../../ui';
+import { useInToolOrder } from '../../accounts';
+import { ControlSelect, offered } from '../ControlSelect';
 import { useResource } from '../data/resource';
 import { loadToolDefaults, providers, setToolDefault, toolDefaults } from '../data/stores';
+import { openSettings, settingsDialog } from '../dialog-store';
 import { rowDomId, TextControl } from '../RowView';
 import { addLiveEntries } from '../runtime';
 import { ErrorLine } from './parts';
@@ -18,87 +20,58 @@ function ready(provider: ProviderStatus): boolean {
   return provider.state === 'ready';
 }
 
-/** What can be a default: what the tool offers now, minus what stops asking or leaves the sandbox. */
-/** What a new thread can start with: not a value that asks nothing, not a mode of its thread. */
-function offered(control: SessionControl): readonly ControlOption[] {
-  return control.options.filter(
-    (option) =>
-      option.unavailable === null && option.risk !== 'unrestricted' && option.mode !== true,
-  );
-}
-
-function ToolDefaultsCard({ provider }: { readonly provider: ProviderStatus }) {
+/** What a new thread of a tool starts with: one row per control, in the tool's own words. */
+function ToolDefaults({ provider }: { readonly provider: ProviderStatus }) {
   const s = useStrings(strings);
   const state = useStore(toolDefaults)[provider.id];
   useEffect(() => {
     void loadToolDefaults(provider.id);
   }, [provider.id]);
-  const controls = (state?.controls ?? []).filter((control) => offered(control).length > 0);
   if (state === undefined) return null;
+  const retry = () => loadToolDefaults(provider.id);
   if (state.controls === undefined) {
     return (
-      <SettingsCard label={s.startsWith(provider.name)}>
-        <div className="settings-block">
-          <ErrorLine
-            text={s.readFailed}
-            reason={state.error}
-            onRetry={() => loadToolDefaults(provider.id)}
-          />
-        </div>
-      </SettingsCard>
+      <div className="settings-block">
+        <ErrorLine text={s.readFailed} reason={state.error} onRetry={retry} />
+      </div>
     );
   }
-  if (controls.length === 0) return null;
   return (
-    <SettingsCard label={s.startsWith(provider.name)}>
-      {controls.map((control) => {
-        const options = offered(control);
-        const held = control.options.filter((option) => option.risk === 'unrestricted');
-        // The words are the tool's own: its noun for the control, its names for the values.
-        const value = options.some((option) => option.id === control.value) ? control.value : null;
-        // The same glyph the composer's menu draws beside that value; none where it has none.
-        const glyphs = valueGlyphs(provider.id, control);
-        return (
+    <>
+      {state.controls
+        .filter((control) => offered(control).length > 0)
+        .map((control) => (
           <SettingsRow
             key={control.id}
             id={rowDomId('models', `${provider.id}-${control.id}`)}
             label={control.label}
-            tip={s.defaultsTip}
-            {...(held.length > 0
-              ? {
-                  helper: s.perThread(held.map((option) => option.label).join(', '), held.length),
-                }
-              : {})}
+            tip={tipOf(control, s)}
           >
             {(labelId) => (
-              <Select
-                labelledBy={labelId}
-                value={value}
-                onValueChange={(next) => void setToolDefault(provider.id, control.id, next)}
-                options={options.map((option) => {
-                  const icon = glyphs.get(option.id);
-                  return {
-                    value: option.id,
-                    label: option.label,
-                    ...(icon === undefined ? {} : { icon }),
-                  };
-                })}
+              <ControlSelect
+                providerId={provider.id}
+                control={control}
+                labelId={labelId}
+                onPick={(next) => void setToolDefault(provider.id, control.id, next)}
               />
             )}
           </SettingsRow>
-        );
-      })}
+        ))}
       {state.error !== null && (
         <div className="settings-block">
-          <ErrorLine
-            text={s.saveFailed}
-            reason={state.error}
-            onRetry={() => loadToolDefaults(provider.id)}
-          />
+          <ErrorLine text={s.saveFailed} reason={state.error} onRetry={retry} />
         </div>
       )}
-    </SettingsCard>
+    </>
   );
+}
+
+/** What the row's name explains: where its value comes from, or the values only a thread takes. */
+function tipOf(control: SessionControl, s: (typeof strings)['en']): string {
+  const held = control.options.filter((option) => option.risk === 'unrestricted');
+  return held.length === 0
+    ? s.defaultsTip
+    : s.perThread(held.map((option) => option.label).join(', '), held.length);
 }
 
 // A tool's own words can be found from the search of Settings: its controls, its models, its levels.
@@ -131,17 +104,106 @@ addLiveEntries(() => {
   });
 });
 
-/** Models: per tool, what a new thread starts with, in the tool's own words. */
-export function ModelDefaults() {
-  const tools = useResource(providers);
-  const list = (tools.value ?? []).filter(ready);
-
+/** Where a tool is: found by the app, or the path the person gives. */
+function ToolPath({ provider }: { readonly provider: ProviderStatus }) {
+  const s = useStrings(strings);
+  const language = useLanguage();
+  const paths = useSetting('sessions.executablePaths');
+  const own = paths[provider.id] ?? '';
+  const broken = own !== '' && !ready(provider) && provider.reason !== null;
+  const setPath = (path: string): void => {
+    const next = { ...paths };
+    if (path === '') delete next[provider.id];
+    else next[provider.id] = path;
+    void setSetting('sessions.executablePaths', next).then(() =>
+      host.call('sessions.refreshProviders').then((fresh) => providers.set(fresh)),
+    );
+  };
   return (
-    <>
-      {list.map((provider) => (
-        <ToolDefaultsCard key={provider.id} provider={provider} />
-      ))}
-    </>
+    <SettingsRow
+      id={rowDomId('models', `path-${provider.id}`)}
+      label={s.path}
+      tip={s.pathTip}
+      {...(provider.version === null ? {} : { detail: provider.version })}
+      {...(own === '' ? {} : { onReset: () => setPath(''), defaultText: s.pathAuto })}
+      {...(broken ? { helper: provider.reason } : {})}
+    >
+      {(labelId) => (
+        <TextControl
+          key={language}
+          value={own}
+          labelId={labelId}
+          // A path is mono; the words in its place while there is none are not.
+          mono={own !== '' || provider.path !== null}
+          wide
+          placeholder={provider.path ?? s.pathAuto}
+          onCommit={setPath}
+        />
+      )}
+    </SettingsRow>
+  );
+}
+
+/** The tool a row of this page belongs to: `claude-model`, `path-claude`. */
+function toolOfRow(row: string, tools: readonly ProviderStatus[]): string | null {
+  return (
+    tools.find((tool) => row === `path-${tool.id}` || row.startsWith(`${tool.id}-`))?.id ?? null
+  );
+}
+
+/**
+ * Models: one card, a tool at a time. Its tab says what a new thread of that tool starts with, in
+ * the tool's own words, and where the tool is on this computer. A tool that is not ready has only
+ * the second, and the way to the page that gets it ready.
+ */
+export function ToolCard() {
+  const s = useStrings(strings);
+  const list = useInToolOrder(useResource(providers).value ?? []);
+  const { page, row, jump } = useStore(settingsDialog);
+  const [picked, setPicked] = useState<string | null>(null);
+  // A row looked for (the search, a link) brings its tool's tab to the front, each time it is
+  // asked for; a tab pressed after that stays.
+  const [landed, setLanded] = useState(-1);
+  if (jump !== landed) {
+    const asked = page === 'models' && row !== null ? toolOfRow(row, list) : null;
+    // The tools may still be arriving: the row is looked for again with them.
+    if (asked !== null || list.length > 0) setLanded(jump);
+    if (asked !== null) setPicked(asked);
+  }
+  const last = getSetting('code.lastProvider');
+  const shown =
+    list.find((tool) => tool.id === picked) ??
+    list.find((tool) => tool.id === last && ready(tool)) ??
+    list.find(ready) ??
+    list[0];
+  if (shown === undefined) return null;
+  return (
+    <SettingsCard label={s.startWith}>
+      <Tabs value={shown.id} onValueChange={setPicked} className="settings-tools-tabs">
+        <TabList label={s.tools} className="settings-tools">
+          {list.map((tool) => (
+            <Tab
+              key={tool.id}
+              value={tool.id}
+              label={tool.name}
+              mark={<ProviderMark id={tool.id} size={14} />}
+            >
+              {tool.name}
+            </Tab>
+          ))}
+        </TabList>
+      </Tabs>
+      {ready(shown) ? (
+        <ToolDefaults key={shown.id} provider={shown} />
+      ) : (
+        <SettingsRow label={shown.reason ?? s.notReady(shown.name)}>
+          <Button size={28} variant="outline" onClick={() => openSettings('accounts', shown.id)}>
+            {s.toAccounts}
+          </Button>
+        </SettingsRow>
+      )}
+      <ToolPath key={`path:${shown.id}`} provider={shown} />
+    </SettingsCard>
   );
 }
 
@@ -185,60 +247,5 @@ export function WriterControl({ labelId }: { readonly labelId: string }) {
       }
       options={options}
     />
-  );
-}
-
-/** Where each tool is: found by the app, or the path the person gives. */
-export function ExecutablePaths() {
-  const s = useStrings(strings);
-  const language = useLanguage();
-  const tools = useResource(providers);
-  const paths = useSetting('sessions.executablePaths');
-  const list = tools.value ?? [];
-
-  const setPath = (id: string, path: string): void => {
-    const next = { ...paths };
-    if (path === '') delete next[id];
-    else next[id] = path;
-    void setSetting('sessions.executablePaths', next).then(() =>
-      host.call('sessions.refreshProviders').then((fresh) => providers.set(fresh)),
-    );
-  };
-
-  if (list.length === 0) return null;
-  return (
-    <SettingsCard label={s.executables}>
-      {list.map((provider) => {
-        const own = paths[provider.id] ?? '';
-        const broken = own !== '' && provider.state !== 'ready' && provider.reason !== null;
-        return (
-          <SettingsRow
-            key={provider.id}
-            id={rowDomId('models', `path-${provider.id}`)}
-            leading={<ProviderMark id={provider.id} size={14} />}
-            label={provider.name}
-            tip={s.pathTip}
-            {...(provider.version === null ? {} : { detail: provider.version })}
-            {...(own === ''
-              ? {}
-              : { onReset: () => setPath(provider.id, ''), defaultText: s.pathAuto })}
-            {...(broken ? { helper: provider.reason } : {})}
-          >
-            {(labelId) => (
-              <TextControl
-                key={language}
-                value={own}
-                labelId={labelId}
-                // A path is mono; the words in its place while there is none are not.
-                mono={own !== '' || provider.path !== null}
-                wide
-                placeholder={provider.path ?? s.pathAuto}
-                onCommit={(next) => setPath(provider.id, next)}
-              />
-            )}
-          </SettingsRow>
-        );
-      })}
-    </SettingsCard>
   );
 }

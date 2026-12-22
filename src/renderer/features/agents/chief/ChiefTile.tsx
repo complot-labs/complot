@@ -18,6 +18,7 @@ import { fail, setPaused } from '../actions';
 import { agentPaint } from '../colors';
 import { openAgentDialog } from '../dialogs';
 import { DayPopover, useDay } from '../goals/DayPopover';
+import { useScreen } from '../place';
 import { type AgentsState, openCreate, selectAgent } from '../store';
 import { agentsStrings } from '../strings';
 import { type TeamState, teamCount } from '../team';
@@ -28,36 +29,47 @@ import { type ChiefStrings, chiefStrings } from './strings';
 /**
  * The team in one line, two parts at most: how many things wait for the person, in words and
  * first ("1 thing needs you"), then what the team does ("2 working · 1 failed"); that all is
- * quiet only when nothing waits and nobody works, failed or is out of quota. The count is said
- * here once: no badge repeats its number, and the roster's group under the tile carries no
- * label of the same words.
+ * quiet only when nothing waits and nobody works, failed or is out of quota. The tile leaves the
+ * count out (`counted`): the row "Needs you" right under it has that number, and opens it; and it
+ * takes one part of what the team does when the day stands beside it (`parts`).
  */
 export function teamWords(
   state: AgentsState,
   team: TeamState,
   s: ChiefStrings,
+  { counted = true, parts: most = 2 }: { readonly counted?: boolean; readonly parts?: number } = {},
 ): {
   readonly line: string;
   readonly needs: string | null;
   readonly rest: string;
   readonly needsYou: number;
+  /** Nobody works, failed or is at a limit, and nothing waits. */
+  readonly idle: boolean;
 } {
   const count = teamCount(state.agents, state.statuses, team.attention);
-  const needs = count.needsYou > 0 ? s.teamNeedsYou(count.needsYou) : null;
+  const needs = counted && count.needsYou > 0 ? s.teamNeedsYou(count.needsYou) : null;
   const parts: string[] = [];
   if (count.working > 0) parts.push(s.teamWorking(count.working));
   if (count.failed > 0) parts.push(s.teamFailed(count.failed));
   if (count.limited > 0) parts.push(s.teamLimited(count.limited));
-  const rest = parts.slice(0, needs === null ? 2 : 1).join(' ·\u00a0');
+  const rest = parts.slice(0, needs === null ? most : 1).join(' ·\u00a0');
   const line =
     needs === null
       ? rest === ''
-        ? s.teamQuiet
+        ? count.needsYou > 0
+          ? s.teamWaits
+          : s.teamQuiet
         : rest
       : rest === ''
         ? needs
         : `${needs} ·\u00a0${rest}`;
-  return { line, needs, rest, needsYou: count.needsYou };
+  return {
+    line,
+    needs,
+    rest,
+    needsYou: count.needsYou,
+    idle: count.needsYou === 0 && parts.length === 0,
+  };
 }
 
 /** Choosing who leads: any agent, or no one. */
@@ -177,15 +189,17 @@ export function ChiefTile({
   const s = useStrings(chiefStrings);
   const a = useStrings(agentsStrings);
   const [replacing, setReplacing] = useState(false);
-  // What came of the work: its own piece of the line, where nothing waits for the person.
+  // What came of the work ends its line.
   const day = useDay();
+  const screen = useScreen();
   if (chief === null) return state.agents.length === 0 ? null : <ChiefInvite state={state} />;
 
   const status = state.statuses[chief.id];
-  const words = teamWords(state, team, s);
   const done = day.filter((task) => task.state === 'done').length;
-  const showsDay = words.needs === null && done > 0;
-  const selected = state.roomId === null && state.selectedId === chief.id;
+  const words = teamWords(state, team, s, { counted: false, parts: done > 0 ? 1 : 2 });
+  // Where nothing else is to say, the day says it alone.
+  const line = done > 0 && words.idle ? '' : words.line;
+  const selected = screen === null && state.roomId === null && state.selectedId === chief.id;
   const menu = (
     <>
       <MenuItem icon="pencil" onSelect={() => openAgentDialog('rename', chief)}>
@@ -227,18 +241,16 @@ export function ChiefTile({
             onClick={() => selectAgent(chief.id)}
           />
           <span className="ch-tile-body">
-            <AgentFace agent={chief} status={status} size={40} hint={false} />
+            <AgentFace agent={chief} status={status} size={40} ringed />
             <span className="ch-tile-text">
               <span className="ch-tile-line">
                 <span className="ch-tile-name">{chief.name}</span>
                 <span className="ch-tile-role">{s.chiefOfStaff}</span>
               </span>
               <span className="ch-tile-team" data-team>
-                {words.needs !== null && <span className="ch-tile-needs">{words.needs}</span>}
-                {words.needs !== null && words.rest !== '' && ' ·\u00a0'}
-                {words.needs !== null || (showsDay && words.rest === '') ? words.rest : words.line}
-                {showsDay && words.rest !== '' && ' ·\u00a0'}
-                {showsDay && <DayPopover day={day} label={s.teamDone(done)} />}
+                {line}
+                {line !== '' && done > 0 && ' ·\u00a0'}
+                {done > 0 && <DayPopover day={day} label={s.teamDone(done)} />}
               </span>
             </span>
           </span>

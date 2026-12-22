@@ -90,10 +90,10 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await page.waitForSelector('.ag-starts[data-ready]');
     await page.locator('[data-action="create-chief"]').click();
     await page.locator('[data-form="create-agent"] [data-action="create"]').click();
-    const ring = page.locator('.ag-room .usage-indicator');
+    const ring = page.locator('.usage-indicator:visible');
 
-    // The room's ring speaks for the room's tool (the demo tool: 40 % at most), not for the
-    // fullest tool of all (Codex at 70 %).
+    // At the foot of the sidebar, as in Code: it speaks for the tool of the agent on screen (the
+    // demo tool: 40 % at most), not for the fullest tool of all (Codex at 70 %).
     await expect(ring).toHaveAttribute('data-provider', 'demo', { timeout: 30_000 });
     await expect(ring).toHaveAttribute('aria-label', 'Demo usage 40 %');
 
@@ -232,7 +232,7 @@ test('in Code: the ring follows the tool on screen, and a tool with no figure ha
       env: ENV,
       settings: { 'appearance.theme': 'dark', 'code.lastProvider': 'cursor' },
     }));
-    const ring = page.locator('.usage-indicator');
+    const ring = page.locator('.usage-indicator:visible');
     await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 
     // Another tool chosen in the composer: the ring follows it.
@@ -316,25 +316,23 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
       timeout: 30_000,
     });
 
-    // On OpenCode's card: its reason and the sentence, with when it was seen; no usage block.
+    // On OpenCode's card: the sentence it refused with and when it was seen; no usage block, and
+    // no line saying that it reports none.
     await openAccounts(page);
     // The figures are in: the demo tool's card has its windows.
     await expect(card(page, 'demo').locator('.settings-usages')).toHaveCount(1, {
       timeout: 30_000,
     });
     const opencode = card(page, 'opencode');
-    await expect(opencode.locator('[data-usage-reason]')).toHaveText(
-      'OpenCode does not report its usage',
-    );
+    await expect(opencode.locator('[data-usage-reason]')).toHaveCount(0);
     await expect(opencode.locator('[data-usage-refusal]')).toContainText(
       'OpenCode said: Free usage limit reached.',
     );
     await expect(opencode.locator('[data-usage-refusal] .usage-none-seen')).toHaveText(/^Seen \S/);
     await expect(opencode.locator('.settings-usages')).toHaveCount(0);
-    // Cursor: its reason, nothing else. Signed-out Grok: no usage words at all.
-    await expect(card(page, 'cursor').locator('[data-usage-reason]')).toHaveCount(1);
+    // Cursor, which reports none either, and signed-out Grok: no usage words at all.
     await expect(
-      card(page, 'cursor').locator('[data-usage-refusal], .settings-usages'),
+      card(page, 'cursor').locator('[data-usage-reason], [data-usage-refusal], .settings-usages'),
     ).toHaveCount(0);
     await expect(
       card(page, 'grok').locator('[data-usage-reason], [data-usage-refusal]'),
@@ -343,7 +341,7 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
     await expect(settings(page)).toHaveCount(0);
 
     // Its conversation has no ring, with the figures in.
-    await expect(page.locator('.usage-indicator')).toHaveCount(0);
+    await expect(page.locator('.usage-indicator:visible')).toHaveCount(0);
 
     // A turn of OpenCode that completes: the refusal no longer holds, and is not said.
     await page.locator('.code-main [role="textbox"]').click();
@@ -353,8 +351,9 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
       timeout: 30_000,
     });
     await openAccounts(page);
-    await expect(card(page, 'opencode').locator('[data-usage-reason]')).toHaveCount(1);
-    await expect(card(page, 'opencode').locator('[data-usage-refusal]')).toHaveCount(0);
+    await expect(
+      card(page, 'opencode').locator('[data-usage-reason], [data-usage-refusal]'),
+    ).toHaveCount(0);
   } finally {
     await app?.close();
     removeDir(dataDir);

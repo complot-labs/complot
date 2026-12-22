@@ -1,14 +1,12 @@
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
-import type { ChangeTotals } from '../../../shared/git';
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import type { ContextUsage, SessionControl } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { ChevronControl } from '../../ui/ChevronControl';
 import { Icon, type IconName } from '../../ui/Icon';
-import { ProgressRing } from '../../ui/ProgressRing';
 import { Tooltip } from '../../ui/Tooltip';
 import { AccessControl } from './controls/AccessControl';
 import { readContext } from './controls/model';
-import type { ControlScope } from './controls/parts';
+import { ContextWord, type ControlScope } from './controls/parts';
 import { composerStrings } from './strings';
 
 /** Where a begun conversation runs, as the quiet row under its box names it. */
@@ -20,8 +18,6 @@ export interface ComposerPlace {
     readonly name: string;
     /** The thread's own worktree, not the project's folder. */
     readonly worktree: boolean;
-    /** Lines added and removed there; `null` when unknown. */
-    readonly changes: ChangeTotals | null;
   } | null;
   /** Opens the folder the thread works in. */
   readonly onOpenFolder?: () => void;
@@ -41,8 +37,6 @@ export interface PlaceRowProps extends ComposerPlace {
 
 /** Below this width the access controls are their glyphs (docs/design.md §6, `xs`). */
 const NARROW = 420;
-const MINUS = '−';
-const count = new Intl.NumberFormat();
 
 function useNarrow(element: RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
@@ -58,51 +52,23 @@ function useNarrow(element: RefObject<HTMLElement | null>): boolean {
   return narrow;
 }
 
-/** Lines added and removed, each in its diff color; nothing when there is nothing. */
-function countsOf(changes: ChangeTotals | null): { readonly detail?: ReactNode } {
-  if (changes === null || (changes.added === 0 && changes.removed === 0)) return {};
-  return { detail: <Counts changes={changes} /> };
-}
-
-function Counts({ changes }: { readonly changes: ChangeTotals }) {
-  return (
-    <span className="composer-under-counts" data-numeric="">
-      {changes.added > 0 && <span data-diff="add">+{count.format(changes.added)}</span>}
-      {changes.removed > 0 && (
-        <span data-diff="del">
-          {MINUS}
-          {count.format(changes.removed)}
-        </span>
-      )}
-    </span>
-  );
-}
-
 /** A piece of the row with nothing to open: the same glyph and words, not a control. */
-function Word({
-  icon,
-  label,
-  detail,
-}: {
-  readonly icon: IconName;
-  readonly label: string;
-  readonly detail?: ReactNode;
-}) {
+function Word({ icon, label }: { readonly icon: IconName; readonly label: string }) {
   return (
     <span className="composer-under-word">
       <Icon name={icon} size={14} />
       <span className="composer-under-label">{label}</span>
-      {detail}
     </span>
   );
 }
 
 /**
  * The quiet row under the box of a begun conversation, outside the glass, in the second ink.
- * At the start, where the thread runs: the project (it opens the folder) and the branch with
- * the lines it changed (it opens the side panel, where they are). At the end, what is used less
- * than the line above: the tool's access controls; then the context ring with its percent (the
- * plan usage stays in the sidebar's foot).
+ * At the start, where the thread runs: the project (it opens the folder) and the branch (it opens
+ * the side panel). This row is their one home on the screen; what the branch changed is said
+ * beside the Git button. At the end, what is used less than the line above: the tool's access
+ * controls; then, once it is worth knowing, how much of the tool's context the conversation takes,
+ * in words (a ring is the plan's use, at the sidebar's foot, and nothing else).
  * Only what is real is drawn.
  */
 export function PlaceRow({
@@ -143,14 +109,13 @@ export function PlaceRow({
           ))}
         {branch !== null &&
           (onTogglePanel === undefined ? (
-            <Word icon={branchGlyph} label={branch.name} {...countsOf(branch.changes)} />
+            <Word icon={branchGlyph} label={branch.name} />
           ) : (
             <Tooltip label={panelOpen ? s.closePanel : s.openPanel} side="top">
               <ChevronControl
                 size={24}
                 icon={branchGlyph}
                 label={branch.name}
-                {...countsOf(branch.changes)}
                 chevron={false}
                 aria-pressed={panelOpen}
                 data-control="place-branch"
@@ -171,25 +136,7 @@ export function PlaceRow({
               {...(anchor === undefined ? {} : { anchor, align: 'end' as const })}
             />
           ))}
-        {reading !== null && (
-          // The ring with its percent beside it, so the figure reads at a glance.
-          <span className="composer-under-meter" data-control="context">
-            <ProgressRing
-              value={reading.percent}
-              label={s.context}
-              detail={s.contextDetail(
-                count.format(reading.used),
-                count.format(reading.window),
-                reading.percent,
-              )}
-              tone={reading.tone}
-              tooltipSide="top"
-            />
-            <span data-numeric="" aria-hidden="true">
-              {s.contextPercent(reading.percent)}
-            </span>
-          </span>
-        )}
+        <ContextWord reading={reading} />
       </div>
     </div>
   );

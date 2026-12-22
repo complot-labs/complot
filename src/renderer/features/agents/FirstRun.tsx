@@ -166,7 +166,8 @@ export function FirstRun() {
                 type="button"
                 className="ag-start"
                 data-start={start.id}
-                onClick={() => openCreate(start.preset)}
+                // From nothing, its look follows what is written, as New agent's does.
+                onClick={() => openCreate(start.id === 'blank' ? BLANK_PRESET : start.preset)}
               >
                 {start.preset.face !== null && (
                   <Face

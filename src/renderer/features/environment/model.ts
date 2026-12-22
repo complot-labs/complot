@@ -1,5 +1,4 @@
 import type { FileChange } from '../../../shared/git';
-import type { SessionControl } from '../../../shared/sessions';
 import type { TerminalInfo } from '../../../shared/terminal';
 
 /**
@@ -25,11 +24,11 @@ export function fileLines(file: FileChange): LineTotals {
   };
 }
 
-/** The name the tool gives the chosen model, or null when it has no model control. */
-export function modelLabel(controls: readonly SessionControl[]): string | null {
-  const model = controls.find((control) => control.role === 'model');
-  if (model === undefined) return null;
-  return model.options.find((option) => option.id === model.value)?.label ?? null;
+/** A path as its two parts: `src/cart/total.ts` is `total.ts` in `src/cart`. */
+export function fileParts(path: string): { readonly name: string; readonly folder: string } {
+  const whole = path.replace(/[\\/]+$/, '');
+  const at = Math.max(whole.lastIndexOf('/'), whole.lastIndexOf('\\'));
+  return { name: whole.slice(at + 1), folder: at < 0 ? '' : whole.slice(0, at) };
 }
 
 /** A thread's own shells that are still alive, oldest first. */

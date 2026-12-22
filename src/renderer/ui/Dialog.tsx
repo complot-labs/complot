@@ -1,7 +1,8 @@
 import { Dialog as Base } from '@base-ui/react/dialog';
-import type { ReactNode, RefObject } from 'react';
+import { type ReactNode, type RefObject, useRef } from 'react';
 import { cx } from './cx';
 import { useModalFlag } from './modal-state';
+import { useOverMain } from './over-main';
 
 export interface DialogProps {
   readonly open: boolean;
@@ -25,8 +26,11 @@ export interface DialogProps {
    * the title is only read aloud (the workspace shows its own headings).
    */
   readonly bare?: boolean;
-  /** What takes the focus when it opens; the first control otherwise. */
-  readonly initialFocus?: RefObject<HTMLElement | null>;
+  /**
+   * What takes the focus when it opens; the first control otherwise. `panel`: the dialog itself,
+   * for a workspace that opens to be read (no field of it asks for the eye).
+   */
+  readonly initialFocus?: RefObject<HTMLElement | null> | 'panel';
   readonly className?: string;
 }
 
@@ -45,6 +49,8 @@ export function Dialog({
   className,
 }: DialogProps) {
   useModalFlag(open);
+  const place = useOverMain(open, size === 'lg');
+  const panel = useRef<HTMLDivElement>(null);
   return (
     <Base.Root
       open={open}
@@ -55,13 +61,16 @@ export function Dialog({
     >
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" />
-        <Base.Viewport className="ui-dialog-viewport">
+        <Base.Viewport className="ui-dialog-viewport" style={place}>
           <Base.Popup
+            ref={panel}
             className={cx('ui-dialog ui-glass', className)}
             data-weight="dialog"
             data-size={size}
             data-bare={bare ? '' : undefined}
-            {...(initialFocus === undefined ? {} : { initialFocus })}
+            {...(initialFocus === undefined
+              ? {}
+              : { initialFocus: initialFocus === 'panel' ? panel : initialFocus })}
           >
             {bare ? (
               <>

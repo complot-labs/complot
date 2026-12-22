@@ -671,12 +671,6 @@
     display: flex;
     flex-direction: column;
   }
-  /* A room tints nothing, so the person's bubble is a step of ink on the fill ramp. Mixed
-     from the accent, as an agent's conversation does with its color, it was a mid-grey slab
-     in the light theme, where the accent is the ink itself. */
-  .ag-thread.rm-thread {
-    --ab-mine: var(--fill-3);
-  }
   .rm-said {
     align-items: end;
   }

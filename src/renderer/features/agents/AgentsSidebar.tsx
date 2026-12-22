@@ -7,37 +7,40 @@ import { Button } from '../../ui/Button';
 import { ContextMenu } from '../../ui/ContextMenu';
 import { EmptyState } from '../../ui/EmptyState';
 import { GroupLabel } from '../../ui/GroupLabel';
-import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
-import { Input } from '../../ui/Input';
 import { Keycap } from '../../ui/Keycap';
-import { MenuItem, MenuSeparator } from '../../ui/Menu';
+import { MenuItem } from '../../ui/Menu';
 import { RelativeTime } from '../../ui/RelativeTime';
+import { List, Row } from '../../ui/Row';
 import { ScrollArea } from '../../ui/ScrollArea';
+import { SearchField } from '../../ui/SearchField';
 import { Skeleton } from '../../ui/Skeleton';
+import { StateMark } from '../../ui/StateMark';
+import { Tooltip } from '../../ui/Tooltip';
 import { shell } from '../shell';
 import { AgentFace } from './AgentFace';
-import { duplicateAgent, reorderAgents, setPaused, updateAgent } from './actions';
+import { AgentMenuItems } from './AgentMenu';
+import { reorderAgents, updateAgent } from './actions';
 import { activityWords } from './activity';
 import { ChiefTile } from './chief/ChiefTile';
 import { useWorkingForLine } from './chief/roster';
-import { openAgentDialog } from './dialogs';
 import { clock } from './format';
 import { openTeams } from './goals/ReadyTeams';
 import { goalStrings } from './goals/strings';
 import {
   lastActivity,
   latestConversation,
-  reorderPinned,
+  movedAgents,
   rosterGroups,
   type Verb,
   verbOf,
   waitsByAgent,
 } from './model';
+import { openScreen, useScreen } from './place';
 import { RoomRows } from './rooms/RoomRows';
 import { nextOfAgent } from './schedule/model';
 import { dueWords, ScheduleEntry } from './schedule/ScheduleEntry';
-import { closeSchedule, useSchedule, useScheduleOpen } from './schedule/store';
+import { useSchedule } from './schedule/store';
 import { scheduleStrings } from './schedule/strings';
 import {
   type AgentsState,
@@ -82,8 +85,9 @@ interface Preview {
 
 /**
  * The second line of a row: what the agent is doing or asking, else what else of it waits for
- * the person (why the row stands under "Needs you"), else what it has due next (`next`, within a
- * day), else its last message. One fact at a time, in that order.
+ * the person, else its last message; before it was handed anything, its job, which its own hello
+ * would only cover, then what it has due next (`next`, within a day). One fact at a time, in that
+ * order. The job is otherwise in its header and in the row's tooltip.
  */
 function previewOf(
   status: AgentStatus | undefined,
@@ -93,6 +97,7 @@ function previewOf(
   language: Language,
   s: AgentsStrings,
   next: string | null = null,
+  job: string | null = null,
 ): Preview {
   // A pause, a plan limit and a failure keep their own words; anything calmer gives way.
   const calm = status === undefined || ['idle', 'doneUnread', 'working'].includes(status.state);
@@ -127,6 +132,7 @@ function previewOf(
       // What the agent last said wins; "Next …" stands only where it has said nothing yet, so
       // the line carries one time, beside the row's own.
       const said = plainLine(thread?.preview ?? '');
+      if (job !== null && job !== '') return { text: job };
       if (said !== '') return { text: said };
       if (next !== null) return { text: next };
       return { text: s.noMessages };
@@ -136,7 +142,7 @@ function previewOf(
 
 interface Drag {
   readonly id: string;
-  /** The pinned row the pointer is over and the side it would land on; `pin` and `unpin` are the group zones. */
+  /** The row the pointer is over and the side it would land on; `pin` and `unpin` are the group zones. */
   readonly over: { readonly id: string; readonly after: boolean } | 'pin' | 'unpin' | null;
 }
 
@@ -145,10 +151,9 @@ const DRAG_TYPE = 'application/x-complot-agent';
 interface RowProps {
   readonly agent: Agent;
   readonly state: AgentsState;
-  readonly group: 'needsYou' | 'pinned' | 'rest';
   /** Its oldest thing in the list of what waits for the person, if any. */
   readonly wait: AttentionItem | undefined;
-  /** Its neighbors among the pinned agents, for "Move up" and "Move down". */
+  /** Its neighbors in its group, for "Move up" and "Move down". */
   readonly before: Agent | null;
   readonly after: Agent | null;
   readonly drag: Drag | null;
@@ -156,17 +161,7 @@ interface RowProps {
   readonly onDropped: (drag: Drag) => void;
 }
 
-function RosterRow({
-  agent,
-  state,
-  group,
-  wait,
-  before,
-  after,
-  drag,
-  onDrag,
-  onDropped,
-}: RowProps) {
+function RosterRow({ agent, state, wait, before, after, drag, onDrag, onDropped }: RowProps) {
   const s = useStrings(agentsStrings);
   const language = useLanguage();
   const status = state.statuses[agent.id];
@@ -180,13 +175,13 @@ function RosterRow({
   const next = due === null ? null : w.entryNext(dueWords(due, now, language));
   const preview: Preview = holding
     ? { text: s.youAreInControl, tone: 'busy' }
-    : previewOf(status, thread, state.questions, wait, language, s, next);
+    : previewOf(status, thread, state.questions, wait, language, s, next, freshJob(agent, thread));
   // Its work first: an agent on a task of the chief's says whose.
   const forChief = useWorkingForLine(agent.id, status);
   const shown: Preview = holding || forChief === null ? preview : { text: forChief, tone: 'busy' };
   const unread = status?.state === 'doneUnread' || thread?.unread === true;
-  const scheduleOpen = useScheduleOpen();
-  const selected = !scheduleOpen && state.roomId === null && state.selectedId === agent.id;
+  const screen = useScreen();
+  const selected = screen === null && state.roomId === null && state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
   const hasMessages = thread !== null && thread.preview !== null;
   const dropSide =
@@ -197,53 +192,32 @@ function RosterRow({
       : undefined;
 
   const menu = (
-    <>
-      <MenuItem icon="pencil" onSelect={() => openAgentDialog('rename', agent)}>
-        {s.rename}
-      </MenuItem>
-      <MenuItem
-        icon={agent.pinned ? 'pin-off' : 'pin'}
-        onSelect={() => void updateAgent(agent.id, { pinned: !agent.pinned })}
-      >
-        {agent.pinned ? s.unpin : s.pin}
-      </MenuItem>
-      {group === 'pinned' && before !== null && (
+    <AgentMenuItems agent={agent}>
+      {before !== null && (
         <MenuItem
           icon="arrow-up"
-          onSelect={() => void reorderAgents(reorderPinned(state.agents, agent.id, before.id))}
+          onSelect={() =>
+            void reorderAgents(movedAgents(state.agents, agent.id, before.id, agent.pinned))
+          }
         >
           {s.moveUp}
         </MenuItem>
       )}
-      {group === 'pinned' && after !== null && (
+      {after !== null && (
         <MenuItem
           icon="arrow-down"
-          onSelect={() => void reorderAgents(reorderPinned(state.agents, after.id, agent.id))}
+          onSelect={() =>
+            void reorderAgents(movedAgents(state.agents, after.id, agent.id, agent.pinned))
+          }
         >
           {s.moveDown}
         </MenuItem>
       )}
-      <MenuItem
-        icon={agent.paused ? 'play' : 'pause'}
-        onSelect={() => void setPaused(agent, !agent.paused)}
-      >
-        {agent.paused ? s.resume : s.pause}
-      </MenuItem>
-      <MenuItem icon="copy" onSelect={() => void duplicateAgent(agent)}>
-        {s.duplicate}
-      </MenuItem>
-      <MenuItem icon="upload" onSelect={() => openAgentDialog('export', agent)}>
-        {s.exportAgent}
-      </MenuItem>
-      <MenuSeparator />
-      <MenuItem icon="trash" tone="danger" onSelect={() => openAgentDialog('delete', agent)}>
-        {s.deleteAgent}
-      </MenuItem>
-    </>
+    </AgentMenuItems>
   );
 
   const onDragOver = (event: DragEvent<HTMLDivElement>): void => {
-    if (drag === null || group !== 'pinned' || drag.id === agent.id) return;
+    if (drag === null || drag.id === agent.id) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
@@ -283,44 +257,61 @@ function RosterRow({
           onDropped(drag);
         }}
       >
-        <button
-          type="button"
-          className="ag-row-hit"
-          aria-current={selected ? 'true' : undefined}
-          onClick={() => {
-            closeSchedule();
-            selectAgent(agent.id);
-            shell.closeSidebarSheet();
-          }}
+        <Tooltip
+          label={agent.role}
+          side="right"
+          // Its job, where the row does not say it already.
+          disabled={agent.role === '' || agent.role === shown.text || drag !== null}
         >
-          {/* The row writes the role and the state beside the character: no hint repeats them. */}
-          <AgentFace agent={agent} status={status} size={32} hint={false} />
-          <span className="ag-row-text">
-            <span className="ag-row-line">
-              <span className="ag-row-name">{agent.name}</span>
-              {/* Beside an action the role would be a fragment ("Finds a…"): it gives way whole. */}
-              {agent.role !== '' && verb === null && (
-                <span className="ag-row-role">{agent.role}</span>
-              )}
+          <button
+            type="button"
+            className="ag-row-hit"
+            aria-current={selected ? 'true' : undefined}
+            onClick={() => {
+              selectAgent(agent.id);
+              shell.closeSidebarSheet();
+            }}
+          >
+            {/* The row writes the state beside the character: no hint repeats it. */}
+            <AgentFace agent={agent} status={status} size={32} hint={false} ringed />
+            <span className="ag-row-text">
+              <span className="ag-row-line">
+                <span className="ag-row-name">{agent.name}</span>
+                {verb === null && hasMessages && (
+                  <span className="ag-row-time">
+                    <RelativeTime date={at} />
+                  </span>
+                )}
+              </span>
+              <span className="ag-row-line" data-second="">
+                <span
+                  className="ag-row-preview"
+                  data-tone={shown.tone}
+                  data-unread={unread ? '' : undefined}
+                >
+                  {shown.text}
+                </span>
+                {verb === null && unread && <StateMark state="unread" label={s.unread} />}
+              </span>
             </span>
-            <span className="ag-row-preview" data-tone={shown.tone}>
-              {shown.text}
-            </span>
-          </span>
-          <span className="ag-row-trail">
-            {verb !== null ? (
-              <span className="ag-verb">{s[VERB_WORDS[verb]]}</span>
-            ) : unread ? (
-              <span className="ag-unread" role="img" aria-label={s.unread} />
-            ) : hasMessages ? (
-              <RelativeTime date={at} />
-            ) : null}
-          </span>
-        </button>
+            {verb !== null && <span className="ag-verb">{s[VERB_WORDS[verb]]}</span>}
+          </button>
+        </Tooltip>
       </div>
     </ContextMenu>
   );
 }
+
+/**
+ * The job of an agent nobody has handed anything yet: its thread stands where its own hello left
+ * it, a few moments after it was made.
+ */
+function freshJob(agent: Agent, thread: Thread | null): string | null {
+  if (thread === null) return agent.role;
+  return thread.updatedAt - agent.createdAt < HELLO_MS ? agent.role : null;
+}
+/** The hello of a new agent is over by then, on the slowest tool. */
+const HELLO_MS = 60_000;
 
 function RosterSkeleton() {
   return (
@@ -340,12 +331,17 @@ function RosterSkeleton() {
   );
 }
 
-/** The roster: every agent with its live face, grouped by who needs the person. */
+/**
+ * The roster: every agent with its live face, in the person's own order. A row never moves by
+ * itself: who works, who asks and who has news is on the row, and the fixed row "Needs you"
+ * counts what waits and opens it. A team is learnt by place.
+ */
 export function AgentsSidebar() {
   const s = useStrings(agentsStrings);
   const g = useStrings(goalStrings);
   const state = useAgents();
   const [query, setQuery] = useState('');
+  const [finding, setFinding] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const team = useTeam();
@@ -354,21 +350,14 @@ export function AgentsSidebar() {
   // The chief of staff has its own place on top; the groups hold everyone else.
   const chief = chiefOf(state);
   const others = useMemo(() => state.agents.filter((agent) => !agent.primary), [state.agents]);
-  // What the chief's tile counts, by agent: whoever has a thing in it stands under "Needs you".
+  // What waits, by agent: the row says it when the agent's own state does not.
   const waits = useMemo(() => waitsByAgent(team.attention.items), [team.attention.items]);
 
-  const groups = useMemo(
-    () =>
-      rosterGroups(
-        others,
-        state.statuses,
-        (agent) => lastActivity(agent, state.conversations[agent.id]),
-        query,
-        waits,
-      ),
-    [others, state.statuses, state.conversations, query, waits],
-  );
-  const shown = groups.needsYou.length + groups.pinned.length + groups.rest.length;
+  const waiting = team.attention.items.length;
+  const screen = useScreen();
+
+  const groups = useMemo(() => rosterGroups(others, query), [others, query]);
+  const shown = groups.pinned.length + groups.rest.length;
   const searching = query.trim() !== '';
   const roomsShown = !searching && (team.rooms.length > 0 || state.agents.length >= 2);
   const dragged =
@@ -378,22 +367,29 @@ export function AgentsSidebar() {
     setDrag(null);
     const agent = state.agents.find((entry) => entry.id === at.id);
     if (agent === undefined || at.over === null) return;
-    if (at.over === 'unpin') {
-      if (agent.pinned) void updateAgent(agent.id, { pinned: false });
-      return;
-    }
+    // Where it lands says whether it is pinned: the rows of a group, or the group's own room.
+    const over = at.over;
+    const pinned =
+      typeof over === 'object'
+        ? groups.pinned.some((entry) => entry.id === over.id)
+        : over === 'pin';
+    const group = pinned ? groups.pinned : groups.rest;
     let beforeId: string | null = null;
-    if (at.over !== 'pin') {
-      const index = groups.pinned.findIndex((entry) => entry.id === (at.over as { id: string }).id);
-      const target = at.over.after ? groups.pinned[index + 1] : groups.pinned[index];
-      beforeId = target?.id ?? null;
+    if (typeof over === 'object') {
+      const index = group.findIndex((entry) => entry.id === over.id);
+      beforeId = (over.after ? group[index + 1] : group[index])?.id ?? null;
       if (beforeId === agent.id) return;
     }
-    const ids = reorderPinned(state.agents, agent.id, beforeId);
+    const ids = movedAgents(state.agents, agent.id, beforeId, pinned);
     void (async () => {
-      if (!agent.pinned) await updateAgent(agent.id, { pinned: true });
+      if (agent.pinned !== pinned) await updateAgent(agent.id, { pinned });
       await reorderAgents(ids);
     })();
+  };
+
+  const stopFinding = (): void => {
+    setQuery('');
+    setFinding(false);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -407,16 +403,15 @@ export function AgentsSidebar() {
     next.focus();
   };
 
-  const rows = (agents: readonly Agent[], group: RowProps['group']) =>
+  const rows = (agents: readonly Agent[]) =>
     agents.map((agent, index) => (
       <RosterRow
         key={agent.id}
         agent={agent}
         state={state}
-        group={group}
         wait={waits.get(agent.id)}
-        before={group === 'pinned' ? (agents[index - 1] ?? null) : null}
-        after={group === 'pinned' ? (agents[index + 1] ?? null) : null}
+        before={agents[index - 1] ?? null}
+        after={agents[index + 1] ?? null}
         drag={drag}
         onDrag={setDrag}
         onDropped={dropped}
@@ -426,7 +421,6 @@ export function AgentsSidebar() {
   const zone = (over: 'pin' | 'unpin') => ({
     onDragOver: (event: DragEvent<HTMLElement>): void => {
       if (drag === null || dragged === null) return;
-      if (over === 'unpin' && !dragged.pinned) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       if (drag.over !== over) setDrag({ id: drag.id, over });
@@ -442,53 +436,63 @@ export function AgentsSidebar() {
     <nav aria-label={s.agents} className="ag-roster">
       {state.phase === 'ready' && <ChiefTile state={state} team={team} chief={chief} />}
       <div className="ag-roster-top">
-        {/* A row like the ones under it: its glyph and its words start where theirs do. */}
-        <div className="ui-row" data-size="28" data-interactive="">
-          <button
-            type="button"
-            className="ui-row-hit"
-            data-action="new-agent"
-            onClick={() => openCreate()}
-          >
-            <span className="ui-row-lead">
-              <Icon name="plus" />
-            </span>
-            <span className="ui-row-title">{s.newAgent}</span>
-          </button>
-          <span className="ui-row-trail ui-row-reveal">
-            <Keycap shortcut="agents.new" />
-          </span>
-        </div>
-        <div className="ui-row" data-size="28" data-interactive="">
-          <button type="button" className="ui-row-hit" data-action="new-team" onClick={openTeams}>
-            <span className="ui-row-lead">
-              <Icon name="users" />
-            </span>
-            <span className="ui-row-title">{g.newTeam}</span>
-          </button>
-        </div>
-        {/* Search has something to find from the third agent on. */}
-        {state.agents.length > 2 && (
-          <Input
-            size={28}
-            icon="search"
-            type="search"
+        {finding ? (
+          <SearchField
+            autoFocus
             value={query}
             placeholder={s.searchAgents}
             aria-label={s.searchAgents}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && query !== '') {
-                event.stopPropagation();
-                setQuery('');
-              }
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              stopFinding();
+            }}
+            onBlur={() => {
+              if (query.trim() === '') stopFinding();
             }}
             trailing={
               query === '' ? undefined : (
-                <IconButton label={s.clearSearch} icon="x" size={24} onClick={() => setQuery('')} />
+                <IconButton label={s.clearSearch} icon="x" size={24} onClick={stopFinding} />
               )
             }
           />
+        ) : (
+          <List>
+            <Row
+              icon="plus"
+              title={s.newAgent}
+              actions={<Keycap shortcut="agents.new" />}
+              onClick={() => openCreate()}
+            />
+            {/* Before the first agent the teams stand on the page itself. */}
+            {state.agents.length > 0 && <Row icon="users" title={g.newTeam} onClick={openTeams} />}
+            {/* Search has something to find from the third agent on. */}
+            {state.agents.length > 2 && (
+              <Row icon="search" title={s.searchAgents} onClick={() => setFinding(true)} />
+            )}
+            {state.agents.length > 0 && (
+              <Row
+                icon="list-checks"
+                title={s.needsYou(waiting)}
+                selected={screen === 'needs'}
+                trailing={
+                  <span
+                    className="ag-waiting"
+                    data-none={waiting === 0 ? '' : undefined}
+                    role="img"
+                    aria-label={s.needsCount(waiting)}
+                  >
+                    {waiting}
+                  </span>
+                }
+                onClick={() => {
+                  openScreen('needs');
+                  shell.closeSidebarSheet();
+                }}
+              />
+            )}
+          </List>
         )}
       </div>
       {state.phase === 'loading' && <RosterSkeleton />}
@@ -515,16 +519,6 @@ export function AgentsSidebar() {
         <ScrollArea className="ag-roster-scroll" viewportClassName="ag-roster-view" fade>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the rows, which are buttons */}
           <div ref={list} className="ag-roster-list" onKeyDown={onKeyDown}>
-            {groups.needsYou.length > 0 && (
-              <section className="ag-group" aria-label={s.groupNeedsYou(groups.needsYou.length)}>
-                {/* Under the chief's tile, which leads with how many things need the person, the
-                    rows carry no label of the same words (one says it). */}
-                {chief === null && (
-                  <GroupLabel>{s.groupNeedsYou(groups.needsYou.length)}</GroupLabel>
-                )}
-                {rows(groups.needsYou, 'needsYou')}
-              </section>
-            )}
             {(groups.pinned.length > 0 || (dragged !== null && !dragged.pinned)) && (
               <section
                 className="ag-group"
@@ -533,7 +527,7 @@ export function AgentsSidebar() {
                 {...zone('pin')}
               >
                 <GroupLabel>{s.groupPinned}</GroupLabel>
-                {rows(groups.pinned, 'pinned')}
+                {rows(groups.pinned)}
                 {groups.pinned.length === 0 && <p className="ag-dropzone">{s.dropToPin}</p>}
               </section>
             )}
@@ -544,10 +538,8 @@ export function AgentsSidebar() {
                 data-over={drag?.over === 'unpin' ? '' : undefined}
                 {...zone('unpin')}
               >
-                {(groups.needsYou.length > 0 || groups.pinned.length > 0 || dragged !== null) && (
-                  <GroupLabel>{s.groupAgents}</GroupLabel>
-                )}
-                {rows(groups.rest, 'rest')}
+                {groups.pinned.length > 0 && <GroupLabel>{s.groupAgents}</GroupLabel>}
+                {rows(groups.rest)}
               </section>
             )}
             {roomsShown && <RoomRows state={state} team={team} />}

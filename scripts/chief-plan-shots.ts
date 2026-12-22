@@ -51,7 +51,8 @@ const W = {
   en: {
     name: 'Name',
     role: 'Role',
-    instructions: 'Instructions',
+    newAgent: 'New agent',
+    newTeam: 'New team',
     goal: 'Get the spring sale ready to launch on Friday',
     planned: 'On it. You will hear from me when it is ready.',
     title: 'Spring sale launch',
@@ -110,7 +111,8 @@ const W = {
   es: {
     name: 'Nombre',
     role: 'Rol',
-    instructions: 'Instrucciones',
+    newAgent: 'Nuevo agente',
+    newTeam: 'Nuevo equipo',
     goal: 'Dejar lista la venta de primavera para el viernes',
     planned: 'En marcha. Aviso cuando esté lista.',
     title: 'Venta de primavera',
@@ -327,12 +329,12 @@ const openChief = async (): Promise<void> => {
 };
 
 async function create(name: string, role: string): Promise<void> {
-  await page.locator('[data-action="new-agent"]').click();
+  await page.locator('.ag-roster-top').getByRole('button', { name: W.newAgent }).first().click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
+  await form.locator('textarea').first().fill(`${name}: ${role}.`);
   await form.getByLabel(W.name, { exact: true }).fill(name);
   await form.getByLabel(W.role, { exact: true }).fill(role);
-  await form.getByLabel(W.instructions).fill(`${name}: ${role}.`);
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:has-text("${name}")`);
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -495,7 +497,7 @@ try {
   await page.locator('.gl-projects').scrollIntoViewIfNeeded();
   await shot('code-access');
   await page.locator(`${room} [data-control="details"]`).click();
-  await page.locator('[data-action="new-team"]').click();
+  await page.locator('.ag-roster-top').getByRole('button', { name: W.newTeam }).click();
   await page.waitForSelector('.gl-teams[data-ready]');
   await settle(500);
   await shot('ready-teams');

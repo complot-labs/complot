@@ -27,6 +27,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -193,6 +194,7 @@ async function send(text: string): Promise<void> {
 }
 
 async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');
@@ -252,9 +254,11 @@ async function openAgent(id?: string): Promise<boolean> {
 async function createAgent(): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill(AGENT);
-  await form.getByLabel('Role', { exact: true }).fill('Keeps the person’s reminders and checks');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, {
+    name: AGENT,
+    role: 'Keeps the person’s reminders and checks',
+    say: 'Be brief.',
+  });
   await pickModel(form);
   if (values.model === undefined) return;
   stepStart = turnsRecorded();
@@ -270,7 +274,7 @@ async function createAgent(): Promise<void> {
 /** Runs a routine now from its row in the details panel. */
 async function runNow(name: string): Promise<void> {
   if ((await page.locator('[data-section="routines"]').count()) === 0) {
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
   }
   await page
     .locator('[data-section="routines"]')

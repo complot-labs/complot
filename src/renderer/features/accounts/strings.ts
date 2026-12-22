@@ -56,7 +56,6 @@ export const accountsStrings = defineStrings({
       `Its sign-in is deleted from ${tool}, without signing out your own. Its threads stay.`,
     removeFailed: 'The account was kept',
     addFailed: 'The account could not be added',
-    noWay: (tool: string) => `No proven way yet to keep a second ${tool} account`,
     ownAccount: 'Own account',
   },
   es: {
@@ -109,7 +108,6 @@ export const accountsStrings = defineStrings({
       `Se borra su sesión de ${tool}, sin cerrar la de la cuenta propia. Sus hilos se conservan.`,
     removeFailed: 'La cuenta se mantuvo',
     addFailed: 'No se pudo agregar la cuenta',
-    noWay: (tool: string) => `Aún no hay una forma probada de guardar otra cuenta de ${tool}`,
     ownAccount: 'Cuenta propia',
   },
 });

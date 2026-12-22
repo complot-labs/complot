@@ -84,15 +84,6 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
 
   useEffect(() => ensureSettingsData(), []);
 
-  // Opened before its pages were fetched, the workspace arrives a moment after the dialog:
-  // the search takes the focus then, unless a row is about to.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the workspace mounts
-  useEffect(() => {
-    if (settingsDialog.get().row !== null) return;
-    if (root.current?.contains(document.activeElement)) return;
-    searchField.current?.focus();
-  }, []);
-
   const context = useMemo(() => rowContext(settings, factValues), [settings, factValues]);
   const pages = useMemo(() => shownPages(settingsModel, context), [context]);
   const page: ModelPage | undefined =
@@ -214,6 +205,25 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
     if (find || (slash && !target.matches(EDITABLE))) {
       event.preventDefault();
       focusSearch();
+      return;
+    }
+    // The dialog opens with the focus on itself: its first arrow goes to the page that shows.
+    if (target.contains(root.current) && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      root.current?.querySelector<HTMLElement>('.settings-nav-list [aria-current="page"]')?.focus();
+      return;
+    }
+    // A letter typed anywhere outside a field searches: the field takes the focus before the
+    // letter arrives, so it lands there by itself.
+    const letter =
+      event.key.length === 1 &&
+      event.key !== ' ' &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey;
+    if (letter && !target.matches(EDITABLE)) {
+      setSearchOpen(true);
+      searchField.current?.focus();
     }
   };
   useEffect(() => {

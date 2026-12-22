@@ -17,6 +17,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fillAgent, openRuns } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { startKeyStandIn } from './lib/standin-key.ts';
 import { startShopifyStandIn } from './lib/standin-shopify.ts';
@@ -105,11 +106,12 @@ async function createAgent(name: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
   // The words first, then the model: Escape on an open list would close the form.
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill('Keeps the task list');
-  await form
-    .getByLabel('Instructions')
-    .fill('Answer in one short sentence. Use your apps when asked about tasks.');
+  await fillAgent(form, {
+    name,
+    role: 'Keeps the task list',
+    say: 'Answer in one short sentence. Use your apps when asked about tasks.',
+  });
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   await control.click();

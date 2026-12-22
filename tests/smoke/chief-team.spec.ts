@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { panelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { engineWordsIn } from '../../src/host/agents/framing.ts';
 
@@ -80,7 +81,7 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       await page.locator('[data-form="create-agent"] [data-action="create"]').click();
       await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
       await idle(page);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       const team = page.locator('[data-section="team"]');
       await expect(team).toContainText('New agents');
       await expect(team.getByRole('radio', { name: 'Creates them itself' })).toHaveAttribute(
@@ -88,7 +89,7 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
         'true',
       );
       await expect(team.getByRole('radio', { name: 'Asks first' })).toHaveCount(1);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     });
 
     const card = page.locator(`${room} [data-delegation][data-side="from"]`);
@@ -154,7 +155,9 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       expect(await engineWordsOnScreen(page)).toEqual([]);
       // The chief read the answers: the agent is not left unread for work the chief handed out.
       await expect(
-        page.locator('.ag-row[data-agent]', { hasText: 'Scout' }).locator('.ag-unread'),
+        page
+          .locator('.ag-row[data-agent]', { hasText: 'Scout' })
+          .locator('.ui-state[data-state="unread"]'),
       ).toHaveCount(0);
       // A click opens the agent's conversation at that work: both from the chief, one
       // conversation, each said once by its marker over the task itself.
@@ -190,14 +193,10 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       await expect(asked.locator('.ch-task-line')).toContainText('Pick the tone of the note');
       await expect(asked.locator('.ch-task-state')).toHaveText('Waits for your answer');
       await expect(asked.locator('.ch-task-now')).toHaveText('Which tone should the note take?');
-      // The card carries the one action; the roster keeps the agent among those who need you,
-      // with its chip.
+      // The card carries the one action; the roster counts it, and the agent's row, which stays
+      // where it was, has its chip.
       await expect(asked.locator('[data-action="answer-task"]')).toHaveText('Answer');
-      await expect(
-        page.locator('.ag-group', {
-          has: page.locator('.ag-row[data-agent]', { hasText: 'Scout' }),
-        }),
-      ).toHaveAttribute('aria-label', /need/i);
+      await expect(page.locator('.ag-roster-top .ag-waiting')).toHaveText('1');
       await expect(
         page.locator('.ag-row[data-agent]', { hasText: 'Scout' }).locator('.ag-verb'),
       ).toHaveText('Answer');

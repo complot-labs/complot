@@ -10,6 +10,7 @@ import { composerStrings } from '../strings';
 import {
   type AppliesNote,
   appliesNote,
+  type ContextReading,
   needsConfirmation,
   optionOf,
   riskTone,
@@ -30,6 +31,43 @@ export function TipControl({ tip, tipOff, tipSide = 'top', ...rest }: TipControl
   return (
     <Tooltip label={tip} side={tipSide} disabled={tipOff}>
       <ChevronControl {...rest} />
+    </Tooltip>
+  );
+}
+
+/** Under this share of the tool's context, how much a conversation takes is not worth a word. */
+export const CONTEXT_WORTH = 60;
+const count = new Intl.NumberFormat();
+
+/**
+ * How much of the tool's context the conversation takes, in words ("Context 62 %"), from the
+ * moment it is worth knowing; the exact numbers are its tooltip. Never a ring: a ring in this app
+ * is the plan's use.
+ */
+export function ContextWord({ reading }: { readonly reading: ContextReading | null }) {
+  const s = useStrings(composerStrings);
+  if (reading === null || reading.percent < CONTEXT_WORTH) return null;
+  return (
+    <Tooltip
+      side="top"
+      label={
+        <span data-numeric="">
+          {s.contextDetail(
+            count.format(reading.used),
+            count.format(reading.window),
+            reading.percent,
+          )}
+        </span>
+      }
+    >
+      <span
+        className="composer-context"
+        data-control="context"
+        data-numeric=""
+        data-tone={reading.tone === 'neutral' ? undefined : reading.tone}
+      >
+        {s.contextWord(reading.percent)}
+      </span>
     </Tooltip>
   );
 }

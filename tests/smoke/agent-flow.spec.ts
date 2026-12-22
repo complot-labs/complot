@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type StandInShop, serveShop, shopSwitch } from '../../scripts/lib/standin-shop.ts';
 
@@ -39,9 +40,7 @@ async function busy(page: Page): Promise<void> {
 async function createAgent(page: Page, name: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name').fill(name);
-  await form.getByLabel('Role').fill('Buys what it is told to');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, { name: name, role: 'Buys what it is told to', say: 'Be brief.' });
   // Create is in sight whatever the window's height, and pressed as a person presses it.
   const create = form.locator('[data-action="create"]');
   await expect(create).toBeInViewport({ ratio: 1 });
@@ -222,7 +221,7 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await expect(page.locator('[data-section="permission"]')).toBeVisible();
       // The room narrowed and the card grew: it still clears the dock, its choices in view.
       await expect.poll(() => clearsDock(page), { timeout: 5_000 }).toBe(true);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await idle(page);
       // Its two tries joined the one ask: still one card, nothing opened, the turn ended waiting.
       await expect(page.locator(card)).toHaveCount(1);
@@ -302,7 +301,7 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await busy(page);
       await idle(page);
       await expect(page.locator(card)).toHaveCount(0);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       const computer = page.locator('[data-section="computer"]');
       await computer.evaluate((element) => element.scrollIntoView({ block: 'start' }));
       await expect(computer.locator(`[data-site="${shop?.named}"]`)).toHaveCount(1);
@@ -310,7 +309,7 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await expect(computer.locator('.ag-site')).not.toContainText(String(shop?.port));
       const permission = page.locator('[data-section="permission"]');
       await expect(permission.getByText('Spending', { exact: true })).toBeVisible();
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     });
 
     await test.step('a purchase: the final button is refused until the person allows the total', async () => {
@@ -364,13 +363,13 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
     const spending = (name: string) => permission.getByRole('radio', { name, exact: true });
 
     await test.step('Spending: Not allowed refuses the purchase and the button', async () => {
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await permission.evaluate((element) => element.scrollIntoView({ block: 'start' }));
       // Below the level that asks nothing there is no Without asking.
       await expect(spending('Without asking')).toHaveCount(0);
       await spending('Not allowed').click();
       await expect(spending('Not allowed')).toHaveAttribute('aria-checked', 'true');
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await send(page, 'Buy without spending');
       await busy(page);
       await idle(page);
@@ -379,12 +378,12 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
     });
 
     await test.step('Asks nothing: a new site opens with no card', async () => {
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await permission.evaluate((element) => element.scrollIntoView({ block: 'start' }));
       await permission.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').getByRole('button').last().click();
       await expect(permission.locator('[data-mode="free"]')).toBeChecked();
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await send(page, 'Open the other address');
       await busy(page);
       await idle(page);
@@ -392,9 +391,9 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
     });
 
     await test.step('at that level a purchase still asks, unless Spending says Without asking', async () => {
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await spending('Ask every time').click();
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await send(page, 'Buy at the top level');
       await expect(page.locator(card)).toHaveCount(1, { timeout: 30_000 });
       await idle(page);
@@ -403,10 +402,10 @@ test('an ask waits once; Always allow holds; a purchase is asked, placed once, r
       await idle(page);
       expect(shop?.orders).toHaveLength(1);
 
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await spending('Without asking').click();
       await expect(spending('Without asking')).toHaveAttribute('aria-checked', 'true');
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await send(page, 'Buy without asking');
       await busy(page);
       await idle(page);

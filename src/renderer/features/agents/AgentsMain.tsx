@@ -19,15 +19,16 @@ import { AgentRoom } from './AgentRoom';
 import { AgentDialogs } from './dialogs';
 import { FirstRun } from './FirstRun';
 import { ReadyTeamsDialog } from './goals/ReadyTeams';
+import { NeedsScreen } from './needs/NeedsScreen';
 import { BrowserTab, BrowserTools } from './panel/BrowserTab';
 import { DetailsTab } from './panel/DetailsTab';
+import { useScreen } from './place';
 import { RoomDialog } from './rooms/RoomDialog';
 import { MemberStack, membersOf } from './rooms/RoomRows';
 import { RoomView } from './rooms/RoomView';
 import { wireLifeAnswers } from './schedule/life-answers';
-import { useScheduleOpen } from './schedule/store';
 import { scheduleStrings } from './schedule/strings';
-import { useAgentOpener } from './services';
+import { AgentsFoot, useAgentOpener } from './services';
 import { AgentStage } from './stage/AgentStage';
 import { useStagePage } from './stage/stage';
 import {
@@ -47,7 +48,7 @@ import { chiefOf, shownRoom, useTeam, wireTeam } from './team';
 const ScheduleScreen = lazyPart(() => import('./schedule/ScheduleScreen'));
 
 /** The agent on screen: the selected one, else the chief of staff, else the first of the roster. */
-function shownAgent(state: AgentsState): Agent | null {
+export function shownAgent(state: AgentsState): Agent | null {
   return agentOf(state, state.selectedId) ?? chiefOf(state) ?? state.agents[0] ?? null;
 }
 
@@ -68,9 +69,15 @@ function AgentsBreadcrumb() {
   const agent = shownAgent(state);
   const room = shownRoom(state, team);
   const headed = useNamedByHeader('agents');
-  const scheduleOpen = useScheduleOpen();
+  const screen = useScreen();
   const w = useStrings(scheduleStrings);
-  const name = scheduleOpen ? w.schedule : (room?.name ?? agent?.name ?? null);
+  const s = useStrings(agentsStrings);
+  const name =
+    screen === 'schedule'
+      ? w.schedule
+      : screen === 'needs'
+        ? s.needsYou(team.attention.items.length)
+        : (room?.name ?? agent?.name ?? null);
 
   useEffect(() => {
     if (section !== 'agents') return;
@@ -80,7 +87,8 @@ function AgentsBreadcrumb() {
     };
   }, [section, name]);
 
-  if (scheduleOpen) return <Breadcrumb items={[<span key="schedule">{w.schedule}</span>]} headed />;
+  // Both say their name on their own page.
+  if (screen !== null) return <Breadcrumb items={[<span key={screen}>{name}</span>]} headed />;
   if (room !== null) {
     return (
       <Breadcrumb
@@ -105,7 +113,7 @@ function AgentsBreadcrumb() {
   return <Breadcrumb items={[who]} headed={headed} />;
 }
 
-shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb });
+shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb, sidebarFoot: AgentsFoot });
 // Keep and End on a "Keep it?" card in the room reach the engine.
 wireLifeAnswers();
 
@@ -121,34 +129,39 @@ function Room({ agent }: { readonly agent: Agent }) {
     <>
       {stagePage !== null && <AgentStage key={agent.id} agent={agent} tabId={stagePage} />}
       <div className={stagePage === null ? 'contents' : 'hidden'}>
-        <Tabs className="contents" value={panelTab} onValueChange={showPanelTab}>
-          <SidePanelFrame
-            label={label}
-            tools={panelTab === 'browser' ? <BrowserTools agent={agent} /> : undefined}
-            tabs={
-              <TabList label={label}>
-                <Tab value="browser" icon="globe">
-                  {s.browser}
-                </Tab>
-                <Tab value="details" icon="sliders">
-                  {s.details}
-                </Tab>
-              </TabList>
-            }
-            panel={
-              <>
-                <TabPanel value="browser" className="ag-panel">
-                  <BrowserTab key={agent.id} agent={agent} />
-                </TabPanel>
-                <TabPanel value="details" className="ag-panel">
-                  <DetailsTab key={agent.id} agent={agent} />
-                </TabPanel>
-              </>
-            }
-          >
-            <AgentRoom agent={agent} />
-          </SidePanelFrame>
-        </Tabs>
+        <AgentRoom
+          agent={agent}
+          frame={(conversation) => (
+            <Tabs className="contents" value={panelTab} onValueChange={showPanelTab}>
+              <SidePanelFrame
+                label={label}
+                tools={panelTab === 'browser' ? <BrowserTools agent={agent} /> : undefined}
+                tabs={
+                  <TabList label={label}>
+                    <Tab value="browser" icon="globe">
+                      {s.browser}
+                    </Tab>
+                    <Tab value="details" icon="sliders">
+                      {s.details}
+                    </Tab>
+                  </TabList>
+                }
+                panel={
+                  <>
+                    <TabPanel value="browser" className="ag-panel">
+                      <BrowserTab key={agent.id} agent={agent} />
+                    </TabPanel>
+                    <TabPanel value="details" className="ag-panel">
+                      <DetailsTab key={agent.id} agent={agent} />
+                    </TabPanel>
+                  </>
+                }
+              >
+                {conversation}
+              </SidePanelFrame>
+            </Tabs>
+          )}
+        />
       </div>
     </>
   );
@@ -165,7 +178,7 @@ export function AgentsMain() {
   const agent = shownAgent(state);
   const selectedId = state.selectedId;
   const room = shownRoom(state, team);
-  const scheduleOpen = useScheduleOpen();
+  const screen = useScreen();
   // On the way in, the window waits for the roster and what it opens on (a room is known
   // once the rooms are read: before that the agent's own room would show, then give way).
   useHoldFirstPicture(state.phase === 'loading' || (state.roomId !== null && !team.roomsRead));
@@ -194,13 +207,14 @@ export function AgentsMain() {
           }
         />
       )}
-      {/* The Schedule stands in place of the room; the room stays as it was underneath. */}
-      {scheduleOpen && (
+      {/* These stand in place of the room; the room stays as it was underneath. */}
+      {screen === 'schedule' && (
         <Suspense fallback={<FirstPictureHold />}>
           <ScheduleScreen />
         </Suspense>
       )}
-      <div className={scheduleOpen ? 'hidden' : 'contents'}>
+      {screen === 'needs' && <NeedsScreen />}
+      <div className={screen === null ? 'contents' : 'hidden'}>
         {state.phase === 'ready' && agent === null && <FirstRun />}
         {state.phase === 'ready' && agent !== null && room === null && <Room agent={agent} />}
         {state.phase === 'ready' && agent !== null && room !== null && (

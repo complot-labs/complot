@@ -14,6 +14,7 @@ import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
 import type { Attachment, MessageOrigin, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
+import { controlsByTool } from './tool-values';
 
 export type CodeErrorCode =
   | 'code.not_found'
@@ -399,32 +400,6 @@ const idList: SettingSpec<readonly string[]> = {
     if (!Array.isArray(value) || value.length > 500) return undefined;
     if (!value.every((item) => typeof item === 'string' && ID.test(item))) return undefined;
     return [...new Set(value as string[])];
-  },
-};
-
-/** The values of a tool's controls, by tool and control id, exactly as the tool names them. */
-const controlsByTool: SettingSpec<Readonly<Record<string, Readonly<Record<string, string>>>>> = {
-  default: {},
-  parse: (value) => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-    const tools = Object.entries(value);
-    if (tools.length > 32) return undefined;
-    const kept: Record<string, Record<string, string>> = {};
-    for (const [tool, controls] of tools) {
-      if (!ID.test(tool)) return undefined;
-      if (typeof controls !== 'object' || controls === null || Array.isArray(controls)) {
-        return undefined;
-      }
-      const entries = Object.entries(controls);
-      if (entries.length > 32) return undefined;
-      const values: Record<string, string> = {};
-      for (const [id, chosen] of entries) {
-        if (typeof chosen !== 'string' || id.length > 64 || chosen.length > 200) return undefined;
-        values[id] = chosen;
-      }
-      kept[tool] = values;
-    }
-    return kept;
   },
 };
 

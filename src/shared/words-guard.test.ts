@@ -237,6 +237,27 @@ const PROSE: ReadonlySet<string> = new Set<string>([
  * message, a brief): written the way a person writes them, so they may address a tú.
  */
 const SENT: ReadonlySet<string> = new Set<string>([
+  // A new agent's one rule to work by, and the first things the person hands it, by kind of work.
+  ...[
+    'mail',
+    'calendar',
+    'money',
+    'support',
+    'code',
+    'prices',
+    'news',
+    'writing',
+    'social',
+    'data',
+    'travel',
+    'study',
+    'files',
+    'research',
+    'any',
+    'chief',
+  ]
+    .flatMap((kind) => [`${kind}Rule`, `${kind}1`, `${kind}2`, `${kind}3`])
+    .map((key) => `renderer/features/agents/make/strings.ts:${key}`),
   'host/agents/strings.ts:chiefInstructions',
   'host/agents/strings.ts:briefingInstruction',
   'host/agents/strings.ts:greeting',
@@ -245,7 +266,7 @@ const SENT: ReadonlySet<string> = new Set<string>([
   'host/limits/strings.ts:briefWait',
   'host/limits/strings.ts:carryIntro',
   'host/limits/strings.ts:carryYou',
-  ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
+  ...['reviewPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
     'syncRequest',
     // Everything open on a pull request, as one message.
@@ -255,16 +276,9 @@ const SENT: ReadonlySet<string> = new Set<string>([
     'resolveHere',
     'finishHere',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
-  ...[
-    'firstMessage',
-    'startNotesDo',
-    'startProjectDo',
-    'startResearchDo',
-    'suggestBrowser',
-    'suggestBrowserSend',
-    'suggestInstructionsSend',
-    'suggestRoutineSend',
-  ].map((key) => `renderer/features/agents/strings.ts:${key}`),
+  ...['firstMessage', 'startNotesDo', 'startProjectDo', 'startResearchDo'].map(
+    (key) => `renderer/features/agents/strings.ts:${key}`,
+  ),
 ]);
 
 /**
@@ -499,9 +513,10 @@ describe('every strings table', () => {
       }
     }
     expect(fixed).toEqual([]);
-    // Each list that had the fixed line keeps the count: Code's sidebar, the roster, a
-    // briefing's card. (The chief's tile says its count in words and opens no list.)
-    expect(byCount).toBeGreaterThanOrEqual(3);
+    // Each list that had the fixed line keeps the count: the roster, a briefing's card. (Code's
+    // sidebar has no such list: a thread that waits says so on its own row. The chief's tile says
+    // its count in words and opens no list.)
+    expect(byCount).toBeGreaterThanOrEqual(2);
   });
 
   // A feature that writes its own settings page is outside the schema, where a row's name is

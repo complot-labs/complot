@@ -10,7 +10,6 @@ import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
-import { ProgressRing } from '../../../ui/ProgressRing';
 import { type Side, Tooltip } from '../../../ui/Tooltip';
 import { composerStrings } from '../strings';
 import type { ProviderPick } from '../types';
@@ -28,7 +27,7 @@ import {
   valueLabel,
   whyNot,
 } from './model';
-import type { ControlScope } from './parts';
+import { ContextWord, type ControlScope } from './parts';
 
 export interface ControlsRowProps {
   readonly scope: ControlScope;
@@ -65,8 +64,6 @@ export interface AddRun {
   readonly tools: readonly ProviderStatus[];
   readonly onAdd: (pick: ProviderPick) => void;
 }
-
-const count = new Intl.NumberFormat();
 
 /**
  * The pill's controls. A bare pill keeps one line: attach and add before the
@@ -238,21 +235,7 @@ export function ControlsRow({
               {level < 3 && <span>{provider.name}</span>}
             </span>
           )}
-          {reading !== null && level < 4 && (
-            <span className="composer-glyph" data-control="context">
-              <ProgressRing
-                value={reading.percent}
-                label={s.context}
-                detail={s.contextDetail(
-                  count.format(reading.used),
-                  count.format(reading.window),
-                  reading.percent,
-                )}
-                tone={reading.tone}
-                tooltipSide="top"
-              />
-            </span>
-          )}
+          {level < 4 && <ContextWord reading={reading} />}
         </div>
       </div>
     </div>

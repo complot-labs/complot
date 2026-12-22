@@ -31,6 +31,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -544,7 +545,7 @@ const openChief = async (): Promise<void> => {
   await page.locator('.ch-tile-hit').click();
   await page.waitForSelector('.ag-head-name .ch-mark');
 };
-const details = () => page.locator('[data-control="details"]').click();
+const details = () => panelTab(page, 'details');
 const say1 = async (text: string): Promise<void> => {
   await page.locator(`${room} .composer-editor`).click();
   await page.keyboard.insertText(text);
@@ -564,6 +565,7 @@ const jump = async (ms: number): Promise<string> => {
 };
 
 async function pickModel(form: Locator, wanted: string, tool: string): Promise<void> {
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');

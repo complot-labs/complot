@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import type { ReadyTeam } from '../../../../shared/goals';
 import { host } from '../../../lib/host';
 import { currentStrings, useStrings } from '../../../lib/i18n';
+import { getSetting } from '../../../lib/settings';
 import { createStore, useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
 import { ChevronControl } from '../../../ui/ChevronControl';
@@ -16,8 +17,10 @@ import { Menu, MenuItem } from '../../../ui/Menu';
 import { Face } from '../../motif/face/Face';
 import { fail } from '../actions';
 import { agentColor } from '../colors';
+import { loadControls } from '../controls';
 import { conversationDrafts } from '../drafts';
 import { forAgents } from '../model';
+import { startTool, startValues } from '../new-agent-start';
 import { agentsStore, selectAgent } from '../store';
 import { useCodeProjects } from './store';
 import { goalStrings } from './strings';
@@ -57,15 +60,17 @@ export function useReadyTeams(): readonly ReadyTeam[] {
   return teams;
 }
 
-/** The tool new agents start on: the chief's, else the first that is ready. */
-function startTool(): { providerId: string; controls: Readonly<Record<string, string>> } | null {
+/** The tool and values new agents start on (Settings › Agents), or `null` when none is ready. */
+async function startOn(): Promise<{
+  readonly providerId: string;
+  readonly controls: Readonly<Record<string, string>>;
+} | null> {
   const { agents, providers } = agentsStore.get();
-  const ready = forAgents(providers).filter((provider) => provider.state === 'ready');
-  const chief = agents.find((agent) => agent.primary) ?? agents[0];
-  if (chief !== undefined && ready.some((provider) => provider.id === chief.providerId)) {
-    return { providerId: chief.providerId, controls: {} };
-  }
-  return ready[0] === undefined ? null : { providerId: ready[0].id, controls: {} };
+  const tool = startTool(forAgents(providers), agents, getSetting('agents.newProvider'));
+  if (tool === null || tool.state !== 'ready') return null;
+  const kept = getSetting('agents.newControls')[tool.id];
+  const known = kept === undefined ? [] : await loadControls(tool.id).catch(() => []);
+  return { providerId: tool.id, controls: startValues(kept, known) };
 }
 
 /** The goal the person ends themselves, already begun in the chief's field. */
@@ -94,7 +99,7 @@ function TeamRow({
   const [projectId, setProjectId] = useState(team.projects[0]?.id ?? null);
   const project = team.projects.find((entry) => entry.id === projectId) ?? null;
   const start = async (): Promise<void> => {
-    const tool = startTool();
+    const tool = await startOn();
     if (tool === null) return;
     try {
       const { chiefId } = await host.call('goals.startTeam', { id: team.id, projectId, ...tool });

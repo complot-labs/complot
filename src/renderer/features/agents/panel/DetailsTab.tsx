@@ -1,4 +1,7 @@
-/** An agent's details: who it is, what it runs on, what it remembers, what it does on its own, and what it may use. */
+/**
+ * An agent's details, in the four questions a person has about it, in the order they come: what
+ * it does, what it may use, what it asks first, and who it is.
+ */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Agent, AgentStatus, AgentTool } from '../../../../shared/agents';
 import type { Project } from '../../../../shared/projects';
@@ -16,21 +19,25 @@ import { Select } from '../../../ui/Select';
 import { SettingsCard, SettingsRow } from '../../../ui/Settings';
 import { Switch } from '../../../ui/Switch';
 import { Textarea } from '../../../ui/Textarea';
+import { Tooltip } from '../../../ui/Tooltip';
 import { addProjectAt } from '../../code/actions';
 import { type ProviderPick, splitControls } from '../../composer';
-import { fail, setPaused, updateAgent } from '../actions';
+import { Face } from '../../motif/face/Face';
+import { fail, updateAgent } from '../actions';
 import { NewAgentsSection } from '../chief/NewAgentsSection';
+import { agentColor } from '../colors';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
 import { CodeAccessSection } from '../goals/CodeAccessSection';
-import { detailSections, reasonOf, withProjectFolder } from '../model';
+import { makeStrings } from '../make/strings';
+import { type DetailsGroup, detailGroups, reasonOf, withProjectFolder } from '../model';
 import { PresenceSection } from '../presence/Setting';
 import { agentsStore, clearDetailsFocus, type DetailsSection, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { RiskNotes, ToolControls } from '../ToolControls';
 import { AgentAppsCard } from './AgentApps';
-import { ComputerSection } from './ComputerSection';
+import { ClearBrowsing, SiteRules } from './ComputerSection';
 import { MemorySection } from './MemorySection';
 import { OnItsOwnSection } from './OnItsOwnSection';
 import { PermissionSection } from './PermissionSection';
@@ -73,7 +80,7 @@ function SavedInput({
       value={text}
       maxLength={maxLength}
       placeholder={placeholder}
-      aria-labelledby={label}
+      aria-label={label}
       onChange={(event) => setText(event.currentTarget.value)}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -114,7 +121,7 @@ function Instructions({ agent }: { readonly agent: Agent }) {
 
   return (
     <Textarea
-      rows={5}
+      rows={4}
       maxHeight="18rem"
       value={text}
       placeholder={s.instructionsPlaceholder}
@@ -130,45 +137,53 @@ function Instructions({ agent }: { readonly agent: Agent }) {
   );
 }
 
+/** Who it is: its look, its name and its job, as they were proposed when it was made. */
 function AboutSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
+  const m = useStrings(makeStrings);
+  const [picking, setPicking] = useState(false);
   return (
-    <SettingsCard label={s.about}>
-      <div className="ag-detail-block">
-        <FaceChooser
-          value={{ seed: agent.faceSeed, color: agent.color }}
-          onChange={(face) =>
-            void updateAgent(agent.id, { faceSeed: face.seed, color: face.color })
-          }
-        />
-      </div>
-      <SettingsRow label={s.fieldName}>
-        {(labelId) => (
+    <>
+      <div className="ag-make-who">
+        <Tooltip label={m.changeFace} side="top">
+          <button
+            type="button"
+            className="ag-make-face"
+            aria-label={m.changeFace}
+            aria-expanded={picking}
+            data-action="change-face"
+            onClick={() => setPicking((open) => !open)}
+          >
+            <Face seed={agent.faceSeed} color={agentColor(agent.color)} size={56} />
+          </button>
+        </Tooltip>
+        <div className="ag-make-names">
           <SavedInput
-            label={labelId}
+            label={s.fieldName}
             value={agent.name}
             maxLength={60}
             required
             onSave={(name) => void updateAgent(agent.id, { name })}
           />
-        )}
-      </SettingsRow>
-      <SettingsRow label={s.fieldRole}>
-        {(labelId) => (
           <SavedInput
-            label={labelId}
+            label={s.fieldRole}
             value={agent.role}
             maxLength={120}
             placeholder={s.rolePlaceholder}
             onSave={(role) => void updateAgent(agent.id, { role })}
           />
-        )}
-      </SettingsRow>
-      <div className="ag-detail-block">
-        <span className="ag-detail-label">{s.fieldInstructions}</span>
-        <Instructions key={agent.id} agent={agent} />
+        </div>
       </div>
-    </SettingsCard>
+      {picking && (
+        <FaceChooser
+          preview={false}
+          value={{ seed: agent.faceSeed, color: agent.color }}
+          onChange={(face) =>
+            void updateAgent(agent.id, { faceSeed: face.seed, color: face.color })
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -215,11 +230,6 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
           <ToolControls {...shared} onHandOff={move} text="ui" />
         )}
       </SettingsRow>
-      {sets.access.map((control) => (
-        <SettingsRow key={control.id} label={control.label}>
-          <ToolControls {...shared} show="access" only={control.id} />
-        </SettingsRow>
-      ))}
       {sets.other.map((control) => (
         <SettingsRow key={control.id} label={control.label}>
           {(labelId) => (
@@ -255,8 +265,43 @@ function ModelSection({ agent, busy }: { readonly agent: Agent; readonly busy: b
         </p>
       )}
       {busy && controls.length > 0 && <p className="ag-detail-note">{s.nextTurn}</p>}
-      <RiskNotes controls={controls} />
     </SettingsCard>
+  );
+}
+
+/** The tool's own modes, in its own words, beside the app's level: what is asked before it acts. */
+function AccessRows({ agent, busy }: { readonly agent: Agent; readonly busy: boolean }) {
+  const { providers } = useAgents();
+  const provider = providers.find((entry) => entry.id === agent.providerId) ?? null;
+  const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
+  if (provider === null) return null;
+  const controls = reading.controls ?? [];
+  return (
+    <>
+      {splitControls(controls).access.map((control) => (
+        <SettingsRow
+          key={control.id}
+          className="ag-row-inline"
+          label={control.label}
+          detail={provider.name}
+        >
+          <ToolControls
+            scopeKey={`agent:${agent.id}`}
+            providers={providers}
+            provider={provider}
+            controls={controls}
+            busy={busy}
+            started={agent.mainThreadId !== null}
+            show="access"
+            only={control.id}
+            onControlChange={(id, value) =>
+              void updateAgent(agent.id, { controls: { [id]: value } })
+            }
+          />
+        </SettingsRow>
+      ))}
+      <RiskNotes controls={controls} />
+    </>
   );
 }
 
@@ -307,7 +352,6 @@ function Folders({ agent }: { readonly agent: Agent }) {
         {/* Its own folder, said as a person would; where it is on the disk, on hover. */}
         <span className="ag-folder-text" title={agent.workspace}>
           <span className="ag-folder-name">{s.workspace}</span>
-          <span className="ag-folder-line">{s.workspaceLine(agent.name)}</span>
         </span>
         <IconButton
           label={s.fileReveal}
@@ -386,6 +430,8 @@ function ToolsSection({
   const s = useStrings(agentsStrings);
   return (
     <>
+      {agent.tools.apps && <AgentAppsCard agent={agent} />}
+      <Folders agent={agent} />
       <SettingsCard label={s.tools}>
         {TOOL_ORDER.map((tool) => {
           const [name, line] = TOOL_WORDS[tool];
@@ -399,12 +445,10 @@ function ToolsSection({
               key={tool}
               className="ag-row-inline"
               label={s[name]}
-              helper={
-                <>
-                  {s[line]}
-                  {missing !== null && <span className="ag-missing">{missing}</span>}
-                </>
-              }
+              tip={s[line]}
+              {...(missing === null
+                ? {}
+                : { helper: <span className="ag-missing">{missing}</span> })}
             >
               {(labelId) => (
                 <Switch
@@ -417,44 +461,36 @@ function ToolsSection({
           );
         })}
       </SettingsCard>
-      {agent.tools.apps && <AgentAppsCard agent={agent} />}
-      <Folders agent={agent} />
     </>
   );
 }
 
+/** What cannot be undone, last. A pause loses nothing: it is in the menu of the header and the row. */
 function DangerSection({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   return (
-    // One line says what the button does to the agent; the button names the act once.
-    <SettingsCard label={s.danger}>
-      <div className="ag-danger">
-        <span className="ag-danger-line">{agent.paused ? s.dangerPaused : s.dangerPause}</span>
-        <Button
-          size={28}
-          variant="outline"
-          icon={agent.paused ? 'play' : 'pause'}
-          data-action={agent.paused ? 'resume' : 'pause'}
-          onClick={() => void setPaused(agent, !agent.paused)}
-        >
-          {agent.paused ? s.resume : s.pause}
-        </Button>
-      </div>
-      <div className="ag-danger">
-        <span className="ag-danger-line">{s.dangerDelete}</span>
+    <SettingsCard>
+      {agent.tools.browser && <ClearBrowsing agent={agent} />}
+      <SettingsRow className="ag-row-inline" label={s.deleteAgent} tip={s.dangerDelete}>
         <Button
           size={28}
           variant="danger"
-          icon="trash"
           data-action="delete-agent"
           onClick={() => openAgentDialog('delete', agent)}
         >
-          {s.deleteAgent}
+          {s.deleteShort}
         </Button>
-      </div>
+      </SettingsRow>
     </SettingsCard>
   );
 }
+
+const GROUP_WORDS = {
+  does: 'groupDoes',
+  uses: 'groupUses',
+  asks: 'groupAsks',
+  about: 'groupAbout',
+} as const satisfies Record<DetailsGroup, keyof AgentsStrings>;
 
 function Section({ id, children }: { readonly id: DetailsSection; readonly children: ReactNode }) {
   return (
@@ -484,29 +520,36 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
   return (
     <ScrollArea className="ag-details" viewportRef={view} label={s.details}>
       <div className="ag-details-body">
-        {detailSections(agent).map((id) => (
-          <Section key={id} id={id}>
-            {id === 'about' && <AboutSection agent={agent} />}
-            {id === 'model' && <ModelSection agent={agent} busy={busy} />}
-            {id === 'permission' && <PermissionSection agent={agent} />}
-            {id === 'memory' && <MemorySection agent={agent} />}
-            {/* At a time and when something happens: one card (its watches answer 'watches'). */}
-            {id === 'routines' && <OnItsOwnSection agent={agent} />}
-            {id === 'computer' && <ComputerSection agent={agent} />}
-            {id === 'tools' && (
-              <>
-                <ToolsSection agent={agent} status={status} />
-                <CodeAccessSection agent={agent} />
-              </>
-            )}
-            {id === 'team' && (
-              <>
-                <NewAgentsSection agent={agent} />
-                <PresenceSection />
-              </>
-            )}
-            {id === 'danger' && <DangerSection agent={agent} />}
-          </Section>
+        {detailGroups(agent).map(({ group, sections }) => (
+          <section key={group} className="ag-detail-group" data-group={group}>
+            <h2 className="ag-detail-title">{s[GROUP_WORDS[group]]}</h2>
+            {sections.map((id) => (
+              <Section key={id} id={id}>
+                {id === 'instructions' && <Instructions key={agent.id} agent={agent} />}
+                {/* At a time and when something happens: one card (its watches answer 'watches'). */}
+                {id === 'routines' && <OnItsOwnSection agent={agent} />}
+                {id === 'speaks' && <PresenceSection />}
+                {id === 'memory' && <MemorySection agent={agent} />}
+                {id === 'tools' && (
+                  <>
+                    <ToolsSection agent={agent} status={status} />
+                    <CodeAccessSection agent={agent} />
+                  </>
+                )}
+                {id === 'permission' && (
+                  <PermissionSection
+                    agent={agent}
+                    modes={<AccessRows agent={agent} busy={busy} />}
+                  />
+                )}
+                {id === 'computer' && <SiteRules agent={agent} />}
+                {id === 'team' && <NewAgentsSection agent={agent} />}
+                {id === 'about' && <AboutSection agent={agent} />}
+                {id === 'model' && <ModelSection agent={agent} busy={busy} />}
+                {id === 'danger' && <DangerSection agent={agent} />}
+              </Section>
+            ))}
+          </section>
         ))}
       </div>
     </ScrollArea>

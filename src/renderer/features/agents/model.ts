@@ -10,7 +10,6 @@ import type {
   AgentFolder,
   AgentQuestion,
   AgentStatus,
-  AgentTool,
   AttentionItem,
 } from '../../../shared/agents';
 import type { Attachment, Item, MessageOrigin, ProviderStatus } from '../../../shared/sessions';
@@ -53,16 +52,9 @@ export function verbOf(status: AgentStatus | undefined): Verb | null {
 
 // ------------------------------------------------------------------- roster
 
+/** Both groups in the order the person gave them: nothing an agent does moves its row. */
 export interface RosterGroups {
-  /**
-   * Waiting for the person, the one that waited longest first: an agent that asks (an answer,
-   * a review, a page to take over) and one with anything else in the list of what waits (an
-   * offer, a paused routine, a tool signed out, a request left open while it is paused).
-   */
-  readonly needsYou: readonly Agent[];
-  /** In the order the person gave them. */
   readonly pinned: readonly Agent[];
-  /** By recent activity. */
   readonly rest: readonly Agent[];
 }
 
@@ -103,8 +95,8 @@ function matches(agent: Agent, words: readonly string[]): boolean {
 
 /**
  * What each agent waits on the person for, from the list of everything that waits (oldest
- * first): its oldest thing. The chief's tile counts the things of that list; the roster's
- * "Needs you" holds the agents they belong to, so the two never tell different stories.
+ * first): its oldest thing. The row "Needs you" counts and opens that same list, so the two
+ * never tell different stories.
  */
 export function waitsByAgent(items: readonly AttentionItem[]): ReadonlyMap<string, AttentionItem> {
   const waits = new Map<string, AttentionItem>();
@@ -112,44 +104,38 @@ export function waitsByAgent(items: readonly AttentionItem[]): ReadonlyMap<strin
   return waits;
 }
 
-export function rosterGroups(
-  agents: readonly Agent[],
-  statuses: Readonly<Record<string, AgentStatus>>,
-  activity: (agent: Agent) => number,
-  query: string,
-  /** The agents with something in the list of what waits for the person. */
-  waiting: { has(agentId: string): boolean } = new Set<string>(),
-): RosterGroups {
+const inOrder = (agents: readonly Agent[]): readonly Agent[] =>
+  [...agents].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+
+export function rosterGroups(agents: readonly Agent[], query: string): RosterGroups {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = words.length === 0 ? agents : agents.filter((agent) => matches(agent, words));
-  const needsYou: Agent[] = [];
-  const pinned: Agent[] = [];
-  const rest: Agent[] = [];
-  for (const agent of shown) {
-    if (verbOf(statuses[agent.id]) !== null || waiting.has(agent.id)) needsYou.push(agent);
-    else if (agent.pinned) pinned.push(agent);
-    else rest.push(agent);
-  }
-  needsYou.sort((a, b) => activity(a) - activity(b));
-  pinned.sort((a, b) => a.order - b.order);
-  rest.sort((a, b) => activity(b) - activity(a) || a.order - b.order);
-  return { needsYou, pinned, rest };
+  const shown = inOrder(
+    words.length === 0 ? agents : agents.filter((agent) => matches(agent, words)),
+  );
+  return {
+    pinned: shown.filter((agent) => agent.pinned),
+    rest: shown.filter((agent) => !agent.pinned),
+  };
 }
 
-/** The whole order after moving `id` before `beforeId` (`null`: to the end) among the pinned agents. */
-export function reorderPinned(
+/**
+ * The whole order after `id` moves before `beforeId` (`null`: to the end) in the group it lands
+ * in: the pinned ones, or the rest.
+ */
+export function movedAgents(
   agents: readonly Agent[],
   id: string,
   beforeId: string | null,
+  pinned: boolean,
 ): readonly string[] {
-  const byOrder = [...agents].sort((a, b) => a.order - b.order);
-  const pinned = byOrder.filter((agent) => (agent.pinned || agent.id === id) && agent.id !== id);
-  const others = byOrder.filter((agent) => !agent.pinned && agent.id !== id);
-  const at = beforeId === null ? -1 : pinned.findIndex((agent) => agent.id === beforeId);
-  const ids = pinned.map((agent) => agent.id);
-  if (at < 0) ids.push(id);
-  else ids.splice(at, 0, id);
-  return [...ids, ...others.map((agent) => agent.id)];
+  const others = inOrder(agents).filter((agent) => agent.id !== id);
+  const ids = (group: boolean): string[] =>
+    others.filter((agent) => agent.pinned === group).map((agent) => agent.id);
+  const lands = ids(pinned);
+  const at = beforeId === null ? -1 : lands.indexOf(beforeId);
+  if (at < 0) lands.push(id);
+  else lands.splice(at, 0, id);
+  return pinned ? [...lands, ...ids(false)] : [...ids(true), ...lands];
 }
 
 // ------------------------------------------------------------------ bubbles
@@ -347,59 +333,10 @@ export function retryOf(items: readonly Item[]): {
   return null;
 }
 
-// -------------------------------------------------------------- suggestions
-
-export type SuggestionKind =
-  | 'instructions'
-  | 'folder'
-  | 'routine'
-  | 'browser'
-  | 'memory'
-  | 'abilities';
-
-export interface Suggestion {
-  readonly kind: SuggestionKind;
-  /** The first sentence of the instructions, or a folder's name. */
-  readonly subject: string;
-}
-
-const MOST_SUBJECT = 72;
-
-/** The first sentence of a text, cut at a word when it is long. */
-export function firstSentence(text: string): string {
-  const line = text.trim().split(/\r?\n/)[0]?.trim() ?? '';
-  const end = line.search(/[.!?](\s|$)/);
-  const sentence = end < 0 ? line : line.slice(0, end);
-  if (sentence.length <= MOST_SUBJECT) return sentence;
-  const cut = sentence.slice(0, MOST_SUBJECT);
-  const space = cut.lastIndexOf(' ');
-  return `${cut.slice(0, space > 24 ? space : MOST_SUBJECT).trimEnd()}…`;
-}
-
-function leaf(path: string): string {
+/** A folder's own name. */
+export function folderLeaf(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path;
-}
-
-/**
- * Up to three ways to start an empty conversation, from what the agent was
- * told and what it can really use. `usable` says whether one of the app's
- * tools reaches the agent on its coding tool.
- */
-export function suggestionsFor(
-  agent: Agent,
-  usable: (tool: AgentTool) => boolean,
-): readonly Suggestion[] {
-  const all: Suggestion[] = [];
-  const sentence = firstSentence(agent.instructions);
-  if (sentence !== '') all.push({ kind: 'instructions', subject: sentence });
-  const folder = agent.folders[0];
-  if (folder !== undefined) all.push({ kind: 'folder', subject: leaf(folder.path) });
-  if (usable('routines')) all.push({ kind: 'routine', subject: '' });
-  if (usable('browser')) all.push({ kind: 'browser', subject: '' });
-  if (usable('memory')) all.push({ kind: 'memory', subject: '' });
-  all.push({ kind: 'abilities', subject: '' });
-  return all.slice(0, 3);
 }
 
 // -------------------------------------------------------------------- tools
@@ -423,34 +360,32 @@ export function forAgents(providers: readonly ProviderStatus[]): ProviderStatus[
   });
 }
 
-// What it may do and where it may go stand together (its permission, then its computer and its
-// sites); what it does by itself is one card, 'routines' (its watches are in it).
-const SECTIONS: readonly DetailsSection[] = [
-  'about',
-  'model',
-  'permission',
-  'computer',
-  'memory',
-  'routines',
-  'tools',
-  'team',
-  'danger',
+export type DetailsGroup = 'does' | 'uses' | 'asks' | 'about';
+
+/**
+ * An agent's details as the four questions a person has about it, in the order they come. What
+ * it does by itself is one card, 'routines' (its watches are in it).
+ */
+const GROUPS: readonly (readonly [DetailsGroup, readonly DetailsSection[]])[] = [
+  ['does', ['instructions', 'routines', 'speaks', 'memory']],
+  ['uses', ['tools']],
+  ['asks', ['permission', 'computer', 'team']],
+  ['about', ['about', 'model', 'danger']],
 ];
 
 /**
- * The sections of an agent's details, in order. Its permission (the level that
- * rules every ask) always; how it browses (its site rules, clearing what it
- * stored) only while it may use its browser: with the switch off none of it applies.
+ * The groups of an agent's details with the sections it has. What it asks first is always there;
+ * the rules of its sites only while it may use its browser: with the switch off none applies.
  */
-export function detailSections(
+export function detailGroups(
   agent: Pick<Agent, 'tools'> & Partial<Pick<Agent, 'primary'>>,
-): readonly DetailsSection[] {
-  return SECTIONS.filter(
-    (section) =>
-      // How the chief of staff gets new agents: only the agent that leads has a team.
-      (section !== 'team' || agent.primary === true) &&
-      (section !== 'computer' || agent.tools.browser),
-  );
+): readonly { readonly group: DetailsGroup; readonly sections: readonly DetailsSection[] }[] {
+  const has = (section: DetailsSection): boolean => {
+    // Speaking first and making new agents: only the agent that leads has a team.
+    if (section === 'team' || section === 'speaks') return agent.primary === true;
+    return section !== 'computer' || agent.tools.browser;
+  };
+  return GROUPS.map(([group, sections]) => ({ group, sections: sections.filter(has) }));
 }
 
 /** A folder path as Windows compares it: either slash, any case, no slash at the end. */

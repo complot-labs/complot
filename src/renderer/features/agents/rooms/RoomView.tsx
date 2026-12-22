@@ -33,6 +33,7 @@ import { fail, markRead } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { agentPaint } from '../colors';
 import { clock } from '../format';
+import { readsAsPage } from '../page';
 import { useRoomOnScreen } from '../services';
 import { type AgentsState, agentOf, useAgents } from '../store';
 import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
@@ -214,6 +215,7 @@ function MessageRow({
   return (
     <div
       className="ab-row ab-agent rm-said"
+      data-long={readsAsPage(message.text) ? '' : undefined}
       data-message={message.id}
       data-author={message.agentId}
       style={agent === null ? undefined : agentPaint(agent.color)}
@@ -504,8 +506,11 @@ export function RoomView({ room }: { readonly room: Room }) {
             <span className="ag-hello">
               <MemberStack members={members} state={state} size={56} />
               <span className="sr-only">{room.name}</span>
-              <span className="ag-hello-role">
-                {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
+              <span className="ag-hello-words">
+                <span className="ag-hello-intro">
+                  {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
+                </span>
+                <span className="ag-hello-ask">{s.roomFirst}</span>
               </span>
             </span>
           }

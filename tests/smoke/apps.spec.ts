@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
+import { fillAgent } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type KeyStandIn, startKeyStandIn } from '../../scripts/lib/standin-key.ts';
 import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
@@ -240,7 +241,7 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   await expect(held().getByRole('alert')).toHaveText('No answer in time', { timeout: 14_000 });
   await expect(testButton).not.toHaveAttribute('aria-busy');
   // The window never gave up on it first: no message of its own about a call with no answer.
-  await expect(page.getByText(/no response in/)).toHaveCount(0);
+  await expect(page.getByText(/no response in|This is taking too long/)).toHaveCount(0);
   (mail as StandIn).release();
   await testButton.click();
   await expect(held()).toContainText('Connected · 4 tools');
@@ -289,9 +290,7 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   // An agent to use it.
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill('Builder');
-  await form.getByLabel('Role', { exact: true }).fill('Keeps the task list');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, { name: 'Builder', role: 'Keeps the task list', say: 'Be brief.' });
   await form.locator('[data-action="create"]').click();
   await expect(page.locator('.ag-head-name')).toHaveText('Builder');
   await expect(page.locator('.ag-room[data-busy]')).toHaveCount(0, { timeout: 90_000 });

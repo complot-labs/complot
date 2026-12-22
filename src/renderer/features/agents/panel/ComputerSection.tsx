@@ -34,7 +34,8 @@ function originOf(text: string): string | null {
   }
 }
 
-function SiteRules({ agent }: { readonly agent: Agent }) {
+/** The sites it is signed in to, and the ones it may open or never opens. */
+export function SiteRules({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   const profile = profileOf(agent.id);
   const [rules, setRules] = useState<readonly SiteRule[]>([]);
@@ -135,7 +136,8 @@ function SiteRules({ agent }: { readonly agent: Agent }) {
   );
 }
 
-export function ComputerSection({ agent }: { readonly agent: Agent }) {
+/** Erases what its browser keeps, once the person confirms it. */
+export function ClearBrowsing({ agent }: { readonly agent: Agent }) {
   const s = useStrings(agentsStrings);
   const clear = (): void => {
     void confirm({
@@ -152,15 +154,10 @@ export function ComputerSection({ agent }: { readonly agent: Agent }) {
     });
   };
   return (
-    <>
-      <SettingsCard label={s.browserMode}>
-        <SettingsRow className="ag-row-inline" label={s.clearBrowsing} helper={s.clearBrowsingLine}>
-          <Button size={28} variant="danger" data-action="clear-browsing" onClick={clear}>
-            {s.clearBrowsingConfirm}
-          </Button>
-        </SettingsRow>
-      </SettingsCard>
-      <SiteRules agent={agent} />
-    </>
+    <SettingsRow className="ag-row-inline" label={s.clearBrowsing} tip={s.clearBrowsingLine}>
+      <Button size={28} variant="danger" data-action="clear-browsing" onClick={clear}>
+        {s.clearBrowsingConfirm}
+      </Button>
+    </SettingsRow>
   );
 }

@@ -25,6 +25,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -245,6 +246,7 @@ const say1 = async (text: string): Promise<void> => {
 };
 
 async function pickModel(form: Locator, wanted: string, tool: string): Promise<void> {
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');
@@ -340,10 +342,10 @@ try {
   await dialog.waitFor({ state: 'detached' });
   await page.locator('.ch-tile-hit').click();
   await page.waitForSelector('.ag-head-name .ch-mark');
-  await page.locator('[data-control="details"]').click();
+  await panelTab(page, 'details');
   const apps = page.locator('[data-section="tools"]').getByRole('switch', { name: a.toolApps });
   if (!(await apps.isChecked())) await apps.click();
-  await page.locator('[data-control="details"]').click();
+  await panelTab(page, 'details');
 
   // ── The person asks once ──────────────────────────────────────────────────
   await say1(
