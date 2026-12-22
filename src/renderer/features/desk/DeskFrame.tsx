@@ -10,6 +10,7 @@ import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { IconButton } from '../../ui/IconButton';
 import { Splitter } from '../../ui/Splitter';
+import { coverBrowserViews } from '../browser/views';
 import { useActiveThread, usePanelHost } from '../code/workbench';
 import { placeMs, slideX, usePresence, windowShown } from '../shell/motion';
 import { panelKeys } from '../shell/panel-keys';
@@ -49,6 +50,10 @@ export function DeskFrame({ children }: { readonly children: ReactNode }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  // A native page in the panel or among the terminals is a picture while the edge is dragged.
+  const dragging = dragged !== null;
+  useEffect(() => (dragging ? coverBrowserViews() : undefined), [dragging]);
 
   // The shell's toggle knows there is a panel here to open.
   useEffect(() => {

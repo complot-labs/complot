@@ -11,11 +11,12 @@ import {
 import { CODE_VIEWS, type CodeViewId } from '../../../shared/code';
 import { useStrings } from '../../lib/i18n';
 import { lazyPart } from '../../lib/parts';
-import { useSetting } from '../../lib/settings';
+import { getSetting, useSetting } from '../../lib/settings';
 import { MOTION } from '../../styles/motion';
 import { Segmented } from '../../ui/Segmented';
 import '../desk/commands';
 import { openTerminal } from '../desk/actions';
+import { followDesk, loadLayout } from '../desk/state';
 import { deskStrings } from '../desk/strings';
 import { DeskCrumb, DeskFoot, DeskTools } from '../desk/title';
 import { registerDock } from '../dock';
@@ -76,11 +77,13 @@ function Views({ chat, terminals }: { readonly chat: ReactNode; readonly termina
   const view = useSetting('code.view');
   const made = useMade();
   const shown = useRef<HTMLDivElement>(null);
+  const launched = useRef<CodeViewId | null>(view);
   // Shown again, a conversation's rows are drawn in its first frame, as behind a section (thread.css).
   // biome-ignore lint/correctness/useExhaustiveDependencies: another view is another element
   useLayoutEffect(() => {
     const element = shown.current;
-    if (element === null) return;
+    if (element === null || launched.current === view) return;
+    launched.current = null;
     element.setAttribute('data-fresh', '');
     const done = (): void => element.removeAttribute('data-fresh');
     const timer = setTimeout(done, MOTION.swap);
@@ -154,6 +157,13 @@ export function CodeViewsMain() {
   followHost();
   followGroups();
   followWork();
+  // Launched on Terminals: what it shows is asked for while the view itself is still read.
+  useState(() => {
+    if (getSetting('code.view') !== 'terminals') return;
+    followDesk();
+    const place = getSetting('code.deskPlace');
+    if (place !== '') void loadLayout(place);
+  });
   useCodeOpeners();
   useEffect(() => registerOpener('desk', ({ id }) => openTerminal(id)), []);
   // The side panel's tabs belong to both views.
