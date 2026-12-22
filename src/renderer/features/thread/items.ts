@@ -262,7 +262,8 @@ export interface DrawnMessage {
  * Draws a message in its conversation the moment it is sent, and says that it is on its way
  * (`sending`), so the person sees their words where they belong and that work began in the next
  * frame, whatever the host is busy with. The host's own item replaces it in place: the same id,
- * the same row. `null` when the conversation is not here to draw in.
+ * the same row. `null` when the conversation is not here to draw in, or one is on its way already
+ * (the next waits in the queue).
  */
 export function drawMessage(
   threadId: string,
@@ -270,7 +271,7 @@ export function drawMessage(
   attachments: readonly Attachment[],
 ): DrawnMessage | null {
   const entry = entries.get(threadId);
-  if (entry === undefined || !entry.store.get().loaded) return null;
+  if (entry === undefined || !entry.store.get().loaded || entry.sent.size > 0) return null;
   const ids: DrawnIds = { itemId: crypto.randomUUID(), turnId: crypto.randomUUID() };
   const { itemId, turnId } = ids;
   entry.sent.add(itemId);
@@ -301,6 +302,29 @@ export function drawMessage(
       }));
     },
   };
+}
+
+/**
+ * Sends a message, drawn in its conversation meanwhile when that is at rest (`draw`). Refused, or
+ * waiting in the queue instead, it leaves the conversation; accepted, the host's own item is the
+ * one drawn. `call` puts what it is given beside the call's own parameters.
+ */
+export async function sendDrawn<Sent extends { readonly queuedId: string | null }>(
+  threadId: string | null,
+  message: { readonly text: string; readonly attachments: readonly Attachment[] },
+  draw: boolean,
+  call: (ids: { readonly drawn?: DrawnIds }) => Promise<Sent>,
+): Promise<Sent> {
+  const drawn =
+    draw && threadId !== null ? drawMessage(threadId, message.text, message.attachments) : null;
+  try {
+    const sent = await call(drawn === null ? {} : { drawn: drawn.ids });
+    drawn?.settle(sent.queuedId === null);
+    return sent;
+  } catch (error) {
+    drawn?.settle(false);
+    throw error;
+  }
 }
 
 /** Whether a conversation's newest page is here: it can be drawn whole in its first frame. */

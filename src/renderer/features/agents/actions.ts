@@ -8,7 +8,7 @@ import type { Attachment } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { toast } from '../../ui/Toast';
-import { drawMessage } from '../thread/items';
+import { sendDrawn } from '../thread/items';
 import { agentsStore, chooseThread, closeCreate, selectAgent } from './store';
 import { agentsStrings } from './strings';
 
@@ -125,24 +125,17 @@ export async function sendToAgent(
   attachments: readonly Attachment[] = [],
 ): Promise<void> {
   // At rest, its conversation has the message in the next frame, as a thread in Code does.
-  const drawn =
-    threadId !== null && atRest(agentId, threadId)
-      ? drawMessage(threadId, text, attachments)
-      : null;
-  try {
-    const { queuedId } = await host.call('agents.send', {
+  const draw = threadId !== null && atRest(agentId, threadId);
+  await sendDrawn(threadId, { text, attachments }, draw, (ids) =>
+    host.call('agents.send', {
       agentId,
       threadId,
       text,
       whenBusy,
       attachments: [...attachments],
-      ...(drawn === null ? {} : { drawn: drawn.ids }),
-    });
-    drawn?.settle(queuedId === null);
-  } catch (error) {
-    drawn?.settle(false);
-    throw error;
-  }
+      ...ids,
+    }),
+  );
   // The first message of an agent creates its main conversation: show that one.
   if (threadId === null && agentsStore.get().chosenThread[agentId] !== undefined) {
     chooseThread(agentId, null);

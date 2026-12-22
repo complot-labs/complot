@@ -102,7 +102,7 @@ import { folderMoves, headName, useFolderHead } from './folder-head';
 import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
-import { currentItems, drawMessage, liveTextsOf, loadOlder, useThreadItems } from './items';
+import { currentItems, liveTextsOf, loadOlder, sendDrawn, useThreadItems } from './items';
 import { useBehind } from './list/base';
 import { ListRow } from './list/ListRow';
 import { readDraft, showIssues, startList, useListOffer } from './list/store';
@@ -110,8 +110,9 @@ import { listStrings } from './list/strings';
 import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
+import { firstMessage, itemsShown } from './prep';
 import { PULL_NEWS } from './pull-news';
-import { StartingConversation, startedItem } from './StartingConversation';
+import { StartingConversation } from './StartingConversation';
 import { CodeTimeline } from './services';
 import {
   adopt,
@@ -486,23 +487,15 @@ function Screen({ current }: { readonly current: View }) {
     if (undecided) throw new Error(s.chooseWorkspaceFirst);
     // At rest, the message is in the conversation and work is under way in the next frame: the
     // person never looks at an emptied box while the host gets to it.
-    const drawn =
-      busy || thread.queued.length > 0
-        ? null
-        : drawMessage(thread.id, message.text, message.attachments);
-    try {
-      const { queuedId } = await host.call('sessions.send', {
+    await sendDrawn(thread.id, message, !busy && thread.queued.length === 0, (ids) =>
+      host.call('sessions.send', {
         threadId: thread.id,
         text: message.text,
         attachments: [...message.attachments],
         whenBusy: message.whenBusy,
-        ...(drawn === null ? {} : { drawn: drawn.ids }),
-      });
-      drawn?.settle(queuedId === null);
-    } catch (error) {
-      drawn?.settle(false);
-      throw error;
-    }
+        ...ids,
+      }),
+    );
   };
 
   const onStop = async (): Promise<void> => {
@@ -718,36 +711,22 @@ function Screen({ current }: { readonly current: View }) {
 
   // ------------------------------------------------------- the timeline
 
-  const lastPending = useRef<{ id: string; item: Item } | null>(null);
+  const lastFirst = useRef<{ id: string; item: Item } | null>(null);
   const listed = useMemo(() => {
     if (thread === undefined) return NO_ITEMS;
-    if (loaded.items.length > 0) {
-      lastPending.current = null;
-      return loaded.items;
-    }
-    // Just made here: its message stays drawn while the conversation is read.
-    const own = begun?.threadId === thread.id ? startedItem(begun) : null;
-    if (!loaded.loaded) return own === null ? NO_ITEMS : [own];
-    // The first message waits for the worktree: it is shown where it will be.
-    const pending = workspace?.pending ?? null;
-    if (pending !== null) {
-      lastPending.current = {
-        id: thread.id,
-        item: {
-          id: pending.drawn?.itemId ?? `pending:${thread.id}`,
-          seq: 0,
-          turnId: pending.drawn?.turnId ?? null,
-          at: workspace?.activeAt ?? thread.createdAt,
-          kind: 'user',
-          text: pending.text,
-          attachments: pending.attachments,
-        },
-      };
-    }
-    const kept = lastPending.current;
-    if (kept !== null && kept.id === thread.id) return [kept.item];
-    return own === null ? NO_ITEMS : [own];
-  }, [thread, workspace, loaded.items, loaded.loaded, begun]);
+    // The first message, while the conversation does not have it: it waits for the worktree, or
+    // the thread was just made here and is still read. It is shown where it will be.
+    const first = firstMessage(thread, workspace, begun);
+    if (loaded.items.length > 0) lastFirst.current = null;
+    else if (first !== null) lastFirst.current = { id: thread.id, item: first };
+    const kept = lastFirst.current;
+    return itemsShown(loaded.items, kept !== null && kept.id === thread.id ? kept.item : null);
+  }, [thread, workspace, loaded.items, begun]);
+  // Its conversation has it: what was kept to draw it before is let go.
+  const has = begun !== null && begun.threadId === thread?.id && loaded.items.length > 0;
+  useEffect(() => {
+    if (has) starting.set(null);
+  }, [has]);
   // The line that closes a turn counts what changed on disk during it, where that was measured.
   const turnTotals = useTurnTotals(thread?.id ?? null);
   const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);

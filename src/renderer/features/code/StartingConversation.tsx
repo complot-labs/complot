@@ -1,22 +1,9 @@
 import { useCallback, useMemo } from 'react';
-import type { Item } from '../../../shared/sessions';
 import { useSetting } from '../../lib/settings';
 import { Timeline, type TimelineRow, type TimelineRowInfo, WorkingRow } from '../thread';
 import { imageSource } from './images';
+import { startedItem } from './prep';
 import type { Starting } from './state';
-
-/** The message a Send started a thread with, as the item it will be in the conversation. */
-export function startedItem(begun: Starting): Item {
-  return {
-    id: begun.ids.itemId,
-    seq: 0,
-    turnId: begun.ids.turnId,
-    at: begun.at,
-    kind: 'user',
-    text: begun.text,
-    attachments: begun.attachments,
-  };
-}
 
 export interface StartingConversationProps {
   readonly begun: Starting;

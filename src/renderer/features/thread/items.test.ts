@@ -53,8 +53,14 @@ vi.mock('../../lib/host', () => ({
   },
 }));
 
-const { drawMessage, liveTextsOf, prefetchThreadItems, threadItemsLoaded, useThreadItems } =
-  await import('./items');
+const {
+  drawMessage,
+  sendDrawn,
+  liveTextsOf,
+  prefetchThreadItems,
+  threadItemsLoaded,
+  useThreadItems,
+} = await import('./items');
 
 const user = (id: string, seq: number, text: string): Item => ({
   id,
@@ -228,5 +234,85 @@ describe('a message drawn as it is sent', () => {
 
   it('is not drawn in a conversation that is not here', () => {
     expect(drawMessage('elsewhere', 'Hello', [])).toBeNull();
+  });
+
+  /** What the host does with a message, as the window hears it: its changes, then its answer. */
+  const says = (threadId: string, ...items: readonly Item[]): void => {
+    heard.changed?.({ threadId, ops: items.map((item) => ({ op: 'add' as const, item })) });
+  };
+  const own = (threadId: string, text: string): readonly Item[] =>
+    stateOf(threadId).items.filter((item) => item.kind === 'user' && item.text === text);
+  const words = { text: 'And now?', attachments: [] };
+
+  it.each([
+    ['its tool is not there', 'sessions.no_provider'],
+    ['its folder is lost', 'code.folder_missing'],
+    ['its thread was removed', 'sessions.not_found'],
+  ])('is taken back when it is refused: %s', async (_why, code) => {
+    const id = `refused-${code}`;
+    await open(id);
+    const refusal = Object.assign(new Error('Not sent'), { code });
+    const sent = sendDrawn(id, words, true, async () => {
+      expect(own(id, 'And now?')).toHaveLength(1);
+      throw refusal;
+    });
+    // The very refusal goes on: the box puts the words back and says why.
+    await expect(sent).rejects.toBe(refusal);
+    expect(stateOf(id).items.map((item) => item.id)).toEqual(['u1', 't1']);
+    expect(stateOf(id).sending).toBe(false);
+  });
+
+  it('stays, once, when it was sent and its turn failed at once: the plan is at its limit', async () => {
+    await open('limit');
+    await sendDrawn('limit', words, true, async ({ drawn }) => {
+      const turn = drawn?.turnId ?? '';
+      says(
+        'limit',
+        { ...user(drawn?.itemId ?? '', 3, 'And now?'), turnId: turn },
+        {
+          id: 'n1',
+          seq: 4,
+          turnId: turn,
+          at: 4,
+          kind: 'notice',
+          notice: { level: 'error', code: 'limit', text: 'Limit reached', resetsAt: 9 },
+        },
+      );
+      return { queuedId: null };
+    });
+    nextFrame();
+    expect(stateOf('limit').items.map((item) => item.seq)).toEqual([1, 2, 3, 4]);
+    expect(own('limit', 'And now?')).toHaveLength(1);
+  });
+
+  it('shows once whichever comes first, the host’s item or its answer', async () => {
+    for (const first of ['item', 'answer'] as const) {
+      const id = `order-${first}`;
+      await open(id);
+      let real: Item = user('', 3, 'And now?');
+      await sendDrawn(id, words, true, async ({ drawn }) => {
+        real = { ...user(drawn?.itemId ?? '', 3, 'And now?'), turnId: drawn?.turnId ?? '' };
+        if (first === 'item') says(id, real);
+        return { queuedId: null };
+      });
+      expect(own(id, 'And now?')).toHaveLength(1);
+      if (first === 'answer') says(id, real);
+      nextFrame();
+      expect(own(id, 'And now?')).toEqual([real]);
+    }
+  });
+
+  it('leaves the conversation when it waits in the queue instead', async () => {
+    await open('queued');
+    await sendDrawn('queued', words, true, async () => ({ queuedId: 'q1' }));
+    expect(own('queued', 'And now?')).toHaveLength(0);
+  });
+
+  it('is drawn once at a time: the next one waits its turn', async () => {
+    await open('two');
+    const one = drawMessage('two', 'One', []);
+    expect(drawMessage('two', 'Two', [])).toBeNull();
+    one?.settle(true);
+    expect(stateOf('two').sending).toBe(false);
   });
 });

@@ -4,10 +4,10 @@
  */
 export {
   currentItems,
-  drawMessage,
   liveTextsOf,
   loadOlder,
   prefetchThreadItems,
+  sendDrawn,
   type ThreadItems,
   threadItemsLoaded,
   useThreadItems,

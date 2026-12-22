@@ -586,4 +586,55 @@ describe('a message the window drew as it was sent', () => {
     expect(own).toHaveLength(2);
     expect(new Set(own.map((item) => item.id)).size).toBe(2);
   });
+
+  /** The person's messages in the conversation, with the turn each is in. */
+  const own = (harness: Harness, threadId: string) =>
+    items(harness, threadId).flatMap((item) =>
+      item.kind === 'user' ? [[item.id, item.turnId]] : [],
+    );
+
+  it('leaves nothing behind when the send is refused', async () => {
+    const { harness, engine, thread, driver } = await setup();
+    engine.addSendGuard(() => ({ code: 'agents.paused', message: 'Paused' }));
+    await expect(sendDrawn(engine, thread.id, 'first', drawn())).rejects.toThrow('Paused');
+    await settle();
+    expect(items(harness, thread.id)).toEqual([]);
+    expect(driver.sessions).toHaveLength(0);
+    expect(engine.thread({ id: thread.id })?.state).toBe('idle');
+  });
+
+  it.each([
+    ['its tool cannot start', 'openFailed'],
+    ['its folder is lost', 'openFailed'],
+    ['the plan is at its limit', 'limitReached'],
+  ])('is in the conversation once, under its ids, when its turn fails: %s', async (why, code) => {
+    const { harness, engine, thread, driver, end } = await setup();
+    if (why === 'its tool cannot start') driver.failOpen = new Error('not signed in');
+    if (why === 'its folder is lost') {
+      engine.addBeforeMessage(async () => {
+        throw new Error('there is no folder');
+      });
+    }
+    const ids = drawn();
+    const sent = await sendDrawn(engine, thread.id, 'first', ids);
+    expect(sent).toEqual({ turnId: ids.turnId, queuedId: null });
+    await sleep(10);
+    if (code === 'limitReached') {
+      driver.last.emit({
+        type: 'notice',
+        level: 'error',
+        code,
+        text: 'Limit reached',
+        resetsAt: null,
+      });
+      end('failed');
+      await settle();
+    }
+    expect(own(harness, thread.id)).toEqual([[ids.itemId, ids.turnId]]);
+    expect(notices(harness, thread.id).map((notice) => notice.code)).toContain(code);
+    expect(items(harness, thread.id).at(-1)).toMatchObject({
+      kind: 'turnEnd',
+      turnId: ids.turnId,
+    });
+  });
 });
