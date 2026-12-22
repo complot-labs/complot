@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { ProviderStatus } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
+import { quietly } from '../../../lib/retry';
 import { getSetting } from '../../../lib/settings';
 import { IconButton } from '../../../ui/IconButton';
 import { AccessControl, type ControlScope, ModelControl, splitControls } from '../../composer';
@@ -27,7 +28,7 @@ export async function startingValues(
     ...remembered,
     ...(model === undefined ? {} : { [model.id]: modelId }),
   };
-  const resolved = await host.call('sessions.controls', { providerId, values });
+  const resolved = await quietly(() => host.call('sessions.controls', { providerId, values }));
   const effort = resolved.find((control) => control.role === 'effort');
   const last = getSetting('composer.modelEfforts')[providerId]?.[modelId];
   if (

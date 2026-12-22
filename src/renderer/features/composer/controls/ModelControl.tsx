@@ -209,6 +209,10 @@ function nextPickable(options: readonly ControlOption[], from: number, step: 1 |
   return -1;
 }
 
+/** The tool has not said what it has yet: nothing was looked for, so nothing "does not match". */
+const untold = (sets: ControlSets): boolean =>
+  sets.model === null && sets.effort === null && sets.access.length + sets.other.length === 0;
+
 function ModelPicker({
   sets: ownSets,
   scope,
@@ -426,12 +430,12 @@ function ModelPicker({
           {sets === null && loaded !== null && 'error' in loaded && (
             <div className="composer-picker-empty">{s.listFailed(loaded.error)}</div>
           )}
-          {sets === null && loaded === null && (
+          {(sets === null ? loaded === null : untold(sets)) && (
             <div className="composer-trigger-note">
               <WorkingMark size={14} />
             </div>
           )}
-          {sets !== null && flat.length === 0 && (
+          {model !== null && flat.length === 0 && (
             <div className="composer-picker-empty">{s.noModels}</div>
           )}
           {groups.map((group, at) => {

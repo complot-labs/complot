@@ -3,6 +3,7 @@ import type { ProviderId, ProviderStatus, SessionControl, Thread } from '../../.
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { createKeptControls } from '../../lib/kept-controls';
+import { quietly } from '../../lib/retry';
 
 /**
  * The controls of a tool, resolved by the tool for the values in use: what
@@ -89,8 +90,13 @@ export function useControls(
   useEffect(() => {
     if (key === null || providerId === null) return;
     let live = true;
-    host.call('sessions.controls', { providerId, values }).then(
+    // A tool's first start on a busy computer can outlast one wait: asked again until it answers,
+    // or the box would stand without a model for as long as it is open.
+    quietly(async () =>
+      live ? await host.call('sessions.controls', { providerId, values }) : null,
+    ).then(
       (answer) => {
+        if (answer === null) return;
         // Asked again at each opening, the tool nearly always answers the same: then nothing is
         // new, and nothing is drawn for it.
         const known = cache.get(key);
@@ -112,7 +118,9 @@ export function useControls(
           );
         }
       },
-      (error: unknown) => reportError('error', error),
+      (error: unknown) => {
+        if (live) reportError('error', error);
+      },
     );
     return () => {
       live = false;
@@ -140,7 +148,7 @@ export function controlsMark(
 
 /** The controls a tool starts with, for the model picker's list of another tool. */
 export async function loadControls(providerId: ProviderId): Promise<readonly SessionControl[]> {
-  const list = await host.call('sessions.controls', { providerId, values: {} });
+  const list = await quietly(() => host.call('sessions.controls', { providerId, values: {} }));
   noteModes(providerId, list);
   return list;
 }

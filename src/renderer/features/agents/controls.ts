@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ProviderId, SessionControl } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { createKeptControls } from '../../lib/kept-controls';
+import { quietly } from '../../lib/retry';
 import { startValues } from './new-agent-start';
 
 const cache = new Map<string, Promise<readonly SessionControl[]>>();
@@ -20,7 +21,7 @@ export function loadControls(
   const key = keyOf(providerId, values);
   let pending = cache.get(key);
   if (pending === undefined) {
-    pending = host.call('sessions.controls', { providerId, values });
+    pending = quietly(() => host.call('sessions.controls', { providerId, values }));
     cache.set(key, pending);
     pending.catch(() => cache.delete(key));
   }
