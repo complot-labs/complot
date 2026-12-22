@@ -304,6 +304,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     threads: (params) => engine.threads(params),
     thread: (params) => engine.thread(params),
     createThread: (params) => engine.createThread(params),
+    announce: (threadId) => engine.announce(threadId),
     updateThread: (params) => engine.updateThread(params),
     removeThread: (params) => engine.removeThread(params),
     forkThread: (params) => engine.forkThread(params),

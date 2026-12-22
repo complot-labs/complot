@@ -170,6 +170,16 @@ export type ForkListener = (fork: Thread, sourceId: string, carriesConversation:
 
 export type CreateThreadInput = Params<'createThread'> & {
   /**
+   * The message it is made for, which is on its way: it names the thread from the start. The name
+   * is a stand-in, as the one its first turn would give it.
+   */
+  readonly first?: { readonly text: string; readonly attachments: readonly Attachment[] };
+  /**
+   * Nobody hears of it yet: whoever makes it says it (`announce`) once what it is shown with is
+   * there. A turn that starts in it says it as well.
+   */
+  readonly quiet?: boolean;
+  /**
    * Extra session parts for this thread while the host runs. They are not
    * stored; for anything that must survive a host restart, register a
    * contributor instead.
@@ -237,6 +247,8 @@ export interface SessionsService {
   threads(params: Params<'threads'>): readonly Thread[];
   thread(params: Params<'thread'>): Thread | null;
   createThread(params: CreateThreadInput): Promise<Thread>;
+  /** Says a thread as it stands now (`createThread`'s `quiet`). */
+  announce(threadId: string): void;
   updateThread(params: Params<'updateThread'>): Promise<Thread>;
   removeThread(params: Params<'removeThread'>): Promise<void>;
   forkThread(params: Params<'forkThread'>): Promise<Thread>;

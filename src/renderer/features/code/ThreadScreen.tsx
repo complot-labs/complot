@@ -111,7 +111,7 @@ import { listStrings } from './list/strings';
 import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
-import { firstMessage, itemsShown } from './prep';
+import { firstMessage, itemsShown, type KeptFirst, keepFirst } from './prep';
 import { PULL_NEWS } from './pull-news';
 import { StartingConversation } from './StartingConversation';
 import { CodeTimeline } from './services';
@@ -714,19 +714,20 @@ function Screen({ current }: { readonly current: View }) {
 
   // ------------------------------------------------------- the timeline
 
-  const lastFirst = useRef<{ id: string; item: Item } | null>(null);
+  const lastFirst = useRef<KeptFirst | null>(null);
   const listed = useMemo(() => {
     if (thread === undefined) return NO_ITEMS;
     // The first message, while the conversation does not have it: it waits for the worktree, or
     // the thread was just made here and is still read. It is shown where it will be.
     const first = firstMessage(thread, workspace, begun);
-    if (loaded.items.length > 0) lastFirst.current = null;
-    else if (first !== null) lastFirst.current = { id: thread.id, item: first };
-    const kept = lastFirst.current;
-    return itemsShown(loaded.items, kept !== null && kept.id === thread.id ? kept.item : null);
+    lastFirst.current = keepFirst(lastFirst.current, thread.id, loaded.items, first);
+    return itemsShown(loaded.items, lastFirst.current?.item ?? null);
   }, [thread, workspace, loaded.items, begun]);
   // Its conversation has it: what was kept to draw it before is let go.
-  const has = begun !== null && begun.threadId === thread?.id && loaded.items.length > 0;
+  const has =
+    begun !== null &&
+    begun.threadId === thread?.id &&
+    loaded.items.some((item) => item.id === begun.ids.itemId);
   useEffect(() => {
     if (has) starting.set(null);
   }, [has]);
@@ -1287,6 +1288,7 @@ function Screen({ current }: { readonly current: View }) {
                   {workspace !== undefined && (preparing || undecided) ? (
                     <PrepStatus
                       workspace={workspace}
+                      items={listed}
                       editing={editing}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                     />

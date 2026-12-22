@@ -7,6 +7,7 @@ import {
   HANDOVER_MS,
   handingOver,
   itemsShown,
+  keepFirst,
   pendingTurn,
   type StartLog,
   startingItems,
@@ -232,6 +233,17 @@ describe('the first message before the conversation has it', () => {
       turnId: 'drawn-turn',
     });
     expect(firstMessage(thread, workspace(), null)).toMatchObject({ id: 'pending:t1' });
+  });
+
+  it('stays drawn when nothing waits any more and the conversation does not have it yet', () => {
+    const waits = workspace({ pending: { text: 'Hello', attachments: [], drawn: ids } });
+    const drawn = keepFirst(null, 't1', [], firstMessage(thread, waits, null));
+    // A window that did not send it itself knows it only from what waited.
+    const given = workspace({ pending: null, step: null, folder: 'C:/w' });
+    const after = keepFirst(drawn, 't1', [], firstMessage(thread, given, null));
+    expect(after?.item.id).toBe('drawn-item');
+    expect(keepFirst(after, 't2', [], null)).toBeNull();
+    expect(keepFirst(after, 't1', [user('drawn-item', 'drawn-turn')], null)).toBeNull();
   });
 
   it('never shows beside the conversation that has it', () => {

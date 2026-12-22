@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ThreadWorkspace, TurnRecord } from '../../shared/code';
+import { isBeingMade, type ThreadWorkspace, type TurnRecord } from '../../shared/code';
 import type { Contract } from '../../shared/contract';
 import type { WatchNotice } from '../../shared/hosting';
 import { RpcClient } from '../../shared/rpc/client';
@@ -308,13 +308,60 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
     expect(box.git(repo, 'status', '--porcelain')).toBe('');
 
     rmSync(join(repo, '.git', 'info', 'attributes'));
+    // Written while the folder is made: after every event it is somewhere, and the thread works.
+    const words = 'And then this';
+    const news: string[] = [];
+    let place: ThreadWorkspace = failed;
+    let thread: Thread | null = null;
+    let said = false;
+    const note = (what: string): void => {
+      const waits = place.pending?.next?.some(({ text }) => text === words) === true;
+      const queued = thread?.queued.some(({ text }) => text === words) === true;
+      if (!waits && news.length === 0) return;
+      const works = thread?.state === 'running' || isBeingMade(place);
+      if (said && thread?.state === 'idle') return;
+      news.push(
+        `${what}: ${works ? 'works' : 'rests'}, ${waits || queued || said ? 'there' : 'gone'}`,
+      );
+    };
+    client.on('code.workspaceChanged', (workspace) => {
+      if (workspace.threadId !== threadId) return;
+      place = workspace;
+      note('workspace');
+    });
+    client.on('sessions.threadChanged', (changed) => {
+      if (changed.id !== threadId) return;
+      thread = changed;
+      note('thread');
+    });
+    client.on('sessions.itemsChanged', ({ threadId: of, ops }) => {
+      if (of !== threadId) return;
+      said ||= ops.some(
+        (op) => op.op !== 'append' && op.item.kind === 'user' && op.item.text === words,
+      );
+      note('items');
+    });
     await client.call('code.resolveWorkspace', { threadId, workspace: 'worktree' });
+    const waiting = await client.call('code.sendLater', { threadId, text: words, attachments: [] });
+    const id = waiting.pending?.next?.[0]?.id;
+    expect(id).toBeDefined();
     const back = await until(async () => {
       const now = await workspaceOf(client, threadId);
       return now.state === 'ready' && now.folder !== null ? now : undefined;
     }, 'the worktree');
     expect(back.branch).toBe(branch);
     expect(existsSync(join(back.folder ?? '', 'work.txt'))).toBe(true);
+    // The very message that waited is the one in the conversation, once.
+    const mine = await until(async () => {
+      const now = await client.call('sessions.thread', { id: threadId });
+      const found = (await itemsOf(client, threadId)).filter(
+        (item) => item.kind === 'user' && item.text === words,
+      );
+      return now?.state === 'idle' && found.length > 0 ? found : undefined;
+    }, 'the message that waited');
+    expect(mine.map((item) => item.id)).toEqual([id]);
+    expect(news.length).toBeGreaterThan(1);
+    expect(news.filter((line) => !line.endsWith(': works, there'))).toEqual([]);
   });
 
   it('says it does not know what a worktree git cannot read holds', async () => {

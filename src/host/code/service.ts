@@ -169,6 +169,10 @@ const MAX_WAITING = 20;
 /** The waits between tries of a merged thread's worktree something still works in. */
 const LEAVING_WAITS = [1000, 2500, 5000] as const;
 
+/** Whether a message says or carries anything: a thread can be made without one. */
+const hasWords = (message: PendingMessage): boolean =>
+  message.text.trim() !== '' || message.attachments.length > 0;
+
 /** Runs `work` after everything queued under the same key, whatever became of it. */
 function inTurn<T>(
   queues: Map<string, Promise<unknown>>,
@@ -226,6 +230,8 @@ export class CodeService {
   readonly #store: CodeStore;
   readonly #now: () => number;
   readonly #preparing = new Map<string, Preparation>();
+  /** Threads whose first message is on its way to the tool: the window hears of them after (`#give`). */
+  readonly #giving = new Set<string>();
   /** Per project, the threads between Send and their tool having the message. */
   readonly #starting = new Map<string, Set<Promise<void>>>();
   /** Work per repository, one at a time, so two threads never race for its lock. */
@@ -362,8 +368,47 @@ export class CodeService {
   #save(workspace: ThreadWorkspace): ThreadWorkspace {
     if (this.#stopped) return workspace;
     this.#store.save(workspace);
-    this.#o.emit('workspaceChanged', workspace);
+    if (!this.#giving.has(workspace.threadId)) this.#o.emit('workspaceChanged', workspace);
     return workspace;
+  }
+
+  /**
+   * Gives the tool what waited for the thread's folder. First it is written that nothing waits any
+   * more, so an app that stops in between never sends it twice. The window hears that last, when
+   * the engine has said the rest: the message, the thread's name, that it works. Heard before,
+   * the thread stood there for a moment without its words and without its sign.
+   */
+  async #give(
+    workspace: ThreadWorkspace,
+    message: PendingMessage | null,
+  ): Promise<ThreadWorkspace> {
+    const { threadId } = workspace;
+    let left = message;
+    this.#giving.add(threadId);
+    try {
+      this.#save({ ...workspace, pending: null });
+      if (message !== null) {
+        await this.#sendFirst(threadId, message, (rest) => {
+          left = rest;
+        });
+      }
+    } catch (error) {
+      // What did not go waits where it was, with the reason, for the person to try again.
+      const now = this.#stopped ? null : this.#store.workspace(threadId);
+      if (now !== null) {
+        const failure: WorkspaceFailure = {
+          code: error instanceof RpcError ? error.code : 'code.failed',
+          message: errorText(error),
+        };
+        this.#save({ ...now, state: 'failed', step: null, failure, pending: left });
+      }
+      throw error;
+    } finally {
+      this.#giving.delete(threadId);
+      const now = this.#stopped ? null : this.#store.workspace(threadId);
+      if (now !== null) this.#o.emit('workspaceChanged', now);
+    }
+    return this.#store.workspace(threadId) ?? workspace;
   }
 
   #require(threadId: string): ThreadWorkspace {
@@ -461,6 +506,10 @@ export class CodeService {
       controls: params.controls,
       title: resume?.title ?? by?.title ?? null,
       instructions: null,
+      // In the lists it stands with its words and at work from the first picture on: it is said
+      // below, once where it works and what waits for it are known.
+      first,
+      quiet: true,
       ...(resume === null ? {} : { providerSessionId: resume.sessionId }),
     });
     // Before anything can start the tool: the thread begins in the account that was picked.
@@ -482,25 +531,42 @@ export class CodeService {
       activeAt: this.#now(),
     };
     this.#store.insert(workspace, params.baseRef, this.#now());
-    this.#o.emit('workspaceChanged', workspace);
     if (project !== null)
       void this.#o
         .projects()
         .touch(project.id)
         .catch(() => undefined);
     if (worktree) {
+      this.#o.emit('workspaceChanged', workspace);
+      sessions.announce(thread.id);
       void this.#prepare(thread.id);
     } else {
-      await this.#sendFirst(thread.id, first);
+      try {
+        await this.#give(workspace, first);
+      } catch (error) {
+        // Nobody has seen it and its words are back in the box: no empty thread stays behind.
+        if (!this.#stopped) await this.remove([thread.id]);
+        throw error;
+      }
+      if (!hasWords(first)) sessions.announce(thread.id);
     }
     return { thread: sessions.thread({ id: thread.id }) ?? thread, workspace };
   }
 
-  /** The first message, then the ones written while the copy was made, in their order. */
-  async #sendFirst(threadId: string, message: PendingMessage): Promise<void> {
+  /**
+   * The first message, then the ones written while the copy was made, in their order. `went` is
+   * told what is left after each: null once nothing is.
+   */
+  async #sendFirst(
+    threadId: string,
+    message: PendingMessage,
+    went: (left: PendingMessage | null) => void,
+  ): Promise<void> {
     const sessions = this.#o.sessions();
-    const first = message.text.trim() !== '' || message.attachments.length > 0;
-    if (first) {
+    const next = message.next ?? [];
+    const after = (sent: number): void =>
+      went(sent < next.length ? { text: '', attachments: [], next: next.slice(sent) } : null);
+    if (hasWords(message)) {
       await sessions.send({
         threadId,
         text: message.text,
@@ -510,16 +576,20 @@ export class CodeService {
         ...(message.origin === undefined ? {} : { origin: message.origin }),
       });
     }
-    for (const waiting of message.next ?? []) {
+    after(0);
+    for (const [at, waiting] of next.entries()) {
       // Behind the turn that just began: they wait their turn as queued messages do, under the
-      // same id, so one being edited meanwhile is still the one its edit rewrites.
+      // same id, so one being edited meanwhile is still the one its edit rewrites. With no turn
+      // before it (a thread that comes back) it starts one, and is the same item there.
       await sessions.send({
         id: waiting.id,
+        drawn: { itemId: waiting.id, turnId: randomUUID() },
         threadId,
         text: waiting.text,
         attachments: waiting.attachments,
         whenBusy: 'queue',
       });
+      after(at + 1);
     }
   }
 
@@ -847,7 +917,7 @@ export class CodeService {
       // Read again: messages written meanwhile wait behind the first one.
       const first = this.#require(threadId).pending ?? pending;
       preparation.handed = true;
-      this.#save({ ...this.#require(threadId), step: null, failure: null, pending: null });
+      const given = { ...this.#require(threadId), step: null, failure: null };
       const ready = Promise.resolve(branch).then(() => {
         const now = this.#store.workspace(threadId);
         // The thread may be gone by now, or its message may not have reached the tool.
@@ -864,7 +934,7 @@ export class CodeService {
           resetsAt: null,
         });
       }
-      if (first !== null) await this.#sendFirst(threadId, first);
+      await this.#give(given, first);
       handed();
       await ready;
     } catch (error) {
@@ -1062,7 +1132,7 @@ export class CodeService {
       archived: null,
       unread: null,
     });
-    const next = this.#save({
+    const inFolder: ThreadWorkspace = {
       ...workspace,
       kind: 'root',
       folder: project.path,
@@ -1072,11 +1142,9 @@ export class CodeService {
       state: 'ready',
       step: null,
       failure: null,
-      pending: null,
       changes: null,
-    });
-    if (workspace.pending !== null) await this.#sendFirst(threadId, workspace.pending);
-    return next;
+    };
+    return this.#give(inFolder, workspace.pending);
   }
 
   // ------------------------------------------- a folder that is made again
@@ -1273,8 +1341,7 @@ export class CodeService {
       }
       const current = this.#store.workspace(threadId);
       if (this.#stopped || current === null) return;
-      this.#save({ ...current, state: 'ready', step: null, pending: null });
-      if (current.pending !== null) await this.#sendFirst(threadId, current.pending);
+      await this.#give({ ...current, state: 'ready', step: null }, current.pending);
     } catch (error) {
       // Making it says its own failure in the thread; this is a message that did not go.
       if (!this.#stopped) {
