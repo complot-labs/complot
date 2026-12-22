@@ -59,15 +59,11 @@
   /* The number stands at the row's end, where every row's does; under the pointer the keys take it. */
   .code-waits {
     position: relative;
+    /* The number stays while its keys show, beside it: it is what the row is looked at for. */
     & > .ui-row-reveal {
       position: absolute;
       inset-block: 0;
-      inset-inline-end: var(--space-8);
-    }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .code-waits:is(:hover, :focus-within) > .ui-row-trail:not(.ui-row-reveal) {
-      visibility: hidden;
+      inset-inline-end: calc(var(--space-16) + 2ch);
     }
   }
 

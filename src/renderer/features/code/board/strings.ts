@@ -6,7 +6,9 @@ import { aLaHora, defineStrings } from '../../../../shared/i18n';
  */
 export const boardStrings = defineStrings({
   en: {
-    inProgress: 'In progress',
+    /** The command that opens the screen. */
+    showNeeds: 'Show what needs you',
+    seeAll: (count: number) => `See all ${count}`,
     needsYou: 'Needs you',
     ready: 'Ready to review',
     pulls: 'Pull requests',
@@ -92,7 +94,8 @@ export const boardStrings = defineStrings({
     nothingWaits: 'Nothing needs you',
   },
   es: {
-    inProgress: 'En curso',
+    showNeeds: 'Ver lo que requiere atención',
+    seeAll: (count: number) => `Ver las ${count}`,
     needsYou: 'Requiere atención',
     ready: 'Listo para revisar',
     pulls: 'Pull requests',

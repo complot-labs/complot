@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
 import { isNameless, subjectOf } from '../../../shared/own-words';
 import { panelToolOf } from '../../../shared/panel/words';
+import { plainLine } from '../../../shared/plain';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
   Attachment,
@@ -2673,7 +2674,9 @@ export class SessionEngine {
       else {
         // Never words the conversation folds: a notification said again shows as the notification.
         const shown = turnPreview(turn.lastText, toolItems, turn.ends);
-        if (shown !== '') record.preview = clip(shown, PREVIEW_LENGTH);
+        // Its marks go while its lines still stand: on one line a list's dash reads as a dash.
+        const plain = plainLine(shown);
+        if (plain !== '') record.preview = clip(plain, PREVIEW_LENGTH);
       }
       record.updatedAt = now;
       this.#store.saveThread(record);

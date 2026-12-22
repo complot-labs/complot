@@ -16,7 +16,7 @@
     display: grid;
     grid-template-columns:
       var(--icon) minmax(0, 1fr) minmax(0, 1fr) fit-content(calc(var(--space-48) * 3))
-      auto auto auto;
+      auto auto auto auto;
     column-gap: var(--space-12);
     align-content: start;
     width: 100%;
@@ -47,6 +47,9 @@
   .board-count {
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
+  }
+  .code-head-title > .board-count {
+    font-size: var(--type-ui);
   }
   .board-label-end {
     display: inline-flex;
@@ -153,12 +156,31 @@
     text-align: end;
     white-space: nowrap;
   }
+  /* Two columns down the whole screen: the look before, and the act. Each stands in its own. */
   .board-acts {
-    display: inline-flex;
+    display: grid;
+    grid-column: span 2 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    justify-content: end;
-    gap: var(--space-4);
+    column-gap: var(--space-4);
     padding-inline-start: var(--space-8);
+    & > * {
+      grid-column: 2;
+      justify-self: end;
+    }
+    & > .board-aside {
+      grid-row: 1;
+      grid-column: 1;
+    }
+  }
+  /* Nothing waits: said where they would stand, quietly. */
+  .board-none {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: var(--space-8);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
   }
 
   /* A question, open under its line: the thread's own card, in the thread's own width. */
@@ -171,7 +193,7 @@
   /* Narrow: why a line is there goes under its title, and the project steps out. */
   @container card (width < 820px) {
     .board-grid {
-      grid-template-columns: var(--icon) minmax(0, 1fr) auto auto auto;
+      grid-template-columns: var(--icon) minmax(0, 1fr) auto auto auto auto;
     }
     .board-hit {
       grid-column: 1 / span 2;

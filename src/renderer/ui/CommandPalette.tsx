@@ -8,6 +8,7 @@ import { Icon } from './Icon';
 import { Keycap } from './Keycap';
 import { runsIn } from './keys';
 import { useModalFlag } from './modal-state';
+import { useOverMain } from './over-main';
 import { arrangePalette, type PaletteEntry } from './palette-arrange';
 import { commandPalette } from './palette-store';
 import { StateMark } from './StateMark';
@@ -35,6 +36,7 @@ export function CommandPalette() {
   const listId = useId();
   // The palette dims nothing: it counts as open, not as a veil.
   useModalFlag(open, false);
+  const place = useOverMain(open);
 
   const recent = useSetting('palette.recent');
   // The section on screen: its commands lead, and only the keys that run in it are shown.
@@ -111,7 +113,7 @@ export function CommandPalette() {
     >
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" data-clear="" />
-        <Base.Viewport className="ui-dialog-viewport" data-placement="top">
+        <Base.Viewport className="ui-dialog-viewport" data-placement="top" style={place}>
           <Base.Popup
             className="ui-palette ui-glass"
             data-weight="thick"

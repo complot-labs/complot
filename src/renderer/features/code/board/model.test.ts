@@ -4,6 +4,7 @@ import type { RunGroup } from '../../../../shared/code-groups';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import type { Thread } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
+import type { PullRequestGlyph } from '../state';
 import { type Board, boardOf, cursorOf, nextNeed, waysHome } from './model';
 
 const NOW = new Date(2026, 5, 10, 15, 0).getTime();
@@ -38,7 +39,11 @@ const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary => (
 
 function board(
   made: Readonly<Record<string, Made>>,
-  rest: { groups?: RunGroup[]; continuing?: string[] } = {},
+  rest: {
+    groups?: RunGroup[];
+    continuing?: string[];
+    pullRequests?: Record<string, PullRequestGlyph>;
+  } = {},
 ): Board {
   const threads = new Map<string, Thread>();
   const workspaces = new Map<string, ThreadWorkspace>();
@@ -82,6 +87,7 @@ function board(
     workspaces,
     works,
     groups: new Map((rest.groups ?? []).map((group) => [group.id, group])),
+    pullRequests: new Map(Object.entries(rest.pullRequests ?? {})),
     continuing: new Set(rest.continuing ?? []),
     now: NOW,
   });
@@ -146,6 +152,30 @@ describe('everything in progress', () => {
     expect(fixed.needs).toEqual([]);
     expect(ids(fixed.ready).sort()).toEqual(['changed', 'committed']);
     expect(waysHome(fixed.ready[0] as Board['ready'][number], true)).toEqual(['push']);
+  });
+
+  it('offers nothing of a pull request while the agent is at work on it', () => {
+    const failed = pull({
+      checks: { state: 'failed', total: 1, passed: 0, failed: 1, pending: 0 },
+    });
+    const all = board({ a: { thread: { state: 'running' }, work: { pull: failed } } });
+    expect(ids(all.working)).toEqual(['a']);
+    expect(all.working[0]?.step).toBeNull();
+  });
+
+  it('knows of a pull request nobody has read yet, and never offers to open another', () => {
+    const all = board(
+      {
+        unsent: { workspace: { changes } },
+        sent: { work: { ahead: 2 } },
+        over: { work: { ahead: 2 } },
+      },
+      { pullRequests: { unsent: 'open', sent: 'open', over: 'closed' } },
+    );
+    expect(ids(all.pull)).toEqual(['sent']);
+    expect(ids(all.ready).sort()).toEqual(['over', 'unsent']);
+    const unsent = all.ready.find((line) => line.thread.id === 'unsent');
+    expect(waysHome(unsent as Board['ready'][number], true)).toEqual(['push']);
   });
 
   it('does not ask again about a failure that was sent, or a limit that lifts by itself', () => {

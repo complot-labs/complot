@@ -41,7 +41,7 @@ export function CodeBreadcrumb() {
     group !== undefined
       ? groupTitle(group, data.threads, s.newThread)
       : view.kind === 'board'
-        ? board.inProgress
+        ? board.needsYou
         : thread === undefined
           ? null
           : titleOf(thread, workspace, s.newThread);

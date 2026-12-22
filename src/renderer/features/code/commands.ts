@@ -159,7 +159,7 @@ commandPalette.register(
   },
   {
     id: 'code.board',
-    title: (language) => boardStrings[language].inProgress,
+    title: (language) => boardStrings[language].showNeeds,
     group: (language) => codeStrings[language].groupCode,
     icon: 'list-checks',
     shortcut: 'code.board',
@@ -414,6 +414,16 @@ commandPalette.addSource({
     const waiting = needs
       .slice(0, WAITING_SHOWN)
       .map((line) => toOpen(line, boardStrings[language].needsYou, lookOf(line), language));
+    if (needs.length > WAITING_SHOWN) {
+      waiting.push({
+        id: 'code.board.all',
+        title: boardStrings[language].seeAll(needs.length),
+        group: boardStrings[language].needsYou,
+        icon: 'list-checks',
+        shortcut: 'code.board',
+        run: toCode(() => openBoard()),
+      });
+    }
     if (!inCode()) return waiting;
     const waits = new Set(needs.map((line) => line.thread.id));
     const open = activeThreadId();

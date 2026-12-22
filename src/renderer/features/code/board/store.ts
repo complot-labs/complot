@@ -78,13 +78,15 @@ function boardFor(
 ): Board {
   // The day is part of it: what was merged yesterday leaves at midnight.
   const day = new Date().toDateString();
-  const key = [data.threads, data.workspaces, known, groups, continuations, day];
+  const { threads, workspaces, pullRequests } = data;
+  const key = [threads, workspaces, pullRequests, known, groups, continuations, day];
   if (last !== null && key.every((part, index) => part === last?.key[index])) return last.board;
   const board = boardOf({
     threads: data.threads,
     workspaces: data.workspaces,
     works: known,
     groups,
+    pullRequests: data.pullRequests,
     continuing: new Set(continuations.map((entry) => entry.threadId)),
     now: Date.now(),
   });
