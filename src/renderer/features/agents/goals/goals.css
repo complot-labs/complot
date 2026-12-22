@@ -373,6 +373,10 @@
   }
 
   /* ── What came of today's work ────────────────────────────────────────── */
+  /* Names of tasks are sentences: the box they are in is wider than the kit's. */
+  .ui-popover:has(> .gl-day) {
+    --popover-max-w: 480px;
+  }
   .gl-day {
     display: flex;
     flex-direction: column;
