@@ -84,6 +84,7 @@ export class Mover {
   /** Places whose body waits for its turn to show or to take its size. */
   #due: string[] = [];
   #frame = 0;
+  #breath = false;
   #rest: ReturnType<typeof setTimeout> | undefined;
   #late: ReturnType<typeof setTimeout> | undefined;
   /** The one with the keys goes first. */
@@ -297,9 +298,14 @@ export class Mover {
     } else if (this.#frame === 0) this.#frame = requestAnimationFrame(this.#next);
   }
 
-  /** One body a frame. */
+  /** One body every other frame: the one between is for the graphics card, which had the work too. */
   readonly #next = (): void => {
     this.#frame = 0;
+    this.#breath = !this.#breath;
+    if (this.#breath) {
+      this.#frame = requestAnimationFrame(this.#next);
+      return;
+    }
     const first = this.#due.indexOf(this.keys ?? '');
     if (first > 0) this.#due.unshift(...this.#due.splice(first, 1));
     for (let id = this.#due.shift(); id !== undefined; id = this.#due.shift()) {
