@@ -213,6 +213,14 @@
       contain-intrinsic-block-size: auto var(--th-size, 48px);
     }
   }
+  /*
+   * A section that comes back with a change of section: the browser remembers its finished rows
+   * as off screen and finds out one frame later that they are on it, so for that frame the
+   * conversation was empty. While it is fresh its rows are drawn without asking.
+   */
+  .shell-section[data-fresh] .th-item[data-settled] {
+    content-visibility: visible;
+  }
   .th-older {
     display: flex;
     align-items: center;

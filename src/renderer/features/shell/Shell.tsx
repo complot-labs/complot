@@ -12,6 +12,7 @@ import { SECTIONS, type Section } from '../../../shared/workspace';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
+import { MOTION } from '../../styles/motion';
 import { Row } from '../../ui/Row';
 import { Splitter } from '../../ui/Splitter';
 import { ShellBackdrop } from '../motif/backdrop/ShellBackdrop';
@@ -202,6 +203,12 @@ interface SectionFrameProps {
   readonly sidebarLabel: string;
 }
 
+/** Has the browser work out the boxes of a section put away. It draws none of them. */
+function layOutAway(section: HTMLElement | null): void {
+  if (section === null || !section.hidden) return;
+  for (const part of section.children) void part.querySelector<HTMLElement>('*')?.offsetHeight;
+}
+
 /**
  * One section's place in the window. What is in it is drawn when it changes, never because the
  * section comes or goes: its parts are the same elements in every phase of a switch.
@@ -218,18 +225,38 @@ const SectionFrame = memo(function SectionFrame({
   const sidebar = useMemo(() => (Sidebar === undefined ? null : <Sidebar />), [Sidebar]);
   const foot = useMemo(() => (Foot === undefined ? null : <Foot />), [Foot]);
   const main = useMemo(() => (Main === undefined ? null : <Main />), [Main]);
+  const frame = useRef<HTMLElement>(null);
+  const hidden = phase === 'hidden';
+  // Behind the section on screen, its boxes are worked out once while the window rests: the first
+  // change of section then finds them as every later one does.
+  useEffect(() => {
+    if (!hidden) return;
+    return afterFirstPicture(() => layOutAway(frame.current));
+  }, [hidden]);
+  // Shown again, its rows are drawn in its first frame (thread.css).
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (hidden || element === null) return;
+    element.setAttribute('data-fresh', '');
+    const timer = setTimeout(() => element.removeAttribute('data-fresh'), MOTION.swap);
+    return () => {
+      clearTimeout(timer);
+      element.removeAttribute('data-fresh');
+    };
+  }, [hidden]);
   const crossing = phase === 'in' || phase === 'out';
   return (
     // Everything drawn in a section knows which: its side panel is its own (`panelKeys`).
     <SectionContext value={section}>
       <section
+        ref={frame}
         id={`section-${section}`}
         role="tabpanel"
         aria-labelledby={`section-tab-${section}`}
         data-section={section}
         data-cross={crossing ? phase : undefined}
         data-back={crossing && back ? '' : undefined}
-        hidden={phase === 'hidden'}
+        hidden={hidden}
         className="shell-section"
       >
         <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
