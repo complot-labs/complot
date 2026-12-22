@@ -410,8 +410,16 @@
     position: fixed;
     z-index: var(--z-toast);
     top: 0;
-    left: var(--toast-left, var(--toast-clear));
-    right: var(--toast-right, var(--toast-clear));
+    /*
+     * Between what stands at the two ends of the bar (`toast-slot.ts`), and in the middle of the
+     * window, where the title is, for as long as the widest toast has its room there: each side
+     * keeps the larger of the two distances then, and only its own once the window is too narrow.
+     */
+    --l: var(--toast-left, var(--toast-clear));
+    --r: var(--toast-right, var(--toast-clear));
+    --side: min(max(var(--l), var(--r)), (100vw - var(--toast-w)) / 2);
+    left: max(var(--l), var(--side));
+    right: max(var(--r), var(--side));
     display: grid;
     grid-template: 100% / 100%;
     place-items: center;
