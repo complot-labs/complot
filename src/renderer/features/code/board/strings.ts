@@ -83,11 +83,6 @@ export const boardStrings = defineStrings({
     conflictsTitle: (base: string) => `This work conflicts with ${base}`,
     conflictsBody: (files: string) =>
       `Both changed ${files}. The agent can bring the two together in the thread’s worktree; nothing was merged.`,
-    /** Sent to the agent. */
-    resolveRequest: (base: string, files: string) =>
-      `Merge the local branch ${base} into this branch and resolve the conflicts, keeping the intent of both sides. They are in ${files}. Commit the merge when it is done. Do not push.`,
-    finishRequest:
-      'A merge or a rebase was left half done in this worktree. Look at where it stands, resolve what is left keeping the intent of both sides, and finish it with its commit. Do not push.',
 
     next: 'Next that needs you',
     nextShort: 'Next',
@@ -171,10 +166,6 @@ export const boardStrings = defineStrings({
     conflictsTitle: (base: string) => `Este trabajo tiene conflictos con ${base}`,
     conflictsBody: (files: string) =>
       `Los dos cambiaron ${files}. El agente puede unirlos en el worktree del hilo; no se fusionó nada.`,
-    resolveRequest: (base: string, files: string) =>
-      `Fusiona la rama local ${base} en esta rama y resuelve los conflictos, conservando la intención de los dos lados. Están en ${files}. Al terminar, el commit de la fusión queda hecho y sin push.`,
-    finishRequest:
-      'Quedó una fusión o un rebase a medias en este worktree. Mira en qué punto está, resuelve lo que falte conservando la intención de los dos lados y termina con su commit. No hagas push.',
 
     next: 'Siguiente que requiere atención',
     nextShort: 'Siguiente',

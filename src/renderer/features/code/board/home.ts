@@ -2,6 +2,8 @@
  * A thread's work going home on this computer: merged into its base without a pull request, and
  * taken back. The board's lines and the git action of the thread's header both use it.
  */
+
+import { appMessageStrings } from '../../../../shared/app-message/message';
 import { RpcError } from '../../../../shared/rpc/errors';
 import type { MergeBlock } from '../../../../shared/work';
 import { host } from '../../../lib/host';
@@ -132,8 +134,8 @@ export async function mergeHome(threadId: string): Promise<void> {
       confirmLabel: s.resolveWithAgent,
     });
     if (!resolve) return;
-    await send(threadId, s.resolveRequest(base, files.join(', '))).catch((reason: unknown) =>
-      failed(s.couldNot(messageOf(reason)), threadId),
+    await send(threadId, currentStrings(appMessageStrings).mergeBase(base, files.join(', '))).catch(
+      (reason: unknown) => failed(s.couldNot(messageOf(reason)), threadId),
     );
   }
 }

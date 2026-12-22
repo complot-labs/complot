@@ -1,5 +1,7 @@
+import { appMessageStrings } from '../../../../shared/app-message/message';
 import type { PullRequestDetail } from '../../../../shared/hosting';
 import { host } from '../../../lib/host';
+import { currentStrings } from '../../../lib/i18n';
 import type { ShipWords } from '../strings';
 import { type OpenWork, openWork, workIds, workRequest } from './next';
 
@@ -27,7 +29,7 @@ export async function workMessage(
         .catch(() => undefined),
     ),
   );
-  return workRequest(detail, work, logs, s);
+  return workRequest(detail, work, logs, currentStrings(appMessageStrings), s.someone);
 }
 
 /** Everything open on a pull request as that one message; null when nothing is. */

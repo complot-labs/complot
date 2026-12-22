@@ -1,4 +1,5 @@
 import type { DiffFile, DiffHunk, DiffLine, FileDiff } from '../../../../shared/git';
+import { mediaKindOf } from '../../../../shared/media';
 import { wordDiff } from '../../thread/diff';
 import { anchoredAt, type LineNote } from './notes';
 import { linesTaken, type Wrap, wrapOf } from './wrap';
@@ -38,12 +39,14 @@ export interface Metrics {
   readonly file: number;
   readonly hunk: number;
   readonly note: number;
+  /** A changed picture, seen in place of lines. */
+  readonly picture: number;
   readonly space: number;
   /** A kept review note under its lines. */
   readonly kept: number;
 }
 
-export type NoteKind = 'loading' | 'binary' | 'large' | 'deferred' | 'empty' | 'failed';
+export type NoteKind = 'loading' | 'binary' | 'picture' | 'large' | 'deferred' | 'empty' | 'failed';
 
 interface Base {
   readonly key: string;
@@ -251,7 +254,9 @@ export function buildRows(
         : model.state === 'deferred'
           ? 'deferred'
           : model.file.binary || diff?.binary
-            ? 'binary'
+            ? mediaKindOf(path) === 'image'
+              ? 'picture'
+              : 'binary'
             : diff === null
               ? 'loading'
               : diff.tooLarge
@@ -260,7 +265,10 @@ export function buildRows(
                   ? 'empty'
                   : null;
     if (instead !== null || diff === null) {
-      push({ ...base, kind: 'note', key: `n:${path}`, note: instead ?? 'loading' }, metrics.note);
+      push(
+        { ...base, kind: 'note', key: `n:${path}`, note: instead ?? 'loading' },
+        instead === 'picture' ? metrics.picture : metrics.note,
+      );
       onFile();
       return;
     }

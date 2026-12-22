@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FileChange, GitOperation, GitStatus, LineCounts } from '../../shared/git';
+import { isOpaqueFile } from '../../shared/media';
 import { letterToKind, type NumstatEntry, parseNumstat, parsePorcelainV2 } from './parse';
 import type { RepoPaths } from './repo';
 import type { GitRunner } from './runner';
@@ -203,6 +204,7 @@ export async function countUntracked(
 }
 
 async function countFile(file: string): Promise<Counted> {
+  if (isOpaqueFile(file)) return { added: null, removed: null, binary: true };
   try {
     const info = await stat(file);
     if (!info.isFile()) return { added: null, removed: null, binary: false };

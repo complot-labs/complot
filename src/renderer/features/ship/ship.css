@@ -975,12 +975,59 @@
   .ship-notice {
     align-items: center;
     gap: var(--space-8);
-    height: 40px;
     padding-inline: var(--space-12);
     color: var(--text-2);
     font-family: var(--font-ui);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    /* A changed picture: seen whole, whatever its own size, beside what it was before. */
+    &[data-note="picture"] {
+      align-items: flex-start;
+      padding-block: var(--space-8) var(--space-12);
+      & > .ui-btn {
+        margin-inline-start: auto;
+      }
+    }
+  }
+  .ship-pictures {
+    display: flex;
+    flex: 0 1 auto;
+    gap: var(--space-16);
+    min-width: 0;
+    height: 100%;
+  }
+  .ship-picture {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: var(--space-4);
+    align-items: flex-start;
+    min-width: 0;
+    height: 100%;
+  }
+  .ship-picture-side {
+    color: var(--text-3);
+  }
+  .ship-picture-open {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg-inset);
+    border: var(--hair) solid var(--line);
+    border-radius: var(--r-md);
+    cursor: zoom-in;
+    /* What its row has (`metrics.picture`), less the air and the word over it. */
+    & > img {
+      max-width: 100%;
+      max-height: 176px;
+    }
+  }
+  .ship-picture-side + .ship-picture-open > img {
+    max-height: 156px;
   }
 
   /* What floats over the lines: the offer to note a selection, and the note being written. */

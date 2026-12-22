@@ -23,7 +23,7 @@ const ORDER = [
 
 export interface PullSaid {
   readonly number: string;
-  /** The facts, by their code, in the order they matter; empty when it is over. */
+  /** The facts that still stand, by their code, in the order they matter; empty when it is over. */
   readonly facts: readonly (typeof ORDER)[number][];
   /** It was merged or closed: nothing before that asks for anything any more. */
   readonly over: 'merged' | 'closed' | null;

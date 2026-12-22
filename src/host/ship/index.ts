@@ -46,7 +46,7 @@ export default defineDomain('ship', {
       sessions: {
         thread: (params) => sessions.thread(params),
         send: (params) => sessions.send(params),
-        note: (threadId, notice) => sessions.note(threadId, notice),
+        note: (threadId, notice, replace) => sessions.note(threadId, notice, replace),
         updateThread: (params) => sessions.updateThread(params),
       },
       hosting: {

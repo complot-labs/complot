@@ -91,6 +91,12 @@ export function blockedWord(
   }
 }
 
+/** Whether a call was refused because nobody is signed in to the hosting service here. */
+export function signedOut(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'hosting.not_connected' || code === 'hosting.auth_failed';
+}
+
 /** A refused call to the hosting service, as one line that says what to do. */
 export function hostFailure(error: unknown, s: ShipWords): string {
   const failure = (typeof error === 'object' && error !== null ? error : {}) as {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { appMessageStrings } from '../../../../shared/app-message/message';
 import {
   CHECKS_START_MS,
   type CheckRun,
@@ -7,7 +8,16 @@ import {
   type ReviewThread,
 } from '../../../../shared/hosting';
 import { shipStrings } from '../strings';
-import { fixLabel, type NextInput, nextOf, openWork, workIds, workRequest, workSaid } from './next';
+import {
+  fixLabel,
+  type NextInput,
+  nextOf,
+  openWork,
+  wakeSaid,
+  workIds,
+  workRequest,
+  workSaid,
+} from './next';
 
 const s = shipStrings.en;
 const HEAD = 'a'.repeat(40);
@@ -96,6 +106,33 @@ const next = (pull: PullRequestDetail, overrides: Partial<NextInput> = {}) =>
     ...overrides,
   });
 
+describe('what the card says of the times the agent was woken', () => {
+  const lastWake = { at: 1, kind: 'checksFailed', what: 'test', headSha: HEAD } as const;
+  const watch = { effective: 'wake', wakes: 1, limit: 3, lastWake } as const;
+  const running = detail({
+    checks: { state: 'pending', total: 2, passed: 1, failed: 0, pending: 1 },
+  });
+
+  it('says it while what it was for has not passed, and nothing after', () => {
+    expect(wakeSaid(failing(), watch)).toBe('wake');
+    expect(wakeSaid(running, watch)).toBe('wake');
+    expect(wakeSaid(detail(), watch)).toBeNull();
+    expect(wakeSaid(failing(), { ...watch, lastWake: null })).toBeNull();
+    const asked = { ...watch, lastWake: { ...lastWake, kind: 'changesRequested' } } as const;
+    expect(wakeSaid(detail({ reviews: [review(1, 'ines', 'changesRequested')] }), asked)).toBe(
+      'wake',
+    );
+    expect(wakeSaid(detail({ reviews: [review(2, 'ines', 'approved')] }), asked)).toBeNull();
+  });
+
+  it('says the limit only while it keeps something from being fixed', () => {
+    const spent = { ...watch, wakes: 3 };
+    expect(wakeSaid(failing(), spent)).toBe('limit');
+    expect(wakeSaid(detail(), spent)).toBeNull();
+    expect(wakeSaid(failing(), { ...spent, effective: 'notify' })).toBe('wake');
+  });
+});
+
 describe('the next step of a pull request', () => {
   it('is a merge only when nothing stands in the way', () => {
     expect(next(detail())).toEqual({ kind: 'merge', work: null });
@@ -137,8 +174,17 @@ describe('the next step of a pull request', () => {
     const sent = { head: HEAD, ids: new Set(['check:run:test']) };
     expect(next(pull, { sent, busy: true })).toEqual({ kind: 'working' });
     // Woken by the app for this very commit, nobody has to hand it over.
-    expect(next(pull, { busy: true, woken: HEAD })).toEqual({ kind: 'working' });
-    expect(next(pull, { busy: true, woken: 'b'.repeat(40) })).toMatchObject({ kind: 'fix' });
+    const woken = { headSha: HEAD, kind: 'checksFailed' } as const;
+    expect(next(pull, { busy: true, woken })).toEqual({ kind: 'working' });
+    expect(next(pull, { busy: true, woken: { ...woken, headSha: 'b'.repeat(40) } })).toMatchObject({
+      kind: 'fix',
+      again: false,
+    });
+    // It ended without a commit: what the app handed over by itself is not offered as new.
+    expect(next(pull, { woken })).toMatchObject({ kind: 'fix', again: true });
+    expect(next(pull, { woken: { ...woken, kind: 'changesRequested' } })).toMatchObject({
+      again: false,
+    });
     // The agent works on something else and nothing was handed over: the work is still the step.
     expect(next(pull, { busy: true })).toMatchObject({ kind: 'fix' });
     expect(next(pull, { sent, plan: { action: 'commitPush' } })).toEqual({
@@ -264,7 +310,8 @@ describe('the message that asks for all of it', () => {
       pull,
       openWork(pull, 'pat', new Set()),
       new Map([['run:test', `${'x'.repeat(5000)}\nexpected 1 to be 2\n\`\`\`\n`]]),
-      s,
+      appMessageStrings.en,
+      s.someone,
     );
     expect(text).toContain('pull request #7 (https://github.com/acme/widgets/pull/7)');
     expect(text).toContain(

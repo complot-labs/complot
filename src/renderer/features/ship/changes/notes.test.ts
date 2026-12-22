@@ -14,7 +14,15 @@ import {
 } from './notes';
 import { buildRows, type FileModel, linesOf, type Metrics, type Row } from './rows';
 
-const METRICS: Metrics = { line: 19, file: 36, hunk: 28, note: 40, space: 12, kept: 32 };
+const METRICS: Metrics = {
+  line: 19,
+  file: 36,
+  hunk: 28,
+  note: 40,
+  picture: 200,
+  space: 12,
+  kept: 32,
+};
 
 const line = (
   kind: DiffLine['kind'],

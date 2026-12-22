@@ -130,7 +130,12 @@ function world(options: { typingQuietMs?: number } = {}): World {
         // The engine publishes the message as an item of the thread.
         user(threadId, text, null);
       },
-      note: (threadId, notice) => {
+      note: (threadId, notice, replace) => {
+        const at = replace == null ? -1 : Number(replace.slice('note-'.length)) - 1;
+        if (state.notes[at] !== undefined) {
+          state.notes[at] = { threadId, notice };
+          return `note-${at + 1}`;
+        }
         state.notes.push({ threadId, notice });
         return `note-${state.notes.length}`;
       },
@@ -240,6 +245,31 @@ describe('the watch in a thread', () => {
     expect(w.acted).toMatchObject([{ kind: 'checksFailed', did: 'notified', held: null }]);
   });
 
+  it('says in its own place that what a notice told of is over', async () => {
+    const w = world();
+    w.notice(failed);
+    w.notice({ kind: 'conflicts' });
+    w.notice(changes);
+    w.notice({ kind: 'conflictsGone' });
+    w.notice({ kind: 'checksPassed' });
+    await settle();
+    expect(w.notes.map(({ notice }) => [notice.level, notice.code, notice.text])).toEqual([
+      ['info', 'pullRequest.checksPassNow', 'Checks failed on pull request #7 and pass now'],
+      [
+        'info',
+        'pullRequest.conflictsGone',
+        'Pull request #7 had conflicts with main, resolved since',
+      ],
+      ['warn', 'pullRequest.changesRequested', 'sam requested changes on pull request #7'],
+    ]);
+    // Once: what comes next is said again, and a state nobody was told of ends in silence.
+    w.notice({ kind: 'conflictsGone' });
+    w.notice({ kind: 'conflicts' });
+    expect(w.notes).toHaveLength(4);
+    w.notice({ kind: 'merged' });
+    expect(w.notes[3]?.notice.code).toBe('pullRequest.conflictsGone');
+  });
+
   it('writes nothing when the watch is off, for the setting and for one thread', async () => {
     const w = world();
     w.settings.watch = 'off';
@@ -266,16 +296,16 @@ describe('the watch in a thread', () => {
     w.notice(failed);
     await settle();
     expect(w.sent).toHaveLength(1);
-    expect(w.sent[0]?.text).toContain('Checks failed on pull request #7');
-    expect(w.sent[0]?.text).toContain('Failed: unit tests');
+    expect(w.sent[0]?.text).toContain('This is open on pull request #7');
+    expect(w.sent[0]?.text).toContain('The check “unit tests” fails');
     expect(w.sent[0]?.text).toContain('expected 1 to be 2');
     expect(w.notes).toEqual([]);
     expect(w.acted).toMatchObject([{ kind: 'checksFailed', did: 'woke' }]);
 
     w.notice(changes);
     await settle();
-    expect(w.sent[1]?.text).toContain('sam requested changes on pull request #7');
-    expect(w.sent[1]?.text).toContain('Rename it');
+    expect(w.sent[1]?.text).toContain('sam reviewed it');
+    expect(w.sent[1]?.text).toContain('> Rename it');
     expect(w.watch.state('t1').wakes).toBe(2);
     // What it was last woken for is kept, and outlives a change of the mode.
     const last = { kind: 'changesRequested', what: 'sam', headSha: pullRequest.headSha };

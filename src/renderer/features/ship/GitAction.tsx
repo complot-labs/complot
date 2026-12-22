@@ -1,6 +1,7 @@
 import { Counts } from './Counts';
 import './ship.css';
 import { useEffect, useRef, useState } from 'react';
+import { appMessageStrings } from '../../../shared/app-message/message';
 import type { CommitMessage, ShipPlan } from '../../../shared/git';
 import { checksSettleIn } from '../../../shared/hosting';
 import { RpcError } from '../../../shared/rpc/errors';
@@ -153,6 +154,7 @@ interface ActionProps {
 
 function Action({ threadId, folder, projectId }: ActionProps) {
   const s = useStrings(shipStrings);
+  const asked = useStrings(appMessageStrings);
   const state = useFolder(folder);
   const choices = useSetting('ship.defaultBranch');
   const pr = useThreadPullRequest(threadId);
@@ -355,13 +357,13 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   const askSync = (): void => {
     if (plan === null) return;
-    target?.send(s.syncRequest(plan.facts.branch ?? '', plan.facts.upstream ?? ''));
+    target?.send(asked.sync(plan.facts.branch ?? '', plan.facts.upstream ?? ''));
     toast({ text: s.sentToAgent });
   };
 
   const askAgent = (): void => {
     if (plan === null) return;
-    target?.send(resolveWords(plan.facts, s));
+    target?.send(resolveWords(plan.facts, asked));
     toast({ text: s.sentToAgent });
   };
 

@@ -88,7 +88,12 @@ export function NextCard(props: NextCardProps) {
   function lookOf(next: Exclude<NextStep, { kind: 'none' }>, p: NextCardProps): Look {
     const { checks } = detail;
     const waits = p.busy !== null;
-    const progress = checks.total > 0 ? s.checksOf(checks.passed, checks.total) : undefined;
+    const allPassed = checks.total > 0 && checks.passed === checks.total;
+    const progress = allPassed
+      ? s.allPassed(checks.total)
+      : checks.total > 0
+        ? s.checksOf(checks.passed, checks.total)
+        : undefined;
     const github = (
       <Button
         variant="outline"
@@ -221,10 +226,7 @@ export function NextCard(props: NextCardProps) {
           glyph: 'circle-check',
           tone: 'ok',
           title: s.nextReady,
-          detail: [
-            checks.total > 0 && checks.passed === checks.total ? s.allPassed(checks.total) : null,
-            approvers(detail, s),
-          ]
+          detail: [allPassed ? s.allPassed(checks.total) : null, approvers(detail, s)]
             .filter((part) => part !== null)
             .join(' · '),
           action: (

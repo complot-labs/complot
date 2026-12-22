@@ -1,17 +1,19 @@
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type AppMessage, readAppMessage } from '../../../shared/app-message/message';
 import { readChecksMessage } from '../../../shared/checks-message/message';
 import { mediaKindOf } from '../../../shared/media';
 import { ownWords } from '../../../shared/own-words';
 import type { Attachment } from '../../../shared/sessions';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { CopyButton } from '../../ui/CopyButton';
-import { Icon } from '../../ui/Icon';
+import { Icon, type IconName } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MiddleTruncate } from '../../ui/Row';
 import { endingOf, FileTile, PictureTile } from '../../ui/Tile';
 import { keptTile } from '../../ui/tile-memory';
 import { ChecksNote } from '../code/checks/ChecksNote';
+import { appMessageLine } from './app-message';
 import { useThread } from './context';
 import { formatClock } from './format';
 import { type Handoff, handoffOf } from './handoff';
@@ -159,21 +161,31 @@ function FileChip({ attachment }: { readonly attachment: Extract<Attachment, { k
   );
 }
 
-/**
- * The app's own brief that carried the conversation over from another tool: one quiet line,
- * "Continued from OpenCode", that opens to the brief read as text, never as raw Markdown.
- */
-function HandoffLine({ text, handoff }: { readonly text: string; readonly handoff: Handoff }) {
-  const s = useStrings(threadStrings);
+interface AppLineProps {
+  readonly icon: IconName;
+  readonly name: string;
+  readonly holds?: string | null;
+  /** All the tool got, read as text once opened, never as raw Markdown. */
+  readonly text: string;
+}
+
+/** A message the app wrote for the tool: one quiet line that says what it is and opens to it. */
+function AppLine({ icon, name, holds = null, text }: AppLineProps) {
   const [open, setOpen] = useState(false);
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} className="th-work th-group th-handoff">
       <Collapsible.Trigger className="th-row" data-group="">
         <span className="th-row-lead">
-          <Icon name="arrow-left-right" size={14} className="th-glyph" />
+          <Icon name={icon} size={14} className="th-glyph" />
           <Icon name="chevron-right" size={12} className="th-chevron" />
         </span>
-        <span className="th-row-name">{s.continuedFrom(handoff.from)}</span>
+        <span className="th-row-name">{name}</span>
+        {holds !== null && (
+          <span className="th-row-target">
+            <i aria-hidden="true">·</i>
+            {holds}
+          </span>
+        )}
       </Collapsible.Trigger>
       <Collapsible.Panel className="th-panel">
         <div className="th-detail th-handoff-brief">
@@ -182,6 +194,23 @@ function HandoffLine({ text, handoff }: { readonly text: string; readonly handof
       </Collapsible.Panel>
     </Collapsible.Root>
   );
+}
+
+/** The brief that carried the conversation over from another tool: "Continued from OpenCode". */
+function HandoffLine({ text, handoff }: { readonly text: string; readonly handoff: Handoff }) {
+  const s = useStrings(threadStrings);
+  return <AppLine icon="arrow-left-right" name={s.continuedFrom(handoff.from)} text={text} />;
+}
+
+/**
+ * What the app sent the agent for the person: what is open on a pull request, conflicts to
+ * resolve. "Sent from pull request #7 · test · 1 review", never as lines of their own words.
+ */
+function SentLine({ text, message }: { readonly text: string; readonly message: AppMessage }) {
+  const s = useStrings(threadStrings);
+  const { name, holds } = appMessageLine(message, s);
+  const icon = message.kind === 'pull' ? 'git-pull-request' : 'git-merge';
+  return <AppLine icon={icon} name={name} holds={holds} text={text} />;
 }
 
 /** What the person attached, above their words: pictures as pictures, lines as cards, files by name. */
@@ -233,8 +262,10 @@ export const UserMessage = memo(function UserMessage({
   const handoff = handoffOf(text);
   // The failed checks "Send to agent" handed over: drawn as a card, the text kept for the copy.
   const checks = useMemo(() => readChecksMessage(text), [text]);
+  const sent = useMemo(() => readAppMessage(text), [text]);
   const measured =
     handoff === null &&
+    sent === null &&
     checks === null &&
     (words.length >= MEASURE_FROM || words.split('\n').length > FOLD_LINES);
 
@@ -255,6 +286,7 @@ export const UserMessage = memo(function UserMessage({
   }, [measured]);
 
   if (handoff !== null) return <HandoffLine text={text} handoff={handoff} />;
+  if (sent !== null && attachments.length === 0) return <SentLine text={text} message={sent} />;
   return (
     <div className="th-user" data-enter={entering ? '' : undefined}>
       {from !== null && <span className="th-user-from">{s.messageFrom(from)}</span>}

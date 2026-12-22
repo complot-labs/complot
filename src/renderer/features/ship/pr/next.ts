@@ -1,3 +1,4 @@
+import { type AppMessageWords, writePullAsk } from '../../../../shared/app-message/message';
 import type { ShipPlan } from '../../../../shared/git';
 import {
   blockedReason,
@@ -9,6 +10,7 @@ import {
   type ReviewComment,
   type ReviewThread,
 } from '../../../../shared/hosting';
+import type { LastWake, ThreadWatch } from '../../../../shared/ship';
 import type { ShipWords } from '../strings';
 
 /**
@@ -125,6 +127,31 @@ function blocks(work: OpenWork, detail: PullRequestDetail): boolean {
 
 const some = (work: OpenWork): boolean => workIds(work).length > 0;
 
+/** Whether waking the agent for this gave it all that is open: only checks, or only reviews. */
+function carried(work: OpenWork, kind: LastWake['kind']): boolean {
+  if (work.conflicts || work.threads.length + work.comments.length > 0) return false;
+  return (kind === 'checksFailed' ? work.reviews : work.checks).length === 0;
+}
+
+/**
+ * What the card still says of the times the agent was woken. Once everything passed, an old wake
+ * and a limit that was reached say nothing any more.
+ */
+export function wakeSaid(
+  detail: PullRequestDetail,
+  watch: Pick<ThreadWatch, 'lastWake' | 'wakes' | 'limit' | 'effective'>,
+): 'limit' | 'wake' | null {
+  if (detail.state !== 'open') return null;
+  const { failed, pending } = detail.checks;
+  const asked = askedBy(detail, null).length > 0;
+  if (watch.effective === 'wake' && watch.wakes >= watch.limit && (failed > 0 || asked)) {
+    return 'limit';
+  }
+  if (watch.lastWake === null) return null;
+  const stands = watch.lastWake.kind === 'checksFailed' ? failed + pending > 0 : asked;
+  return stands ? 'wake' : null;
+}
+
 export type NextStep =
   /** Something changed here and is not in the pull request yet: the git action's own next step. */
   | { readonly kind: 'ship'; readonly action: 'commitPush' | 'push' }
@@ -158,8 +185,8 @@ export interface NextInput {
   readonly busy: boolean;
   /** What was handed to it from here, and the commit the head stood at then. */
   readonly sent: { readonly head: string; readonly ids: ReadonlySet<string> } | null;
-  /** The commit the app last woke the agent for by itself. */
-  readonly woken: string | null;
+  /** What the app last woke the agent for by itself, and the commit it was for. */
+  readonly woken: Pick<LastWake, 'headSha' | 'kind'> | null;
   /** The next step of the thread's own folder. Null: it has none (removed, not read yet). */
   readonly plan: Pick<ShipPlan, 'action'> | null;
   /** A merge already waits for the checks. */
@@ -177,9 +204,13 @@ export function nextOf(input: NextInput): NextStep {
   // Since the head moved, what was handed over before is done as far as anyone here can tell.
   const moved = sent !== null && sent.head !== detail.headSha;
   const work = openWork(detail, input.self, moved ? sent.ids : new Set());
+  // What the app handed over by itself was handed over too: it is not offered as if it were new.
+  const woken = input.woken?.headSha === detail.headSha ? input.woken.kind : null;
   const again =
-    sent !== null && !moved && some(work) && workIds(work).every((id) => sent.ids.has(id));
-  const has = again || (sent !== null && !moved && !some(work)) || input.woken === detail.headSha;
+    some(work) &&
+    ((sent !== null && !moved && workIds(work).every((id) => sent.ids.has(id))) ||
+      (woken !== null && carried(work, woken)));
+  const has = again || (sent !== null && !moved && !some(work)) || woken !== null;
   if (input.busy && has) return { kind: 'working' };
 
   if (!input.busy && (plan?.action === 'commitPush' || plan?.action === 'push')) {
@@ -285,73 +316,44 @@ export function fixLabel(work: OpenWork, again: boolean, s: ShipWords): string {
   return work.conflicts ? s.resolveWithAgent : s.fixWithAgent;
 }
 
-const quoted = (text: string): string =>
-  text
-    .trim()
-    .split('\n')
-    .map((line) => `> ${line}`.trimEnd())
-    .join('\n');
-
-/** A fence longer than any run of backticks inside what it holds. */
-export function fenced(text: string): string {
-  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
-  const fence = '`'.repeat(longest + 1);
-  return `${fence}\n${text}\n${fence}`;
-}
-
 /** The most of one check's log that goes along: its end is where it says what failed. */
 const LOG_TAIL = 4000;
 
 /**
- * Everything open as one message to the agent: each failed check with the end
- * of its log, each thing a reviewer said with where they said it, a conflict.
- * What other people wrote is quoted, and says who wrote it.
+ * Everything open as one message to the agent: each failed check with the end of its log, each
+ * thing a reviewer said with where they said it, a conflict. `shared/app-message` writes it, and
+ * the thread reads it back as one line.
  */
 export function workRequest(
   detail: PullRequestDetail,
   work: OpenWork,
   logs: ReadonlyMap<string, string>,
-  s: ShipWords,
+  words: AppMessageWords,
+  someone: string,
 ): string {
-  // Plain text: a message shows what was typed, so no mark is written that would be read as one.
-  const items: { readonly head: string; readonly body: string }[] = [];
-  if (work.conflicts) items.push({ head: s.workConflicts(detail.baseBranch), body: '' });
-  for (const check of work.checks) {
-    const log = logs.get(check.id)?.trim() ?? '';
-    items.push({
-      head:
-        check.url === null ? s.workCheck(check.name) : `${s.workCheck(check.name)}: ${check.url}`,
-      body: log === '' ? '' : fenced(log.slice(-LOG_TAIL)),
-    });
-  }
-  for (const review of work.reviews) {
-    items.push({
-      head: s.workReview(review.author ?? s.someone),
-      body: review.body.trim() === '' ? '' : quoted(review.body),
-    });
-  }
-  for (const thread of work.threads) {
-    const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
-    const first = thread.comments[0];
-    const said =
-      thread.comments.length === 1
-        ? (first?.body ?? '')
-        : thread.comments
-            .map((comment) => `${comment.author ?? s.someone}: ${comment.body}`)
-            .join('\n\n');
-    items.push({ head: s.workThread(first?.author ?? s.someone, where), body: quoted(said) });
-  }
-  for (const comment of work.comments) {
-    items.push({ head: s.workComment(comment.author ?? s.someone), body: quoted(comment.body) });
-  }
-  const parts = [
-    s.workIntro(detail.number, detail.url),
-    ...items.map(({ head, body }, index) =>
-      [items.length === 1 ? head : `${index + 1}. ${head}`, body]
-        .filter((part) => part !== '')
-        .join('\n'),
-    ),
-  ];
-  parts.push(s.workEnd);
-  return parts.join('\n\n');
+  return writePullAsk(
+    {
+      number: detail.number,
+      url: detail.url,
+      conflicts: work.conflicts ? detail.baseBranch : null,
+      checks: work.checks.map(({ id, name, url }) => ({
+        name,
+        url,
+        log: (logs.get(id)?.trim() ?? '').slice(-LOG_TAIL),
+      })),
+      reviews: work.reviews.map(({ author, body }) => ({ author: author ?? someone, body })),
+      threads: work.threads.map(({ path, line, comments }) => ({
+        author: comments[0]?.author ?? someone,
+        where: line === null ? path : `${path}:${line}`,
+        body:
+          comments.length === 1
+            ? (comments[0]?.body ?? '')
+            : comments
+                .map((comment) => `${comment.author ?? someone}: ${comment.body}`)
+                .join('\n\n'),
+      })),
+      comments: work.comments.map(({ author, body }) => ({ author: author ?? someone, body })),
+    },
+    words,
+  );
 }

@@ -1,4 +1,5 @@
 import type { Logger } from '../../node/log';
+import { appMessageStrings, type PullAsk, writePullAsk } from '../../shared/app-message/message';
 import type { RepoInfo } from '../../shared/git';
 import type { PullRequestLink, RepoRef, WatchNotice } from '../../shared/hosting';
 import type { Language } from '../../shared/i18n';
@@ -53,6 +54,11 @@ export const shipMigrations: readonly Migration[] = [
     name: 'add-last-wake',
     up: 'ALTER TABLE ship_threads ADD COLUMN last_wake TEXT;',
   },
+  {
+    // The notices of a state that still stands (`OpenNote[]`), rewritten when it ends.
+    name: 'add-open-notes',
+    up: 'ALTER TABLE ship_threads ADD COLUMN open_notes TEXT;',
+  },
 ];
 
 export interface WatchSessions {
@@ -63,7 +69,8 @@ export interface WatchSessions {
     attachments: readonly [];
     whenBusy: 'queue';
   }): Promise<unknown>;
-  note(threadId: string, notice: Notice): string;
+  /** With `replace`, rewrites that notice instead. Returns the item id. */
+  note(threadId: string, notice: Notice, replace?: string | null): string;
   updateThread(params: {
     id: string;
     title: null;
@@ -114,6 +121,18 @@ interface Row {
   wakes: number;
   last_wake: string | null;
 }
+
+/** A notice that says how the pull request stands: it is rewritten once that is no longer so. */
+interface OpenNote {
+  /** The notice's item in the thread. */
+  readonly item: string;
+  /** The pull request, as the notice's subject names it. */
+  readonly pull: string;
+  readonly kind: 'checksFailed' | 'conflicts';
+}
+
+/** Older ones than this many keep the words they were written with. */
+const OPEN_NOTES_KEPT = 20;
 
 interface PendingWake {
   readonly notice: WatchNotice;
@@ -250,15 +269,16 @@ export class ShipWatch {
         const names = event.failed.map((check) => check.name).join(', ');
         if (mode === 'off') return;
         if (mode === 'wake' && watch.wakes < watch.limit) {
-          const lines = [s.wakeChecks(number, pullRequest.url)];
-          for (const check of event.failed.slice(0, 10)) {
-            lines.push('', s.wakeCheck(check.name));
-            if (check.url !== null) lines.push(check.url);
-            if (check.excerpt !== null && check.excerpt.trim() !== '') {
-              lines.push('```', clip(check.excerpt.trim(), 3000), '```');
-            }
-          }
-          this.#wake(notice, lines.join('\n'));
+          this.#wake(
+            notice,
+            this.#ask(notice, {
+              checks: event.failed.slice(0, 10).map(({ name, url, excerpt }) => ({
+                name,
+                url,
+                log: clip(excerpt?.trim() ?? '', 3000),
+              })),
+            }),
+          );
           return;
         }
         const held = mode === 'wake';
@@ -275,11 +295,8 @@ export class ShipWatch {
         const reviewer = event.reviewer ?? s.someone;
         if (mode === 'off') return;
         if (mode === 'wake' && watch.wakes < watch.limit) {
-          const lines = [s.wakeReview(number, pullRequest.url, reviewer)];
-          if (event.body.trim() !== '') {
-            lines.push('', s.wakeReviewBody, clip(event.body.trim(), 4000));
-          }
-          this.#wake(notice, lines.join('\n'));
+          const body = clip(event.body.trim(), 4000);
+          this.#wake(notice, this.#ask(notice, { reviews: [{ author: reviewer, body }] }));
           return;
         }
         const held = mode === 'wake';
@@ -298,11 +315,20 @@ export class ShipWatch {
         if (mode === 'off') return;
         this.#notify(notice, 'conflicts', 'warn', s.conflicts(number, pullRequest.baseBranch));
         return;
+      case 'conflictsGone':
+        this.#ended(notice, 'conflicts');
+        return;
+      case 'checksPassed':
+        // Passing checks show in the pull request view; what the thread said of them ends here.
+        this.#ended(notice, 'checksFailed');
+        return;
       case 'newComments':
         if (mode === 'off') return;
         this.#notify(notice, 'newComments', 'info', s.newComments(number, event.comments.length));
         return;
       case 'merged':
+        // It merged: whatever stood in its way was settled.
+        this.#ended(notice, 'conflicts');
         void this.#afterMerge(notice, thread, mode);
         return;
       case 'closed':
@@ -310,7 +336,7 @@ export class ShipWatch {
         this.#note(notice.threadId, 'info', 'pullRequest.closed', s.closed(number), notice);
         return;
       default:
-        // Passing checks and approvals show in the pull request view; the thread stays quiet.
+        // Approvals show in the pull request view; the thread stays quiet.
         return;
     }
   }
@@ -334,22 +360,70 @@ export class ShipWatch {
     code: string,
     text: string,
     notice: Pick<WatchNotice, 'repo' | 'number'>,
-  ): void {
+    replace: string | null = null,
+  ): string | null {
     try {
-      this.#o.sessions.note(threadId, {
-        level,
-        code,
-        text,
-        resetsAt: null,
-        action: null,
-        subject: {
-          kind: 'pullRequest',
-          id: `${notice.repo.owner}/${notice.repo.name}#${notice.number}`,
+      return this.#o.sessions.note(
+        threadId,
+        {
+          level,
+          code,
+          text,
+          resetsAt: null,
+          action: null,
+          subject: { kind: 'pullRequest', id: pullId(notice) },
         },
-      });
+        replace,
+      );
     } catch (error) {
       this.#o.log.warn('a pull request notice was not written', { error: message(error) });
+      return null;
     }
+  }
+
+  #openNotes(threadId: string): OpenNote[] {
+    const row = this.#o.db
+      .prepare('SELECT open_notes FROM ship_threads WHERE thread_id = ?')
+      .get(threadId) as { open_notes: string | null } | undefined;
+    try {
+      const kept: unknown = JSON.parse(row?.open_notes ?? '[]');
+      return Array.isArray(kept) ? (kept as OpenNote[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  #keepNotes(threadId: string, notes: readonly OpenNote[]): void {
+    this.#o.db
+      .prepare(
+        `INSERT INTO ship_threads (thread_id, updated_at, open_notes) VALUES (?, ?, ?)
+         ON CONFLICT(thread_id) DO UPDATE SET open_notes = excluded.open_notes`,
+      )
+      .run(
+        threadId,
+        this.#now(),
+        notes.length === 0 ? null : JSON.stringify(notes.slice(-OPEN_NOTES_KEPT)),
+      );
+  }
+
+  /** What a notice says still stood, and no longer does: it says so, in its own place. */
+  #ended(notice: WatchNotice, kind: OpenNote['kind']): void {
+    const notes = this.#openNotes(notice.threadId);
+    const ours = (note: OpenNote): boolean => note.kind === kind && note.pull === pullId(notice);
+    if (!notes.some(ours)) return;
+    const s = shipStrings[this.#o.settings.language()];
+    const text =
+      kind === 'conflicts'
+        ? s.conflictsGone(notice.number, notice.pullRequest.baseBranch)
+        : s.checksPassNow(notice.number);
+    const code = kind === 'conflicts' ? 'pullRequest.conflictsGone' : 'pullRequest.checksPassNow';
+    for (const note of notes.filter(ours)) {
+      this.#note(notice.threadId, 'info', code, text, notice, note.item);
+    }
+    this.#keepNotes(
+      notice.threadId,
+      notes.filter((note) => !ours(note)),
+    );
   }
 
   #notify(
@@ -359,7 +433,11 @@ export class ShipWatch {
     text: string,
     held = false,
   ): void {
-    this.#note(notice.threadId, level, `pullRequest.${kind}`, text, notice);
+    const item = this.#note(notice.threadId, level, `pullRequest.${kind}`, text, notice);
+    if (item !== null && (kind === 'checksFailed' || kind === 'conflicts')) {
+      const open: OpenNote = { item, pull: pullId(notice), kind };
+      this.#keepNotes(notice.threadId, [...this.#openNotes(notice.threadId), open]);
+    }
     void this.#o.sessions
       .updateThread({
         id: notice.threadId,
@@ -381,6 +459,23 @@ export class ShipWatch {
       held: held ? 'limit' : null,
       at: this.#now(),
     });
+  }
+
+  /** What a wake says: the same message as a press on the pull request's card. */
+  #ask(notice: WatchNotice, what: Partial<Pick<PullAsk, 'checks' | 'reviews'>>): string {
+    return writePullAsk(
+      {
+        number: notice.number,
+        url: notice.pullRequest.url,
+        conflicts: null,
+        checks: [],
+        reviews: [],
+        threads: [],
+        comments: [],
+        ...what,
+      },
+      appMessageStrings[this.#o.settings.language()],
+    );
   }
 
   /** Sends the details to the coding tool, once the person has stopped writing there. */
@@ -619,6 +714,11 @@ export class ShipWatch {
       }
     }
   }
+}
+
+/** `acme/widgets#7`, as a notice's subject names it. */
+function pullId({ repo, number }: Pick<WatchNotice, 'repo' | 'number'>): string {
+  return `${repo.owner}/${repo.name}#${number}`;
 }
 
 function readWake(text: string | null): LastWake | null {

@@ -113,14 +113,6 @@ export const shipStrings = defineStrings({
     abort: 'Abort',
     aborted: (operation: string) => `The ${operation} was aborted`,
     folderBusy: 'The agent is working in this folder',
-    resolveHere: (operation: string | null) =>
-      operation === null
-        ? 'There are unresolved conflicts in this folder. Resolve them, keeping the intent of both sides.'
-        : `There is a ${operation} in progress in this folder with unresolved conflicts. Resolve them, keeping the intent of both sides, and finish the ${operation}.`,
-    finishHere: (operation: string) =>
-      `There is a ${operation} in progress in this folder with no conflicts left. Check that it is right and finish the ${operation}.`,
-    syncRequest: (branch: string, upstream: string) =>
-      `The branch ${branch} has diverged from ${upstream}. Bring in the remote commits (rebase or merge), resolve any conflicts, and leave the branch ready to push.`,
 
     // Failures: what failed, and what to do.
     failed: 'It did not finish',
@@ -230,7 +222,6 @@ export const shipStrings = defineStrings({
     noChangesUncommitted: 'Everything is committed',
     noChangesBranch: 'This branch has no commits of its own',
     noChangesCommit: 'This commit changed no files',
-    noCommits: 'No commits yet',
     noMatches: 'No file matches',
     loadFailed: 'The changes could not be read',
     retry: 'Try again',
@@ -255,6 +246,9 @@ export const shipStrings = defineStrings({
     statusCopied: 'Copied',
     statusTypeChanged: 'Type changed',
     binaryFile: 'Binary file',
+    // Over the two sides of a changed picture.
+    pictureBefore: 'Before',
+    pictureAfter: 'After',
     tooLarge: (size: string) => `Large diff (${size})`,
     linesCount: (count: number) => `${count.toLocaleString('en')} lines`,
     loadAnyway: 'Load it',
@@ -366,15 +360,6 @@ export const shipStrings = defineStrings({
     failedChecks: (count: number) => (count === 1 ? '1 failed check' : `${count} failed checks`),
     reviewsCount: (count: number) => (count === 1 ? '1 review' : `${count} reviews`),
     commentsCount: (count: number) => (count === 1 ? '1 comment' : `${count} comments`),
-    // Everything open on the pull request, as one message to the agent.
-    workIntro: (number: number, url: string) => `This is open on pull request #${number} (${url}).`,
-    workConflicts: (base: string) =>
-      `It has conflicts with ${base}. Bring ${base} into this branch and resolve them, keeping the intent of both sides.`,
-    workCheck: (name: string) => `The check “${name}” fails`,
-    workReview: (author: string) => `${author} reviewed it`,
-    workThread: (author: string, where: string) => `${author} on ${where}`,
-    workComment: (author: string) => `${author} commented`,
-    workEnd: 'Address it, then commit and push to the same branch.',
     sentToAgent: 'Sent to the agent',
     checkPage: 'Open the check on GitHub',
     conversation: 'Conversation',
@@ -420,6 +405,8 @@ export const shipStrings = defineStrings({
         : `${method} into ${base}. A new commit cancels it.`,
     keepOpen: 'Do not merge',
     moreChecks: (count: number) => (count === 1 ? '1 more check' : `${count} more checks`),
+    // The folded list when none of them needs a look.
+    checksCount: (count: number) => (count === 1 ? '1 check' : `${count} checks`),
     moreOnPr: 'More',
     copyLink: 'Copy link',
     linkCopied: 'Link copied',
@@ -586,14 +573,6 @@ export const shipStrings = defineStrings({
     abort: 'Abortar',
     aborted: (operation: string) => `Se abortó el ${operation}`,
     folderBusy: 'El agente está trabajando en esta carpeta',
-    resolveHere: (operation: string | null) =>
-      operation === null
-        ? 'Hay conflictos sin resolver en esta carpeta. Resuélvelos conservando la intención de ambos lados.'
-        : `Hay un ${operation} en curso en esta carpeta con conflictos sin resolver. Resuélvelos conservando la intención de ambos lados y termina el ${operation}.`,
-    finishHere: (operation: string) =>
-      `Hay un ${operation} en curso en esta carpeta sin conflictos pendientes. Comprueba que esté bien y termina el ${operation}.`,
-    syncRequest: (branch: string, upstream: string) =>
-      `La rama ${branch} divergió de ${upstream}. Trae los commits del remoto (rebase o merge), resuelve los conflictos y deja la rama lista para hacer push.`,
 
     failed: 'No terminó',
     failHook: 'Un hook rechazó el commit',
@@ -699,7 +678,6 @@ export const shipStrings = defineStrings({
     noChangesUncommitted: 'No hay cambios sin commit',
     noChangesBranch: 'Esta rama no tiene commits propios',
     noChangesCommit: 'Este commit no cambió archivos',
-    noCommits: 'Aún sin commits',
     noMatches: 'Ningún archivo coincide',
     loadFailed: 'No se pudieron leer los cambios',
     retry: 'Reintentar',
@@ -724,6 +702,8 @@ export const shipStrings = defineStrings({
     statusCopied: 'Copiado',
     statusTypeChanged: 'Cambió de tipo',
     binaryFile: 'Archivo binario',
+    pictureBefore: 'Antes',
+    pictureAfter: 'Después',
     tooLarge: (size: string) => `Diff grande (${size})`,
     linesCount: (count: number) => `${count.toLocaleString('es')} líneas`,
     loadAnyway: 'Cargarlo',
@@ -836,15 +816,6 @@ export const shipStrings = defineStrings({
       count === 1 ? '1 verificación fallida' : `${count} verificaciones fallidas`,
     reviewsCount: (count: number) => (count === 1 ? '1 revisión' : `${count} revisiones`),
     commentsCount: (count: number) => (count === 1 ? '1 comentario' : `${count} comentarios`),
-    workIntro: (number: number, url: string) =>
-      `Esto está pendiente en el pull request #${number} (${url}).`,
-    workConflicts: (base: string) =>
-      `Tiene conflictos con ${base}. Trae ${base} a esta rama y resuélvelos conservando la intención de ambos lados.`,
-    workCheck: (name: string) => `La verificación «${name}» falla`,
-    workReview: (author: string) => `${author} lo revisó`,
-    workThread: (author: string, where: string) => `${author} en ${where}`,
-    workComment: (author: string) => `${author} comentó`,
-    workEnd: 'Atiéndelo, después haz commit y push a la misma rama.',
     sentToAgent: 'Enviado al agente',
     checkPage: 'Abrir la verificación en GitHub',
     conversation: 'Conversación',
@@ -892,6 +863,7 @@ export const shipStrings = defineStrings({
     keepOpen: 'No fusionar',
     moreChecks: (count: number) =>
       count === 1 ? '1 verificación más' : `${count} verificaciones más`,
+    checksCount: (count: number) => (count === 1 ? '1 verificación' : `${count} verificaciones`),
     moreOnPr: 'Más',
     copyLink: 'Copiar enlace',
     linkCopied: 'Enlace copiado',

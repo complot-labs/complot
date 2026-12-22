@@ -650,6 +650,14 @@ export interface GitDomain {
       };
       result: FileContent;
     };
+    /**
+     * A picture as it stands at a ref (`null`: the working tree), to be drawn. `null` when it is
+     * not one the window draws, is not there, or is too large.
+     */
+    picture: {
+      params: Folder & { readonly ref: string | null; readonly path: string };
+      result: { readonly dataUrl: string } | null;
+    };
     /** Commits, newest first. With `onlyBranch`, only those the branch's base lacks. */
     log: {
       params: Folder & {

@@ -1,4 +1,5 @@
 import type { ChangeKind, DiffHunk, DiffLine, FileStatus } from '../../shared/git';
+import { isOpaqueFile } from '../../shared/media';
 
 /**
  * Pure parsers for git's machine-readable output. No I/O here, so every shape
@@ -157,6 +158,12 @@ export interface NumstatEntry {
 export function parseNumstat(output: string): NumstatEntry[] {
   const fields = output.split('\0');
   const entries: NumstatEntry[] = [];
+  const push = (entry: NumstatEntry): void => {
+    // The lines git counts in a document are not lines of anything.
+    entries.push(
+      isOpaqueFile(entry.path) ? { ...entry, added: null, removed: null, binary: true } : entry,
+    );
+  };
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i] ?? '';
     if (field === '') continue;
@@ -169,9 +176,9 @@ export function parseNumstat(output: string): NumstatEntry[] {
       const oldPath = fields[i + 1] ?? '';
       const path = fields[i + 2] ?? '';
       i += 2;
-      entries.push({ path, oldPath, added, removed, binary });
+      push({ path, oldPath, added, removed, binary });
     } else {
-      entries.push({ path: match[3] ?? '', oldPath: null, added, removed, binary });
+      push({ path: match[3] ?? '', oldPath: null, added, removed, binary });
     }
   }
   return entries;

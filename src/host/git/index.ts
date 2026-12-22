@@ -104,6 +104,11 @@ export default defineDomain('git', {
           bool(p.force, 'force', false),
         );
       },
+      picture: (params) => {
+        const p = record(params);
+        const ref = p.ref === null || p.ref === undefined ? null : refName(p.ref);
+        return service.picture(folderPath(p.folder), ref, treePath(p.path));
+      },
       log: (params) => {
         const p = record(params);
         const ref = p.ref === null || p.ref === undefined ? null : refName(p.ref);

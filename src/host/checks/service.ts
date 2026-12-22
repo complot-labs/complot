@@ -38,10 +38,14 @@ import type { ChecksStore, RunRecord } from './store';
 
 type Events = ChecksDomain['events'];
 
-/** The longest a type check, a lint or a general check may run. */
-export const STATIC_LIMIT_MS = 5 * 60_000;
+/**
+ * The longest a type check, a lint or a general check may run. Wide on purpose: a check runs below
+ * normal priority, and with every core taken (several agents at work) it gets a small share of a
+ * turn: `node -e 0` took 25 s that way against half a second. A slow machine is not a failed check.
+ */
+export const STATIC_LIMIT_MS = 10 * 60_000;
 /** The longest a test run may take. */
-export const TESTS_LIMIT_MS = 10 * 60_000;
+export const TESTS_LIMIT_MS = 20 * 60_000;
 /** Failures sent to the agent by themselves, per message of the person. */
 export const AUTO_SENDS = 2;
 /** Turn endings remembered to tell a stopped turn from a finished one. */

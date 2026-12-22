@@ -3,6 +3,8 @@
  * Each act is the same one its own screen has, reached without opening it: the git action's plan
  * is read when it is pressed, the pull request's merge asks as its panel does.
  */
+
+import { appMessageStrings } from '../../../../shared/app-message/message';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import { host } from '../../../lib/host';
 import { currentStrings } from '../../../lib/i18n';
@@ -68,7 +70,7 @@ export async function sendChecks(threadId: string, turnId: string): Promise<void
 
 export async function finishMerge(threadId: string): Promise<void> {
   try {
-    await send(threadId, words().finishRequest);
+    await send(threadId, currentStrings(appMessageStrings).finishLeft);
   } catch (error) {
     failed(words().couldNot(messageOf(error)), threadId);
   }

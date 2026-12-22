@@ -26,7 +26,7 @@ export function PullNotices({ items }: { readonly items: readonly NoticeItem[] }
   };
   // One notice says it in full; of several that ended with a merge, the merge is what is left to say.
   const text =
-    items.length === 1 || said.over !== null
+    items.length === 1 || said.over !== null || said.facts.length === 0
       ? (items.findLast((item) => said.over === null || item.notice.code === PREFIX + said.over)
           ?.notice.text ?? last.notice.text)
       : [s.pullNumber(said.number), ...said.facts.map((fact) => words[fact])].join(' · ');
