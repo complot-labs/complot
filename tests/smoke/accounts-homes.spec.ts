@@ -297,7 +297,8 @@ test('an added account is the same tool with another sign-in, switched where usa
       ),
     ).toBeVisible({ timeout: 30_000 });
 
-    // With the keyboard: the ring, the row of tools, then Use on the first account.
+    // With the keyboard: the ring, the row of tools, then the choice of accounts, one stop: the
+    // account in use. The arrows reach the other and use nothing; Enter uses it.
     // Reached with Tab, the ring opens as hover does (its key comes up on it).
     const ring = page.locator('.usage-indicator[data-provider="claude"]:visible');
     await ring.focus();
@@ -305,11 +306,15 @@ test('an added account is the same tool with another sign-in, switched where usa
     panel = popover(page).locator('.usage-panel[data-provider="claude"][data-shown]');
     await expect(panel).toBeVisible();
     const useOwn = panel.locator('[data-use-account="own"]');
+    const useAdded = panel.locator(`[data-use-account="${claudeHome}"]`);
     for (let step = 0; step < 8; step++) {
       await page.keyboard.press('Tab');
-      if (await useOwn.evaluate((node) => node === document.activeElement)) break;
+      if (await useAdded.evaluate((node) => node === document.activeElement)) break;
     }
+    await expect(useAdded).toBeFocused();
+    await page.keyboard.press('ArrowUp');
     await expect(useOwn).toBeFocused();
+    await expect(useAdded).toBeChecked();
     await page.keyboard.press('Enter');
     await expect(panel.locator('[data-account-block="own"] [data-in-use="own"]')).toBeVisible();
     await page.keyboard.press('Escape');

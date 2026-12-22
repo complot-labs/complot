@@ -153,7 +153,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   };
 
   return (
-    <Base.Root open={open} onOpenChange={ringOpenChange(show, hide, () => hold.current)}>
+    <Base.Root open={open} onOpenChange={ringOpenChange(open, show, hide, () => hold.current)}>
       <Base.Trigger
         openOnHover
         delay={OPEN_DELAY}

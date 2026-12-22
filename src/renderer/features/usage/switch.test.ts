@@ -243,11 +243,20 @@ describe('the ring’s popover', () => {
   it('refuses a press outright, so a click on the ring never leaves its hover dead', () => {
     const seen: string[] = [];
     let hold: RingHold = 'free';
-    const answer = ringOpenChange(
-      () => seen.push('show'),
-      () => seen.push('hide'),
-      () => hold,
-    );
+    let open = false;
+    const answer = (next: boolean, asked: ReturnType<typeof change>): void =>
+      ringOpenChange(
+        open,
+        () => {
+          open = true;
+          seen.push('show');
+        },
+        () => {
+          open = false;
+          seen.push('hide');
+        },
+        () => hold,
+      )(next, asked);
     // The press is the ring's own: the popover must not count it as the way it opened, or the
     // next hover is taken for a click and never opens it.
     for (const next of [true, false]) {
@@ -263,7 +272,17 @@ describe('the ring’s popover', () => {
     answer(false, change('trigger-hover'));
     expect(seen).toEqual(['show', 'hide']);
 
+    // A pointer that changes nothing is not let through either: the next opening is not its own.
+    for (const now of [true, false]) {
+      open = now;
+      const same = change('trigger-hover');
+      answer(now, same);
+      expect(same.canceled).toBe(true);
+    }
+    expect(seen).toEqual(['show', 'hide']);
+
     // Pressed, it stays while the pointer goes elsewhere; Escape and a press outside close it.
+    open = true;
     hold = pressed(true, 'free');
     expect(hold).toBe('open');
     const away = change('trigger-hover');

@@ -179,6 +179,14 @@ async function settle(): Promise<void> {
 }
 
 describe('when the tools are checked', () => {
+  it('says it is searching from the moment it starts until it ends', async () => {
+    const { checker, states } = setup();
+    const done = checker.check();
+    expect(states.map((state) => state.checking)).toEqual([true]);
+    await done;
+    expect(states.at(-1)?.checking).toBe(false);
+  });
+
   it('waits for the window, then a short while, never on the way to it', async () => {
     const t = setup();
     expect(t.clock.pending.size).toBe(0);

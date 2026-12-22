@@ -20,14 +20,22 @@ import {
  * recorded Claude Code and Codex, so no real tool starts): no real tool is read or updated and
  * nothing leaves this computer.
  *
- * Each update is a row at the foot of the left column, above Settings; Update runs it right
- * there, in the background, with a bar: no terminal anywhere, and no command outside Details.
+ * Each update is a row at the foot of the left column, above Settings; its own glyph, or the
+ * head's Update, runs it right there, in the background, with a bar: no terminal anywhere, and no
+ * command outside Details.
  */
 
 test.describe.configure({ mode: 'serial' });
 
 const INSTALLED = '2.3.2';
 const LATEST = '2.4.5';
+/**
+ * How long an update may run here. The one in steps takes 7 s by itself and twice that on a
+ * computer busy with other work: under the limit in both, or the test would measure the computer.
+ */
+const LIMIT_S = 40;
+/** To wait for an update's end: past its limit, so what is read is its answer. */
+const ENDED = { timeout: (LIMIT_S + 15) * 1000 };
 const PLAN = join(ROOT, 'src/host/sessions/drivers/claude/fixtures/constructed-plan.json');
 const CODEX = join(ROOT, 'src/host/sessions/drivers/codex/fixtures/one-word.jsonl');
 const RUN = join(ROOT, '.tmp', `tool-updates-${process.pid}`);
@@ -75,11 +83,34 @@ async function launch(
           ...extra[id],
         })),
         delayMs: 500,
-        limitMs: 15_000,
+        limitMs: LIMIT_S * 1000,
         questionMs: 1500,
       }),
     },
   }));
+}
+
+/**
+ * Answers Quit to the question the app asks while something works, as a person who quits does.
+ * After an update the app reads its tool again, and a quit meanwhile asks: unanswered, the
+ * system's box would stay on the screen and the app with it.
+ */
+async function answerQuit(running: ElectronApplication): Promise<void> {
+  await running.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async () => ({
+      response: 0,
+      checkboxChecked: false,
+    })) as unknown as typeof dialog.showMessageBox;
+  });
+}
+
+/** Quits the app that runs, if any. */
+async function quitApp(): Promise<void> {
+  const running = app;
+  app = undefined;
+  if (running === undefined) return;
+  await answerQuit(running);
+  await running.close();
 }
 
 test.beforeAll(async () => {
@@ -91,7 +122,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await app?.close();
+  await quitApp();
   await feed?.close();
   removeDir(RUN);
 });
@@ -110,6 +141,9 @@ const row = (name: string): Locator =>
     has: page.locator('.tu-row-name').getByText(name, { exact: true }),
   });
 const rowLine = (name: string): Locator => row(name).locator('.tu-row-line');
+/** The glyph that updates only this row's tool; it shows on hover and on focus. */
+const updateGlyph = (name: string): Locator =>
+  row(name).getByRole('button', { name: `Update ${name}`, exact: true });
 /** How a stand-in was called, in order. */
 const calls = (id: string): string[] => {
   try {
@@ -137,14 +171,25 @@ async function again(id: string, kind: StandInKind): Promise<StandInTool> {
   const tool = standIn(id, kind);
   await openAccounts();
   const asked = feed.requests.length;
-  await dialog()
-    .locator('[id="settings-row-accounts-last-check"]')
-    .getByRole('button', { name: 'Search now' })
-    .click();
-  // The search has read every feed: what the card says now is what it found.
-  await expect.poll(() => feed.requests.length).toBeGreaterThanOrEqual(asked + TOOLS.length);
+  // The page's one check, in its title line: it searches for new versions too.
+  // The page looks at the tools by itself when it opens, and a press while it looks does nothing:
+  // pressed once it rests, and never twice, for it is busy until its search has ended.
+  const check = dialog().locator('[data-check-again]');
+  await expect(async () => {
+    await expect(check).not.toHaveAttribute('aria-busy', 'true', { timeout: 20_000 });
+    if (feed.requests.length === asked) await check.click();
+    // The search has read every feed: what the card says now is what it found.
+    await expect
+      .poll(() => feed.requests.length, { timeout: 3000 })
+      .toBeGreaterThanOrEqual(asked + TOOLS.length);
+  }).toPass({ timeout: 60_000 });
   await expect(card(id).locator('[data-update]')).toHaveText(`${INSTALLED} → ${LATEST}`);
   return tool;
+}
+
+/** Each row says it is up to date. Looked at together: one that ends leaves before the other ends. */
+async function bothEnd(names: readonly string[]): Promise<void> {
+  await Promise.all(names.map((name) => expect(rowLine(name)).toHaveText('Up to date', ENDED)));
 }
 
 /** Nothing of a terminal anywhere in the window. */
@@ -184,8 +229,8 @@ test('at start each update is a row above Settings; the column in sight, no noti
   await expect(column().locator('.tu-row')).toHaveCount(3, { timeout: 30_000 });
   expect([...feed.requests].sort()).toEqual(['/claude', '/codex', '/demo']);
   for (const name of ['Demo', 'Claude Code', 'Codex']) {
-    await expect(rowLine(name)).toHaveText(`${INSTALLED} → ${LATEST}`);
-    await expect(row(name).getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+    await expect(rowLine(name)).toHaveText(`${LATEST} available`);
+    await expect(updateGlyph(name)).toHaveCount(1);
   }
   // Two or more that can run: the container has its head, with Update all.
   const head = column().locator('.tu-rows-head');
@@ -205,7 +250,7 @@ test('at start each update is a row above Settings; the column in sight, no noti
 
 test('Update on a row runs right there: no amount, then the percent, then up to date, then it leaves', async () => {
   const demo = row('Demo');
-  await demo.getByRole('button', { name: 'Update', exact: true }).click();
+  await updateGlyph('Demo').click();
   const bar = demo.getByRole('progressbar');
   await expect(rowLine('Demo')).toHaveText('Updating…');
   await expect(bar).toBeVisible();
@@ -216,7 +261,7 @@ test('Update on a row runs right there: no amount, then the percent, then up to 
   await expect(bar).toHaveAttribute('aria-valuenow', /^\d+$/);
   await noTerminal();
   await calmFaces();
-  await expect(rowLine('Demo')).toHaveText('Up to date', { timeout: 30_000 });
+  await expect(rowLine('Demo')).toHaveText('Up to date', ENDED);
   const done = Date.now();
   await expect(demo.locator('.tu-row-amount')).toHaveText(LATEST);
   await expect(bar).toHaveCount(0);
@@ -246,9 +291,7 @@ test('Update all starts every row at once, each with its own bar; the container 
     await expect(row(name).getByRole('progressbar')).toBeVisible();
   }
   await calmFaces();
-  for (const name of ['Claude Code', 'Codex']) {
-    await expect(rowLine(name)).toHaveText('Up to date', { timeout: 30_000 });
-  }
+  await bothEnd(['Claude Code', 'Codex']);
   await noTerminal();
   await expect(column()).toHaveCount(0, { timeout: 15_000 });
   for (const id of ['claude', 'codex']) {
@@ -269,11 +312,15 @@ test('the close glyph puts a row away for this start; Accounts still offers it',
   const codex = row('Codex');
   await expect(codex).toBeVisible();
   await page.mouse.move(700, 300);
-  // Nothing to press until the row is reached: the glyph shows on hover and on focus.
+  // Nothing to press on the row until it is reached: its glyphs show on hover and on focus.
   const close = codex.getByRole('button', { name: 'Close' });
-  await expect(close).toHaveCSS('opacity', '0');
+  await expect(codex.locator('.tu-row-tools')).toHaveCSS('opacity', '0');
   await codex.hover();
-  await expect(close).toHaveCSS('opacity', '1');
+  await expect(codex.locator('.tu-row-tools')).toHaveCSS('opacity', '1');
+  // One tool offered: the head's button says Update, and it is that one's.
+  await expect(
+    column().locator('.tu-rows-head').getByRole('button', { name: 'Update', exact: true }),
+  ).toBeVisible();
   await close.click();
   await expect(column()).toHaveCount(0);
   // Searched again in the same start: it stays away. Accounts offers it.
@@ -288,7 +335,7 @@ test('a failed row says what failed; Show opens its card in Accounts', async () 
   await again('claude', 'network');
   await closeSettings();
   const claude = row('Claude Code');
-  await claude.getByRole('button', { name: 'Update', exact: true }).click();
+  await updateGlyph('Claude Code').click();
   await expect(rowLine('Claude Code')).toHaveText('No network connection', { timeout: 30_000 });
   await expect(claude.locator('.tu-row-glyph')).toBeVisible();
   // One action, Show; the close glyph puts it away.
@@ -308,9 +355,7 @@ test('a failed row says what failed; Show opens its card in Accounts', async () 
   await card('claude').locator('.tu-block').getByRole('button', { name: 'Close' }).click();
   await expect(card('claude').locator('.tu-block')).toHaveCount(0);
   await closeSettings();
-  await expect(
-    row('Claude Code').getByRole('button', { name: 'Update', exact: true }),
-  ).toBeVisible();
+  await expect(updateGlyph('Claude Code')).toHaveCount(1);
 });
 
 /** Each failure on the card: what failed, the one thing to do, and buttons; the rest in Details. */
@@ -348,7 +393,7 @@ const failures: [StandInKind, string, string, { retry: boolean; copy: boolean; c
     ],
     [
       'hang',
-      'Took more than 15 s',
+      `Took more than ${LIMIT_S} s`,
       'Try again, or run it in PowerShell',
       { retry: true, copy: true, code: false },
     ],
@@ -360,7 +405,7 @@ for (const [kind, words, fix, offers] of failures) {
     const release = kind === 'locked' ? await holdFile(tool.target) : () => undefined;
     try {
       await card('claude').getByRole('button', { name: 'Update', exact: true }).click();
-      await expect(line('claude')).toHaveText(words, { timeout: 30_000 });
+      await expect(line('claude')).toHaveText(words, ENDED);
       const block = card('claude').locator('.tu-block');
       // The tool's own last line, quoted, with its exit code when it has one: on the face.
       if (offers.code) await expect(block.locator('.tu-said')).toHaveText(/^“.+” · Exit code \d+$/);
@@ -419,7 +464,7 @@ test('the card runs an update with the same bar as the row', async () => {
   await expect(block.locator('.tu-amount')).toHaveText(/^\d+ %$/, { timeout: 20_000 });
   await expect(bar).toHaveAttribute('aria-valuenow', /^\d+$/);
   await calmFaces();
-  await expect(line('demo')).toHaveText('Up to date', { timeout: 30_000 });
+  await expect(line('demo')).toHaveText('Up to date', ENDED);
   await expect(card('demo').locator('.ui-settings-detail').first()).toHaveText(LATEST);
   await noTerminal();
 });
@@ -441,8 +486,7 @@ test('with the switch off nothing is read, the card says nothing about updates, 
 });
 
 test('the next start shows every update again; with the column closed one notice says it, and Show opens the column', async () => {
-  await app?.close();
-  app = undefined;
+  await quitApp();
   for (const id of TOOLS) standIn(id, 'clean');
   // The same data as before: a new start of the same app, the column closed.
   await launch(TOOLS, DATA, {
@@ -473,19 +517,19 @@ test('an update waits for a running thread of its tool, can be cancelled, and ru
   try {
     const demo = row('Demo');
     // Asked for while the tool is working: it waits, and says for what, by the thread's title.
-    await demo.getByRole('button', { name: 'Update', exact: true }).click();
+    await updateGlyph('Demo').click();
     await expect(rowLine('Demo')).toHaveText('Waits for “pictures hold”');
     // Cancelled, it offers Update again; nothing ran.
     await demo.getByRole('button', { name: 'Cancel' }).click();
-    await expect(rowLine('Demo')).toHaveText(`${INSTALLED} → ${LATEST}`);
-    await demo.getByRole('button', { name: 'Update', exact: true }).click();
+    await expect(rowLine('Demo')).toHaveText(`${LATEST} available`);
+    await updateGlyph('Demo').click();
     await expect(demo.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await page.waitForTimeout(1000);
     expect(calls('demo')).toEqual(['--version']);
 
     // The thread ends: the update runs there, says it is up to date, and leaves.
     await stop.click();
-    await expect(rowLine('Demo')).toHaveText('Up to date', { timeout: 30_000 });
+    await expect(rowLine('Demo')).toHaveText('Up to date', ENDED);
     await expect(demo).toHaveCount(0, { timeout: 15_000 });
     expect(calls('demo')).toEqual(['--version', 'update', '--version']);
     await noTerminal();
@@ -509,8 +553,7 @@ let npm: StandInNpm;
 const MOVED = '2.5.1';
 
 async function moveLaunch(data: string, offered: readonly string[] = []): Promise<void> {
-  await app?.close();
-  app = undefined;
+  await quitApp();
   for (const id of TOOLS) standIn(id, 'clean');
   tools.demo = writeStandIn(join(RUN, 'tools'), 'clean', {
     from: '1.19.6',
@@ -569,7 +612,7 @@ async function nothingTold(): Promise<void> {
 test('a newer version in another package is a plain Update: its row, no question, the app’s steps', async () => {
   await moveLaunch('data-move');
   const demo = row('Demo');
-  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
+  await expect(rowLine('Demo')).toHaveText(`${MOVED} available`, { timeout: 30_000 });
   await expect(column().locator('.tu-row')).toHaveCount(1);
   await nothingTold();
   await calmFaces();
@@ -578,9 +621,9 @@ test('a newer version in another package is a plain Update: its row, no question
     `The row of a tool whose newer version is in another package (the demo tool at 1.19.6, ${MOVED} in the feed): the versions and Update, like any other row`,
   );
   const asked = calls('demo').filter((call) => call === '--version').length;
-  await demo.getByRole('button', { name: 'Update', exact: true }).click();
+  await updateGlyph('Demo').click();
   await nothingTold();
-  await expect(rowLine('Demo')).toHaveText('Up to date', { timeout: 30_000 });
+  await expect(rowLine('Demo')).toHaveText('Up to date', ENDED);
   expect(npm.calls()).toEqual(moveSteps());
   expect(versionOf()).toBe(MOVED);
   await expect(demo.locator('.tu-row-amount')).toHaveText(MOVED);
@@ -594,12 +637,10 @@ test('a newer version in another package is a plain Update: its row, no question
 test('Update all moves it with the others', async () => {
   await moveLaunch('data-move-all', ['claude']);
   await expect(column().locator('.tu-row')).toHaveCount(2, { timeout: 30_000 });
-  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`);
+  await expect(rowLine('Demo')).toHaveText(`${MOVED} available`);
   await column().locator('.tu-rows-head').getByRole('button', { name: 'Update all' }).click();
   await nothingTold();
-  for (const name of ['Demo', 'Claude Code']) {
-    await expect(rowLine(name)).toHaveText('Up to date', { timeout: 30_000 });
-  }
+  await bothEnd(['Demo', 'Claude Code']);
   expect(npm.calls()).toEqual(moveSteps());
   expect(versionOf()).toBe(MOVED);
   expect(calls('claude')).toContain('update');
@@ -609,8 +650,8 @@ test('Update all moves it with the others', async () => {
 test('a move whose install fails puts the old version back and says so; when that fails too, the line that does it', async () => {
   await moveLaunch('data-move-failed');
   npm.fail({ install: true });
-  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
-  await row('Demo').getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(rowLine('Demo')).toHaveText(`${MOVED} available`, { timeout: 30_000 });
+  await updateGlyph('Demo').click();
   await expect(rowLine('Demo')).toHaveText('No network connection', { timeout: 30_000 });
   await row('Demo').getByRole('button', { name: 'Show' }).click();
   await expect(dialog()).toBeVisible();
@@ -649,21 +690,16 @@ test('a move whose install fails puts the old version back and says so; when tha
 test('a move cut short by quitting, the tool gone, is finished by the next start on its own', async () => {
   await moveLaunch('data-move-cut');
   npm.hold({ install: true });
-  await expect(rowLine('Demo')).toHaveText(`1.19.6 → ${MOVED}`, { timeout: 30_000 });
-  await row('Demo').getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(rowLine('Demo')).toHaveText(`${MOVED} available`, { timeout: 30_000 });
+  await updateGlyph('Demo').click();
   // The old package is out and the new one's install hangs: the app quits right there, the way
   // a person quits it (its question answered Quit), so the host stops what runs.
-  await expect.poll(() => npm.calls().length, { timeout: 20_000 }).toBe(2);
+  await expect.poll(() => npm.calls().length, ENDED).toBe(2);
   expect(versionOf()).toBe('');
   const quitting = app as ElectronApplication;
   const host = await hostPid(quitting);
-  await quitting.evaluate(({ app: electronApp, dialog }) => {
-    dialog.showMessageBox = (async () => ({
-      response: 0,
-      checkboxChecked: false,
-    })) as unknown as typeof dialog.showMessageBox;
-    electronApp.quit();
-  });
+  await answerQuit(quitting);
+  await quitting.evaluate(({ app: electronApp }) => electronApp.quit());
   await untilGone(host);
   await quitting.close().catch(() => undefined);
   app = undefined;
@@ -688,7 +724,7 @@ test('a move cut short by quitting, the tool gone, is finished by the next start
       },
     },
   );
-  await expect.poll(() => versionOf(), { timeout: 30_000 }).toBe(MOVED);
+  await expect.poll(() => versionOf(), ENDED).toBe(MOVED);
   expect(npm.calls()).toEqual([...moveSteps(), moveSteps()[1]]);
   // Nothing else: no row, nothing told, and its own `update` never ran.
   await page.waitForTimeout(1500);

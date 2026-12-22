@@ -207,12 +207,6 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
       focusSearch();
       return;
     }
-    // The dialog opens with the focus on itself: its first arrow goes to the page that shows.
-    if (target.contains(root.current) && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-      event.preventDefault();
-      root.current?.querySelector<HTMLElement>('.settings-nav-list [aria-current="page"]')?.focus();
-      return;
-    }
     // A letter typed anywhere outside a field searches: the field takes the focus before the
     // letter arrives, so it lands there by itself.
     const letter =
@@ -228,8 +222,23 @@ export default function SettingsWorkspace({ searchField }: SettingsWorkspaceProp
   };
   useEffect(() => {
     const listener = (event: globalThis.KeyboardEvent): void => keys.current(event);
+    // The dialog opens with the focus on itself: its first arrow goes to the page that shows. It
+    // is read on its way down, because the kit's dialog lets no arrow out to the document.
+    const firstArrow = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      const inside = root.current;
+      if (inside === null || !(event.target instanceof Element)) return;
+      if (event.target === inside || !event.target.contains(inside)) return;
+      event.preventDefault();
+      inside.querySelector<HTMLElement>('.settings-nav-list [aria-current="page"]')?.focus();
+    };
     document.addEventListener('keydown', listener);
-    return () => document.removeEventListener('keydown', listener);
+    document.addEventListener('keydown', firstArrow, true);
+    return () => {
+      document.removeEventListener('keydown', listener);
+      document.removeEventListener('keydown', firstArrow, true);
+    };
   }, []);
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
