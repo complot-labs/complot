@@ -1365,7 +1365,7 @@ function Screen({ current }: { readonly current: View }) {
                     threadId={thread.id}
                     items={items}
                     running={busy || loaded.sending}
-                    sending={loaded.sending}
+                    sends={loaded.sends}
                     activity={making}
                     cwd={workspace?.folder ?? thread.cwd}
                     hasOlder={loaded.hasOlder}

@@ -36,6 +36,17 @@ export function nextPinned(pinned: boolean, move: ScrollMove): boolean {
   return pinned;
 }
 
+/**
+ * Where a view that appears stands: on the row it was left at, or at its end (`null`), when it was
+ * at its end, or when it is one that opens at what was said last (`opensAtEnd`).
+ */
+export function startsAt<Place>(
+  left: { readonly pinned: boolean; readonly anchor: Place | null },
+  opensAtEnd: boolean,
+): Place | null {
+  return opensAtEnd || left.pinned ? null : left.anchor;
+}
+
 export interface RowLayout {
   /** Top of each row, in pixels from the top of the list; one extra entry holds the total. */
   readonly tops: Float64Array;

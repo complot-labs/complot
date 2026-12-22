@@ -1169,7 +1169,7 @@ export function AgentConversationView({
                 liveTexts={conversation.liveTexts}
                 cwd={agent.workspace}
                 running={running || conversation.sending}
-                sending={conversation.sending}
+                sends={conversation.sends}
                 activity={null}
                 hasOlder={conversation.hasOlder}
                 loadingOlder={conversation.loadingOlder}
