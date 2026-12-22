@@ -40,7 +40,8 @@ export const agentStrings = defineStrings({
     abilityNoTools: (tool: string) => `${tool} cannot take the app's tools`,
     abilityNoInstructions: (tool: string) => `${tool} cannot take the app's instructions`,
     // The chief of staff's template: the person can rename and reshape it.
-    chiefName: 'Chief of staff',
+    /** Its name, where none was given: what it does is said beside it. */
+    chiefName: 'Vera',
     chiefRole: 'Leads the team',
     chiefInstructions:
       'Be my one point of contact. When I give you work, hand it to the agent whose job it is and tell me when it is done. Keep routine routing off my plate and bring me in only when a decision needs me. Keep your updates short.',
@@ -160,7 +161,7 @@ export const agentStrings = defineStrings({
     abilityBrowserOutside: 'El navegador solo se abre dentro de la app',
     abilityNoTools: (tool: string) => `${tool} no puede recibir las herramientas de la app`,
     abilityNoInstructions: (tool: string) => `${tool} no puede recibir las instrucciones de la app`,
-    chiefName: 'Jefe de gabinete',
+    chiefName: 'Vera',
     chiefRole: 'Dirige al equipo',
     chiefInstructions:
       'Sé mi único punto de contacto. Cuando te dé trabajo, pásaselo al agente al que le toca y avísame cuando esté hecho. Encárgate tú de repartir el trabajo y tráeme solo las decisiones que me necesitan. Que tus mensajes sean breves.',

@@ -2346,6 +2346,10 @@
       pointer-events: none;
     }
   }
+  /* While it dissolves, the thread's own veil would cut it with a straight edge: there is one message yet, and nothing to hide. */
+  .th-stage-back[data-leaving] ~ .th-stage-body .th-root::after {
+    background: none;
+  }
   .th-stage-body {
     position: relative;
     z-index: 1;

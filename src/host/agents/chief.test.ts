@@ -112,7 +112,7 @@ describe('one agent leads', () => {
       name: null,
     });
     expect(chief).toMatchObject({
-      name: 'Chief of staff',
+      name: 'Vera',
       role: 'Leads the team',
       primary: true,
       browserMode: 'guided',
