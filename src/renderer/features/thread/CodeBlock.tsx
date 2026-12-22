@@ -20,8 +20,15 @@ const LONG = 30;
 const CLIP = 24;
 /** Lines per chunk of an open block: only the last chunk changes while code streams. */
 const CHUNK = 40;
-/** A block that flies past while scrolling never asks for highlighting. */
+/** A block that flies past while the page scrolls never asks for highlighting; one at rest asks at once. */
 const HIGHLIGHT_DELAY = 120;
+let scrolledAt = Number.NEGATIVE_INFINITY;
+if (typeof document !== 'undefined') {
+  const note = (): void => {
+    scrolledAt = performance.now();
+  };
+  document.addEventListener('scroll', note, { capture: true, passive: true });
+}
 
 const PlainChunk = memo(function PlainChunk({ text }: { readonly text: string }) {
   return text;
@@ -70,12 +77,18 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
   const language = languageOf(info);
   const named = languageLabel(language);
   const [wrap, setWrap] = useState(false);
+  // Where it starts wrapped, that is how it is here and says nothing at rest.
+  const [starts, setStarts] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // In a bubble there is no room to scroll sideways and a long line was cut at the bubble's
   // edge: there, code starts wrapped. The toggle still turns it off.
   const block = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (block.current?.closest('.ab-bubble, .th-user-bubble') != null) setWrap(true);
+    const bubble = block.current?.closest('.ab-bubble, .th-user-bubble') ?? null;
+    // An answer that reads as a page has the column (`data-long`): its code scrolls, as in Code.
+    if (bubble === null || bubble.closest('[data-long]') !== null) return;
+    setWrap(true);
+    setStarts(true);
   }, []);
   const [lines, setLines] = useState<HighlightLines | null>(() =>
     open ? null : (highlighted(language, code) ?? null),
@@ -89,11 +102,14 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
       return;
     }
     let live = true;
-    const timer = setTimeout(() => {
+    const ask = (): void => {
       void highlight(language, code).then((result) => {
         if (live) setLines(result);
       });
-    }, HIGHLIGHT_DELAY);
+    };
+    const scrolling = performance.now() - scrolledAt < HIGHLIGHT_DELAY;
+    const timer = scrolling ? setTimeout(ask, HIGHLIGHT_DELAY) : undefined;
+    if (!scrolling) ask();
     return () => {
       live = false;
       clearTimeout(timer);
@@ -117,6 +133,7 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
             icon="wrap-text"
             size={24}
             pressed={wrap}
+            data-changed={wrap !== starts ? '' : undefined}
             tooltipSide="top"
             onClick={() => setWrap((value) => !value)}
           />

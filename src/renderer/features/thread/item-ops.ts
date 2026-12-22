@@ -29,6 +29,21 @@ function placeFor(list: readonly Item[], seq: number): number {
 }
 
 /**
+ * Puts an item in the place of the one with its id. A message the window drew as it was sent has
+ * a guessed place in the order: where the host put something before it, it moves behind that.
+ */
+function put(list: Item[], at: number, item: Item): boolean {
+  if ((list[at] as Item).seq === item.seq) {
+    list[at] = item;
+    return false;
+  }
+  list.splice(at, 1);
+  const place = placeFor(list, item.seq);
+  list.splice(place, 0, item);
+  return place !== at;
+}
+
+/**
  * A list of items with the host's changes applied, as a new list. An append
  * grows a text or a reasoning item; a put adds in the order of sequence or
  * replaces; a replacement of an item older than what is loaded is left out.
@@ -48,7 +63,7 @@ export function applyItemOps(items: readonly Item[], ops: readonly ItemOp[]): re
     }
     const at = next.findLastIndex((item) => item.id === op.item.id);
     if (at >= 0) {
-      next[at] = op.item;
+      put(next, at, op.item);
       continue;
     }
     // A replacement of an item older than what is loaded is not ours to show.
@@ -112,7 +127,7 @@ export function mergeItemOps(
     const at = placeOf(op.item.id);
     if (at !== undefined) {
       next ??= [...items];
-      next[at] = op.item;
+      if (put(next, at, op.item)) index = null;
       continue;
     }
     // A replacement of an item older than what is loaded is not ours to show.

@@ -1043,14 +1043,16 @@ function TimelineView({
   const order = [...mounted].sort((a, b) => a - b);
 
   // A message the person just sent rises into place; one that was already there does not.
-  const sent = useRef<{ seen: number; fresh: Map<string, number> } | null>(null);
-  if (sent.current === null) sent.current = { seen: items.at(-1)?.seq ?? -1, fresh: new Map() };
+  // Once: the host's own copy of a message the window drew takes its place without rising again.
+  const sent = useRef<{ seen: number; fresh: Map<string, number>; came: Set<string> } | null>(null);
+  sent.current ??= { seen: items.at(-1)?.seq ?? -1, fresh: new Map(), came: new Set() };
   const arrivals = sent.current;
   const stamp = performance.now();
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index] as Item;
     if (item.seq <= arrivals.seen) break;
-    if (item.kind === 'user' || item.kind === 'turnEnd') {
+    if ((item.kind === 'user' || item.kind === 'turnEnd') && !arrivals.came.has(item.id)) {
+      arrivals.came.add(item.id);
       arrivals.fresh.set(item.id, stamp + PRESS_MS);
     }
   }

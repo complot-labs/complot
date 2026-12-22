@@ -284,6 +284,16 @@ export function outcomeText(result: ShipResult, s: ShipWords): string | null {
 }
 
 /** An operation as git writes it, the same in every language. */
+/**
+ * Whether a thread's work goes home by the code host: its pull request is open, or was merged
+ * there. Its branch keeps commits the base lacks after a squash, and what is written since belongs
+ * in another pull request: merged here as well, the same work would be in the base twice.
+ */
+export function goesByHost(facts: ShipPlan['facts']): boolean {
+  const state = facts.pullRequest?.state;
+  return state === 'open' || state === 'merged';
+}
+
 export function operationWord(operation: AbortableOperation): string {
   return operation === 'cherryPick' ? 'cherry-pick' : operation;
 }

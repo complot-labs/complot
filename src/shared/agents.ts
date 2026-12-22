@@ -18,7 +18,7 @@
 import type { PolicyMode } from './browser';
 import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { Ending, Life } from './routine-life';
-import type { Attachment, PersonRequest, ProviderId, Thread } from './sessions';
+import type { Attachment, DrawnIds, PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer, text } from './setting';
 import { controlsByTool } from './tool-values';
 import type {
@@ -1282,6 +1282,8 @@ export const ATTENTION_KINDS = [
   'signedOut',
   'decide',
   'ready',
+  /** An agent's last turn failed: it stands until it is tried again, or the chief hands it on. */
+  'failed',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 
@@ -1488,6 +1490,8 @@ export interface AgentsDomain {
          * tool gets them its own way. Absent: none.
          */
         readonly attachments?: readonly Attachment[];
+        /** The window drew it as it was sent (`sessions.send` says what these ids are for). */
+        readonly drawn?: DrawnIds;
       };
       result: {
         readonly threadId: string;
@@ -1608,6 +1612,11 @@ export interface AgentsDomain {
         readonly schedule: RoutineSchedule;
         readonly timeZone: string | null;
         readonly count: number;
+        /**
+         * The routine being edited: while its schedule is the one it has, its times are its own
+         * (every two hours counts from when it was set, not from when the form is opened).
+         */
+        readonly routineId?: string | null;
       };
       result: { readonly times: readonly number[]; readonly timeZone: string };
     };

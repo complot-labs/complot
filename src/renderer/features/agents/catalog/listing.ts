@@ -281,8 +281,12 @@ export function ownAppWords(entry: CatalogApp, w: EntryStrings) {
 }
 
 /** Where a calendar's private address is, in its service's own words: two steps. */
-export function feedWords(entry: CatalogApp, w: EntryStrings): readonly string[] {
-  const terms = entry.feed?.terms ?? [];
+export function feedWords(
+  entry: CatalogApp,
+  w: EntryStrings,
+  language: Language,
+): readonly string[] {
+  const terms = entry.feed?.terms[language] ?? [];
   const at = (n: number): string => terms[n] ?? '';
   return entry.id === 'google-calendar'
     ? [w.feedStep1Google(entry.name, at(0)), w.feedStep2Google(entry.name, at(1))]

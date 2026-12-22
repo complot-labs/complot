@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Logger } from '../../node/log';
 import {
   AGENT_COLORS,
@@ -69,6 +70,7 @@ import {
 } from '../../shared/routine-life';
 import type {
   Attachment,
+  DrawnIds,
   Item,
   ItemOp,
   MessageOrigin,
@@ -325,6 +327,15 @@ function clean(text: unknown, limit: number, what: string, required = true): str
 }
 
 /** The sooner of two times the engine must look at; `null` when neither. */
+interface Times {
+  readonly schedule: RoutineSchedule;
+  readonly timeZone: string;
+}
+
+/** The same times of day, on the same clock. */
+const sameTimes = (a: Times, b: Times): boolean =>
+  a.timeZone === b.timeZone && isDeepStrictEqual(a.schedule, b.schedule);
+
 function earliest(a: number | null, b: number | null): number | null {
   return a === null ? b : b === null ? a : Math.min(a, b);
 }
@@ -560,6 +571,12 @@ export class AgentsCore {
         words: () => this.#words(),
         chiefsFailure: (agentId, threadId, turnId) =>
           this.#chiefsFailure(agentId, threadId, turnId),
+        lastFailure: (threadId) => {
+          const end = this.#recentItems(threadId, 20).findLast((item) => item.kind === 'turnEnd');
+          return end?.kind === 'turnEnd' && end.summary.status === 'failed'
+            ? { turnId: end.turnId, itemId: end.id, at: end.at, error: end.summary.error }
+            : null;
+        },
       },
       (status) => this.#o.emit('statusChanged', status),
     );
@@ -1360,6 +1377,7 @@ export class AgentsCore {
     whenBusy: 'auto' | 'queue' | 'steer',
     /** What the person attached: the agent's tool takes it its own way, as a Code thread's does. */
     attachments: readonly Attachment[] = [],
+    drawn?: DrawnIds,
   ): Promise<{ threadId: string; turnId: string | null; queuedId: string | null }> {
     const agent = this.require(agentId);
     if (agent.paused) throw new AgentsError('agents.paused', this.#words().paused(agent.name));
@@ -1373,7 +1391,13 @@ export class AgentsCore {
       const archived = this.#o.sessions.thread({ id: target })?.archivedAt ?? null;
       if (archived !== null) await this.#archive(target, false);
     }
-    const sent = await this.#o.sessions.send({ threadId: target, text, attachments, whenBusy });
+    const sent = await this.#o.sessions.send({
+      threadId: target,
+      text,
+      attachments,
+      whenBusy,
+      ...(drawn === undefined ? {} : { drawn }),
+    });
     return { threadId: target, ...sent };
   }
 
@@ -2036,7 +2060,9 @@ export class AgentsCore {
     }
     this.#checkRuns(record);
     if (lifeChanged) this.#checkEnd(record);
-    const reanchor = patch.schedule !== null || patch.timeZone !== null;
+    // Saved with the schedule it had (a new name, a new reason), its times stay where they were:
+    // one that runs every two hours counts from when it was set.
+    const reanchor = !sameTimes(record, current);
     const agent = this.require(current.agentId);
     let saved = record;
     if (agent.paused || !record.active) this.routines.save(record);
@@ -2232,6 +2258,12 @@ export class AgentsCore {
       catchUp: this.#o.settings.catchUp(),
       consented: this.store.state(CONSENT_KEY) === '1',
     };
+  }
+
+  /** Where a routine's times are counted from, while these are its times; else `null`. */
+  anchorOf(id: string | null, times: Times): number | null {
+    const record = id === null ? null : this.routines.get(id);
+    return record !== null && sameTimes(record, times) ? record.anchor : null;
   }
 
   /** A schedule checked for a form's preview. */
@@ -2968,7 +3000,14 @@ export class AgentsCore {
 
   #delegationChanged(id: string): void {
     const delegation = this.delegations.get(id);
-    if (delegation !== null && !this.#stopped) this.#o.emit('delegationChanged', delegation);
+    if (delegation === null || this.#stopped) return;
+    this.#o.emit('delegationChanged', delegation);
+    // Whether a failed turn is still its agent's to answer for may have changed with it.
+    const failed = this.delegations
+      .list(delegation.fromAgentId)
+      .filter((task) => task.state === 'failed');
+    for (const id of new Set(failed.map((task) => task.toAgentId))) this.status.update(id);
+    this.#touch();
   }
 
   /** A queued task's message started its turn: the specialist is working on it. */
@@ -3068,7 +3107,19 @@ export class AgentsCore {
     // Its turn ended failed a moment before the task is written down as failed.
     if (newest.state === 'working') return turnId !== null && newest.toTurnId === turnId;
     if (newest.state !== 'failed') return false;
-    return turnId === null || newest.toTurnId === turnId;
+    if (turnId !== null && newest.toTurnId !== turnId) return false;
+    // A plan follows its own tasks: it tries again, gives it to another, or says it needs the person.
+    if (newest.plan === true) return true;
+    // Handed on: the chief (or the person from its card) gave the same task out again since.
+    const said = newest.task.trim();
+    return this.delegations
+      .list(newest.fromAgentId)
+      .some(
+        (task) =>
+          task.id !== newest.id &&
+          task.createdAt >= newest.createdAt &&
+          (task.parentId === newest.id || task.task.trim() === said),
+      );
   }
 
   /**
@@ -3914,10 +3965,38 @@ export class AgentsCore {
 
   // ------------------------------------------------- attention and check-ins
 
-  /** Everything that waits for the person across every agent, and how many of each kind. */
+  /**
+   * Everything that waits for the person across every agent, and how many of each kind: what the
+   * window lists and counts. A failed turn is in it as a failed thread is in Code's; what the
+   * chief reads and the check-ins (`attentionItems`) tell a failure in their own way.
+   */
   attention(): AttentionList {
-    const items = this.attentionItems();
+    const items = [...this.attentionItems(), ...this.#failures()].sort(
+      (a, b) => a.since - b.since || a.key.localeCompare(b.key),
+    );
     return { items, counts: attentionCounts(items) };
+  }
+
+  /** The agents whose state is a failed turn, once each: the list and the roster say the same. */
+  #failures(): AttentionItem[] {
+    return this.store.list().flatMap((agent): AttentionItem[] => {
+      const status = this.status.get(agent.id);
+      if (status?.state !== 'failed' || status.threadId === null) return [];
+      const failure = this.status.failureOf(status.threadId);
+      const subjectId = failure?.turnId ?? status.threadId;
+      return [
+        {
+          key: `failed:${subjectId}`,
+          kind: 'failed',
+          agentId: agent.id,
+          threadId: status.threadId,
+          itemId: failure?.itemId ?? null,
+          subjectId,
+          since: failure?.at ?? agent.updatedAt,
+          text: withoutFinalPeriod((failure?.error ?? this.#words().turnFailed).trim()),
+        },
+      ];
+    });
   }
 
   listCheckIns(limit: number | null): CheckIn[] {
@@ -4493,7 +4572,31 @@ export class AgentsCore {
 
   /** The person changed the language: what the states say in words is said again. */
   languageChanged(): void {
+    this.#chiefSpeaks();
     for (const agent of this.store.list()) this.status.update(agent.id);
+    this.#touch();
+  }
+
+  /**
+   * The chief's job and what it is told are the app's own template until the person writes
+   * something else: word for word the template of another language, they follow the person's.
+   */
+  #chiefSpeaks(): void {
+    const chief = this.store.primary();
+    if (chief === null) return;
+    const words = this.#words();
+    const others = Object.values(agentStrings).filter((table) => table !== words);
+    const role = others.some((table) => table.chiefRole === chief.role);
+    const told = others.some((table) => table.chiefInstructions === chief.instructions);
+    if (!role && !told) return;
+    const next: Agent = {
+      ...chief,
+      ...(role ? { role: words.chiefRole } : {}),
+      ...(told ? { instructions: words.chiefInstructions } : {}),
+      updatedAt: this.#clock.now(),
+    };
+    this.store.save(next);
+    this.#changed(next);
   }
 
   /** How the chief gets new agents changed: its sessions restart, so its tools say it as it is. */

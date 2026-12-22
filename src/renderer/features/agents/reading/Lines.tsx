@@ -11,6 +11,7 @@ import { withoutFinalPeriod } from '../../../../shared/wording';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { Icon, type IconName } from '../../../ui/Icon';
+import { StateMark } from '../../../ui/StateMark';
 import { useThread } from '../../thread/context';
 import { threadStrings } from '../../thread/strings';
 import { AgentAside } from '../aside';
@@ -541,26 +542,25 @@ export function FailureLine({
   const status = failed ? s.turnFailed : s.turnInterrupted;
   const said = withoutFinalPeriod((reason ?? summary.error ?? '').trim());
   const why = said.toLowerCase() === status.toLowerCase() ? '' : said;
-  const parts = [!(stepSaid && failed && why !== '') && status, why !== '' && why].filter(
-    (part): part is string => part !== false && part !== '',
-  );
-  const retry = actions.onRetry;
+  // What the last step already says at its end ("Failed", "Stopped") is not said again under it.
+  const names = !stepSaid || (failed && why === '');
+  const retry = latest && turnId !== null ? actions.onRetry : undefined;
+  if (!names && why === '' && retry === undefined) return null;
   return (
-    <div className="th-footer ab-failure" data-tone={failed ? 'bad' : undefined} data-latest="">
-      <div className="th-footer-text">
-        {parts.map((part) => (
-          <span key={part} className="th-footer-part">
-            <i aria-hidden="true">·</i>
-            {part}
-          </span>
-        ))}
-        {latest && retry !== undefined && turnId !== null && (
+    <p className="th-footer-error ab-failure" data-tone={failed ? 'bad' : undefined}>
+      <span className="th-row-lead th-ended">
+        <StateMark state={failed ? 'failed' : 'stopped'} size={14} />
+      </span>
+      <span className="th-footer-error-text">
+        {names && <span data-status="">{status}</span>}
+        {why !== '' && <span data-reason="">{why}</span>}
+        {retry !== undefined && turnId !== null && (
           <button type="button" className="th-footer-retry" onClick={() => retry(turnId)}>
             <Icon name="rotate-ccw" size={12} />
             {s.retry}
           </button>
         )}
-      </div>
-    </div>
+      </span>
+    </p>
   );
 }

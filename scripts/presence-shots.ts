@@ -352,6 +352,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await entry
       .locator('[data-held="Fastmail"][data-state="connected"]')
       .waitFor({ timeout: 15_000 });
+    await entry.locator('[data-block="who"] .ui-collapse-trigger').click();
     await entry.getByRole('switch', { name: chief }).click();
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

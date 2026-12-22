@@ -23,7 +23,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { closePanel, showPanelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, closePanel, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 import { startMailSite } from './lib/standin-site.ts';
@@ -351,6 +351,7 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     // Gmail on Research's computer: the person signs in on the page put in their hands.
     await openApps(page);
     await settings(page).locator('.ag-cell[data-service="gmail"]').click();
+    await settings(page).locator('[data-other-way="browser"] .ui-collapse-trigger').click();
     await pickAgent(settings(page).locator('.ag-page'), 'Research');
     await settings(page).locator('.ag-page [data-action="sign-in-site"]').click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
@@ -365,7 +366,7 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     // then two looks a minute apart find nothing new, and the watch is paused right there.
     await detailsOpen(page);
     await section(page, 'watches');
-    await page.locator('[data-action="new-watch"]').click();
+    await addOnItsOwn(page, 'event');
     const watch = page.locator('[data-form="watch"]');
     await watch.locator('textarea').fill(w.watch);
     await watch.locator('[data-action="save-watch"]').click();

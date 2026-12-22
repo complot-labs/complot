@@ -184,6 +184,7 @@ export function attentionCounts(items: readonly AttentionItem[]): Record<Attenti
     signedOut: 0,
     decide: 0,
     ready: 0,
+    failed: 0,
   };
   for (const item of items) counts[item.kind]++;
   return counts;

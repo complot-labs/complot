@@ -143,7 +143,16 @@ export function Layer() {
           {model.folded ? (
             <Pill model={model} shape={shape} />
           ) : (
-            <Panel model={model} shape={shape} onTall={setTall} />
+            <Panel
+              model={model}
+              shape={shape}
+              onTall={setTall}
+              most={
+                model.watching
+                  ? (layerPlace(viewport, false, model.side, null)?.height ?? null)
+                  : null
+              }
+            />
           )}
         </div>
       )}
@@ -231,11 +240,14 @@ function Panel({
   model,
   shape,
   onTall,
+  most,
 }: {
   readonly model: LayerModel;
   readonly shape: RefObject<HTMLElement | null>;
-  /** The height at which everything in it shows. */
+  /** The height at which everything in it shows, or as many whole messages as fit. */
   readonly onTall: (height: number) => void;
+  /** The most the page gives it, where that is known. */
+  readonly most: number | null;
 }) {
   const { words } = model;
   const list = useRef<HTMLDivElement>(null);
@@ -259,14 +271,23 @@ function Panel({
     const measure = (): void => {
       const box = getComputedStyle(element);
       const foot = element.nextElementSibling;
-      onTall(
-        content.offsetHeight +
-          Number.parseFloat(box.paddingTop) +
-          Number.parseFloat(box.paddingBottom) +
-          (foot instanceof HTMLElement ? foot.offsetHeight : 0) +
-          // The panel's own edge, above and under.
-          2,
-      );
+      const around =
+        Number.parseFloat(box.paddingTop) +
+        Number.parseFloat(box.paddingBottom) +
+        (foot instanceof HTMLElement ? foot.offsetHeight : 0) +
+        // The panel's own edge, above and under.
+        2;
+      const natural = content.offsetHeight + around;
+      let height = natural;
+      if (most !== null && natural > most) {
+        // Not all of it fits: it starts at the top of a message, never through the middle of one.
+        const end = content.getBoundingClientRect().bottom;
+        const first = [...content.children].find(
+          (child) => end - child.getBoundingClientRect().top + around <= most,
+        );
+        height = first === undefined ? most : end - first.getBoundingClientRect().top + around;
+      }
+      onTall(height);
       follow();
     };
     measure();
@@ -274,7 +295,7 @@ function Panel({
     observer.observe(element);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [follow, onTall]);
+  }, [follow, onTall, most]);
   const other = model.side === 'end' ? 'start' : 'end';
   const moveWords = other === 'start' ? words.toStart : words.toEnd;
   return (

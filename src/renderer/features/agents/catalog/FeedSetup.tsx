@@ -8,7 +8,7 @@ import { type FormEvent, useId, useState } from 'react';
 import type { AppKeyResult, ConnectedApp } from '../../../../shared/agents';
 import type { CatalogApp } from '../../../../shared/app-catalog';
 import { host } from '../../../lib/host';
-import { useStrings } from '../../../lib/i18n';
+import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { Input } from '../../../ui/Input';
 import { messageOf } from '../actions';
@@ -33,7 +33,7 @@ export function FeedSetup({
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const own = feedWords(entry, w);
+  const own = feedWords(entry, w, useLanguage());
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     const given = address.trim();

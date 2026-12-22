@@ -71,6 +71,7 @@ const NOTHING_WAITS: AttentionList = {
     signedOut: 0,
     decide: 0,
     ready: 0,
+    failed: 0,
   },
 };
 

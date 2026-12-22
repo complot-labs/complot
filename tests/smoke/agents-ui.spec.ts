@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
@@ -131,7 +131,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
 
     await test.step('a routine is created and, run now, leaves its marker in the conversation', async () => {
       await section(page, 'routines');
-      await page.locator('[data-action="new-routine"]').click();
+      await addOnItsOwn(page, 'time');
       const form = page.locator('.ag-routine-form');
       await form.locator('input').first().fill('Morning summary');
       await form.locator('textarea').fill('Say what is open today in one line.');

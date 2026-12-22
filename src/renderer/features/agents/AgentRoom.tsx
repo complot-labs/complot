@@ -61,6 +61,7 @@ import { AgentFace } from './AgentFace';
 import { AgentMenuItems } from './AgentMenu';
 import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
 import { useStepNow, workingWords } from './activity';
+import { roomAgain, tryAgain } from './again';
 import { useApps } from './apps';
 import { renderBubbleRow } from './Bubbles';
 import { asksFor } from './catalog/asks/families';
@@ -80,12 +81,11 @@ import { arrivalWords, helloOf, isArrival } from './make/hello';
 import { kindOf, LOOKS } from './make/kinds';
 import { firstAsks } from './make/propose';
 import { makeStrings } from './make/strings';
-import { faceStateOf, folderLeaf, retryOf, withoutMovedQuestions } from './model';
+import { faceStateOf, folderLeaf, withoutMovedQuestions } from './model';
 import { nameOf as pageName } from './panel/pages';
 import {
   askOfQuestions,
   foldQuietRuns,
-  routineRetryOf,
   withAsides,
   withOwnLines,
   withoutActTwice,
@@ -457,37 +457,45 @@ function cardIn(anchor: HTMLElement | null): HTMLElement | null {
   return cards?.[cards.length - 1] ?? null;
 }
 
+/** Where what waits for the person is, when it is out of sight: `none` has no card here. */
+type Away = 'above' | 'below' | 'none';
+
 /**
- * Whether what waits for the person is out of sight: no card of it is drawn here, or it is
- * scrolled away. With the card on screen the card says it, and nothing else does.
+ * Whether what waits for the person is out of sight, and on which side. With the card on screen
+ * the card says it, and nothing else does (`null`).
  */
 function useCardAway(
   anchor: RefObject<HTMLElement | null>,
   waiting: boolean,
   items: readonly Item[],
-): boolean {
-  const [away, setAway] = useState(false);
+): Away | null {
+  const [away, setAway] = useState<Away | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the card is looked for again when the list changes
   useEffect(() => {
     if (!waiting) {
-      setAway(false);
+      setAway(null);
       return;
     }
     const card = cardIn(anchor.current);
     const root = card?.closest('.th-scroll') ?? null;
     if (card === null || root === null) {
-      setAway(true);
+      setAway('none');
       return;
     }
     // Under the header or the dock is out of sight too.
     const observer = new IntersectionObserver(
-      (entries) => setAway(entries.at(-1)?.isIntersecting === false),
+      (entries) => {
+        const seen = entries.at(-1);
+        if (seen === undefined) return;
+        const top = seen.rootBounds?.top ?? 0;
+        setAway(seen.isIntersecting ? null : seen.boundingClientRect.top < top ? 'above' : 'below');
+      },
       { root, rootMargin: '-64px 0px -120px 0px' },
     );
     observer.observe(card);
     return () => observer.disconnect();
   }, [anchor, waiting, items]);
-  return waiting && away;
+  return waiting ? away : null;
 }
 
 export function ActivityLine({
@@ -496,7 +504,7 @@ export function ActivityLine({
   working,
   held,
   waiting = false,
-  onGo,
+  go,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
@@ -504,8 +512,8 @@ export function ActivityLine({
   readonly held: boolean;
   /** It waits for the person and its card is out of sight: the line says what it waits for. */
   readonly waiting?: boolean;
-  /** Brings that card back: the line is then a button. */
-  readonly onGo?: () => void;
+  /** Brings that card back: the line is then a button, with an arrow to where the card is. */
+  readonly go?: { readonly to: 'above' | 'below'; readonly run: () => void } | undefined;
 }) {
   const s = useStrings(agentsStrings);
   const step = useStepNow(agent.id);
@@ -524,10 +532,10 @@ export function ActivityLine({
   if (working || held || waiting) last.current = words;
   if (!shown) return null;
   const state = held ? 'held' : waiting ? 'waiting' : 'working';
-  if (state === 'waiting' && onGo !== undefined) {
+  if (state === 'waiting' && go !== undefined) {
     return (
-      <button type="button" className="ag-activity" data-state="waiting" onClick={onGo}>
-        <Icon name="arrow-up" size={14} />
+      <button type="button" className="ag-activity" data-state="waiting" onClick={go.run}>
+        <Icon name={go.to === 'above' ? 'arrow-up' : 'arrow-down'} size={14} />
         <span className="ag-activity-words">{last.current}</span>
       </button>
     );
@@ -628,6 +636,11 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
 
 // ------------------------------------------------------------- the first minute
 
+/** An agent made this long ago is new: its hello has yet to come or has just come. */
+const NEW_MS = 60_000;
+/** How long an empty room of a new agent waits for its hello to begin. */
+const HELLO_WAIT_MS = 1500;
+
 /**
  * Before the first message the room is the agent: its character, what it said on arriving with
  * its question the largest words on the screen, and the field right under it. The room its words
@@ -637,15 +650,26 @@ function Arrival({
   agent,
   status,
   words,
+  greets,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
-  /** What it said; `null`: it was not asked to say anything, and the app asks for it. */
+  /** What it said; `null`: nothing is written here yet. */
   readonly words: string | null;
+  /** Its hello is on its way. */
+  readonly greets: boolean;
 }) {
   const s = useStrings(agentsStrings);
+  // An agent made a moment ago is about to say hello: its place is kept for that. One nobody
+  // asks (brought from a file, a copy, a new conversation) has the question asked for it.
+  const [asked, setAsked] = useState(() => Date.now() - agent.createdAt >= NEW_MS);
+  useEffect(() => {
+    if (asked || greets || words !== null) return;
+    const timer = setTimeout(() => setAsked(true), HELLO_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [asked, greets, words]);
   const hello = helloOf(words ?? '');
-  const ask = words === null ? s.whatFirst(agent.name) : hello.ask;
+  const ask = words === null ? (asked && !greets ? s.whatFirst(agent.name) : '') : hello.ask;
   return (
     <span className="ag-hello">
       <AgentFace agent={agent} status={status} size={96} hint={false} />
@@ -921,20 +945,12 @@ export function AgentConversationView({
 
   // A turn that stopped offers to send the person's message again, as a thread in Code does;
   // one a routine started runs the routine again.
-  const retryTurn = useMemo(
-    () => retryOf(items)?.turnId ?? routineRetryOf(items)?.turnId ?? null,
-    [items],
-  );
+  const retryTurn = useMemo(() => roomAgain(items)?.turnId ?? null, [items]);
   const onRetry = useCallback(
     (turnId: string) => {
-      const routine = routineRetryOf(itemsRef.current);
-      if (routine !== null && routine.turnId === turnId) {
-        void host.call('agents.runRoutine', { id: routine.routineId }).catch(fail);
-        return;
-      }
-      const again = retryOf(itemsRef.current);
+      const again = roomAgain(itemsRef.current);
       if (again === null || again.turnId !== turnId) return;
-      void sendToAgent(agent.id, threadId, again.text, 'auto', again.attachments).catch(fail);
+      void tryAgain(agent.id, threadId, again).catch(fail);
     },
     [agent.id, threadId],
   );
@@ -1025,9 +1041,12 @@ export function AgentConversationView({
   const queued = thread?.queued ?? [];
   const queueLine = queued.length > 0 && threadId !== null;
   // Nothing said yet, or only its arrival: the room is the agent and what to hand it.
-  const arrival =
-    conversation.phase === 'ready' && beside === undefined && !queueLine && isArrival(items);
-  const empty = conversation.phase === 'ready' && ((items.length === 0 && !running) || arrival);
+  // It is so from the first frame: a new agent has no conversation yet, then one that is being
+  // read, then its hello, and the screen is the same through all three.
+  const first = beside === undefined && !queueLine && (items.length === 0 || isArrival(items));
+  const arriving = useRef(Date.now() - agent.createdAt < NEW_MS || thread?.preview === null);
+  if (conversation.phase === 'ready') arriving.current = first;
+  const empty = conversation.phase === 'ready' ? first : arriving.current;
   const waits =
     !working &&
     asked === null &&
@@ -1065,6 +1084,7 @@ export function AgentConversationView({
                 agent={agent}
                 status={status}
                 words={items.length === 0 ? null : arrivalWords(items)}
+                greets={running || conversation.phase !== 'ready'}
               />
             }
             suggestions={agent.paused ? [] : suggestions}
@@ -1083,8 +1103,15 @@ export function AgentConversationView({
                   working={working && asked === null && !queueLine && !stepRunning}
                   // Beside the page, its pill says the person holds it: the column does not.
                   held={held && beside == null && !queueLine}
-                  waiting={cardAway}
-                  onGo={() => cardIn(anchor.current)?.scrollIntoView({ block: 'center' })}
+                  waiting={cardAway !== null}
+                  go={
+                    cardAway === 'above' || cardAway === 'below'
+                      ? {
+                          to: cardAway,
+                          run: () => cardIn(anchor.current)?.scrollIntoView({ block: 'center' }),
+                        }
+                      : undefined
+                  }
                 />
                 {threadId !== null && <ContinuingLine threadId={threadId} />}
                 <GoalChips threadId={threadId} />
@@ -1151,7 +1178,7 @@ export function AgentConversationView({
                     void updateAgent(agent.id, { controls: { [id]: value } })
                   }
                   // While it introduces itself there is nothing of the person's to stop.
-                  state={arrival ? 'idle' : threadState}
+                  state={empty ? 'idle' : threadState}
                   started={threadId !== null}
                   files={searchFiles}
                   attach={hostAttachSource}
@@ -1174,14 +1201,14 @@ export function AgentConversationView({
             {/* Files dropped anywhere on the conversation go to its field, as in a Code thread. */}
             <ChatDrop composer={composer} />
             <span ref={anchor} hidden />
-            {conversation.phase === 'ready' && threadId !== null && !arrival && (
+            {conversation.phase === 'ready' && threadId !== null && !empty && (
               <AgentTimeline
                 className="ag-thread"
                 threadId={threadId}
                 items={shownItems}
                 liveTexts={conversation.liveTexts}
                 cwd={agent.workspace}
-                running={running}
+                running={running || conversation.sending}
                 activity={null}
                 hasOlder={conversation.hasOlder}
                 loadingOlder={conversation.loadingOlder}

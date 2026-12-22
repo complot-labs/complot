@@ -294,7 +294,7 @@ function RosterRow({ agent, state, wait, before, after, drag, onDrag, onDropped 
                 <span
                   className="ag-row-preview"
                   data-tone={shown.tone}
-                  data-unread={unread ? '' : undefined}
+                  data-unread={unread && verb === null ? '' : undefined}
                 >
                   {shown.text}
                 </span>

@@ -478,7 +478,9 @@ export function RoomView({ room }: { readonly room: Room }) {
       <header className="ag-head ui-glass" data-weight="bar">
         <MemberStack members={members} state={state} size={24} live />
         <div className="ag-head-who">
-          <span className="ag-head-name">{room.name}</span>
+          <span className="ag-head-title">
+            <span className="ag-head-name">{room.name}</span>
+          </span>
           <span className="ag-head-role">{members.map((agent) => agent.name).join(', ')}</span>
         </div>
         <IconButton

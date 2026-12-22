@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
-import { fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type MailSite, startMailSite } from '../../scripts/lib/standin-site.ts';
 
@@ -152,7 +152,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       // is said where a sign-in did not take.
       await row.click();
       const card = gmailPage();
-      await expect(card).toContainText('Or in an agent’s browser');
+      await card.locator('[data-other-way="browser"] .ui-collapse-trigger').click();
       await expect(card).toContainText('Research uses Gmail in its own browser, signed in as you');
       await expect(card).not.toContainText('Google may refuse');
       await card.getByRole('button', { name: 'Sign in on Research’s computer' }).click();
@@ -293,7 +293,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       await page
         .locator('[data-section="watches"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await page.locator('[data-action="new-watch"]').click();
+      await addOnItsOwn(page, 'event');
       const form = page.locator('[data-form="watch"]');
       // In its browser, sending and deleting always ask: there is no switch to say otherwise.
       await expect(form).toContainText('In its browser, sending and deleting always ask first');

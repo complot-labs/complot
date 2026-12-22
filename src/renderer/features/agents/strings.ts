@@ -16,6 +16,8 @@ export const agentsStrings = defineStrings({
     needsNothing: 'Nothing waits for you',
     needsOpen: 'Open',
     needsDone: 'Done',
+    needsAgain: 'Try again',
+    deleteNamed: (name: string) => `Delete ${name}`,
     groupPinned: 'Pinned',
     groupAgents: 'Agents',
     verbAnswer: 'Answer',
@@ -501,6 +503,7 @@ export const agentsStrings = defineStrings({
     modeGuidedLine:
       'Opens and reads any site; asks before it sends, buys, deletes or fills in your data',
     modeFree: 'Asks nothing',
+    modeFreeLine: 'Sends, deletes and fills in your data on its own; spending has its own choice',
     modeFreeTitle: (name: string) => `Let ${name} act without asking?`,
     modeFreeBody: 'It opens sites, acts on pages and uses its apps on its own',
     modeFreeConfirm: 'Allow',
@@ -632,6 +635,8 @@ export const agentsStrings = defineStrings({
     needsNothing: 'Nada pendiente',
     needsOpen: 'Abrir',
     needsDone: 'Listo',
+    needsAgain: 'Intentar de nuevo',
+    deleteNamed: (name: string) => `Eliminar a ${name}`,
     groupPinned: 'Fijados',
     groupAgents: 'Agentes',
     verbAnswer: 'Responder',
@@ -1090,6 +1095,7 @@ export const agentsStrings = defineStrings({
     modeGuidedLine:
       'Abre y lee cualquier sitio; pregunta antes de enviar, comprar, borrar o completar sus datos',
     modeFree: 'No pregunta nada',
+    modeFreeLine: 'Envía, elimina y completa datos por su cuenta; los gastos se eligen aparte',
     modeFreeTitle: (name: string) => `¿Dejar que ${name} actúe sin preguntar?`,
     modeFreeBody: 'Abre sitios, actúa en las páginas y usa sus aplicaciones por su cuenta',
     modeFreeConfirm: 'Permitir',

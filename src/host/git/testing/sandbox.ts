@@ -109,7 +109,12 @@ export function sandbox(options: { identity?: boolean } = {}): Sandbox {
       return path;
     },
     cleanup() {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      try {
+        // Windows lets go of a stopped host's files a moment later, and on a busy machine later still.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
+      } catch {
+        // Still held: a folder left in Temp says nothing of what was tested.
+      }
     },
   };
 }

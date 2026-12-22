@@ -319,7 +319,12 @@ describe('own lines', () => {
   });
 
   it('folds the words that only say an offer again: its card names it and has the buttons', () => {
-    const offered = (tool: string, input: unknown, said: string, turnId: string): Item[] => [
+    const offered = (
+      tool: string,
+      input: Record<string, unknown>,
+      said: string,
+      turnId: string,
+    ): Item[] => [
       {
         ...base(`c-${turnId}`, turnId, T0 + 100),
         kind: 'tool',

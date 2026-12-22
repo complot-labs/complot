@@ -7,7 +7,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from '
 import type { Delegation } from '../../../shared/agents';
 import type { FileEntry } from '../../../shared/files';
 import { mediaKindOf } from '../../../shared/media';
-import { type MessageOrigin, requestStands } from '../../../shared/sessions';
+import { type MediaRef, type MessageOrigin, requestStands } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
@@ -22,10 +22,12 @@ import {
   type RequestItem,
   type TimelineRow,
   type TimelineRowInfo,
+  TurnMedia,
   WorkRow,
 } from '../thread';
 import { useThread } from '../thread/context';
 import { useItemText } from '../thread/live';
+import { unshownMedia } from '../thread/media/derive';
 import { fail, messageOf } from './actions';
 import { AgentAside, RunFace, runMarks } from './aside';
 import { LapsedCard } from './catalog/LapsedCard';
@@ -673,8 +675,39 @@ function FileCard({ made }: { readonly made: Made }) {
   );
 }
 
-/** The files a finished turn left in the agent's workspace. Nothing when it left none. */
-function TurnFiles({ turnId }: { readonly turnId: string }) {
+/**
+ * What a finished turn made, as under an answer in Code: a picture or a clip its words do not
+ * draw already, the clip where it plays, then the other files it left in its workspace.
+ */
+function TurnMade({ row }: { readonly row: Row<'footer'> }) {
+  const { item, texts } = row;
+  const media = item.summary.media ?? [];
+  const said = useMemo(() => texts.map((text) => text.text), [texts]);
+  const made = useMemo(() => unshownMedia(media, said), [media, said]);
+  if (item.turnId === null) return null;
+  return (
+    <>
+      {made.length > 0 && (
+        <div className="ab-row ab-made">
+          <TurnMedia media={made} />
+        </div>
+      )}
+      <TurnFiles turnId={item.turnId} media={media} said={said} />
+    </>
+  );
+}
+
+/** The files a finished turn left in the agent's workspace, less what was drawn already. */
+function TurnFiles({
+  turnId,
+  media,
+  said,
+}: {
+  readonly turnId: string;
+  /** What the turn made that is drawn above or in its words. */
+  readonly media: readonly MediaRef[];
+  readonly said: readonly string[];
+}) {
   const { agent, filesOf } = useRoom();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a finished turn's files do not change
   const paths = useMemo(() => filesOf(turnId), [turnId]);
@@ -703,11 +736,25 @@ function TurnFiles({ turnId }: { readonly turnId: string }) {
       live = false;
     };
   }, [paths, workspace]);
-  if (made.length === 0) return null;
+  const drawn = new Set(media.map((ref) => samePlace(ref.path)));
+  const left = made.filter(({ entry }) => {
+    if (drawn.has(samePlace(entry.path))) return false;
+    const kind = mediaKindOf(entry.path);
+    if (kind === null) return true;
+    const ref = {
+      path: entry.path,
+      name: entry.name,
+      kind,
+      bytes: entry.size,
+      origin: 'made' as const,
+    };
+    return unshownMedia([ref], said).length > 0;
+  });
+  if (left.length === 0) return null;
   return (
-    <div className="ab-row ab-inset">
+    <div className="ab-row ab-made">
       <div className="ab-files">
-        {made.map((entry) => (
+        {left.map((entry) => (
           <FileCard key={entry.entry.path} made={entry} />
         ))}
       </div>
@@ -987,7 +1034,7 @@ function body(
         return (
           <>
             <BriefingJumps turnId={row.item.turnId} />
-            <TurnFiles turnId={row.item.turnId} />
+            <TurnMade row={row} />
           </>
         );
       }

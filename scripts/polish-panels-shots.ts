@@ -28,6 +28,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
+import { addOnItsOwn } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type SeedRoutine, seedRoutines } from './lib/schedule-seed.ts';
 import { serveLive } from './lib/standin-live.ts';
@@ -330,7 +331,7 @@ async function panelScenes(page: Page, set: Set): Promise<void> {
 
   // The new-watch form: its line on what the agent makes when asked, then the parts of an address.
   await section(page, 'watches');
-  await page.locator('[data-action="new-watch"]').click();
+  await addOnItsOwn(page, 'event');
   const form = page.locator('[data-form="watch"]');
   await form.waitFor();
   const live = await serveLive();
@@ -362,7 +363,7 @@ async function panelScenes(page: Page, set: Set): Promise<void> {
 
   // The panel's routine form: a dialog with the window's room.
   await section(page, 'routines');
-  await page.locator('[data-action="new-routine"]').click();
+  await addOnItsOwn(page, 'time');
   const dialog = page.locator('.ag-routine-dialog');
   await dialog.waitFor();
   await dialog.locator('.ag-routine-form input').first().fill(w.routine);

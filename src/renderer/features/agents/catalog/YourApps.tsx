@@ -16,7 +16,7 @@ import { siteOf } from '../sites';
 import { useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
 import { type EntryStrings, entryStrings } from './entries/strings';
-import { AppTile, accountStateWords, serviceOf, siteStateWords } from './parts';
+import { AppTile, accountStateWords, fromOf, serviceOf, siteStateWords, titleOf } from './parts';
 import { type AppsStrings, appsStrings } from './strings';
 import { openAddedApp, openEntry } from './view';
 
@@ -114,6 +114,9 @@ export function AppRow({ app }: { readonly app: ConnectedApp }) {
   const site = siteOf(app);
   const agentName = agents.find((agent) => agent.id === site?.agentId)?.name ?? '';
   const line = rowLine(app, agentName, s, a, w);
+  // A connector somebody else made says whose it is, in the page's language.
+  const from = fromOf(app);
+  const by = from === null || from.service ? null : w.moreBy(from.publisher);
   return (
     <li className="ag-app-item">
       <button
@@ -126,12 +129,12 @@ export function AppRow({ app }: { readonly app: ConnectedApp }) {
       >
         <AppTile name={app.name} service={service} />
         <span className="ag-app-text">
-          <span className="ag-app-name">{app.name}</span>
+          <span className="ag-app-name">{titleOf(app)}</span>
           <span className="ag-app-line" data-tone={line.tone}>
             {line.tone === 'busy' && <Spinner size={12} />}
             {line.tone === 'attention' && <Icon name="triangle-alert" size={12} />}
             <span>{line.words}</span>
-            {line.counts.map((count) => (
+            {(by === null ? line.counts : [by, ...line.counts]).map((count) => (
               <span key={count} className="ag-app-count">
                 {count}
               </span>

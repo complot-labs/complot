@@ -23,6 +23,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { addOnItsOwn } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
@@ -420,7 +421,7 @@ async function setUp(set: (typeof SETS)[number]): Promise<string> {
     await form.locator('[data-action="save-watch"]').click();
     await form.waitFor({ state: 'detached' });
     // Mail, added by hand.
-    await page.locator('[data-action="new-watch"]').click();
+    await addOnItsOwn(page, 'event');
     form = page.locator('[data-form="watch"]');
     const appField = form.getByRole('button', {
       name: language === 'en' ? 'App' : 'Aplicación',
@@ -620,7 +621,7 @@ async function pictures(
     await page.keyboard.press('Escape');
 
     // ---------------------------------------------------------- the form
-    await page.locator('[data-action="new-watch"]').click();
+    await addOnItsOwn(page, 'event');
     let form = page.locator('[data-form="watch"]');
     await shot(
       page,

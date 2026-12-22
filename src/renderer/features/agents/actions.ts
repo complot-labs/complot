@@ -8,6 +8,7 @@ import type { Attachment } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { toast } from '../../ui/Toast';
+import { sendDrawn } from '../thread/items';
 import { agentsStore, chooseThread, closeCreate, selectAgent } from './store';
 import { agentsStrings } from './strings';
 
@@ -123,18 +124,31 @@ export async function sendToAgent(
   /** Pictures and files from the field: they go to the agent's tool its own way, as in Code. */
   attachments: readonly Attachment[] = [],
 ): Promise<void> {
-  const sent = await host.call('agents.send', {
-    agentId,
-    threadId,
-    text,
-    whenBusy,
-    attachments: [...attachments],
-  });
+  // At rest, its conversation has the message in the next frame, as a thread in Code does.
+  const draw = threadId !== null && atRest(agentId, threadId);
+  await sendDrawn(threadId, { text, attachments }, draw, (ids) =>
+    host.call('agents.send', {
+      agentId,
+      threadId,
+      text,
+      whenBusy,
+      attachments: [...attachments],
+      ...ids,
+    }),
+  );
   // The first message of an agent creates its main conversation: show that one.
   if (threadId === null && agentsStore.get().chosenThread[agentId] !== undefined) {
     chooseThread(agentId, null);
   }
-  void sent;
+}
+
+/** Whether a message to this conversation starts a turn: nothing runs in it and nothing waits. */
+function atRest(agentId: string, threadId: string): boolean {
+  const thread = (agentsStore.get().conversations[agentId] ?? []).find(
+    (entry) => entry.thread.id === threadId,
+  )?.thread;
+  if (thread === undefined || thread.queued.length > 0) return false;
+  return thread.state !== 'running' && thread.state !== 'waiting';
 }
 
 /** The app's first message to a new agent, which then introduces itself in its main conversation. */

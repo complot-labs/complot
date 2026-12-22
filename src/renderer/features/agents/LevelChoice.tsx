@@ -13,16 +13,11 @@ import { Button } from '../../ui/Button';
 import { landOnControl } from './land';
 import { type AgentsStrings, agentsStrings } from './strings';
 
-// The top level's name says all it means: it has no second line.
 const MODES = [
   ['ask', 'modeAsk', 'modeAskLine'],
   ['guided', 'modeGuided', 'modeGuidedLine'],
-  ['free', 'modeFree', null],
-] as const satisfies readonly (readonly [
-  PolicyMode,
-  keyof AgentsStrings,
-  keyof AgentsStrings | null,
-])[];
+  ['free', 'modeFree', 'modeFreeLine'],
+] as const satisfies readonly (readonly [PolicyMode, keyof AgentsStrings, keyof AgentsStrings])[];
 
 export interface LevelChoiceProps {
   /** Names the radio group: one per agent (or per form). */
@@ -83,7 +78,7 @@ export function LevelChoice({ name, tool, controls, values, level, onPick }: Lev
           <span className="ag-mode-dot" aria-hidden="true" />
           <span className="ag-mode-text">
             <span className="ag-mode-name">{s[label]}</span>
-            {line !== null && <span className="ag-mode-line">{s[line]}</span>}
+            <span className="ag-mode-line">{s[line]}</span>
           </span>
         </label>
       ))}

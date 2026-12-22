@@ -5,7 +5,7 @@ import type { PullRequestSummary } from '../../../../shared/hosting';
 import type { Thread } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
 import type { PullRequestGlyph } from '../state';
-import { type Board, boardOf, cursorOf, nextNeed, waysHome } from './model';
+import { type Board, boardOf, cursorOf, keepLines, type Line, nextNeed, waysHome } from './model';
 
 const NOW = new Date(2026, 5, 10, 15, 0).getTime();
 const HOUR = 60 * 60_000;
@@ -316,6 +316,34 @@ describe('everything in progress', () => {
     // Updated on the code host: the thread is behind its own pull request, with nothing to push.
     expect(stepOf({ headSha: 'updated' }, { unpushed: 0 })).toEqual(['pull', 'merge']);
     expect(stepOf({ headSha: 'updated' }, { unpushed: 1 })).toEqual(['ready', 'ship']);
+  });
+});
+
+describe('a board made again', () => {
+  it('keeps the line of every thread that says what it said', () => {
+    const dirty = { workspace: { changes: { files: 1, added: 1, removed: 0 } } };
+    const before = board({ still: dirty, moved: dirty });
+    const [still, moved] = ['still', 'moved'].map((id) =>
+      before.ready.find((line) => line.thread.id === id),
+    ) as [Line, Line];
+    // The one thread spoke; everything known of the other is what it was.
+    const again: Board = {
+      ...before,
+      ready: [{ ...still }, { ...moved, thread: { ...moved.thread, updatedAt: NOW } }],
+    };
+    const after = keepLines(before, again);
+    expect(after.ready[0]).toBe(still);
+    expect(after.ready[1]).toBe(again.ready[1]);
+    expect(after.ready[1]).not.toBe(moved);
+    // A pull request seen since, or a step that time alone changed, is news of the line too.
+    const news: Board = {
+      ...before,
+      ready: [
+        { ...still, linked: !still.linked },
+        { ...moved, step: { kind: 'waiting' } },
+      ],
+    };
+    expect(keepLines(before, news).ready).toEqual(news.ready);
   });
 });
 

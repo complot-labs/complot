@@ -185,6 +185,7 @@ try {
   await card.locator('input[type="password"]').fill(KEY);
   await card.locator('[data-action="connect-key"]').click();
   await card.locator('[data-held][data-state="connected"]').waitFor({ timeout: 20_000 });
+  await card.locator('[data-block="who"] .ui-collapse-trigger').click();
   await card.getByRole('switch', { name: 'Tally' }).click();
   await page.mouse.move(640, 3);
   await shot('apps-live-01-connected');
@@ -226,6 +227,7 @@ try {
   await form.locator('[data-field="secret"]').fill(SECRET);
   await form.locator('[data-action="connect-store"]').click();
   await store.locator('[data-held][data-state="connected"]').waitFor({ timeout: 20_000 });
+  await store.locator('[data-block="who"] .ui-collapse-trigger').click();
   await store.getByRole('switch', { name: 'Tally' }).click();
   await page.mouse.move(640, 3);
   await shot('apps-live-03-store');

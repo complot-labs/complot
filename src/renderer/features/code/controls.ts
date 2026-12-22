@@ -90,7 +90,12 @@ export function useControls(
     if (key === null || providerId === null) return;
     let live = true;
     host.call('sessions.controls', { providerId, values }).then(
-      (list) => {
+      (answer) => {
+        // Asked again at each opening, the tool nearly always answers the same: then nothing is
+        // new, and nothing is drawn for it.
+        const known = cache.get(key);
+        const same = known !== undefined && JSON.stringify(known) === JSON.stringify(answer);
+        const list = same ? known : answer;
         noteModes(providerId, list);
         cache.delete(key);
         cache.set(key, list);
@@ -99,7 +104,13 @@ export function useControls(
           if (oldest.done !== true) cache.delete(oldest.value);
         }
         if (list.length > 0) snapshots.keep(keyOf(providerId, values, ''), list);
-        if (live) setLast({ providerId, list });
+        if (live) {
+          setLast((before) =>
+            before?.providerId === providerId && before.list === list
+              ? before
+              : { providerId, list },
+          );
+        }
       },
       (error: unknown) => reportError('error', error),
     );

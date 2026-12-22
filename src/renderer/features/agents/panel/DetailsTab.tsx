@@ -471,7 +471,7 @@ function DangerSection({ agent }: { readonly agent: Agent }) {
   return (
     <SettingsCard>
       {agent.tools.browser && <ClearBrowsing agent={agent} />}
-      <SettingsRow className="ag-row-inline" label={s.deleteAgent} tip={s.dangerDelete}>
+      <SettingsRow className="ag-row-inline" label={s.deleteNamed(agent.name)} tip={s.dangerDelete}>
         <Button
           size={28}
           variant="danger"

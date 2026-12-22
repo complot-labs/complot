@@ -455,22 +455,23 @@ describe('the chief announces its team’s work', () => {
     }
   }, 45_000);
 
-  it('keeps a failed task on the chief’s card: the agent is not left failed', async () => {
-    const { core, say, chief, writer, thread, events, settled } = await team();
+  it('a failed task marks its agent and counts once, until it is given out again', async () => {
+    const { core, say, chief, writer, scout, thread, settled } = await team();
+    const failures = () => core.attention().items.filter((item) => item.kind === 'failed');
     await say(chief.id, call('assign', { agent: 'Writer', task: 'fail on purpose' }));
     const task = core.delegations.list(writer.id)[0] as Delegation;
     await until(() => core.delegations.get(task.id)?.state === 'failed', 15_000);
     await settled(thread(writer.id));
-    const said = events
-      .filter((e) => e.event === 'statusChanged')
-      .map((e) => e.payload as AgentStatus)
-      .filter((s) => s.agentId === writer.id);
-    expect(said.map((s) => s.state)).not.toContain('failed');
-    expect(core.status.get(writer.id)?.state).toBe('idle');
-    // A turn of the person's own that fails is the agent's again.
-    await say(writer.id, 'fail on purpose');
-    await settled(thread(writer.id));
-    expect(core.status.get(writer.id)?.state).toBe('failed');
+    // The chief's card says it and so does the agent it happened to; what waits counts it once.
+    expect(core.status.get(writer.id)).toMatchObject({ state: 'failed', failed: true });
+    expect(failures()).toMatchObject([{ agentId: writer.id, threadId: thread(writer.id) }]);
+    // What the chief itself reads of the person's list holds no failure: its task told it.
+    expect(core.attentionItems().some((item) => item.kind === 'failed')).toBe(false);
+    // Given out again, to anyone: the first failure is nobody's to answer for any more.
+    await settled(thread(chief.id));
+    await core.taskAgain(task.id, scout.id);
+    expect(core.status.get(writer.id)?.state).not.toBe('failed');
+    expect(failures().some((item) => item.agentId === writer.id)).toBe(false);
   }, 45_000);
 });
 

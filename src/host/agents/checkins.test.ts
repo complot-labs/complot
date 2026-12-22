@@ -66,6 +66,7 @@ describe('attention', () => {
         proposal: 0,
         routinePaused: 0,
         signedOut: 0,
+        failed: 0,
       },
     });
     expect(clock.armed()).toBeNull();
