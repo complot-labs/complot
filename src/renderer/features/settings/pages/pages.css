@@ -50,6 +50,25 @@
     line-height: var(--type-code-line);
   }
 
+  /* ── Models: the tools as tabs at the top of their one card ───────────── */
+  .settings-tools-tabs {
+    container: tools / inline-size;
+    border-bottom: var(--hair) solid var(--line);
+  }
+  .settings-tools {
+    /* A tab's own words start where the rows' names do: the capsule hangs out by its padding. */
+    padding: var(--space-8) var(--space-4);
+    & > .ui-tab {
+      padding-inline: var(--space-12);
+    }
+  }
+  /* Too narrow for six names: the tool that shows keeps its own, the others are their marks. */
+  @container tools (width < 600px) {
+    .settings-tools > .ui-tab:not([data-active]) > .ui-label {
+      display: none;
+    }
+  }
+
   /* ── Picker: a choice made by picture ─────────────────────────────────── */
   .settings-picker {
     display: flex;
