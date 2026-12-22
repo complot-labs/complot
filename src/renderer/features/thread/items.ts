@@ -10,7 +10,7 @@
  * comes back draws its conversation in its first frame.
  */
 import { useEffect } from 'react';
-import type { Item, ItemOp } from '../../../shared/sessions';
+import type { Attachment, DrawnIds, Item, ItemOp } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { createStore, type Store, useStore } from '../../lib/store';
@@ -31,6 +31,8 @@ export interface ThreadItems {
   readonly error: string | null;
   readonly hasOlder: boolean;
   readonly loadingOlder: boolean;
+  /** A message drawn as it was sent is on its way to the host (`drawMessage`). */
+  readonly sending: boolean;
 }
 
 const PAGE = 200;
@@ -45,6 +47,7 @@ const EMPTY: ThreadItems = {
   error: null,
   hasOlder: false,
   loadingOlder: false,
+  sending: false,
 };
 
 interface Entry {
@@ -60,6 +63,8 @@ interface Entry {
   users: number;
   /** How its reader tells an answer from words that read as another row (see `KeepsRow`). */
   keeps: KeepsRow | undefined;
+  /** Messages drawn here that the host has not answered for yet, by item id. */
+  readonly sent: Set<string>;
 }
 
 const entries = new Map<string, Entry>();
@@ -102,6 +107,7 @@ function read(threadId: string, entry: Entry): void {
         error: null,
         hasOlder: page.hasMore,
         loadingOlder: false,
+        sending: entry.sent.size > 0,
       });
       // The page holds every text as it is now.
       entry.live.clear();
@@ -125,6 +131,7 @@ function entryOf(threadId: string): Entry {
       reading: 0,
       users: 0,
       keeps: undefined,
+      sent: new Set(),
     };
     entries.set(threadId, entry);
     read(threadId, entry);
@@ -214,6 +221,59 @@ export function prefetchThreadItems(threadId: string): void {
   if (entries.has(threadId)) return;
   entryOf(threadId);
   trim(threadId);
+}
+
+/** A message drawn as it was sent, before the host has it. */
+export interface DrawnMessage {
+  /** What it goes to the host with, so what the host makes of it is the same item and turn. */
+  readonly ids: DrawnIds;
+  /** The host answered: `kept` when the message is in the conversation. Otherwise it leaves the screen. */
+  settle(kept: boolean): void;
+}
+
+/**
+ * Draws a message in its conversation the moment it is sent, and says that it is on its way
+ * (`sending`), so the person sees their words where they belong and that work began in the next
+ * frame, whatever the host is busy with. The host's own item replaces it in place: the same id,
+ * the same row. `null` when the conversation is not here to draw in.
+ */
+export function drawMessage(
+  threadId: string,
+  text: string,
+  attachments: readonly Attachment[],
+): DrawnMessage | null {
+  const entry = entries.get(threadId);
+  if (entry === undefined || !entry.store.get().loaded) return null;
+  const ids: DrawnIds = { itemId: crypto.randomUUID(), turnId: crypto.randomUUID() };
+  const { itemId, turnId } = ids;
+  entry.sent.add(itemId);
+  entry.store.set((state) => ({
+    ...state,
+    sending: true,
+    items: [
+      ...state.items,
+      {
+        id: itemId,
+        seq: (state.items.at(-1)?.seq ?? 0) + 1,
+        turnId,
+        at: Date.now(),
+        kind: 'user',
+        text,
+        attachments: [...attachments],
+      } satisfies Extract<Item, { kind: 'user' }>,
+    ],
+  }));
+  return {
+    ids,
+    settle: (kept) => {
+      entry.sent.delete(itemId);
+      entry.store.set((state) => ({
+        ...state,
+        sending: entry.sent.size > 0,
+        items: kept ? state.items : state.items.filter((item) => item.id !== itemId),
+      }));
+    },
+  };
 }
 
 /** Whether a conversation's newest page is here: it can be drawn whole in its first frame. */

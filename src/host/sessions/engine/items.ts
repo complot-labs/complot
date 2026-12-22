@@ -135,10 +135,11 @@ export class ItemLog {
     return this.#live.get(id) ?? this.#options.store.getItem(this.#options.threadId, id);
   }
 
-  add(init: ItemInit): Item {
+  /** `id`: the one its sender already drew it under, unless something here has it. */
+  add(init: ItemInit, id?: string): Item {
     const item = {
       ...init,
-      id: crypto.randomUUID(),
+      id: id === undefined || this.get(id) !== undefined ? crypto.randomUUID() : id,
       seq: ++this.#seq,
       at: init.at ?? this.#now(),
     } as Item;

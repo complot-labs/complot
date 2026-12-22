@@ -542,3 +542,48 @@ describe('turns nobody watches', () => {
     expect(marks()).toEqual([false, true, true, true, false]);
   });
 });
+
+describe('a message the window drew as it was sent', () => {
+  const drawn = () => ({ itemId: crypto.randomUUID(), turnId: crypto.randomUUID() });
+  const sendDrawn = (
+    engine: Harness['engine'],
+    threadId: string,
+    text: string,
+    ids: { readonly itemId: string; readonly turnId: string },
+  ) => engine.send({ threadId, text, attachments: [], whenBusy: 'queue', drawn: ids });
+
+  it('is the same item and the same turn in the conversation', async () => {
+    const { harness, engine, thread } = await setup();
+    const ids = drawn();
+    const sent = await sendDrawn(engine, thread.id, 'first', ids);
+    expect(sent).toEqual({ turnId: ids.turnId, queuedId: null });
+    const own = items(harness, thread.id).filter((item) => item.kind === 'user');
+    expect(own.map((item) => [item.id, item.turnId])).toEqual([[ids.itemId, ids.turnId]]);
+  });
+
+  it('waits in the queue under an id of the queue while a turn runs', async () => {
+    const { harness, engine, thread, send, queued } = await setup();
+    await send('first');
+    await settle();
+    const ids = drawn();
+    const sent = await sendDrawn(engine, thread.id, 'second', ids);
+    expect(sent.turnId).toBeNull();
+    expect(sent.queuedId).toBe(queued()[0]?.id);
+    expect(items(harness, thread.id).some((item) => item.id === ids.itemId)).toBe(false);
+  });
+
+  it('gets ids of its own when the ones it came with are taken', async () => {
+    const { harness, engine, thread, end } = await setup();
+    const ids = drawn();
+    await sendDrawn(engine, thread.id, 'first', ids);
+    await settle();
+    end();
+    await settle();
+    const again = await sendDrawn(engine, thread.id, 'second', ids);
+    expect(again.queuedId).toBeNull();
+    expect(again.turnId).not.toBe(ids.turnId);
+    const own = items(harness, thread.id).filter((item) => item.kind === 'user');
+    expect(own).toHaveLength(2);
+    expect(new Set(own.map((item) => item.id)).size).toBe(2);
+  });
+});

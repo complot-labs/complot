@@ -270,7 +270,9 @@ function handlers(engine: SessionEngine): Handlers {
     },
     send: (raw) => {
       const p = v.record(raw);
+      const drawn = v.optDrawn(p.drawn);
       return engine.send({
+        ...(drawn === undefined ? {} : { drawn }),
         threadId: v.id(p.threadId, 'threadId'),
         text: v.str(p.text, 'text', v.MAX_TEXT),
         attachments: v.attachments(p.attachments ?? []),

@@ -100,7 +100,7 @@ import { folderMoves, headName, useFolderHead } from './folder-head';
 import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
-import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
+import { currentItems, drawMessage, liveTextsOf, loadOlder, useThreadItems } from './items';
 import { useBehind } from './list/base';
 import { ListRow } from './list/ListRow';
 import { readDraft, showIssues, startList, useListOffer } from './list/store';
@@ -477,7 +477,25 @@ function Screen({ current }: { readonly current: View }) {
       return;
     }
     if (undecided) throw new Error(s.chooseWorkspaceFirst);
-    await sendToThread(thread.id, message.text, message.attachments, message.whenBusy);
+    // At rest, the message is in the conversation and work is under way in the next frame: the
+    // person never looks at an emptied box while the host gets to it.
+    const drawn =
+      busy || thread.queued.length > 0
+        ? null
+        : drawMessage(thread.id, message.text, message.attachments);
+    try {
+      const { queuedId } = await host.call('sessions.send', {
+        threadId: thread.id,
+        text: message.text,
+        attachments: [...message.attachments],
+        whenBusy: message.whenBusy,
+        ...(drawn === null ? {} : { drawn: drawn.ids }),
+      });
+      drawn?.settle(queuedId === null);
+    } catch (error) {
+      drawn?.settle(false);
+      throw error;
+    }
   };
 
   const onStop = async (): Promise<void> => {
@@ -1313,7 +1331,7 @@ function Screen({ current }: { readonly current: View }) {
                     key={thread.id}
                     threadId={thread.id}
                     items={items}
-                    running={busy}
+                    running={busy || loaded.sending}
                     activity={making}
                     cwd={workspace?.folder ?? thread.cwd}
                     hasOlder={loaded.hasOlder}

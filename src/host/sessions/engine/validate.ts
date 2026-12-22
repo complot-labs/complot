@@ -1,6 +1,7 @@
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
   Attachment,
+  DrawnIds,
   GenerateRequest,
   RequestAnswer,
   ThreadScope,
@@ -37,6 +38,21 @@ export function id(value: unknown, name: string): string {
   const text = str(value, name);
   if (text === '') fail(`${name} is empty`);
   return text;
+}
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** An id the caller made for something new. */
+function uuid(value: unknown, name: string): string {
+  const text = str(value, name);
+  if (!UUID.test(text)) fail(`${name} is not a UUID`);
+  return text.toLowerCase();
+}
+
+export function optDrawn(value: unknown): DrawnIds | undefined {
+  if (value === undefined || value === null) return undefined;
+  const ids = record(value, 'drawn');
+  return { itemId: uuid(ids.itemId, 'drawn.itemId'), turnId: uuid(ids.turnId, 'drawn.turnId') };
 }
 
 export function optStr(value: unknown, name: string, max = MAX_ID): string | null {

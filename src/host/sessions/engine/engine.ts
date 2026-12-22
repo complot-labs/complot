@@ -5,6 +5,7 @@ import { panelToolOf } from '../../../shared/panel/words';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
   Attachment,
+  DrawnIds,
   GenerateRequest,
   GenerateResult,
   Item,
@@ -1430,10 +1431,15 @@ export class SessionEngine {
     this.#checkGuards(record);
     const runtime = this.#runtime(record.id);
     const input: TurnInput = { text: params.text, attachments: params.attachments };
+    // A turn is under one id for good: one that is taken is not the window's to give again.
+    const drawn =
+      params.drawn === undefined || this.#store.hasTurn(params.drawn.turnId)
+        ? undefined
+        : params.drawn;
     if (runtime.turn !== null) {
       const mode =
         params.whenBusy === 'auto' ? this.#o.setting('sessions.whenBusy') : params.whenBusy;
-      if (mode === 'steer' && (await this.#steer(runtime, record, input, origin))) {
+      if (mode === 'steer' && (await this.#steer(runtime, record, input, origin, drawn))) {
         const turn = runtime.turn;
         if (turn !== null && waiter !== null) turn.waiters.push(waiter);
         return { turnId: turn?.id ?? null, queuedId: null };
@@ -1470,6 +1476,7 @@ export class SessionEngine {
       input,
       waiter === null ? [] : [waiter],
       origin,
+      drawn,
     );
     return { turnId, queuedId: null };
   }
@@ -1480,6 +1487,7 @@ export class SessionEngine {
     record: ThreadRecord,
     input: TurnInput,
     origin: MessageOrigin | null = null,
+    drawn?: DrawnIds,
   ): Promise<boolean> {
     const turn = runtime.turn;
     const session = runtime.session;
@@ -1497,13 +1505,16 @@ export class SessionEngine {
       return false;
     }
     if (turn.ended) return false;
-    runtime.log.add({
-      kind: 'user',
-      turnId: turn.id,
-      text: input.text,
-      attachments: input.attachments,
-      ...(origin === null ? {} : { origin }),
-    });
+    runtime.log.add(
+      {
+        kind: 'user',
+        turnId: turn.id,
+        text: input.text,
+        attachments: input.attachments,
+        ...(origin === null ? {} : { origin }),
+      },
+      drawn?.itemId,
+    );
     return true;
   }
 
@@ -1513,11 +1524,12 @@ export class SessionEngine {
     input: TurnInput,
     waiters: ((outcome: TurnOutcome) => void)[],
     origin: MessageOrigin | null = null,
+    drawn?: DrawnIds,
   ): string {
     this.#clearIdle(runtime);
     const now = this.#now();
     const turn: ActiveTurn = {
-      id: crypto.randomUUID(),
+      id: drawn?.turnId ?? crypto.randomUUID(),
       startedAt: now,
       model: null,
       release: null,
@@ -1549,13 +1561,16 @@ export class SessionEngine {
       startedAt: now,
       endedAt: null,
     });
-    runtime.log.add({
-      kind: 'user',
-      turnId: turn.id,
-      text: input.text,
-      attachments: input.attachments,
-      ...(origin === null ? {} : { origin }),
-    });
+    runtime.log.add(
+      {
+        kind: 'user',
+        turnId: turn.id,
+        text: input.text,
+        attachments: input.attachments,
+        ...(origin === null ? {} : { origin }),
+      },
+      drawn?.itemId,
+    );
     runtime.log.emit();
     turn.release = this.#o.busy.hold(`session:${threadId}`);
     const record = this.#requireThread(threadId);

@@ -39,9 +39,8 @@ vi.mock('../../lib/host', () => ({
   },
 }));
 
-const { liveTextsOf, prefetchThreadItems, threadItemsLoaded, useThreadItems } = await import(
-  './items'
-);
+const { drawMessage, liveTextsOf, prefetchThreadItems, threadItemsLoaded, useThreadItems } =
+  await import('./items');
 
 const user = (id: string, seq: number, text: string): Item => ({
   id,
@@ -140,5 +139,46 @@ describe('an answer that grows', () => {
     const after = state().items;
     expect(after).not.toBe(list);
     expect(after.map((item) => item.id)).toEqual(['u1', 't1', 'u2']);
+  });
+});
+
+describe('a message drawn as it is sent', () => {
+  const open = async (threadId: string): Promise<void> => {
+    pages.set(threadId, [user('u1', 1, 'Hello'), answer('t1', 2, 'Hi')]);
+    prefetchThreadItems(threadId);
+    await settle();
+  };
+
+  it('is in the list at once, and the host puts its own in the same place', async () => {
+    await open('sent');
+    const drawn = drawMessage('sent', 'And now?', []);
+    const ids = drawn?.ids ?? { itemId: '', turnId: '' };
+    expect(stateOf('sent').sending).toBe(true);
+    expect(stateOf('sent').items.at(-1)).toMatchObject({
+      id: ids.itemId,
+      turnId: ids.turnId,
+      kind: 'user',
+      text: 'And now?',
+    });
+    // The host's item comes before its answer to the call.
+    const real = { ...user(ids.itemId, 3, 'And now?'), turnId: ids.turnId };
+    heard.changed?.({ threadId: 'sent', ops: [{ op: 'add', item: real }] });
+    nextFrame();
+    drawn?.settle(true);
+    expect(stateOf('sent').items.map((item) => item.id)).toEqual(['u1', 't1', ids.itemId]);
+    expect(stateOf('sent').items.at(-1)).toBe(real);
+    expect(stateOf('sent').sending).toBe(false);
+  });
+
+  it('leaves when it did not go, or waits in the queue instead', async () => {
+    await open('refused');
+    const drawn = drawMessage('refused', 'And now?', []);
+    drawn?.settle(false);
+    expect(stateOf('refused').items.map((item) => item.id)).toEqual(['u1', 't1']);
+    expect(stateOf('refused').sending).toBe(false);
+  });
+
+  it('is not drawn in a conversation that is not here', () => {
+    expect(drawMessage('elsewhere', 'Hello', [])).toBeNull();
   });
 });

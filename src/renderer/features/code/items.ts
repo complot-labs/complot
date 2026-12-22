@@ -4,6 +4,7 @@
  */
 export {
   currentItems,
+  drawMessage,
   liveTextsOf,
   loadOlder,
   prefetchThreadItems,
