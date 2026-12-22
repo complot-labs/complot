@@ -48,11 +48,11 @@ export const codeStrings = defineStrings({
     dropFolder: 'Drop a folder to add it as a project',
     copied: 'Copied',
     unread: 'Unread',
-    /** How a thread's pull request stands, at the end of its row: one or two words. */
+    /** How a thread's pull request stands, at the end of its row, beside its glyph: a word, short. */
     pullConflicts: 'Conflicts',
     pullFailed: 'Checks failed',
-    pullChanges: 'Changes requested',
-    pullReady: 'Ready to merge',
+    pullChanges: 'Changes asked',
+    pullReady: 'Ready',
     pullMerged: 'Merged',
     pullRequest: 'Pull request',
 
@@ -257,9 +257,9 @@ export const codeStrings = defineStrings({
     copied: 'Copiado',
     unread: 'No leído',
     pullConflicts: 'Conflictos',
-    pullFailed: 'Fallaron verificaciones',
-    pullChanges: 'Cambios solicitados',
-    pullReady: 'Listo para fusionar',
+    pullFailed: 'Falló',
+    pullChanges: 'Cambios pedidos',
+    pullReady: 'Listo',
     pullMerged: 'Fusionado',
     pullRequest: 'Pull request',
 
