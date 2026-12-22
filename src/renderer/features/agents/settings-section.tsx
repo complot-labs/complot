@@ -177,7 +177,12 @@ export const agentsChiefSection: SettingsSection = {
       setting: 'goals.atOnce',
       label: (language) => goalStrings[language].settingsAtOnce,
       tooltip: (language) => goalStrings[language].settingsAtOnceTip,
-      control: { kind: 'stepper', min: 1, max: 12 },
+      control: {
+        kind: 'stepper',
+        min: 1,
+        max: 12,
+        unit: (language) => goalStrings[language].settingsAtOnceUnit,
+      },
     }),
     ...newAgentRows,
     settingRow({

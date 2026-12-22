@@ -69,6 +69,22 @@
     }
   }
 
+  /* The model of new agents: the message box's own control, in the well of the choices beside it. */
+  .settings-model {
+    display: inline-flex;
+    min-width: 0;
+    & > button {
+      height: var(--h-control-sm);
+      padding-inline: var(--space-12) var(--space-8);
+      border-radius: var(--r-full);
+      background: var(--bg-inset);
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+      &[data-popup-open] {
+        box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+      }
+    }
+  }
+
   /* ── Picker: a choice made by picture ─────────────────────────────────── */
   .settings-picker {
     display: flex;
