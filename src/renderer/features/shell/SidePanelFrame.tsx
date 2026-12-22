@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   createContext,
+  type MouseEvent,
   type ReactNode,
   useContext,
   useEffect,
@@ -183,6 +184,9 @@ export function SidePanelFrame({
   );
 }
 
+/** A press on a glyph of the window's bar leaves the keys where the person writes. */
+export const keepKeys = (event: MouseEvent): void => event.preventDefault();
+
 /** The glyph that opens and closes the side panel; put it in a header or in the title tools. */
 export function PanelToggle() {
   const s = useStrings(shellStrings);
@@ -193,6 +197,7 @@ export function PanelToggle() {
       icon="panel-right"
       shortcut="shell.togglePanel"
       pressed={open}
+      onMouseDown={keepKeys}
       onClick={togglePanel}
     />
   );

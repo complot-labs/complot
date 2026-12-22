@@ -10,6 +10,7 @@ import {
   type DeskToolId,
   deskPanelId,
 } from '../../../shared/desk';
+import { type ExpoProject, START_COMMAND } from '../../../shared/expo';
 import type { Project } from '../../../shared/projects';
 import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
@@ -22,7 +23,7 @@ import { addProjectAt, explain, openThread, report, revealFolder } from '../code
 import { orderedProjects } from '../code/derive';
 import { codeData, useCodeData } from '../code/state';
 import { openView } from '../code/views';
-import type { ThreadContext } from '../code/workbench';
+import { panel, type ThreadContext } from '../code/workbench';
 import { shell } from '../shell';
 import { forgetTerminal } from '../terminal/kept';
 import { focusLeaf, focusOf, type PutWhere } from './grid/model';
@@ -175,6 +176,24 @@ export function openHere(projectId: string, ask: Ask, where?: PutWhere): void {
   const place = from === DESK_ALL ? DESK_ALL : projectId;
   if (place !== from) void setSetting('code.deskPlace', place);
   void loadLayout(place).then(() => stand(place, makeBlank(projectId, ask), where));
+}
+
+/**
+ * Starts the project's Expo app in a terminal, by its own script through its package manager, and
+ * shows the phones beside it.
+ */
+export async function startExpo(projectId: string, { root, start }: ExpoProject): Promise<void> {
+  const scripts =
+    start.kind === 'script' ? await host.call('terminal.scripts', { root }).catch(() => []) : [];
+  const script = scripts.find((one) => start.kind === 'script' && one.name === start.name);
+  const own = start.kind === 'command' ? start.command : START_COMMAND;
+  openHere(projectId, {
+    kind: 'open',
+    tool: null,
+    worktree: false,
+    command: script?.command ?? own,
+  });
+  panel.open({ kind: 'device' });
 }
 
 /** What was chosen in an empty place: it becomes that, where it stands. */

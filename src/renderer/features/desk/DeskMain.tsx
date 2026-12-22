@@ -80,6 +80,7 @@ export default function DeskMain() {
   useSeen(data, layout);
   useServed(data);
   useDoor(grid, data.layouts);
+  useWhileVisible('terminals', takeKeys, []);
   useEffect(followMessages, []);
   // What was moved a moment ago is saved before the window goes.
   useEffect(
@@ -172,6 +173,24 @@ function WhileSeen({
 }) {
   const visible = useSectionVisible('terminals');
   return draw(shown && visible);
+}
+
+/**
+ * On screen again, the keyboard is the terminal's that had it. Whoever walks the views with the
+ * keyboard, or writes somewhere that is still there, keeps it.
+ */
+function takeKeys(): () => void {
+  const frame = requestAnimationFrame(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body || !active.checkVisibility();
+    const pressed = active?.matches('.shell-titlebar *, .code-views *') === true;
+    if (!lost && !(pressed && !active.matches(':focus-visible'))) return;
+    document
+      .querySelector('.desk-pane[data-active] > .desk-body')
+      ?.querySelector<HTMLElement>('.xterm-helper-textarea, [data-desk-keys]')
+      ?.focus({ preventScroll: true });
+  });
+  return () => cancelAnimationFrame(frame);
 }
 
 /** The side panel is of the project of the terminal with the keys. */

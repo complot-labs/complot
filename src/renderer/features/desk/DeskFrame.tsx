@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type ReactNode,
+  startTransition,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -70,6 +71,16 @@ export function DeskFrame({ children }: { readonly children: ReactNode }) {
     return [slideX(element, opening ? '103%' : '0%', opening ? '0%' : '103%', duration)];
   });
   const present = presence !== 'closed';
+  // What the panel holds is made once it moves, the first time it is opened: made in the same
+  // step, nothing on screen would move until it was there. Later openings find its parts read.
+  const [made, setMade] = useState(open);
+  useEffect(() => {
+    if (!present || made) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => startTransition(() => setMade(true)));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [present, made]);
   // Closed with the keys in it, they go back to the terminal that had them.
   useEffect(() => {
     if (present || document.activeElement !== document.body) return;
@@ -115,7 +126,7 @@ export function DeskFrame({ children }: { readonly children: ReactNode }) {
             />
           </header>
           <div className="shell-panel-body">
-            {PanelHost !== null && context !== null && (
+            {made && PanelHost !== null && context !== null && (
               <HeadSlot value={head}>
                 <PanelHost context={context} />
               </HeadSlot>

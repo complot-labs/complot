@@ -9,6 +9,7 @@ import { watchToastSlot } from '../../ui/toast-slot';
 import { openSettings } from '../settings/dialog-store';
 import { usePlace } from './place';
 import { SectionSwitch } from './SectionSwitch';
+import { keepKeys } from './SidePanelFrame';
 import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
 import { shellState, toggleSidebar } from './state';
@@ -59,6 +60,7 @@ export function TitleBar() {
         icon="panel-left"
         shortcut="shell.toggleSidebar"
         aria-expanded={mounted ? sidebarShown : undefined}
+        onMouseDown={keepKeys}
         onClick={toggleSidebar}
       />
       <SectionSwitch />

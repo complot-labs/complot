@@ -390,6 +390,13 @@
     }
   }
 
+  /* In the bar of a narrow window there is no room for it between the switch and the tools. */
+  @media (width < 560px) {
+    .desk-crumb {
+      display: none;
+    }
+  }
+
   /* ── The sidebar: a terminal stands one step inside its project ───────── */
   .desk-row > .ui-row > .ui-row-hit {
     padding-inline-start: var(--space-16);

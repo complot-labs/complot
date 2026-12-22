@@ -10,6 +10,7 @@ import { Breadcrumb } from '../../ui/Breadcrumb';
 import { IconButton } from '../../ui/IconButton';
 import { useCodeData } from '../code/state';
 import { PanelToggle } from '../shell';
+import { keepKeys } from '../shell/SidePanelFrame';
 import { UsageIndicator } from '../usage';
 import { newTerminal, useDeskPlace } from './actions';
 import { canEvenOut, evenOut, focusOf } from './grid/model';
@@ -33,7 +34,7 @@ export function DeskCrumb() {
     };
   }, [name]);
   const empty = place === null || (layouts.get(place)?.pages.length ?? 0) === 0;
-  return name === undefined || empty ? null : <Breadcrumb items={[name]} />;
+  return name === undefined || empty ? null : <Breadcrumb className="desk-crumb" items={[name]} />;
 }
 
 /** Even out, a new terminal, and the side panel. */
@@ -48,6 +49,7 @@ export function DeskTools() {
         <IconButton
           icon="layout-grid"
           label={s.evenOut}
+          onMouseDown={keepKeys}
           onClick={() => changeLayout(place, (now) => evenOut(now))}
         />
       )}

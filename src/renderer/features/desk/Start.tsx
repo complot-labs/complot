@@ -7,13 +7,12 @@ import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { RelativeTime } from '../../ui/RelativeTime';
 import { useCodeData } from '../code/state';
-import { panel } from '../code/workbench';
 import { ProjectControl, ProjectMenu, type WorkspaceChoice, WorkspaceMenu } from '../composer';
 import { detect } from '../dock/device/projects';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { AppMark } from '../motif/mark/AppMark';
-import { addDeskProject, goTo, openHere } from './actions';
+import { addDeskProject, goTo, openHere, startExpo } from './actions';
 import { projectChoice } from './Places';
 import { useShellName } from './shell-name';
 import { deskStrings } from './strings';
@@ -99,15 +98,7 @@ export function Start({ project, tools, visible }: StartProps) {
                   type="button"
                   className="desk-start-row"
                   data-action="expo"
-                  onClick={() => {
-                    openHere(project.id, {
-                      kind: 'open',
-                      tool: null,
-                      worktree: false,
-                      command: expo.start.command,
-                    });
-                    panel.open({ kind: 'device' });
-                  }}
+                  onClick={() => void startExpo(project.id, expo)}
                 >
                   <Icon name="smartphone" size={14} />
                   <span>{s.startExpo}</span>
