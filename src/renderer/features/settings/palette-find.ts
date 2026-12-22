@@ -9,8 +9,8 @@ import { facts, liveVersion } from './runtime';
 import { buildSettingsIndex } from './search-now';
 import { settingsStrings } from './strings';
 
-/** How many settings the palette lists for what was typed. */
-const MOST = 8;
+/** How many settings the palette lists for what was typed: they come last, and stay few. */
+const MOST = 3;
 
 let cached: {
   readonly settings: SettingsSnapshot;

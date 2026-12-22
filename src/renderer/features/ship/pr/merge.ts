@@ -44,19 +44,20 @@ const put = (threadId: string, merge: PendingMerge | null): void =>
   pending.set((map) => new Map(map).set(threadId, merge));
 
 /** The merge the thread's pull request waits for, kept current by the host's events. */
-export function usePendingMerge(threadId: string): PendingMerge | null {
+export function usePendingMerge(threadId: string | null): PendingMerge | null {
   useEffect(() => {
     if (!wired) {
       wired = true;
       host.on('ship.pendingMergeChanged', (next) => put(next.threadId, next.merge));
     }
-    if (pending.get().has(threadId)) return;
+    if (threadId === null || pending.get().has(threadId)) return;
     void host
       .call('ship.pendingMerge', { threadId })
       .then((merge) => put(threadId, merge))
       .catch(() => undefined);
   }, [threadId]);
-  return useStore(pending).get(threadId) ?? null;
+  const all = useStore(pending);
+  return threadId === null ? null : (all.get(threadId) ?? null);
 }
 
 /** Merges the thread's pull request when its checks pass, once the person agreed to it. */

@@ -1,4 +1,6 @@
 import type { ShortcutDefinition } from '../../lib/shortcuts';
+import { boardStrings } from './board/strings';
+import { findStrings } from './find/strings';
 import { codeStrings } from './strings';
 
 /**
@@ -13,6 +15,12 @@ export type CodeKey =
   | 'stop'
   | 'nextThread'
   | 'previousThread'
+  /** Words in the conversation on screen. */
+  | 'find'
+  /** Everything in progress. */
+  | 'board'
+  /** The next thread that waits for the person. */
+  | 'next'
   /** With the position (1 to 9) of a thread in the sidebar. */
   | 'thread';
 
@@ -23,6 +31,11 @@ let handler: KeyHandler = () => undefined;
 export function setCodeKeyHandler(next: KeyHandler): void {
   handler = next;
 }
+
+/** A side panel's tab finds in what it shows; the conversation answers everywhere else. */
+const inConversation = (): boolean =>
+  document.activeElement?.closest('.shell-panel') == null &&
+  document.querySelector('.code-stage .th-scroll') !== null;
 
 const jump = (position: number): ShortcutDefinition => ({
   // Ctrl with a digit switches sections: threads take Alt.
@@ -44,6 +57,13 @@ export const codeShortcuts = {
     scope: 'code',
     label: (language) => codeStrings[language].searchThreads,
     run: () => handler('search', 0),
+  },
+  'code.find': {
+    binding: 'Ctrl+F',
+    scope: 'code',
+    label: (language) => findStrings[language].findHere,
+    when: inConversation,
+    run: () => handler('find', 0),
   },
   'code.focusComposer': {
     binding: 'Ctrl+L',
@@ -68,6 +88,19 @@ export const codeShortcuts = {
     scope: 'code',
     label: (language) => codeStrings[language].previousThread,
     run: () => handler('previousThread', 0),
+  },
+  'code.board': {
+    // Beside Alt+1 to Alt+9, which go to one thread each: all of them.
+    binding: 'Alt+0',
+    scope: 'global',
+    label: (language) => boardStrings[language].inProgress,
+    run: () => handler('board', 0),
+  },
+  'code.next': {
+    binding: 'Alt+N',
+    scope: 'global',
+    label: (language) => boardStrings[language].next,
+    run: () => handler('next', 0),
   },
   'code.thread1': jump(1),
   'code.thread2': jump(2),

@@ -4,6 +4,7 @@
  * now (a project, a thread, the tool's controls) are listed when the palette
  * opens and taken back when it closes.
  */
+import type { Thread } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
@@ -22,7 +23,21 @@ import {
   report,
   revealFolder,
 } from './actions';
-import { folderOf, groupThreads, listedThreads, neighbor } from './derive';
+import { goNext, upNext } from './board/actions';
+import { markOf } from './board/model';
+import { boardNow, openBoard } from './board/store';
+import { boardStrings } from './board/strings';
+import {
+  activityOf,
+  folderOf,
+  groupThreads,
+  listedThreads,
+  neighbor,
+  projectIdOf,
+  titleOf,
+} from './derive';
+import { openFind } from './find/store';
+import { findStrings } from './find/strings';
 import { setCodeKeyHandler } from './shortcuts';
 import { activeThreadId, codeData, screenControls, startSearch } from './state';
 import { codeStrings } from './strings';
@@ -87,10 +102,13 @@ function search(): void {
 setCodeKeyHandler((key, position) => {
   if (key === 'newThread') openNew();
   else if (key === 'search') search();
+  else if (key === 'find') openFind();
   else if (key === 'focusComposer') focusComposer();
   else if (key === 'stop') stop();
   else if (key === 'nextThread') step(1);
   else if (key === 'previousThread') step(-1);
+  else if (key === 'board') toCode(() => openBoard())();
+  else if (key === 'next') goNext();
   else {
     const id = listed()[position - 1];
     if (id !== undefined) openThread(id);
@@ -136,6 +154,24 @@ commandPalette.register(
     run: toCode(search),
   },
   {
+    id: 'code.board',
+    title: (language) => boardStrings[language].inProgress,
+    group: (language) => codeStrings[language].groupCode,
+    icon: 'list-checks',
+    shortcut: 'code.board',
+    keywords: ['progress', 'review', 'curso', 'revisar', 'pull request'],
+    run: toCode(() => openBoard()),
+  },
+  {
+    id: 'code.next',
+    title: (language) => boardStrings[language].next,
+    group: (language) => codeStrings[language].groupCode,
+    icon: 'arrow-right',
+    shortcut: 'code.next',
+    when: () => upNext() !== null,
+    run: goNext,
+  },
+  {
     id: 'code.showArchived',
     title: (language) => codeStrings[language].showArchived,
     group: (language) => codeStrings[language].groupCode,
@@ -145,6 +181,15 @@ commandPalette.register(
       !getSetting('code.showArchived') &&
       [...codeData.get().threads.values()].some((thread) => thread.archivedAt !== null),
     run: () => void setSetting('code.showArchived', true),
+  },
+  {
+    id: 'code.find',
+    title: (language) => findStrings[language].findHere,
+    group: (language) => codeStrings[language].groupTool,
+    icon: 'search',
+    shortcut: 'code.find',
+    when: () => inCode() && current() !== null,
+    run: () => openFind(),
   },
   {
     id: 'code.focusComposer',
@@ -251,6 +296,7 @@ function liveCommands(): PaletteCommand[] {
           title: s.setControl(control.label, option.label),
           group: s.groupTool,
           icon: control.role === 'model' ? 'sparkles' : 'sliders',
+          typed: true,
           run: () => screenControls.get()?.change(control.id, option.id),
         });
       }
@@ -269,6 +315,7 @@ function liveCommands(): PaletteCommand[] {
         title: s.handOffTo(provider.name),
         group: s.groupTool,
         icon: 'message-square-plus',
+        typed: true,
         run: () => void handOffThread(thread.id, provider.id, provider.name),
       });
     }
@@ -281,6 +328,7 @@ function liveCommands(): PaletteCommand[] {
       title: s.newThreadIn(project.name),
       group: s.groupCode,
       icon: 'folder',
+      typed: true,
       keywords: ['project', 'proyecto', 'switch', 'cambiar'],
       run: toCode(() => openNew(project.id)),
     });
@@ -288,6 +336,54 @@ function liveCommands(): PaletteCommand[] {
 
   return commands;
 }
+
+/** What waits that shows before anything is typed; the rest is a key away, in its own screen. */
+const WAITING_SHOWN = 5;
+const LATEST_SHOWN = 5;
+
+// Before a word is typed: what needs the person, by the same reading as the screen of everything
+// in progress, then the threads worked in last.
+commandPalette.addSource({
+  id: 'code.now',
+  placement: 'before',
+  find: () => [],
+  start: (language) => {
+    const data = codeData.get();
+    const { needs } = boardNow();
+    const toOpen = (
+      thread: Thread,
+      group: string,
+      look: Pick<PaletteCommand, 'icon' | 'mark'>,
+    ): PaletteCommand => {
+      const workspace = data.workspaces.get(thread.id);
+      const projectId = projectIdOf(thread, workspace);
+      const project = data.projects.find((entry) => entry.id === projectId);
+      return {
+        id: `thread:${thread.id}`,
+        title: titleOf(thread, workspace, codeStrings[language].newThread),
+        group,
+        ...look,
+        ...(project === undefined ? {} : { note: project.name }),
+        run: toCode(() => openThread(thread.id)),
+      };
+    };
+    const waiting = needs.slice(0, WAITING_SHOWN).map((line) =>
+      toOpen(line.thread, boardStrings[language].needsYou, {
+        mark: line.need === null ? 'needs' : markOf(line.need),
+      }),
+    );
+    if (!inCode()) return waiting;
+    const waits = new Set(needs.map((line) => line.thread.id));
+    const open = activeThreadId();
+    const at = (thread: Thread): number => activityOf(thread, data.workspaces.get(thread.id));
+    const latest = [...data.threads.values()]
+      .filter((it) => it.archivedAt === null && it.id !== open && !waits.has(it.id))
+      .sort((a, b) => at(b) - at(a))
+      .slice(0, LATEST_SHOWN)
+      .map((thread) => toOpen(thread, boardStrings[language].latest, { icon: 'message-square' }));
+    return [...waiting, ...latest];
+  },
+});
 
 let takeBack: (() => void) | null = null;
 let wasOpen = false;

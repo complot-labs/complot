@@ -1,7 +1,12 @@
 export { ContinuingLine } from './ContinuingLine';
 export { type LimitChoice, limitChoices } from './model';
 export { handOffThread, inOrder, moveThread, requestMove } from './move';
-export { freezeContinuations, useContinuation, useContinuations } from './store';
+export {
+  continuationsNow,
+  freezeContinuations,
+  useContinuation,
+  useContinuations,
+} from './store';
 export {
   cancelContinuation,
   continueAt,

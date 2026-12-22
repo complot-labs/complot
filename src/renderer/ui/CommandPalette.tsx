@@ -10,6 +10,7 @@ import { runsIn } from './keys';
 import { useModalFlag } from './modal-state';
 import { arrangePalette, type PaletteEntry } from './palette-arrange';
 import { commandPalette } from './palette-store';
+import { StateMark } from './StateMark';
 import { uiStrings } from './strings';
 
 /** A command ran from the palette: it is listed first next time. */
@@ -146,7 +147,7 @@ export function CommandPalette() {
               )}
               {results.map((entry, index) => {
                 const heading = entry.group !== '' && entry.group !== results[index - 1]?.group;
-                const { keys, icon } = entry.command;
+                const { keys, icon, mark, note } = entry.command;
                 // Two sections may give one key to different commands: a keycap stands only
                 // beside the command its key runs here.
                 const shortcut =
@@ -171,8 +172,13 @@ export function CommandPalette() {
                       onPointerMove={() => setActive(index)}
                       onClick={() => run(entry)}
                     >
-                      <Icon name={icon ?? 'corner-down-left'} />
+                      {mark === undefined ? (
+                        <Icon name={icon ?? 'corner-down-left'} />
+                      ) : (
+                        <StateMark state={mark} size={16} />
+                      )}
                       <span className="ui-label">{entry.title}</span>
+                      {note !== undefined && <span className="ui-palette-note">{note}</span>}
                       {(shortcut !== undefined || keys !== undefined) && (
                         <Keycap
                           {...(shortcut === undefined ? {} : { shortcut })}

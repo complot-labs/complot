@@ -1,7 +1,9 @@
 import { type ReactElement, useState } from 'react';
 import { useStrings } from '../../lib/i18n';
+import { Button } from '../../ui/Button';
 import { ChevronControl } from '../../ui/ChevronControl';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../ui/Menu';
+import { Tooltip } from '../../ui/Tooltip';
 import { WorkingMark } from './motif';
 import { composerStrings } from './strings';
 import type { BranchOption, ContextStripProps, ListSource, ProjectOption } from './types';
@@ -113,7 +115,14 @@ export function ProjectMenu({
  * thread starts its caller stops passing the strip. The menus open under the
  * strip, off the pill; with no room there the positioner turns them upward.
  */
-export function ContextStrip({ project, reading, workspace, branch }: ContextStripProps) {
+export function ContextStrip({
+  project,
+  reading,
+  workspace,
+  branch,
+  behind,
+  issues,
+}: ContextStripProps) {
   const s = useStrings(composerStrings);
   const [branches, loadBranches] = useList<BranchOption>(branch?.options ?? []);
   const branchItems =
@@ -208,6 +217,34 @@ export function ContextStrip({ project, reading, workspace, branch }: ContextStr
             ))}
           </MenuRadioGroup>
         </Menu>
+      )}
+      {behind !== undefined && (
+        <Tooltip label={behind.tip} side="bottom">
+          {behind.onUpdate === undefined ? (
+            <span className="composer-context-note">{behind.label}</span>
+          ) : (
+            <Button
+              size={24}
+              icon="arrow-down"
+              className="composer-context-act"
+              data-control="behind"
+              onClick={behind.onUpdate}
+            >
+              {behind.label}
+            </Button>
+          )}
+        </Tooltip>
+      )}
+      {issues !== undefined && (
+        <Button
+          size={24}
+          icon="circle-dot"
+          className="composer-context-act"
+          data-control="issues"
+          onClick={issues.onOpen}
+        >
+          {issues.label}
+        </Button>
       )}
     </div>
   );

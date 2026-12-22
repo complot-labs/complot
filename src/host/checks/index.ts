@@ -58,6 +58,7 @@ export default defineDomain('checks', {
         }
       },
     });
+    ctx.provide('checks', { latest: (threadId) => service.latest(threadId) });
     service.start();
     const offProjects = projects.onRemoved((projectId) => service.removeProject(projectId));
     ctx.onShutdown(() => {

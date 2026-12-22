@@ -202,6 +202,19 @@ export interface ContextStripProps {
     readonly options: ListSource<BranchOption>;
     readonly onChange: (name: string) => void;
   };
+  /**
+   * The branch a new thread starts from is behind its copy on the remote: how far, and what
+   * brings it up to date. With commits of its own it cannot be moved: then it only says so.
+   */
+  readonly behind?:
+    | {
+        readonly label: string;
+        readonly tip: string;
+        readonly onUpdate?: () => Promise<void>;
+      }
+    | undefined;
+  /** Starts from the project's open issues. Absent when it has no code host. */
+  readonly issues?: { readonly label: string; readonly onOpen: () => void };
 }
 
 // ------------------------------------------------------------------- handle

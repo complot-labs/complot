@@ -64,4 +64,22 @@ describe('shortcuts', () => {
       registry.global,
     );
   });
+
+  it('leaves the keys alone while what has the focus answers them itself', () => {
+    let here = false;
+    const registry: Record<string, ShortcutDefinition> = {
+      find: {
+        binding: 'Ctrl+F',
+        scope: 'code',
+        label: () => '',
+        run: () => undefined,
+        when: () => here,
+      },
+    };
+    const press = key({ key: 'f', code: 'KeyF', ctrlKey: true });
+    const context = { section: () => 'code' as const, modalOpen: () => false };
+    expect(findShortcut(registry, press, context)).toBeUndefined();
+    here = true;
+    expect(findShortcut(registry, press, context)).toBe(registry.find);
+  });
 });

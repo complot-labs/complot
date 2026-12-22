@@ -201,6 +201,21 @@ export interface PullRequestDetail extends PullRequestSummary {
     | null;
 }
 
+/** Why it cannot be merged now, `null` when it can: read from the summary, wherever it is shown. */
+export function blockedReason(summary: PullRequestSummary): PullRequestDetail['blockedReason'] {
+  if (summary.state !== 'open') return 'closed';
+  if (summary.draft) return 'draft';
+  if (summary.mergeable === false || summary.mergeableState === 'dirty') return 'conflicts';
+  if (summary.checks.state === 'failed') return 'checksFailed';
+  if (summary.reviewDecision === 'changesRequested') return 'changesRequested';
+  if (summary.checks.state === 'pending') return 'checksPending';
+  if (summary.mergeable === null) return 'unknown';
+  if (summary.mergeableState === 'blocked') {
+    return summary.reviewDecision === 'reviewRequired' ? 'reviewRequired' : 'blocked';
+  }
+  return null;
+}
+
 /**
  * How long after a pull request changed no check at all still means "not yet":
  * the service starts them a few seconds after a push, and until then a pull

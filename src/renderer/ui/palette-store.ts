@@ -2,6 +2,7 @@ import type { Language } from '../../shared/i18n';
 import { createStore } from '../lib/store';
 import type { ShortcutId } from '../registries/shortcuts';
 import type { IconName } from './Icon';
+import type { MarkedState } from './StateMark';
 
 type Words = string | ((language: Language) => string);
 
@@ -14,6 +15,10 @@ export interface PaletteCommand {
   /** The heading it is listed under. */
   readonly group?: Words;
   readonly icon?: IconName;
+  /** The state of what it opens, drawn in the icon's place. */
+  readonly mark?: MarkedState;
+  /** One quiet word or two at the row's end that tell it from its likes: a thread's project. */
+  readonly note?: string;
   /** The shortcut that does the same, shown as a keycap on the right. */
   readonly shortcut?: ShortcutId;
   readonly keys?: string;
@@ -22,6 +27,8 @@ export interface PaletteCommand {
   readonly run: () => void;
   /** Listed only while this returns true. */
   readonly when?: () => boolean;
+  /** One of many of its kind (one per project, one per model): listed once something is typed. */
+  readonly typed?: boolean;
 }
 
 /**
@@ -33,6 +40,8 @@ export interface PaletteCommand {
 export interface PaletteSource {
   readonly id: string;
   readonly find: (query: string, language: Language) => readonly PaletteCommand[];
+  /** What it lists while nothing is typed, ahead of every command: what a person came to do. */
+  readonly start?: (language: Language) => readonly PaletteCommand[];
   /**
    * `before` lists its answers ahead of the registered commands (things to
    * open: threads, projects, agents); `after`, the default, behind them.
