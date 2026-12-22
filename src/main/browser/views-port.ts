@@ -44,6 +44,7 @@ export class ViewsPort {
   /** The pointer over a Code thread's side panel page, and the page it is on. */
   readonly #sideLayer: StageLayer;
   #sideTab: string | null = null;
+  readonly #offEngine: () => void;
   #closed = false;
 
   constructor(
@@ -74,6 +75,11 @@ export class ViewsPort {
       focusApp: app.focus,
       log: log.child('side-layer'),
     });
+    this.#offEngine = engine.listen((event) => {
+      if (event.type === 'focused' && this.#placed.has(event.tabId)) {
+        this.#send({ type: 'focused', tabId: event.tabId });
+      }
+    });
     port.on('message', (event) => this.#receive(event.data));
     port.on('close', () => this.close());
     port.start();
@@ -82,6 +88,7 @@ export class ViewsPort {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#offEngine();
     for (const cover of this.#covers.values()) clearDeadline(cover);
     this.#previews.stopAll(this.#send);
     this.#layer.dispose();

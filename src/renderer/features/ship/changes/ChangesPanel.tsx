@@ -40,7 +40,7 @@ import { report } from '../../code/actions';
 import { useCodeData } from '../../code/state';
 import { planUndo, redoChanges, sayUndone, undoTurn } from '../../code/undo';
 import {
-  isDeskPanel,
+  isDesk,
   type PanelRequest,
   type ThreadContext,
   type TurnSnapshots,
@@ -149,6 +149,7 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
       key={context.cwd}
       threadId={context.threadId}
       folder={context.cwd}
+      desk={isDesk(context)}
       active={active}
       request={request}
     />
@@ -158,11 +159,13 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
 interface ChangesProps {
   readonly threadId: string;
   readonly folder: string;
+  /** Of a project beside its terminals: there is no thread to send to. */
+  readonly desk: boolean;
   readonly active: boolean;
   readonly request: PanelRequest | null;
 }
 
-function Changes({ threadId, folder, active, request }: ChangesProps) {
+function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
   const s = useStrings(shipStrings);
   // The counts are drawn here, under their scope: the header's step aside meanwhile.
   useEffect(() => (active ? showChangesInFront(threadId) : undefined), [active, threadId]);
@@ -653,8 +656,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   // Beside the terminals there is no thread to send them to: they go to the terminal in use.
   const target = useMessageTarget(threadId);
   const canAdd = target !== null;
-  const byTerminals = isDeskPanel(threadId);
-  const canNote = scopeId !== 'commits' && (canAdd || !byTerminals);
+  const canNote = scopeId !== 'commits' && (canAdd || !desk);
 
   const noteScope = (): NoteScope =>
     scopeId === 'turn' && turn !== null
@@ -1102,7 +1104,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           onShow={showNote}
           onRemove={onRemoveNote}
           onAddToMessage={() => void addNotesToMessage(threadId, notes)}
-          {...(byTerminals ? {} : { onSend: sendNow })}
+          {...(desk ? {} : { onSend: sendNow })}
         />
       )}
     </div>

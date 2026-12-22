@@ -22,6 +22,7 @@ export const browserTabStrings = defineStrings({
     deviceClamped: (device: string, width: number, wanted: number) =>
       `${device} width: ${width} of ${wanted} px fit in the panel`,
     addScreenshot: 'Add screenshot to message',
+    addScreenshotToTerminal: 'Add screenshot to the terminal',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     resetZoom: 'Reset zoom',
@@ -62,6 +63,7 @@ export const browserTabStrings = defineStrings({
     deviceClamped: (device: string, width: number, wanted: number) =>
       `Ancho de ${device.toLowerCase()}: caben ${width} de ${wanted} px en el panel`,
     addScreenshot: 'Agregar captura al mensaje',
+    addScreenshotToTerminal: 'Agregar la captura a la terminal',
     zoomIn: 'Acercar',
     zoomOut: 'Alejar',
     resetZoom: 'Restablecer zoom',

@@ -11,6 +11,9 @@ export const dockStrings = defineStrings({
     nothingOpen: 'Nothing open here',
     moveToTerminals: 'Move beside the terminals',
     moveToPanel: 'Move to the side panel',
+    /** Beside a project's terminals, what a thread adds to its message goes to the one with the keys. */
+    addToTerminal: 'Add to the terminal',
+    addedToTerminal: 'Added to the terminal',
     files: 'Files',
     file: 'File',
     terminal: 'Terminal',
@@ -50,6 +53,8 @@ export const dockStrings = defineStrings({
     nothingOpen: 'No hay nada abierto aquí',
     moveToTerminals: 'Mover junto a las terminales',
     moveToPanel: 'Mover al panel lateral',
+    addToTerminal: 'Agregar a la terminal',
+    addedToTerminal: 'Agregado a la terminal',
     files: 'Archivos',
     file: 'Archivo',
     terminal: 'Terminal',

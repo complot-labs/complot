@@ -99,7 +99,7 @@ export function Carried({
     element.style.translate = `${Math.round(x)}px ${Math.round(at.y + 10)}px`;
   }, [at]);
   return createPortal(
-    <div ref={box} className="dock-carried ui-glass" data-weight="thick" aria-hidden="true">
+    <div ref={box} className="dock-carried" aria-hidden="true">
       {children}
     </div>,
     document.body,

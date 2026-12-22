@@ -28,7 +28,9 @@
   .dv-phones {
     display: flex;
     flex: 1;
-    gap: var(--space-8);
+    align-items: flex-start;
+    justify-content: center;
+    gap: var(--space-16);
     min-width: 0;
     min-height: 0;
     padding: var(--space-8) var(--space-16) var(--space-4);
@@ -36,15 +38,17 @@
 
     &[data-way="column"] {
       flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--space-8);
     }
   }
   .dv-stage {
     display: flex;
-    flex: 1 1 0;
+    flex: none;
     flex-direction: column;
+    align-items: center;
     gap: var(--space-8);
-    min-width: 0;
-    min-height: 0;
   }
   .dv-head {
     display: flex;
@@ -52,19 +56,14 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-4);
-    min-width: 0;
-
-    & > * {
-      min-width: 0;
-    }
+  }
+  /* Where one phone is shown at a time: the other, a press away. */
+  .ui-btn.dv-other {
+    color: var(--text-2);
   }
   .dv-room {
     display: flex;
-    flex: 1;
-    align-items: flex-start;
-    justify-content: center;
-    min-width: 0;
-    min-height: 0;
+    flex: none;
   }
 
   /*
@@ -85,7 +84,7 @@
     background: #000; /* design-guard: allow an unlit screen is black until the page draws */
   }
 
-  .dv-note {
+  .dv-said {
     flex: none;
     min-height: var(--type-meta-line);
     margin: 0;

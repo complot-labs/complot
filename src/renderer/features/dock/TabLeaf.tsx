@@ -1,19 +1,28 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { DockTab } from '../../../shared/dock';
 import { useStrings } from '../../lib/i18n';
 import { createStore, useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MenuItem } from '../../ui/Menu';
+import { coverBrowserViews, pagesMoved, views } from '../browser/views';
 import { useCodeData } from '../code/state';
 import type { ThreadContext } from '../code/workbench';
 import type { DeskLeaf } from '../desk/grid/props';
 import { moveTabToPanel } from './actions';
 import { projectContext } from './desk';
-import { readTabLeaf } from './door';
+import { deskDoor, readTabLeaf, tabLeaf } from './door';
 import { type DockKind, type DockKindExtra, findKind, kindInfos, useKinds } from './kinds';
 import { Moving } from './parts/moving';
-import { loadLayout, useLayout, useLayouts } from './store';
+import { giveIntent, loadLayout, useLayout, useLayouts } from './store';
 import { dockStrings } from './strings';
 import { TabBody } from './TabBody';
 import './dock.css';
@@ -39,6 +48,7 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
   const layouts = useLayouts();
   const { projects, ready } = useCodeData();
   const named = useStore(names);
+  useEffect(coverWhileLifting, []);
   return useCallback(
     (leaf) => {
       const parts = readTabLeaf(leaf);
@@ -72,6 +82,34 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
     },
     [s, kinds, layouts, projects, ready, named],
   );
+}
+
+/**
+ * While something is carried over the terminals, every page on screen gives way to its picture,
+ * the ones of the panel too: what is carried and where it would land are drawn over them. The
+ * grid says so on its own element.
+ */
+function coverWhileLifting(): () => void {
+  let uncover: (() => void) | null = null;
+  const read = (): void => {
+    const lifting = document.querySelector('.desk-grid[data-lifting]') !== null;
+    if (lifting) uncover ??= coverBrowserViews();
+    else {
+      uncover?.();
+      uncover = null;
+    }
+  };
+  const watch = new MutationObserver(read);
+  watch.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-lifting'],
+  });
+  read();
+  return () => {
+    watch.disconnect();
+    uncover?.();
+  };
 }
 
 type LeadProps = {
@@ -125,13 +163,66 @@ export function DockTabBody({ context, tabId, shown, settled }: DockTabBodyProps
     () => kindInfos(kinds, context).some((info) => info.id === kind?.seam.id && info.applies),
     [kinds, context, kind],
   );
+  const root = useRef<HTMLDivElement>(null);
+  const travels = useTravels(root);
+  const { threadId, projectId } = context;
+  // A press in a page is told by the page alone: its place takes the keys as any other does.
+  useEffect(
+    () =>
+      views.onFocused((pageId) => {
+        const mine = root.current?.querySelector(`[data-browser-view="${CSS.escape(pageId)}"]`);
+        if (mine != null && projectId !== null) deskDoor()?.show(tabLeaf(projectId, tabId));
+      }),
+    [projectId, tabId],
+  );
   return (
-    <div className="dock-body" data-out="" data-tab={tabId}>
-      {shown && tab !== undefined && kind !== undefined && applies && (
-        <Moving value={!settled}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only hands the keyboard on to what is in it
+    <div
+      ref={root}
+      className="dock-body"
+      data-out=""
+      data-tab={tabId}
+      // The place has the keys: what is in it takes them, as a tab reached by the keyboard does.
+      data-desk-keys=""
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget && keyboardLed()) {
+          giveIntent(threadId, tabId, 'focus');
+        }
+      }}
+    >
+      {shown && travels !== null && tab !== undefined && kind !== undefined && applies && (
+        <Moving value={!settled || travels}>
           <TabBody tab={tab} kind={kind} context={context} />
         </Moving>
       )}
     </div>
   );
+}
+
+const keyboardLed = (): boolean => document.documentElement.dataset.input === 'key';
+
+/**
+ * Whether the place this stands in is on its way, null until that is read (before the first
+ * picture). A place that only changes where it stands stays settled, and its movement is a
+ * script's: the page inside would be left behind. The place says so on its own element.
+ */
+function useTravels(root: RefObject<HTMLElement | null>): boolean | null {
+  const [travels, setTravels] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const place = root.current?.closest<HTMLElement>('[data-leaf]') ?? null;
+    if (place === null) {
+      setTravels(false);
+      return;
+    }
+    const read = (): void => {
+      setTravels(place.dataset.moving !== undefined);
+      pagesMoved();
+    };
+    const watch = new MutationObserver(read);
+    watch.observe(place, { attributes: true, attributeFilter: ['data-moving', 'style'] });
+    read();
+    return () => watch.disconnect();
+  }, [root]);
+  return travels;
 }
