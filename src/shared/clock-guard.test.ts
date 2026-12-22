@@ -19,6 +19,7 @@ const BY_HAND = /\btimeStyle\b|\btoLocaleTimeString\b|\bhour:\s*['"](?:numeric|2
 const ALLOWED: Readonly<Record<string, string>> = {
   'shared/i18n.ts': 'the one writer',
   'host/agents/schedule.ts': "reads a zone's wall clock as numbers to compute the next run",
+  'host/agents/calendar-ics.ts': "reads a calendar's zone as numbers to place its events",
   'host/agents/instructions.ts': 'written for the model, in English, on a 24 hour clock',
   'host/agents/model-date.ts': "a routine's run tells the model today's date, in English",
   'host/device/chrome.ts':
