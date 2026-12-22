@@ -1278,6 +1278,8 @@ export const ATTENTION_KINDS = [
   'proposal',
   'routinePaused',
   'signedOut',
+  /** An agent's last turn failed: it stands until it is tried again, or the chief hands it on. */
+  'failed',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 
@@ -1604,6 +1606,11 @@ export interface AgentsDomain {
         readonly schedule: RoutineSchedule;
         readonly timeZone: string | null;
         readonly count: number;
+        /**
+         * The routine being edited: while its schedule is the one it has, its times are its own
+         * (every two hours counts from when it was set, not from when the form is opened).
+         */
+        readonly routineId?: string | null;
       };
       result: { readonly times: readonly number[]; readonly timeZone: string };
     };

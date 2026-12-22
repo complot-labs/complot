@@ -825,12 +825,13 @@ export default function ScheduleScreen() {
       data-ready={phase === 'ready' ? '' : undefined}
       onKeyDown={onKeyDown}
     >
+      {/* The bar of every screen here: the page scrolls under it, its name and its way out stay. */}
+      <header className="ag-head ui-glass" data-weight="bar">
+        <h1 className="ag-head-name sc-title">{w.schedule}</h1>
+        <IconButton label={w.closeSchedule} icon="x" size={28} onClick={closeSchedule} />
+      </header>
       <ScrollArea className="sc-scroll" viewportClassName="sc-view" fade>
         <div className="sc-page">
-          <header className="sc-head">
-            <h1 className="sc-title">{w.schedule}</h1>
-            <IconButton label={w.closeSchedule} icon="x" size={28} onClick={closeSchedule} />
-          </header>
           <AddField agents={state.agents} chosen={chosen} />
           {phase === 'error' && view === null && <p className="sc-quiet">{error}</p>}
           {nothing && <p className="sc-empty">{w.empty}</p>}

@@ -16,6 +16,7 @@ import { OpenSideProvider } from '../../ui/open-side';
 import { Textarea } from '../../ui/Textarea';
 import { Tooltip } from '../../ui/Tooltip';
 import type { ProviderPick } from '../composer';
+import { BODY_IDS, type BodyId } from '../motif/face/bodies';
 import { Face } from '../motif/face/Face';
 import { formatSeed, parseSeed } from '../motif/face/recipe';
 import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions';
@@ -32,6 +33,17 @@ import { startTool } from './new-agent-start';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
+
+/** The kind's own body while no agent has it, else the next one nobody has: told apart by shape. */
+function freeBody(agents: readonly Agent[], own: BodyId): BodyId {
+  const used = new Set(agents.map((agent) => parseSeed(agent.faceSeed).body));
+  const at = BODY_IDS.indexOf(own);
+  return (
+    BODY_IDS.map((_, step) => BODY_IDS[(at + step) % BODY_IDS.length] as BodyId).find(
+      (body) => !used.has(body),
+    ) ?? own
+  );
+}
 
 /** The kind's own color while no agent wears it, else one no agent wears, so a face is told apart. */
 function freeColor(agents: readonly Agent[], own: AgentColor): AgentColor {
@@ -121,7 +133,7 @@ function CreateForm({ preset }: FormProps) {
   const [ownDo, setOwnDo] = useState<string | null>(null);
   const [variation] = useState(() => parseSeed(randomSeed()).variation);
   const face = ownFace ?? {
-    seed: formatSeed(LOOKS[kind].body, variation),
+    seed: formatSeed(freeBody(agents, LOOKS[kind].body), variation),
     color: freeColor(agents, LOOKS[kind].color),
   };
   const name = ownName ?? nameFor(kind, agents);
@@ -366,9 +378,10 @@ function CreateForm({ preset }: FormProps) {
               aria-label={`${m.runsOn}: ${runs.join(', ')}`}
               onClick={toggle('runs')}
             >
-              <ProviderMark id={provider.id} size={14} />
+              {/* Open, the values are right under it: the line then says only what it is. */}
+              {open !== 'runs' && <ProviderMark id={provider.id} size={14} />}
               <span className="ag-make-line-words">
-                {runs.length === 0 ? provider.name : runs.join(' · ')}
+                {open === 'runs' ? m.runsOn : runs.length === 0 ? provider.name : runs.join(' · ')}
               </span>
               <Icon name="chevron-down" size={12} />
             </button>

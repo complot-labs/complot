@@ -35,7 +35,7 @@
     width: 100%;
     max-width: 760px;
     margin-inline: auto;
-    padding: var(--space-24) var(--space-24) var(--space-48);
+    padding: calc(var(--h-header) + var(--space-24)) var(--space-24) var(--space-48);
   }
   .sc-narrow {
     display: none;
@@ -53,19 +53,8 @@
     }
   }
 
-  .sc-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-  }
   .sc-title {
     flex: 1;
-    min-width: 0;
-    color: var(--text);
-    font-size: var(--type-title);
-    line-height: var(--type-title-line);
-    letter-spacing: var(--type-title-track);
-    font-weight: 600;
   }
 
   /* ── The field ────────────────────────────────────────────────────────── */
@@ -73,7 +62,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
-    margin-top: calc(-1 * var(--space-12));
   }
   .sc-add-line {
     display: flex;
