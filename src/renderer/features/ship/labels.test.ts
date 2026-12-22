@@ -6,6 +6,7 @@ import {
   describePlan,
   effectiveAction,
   failureOf,
+  goesByHost,
   menuOf,
   outcomeText,
   phasesOf,
@@ -559,5 +560,20 @@ describe('the key a default-branch choice is remembered under', () => {
   it('is the same for the same folder however it is written', () => {
     expect(projectKey('C:\\Work\\Widgets\\')).toBe('c:/work/widgets');
     expect(projectKey('c:/work/widgets')).toBe('c:/work/widgets');
+  });
+});
+
+describe('the way a thread’s work goes home', () => {
+  it('is the code host’s once its pull request is open there, and after it was merged', () => {
+    expect(goesByHost(facts({ pullRequest: pr() }))).toBe(true);
+    // A squash leaves the branch ahead of its base: merged here too, the work would be there twice.
+    const merged = facts({ pullRequest: pr({ state: 'merged' }), aheadOfBase: 3 });
+    expect(goesByHost(merged)).toBe(true);
+    expect(goesByHost({ ...merged, head: 'b'.repeat(40) })).toBe(true);
+  });
+
+  it('is this computer’s with no pull request, or one closed without a merge', () => {
+    expect(goesByHost(facts())).toBe(false);
+    expect(goesByHost(facts({ pullRequest: pr({ state: 'closed' }) }))).toBe(false);
   });
 });

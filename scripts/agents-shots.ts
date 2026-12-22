@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, panelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
@@ -293,7 +293,7 @@ for (const theme of ['dark', 'light'] as const) {
 
     // A routine: created in the popover, run now, and its marker in the conversation.
     await section(page, 'routines');
-    await page.locator('[data-action="new-routine"]').click();
+    await addOnItsOwn(page, 'time');
     const routine = page.locator('.ag-routine-form');
     await routine.waitFor();
     await routine.locator('input').first().fill('Morning summary');

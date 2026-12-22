@@ -213,9 +213,39 @@ export function wakeForModel(input: WakeInput): string {
   out.push(
     input.step === 'check'
       ? 'Then end your turn: the plan goes on by itself. What you write in this turn is not shown to the person.'
-      : 'If you changed the plan, end your turn without a word. If not, the plan is over: tell the person now, once and briefly, what was made, where it is, and what needs them.',
+      : 'If you changed the plan, end your turn without a word. If not, the plan is over: tell the person now, once and briefly, what was made and where it is. What they have to answer, choose or do comes last, each on a line of its own that starts with "→ ". Merging a finished thread of Code is listed for them: do not ask for it.',
   );
   return out.join('\n');
+}
+
+/** Lines the chief marked for the person, as it was told to. */
+const MARKED = /^\s*(?:[-*•]\s*|\d+[.)]\s*)?(?:\*\*)?→\s*(.+)$/u;
+/** Most a last word can leave for the person, and the longest a line of it is kept. */
+const NEEDS = { count: 6, length: 200 } as const;
+
+/**
+ * What the chief's last word leaves for the person: the lines it marked, or, from a model that
+ * marked none, the question it ends with. Read in plain code; words that ask nothing leave
+ * nothing.
+ */
+export function needsIn(text: string): string[] {
+  const lines = text.split(/\r?\n/).map((line) => line.trim());
+  const marked = lines.flatMap((line) => {
+    const found = MARKED.exec(line)?.[1];
+    return found === undefined ? [] : [found];
+  });
+  const last = lines.findLast((line) => line !== '') ?? '';
+  const asks = marked.length > 0 ? marked : /[?？؟]["'”’»)*_\s]*$/u.test(last) ? [last] : [];
+  const plain = asks
+    .map((line) =>
+      line
+        .replace(/^[-*•]\s+/, '')
+        .replace(/\*\*|__|`/g, '')
+        .trim(),
+    )
+    .filter((line) => line !== '')
+    .map((line) => (line.length <= NEEDS.length ? line : `${line.slice(0, NEEDS.length - 1)}…`));
+  return [...new Set(plain)].slice(0, NEEDS.count);
 }
 
 /** What `plan` returns: how it stands, so the chief does not ask. */

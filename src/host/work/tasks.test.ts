@@ -38,7 +38,7 @@ function world(db = database(), together = 2) {
     log: silent,
     emit: (list) => told.push(list),
     together: () => state.together,
-    others: () => state.others,
+    others: () => ({ atWork: state.others, wants: false }),
     freed: () => {
       state.freed += 1;
     },

@@ -31,7 +31,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { openRuns, panelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -694,7 +694,7 @@ try {
   await page
     .locator('[data-section="routines"]')
     .evaluate((e) => e.scrollIntoView({ block: 'start' }));
-  await page.locator('[data-action="new-routine"]').click();
+  await addOnItsOwn(page, 'time');
   const routineForm = page.locator('.ag-routine-form');
   await routineForm.locator('input').first().fill('Nightly export');
   await routineForm.locator('textarea').fill('Check the nightly export and fail if it is missing.');
@@ -753,6 +753,7 @@ try {
   await entry
     .locator('[data-held="Fastmail"][data-state="connected"]')
     .waitFor({ timeout: 15_000 });
+  await entry.locator('[data-block="who"] .ui-collapse-trigger').click();
   await entry.getByRole('switch', { name: chief }).click();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });

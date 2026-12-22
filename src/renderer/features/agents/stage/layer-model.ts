@@ -16,8 +16,8 @@ export const LAYER_TEXT_MAX = 12_000;
 
 /** A heading or quote mark at the start of a line. */
 const HEAD_MARK = /^\s*(?:#{1,6}|>)\s+/;
-/** A list mark at the start of a line: read as a bullet. */
-const LIST_MARK = /^(\s*)(?:[-*+]|\d+[.)])\s+/;
+/** A list's mark at the start of a line: read as a bullet; a numbered one keeps its number. */
+const LIST_MARK = /^(\s*)[-*+]\s+/;
 /** A fence that opens or closes a block of code: its lines stay, the fence goes. */
 const FENCE = /^\s*(?:```|~~~)/;
 

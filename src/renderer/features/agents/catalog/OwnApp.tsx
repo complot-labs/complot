@@ -95,9 +95,12 @@ export function OwnAppSetup({
           <span>{own.steps[1]}</span>
           {own.addsAddress && <ReturnAddress />}
         </li>
-        <li>
-          <span>{own.steps[2]}</span>
-        </li>
+        {/* An app whose page opens filled in has two steps. */}
+        {own.steps.slice(2).map((step) => (
+          <li key={step}>
+            <span>{step}</span>
+          </li>
+        ))}
       </ol>
       <form className="ag-own-form" onSubmit={submit} data-form="own-app">
         <label className="ag-field-label" htmlFor={`${ids}id`}>

@@ -19,6 +19,7 @@ import { Icon } from '../../../ui/Icon';
 import { SearchField } from '../../../ui/SearchField';
 import { useApps } from '../apps';
 import { AnyServer } from './AnyServer';
+import { firstOf, startersOf, useColumns } from './columns';
 import { EntryCell } from './EntryCard';
 import { AddedAppPage, EntryPage } from './EntryPage';
 import './catalog.css';
@@ -58,7 +59,8 @@ export function AppsTools() {
       fieldClassName="ag-apps-search"
       aria-label={s.search}
       placeholder={s.search}
-      value={state.query}
+      // An app's page is not a search: what was typed comes back with the way back.
+      value={state.open === null ? state.query : ''}
       onChange={(event) => {
         const query = event.target.value;
         appsView.set((before) => ({
@@ -71,9 +73,6 @@ export function AppsTools() {
     />
   );
 }
-
-/** How many of a group show before "See all": three full rows of the page's three columns. */
-const FIRST = 9;
 
 /** The way back from a page or a part of the list. */
 function Back({ label, onBack }: { readonly label: string; readonly onBack: () => void }) {
@@ -95,9 +94,14 @@ export function AppsPage() {
   const language = useLanguage();
   const state = useStore(appsView);
   const apps = useApps();
+  const [columns, grid] = useColumns();
   const toAll = () => appsView.set((before) => ({ ...before, show: 'all', open: null }));
   const backLabel =
-    state.show !== 'all' && state.show !== 'custom' ? groupLabel(state.show, w) : s.allApps;
+    state.show !== 'all' && state.show !== 'custom'
+      ? groupLabel(state.show, w)
+      : state.query.trim() === ''
+        ? s.allApps
+        : s.results;
 
   if (state.open !== null) {
     const open = state.open;
@@ -145,10 +149,12 @@ export function AppsPage() {
   );
   // The page opens with what most people connect first; those show once, there.
   const starting = state.show === 'all' && !searching;
-  const starters = (starting ? STARTERS : [])
+  const wanted = (starting ? STARTERS : [])
     .filter((id) => !shownMine.has(id))
     .map((id) => catalogApp(id))
     .filter((entry) => entry !== null);
+  const starters = wanted.slice(0, startersOf(columns, wanted.length));
+  const few = firstOf(columns);
   const first = new Set(starters.map((entry) => entry.id));
   const groups = searchCatalog(state.query, w, language)
     .filter((group) => state.show === 'all' || group.kind === state.show)
@@ -212,16 +218,16 @@ export function AppsPage() {
       {starters.length > 0 && (
         <section className="ag-apps-group" data-block="starters" aria-label={s.toBegin}>
           <h3 className="ui-settings-label">{s.toBegin}</h3>
-          <ul className="ag-cells">
+          <ul ref={grid} className="ag-cells">
             {starters.map((entry) => (
               <EntryCell key={entry.id} entry={entry} apps={apps.apps} />
             ))}
           </ul>
         </section>
       )}
-      {groups.map((group) => {
+      {groups.map((group, index) => {
         const shown =
-          state.show === 'all' && !searching ? group.entries.slice(0, FIRST) : group.entries;
+          state.show === 'all' && !searching ? group.entries.slice(0, few) : group.entries;
         return (
           <section
             key={group.kind}
@@ -234,7 +240,7 @@ export function AppsPage() {
                 {group.label}
                 <span className="ag-kind-count">{group.entries.length}</span>
               </h3>
-              {state.show === 'all' && !searching && group.entries.length > FIRST && (
+              {state.show === 'all' && !searching && group.entries.length > few && (
                 <Button
                   size={24}
                   variant="quiet"
@@ -245,7 +251,7 @@ export function AppsPage() {
                 </Button>
               )}
             </div>
-            <ul className="ag-cells">
+            <ul ref={starters.length === 0 && index === 0 ? grid : undefined} className="ag-cells">
               {shown.map((entry) => (
                 <EntryCell key={entry.id} entry={entry} apps={apps.apps} />
               ))}

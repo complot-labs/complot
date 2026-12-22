@@ -93,10 +93,15 @@ export function FacePicker<C extends string>({
           aria-label={text.bodies}
           onPointerLeave={() => setPeek(null)}
         >
-          {BODY_IDS.map((id) => {
+          {BODY_IDS.map((id, index) => {
             const seed = formatSeed(id, chosen.variation);
             return (
-              <Tooltip key={id} label={text[BODY_NAMES[id]]} side="top">
+              // The first half opens upward and the second downward: a name never covers a body.
+              <Tooltip
+                key={id}
+                label={text[BODY_NAMES[id]]}
+                side={index < BODY_IDS.length / 2 ? 'top' : 'bottom'}
+              >
                 <button
                   type="button"
                   className="chr-picker-body"

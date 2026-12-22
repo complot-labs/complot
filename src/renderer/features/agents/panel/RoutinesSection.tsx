@@ -197,9 +197,12 @@ interface Preview {
 }
 
 /** When the schedule would run next, or why it is not a schedule, in the engine's words. */
-function usePreview(schedule: RoutineSchedule | null): Preview | null {
+function usePreview(schedule: RoutineSchedule | null, routine: Routine | null): Preview | null {
   const [preview, setPreview] = useState<Preview | null>(null);
   const key = schedule === null ? null : JSON.stringify(schedule);
+  // Its own clock, and its own times while they are not changed.
+  const routineId = routine?.id ?? null;
+  const timeZone = routine?.timeZone ?? null;
   useEffect(() => {
     if (key === null) {
       setPreview(null);
@@ -210,8 +213,9 @@ function usePreview(schedule: RoutineSchedule | null): Preview | null {
       host
         .call('agents.previewSchedule', {
           schedule: JSON.parse(key) as RoutineSchedule,
-          timeZone: null,
+          timeZone,
           count: PREVIEW_COUNT,
+          routineId,
         })
         .then(
           (result) => {
@@ -232,7 +236,7 @@ function usePreview(schedule: RoutineSchedule | null): Preview | null {
       live = false;
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, routineId, timeZone]);
   return preview;
 }
 
@@ -273,7 +277,7 @@ function RoutineForm({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const schedule = scheduleOf(draft);
-  const preview = usePreview(schedule);
+  const preview = usePreview(schedule, routine);
   const change = (part: Partial<Draft>): void => {
     setDraft((before) => ({ ...before, ...part }));
     setProblem(null);

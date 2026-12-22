@@ -13,6 +13,7 @@ import {
 } from '../../../../shared/app-catalog';
 import { asksFor, familyOf } from './asks/families';
 import { askStrings } from './asks/strings';
+import { firstOf, startersOf } from './columns';
 import { KEYWORDS } from './entries/keywords';
 import { entryStrings } from './entries/strings';
 import {
@@ -114,6 +115,20 @@ describe('the catalogue', () => {
     }
     expect(groups.find((g) => g.kind === 'marketing')?.entries.at(-1)?.id).toBe('meta-ads');
     expect(groupLabel('money', es)).toBe('Pagos y tiendas');
+  });
+
+  it('fills whole rows at any number of columns', () => {
+    for (const columns of [1, 2, 3, 4, 5, 6]) {
+      expect(firstOf(columns) % columns, `${columns}`).toBe(0);
+      expect(firstOf(columns)).toBeGreaterThanOrEqual(8);
+      const shown = startersOf(columns, STARTERS.length);
+      expect(shown % columns, `${columns}`).toBe(0);
+      expect(shown).toBeLessThanOrEqual(STARTERS.length);
+    }
+    expect([firstOf(4), firstOf(3), startersOf(4, 10), startersOf(3, 10)]).toEqual([8, 9, 8, 6]);
+    // With most of them connected, what is left still shows.
+    expect(startersOf(4, 3)).toBe(3);
+    expect(startersOf(4, 0)).toBe(0);
   });
 
   it('finds by name, by what a service does and by group, without case or accents', () => {
@@ -223,14 +238,21 @@ describe('the catalogue', () => {
     const google = catalogApp('google-calendar');
     const outlook = catalogApp('outlook-calendar');
     if (google === null || outlook === null) throw new Error('not listed');
-    expect(feedWords(google, en)).toEqual([
+    expect(feedWords(google, es, 'es')).toEqual([
+      'Abrir la configuración de Google Calendar y elegir el calendario en «Configuración de mis calendarios»',
+      'Copiar la «Dirección secreta en formato iCal», cerca del final de su página',
+    ]);
+    expect(feedWords(google, en, 'en')).toEqual([
       'Open Google Calendar’s settings and choose your calendar under “Settings for my calendars”',
       'Copy the “Secret address in iCal format” near the end of its page',
     ]);
     for (const entry of [google, outlook]) {
-      for (const w of [en, es]) {
-        expect(feedWords(entry, w)).toHaveLength(2);
-        expect(feedWords(entry, w).join(' ')).not.toMatch(/“”|«»|undefined/);
+      for (const [language, w] of [
+        ['en', en],
+        ['es', es],
+      ] as const) {
+        expect(feedWords(entry, w, language)).toHaveLength(2);
+        expect(feedWords(entry, w, language).join(' ')).not.toMatch(/“”|«»|undefined/);
         expect(feedFailureWords('refused', null, entry, w)).toContain(entry.name);
       }
     }

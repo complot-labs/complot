@@ -203,7 +203,7 @@ export function ReadyTeamsDialog() {
   const s = useStrings(goalStrings);
   const shown = useStore(open);
   return (
-    <Dialog open={shown} onOpenChange={(next) => open.set(next)} title={s.teamTitle}>
+    <Dialog open={shown} onOpenChange={(next) => open.set(next)} title={s.teamTitle} size="md">
       <TeamsNow />
     </Dialog>
   );

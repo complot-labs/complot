@@ -100,7 +100,10 @@ function matches(agent: Agent, words: readonly string[]): boolean {
  */
 export function waitsByAgent(items: readonly AttentionItem[]): ReadonlyMap<string, AttentionItem> {
   const waits = new Map<string, AttentionItem>();
-  for (const item of items) if (!waits.has(item.agentId)) waits.set(item.agentId, item);
+  for (const item of items) {
+    // Work of Code it left to be taken home is the person's, not what the agent is at.
+    if (item.kind !== 'ready' && !waits.has(item.agentId)) waits.set(item.agentId, item);
+  }
   return waits;
 }
 

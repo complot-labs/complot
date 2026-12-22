@@ -677,7 +677,7 @@
     }
     .th-code:not(:hover, :focus-within)
       .th-code-tools
-      > .ui-btn:not([data-copied], [aria-pressed="true"]) {
+      > .ui-btn:not([data-copied], [data-changed]) {
       opacity: 0;
     }
   }

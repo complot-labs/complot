@@ -191,7 +191,9 @@ export interface FactSource {
       | 'takeOver'
       | 'proposal'
       | 'routinePaused'
-      | 'signedOut';
+      | 'signedOut'
+      | 'decide'
+      | 'ready';
     readonly agentId: string;
     readonly threadId: string | null;
     readonly itemId: string | null;
@@ -268,7 +270,8 @@ export function gatherFacts(src: FactSource): PresenceFact[] {
 
   for (const item of src.attention) {
     const name = names.get(item.agentId);
-    if (name === undefined) continue;
+    // Work of Code that is not home is among the facts of Code.
+    if (name === undefined || item.kind === 'ready') continue;
     const said = clip(item.text, 160);
     const text = {
       question: `${name} asks: «${said}»`,
@@ -277,10 +280,11 @@ export function gatherFacts(src: FactSource): PresenceFact[] {
       proposal: `${name} offers: ${said}`,
       routinePaused: `${name}'s routine stopped after failing: ${said}`,
       signedOut: said,
+      decide: `${name} left the person this to answer or do: «${said}»`,
     }[item.kind];
     facts.push({
       key: item.key,
-      kind: item.kind,
+      kind: item.kind === 'decide' ? 'question' : item.kind,
       source: 'agents',
       text,
       about: name,
@@ -1775,7 +1779,10 @@ export function presenceSources(h: SourceHost) {
         chiefThreadId: chief.mainThreadId,
         agents: agents.map((agent) => ({ id: agent.id, name: agent.name })),
         states,
-        attention: h.attention(),
+        // A failed turn is no ask: the greeting has its own facts for what failed.
+        attention: h
+          .attention()
+          .flatMap(({ kind, ...item }) => (kind === 'failed' ? [] : [{ ...item, kind }])),
         threads: all,
         projects: known.map((project) => ({ id: project.id, name: project.name })),
         failedRuns: failedRuns(h.db, now - FAILED_WITHIN),

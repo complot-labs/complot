@@ -80,7 +80,11 @@ Each agent has a browser profile of its own (`session/Partitions/agent-<id>`). T
 
 What an agent may start in Code: the first thread in a project asks the person, for that agent and that project; from then on it does not (`goals_code_projects`, taken back in the agent's details). A thread it starts takes the tool the person chose for it, with its access held at or under the agent's own (`clampControls`), and one the person widened since is no longer the agent's to send on. Commits, pushes and pull requests follow the thread's own rules.
 
-The chief has two tools for all of this, `plan` and `change_plan` (a change to a project's code is a task of a plan, even alone); any other agent the person let work in Code has one, `work_in_code`. How its plans stand goes behind the chief's next message when it changed (`GoalRunner.noteFor`), so asking "how is it going" costs no look.
+The chief has two tools for all of this, `plan` and `change_plan` (a change to a project's code is a task of a plan, even alone); any other agent the person let work in Code has one, `work_in_code`. Lists of tasks (`work`) and plans set threads to work under one ceiling, `work.together`, and take turns for a free place (`yieldsPlace` in `work/tasks.ts`: to the one with fewer at work, between equals to the plan). A thread that asks the person keeps its place; one whose tool is at its limit or signed out gives it back and stands in line when it can go on (`CodeWorks.goOn`); no list starts anything before the plans have said what they have at work. `goals/places.test.ts` runs both together in every order.
+
+What is left for the person when a plan ends is read in plain code. The chief marks lines of its last word with "→" (`needsIn` in `framing.ts`; a closing question counts when it marked none), and they wait in `agents.attention` as `decide` until the person writes there or settles them. A thread an agent started, once neither it nor a running plan goes on with it, is `handed` (`ThreadWork`), and `shared/work-home.ts` says whether its work still has to go home: the agents' list and Code's board ask the same function, so both count the same threads.
+
+How its plans stand goes behind the chief's next message when it changed (`GoalRunner.noteFor`), so asking "how is it going" costs no look.
 
 ## Shared registries (append-only: add your line, never reorder or reformat others)
 

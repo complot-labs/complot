@@ -6,7 +6,7 @@
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { Agent } from '../../../../shared/agents';
-import type { Goal, GoalTask, OwnerChoice } from '../../../../shared/goals';
+import type { Goal, GoalTask, OwnerChoice, TaskOwner } from '../../../../shared/goals';
 import type { Item } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
@@ -20,7 +20,7 @@ import { fail } from '../actions';
 import { activityWords } from '../activity';
 import { agentOf, useAgents } from '../store';
 import { agentsStrings } from '../strings';
-import { openAsk } from '../team';
+import { openAsk, useTeam } from '../team';
 import { AddTask } from './AddTask';
 import { markOf, progressOf, type TaskMark } from './model';
 import { openTaskWork } from './open-work';
@@ -70,6 +70,11 @@ function Owner({ task, agent }: { readonly task: GoalTask; readonly agent: Agent
   );
 }
 
+const sameOwner = (a: TaskOwner, b: TaskOwner): boolean =>
+  a.kind === 'agent'
+    ? b.kind === 'agent' && a.agentId === b.agentId
+    : b.kind === 'code' && a.projectId === b.projectId;
+
 /** The end of a row: what it waits for, what it does, or the one thing the person can do. */
 function TaskEnd({ goal, task }: { readonly goal: Goal; readonly task: GoalTask }): ReactNode {
   const s = useStrings(goalStrings);
@@ -77,6 +82,10 @@ function TaskEnd({ goal, task }: { readonly goal: Goal; readonly task: GoalTask 
   const language = useLanguage();
   const { statuses } = useAgents();
   const { hold, owner } = task;
+  // Its thread is done and what it made is not home: the same reading "Needs you" counts.
+  const theirs = useTeam().attention.items.some(
+    (item) => item.kind === 'ready' && item.subjectId === task.threadId,
+  );
   const say = (words: string, tone?: string) => (
     <span className="gl-state" data-tone={tone} title={words}>
       {words}
@@ -110,9 +119,10 @@ function TaskEnd({ goal, task }: { readonly goal: Goal; readonly task: GoalTask 
       switch (hold?.kind) {
         case 'after': {
           const first = goal.tasks.find((entry) => entry.number === hold.tasks[0]);
+          // Who has it says it in the room there is; its name is one press away, on its own row.
           return say(
             hold.tasks.length === 1 && first !== undefined
-              ? s.after(first.title)
+              ? s.after(sameOwner(first.owner, owner) ? first.title : first.owner.name)
               : s.afterMany(hold.tasks.length),
           );
         }
@@ -134,6 +144,8 @@ function TaskEnd({ goal, task }: { readonly goal: Goal; readonly task: GoalTask 
       }
     case 'working': {
       if (hold?.kind === 'checks') return say(s.checks, 'busy');
+      if (hold?.kind === 'turn') return say(s.turn);
+      if (hold?.kind === 'signIn') return say(s.signIn, 'warn');
       if (hold?.kind === 'limit') {
         return say(
           hold.until === null
@@ -149,6 +161,19 @@ function TaskEnd({ goal, task }: { readonly goal: Goal; readonly task: GoalTask 
     case 'answered':
       return say(s.toCheck);
     case 'done':
+      if (theirs) {
+        return (
+          <Button
+            size={24}
+            variant="warn"
+            className="gl-verb"
+            data-action="take-home"
+            onClick={() => openTaskWork(task)}
+          >
+            {a.verbReview}
+          </Button>
+        );
+      }
       return task.code?.pullRequest == null ? null : say(`#${task.code.pullRequest.number}`);
     case 'failed':
       return say(s.failed, 'bad');

@@ -326,7 +326,12 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   await card().locator('[data-action="connect-key"]').click();
   await expect(card().locator('.ag-app-state')).toHaveText('Connected · 2 tools');
   await expect(card().getByLabel('Key', { exact: true })).toHaveCount(0);
+  // Nobody may use it yet; one line says so, and opens to change it.
+  const users = card().locator('[data-block="who"]');
+  await expect(users.locator('.ui-collapse-trigger')).toContainText('No agent yet');
+  await users.locator('.ui-collapse-trigger').click();
   await card().getByRole('switch', { name: 'Builder' }).click();
+  await expect(users.locator('.ui-collapse-trigger')).toContainText('Builder');
   await expect(card().getByRole('switch', { name: 'Builder' })).toBeChecked();
   await back();
   // Found by the search, it shows once: in Your apps, not again in its group.
@@ -371,14 +376,13 @@ test('a service through the person’s own app: three refusals said in words, th
   const hub = entry('hubspot');
   // The agent's browser first; its own server, through an app registered once, on request.
   await expect(hub).toContainText('In an agent’s browser, signed in as you');
-  await hub.locator('[data-action="use-own-app"]').click();
+  await hub.locator('[data-other-way="own-app"] .ui-collapse-trigger').click();
   await expect(hub.locator('.ag-steps > li')).toHaveCount(3);
   await expect(hub.locator('.ag-address')).toContainText(ownAppRedirect());
   await expect(hub.locator('[data-action="open-developer-page"]')).toHaveAttribute(
     'href',
     /^https:\/\/developers\.hubspot\.com\//,
   );
-  await expect(hub.locator('[data-action="use-first-way"]')).toBeVisible();
   const form = hub.locator('[data-form="own-app"]');
   await expect(form.getByLabel('Client secret', { exact: true })).toHaveAttribute(
     'type',

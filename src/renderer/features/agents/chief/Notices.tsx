@@ -19,6 +19,7 @@ import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { AgentAside } from '../aside';
 import { clock, scheduleWords, whenWords } from '../format';
+import { openWaiting } from '../goals/open-work';
 import type { RowPlace } from '../model';
 import { BriefingRetry } from '../reading/Briefing';
 import { TriggerLine } from '../reading/Lines';
@@ -502,7 +503,7 @@ export function BriefingJumps({ turnId }: { readonly turnId: string }) {
                       {done && <span>{s.answeredSince}</span>}
                     </>
                   }
-                  onOpen={() => openAt(entry.agentId, entry.threadId, entry.itemId)}
+                  onOpen={() => openWaiting(entry)}
                 />
               );
             })}

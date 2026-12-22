@@ -24,7 +24,7 @@ import {
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, showPanelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -214,7 +214,7 @@ say('setting up: an agent, three services and a watch');
     // A watch on the mail account: its first look learns what is there and wakes nobody.
     await detailsOpen(page);
     await section(page, 'watches');
-    await page.locator('[data-action="new-watch"]').click();
+    await addOnItsOwn(page, 'event');
     const watch = page.locator('[data-form="watch"]');
     await watch.locator('textarea').fill('Tell me if a client writes about an invoice');
     await watch.locator('[data-action="save-watch"]').click();

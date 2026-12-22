@@ -8,9 +8,12 @@ import type { RunGroup } from '../../../../shared/code-groups';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import { type Thread, waitsForPerson } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
+import { hasWork, isTheirsToTakeHome, mergedAt, openPull } from '../../../../shared/work-home';
 import { type NextStep, nextOfSummary } from '../../ship/pr/next';
 import { activityOf, attentionOf } from '../derive';
 import type { PullRequestGlyph } from '../state';
+
+export { hasWork, mergedAt } from '../../../../shared/work-home';
 
 /** Why a thread waits for the person. */
 export type Need =
@@ -51,6 +54,10 @@ export interface GroupLine {
 }
 
 export interface Board {
+  /**
+   * What waits for the person: what stopped, and what an agent started and is done with, ready to
+   * go home (its `stage` stays `ready` or `pull`, and so do its words and its acts).
+   */
   readonly needs: readonly Line[];
   readonly ready: readonly Line[];
   readonly compare: readonly GroupLine[];
@@ -70,9 +77,6 @@ export interface BoardInput {
   readonly continuing: ReadonlySet<string>;
   readonly now: number;
 }
-
-const openPull = (work: ThreadWork | undefined): PullRequestSummary | null =>
-  work?.pull?.state === 'open' ? work.pull : null;
 
 /** The worktree has something its pull request does not show yet. */
 function aheadOfPull(
@@ -101,34 +105,6 @@ function stepOf(
     waiting: false,
     now,
   });
-}
-
-/** Whether the thread has work of its own that is nowhere else. */
-export function hasWork(
-  workspace: ThreadWorkspace | undefined,
-  work: ThreadWork | undefined,
-): boolean {
-  return (
-    (workspace?.changes ?? null) !== null ||
-    (workspace?.kind === 'worktree' && (work?.ahead ?? 0) > 0) ||
-    (work?.folder ?? null) !== null
-  );
-}
-
-/** When the thread's work reached its base, while nothing was added to it since; else null. */
-export function mergedAt(
-  workspace: ThreadWorkspace | undefined,
-  work: ThreadWork | undefined,
-): number | null {
-  if (work === undefined || (workspace?.changes ?? null) !== null) return null;
-  const { merged, pull } = work;
-  // A squashed merge leaves the branch's own commits outside the base: the pull request's word
-  // counts while the branch still stands where it was merged.
-  if (pull?.state === 'merged' && (work.head === null || work.head === pull.headSha)) {
-    return pull.mergedAt ?? pull.updatedAt;
-  }
-  if (merged !== null && (work.ahead ?? 0) === 0) return merged.at;
-  return null;
 }
 
 /** What a thread at rest needs from the person; null when it needs nothing. */
@@ -202,7 +178,8 @@ export const markOf = (need: Need): 'failed' | 'needs' =>
 
 /**
  * The order in which things that wait are taken: what holds an agent up first (it asked, and
- * stands still until it is answered), and among equals the one that has waited longest.
+ * stands still until it is answered), and among equals the one that has waited longest. What only
+ * has to go home comes last.
  */
 const NEED_ORDER: Readonly<Record<Need, number>> = {
   ask: 0,
@@ -215,10 +192,10 @@ const NEED_ORDER: Readonly<Record<Need, number>> = {
   pullReview: 2,
 };
 
+const orderOf = (line: Line): number => (line.need === null ? 3 : NEED_ORDER[line.need]);
+
 export const byNeed = (a: Line, b: Line): number =>
-  NEED_ORDER[a.need ?? 'pullReview'] - NEED_ORDER[b.need ?? 'pullReview'] ||
-  a.at - b.at ||
-  (a.thread.id < b.thread.id ? -1 : 1);
+  orderOf(a) - orderOf(b) || a.at - b.at || (a.thread.id < b.thread.id ? -1 : 1);
 
 const latest = (a: { readonly at: number }, b: { readonly at: number }): number => b.at - a.at;
 
@@ -265,8 +242,10 @@ export function boardOf(input: BoardInput): Board {
     // At work the agent has it: what its pull request asked for is not offered a second time.
     const step = stage === 'working' ? null : stepOf(workspace, work, now);
     const line: Line = { thread, workspace, work, stage, need, step, linked, at };
-    if (stage === 'needs') needs.push(line);
-    else if (stage === 'ready') ready.push(line);
+    const theirs = stage === 'ready' || stage === 'pull';
+    if (stage === 'needs' || (theirs && isTheirsToTakeHome(thread, workspace, work))) {
+      needs.push(line);
+    } else if (stage === 'ready') ready.push(line);
     else if (stage === 'pull') pull.push(line);
     else if (stage === 'working') working.push(line);
     else merged.push(line);
@@ -329,7 +308,7 @@ export interface Cursor {
 
 export const cursorOf = (line: Line): Cursor => ({
   threadId: line.thread.id,
-  order: NEED_ORDER[line.need ?? 'pullReview'],
+  order: orderOf(line),
   at: line.at,
 });
 

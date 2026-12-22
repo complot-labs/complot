@@ -117,6 +117,37 @@ describe('routine lives', () => {
     // The scheduler wakes each minute: fourteen hours are 840 wakes, seconds on a loaded machine.
   }, 30_000);
 
+  it('keeps its hours when it is saved with the schedule it had, and counts anew with another', async () => {
+    const clock = new FakeClock(Date.parse('2026-03-02T08:00:00Z'));
+    const { core } = await setup({ clock });
+    const agent = await core.create(draft('Courier'));
+    const every = (hours: number) =>
+      ({
+        kind: 'interval',
+        every: hours,
+        unit: 'hours',
+        from: null,
+        to: null,
+        days: null,
+      }) as const;
+    const made = core.createRoutine(routine(agent.id, { name: 'Package', schedule: every(2) }));
+    const next = core.routines.get(made.id)?.nextRunAt;
+    expect(next).toBe(Date.parse('2026-03-02T10:00:00Z'));
+    // Nine minutes later its form is opened and saved with another name alone.
+    await clock.advance(9 * 60_000);
+    const same = { schedule: { ...every(2) }, timeZone: made.timeZone };
+    expect(core.anchorOf(made.id, same)).toBe(Date.parse('2026-03-02T08:00:00Z'));
+    const patch = { name: 'Package watch', instruction: null, timeZone: null, target: null };
+    expect(core.updateRoutine(made.id, { ...patch, schedule: { ...every(2) } }).nextRunAt).toBe(
+      next,
+    );
+    // Another schedule is another start: it counts from now.
+    expect(core.anchorOf(made.id, { ...same, schedule: every(3) })).toBeNull();
+    expect(core.updateRoutine(made.id, { ...patch, schedule: every(3) }).nextRunAt).toBe(
+      Date.parse('2026-03-02T11:09:00Z'),
+    );
+  }, 30_000);
+
   it('tells the agent the reason, the end and today at each run; the agent ends it with a tool', async () => {
     const clock = new FakeClock(Date.parse('2026-03-02T08:00:00Z'));
     const { core, items } = await setup({ clock });
