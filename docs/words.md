@@ -272,7 +272,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | 3 of 6 (how far a plan of the chief got); To check (a result it has not read); Next in line (a task that waits for its owner or for room); Not needed (one it skipped) | 3 de 6; Por revisar; Espera su turno; No hace falta | 50 %; Pendiente de verificación; En cola |
 | Give to (a task, to someone else); Add a word (to a task); Stop everything (a plan) | Pasar a; Agregar algo; Detener todo | Reasignar; Comentar; Cancelar plan |
 | Started by Vera (a thread of Code an agent started); From Vera (over its message there) | Iniciado por Vera; De Vera | Creado por |
-| Start a team; New team (the teams that are ready to start) | Iniciar un equipo; Nuevo equipo | Plantillas |
+| New team (the teams that are ready to start, and the window they are in) | Nuevo equipo | Plantillas |
 | What are we building in Morfy? (a new thread's question, naming the chosen project) | ¿Qué construimos en Morfy? | ¿Qué estamos construyendo en Morfy? |
 | Where do we start? (the question of a new thread without a project) | ¿Por dónde empezamos? | ¿En qué te ayudo? |
 | At a time / When something happens | A una hora / Cuando pase algo | |

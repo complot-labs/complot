@@ -83,7 +83,6 @@ export const goalStrings = defineStrings({
     // Ready teams
     teams: 'Ready teams',
     newTeam: 'New team',
-    teamTitle: 'Start a team',
     start: 'Start',
     startTeam: (team: string) => `Start ${team}`,
     chooseProject: 'Project',
@@ -170,7 +169,6 @@ export const goalStrings = defineStrings({
 
     teams: 'Equipos listos',
     newTeam: 'Nuevo equipo',
-    teamTitle: 'Iniciar un equipo',
     start: 'Iniciar',
     startTeam: (team: string) => `Iniciar ${team}`,
     chooseProject: 'Proyecto',
