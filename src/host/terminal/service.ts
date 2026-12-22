@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -18,9 +18,18 @@ import type {
 } from '../../shared/terminal';
 import type { BusyTracker } from '../kernel/busy';
 import { detectRunScripts } from '../projects/service';
-import { applyEnvLines, BASH_HOOK, buildLaunch, cleanEnv, splitArgs } from './integration';
+import {
+  applyEnvLines,
+  BASH_HOOK,
+  buildLaunch,
+  cleanEnv,
+  type Launch,
+  setVariable,
+  splitArgs,
+} from './integration';
 import { cleanOrphans, killTree, type LedgerState, PidLedger } from './processes';
-import { type PtyModules, TerminalSession } from './session';
+import { RESUME_TOKEN } from './reports';
+import { type ProgramSignal, type PtyModules, TerminalSession } from './session';
 import { detectShells, pickShell, type ShellSpec } from './shells';
 
 type Events = TerminalDomain['events'];
@@ -42,10 +51,27 @@ export interface TerminalServiceOptions {
   readonly projectScripts?: (root: string) => Promise<readonly RunScript[] | null>;
 }
 
+/** A program that runs as the terminal itself, with no shell around it: it ends with it. */
+export interface TerminalProgram {
+  readonly file: string;
+  readonly args: readonly string[];
+  /** Over the environment a shell would get. */
+  readonly env?: Readonly<Record<string, string>>;
+  /** The program's name, where a shell's would stand. */
+  readonly label: string;
+  /** Say when it drew (`onSignal`, `drawn`). */
+  readonly tellsDrawing?: boolean;
+}
+
 export interface CreateOptions extends CreateTerminal {
   readonly kind?: TerminalKind;
   readonly task?: string;
+  /** In place of a shell. Whoever opens it says when it is busy: here it never is. */
+  readonly program?: TerminalProgram;
 }
+
+/** Where a shell's facts would stand in a terminal that runs a program. */
+export const PROGRAM_SHELL_ID = 'program';
 
 export const DEFAULT_COLS = 100;
 export const DEFAULT_ROWS = 30;
@@ -104,6 +130,30 @@ export function loadPtyModules(): Promise<PtyModules> {
   return modulesPromise;
 }
 
+/** The stand-in for a shell's facts: nothing of a shell is looked for in what a program writes. */
+function programShell(program: TerminalProgram): ShellSpec {
+  return {
+    id: PROGRAM_SHELL_ID,
+    kind: 'cmd',
+    label: program.label,
+    path: program.file,
+    integration: false,
+  };
+}
+
+function programLaunch(
+  program: TerminalProgram,
+  base: Readonly<Record<string, string>>,
+  resumeToken: string | null,
+): Launch {
+  const env = { ...base };
+  setVariable(env, 'COLORTERM', 'truecolor');
+  setVariable(env, 'TERM_PROGRAM', 'Complot');
+  for (const [name, value] of Object.entries(program.env ?? {})) setVariable(env, name, value);
+  if (resumeToken !== null) setVariable(env, RESUME_TOKEN, resumeToken);
+  return { file: program.file, args: [...program.args], env, integration: false };
+}
+
 /**
  * Owns every terminal session of the host. Provided to other host domains as
  * the `terminal` service (create, write, kill, run a project script, follow
@@ -120,6 +170,7 @@ export class TerminalService {
   readonly #changeListeners = new Set<(info: TerminalInfo) => void>();
   readonly #exitListeners = new Set<(id: string, exitCode: number | null) => void>();
   readonly #lineListeners = new Set<(id: string, text: string) => void>();
+  readonly #signalListeners = new Set<(id: string, signal: ProgramSignal) => void>();
   #shells: { at: number; list: Promise<ShellSpec[]> } | null = null;
   #bashHookWritten = false;
   #stopping = false;
@@ -194,8 +245,11 @@ export class TerminalService {
     if (running >= MAX_RUNNING) {
       throw new RpcError('terminal.too_many', 'Too many terminals are open; close some first');
     }
-    const shells = await this.#shellList();
-    const shell = pickShell(shells, params.shellId, this.#options.settings.shell());
+    const { program } = params;
+    const shell =
+      program === undefined
+        ? pickShell(await this.#shellList(), params.shellId, this.#options.settings.shell())
+        : programShell(program);
     if (shell === undefined) {
       throw params.shellId === undefined
         ? new RpcError('terminal.no_shell', 'No shell was found on this computer')
@@ -206,11 +260,15 @@ export class TerminalService {
     const modules = await loadPtyModules();
     const env = cleanEnv(process.env);
     applyEnvLines(env, this.#options.settings.env());
-    const launch = buildLaunch(shell, {
-      extraArgs: splitArgs(this.#options.settings.shellArgs()),
-      env,
-      bashHookFile: shell.kind === 'gitbash' ? this.#bashHook() : this.#bashHookFile,
-    });
+    const resumeToken = program === undefined ? null : randomBytes(24).toString('base64url');
+    const launch =
+      program === undefined
+        ? buildLaunch(shell, {
+            extraArgs: splitArgs(this.#options.settings.shellArgs()),
+            env,
+            bashHookFile: shell.kind === 'gitbash' ? this.#bashHook() : this.#bashHookFile,
+          })
+        : programLaunch(program, env, resumeToken);
     const id = randomUUID();
     const session = new TerminalSession(
       {
@@ -226,6 +284,8 @@ export class TerminalService {
         task: params.task ?? null,
         command: params.command?.trim() || null,
         scrollback: this.#options.settings.scrollback(),
+        resumeToken,
+        tellsDrawing: program?.tellsDrawing === true,
       },
       modules,
       {
@@ -242,6 +302,9 @@ export class TerminalService {
         },
         line: (sessionId, text) => {
           for (const listener of this.#lineListeners) listener(sessionId, text);
+        },
+        signal: (sessionId, signal) => {
+          for (const listener of this.#signalListeners) listener(sessionId, signal);
         },
         holdBusy: (label) => this.#options.busy.hold(label),
         started: (pid, startedAt) => this.#ledger.add({ pid, startedAt }),
@@ -283,6 +346,11 @@ export class TerminalService {
   /** A session's last lines of output as plain text, oldest first; empty for one not known. */
   recentLines(id: string): readonly string[] {
     return this.#sessions.get(id)?.recentLines() ?? [];
+  }
+
+  /** A session's screen as plain text, once what it received is on it; empty for one not known. */
+  async screen(id: string): Promise<readonly string[]> {
+    return (await this.#sessions.get(id)?.screen()) ?? [];
   }
 
   list(owner?: string): TerminalInfo[] {
@@ -378,6 +446,12 @@ export class TerminalService {
   onLine(listener: (id: string, text: string) => void): () => void {
     this.#lineListeners.add(listener);
     return () => this.#lineListeners.delete(listener);
+  }
+
+  /** What the programs in the terminals say about themselves (`ProgramSignal`). Must be quick. */
+  onSignal(listener: (id: string, signal: ProgramSignal) => void): () => void {
+    this.#signalListeners.add(listener);
+    return () => this.#signalListeners.delete(listener);
   }
 
   setScrollback(lines: number): void {

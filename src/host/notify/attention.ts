@@ -1,6 +1,6 @@
 /**
- * What is working and what waits for the person, across Code threads and
- * agents: the tray's menu and tooltip, and the taskbar badge's count.
+ * What is working and what waits for the person, across Code threads, the
+ * coding tools in terminals and agents: the tray's menu and tooltip, and the taskbar badge's count.
  * Agent conversations are counted once, through their agent's state.
  */
 import type { AgentState } from '../../shared/agents';
@@ -20,8 +20,15 @@ interface AgentEntry {
   readonly order: number;
 }
 
+interface DeskEntry {
+  readonly label: string;
+  readonly state: 'working' | 'needs';
+  readonly updatedAt: number;
+}
+
 export class AttentionBook {
   readonly #threads = new Map<string, ThreadEntry>();
+  readonly #desk = new Map<string, DeskEntry>();
   readonly #agents = new Map<string, AgentEntry>();
   #last = '';
   readonly #onChange: (attention: Attention) => void;
@@ -34,6 +41,13 @@ export class AttentionBook {
   thread(id: string, entry: ThreadEntry | null): void {
     if (entry === null) this.#threads.delete(id);
     else this.#threads.set(id, entry);
+    this.#changed();
+  }
+
+  /** A coding tool in a terminal: pass `null` when it neither works nor waits. */
+  desk(id: string, entry: DeskEntry | null): void {
+    if (entry === null) this.#desk.delete(id);
+    else this.#desk.set(id, entry);
     this.#changed();
   }
 
@@ -55,6 +69,15 @@ export class AttentionBook {
       };
       if (entry.state === 'waiting') needsYou.push(item);
       else if (entry.state === 'running') working.push(item);
+    }
+    const terminals = [...this.#desk].sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    for (const [id, entry] of terminals) {
+      const item: AttentionEntry = {
+        key: `desk:${id}`,
+        label: entry.label,
+        target: { kind: 'desk', id },
+      };
+      (entry.state === 'needs' ? needsYou : working).push(item);
     }
     const agents = [...this.#agents].sort((a, b) => a[1].order - b[1].order);
     for (const [id, entry] of agents) {

@@ -2,6 +2,7 @@ import type { ErrorCode } from '../../../shared/rpc/errors';
 import type {
   AnswerVia,
   Attachment,
+  EarlierSession,
   GenerateRequest,
   GenerateResult,
   Item,
@@ -353,6 +354,29 @@ export interface SessionsService {
    * the contributors (an agent's changed instructions or tools).
    */
   restartSession(threadId: string): void;
+  /**
+   * The tool's own id of a thread's conversation, while it has one that goes on (a fork that has
+   * not begun has none). Optional: test doubles of the service leave it out.
+   */
+  conversationOf?(threadId: string): string | null;
+  /**
+   * Closes the thread's tool process and resolves once it is gone, so that another program can go
+   * on with its conversation. False, and nothing is closed, while a turn runs or messages wait.
+   * Optional: test doubles of the service leave it out.
+   */
+  letGo?(threadId: string): Promise<boolean>;
+  /** The conversations of a tool that threads hold, by the tool's ids. Optional, as above. */
+  heldConversations?(providerId: ProviderId): ReadonlySet<string>;
+  /**
+   * The tool's own sessions in a folder as it lists them, the held ones too; none when it lists
+   * none. Optional, as above.
+   */
+  toolSessions?(providerId: ProviderId, cwd: string): Promise<readonly EarlierSession[]>;
+  /**
+   * Names conversations that something else than a thread holds (a terminal): they are not
+   * offered to be continued in a thread. Returns the remover. Optional, as above.
+   */
+  addConversationHolder?(holder: (providerId: ProviderId) => Iterable<string>): () => void;
   /**
    * The thread goes on with another tool, or another model of its own, in place: one quiet line
    * says on what; another tool's new session hears the conversation so far with the next message.

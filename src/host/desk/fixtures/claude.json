@@ -1,0 +1,41 @@
+{
+  "version": "Claude Code 2.1.356",
+  "folder": "claude-a",
+  "steps": [
+    [897, "title", "claude"],
+    [1940, "title", "Claude Code"],
+    [2177, "title", "✳ Claude Code"],
+    [2254, "status", "state=idle:app=claude-code"],
+    [2271, "title", "Claude Code"],
+    [3118, "mark", "send plain"],
+    [4059, "status", "state=working:app=claude-code"],
+    [4102, "title", "Stub session name"],
+    [7734, "status", "state=done:app=claude-code"],
+    [9265, "mark", "send runtool"],
+    [9885, "status", "state=working:app=claude-code"],
+    [12165, "status", "state=working:app=claude-code:msg=V3JpdGVzIGEgZmlsZQ=="],
+    [
+      12301,
+      "status",
+      "state=blocked:app=claude-code:kind=permission:msg=YXBwcm92ZSBCYXNoOiBlY2hvIGhpID4gbWFkZS50eHQ="
+    ],
+    [18884, "mark", "approve"],
+    [18940, "status", "state=working:app=claude-code"],
+    [22310, "status", "state=done:app=claude-code"],
+    [23378, "mark", "send askme"],
+    [24014, "status", "state=working:app=claude-code"],
+    [
+      26068,
+      "status",
+      "state=blocked:app=claude-code:kind=question:msg=YW5zd2VyOiBXaGljaCBjb2xvcj8gKFJlZCDCtyBCbHVlKQ=="
+    ],
+    [27034, "mark", "answer"],
+    [27092, "status", "state=working:app=claude-code"],
+    [30013, "status", "state=done:app=claude-code"],
+    [31045, "mark", "ctrl-c twice"],
+    [32865, "status", "state=clear"],
+    [32872, "title", ""],
+    [33521, "title", ""],
+    [33598, "exit", "0"]
+  ]
+}

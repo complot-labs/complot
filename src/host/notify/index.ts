@@ -168,7 +168,7 @@ export default defineDomain('notify', {
         if (target.kind === 'agent') {
           return ctx.service('agents').status(target.agentId)?.state === 'waiting';
         }
-        if (target.kind === 'desk') return false;
+        if (target.kind === 'desk') return ctx.service('desk').waits(target.id);
         const thread = ctx.service('sessions').thread({ id: target.threadId });
         return thread !== null && waitsForPerson(thread);
       } catch {
@@ -197,6 +197,8 @@ export default defineDomain('notify', {
         agentRemoved: (listener) => ctx.listen('agents.removed', listener),
         routineChanged: (listener) => ctx.listen('agents.routineChanged', listener),
         runChanged: (listener) => ctx.listen('agents.runChanged', listener),
+        deskChanged: (listener) => ctx.listen('desk.changed', listener),
+        deskRemoved: (listener) => ctx.listen('desk.removed', listener),
         pullRequestWatch: (listener) => ctx.listen('hosting.watch', listener),
       },
       words: () => notifyStrings[ctx.settings.get('general.language')],
