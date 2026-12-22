@@ -53,6 +53,7 @@ const W = {
     role: 'Role',
     newAgent: 'New agent',
     newTeam: 'New team',
+    details: 'Details',
     goal: 'Get the spring sale ready to launch on Friday',
     planned: 'On it. You will hear from me when it is ready.',
     title: 'Spring sale launch',
@@ -113,6 +114,7 @@ const W = {
     role: 'Rol',
     newAgent: 'Nuevo agente',
     newTeam: 'Nuevo equipo',
+    details: 'Detalles',
     goal: 'Dejar lista la venta de primavera para el viernes',
     planned: 'En marcha. Aviso cuando esté lista.',
     title: 'Venta de primavera',
@@ -493,10 +495,11 @@ try {
   await settle(300);
 
   // ── What an agent may do in Code; the ready teams; narrower windows ─────
-  await page.locator(`${room} [data-control="details"]`).click();
+  await page.locator('.ag-head').getByRole('button').last().click();
+  await page.getByRole('tab', { name: W.details }).click();
   await page.locator('.gl-projects').scrollIntoViewIfNeeded();
   await shot('code-access');
-  await page.locator(`${room} [data-control="details"]`).click();
+  await page.locator('.ag-head').getByRole('button').last().click();
   await page.locator('.ag-roster-top').getByRole('button', { name: W.newTeam }).click();
   await page.waitForSelector('.gl-teams[data-ready]');
   await settle(500);
