@@ -12,6 +12,7 @@ import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
 import { type Kernel, startKernel } from '../kernel/kernel';
 import { setDriverLoadersForTests } from '../sessions';
 import { createDemoDriver } from '../sessions/drivers/demo';
+import { SessionEngine } from '../sessions/engine/engine';
 
 /**
  * The code domain in a real host kernel, driven over RPC the way a window
@@ -63,13 +64,88 @@ function hold(step: 'branchSpare' | 'renameWorktreeBranch'): {
 
 type Client = RpcClient<Contract>;
 
+/** One thing a window hears of a thread that starts, as it stands after it. */
+interface Heard {
+  readonly what: 'workspace' | 'thread' | 'items';
+  readonly workspace: ThreadWorkspace | undefined;
+  readonly thread: Thread | undefined;
+  readonly items: readonly Item[];
+}
+
+/** Every event of a client's threads in the order it came, with what the window knows after each. */
+function hearAll(client: Client): readonly Heard[] {
+  const heard: Heard[] = [];
+  const known = new Map<string, Omit<Heard, 'what'>>();
+  const add = (what: Heard['what'], threadId: string, news: Partial<Heard>): void => {
+    const before = known.get(threadId) ?? { workspace: undefined, thread: undefined, items: [] };
+    const after = { ...before, ...news };
+    known.set(threadId, after);
+    heard.push({ ...after, what });
+  };
+  client.on('code.workspaceChanged', (workspace) =>
+    add('workspace', workspace.threadId, { workspace }),
+  );
+  client.on('sessions.threadChanged', (thread) => add('thread', thread.id, { thread }));
+  client.on('sessions.itemsChanged', ({ threadId, ops }) => {
+    const items = [...(known.get(threadId)?.items ?? [])];
+    for (const op of ops) {
+      if (op.op === 'append') continue;
+      const at = items.findIndex((item) => item.id === op.item.id);
+      if (at < 0) items.push(op.item);
+      else items[at] = op.item;
+    }
+    add('items', threadId, { items });
+  });
+  return heard;
+}
+
+/**
+ * What must be true after every one of them: a thread in the lists has the person's words for a
+ * name and the sign that it works, and its message is there exactly once.
+ */
+function expectWhole(heard: readonly Heard[], words: string, itemId: string): void {
+  const upTo = heard.findIndex(({ items }) => items.some((item) => item.kind === 'turnEnd'));
+  for (const [at, { what, workspace, thread, items }] of heard.slice(0, upTo).entries()) {
+    if (thread === undefined) continue;
+    const pending = workspace?.pending ?? null;
+    const making = workspace !== undefined && isBeingMade(workspace);
+    const said = items.filter((item) => item.kind === 'user').map((item) => item.id);
+    expect([at, what, thread.title]).toEqual([at, what, words]);
+    expect([at, what, thread.state === 'running' || making]).toEqual([at, what, true]);
+    // In the conversation under the window's id, or still waiting under the same one.
+    expect([at, what, said.length > 0 ? said : [pending?.drawn?.itemId]]).toEqual([
+      at,
+      what,
+      [itemId],
+    ]);
+  }
+}
+
 async function boot(
   dataDir?: string,
+  options: { readonly onSend?: () => void } = {},
 ): Promise<{ kernel: Kernel; client: Client; dataDir: string }> {
   const dir = dataDir ?? join(box.dir, `data-${dataDirs++}`);
   mkdirSync(dir, { recursive: true });
   setDriverLoadersForTests({
-    demo: async () => ({ default: (context) => createDemoDriver(context, { delayMs: 1 }) }),
+    demo: async () => ({
+      default: (context) => {
+        const driver = createDemoDriver(context, { delayMs: 1 });
+        const { onSend } = options;
+        if (onSend === undefined) return driver;
+        const open = driver.open.bind(driver);
+        driver.open = async (...args) => {
+          const session = await open(...args);
+          const send = session.send.bind(session);
+          session.send = (input) => {
+            onSend();
+            return send(input);
+          };
+          return session;
+        };
+        return driver;
+      },
+    }),
   });
   const kernel = await startKernel({ dataDir: dir, log: silent });
   let stopped = false;
@@ -674,6 +750,70 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     );
     expect(after).toMatchObject({ state: 'failed', failure: { code: 'code.interrupted' } });
     expect(after?.pending?.text).toBe('Survive a restart');
+  });
+
+  it('says a thread that starts whole at every step: its words, its sign and its message, once', async () => {
+    const { client } = await boot();
+    const seen = follow(client);
+    const repo = box.repo('steps');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    for (const where of ['worktree', 'root'] as const) {
+      const heard = hearAll(client);
+      const drawn = { itemId: crypto.randomUUID(), turnId: crypto.randomUUID() };
+      const started = await start(client, project.id, where, 'Add a health check', null, drawn);
+      const own = (): readonly Heard[] =>
+        heard.filter((one) => one.thread?.id === started.thread.id);
+      await seen.thread(started.thread.id, (item) => item.state === 'idle' && item.unread);
+      await seen.workspace(started.thread.id, (workspace) => workspace.state === 'ready');
+      expect(own()[0]?.thread?.title).toBe('Add a health check');
+      expectWhole(own(), 'Add a health check', drawn.itemId);
+      // The window hears that nothing waits any more once it has the rest.
+      const works = own().findIndex(({ thread }) => thread?.state === 'running');
+      const given = own().findIndex(({ workspace }) => workspace?.pending === null);
+      expect(works).toBeGreaterThanOrEqual(0);
+      expect(given).toBeGreaterThanOrEqual(works);
+    }
+  });
+
+  it('writes that nothing waits before the tool has the message, so a crash never sends it twice', async () => {
+    const written: (string | null)[] = [];
+    let dir = '';
+    const { client, dataDir } = await boot(undefined, {
+      onSend: () => {
+        const db = new DatabaseSync(join(dir, 'complot.db'), { readOnly: true });
+        const rows = db.prepare('SELECT pending FROM code_threads').all();
+        db.close();
+        written.push(...rows.map((row) => row.pending as string | null));
+      },
+    });
+    dir = dataDir;
+    const seen = follow(client);
+    const project = await client.call('projects.add', { path: box.repo('order'), name: null });
+    const started = await start(client, project.id, 'worktree', 'Add a health check');
+    expect(started.workspace.pending?.text).toBe('Add a health check');
+    await seen.thread(started.thread.id, (item) => item.state === 'idle' && item.unread);
+    expect(written).toEqual([null]);
+  });
+
+  it('keeps a message the tool did not get, and leaves no empty thread where the folder was there', async () => {
+    const { client } = await boot();
+    const seen = follow(client);
+    const project = await client.call('projects.add', { path: box.repo('refused'), name: null });
+    const send = vi.spyOn(SessionEngine.prototype, 'send');
+    send.mockRejectedValueOnce(new Error('Not now'));
+    await expect(start(client, project.id, 'root', 'Add a health check')).rejects.toThrow();
+    expect(await client.call('sessions.threads', { scope: null, archived: false })).toEqual([]);
+
+    send.mockRejectedValueOnce(new Error('Not now'));
+    const started = await start(client, project.id, 'worktree', 'Add a health check');
+    // Said once its copy is taken away: what the person picks then is not undone behind them.
+    const failed = await seen.workspace(started.thread.id, ({ state }) => state === 'failed');
+    expect(failed).toMatchObject({ folder: null, pending: { text: 'Add a health check' } });
+    // Tried again, it goes once.
+    await client.call('code.resolveWorkspace', { threadId: started.thread.id, workspace: 'root' });
+    await seen.thread(started.thread.id, (item) => item.state === 'idle' && item.unread);
+    const items = await itemsOf(client, started.thread.id);
+    expect(items.filter((item) => item.kind === 'user')).toHaveLength(1);
   });
 
   it('is ready once its branch is there, and its tool does not wait for that', async () => {

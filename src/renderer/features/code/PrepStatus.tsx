@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ThreadWorkspace } from '../../../shared/code';
-import type { QueuedMessage } from '../../../shared/sessions';
+import type { Item, QueuedMessage } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
@@ -56,6 +56,8 @@ function useSetupOutput(path: string | null, following: boolean): string {
 
 export interface PrepStatusProps {
   readonly workspace: ThreadWorkspace;
+  /** The conversation as it is drawn. */
+  readonly items: readonly Item[];
   /** Takes up a message that waits, in the box under the line. */
   readonly onEditQueued?: (message: QueuedMessage) => void;
   /** The one of them that is being rewritten in the box. */
@@ -69,10 +71,10 @@ export interface PrepStatusProps {
  * again, or start in the project folder. The steps and their clock are listed
  * under the message.
  */
-export function PrepStatus({ workspace, onEditQueued, editing = null }: PrepStatusProps) {
+export function PrepStatus({ workspace, items, onEditQueued, editing = null }: PrepStatusProps) {
   const s = useStrings(codeStrings);
   const [shown, setShown] = useState(false);
-  const waiting = waitingMessages(workspace);
+  const waiting = waitingMessages(workspace, items);
   const setup = workspace.state === 'preparing' && workspace.step === 'setup';
   const output = useSetupOutput(workspace.folder, setup);
   const threadId = workspace.threadId;

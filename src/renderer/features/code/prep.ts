@@ -94,10 +94,18 @@ export function startLines(
   return lines;
 }
 
-/** The messages written while the copy is made, as the queue above the composer lists them. */
-export function waitingMessages(workspace: ThreadWorkspace | undefined): readonly QueuedMessage[] {
+/**
+ * The messages written while the copy is made, as the queue above the composer lists them. One
+ * that is in the conversation already (the first to go when a thread comes back) is said there.
+ */
+export function waitingMessages(
+  workspace: ThreadWorkspace | undefined,
+  items: readonly Item[] = [],
+): readonly QueuedMessage[] {
   if (workspace === undefined || !isBeingMade(workspace)) return NONE;
-  return workspace.pending?.next ?? NONE;
+  const waiting = workspace.pending?.next ?? NONE;
+  const gone = waiting.filter(({ id }) => items.some((item) => item.id === id));
+  return gone.length === 0 ? waiting : waiting.filter((one) => !gone.includes(one));
 }
 const NONE: readonly QueuedMessage[] = [];
 
@@ -125,7 +133,8 @@ export function firstMessage(
   begun: Starting | null,
 ): Item | null {
   const pending = workspace?.pending ?? null;
-  if (pending !== null) {
+  // A thread that comes back to its folder has only what was written meanwhile, no first message.
+  if (pending !== null && (pending.text.trim() !== '' || pending.attachments.length > 0)) {
     return {
       id: pending.drawn?.itemId ?? `pending:${thread.id}`,
       seq: 0,
@@ -139,9 +148,36 @@ export function firstMessage(
   return begun !== null && begun.threadId === thread.id ? startedItem(begun) : null;
 }
 
-/** What the thread draws: its conversation, or its first message alone until that is there. Never both. */
+/** The first message as it was last drawn, and in which thread. */
+export interface KeptFirst {
+  readonly threadId: string;
+  readonly item: Item;
+}
+
+const isPersons = (item: Item): boolean => item.kind === 'user';
+
+/**
+ * The first message to go on drawing, from one picture to the next. The host may say that nothing
+ * waits any more a moment before the window has the message in its conversation: until then the one
+ * that was drawn stays. Null once a message of the person's is there.
+ */
+export function keepFirst(
+  kept: KeptFirst | null,
+  threadId: string,
+  items: readonly Item[],
+  first: Item | null,
+): KeptFirst | null {
+  if (items.some(isPersons)) return null;
+  if (first !== null) return { threadId, item: first };
+  return kept?.threadId === threadId ? kept : null;
+}
+
+/**
+ * What the thread draws: its conversation, with the first message at its end until it is in it.
+ * Never both. A line of the app's can come before it (a setup that failed, files left behind).
+ */
 export function itemsShown(items: readonly Item[], first: Item | null): readonly Item[] {
-  return items.length > 0 || first === null ? items : [first];
+  return first === null || items.some(isPersons) ? items : [...items, first];
 }
 
 /** The turn a message that waits for its copy is drawn in, so the list under it has a place. */

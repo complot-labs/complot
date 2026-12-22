@@ -702,10 +702,15 @@ export class SessionEngine {
     });
     const now = this.#now();
     const named = params.title !== null && params.title.trim() !== '';
+    const { first } = params;
     const record: ThreadRecord = {
       id: crypto.randomUUID(),
       scope: params.scope,
-      title: named ? clip(params.title ?? '', 200) : '',
+      title: named
+        ? clip(params.title ?? '', 200)
+        : first === undefined
+          ? ''
+          : namedByMessage(first.text, first.attachments, this.#language()),
       titleSource: named ? 'person' : 'placeholder',
       providerId: params.providerId,
       controls: controls.values,
@@ -730,8 +735,16 @@ export class SessionEngine {
       this.#extras.set(record.id, params.extras);
     }
     const thread = this.#toThread(record);
-    this.#emit({ type: 'threadChanged', thread });
+    if (params.quiet !== true) this.#emit({ type: 'threadChanged', thread });
     return thread;
+  }
+
+  announce(threadId: string): void {
+    this.#emitThread(threadId);
+  }
+
+  #language(): 'en' | 'es' {
+    return this.#o.setting('general.language') === 'es' ? 'es' : 'en';
   }
 
   async updateThread(params: Params<'updateThread'>): Promise<Thread> {
@@ -1805,8 +1818,7 @@ export class SessionEngine {
         isNameless(record.title) ||
         !this.#store.hasOtherTurn(threadId, turn.id))
     ) {
-      const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
-      record.title = namedByMessage(input.text, input.attachments, language);
+      record.title = namedByMessage(input.text, input.attachments, this.#language());
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);
