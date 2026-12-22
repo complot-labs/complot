@@ -9,6 +9,7 @@ import type { Item } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { Popover } from '../../ui/Popover';
+import { StateMark } from '../../ui/StateMark';
 import { ThreadContext, type ThreadContextValue } from './context';
 import { formatDuration } from './format';
 import { WorkingIndicator } from './motif';
@@ -30,22 +31,13 @@ function stateWord(agent: Subagent, s: ThreadStrings): string {
   }
 }
 
-function StateMark({ agent, s }: { readonly agent: Subagent; readonly s: ThreadStrings }) {
+function AgentMark({ agent, s }: { readonly agent: Subagent; readonly s: ThreadStrings }) {
   return (
     <span className="th-agent-mark" role="img" aria-label={stateWord(agent, s)}>
       {agent.state === 'running' ? (
         <WorkingIndicator size={12} />
       ) : (
-        <Icon
-          name={
-            agent.state === 'done'
-              ? 'circle-check'
-              : agent.state === 'failed'
-                ? 'circle-x'
-                : 'circle-slash'
-          }
-          size={14}
-        />
+        <StateMark state={agent.state} size={14} />
       )}
     </span>
   );
@@ -114,7 +106,7 @@ export function SubagentsChip({ items, running, onOpen }: SubagentsChipProps) {
               }}
             >
               <span className="th-agent-line">
-                <StateMark agent={agent} s={s} />
+                <AgentMark agent={agent} s={s} />
                 <span className="th-agent-name">{agent.name}</span>
                 {agent.kind !== null && <span className="th-agent-kind">{agent.kind}</span>}
                 <span className="th-row-fill" />
@@ -212,7 +204,7 @@ function SubagentView({ items, agent, cwd, onBack }: SubagentViewProps) {
               <h2 className="th-sub-name">{agent.name}</h2>
               {agent.kind !== null && <span className="th-agent-kind">{agent.kind}</span>}
               <span className="th-row-fill" />
-              <StateMark agent={agent} s={s} />
+              <AgentMark agent={agent} s={s} />
               <RunTime agent={agent} />
             </header>
             {agent.prompt !== null && (

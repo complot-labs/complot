@@ -242,6 +242,10 @@ function askedBy(
       return `its watch on ${origin.app}`;
     case 'presence':
       return 'the app, asking it to greet the person';
+    case 'goal':
+      return 'its plan';
+    case 'code':
+      return 'its work in Code';
   }
 }
 

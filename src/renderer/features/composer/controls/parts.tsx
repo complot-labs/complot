@@ -44,12 +44,18 @@ const count = new Intl.NumberFormat();
  * moment it is worth knowing; the exact numbers are its tooltip. Never a ring: a ring in this app
  * is the plan's use.
  */
-export function ContextWord({ reading }: { readonly reading: ContextReading | null }) {
+export function ContextWord({
+  reading,
+  tipSide = 'top',
+}: {
+  readonly reading: ContextReading | null;
+  readonly tipSide?: 'top' | 'right';
+}) {
   const s = useStrings(composerStrings);
   if (reading === null || reading.percent < CONTEXT_WORTH) return null;
   return (
     <Tooltip
-      side="top"
+      side={tipSide}
       label={
         <span data-numeric="">
           {s.contextDetail(

@@ -466,9 +466,14 @@ export const RequestCard = memo(function RequestCard({
       ))}
       {(asks || request.choices.length > 0) && (
         <div ref={actions} className="th-request-actions" data-stack={stacked ? '' : undefined}>
-          {/* Nothing chosen or written yet: there is nothing to send, so no button stands there. */}
-          {asks && ready && (
-            <Button variant="primary" size={28} disabled={locked} onClick={() => submit('press')}>
+          {/* There from the start, asleep until there is an answer: the card never grows under the hand. */}
+          {asks && (
+            <Button
+              variant="primary"
+              size={28}
+              disabled={locked || !ready}
+              onClick={() => submit('press')}
+            >
               {s.sendAnswer}
             </Button>
           )}

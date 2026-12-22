@@ -1211,6 +1211,11 @@ export interface Delegation {
    * conversation of the same agent. Absent or `null` for a task handed out fresh.
    */
   readonly parentId?: string | null;
+  /**
+   * A task of one of the chief's plans (`goals.ts`): the plan follows it and says how it stands,
+   * so the assigning conversation has no notice of it and its end wakes nobody. Absent: no.
+   */
+  readonly plan?: boolean;
 }
 
 /** An agent as a proposal describes it; accepting creates it exactly so. */
@@ -1406,6 +1411,11 @@ export interface RoomMessage {
 
 export interface AgentsDomain {
   methods: {
+    /**
+     * The person has a task of the chief's that failed done after all: by the same agent, in the
+     * same conversation (`to: null`), or by another. The chief hears its answer as any other.
+     */
+    taskAgain: { params: { readonly id: string; readonly to: string | null }; result: void };
     list: { params: undefined; result: readonly Agent[] };
     get: { params: { readonly id: string }; result: Agent | null };
     create: { params: AgentDraft; result: Agent };

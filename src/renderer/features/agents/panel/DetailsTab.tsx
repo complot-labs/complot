@@ -29,6 +29,7 @@ import { agentColor } from '../colors';
 import { loadControls, useControls } from '../controls';
 import { openAgentDialog } from '../dialogs';
 import { FaceChooser } from '../FaceChooser';
+import { CodeAccessSection } from '../goals/CodeAccessSection';
 import { makeStrings } from '../make/strings';
 import { type DetailsGroup, detailGroups, reasonOf, withProjectFolder } from '../model';
 import { PresenceSection } from '../presence/Setting';
@@ -529,7 +530,12 @@ export function DetailsTab({ agent }: { readonly agent: Agent }) {
                 {id === 'routines' && <OnItsOwnSection agent={agent} />}
                 {id === 'speaks' && <PresenceSection />}
                 {id === 'memory' && <MemorySection agent={agent} />}
-                {id === 'tools' && <ToolsSection agent={agent} status={status} />}
+                {id === 'tools' && (
+                  <>
+                    <ToolsSection agent={agent} status={status} />
+                    <CodeAccessSection agent={agent} />
+                  </>
+                )}
                 {id === 'permission' && (
                   <PermissionSection
                     agent={agent}

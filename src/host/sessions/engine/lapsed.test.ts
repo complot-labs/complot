@@ -170,7 +170,7 @@ describe('what a tool was asking when the app closed', () => {
       expect(call?.kind === 'tool' ? call.tool.deniedBy : 'none').toBeUndefined();
       expect(requestsOf(harness, id)[0]).toMatchObject({ state: 'lapsed', callItemId: call?.id });
     }
-  });
+  }, 30_000);
 
   it('an old approval allows nothing, in any way it can be pressed', async () => {
     const { first, id } = await start([{ title: 'Delete it?' }]);

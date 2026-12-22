@@ -64,6 +64,21 @@ export interface NoteChip {
   readonly selection: Extract<Attachment, { kind: 'selection' }>;
 }
 
+/**
+ * Something just handed to the box that is still being read (a picture made small, a frame looked
+ * for in a clip): its tile stands in its place from the first moment, under the id its chip will
+ * have. It is no part of the message yet: a draft and a send wait for the chip.
+ */
+export interface Arrival {
+  readonly id: string;
+  /** The thread it was handed to: it is drawn nowhere else. */
+  readonly owner: string;
+  readonly name: string;
+  readonly kind: 'picture' | 'clip' | 'file' | 'folder';
+  /** The picture itself, straight from the file; `null` for what has none to show yet. */
+  readonly src: string | null;
+}
+
 /** Something atomic inside the text: it is inserted, moved over and deleted as one unit. */
 export type ComposerChip = MentionChip | FileChip | ImageChip | TextChip | NoteChip;
 

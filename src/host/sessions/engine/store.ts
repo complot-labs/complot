@@ -1,3 +1,4 @@
+import { ownWords } from '../../../shared/own-words';
 import type {
   Attachment,
   ContextUsage,
@@ -70,6 +71,23 @@ export interface TurnRecord {
   readonly model: string | null;
   readonly startedAt: number;
   readonly endedAt: number | null;
+}
+
+/** How far a thread is read for its first words: past a few messages of pictures alone, no further. */
+const ASKED_MAX = 12;
+
+/**
+ * What the first of these messages that has words asks, for a title: never the names of what it
+ * attaches. `null` when none has any.
+ */
+function askedIn(rows: readonly { readonly data: string }[]): string | null {
+  for (const row of rows) {
+    const item = JSON.parse(row.data) as Item;
+    if (item.kind !== 'user') continue;
+    const words = ownWords(item.text, item.attachments);
+    if (words.trim() !== '') return words;
+  }
+  return null;
 }
 
 function scopeColumns(scope: ThreadScope): [string, string | null] {
@@ -349,33 +367,29 @@ export class SessionStore {
     return rows.map((row) => JSON.parse(row.data) as Item);
   }
 
-  /** The first user message of a thread, for titles. */
+  /** The first words the person wrote in a thread, for titles. */
   firstUserText(threadId: string): string | null {
-    const row = this.#db
+    const rows = this.#db
       .prepare(
-        `SELECT data FROM sessions_items WHERE thread_id = ? AND kind = 'user' ORDER BY seq LIMIT 1`,
+        `SELECT data FROM sessions_items WHERE thread_id = ? AND kind = 'user' ORDER BY seq LIMIT ?`,
       )
-      .get(threadId) as { data: string } | undefined;
-    if (row === undefined) return null;
-    const item = JSON.parse(row.data) as Item;
-    return item.kind === 'user' ? item.text : null;
+      .all(threadId, ASKED_MAX) as { data: string }[];
+    return askedIn(rows);
   }
 
   /**
-   * The first message the thread sent in a turn of its own, for titles. A fork's
+   * The first words the thread was sent in a turn of its own, for titles. A fork's
    * copied messages belong to its source's turns, so they are passed over.
    */
   firstOwnUserText(threadId: string): string | null {
-    const row = this.#db
+    const rows = this.#db
       .prepare(
         `SELECT i.data FROM sessions_items i
            JOIN sessions_turns t ON t.id = i.turn_id AND t.thread_id = i.thread_id
-          WHERE i.thread_id = ? AND i.kind = 'user' ORDER BY i.seq LIMIT 1`,
+          WHERE i.thread_id = ? AND i.kind = 'user' ORDER BY i.seq LIMIT ?`,
       )
-      .get(threadId) as { data: string } | undefined;
-    if (row === undefined) return null;
-    const item = JSON.parse(row.data) as Item;
-    return item.kind === 'user' ? item.text : null;
+      .all(threadId, ASKED_MAX) as { data: string }[];
+    return askedIn(rows);
   }
 
   /** Whether the thread ran a turn of its own other than `turnId`. */

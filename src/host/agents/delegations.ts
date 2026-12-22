@@ -29,6 +29,7 @@ interface Row {
   updated_at: number;
   ended_at: number | null;
   parent_id: string | null;
+  plan: number;
 }
 
 function toDelegation(row: Row): Delegation {
@@ -53,6 +54,7 @@ function toDelegation(row: Row): Delegation {
     updatedAt: row.updated_at,
     endedAt: row.ended_at,
     parentId: row.parent_id ?? null,
+    ...(row.plan === 1 ? { plan: true } : {}),
   };
 }
 
@@ -222,12 +224,12 @@ export class DelegationStore {
     return row.depth ?? 0;
   }
 
-  /** Tasks an agent handed on in the hour before `now` (refused ones do not count). */
+  /** Tasks an agent handed on in the hour before `now` (not refused ones, nor a plan's: it has ceilings of its own). */
   sentInHour(agentId: string, now: number): number {
     const row = this.#db
       .prepare(
         `SELECT COUNT(*) AS n FROM agents_delegations
-         WHERE from_agent_id = ? AND created_at > ? AND state != 'refused'`,
+         WHERE from_agent_id = ? AND created_at > ? AND state != 'refused' AND plan = 0`,
       )
       .get(agentId, now - 3_600_000) as { n: number };
     return row.n;
@@ -238,8 +240,8 @@ export class DelegationStore {
       .prepare(
         `INSERT INTO agents_delegations (id, from_agent_id, to_agent_id, to_name, task, task_key,
            depth, state, from_thread_id, from_item_id, to_thread_id, to_item_id, to_turn_id,
-           reply, reason, error, tool_error, resets_at, created_at, updated_at, ended_at, parent_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           reply, reason, error, tool_error, resets_at, created_at, updated_at, ended_at, parent_id, plan)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.id,
@@ -264,6 +266,7 @@ export class DelegationStore {
         record.updatedAt,
         record.endedAt,
         record.parentId ?? null,
+        record.plan === true ? 1 : 0,
       );
   }
 

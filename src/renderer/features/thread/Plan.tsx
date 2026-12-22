@@ -1,26 +1,23 @@
 /**
  * The plan a turn works through: one numbered list in a quiet card. Done is a
  * check in a circle and struck through; the step being worked on is the only
- * line at full strength and carries the working indicator while the turn
- * runs; what has not started is a dotted circle.
+ * line at full strength, a dot in its circle; what has not started is a dotted
+ * circle.
  */
 import type { PlanStep } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { Popover } from '../../ui/Popover';
-import { WorkingIndicator } from './motif';
 import { threadStrings } from './strings';
 import { countDone, type TaskProgress } from './tasks';
 
 export interface PlanListProps {
   readonly steps: readonly PlanStep[];
-  /** The turn runs: the step in progress carries the working indicator. */
-  readonly live?: boolean;
   /** Inside the popover of the tasks chip: no edge of its own, and no count, which the chip says. */
   readonly bare?: boolean;
 }
 
-export function PlanList({ steps, live = false, bare = false }: PlanListProps) {
+export function PlanList({ steps, bare = false }: PlanListProps) {
   const s = useStrings(threadStrings);
   const label = { done: s.stepDone, active: s.stepActive, pending: s.stepPending };
   return (
@@ -39,8 +36,6 @@ export function PlanList({ steps, live = false, bare = false }: PlanListProps) {
                 <Icon name="circle-check" size={14} />
               ) : step.status === 'pending' ? (
                 <Icon name="circle-dashed" size={14} />
-              ) : live ? (
-                <WorkingIndicator size={12} />
               ) : (
                 <Icon name="circle-dot" size={14} />
               )}
@@ -61,8 +56,8 @@ export interface TasksChipProps {
 }
 
 /**
- * The plan under way, above the message pill: the working indicator and how
- * far it is. A press opens the list. It exists only while a turn runs and its
+ * The plan under way, above the message pill: its glyph and how far it is (the
+ * sign of work is the turn's own line's, once on the screen). A press opens the list. It exists only while a turn runs and its
  * plan still has a step to do.
  */
 export function TasksChip({ progress }: TasksChipProps) {
@@ -76,7 +71,7 @@ export function TasksChip({ progress }: TasksChipProps) {
       className="th-tasks-list"
       trigger={
         <button type="button" className="th-tasks ui-glass" data-control="tasks">
-          <WorkingIndicator size={12} />
+          <Icon name="list-checks" size={14} />
           <span className="ui-label" data-numeric="">
             {s.tasksShort(progress.done, progress.total)}
           </span>
@@ -85,7 +80,7 @@ export function TasksChip({ progress }: TasksChipProps) {
     >
       {/* The popover stands outside the thread: `th-scope` gives it the thread's own values. */}
       <div className="th-scope">
-        <PlanList steps={progress.steps} live bare />
+        <PlanList steps={progress.steps} bare />
       </div>
     </Popover>
   );

@@ -309,7 +309,9 @@ export class TeamLead {
     const h = this.#h;
     const mine = h.delegations
       .list(chief.id)
-      .filter((d) => d.fromAgentId === chief.id && (d.parentId ?? null) === null);
+      .filter(
+        (d) => d.fromAgentId === chief.id && (d.parentId ?? null) === null && d.plan !== true,
+      );
     if (mine.length === 0) return 'You have not assigned any tasks.';
     return mine
       .slice(0, 20)
@@ -341,9 +343,11 @@ export class TeamLead {
         continue;
       }
       // Its own message still in the queue goes again with the rest of this pick-up, once.
+      let waiting: string | null = null;
       for (const queued of thread.queued) {
         const about = delegationAbout(queued.origin);
         if (about?.id === delegation.id && about.direction === 'task') {
+          waiting = queued.text;
           h.sessions.editQueued({ threadId, queuedId: queued.id, text: null });
         }
       }
@@ -371,9 +375,12 @@ export class TeamLead {
       if (started) {
         h.delegations.save({ ...delegation, state: 'sent', updatedAt: h.clock.now() });
       }
+      // A plan's task says more than its words (what it builds on): what waited goes again whole.
       const text = started
         ? resumeForModel(delegation.task, chief.name, delegation.id)
-        : taskForModel(delegation.task, chief.name, delegation.id);
+        : delegation.plan === true && waiting !== null
+          ? waiting
+          : taskForModel(delegation.task, chief.name, delegation.id);
       // Picked up again, it is the same task: the conversation already shows it once.
       h.sendTask(delegation, text, started ? null : delegation.task);
     }
@@ -543,6 +550,9 @@ export class TeamLead {
         options: [] as readonly string[],
         resetsAt: null,
       };
+      // A plan says these itself, where the person reads it: only a question is worth a turn of
+      // the chief's, which may know the answer.
+      if (delegation.plan === true && status.waitingFor !== 'answer') continue;
       if (status.state === 'limited') {
         this.#supervisor.expect(
           {
@@ -574,7 +584,7 @@ export class TeamLead {
       // The tool's own request, asked in its conversation: the person answers it there.
       const thread = h.sessions.thread({ id: delegation.toThreadId as string });
       const requestId = thread?.pendingRequestId ?? null;
-      if (requestId === null) continue;
+      if (requestId === null || delegation.plan === true) continue;
       this.#supervisor.expect(
         {
           ...base,
