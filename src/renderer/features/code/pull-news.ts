@@ -2,6 +2,7 @@
  * How a thread's pull request is drawn wherever the thread is a line: its glyph, the tone of how
  * it stands, and the one word for it when there is something to do or the work is over.
  */
+import type { ThreadWorkspace } from '../../../shared/code';
 import type { IconName } from '../../ui/Icon';
 import type { PullRequestGlyph } from './state';
 
@@ -29,3 +30,11 @@ export interface PullLook {
 }
 
 export const pullLook = (pull: PullRequestGlyph): PullLook => PULL_NEWS[pull];
+
+/** The same on its thread's line: it is not ready while the thread holds changes it lacks. */
+export function pullOnLine(
+  pullRequest: PullRequestGlyph | undefined,
+  workspace: ThreadWorkspace | undefined,
+): PullRequestGlyph | undefined {
+  return pullRequest === 'ready' && (workspace?.changes?.files ?? 0) > 0 ? 'open' : pullRequest;
+}

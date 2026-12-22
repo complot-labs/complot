@@ -8,7 +8,8 @@ import type { Database } from '../kernel/database';
 /**
  * A list of tasks, each an ordinary thread in a worktree of its own, a few at a time.
  *
- * What starts processes here is bounded: at most `together` threads of lists are at work at once.
+ * What starts processes here is bounded: at most `together` threads are at work at once, those of
+ * lists and those of the plans of agents (`others`) counted as one.
  * One that waits for the person's answer keeps its place, because it goes on the moment they
  * answer. A place is free again when the thread's first turn has ended, whatever it ended in.
  * Nothing starts while the tool is at its plan's limit or not ready, and after two in a row that
@@ -32,6 +33,7 @@ interface Row {
   thread_id: string | null;
   created_at: number;
   started_at: number | null;
+  issue: string | null;
 }
 
 export class TaskStore {
@@ -44,8 +46,8 @@ export class TaskStore {
   add(row: Row): void {
     this.#db
       .prepare(
-        `INSERT INTO work_tasks (id, project_id, provider_id, title, text, controls, base_ref, thread_id, created_at, started_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO work_tasks (id, project_id, provider_id, title, text, controls, base_ref, thread_id, created_at, started_at, issue)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.id,
@@ -58,6 +60,7 @@ export class TaskStore {
         row.thread_id,
         row.created_at,
         row.started_at,
+        row.issue,
       );
   }
 
@@ -78,6 +81,20 @@ export class TaskStore {
     this.#db
       .prepare('UPDATE work_tasks SET thread_id = ?, started_at = ? WHERE id = ?')
       .run(threadId, at, id);
+    this.#db
+      .prepare(
+        `INSERT OR REPLACE INTO work_issues (thread_id, issue)
+         SELECT thread_id, issue FROM work_tasks WHERE id = ? AND issue IS NOT NULL`,
+      )
+      .run(id);
+  }
+
+  /** The threads that were started for an issue, with it as `owner/name#number`. */
+  issues(): { thread_id: string; issue: string }[] {
+    return this.#db.prepare('SELECT thread_id, issue FROM work_issues').all() as unknown as {
+      thread_id: string;
+      issue: string;
+    }[];
   }
 
   remove(id: string): void {
@@ -91,11 +108,28 @@ export class TaskStore {
   }
 }
 
+/** The issue of `repo` (`owner/name`) that one of these threads was started for, or null. */
+export function issueFor(
+  kept: readonly { readonly thread_id: string; readonly issue: string }[],
+  repo: string,
+  isIts: (threadId: string) => boolean,
+): number | null {
+  const name = `${repo}#`.toLowerCase();
+  const found = kept.find(
+    (entry) => entry.issue.toLowerCase().startsWith(name) && isIts(entry.thread_id),
+  );
+  return found === undefined ? null : Number(found.issue.slice(name.length)) || null;
+}
+
 export interface TaskQueueOptions {
   readonly store: TaskStore;
   readonly log: Logger;
   readonly emit: (list: TaskList) => void;
   readonly together: () => number;
+  /** Threads that something else set to work under the same ceiling. */
+  readonly others?: () => number;
+  /** A place came free. */
+  readonly freed?: () => void;
   readonly startThread: (params: StartThreadParams) => Promise<StartedThread>;
   readonly thread: (threadId: string) => Thread | null;
   readonly workspace: (threadId: string) => ThreadWorkspace | null;
@@ -126,6 +160,8 @@ export class TaskQueue {
   #again = false;
   #stopped = false;
   #told = '';
+  /** Threads of lists at work, as last counted. */
+  #going = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: TaskQueueOptions) {
@@ -143,7 +179,8 @@ export class TaskQueue {
     return { waiting: waiting.map(toTask), hold: this.#holdOf(waiting) };
   }
 
-  add(params: StartListParams): TaskList {
+  /** `repo`: the repository its issues are of, as `owner/name`. */
+  add(params: StartListParams, repo: string | null = null): TaskList {
     const at = this.#now();
     for (const task of params.tasks) {
       this.#o.store.add({
@@ -157,6 +194,7 @@ export class TaskQueue {
         thread_id: null,
         created_at: at,
         started_at: null,
+        issue: repo === null || task.issue === undefined ? null : `${repo}#${task.issue}`,
       });
     }
     // A new list is the person's word to go on.
@@ -198,6 +236,7 @@ export class TaskQueue {
       .finally(() => {
         this.#pumping = false;
         this.#tell();
+        this.#count();
         if (this.#again) {
           this.#again = false;
           this.pump();
@@ -212,7 +251,7 @@ export class TaskQueue {
       const waiting = this.#o.store.waiting();
       const next = waiting[0];
       if (next === undefined || this.#holdOf(waiting) !== null) return;
-      if (this.#o.store.going().length >= this.#o.together()) return;
+      if (this.atWork() + (this.#o.others?.() ?? 0) >= this.#o.together()) return;
       try {
         const { thread } = await this.#o.startThread({
           projectId: next.project_id,
@@ -235,6 +274,18 @@ export class TaskQueue {
       }
       this.#tell();
     }
+  }
+
+  /** How many threads of lists are at work: the places they take. */
+  atWork(): number {
+    return this.#o.store.going().length;
+  }
+
+  #count(): void {
+    if (this.#stopped) return;
+    const before = this.#going;
+    this.#going = this.atWork();
+    if (this.#going < before) this.#o.freed?.();
   }
 
   /** Frees the places of threads whose first turn has ended, or that are gone. */

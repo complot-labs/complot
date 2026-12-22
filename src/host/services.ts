@@ -18,6 +18,7 @@ export interface HostServices {
   notify: import('../shared/notify').NotifyService;
   accounts: import('./accounts/service').AccountsService;
   code: import('./code/service').CodeTurns;
+  work: import('./work/service').ThreadPlaces;
   checks: import('./goals/code-work').ChecksPort & {
     latest(threadId: string): import('../shared/checks').TurnChecks | null;
   };

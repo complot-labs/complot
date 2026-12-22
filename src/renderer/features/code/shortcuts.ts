@@ -93,7 +93,7 @@ export const codeShortcuts = {
     // Beside Alt+1 to Alt+9, which go to one thread each: all of them.
     binding: 'Alt+0',
     scope: 'global',
-    label: (language) => boardStrings[language].inProgress,
+    label: (language) => boardStrings[language].showNeeds,
     run: () => handler('board', 0),
   },
   'code.next': {

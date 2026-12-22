@@ -39,6 +39,7 @@ import {
   reviewDecision,
   reviewThreads,
   summarizeChecks,
+  withClosing,
 } from './map';
 import { repoKey } from './remotes';
 import { PullRequestWatcher } from './watch';
@@ -141,6 +142,7 @@ export class HostingService {
   readonly #memo = new Map<string, { at: number; value: Promise<PullRequestSummary | null> }>();
   readonly #repos = new Map<string, { at: number; value: GhRepo }>();
   readonly #listeners = new Set<(event: HostingEvent) => void>();
+  #issueOf: ((repo: RepoRef, branch: string) => number | null) | null = null;
 
   constructor(options: HostingServiceOptions) {
     this.#options = options;
@@ -586,6 +588,11 @@ export class HostingService {
     };
   }
 
+  /** Who knows the issue a branch's work was started for: its pull request then closes it. */
+  setIssueSource(source: (repo: RepoRef, branch: string) => number | null): void {
+    this.#issueOf = source;
+  }
+
   async createPullRequest(params: {
     repo: RepoRef;
     head: string;
@@ -610,13 +617,14 @@ export class HostingService {
     };
     const open = await findOpen();
     if (open) return { pullRequest: await this.summary(repo, open.number), existing: true };
+    const issue = this.#issueOf?.(repo, params.head) ?? null;
     try {
       const created = await this.#client.request<GhPull>(
         'POST',
         `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls`,
         {
           title: params.title,
-          body: params.body,
+          body: issue === null ? params.body : withClosing(params.body, issue),
           head: params.head,
           base: params.base,
           draft: params.draft,

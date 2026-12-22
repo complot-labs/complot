@@ -393,6 +393,8 @@ const { boardStrings } = await import('../src/renderer/features/code/board/strin
 const { codeStrings } = await import('../src/renderer/features/code/strings.ts');
 const { listStrings } = await import('../src/renderer/features/code/list/strings.ts');
 const { shipStrings } = await import('../src/renderer/features/ship/strings.ts');
+const { threadStrings } = await import('../src/renderer/features/thread/strings.ts');
+const words = threadStrings[LANGUAGE];
 const b = boardStrings[LANGUAGE];
 const ship = shipStrings[LANGUAGE];
 const c = codeStrings[LANGUAGE];
@@ -602,6 +604,10 @@ try {
     await page.keyboard.press('Alt+n');
     await shot('next-that-waits', 2000);
     await page.locator('.th-stage .th-request').getByText('Gray', { exact: true }).click();
+    await page
+      .locator('.th-stage .th-request')
+      .getByRole('button', { name: words.sendAnswer })
+      .click();
     await page.locator('[data-control="next"]').waitFor({ timeout: 20_000 });
     await shot('answered-and-who-is-next', 800);
     await page.keyboard.press('Alt+n');

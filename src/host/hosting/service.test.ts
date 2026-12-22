@@ -183,6 +183,28 @@ describe('pull requests', { timeout: 20_000 }, () => {
     });
     expect(again).toMatchObject({ existing: true, pullRequest: { number: 1 } });
 
+    // Work that was started for an issue closes it, said once.
+    service.setIssueSource((of, branch) =>
+      of.name === 'widgets' && branch === 'coupon' ? 12 : null,
+    );
+    const bodyOf = async (head: string, body: string): Promise<string> => {
+      const made = await service.createPullRequest({
+        repo,
+        head,
+        base: 'main',
+        title: 'The coupon field',
+        body,
+        draft: false,
+      });
+      const { number } = made.pullRequest;
+      await service.closePullRequest(repo, number);
+      return (await service.pullRequest(repo, number)).body;
+    };
+    expect(await bodyOf('coupon', 'Keeps the text.\n')).toBe('Keeps the text.\n\nCloses #12');
+    expect(await bodyOf('coupon', '')).toBe('Closes #12');
+    expect(await bodyOf('coupon', 'This fixes #12.')).toBe('This fixes #12.');
+    expect(await bodyOf('other', 'Else')).toBe('Else');
+
     fake.addCheckRun('acme', 'widgets', SHA, { name: 'build', conclusion: 'success' });
     fake.addCheckRun('acme', 'widgets', SHA, {
       name: 'test',

@@ -25,13 +25,22 @@ beforeAll(() => {
   process.env.GIT_CONFIG_GLOBAL = box.env.GIT_CONFIG_GLOBAL;
   process.env.GIT_CONFIG_NOSYSTEM = '1';
 });
-afterAll(() => {
+afterAll(async () => {
   if (saved.global === undefined) delete process.env.GIT_CONFIG_GLOBAL;
   else process.env.GIT_CONFIG_GLOBAL = saved.global;
   if (saved.nosystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
   else process.env.GIT_CONFIG_NOSYSTEM = saved.nosystem;
-  box.cleanup();
-});
+  // A git that was reading when its host stopped leaves the folder a moment later.
+  for (let tries = 0; ; tries++) {
+    try {
+      box.cleanup();
+      return;
+    } catch (error) {
+      if (tries === 30) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}, 60_000);
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
   setDriverLoadersForTests(null);

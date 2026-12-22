@@ -24,7 +24,9 @@ export const compareStrings = defineStrings({
     nothingChanged: 'No changes',
     filesChanged: (count: number) => (count === 1 ? '1 file' : `${count} files`),
     unreadable: 'Its folder could not be read',
-    noAnswer: 'No answer yet',
+    noAnswer: 'No answer',
+    /** At rest with neither an answer nor a change. */
+    cameToNothing: 'No answer and no changes',
     open: 'Open',
     keep: 'Keep this one',
     changes: 'Changes',
@@ -55,8 +57,8 @@ export const compareStrings = defineStrings({
           : `Keep and delete ${count} worktrees`,
     cancel: 'Cancel',
     keepFailed: (why: string) => `The runs were not put away · ${why}`,
-    messageAll: 'Message every run',
-    send: 'Send',
+    messageAll: (count: number) =>
+      count === 1 ? 'Message this run' : count === 2 ? 'Message both' : `Message all ${count}`,
     sentToAll: (count: number) => (count === 1 ? 'Sent to 1 run' : `Sent to ${count} runs`),
     sendFailed: (why: string) => `Not sent to every run · ${why}`,
   },
@@ -79,7 +81,8 @@ export const compareStrings = defineStrings({
     nothingChanged: 'Sin cambios',
     filesChanged: (count: number) => (count === 1 ? '1 archivo' : `${count} archivos`),
     unreadable: 'No se pudo leer su carpeta',
-    noAnswer: 'Todavía sin respuesta',
+    noAnswer: 'Sin respuesta',
+    cameToNothing: 'Sin respuesta y sin cambios',
     open: 'Abrir',
     keep: 'Quedarse con esta',
     changes: 'Cambios',
@@ -109,8 +112,8 @@ export const compareStrings = defineStrings({
           : `Quedarse y eliminar ${count} worktrees`,
     cancel: 'Cancelar',
     keepFailed: (why: string) => `No se guardaron las ejecuciones · ${why}`,
-    messageAll: 'Escribir a todas las ejecuciones',
-    send: 'Enviar',
+    messageAll: (count: number) =>
+      count === 1 ? 'Escribir a esta ejecución' : `Escribir a las ${count === 2 ? 'dos' : count}`,
     sentToAll: (count: number) =>
       count === 1 ? 'Enviado a 1 ejecución' : `Enviado a ${count} ejecuciones`,
     sendFailed: (why: string) => `No se envió a todas las ejecuciones · ${why}`,

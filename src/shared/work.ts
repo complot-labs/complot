@@ -116,6 +116,8 @@ export interface TaskInput {
   readonly text: string;
   /** Its name in the list, one line. */
   readonly title: string;
+  /** The issue it is about: the thread's pull request closes it when it is merged. */
+  readonly issue?: number;
 }
 
 export interface StartListParams {

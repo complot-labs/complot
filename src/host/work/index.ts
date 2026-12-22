@@ -30,8 +30,11 @@ export default defineDomain('work', {
       hosting: ctx.service('hosting'),
       checks: ctx.service('checks'),
     });
+    ctx.provide('work', service.places());
     const offs = [
       service.start(),
+      // A plan that moved may have given a place back.
+      ctx.listen('goals.changed', () => service.pump()),
       ctx.listen('hosting.pullRequestChanged', ({ threadId, pullRequest }) =>
         service.pullSeen(threadId, pullRequest),
       ),
@@ -90,6 +93,9 @@ export default defineDomain('work', {
             return {
               text: str(task.text, 'task.text', v.MAX_TEXT),
               title: str(task.title, 'task.title', 300),
+              ...(Number.isSafeInteger(task.issue) && Number(task.issue) > 0
+                ? { issue: Number(task.issue) }
+                : {}),
             };
           }),
         });

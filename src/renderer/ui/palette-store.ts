@@ -15,6 +15,8 @@ export interface PaletteCommand {
   /** The heading it is listed under. */
   readonly group?: Words;
   readonly icon?: IconName;
+  /** How what it opens stands, as the color of its icon. */
+  readonly tone?: 'ok' | 'warn' | 'bad';
   /** The state of what it opens, drawn in the icon's place. */
   readonly mark?: MarkedState;
   /** One quiet word or two at the row's end that tell it from its likes: a thread's project. */

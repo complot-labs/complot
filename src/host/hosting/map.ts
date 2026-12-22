@@ -283,6 +283,13 @@ export function mapSummary(
   };
 }
 
+/** A pull request's text that also closes an issue once it is merged, unless it says so already. */
+export function withClosing(body: string, issue: number): string {
+  const said = new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\\s+#${issue}\\b`, 'i');
+  if (said.test(body)) return body;
+  return [body.trimEnd(), `Closes #${issue}`].filter((part) => part !== '').join('\n\n');
+}
+
 export function allowedMethods(repo: GhRepo): MergeMethod[] {
   const methods: MergeMethod[] = [];
   if (repo.allow_squash_merge !== false) methods.push('squash');

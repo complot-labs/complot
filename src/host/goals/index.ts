@@ -306,6 +306,7 @@ export default defineDomain('goals', {
           .catch((error: unknown) => ctx.log.warn('work in Code was not told', { error }));
       },
     });
+    const places = ctx.service('work');
     const runner: GoalRunner = new GoalRunner({
       clock: realClock,
       log: ctx.log.child('plans'),
@@ -314,7 +315,7 @@ export default defineDomain('goals', {
       works,
       sessions,
       atOnce: () => ctx.settings.get('goals.atOnce'),
-      threadsAtOnce: () => ctx.settings.get('work.together'),
+      threadsAtOnce: () => ctx.settings.get('work.together') - places.atWork(),
       mayStart: (agentId, projectId) =>
         access.get(agentId).projects.some((entry) => entry.projectId === projectId),
       codeTool,
@@ -338,6 +339,8 @@ export default defineDomain('goals', {
       },
       asksChanged: () => plans.attentionMoved(),
     });
+
+    places.share({ atWork: () => runner.threadsAtWork(), freed: () => runner.toolsChanged() });
 
     // What waits for the person in a plan is the chief's to say: a project to allow, and what a
     // thread of Code asks. What an agent asks is already said for that agent.

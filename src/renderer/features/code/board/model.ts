@@ -10,6 +10,7 @@ import { type Thread, waitsForPerson } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
 import { type NextStep, nextOfSummary } from '../../ship/pr/next';
 import { activityOf, attentionOf } from '../derive';
+import type { PullRequestGlyph } from '../state';
 
 /** Why a thread waits for the person. */
 export type Need =
@@ -37,6 +38,8 @@ export interface Line {
   readonly need: Need | null;
   /** Of one with an open pull request: its next step, by the rules of the pull request's own card. */
   readonly step: NextStep | null;
+  /** It has an open pull request, read already or not (the code host may not be connected yet). */
+  readonly linked: boolean;
   /** What its place in the list goes by: when it began to wait, when it was last worked in. */
   readonly at: number;
 }
@@ -61,6 +64,8 @@ export interface BoardInput {
   readonly workspaces: ReadonlyMap<string, ThreadWorkspace>;
   readonly works: ReadonlyMap<string, ThreadWork>;
   readonly groups: ReadonlyMap<string, RunGroup>;
+  /** How each thread's pull request stands, as its row in the sidebar has it. */
+  readonly pullRequests: ReadonlyMap<string, PullRequestGlyph>;
   /** Threads that go on by themselves when their plan's limit resets. */
   readonly continuing: ReadonlySet<string>;
   readonly now: number;
@@ -85,6 +90,7 @@ function aheadOfPull(
 function stepOf(
   workspace: ThreadWorkspace | undefined,
   work: ThreadWork | undefined,
+  now: number,
 ): NextStep | null {
   const pull = openPull(work);
   if (pull === null) return null;
@@ -93,6 +99,7 @@ function stepOf(
     plan: aheadOfPull(workspace, work, pull) ? { action: loose ? 'commitPush' : 'push' } : null,
     // A merge that waits for the checks is no other place in the list: the line itself says it.
     waiting: false,
+    now,
   });
 }
 
@@ -130,6 +137,7 @@ export function needOf(
   workspace: ThreadWorkspace | undefined,
   work: ThreadWork | undefined,
   continuing: boolean,
+  now: number,
 ): Need | null {
   const attention = attentionOf(thread, workspace);
   if (thread.archivedAt !== null || attention === 'working') return null;
@@ -145,7 +153,7 @@ export function needOf(
     checks.failed.length > 0 &&
     checks.sentAt === null;
   if (failing && mergedAt(workspace, work) === null && hasWork(workspace, work)) return 'checks';
-  const step = stepOf(workspace, work);
+  const step = stepOf(workspace, work, now);
   if (step?.kind !== 'fix') return null;
   if (step.work.conflicts) return 'pullConflicts';
   return step.work.checks.length > 0 ? 'pullChecks' : 'pullReview';
@@ -153,25 +161,36 @@ export function needOf(
 
 const startOfDay = (now: number): number => new Date(now).setHours(0, 0, 0, 0);
 
+/** Whether it has an open pull request: as last read, or as its link alone says. */
+function isLinked(work: ThreadWork | undefined, stands: PullRequestGlyph | undefined): boolean {
+  if (work?.pull != null) return work.pull.state === 'open';
+  return stands !== undefined && stands !== 'merged' && stands !== 'closed';
+}
+
 function stageOf(
   thread: Thread,
   workspace: ThreadWorkspace | undefined,
   work: ThreadWork | undefined,
+  linked: boolean,
   continuing: boolean,
   now: number,
 ): { stage: Stage; need: Need | null } | null {
   const merged = mergedAt(workspace, work);
   const today = merged !== null && merged >= startOfDay(now);
   if (thread.archivedAt !== null) return today ? { stage: 'merged', need: null } : null;
-  const need = needOf(thread, workspace, work, continuing);
+  const need = needOf(thread, workspace, work, continuing, now);
   if (need !== null) return { stage: 'needs', need };
   if (attentionOf(thread, workspace) === 'working' || continuing) {
     return { stage: 'working', need: null };
   }
   if (merged !== null) return today ? { stage: 'merged', need: null } : null;
-  const step = stepOf(workspace, work);
+  const step = stepOf(workspace, work, now);
   // What was done since is not on the code host yet: sending it comes first.
   if (step !== null) return { stage: step.kind === 'ship' ? 'ready' : 'pull', need: null };
+  if (linked) {
+    const unsent = (workspace?.changes ?? null) !== null || (work?.unpushed ?? 0) > 0;
+    return { stage: unsent ? 'ready' : 'pull', need: null };
+  }
   return hasWork(workspace, work) ? { stage: 'ready', need: null } : null;
 }
 
@@ -204,7 +223,7 @@ export const byNeed = (a: Line, b: Line): number =>
 const latest = (a: { readonly at: number }, b: { readonly at: number }): number => b.at - a.at;
 
 export function boardOf(input: BoardInput): Board {
-  const { threads, workspaces, works, groups, continuing, now } = input;
+  const { threads, workspaces, works, groups, pullRequests, continuing, now } = input;
   const needs: Line[] = [];
   const ready: Line[] = [];
   const pull: Line[] = [];
@@ -225,7 +244,8 @@ export function boardOf(input: BoardInput): Board {
   for (const thread of threads.values()) {
     const workspace = workspaces.get(thread.id);
     const work = works.get(thread.id);
-    const placed = stageOf(thread, workspace, work, continuing.has(thread.id), now);
+    const linked = isLinked(work, pullRequests.get(thread.id));
+    const placed = stageOf(thread, workspace, work, linked, continuing.has(thread.id), now);
     const group = runs.get(thread.id);
     if (group !== undefined && thread.archivedAt === null) {
       const at = activityOf(thread, workspace);
@@ -242,8 +262,9 @@ export function boardOf(input: BoardInput): Board {
         : need === 'ask' || need === 'failed'
           ? thread.updatedAt
           : activityOf(thread, workspace);
-    const step = stepOf(workspace, work);
-    const line: Line = { thread, workspace, work, stage, need, step, at };
+    // At work the agent has it: what its pull request asked for is not offered a second time.
+    const step = stage === 'working' ? null : stepOf(workspace, work, now);
+    const line: Line = { thread, workspace, work, stage, need, step, linked, at };
     if (stage === 'needs') needs.push(line);
     else if (stage === 'ready') ready.push(line);
     else if (stage === 'pull') pull.push(line);
@@ -264,6 +285,14 @@ export function boardOf(input: BoardInput): Board {
   };
 }
 
+/** Every part of the line as it was; its step is made anew each time, so it goes by what it says. */
+const sameLine = (old: Line, line: Line): boolean =>
+  (Object.keys(line) as (keyof Line)[]).every(
+    (part) =>
+      Object.is(old[part], line[part]) ||
+      (part === 'step' && JSON.stringify(old.step) === JSON.stringify(line.step)),
+  );
+
 /**
  * The new board made of the lines there were, wherever one says what it said: a line is drawn
  * again when something of its own changed, not when another thread spoke.
@@ -277,16 +306,7 @@ export function keepLines(before: Board | null, board: Board): Board {
   const keep = (lines: readonly Line[]): readonly Line[] =>
     lines.map((line) => {
       const old = known.get(line.thread.id);
-      // The step is worked out from the workspace and the work: the same ones, the same step.
-      return old !== undefined &&
-        old.thread === line.thread &&
-        old.workspace === line.workspace &&
-        old.work === line.work &&
-        old.stage === line.stage &&
-        old.need === line.need &&
-        old.at === line.at
-        ? old
-        : line;
+      return old !== undefined && sameLine(old, line) ? old : line;
     });
   return {
     ...board,
@@ -347,7 +367,7 @@ export type Home =
 export function waysHome(line: Line, hosted: boolean): readonly Home[] {
   const { workspace, work } = line;
   if (workspace?.kind !== 'worktree') return [];
-  if (openPull(work) !== null) return ['push'];
+  if (line.linked) return ['push'];
   const ways: Home[] = [];
   if (hosted) ways.push('open');
   if (work?.base != null) ways.push('merge');

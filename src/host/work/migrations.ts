@@ -40,4 +40,16 @@ export const workMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // The issue a thread was started for, as `owner/name#number`.
+    name: 'issues-of-threads',
+    up: `
+      ALTER TABLE work_tasks ADD COLUMN issue TEXT;
+
+      CREATE TABLE work_issues (
+        thread_id TEXT PRIMARY KEY,
+        issue TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
 ];

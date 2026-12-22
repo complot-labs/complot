@@ -30,6 +30,8 @@ export interface RowProps {
   /** 28 in sidebars (default), 30 in denser pickers. */
   readonly size?: 28 | 30;
   readonly className?: string;
+  /** The name of what pressing it does (`data-action`): the checks find the row by it. */
+  readonly action?: string;
 }
 
 /**
@@ -48,6 +50,7 @@ export function Row({
   onClick,
   size = 28,
   className,
+  action,
 }: RowProps) {
   const lead =
     leading !== undefined || icon !== undefined ? (
@@ -73,6 +76,7 @@ export function Row({
         <button
           type="button"
           className="ui-row-hit"
+          data-action={action}
           aria-current={selected ? 'true' : undefined}
           disabled={disabled}
           onClick={onClick}

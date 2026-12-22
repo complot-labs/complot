@@ -87,6 +87,23 @@ describe('the palette order', () => {
     ]);
   });
 
+  it('lists once what two sources find', () => {
+    const pulls: PaletteSource = {
+      id: 'pulls',
+      placement: 'before',
+      find: () => [command('thread:t1', 'Fix the login form', 'Pull requests')],
+    };
+    const found = arrangePalette({
+      commands: [],
+      sources: [...sources, pulls],
+      recent: [],
+      query: 'login',
+      language: 'en',
+      recentLabel: 'Recent',
+    });
+    expect(found.map((entry) => entry.group)).toEqual(['Threads']);
+  });
+
   it('keeps a recent match on top when typing', () => {
     expect(arrange('set', ['settings.open'])).toEqual([
       'Recent: Open Settings',
