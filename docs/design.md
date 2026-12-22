@@ -196,7 +196,7 @@ Choreography:
 | A picture attached | its tile is there at once, 0.86 → 1 on the snap spring with a 150 ms fade; the picture comes in over it as soon as it can be drawn; one taken out: the others close the gap in 200 ms |
 | Streaming text | grows on the window's pace, thirty-two pictures a second at most (`MOTION.textBeat`). Its newest words come in lighter and take their full ink in two steps, 125 ms in all: a plain colour by a word's age, set in the pictures the text draws anyway, never an animation; a block read again keeps each word's ink; no caret |
 | Work row expand | height 200 ms `--ease-move`, content fade 150 ms; chevron rotates 150 ms |
-| Toast | drops 16 px + fade 300 ms; leaves in 200 ms; 4 s, a failure 10 s; while others wait their turn, 2 s and a failure 4 s; every one leaves by itself; one at a time |
+| Toast | drops 16 px + fade 300 ms; leaves in 200 ms; 4 s, one with something to press (Undo) 8 s, a failure 10 s; while others wait their turn, 2 s and those two 4 s; every one leaves by itself; one at a time |
 | Copy confirmation | the glyph swaps to a check for 1.5 s. No toast |
 | Skeleton | shown only after 200 ms, kept at least 400 ms, static |
 | Window geometry | never animated |

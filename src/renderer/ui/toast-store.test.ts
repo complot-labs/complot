@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createToastQueue } from './toast-store';
 
 const texts = (queue: { get(): readonly { text: string }[] }) => queue.get().map((t) => t.text);
-const TIMES = { life: 4000, errorLife: 10_000, busyLife: 2000, busyErrorLife: 4000, exit: 200 };
+const TIMES = {
+  life: 4000,
+  actionLife: 8000,
+  errorLife: 10_000,
+  busyLife: 2000,
+  busyErrorLife: 4000,
+  exit: 200,
+};
 
 describe('toast queue', () => {
   beforeEach(() => {
@@ -102,6 +109,25 @@ describe('toast queue', () => {
     expect(queue.get()[0]?.leaving).toBe(false);
     vi.advanceTimersByTime(1);
     expect(queue.get()[0]?.leaving).toBe(true);
+  });
+
+  it('gives one that can be undone time to be reached: eight seconds, four while others wait', () => {
+    const queue = createToastQueue(TIMES);
+    const action = { label: 'Undo', run: () => undefined };
+    queue.push({ text: 'archived', action });
+    vi.advanceTimersByTime(7999);
+    expect(queue.get()[0]?.leaving).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(queue.get()[0]?.leaving).toBe(true);
+    vi.advanceTimersByTime(200);
+
+    queue.push({ text: 'deleted', action });
+    vi.advanceTimersByTime(1000);
+    queue.push({ text: 'behind' });
+    vi.advanceTimersByTime(2999);
+    expect(queue.get()[0]).toMatchObject({ text: 'deleted', leaving: false });
+    vi.advanceTimersByTime(1);
+    expect(queue.get()[0]).toMatchObject({ text: 'deleted', leaving: true });
   });
 
   it('stays under the pointer while others wait, and leaves with what was left of its time', () => {

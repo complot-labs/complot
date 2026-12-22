@@ -11,11 +11,13 @@ export const MOTION = {
   submenuDelay: 100,
   /** A toast stays this long, then leaves by itself. */
   toastLife: 4000,
+  /** One that offers something to press (Undo): time to read it, decide and get there. */
+  toastLifeAction: 8000,
   /** A failure stays longer, long enough to be read twice; it leaves by itself too. */
   toastLifeError: 10_000,
   /** While other toasts wait their turn, the one on screen stays only this long. */
   toastLifeBusy: 2000,
-  /** The same for a failure: still long enough to be read once. */
+  /** The same for a failure, or for one with something to press: read once, and reached. */
   toastLifeErrorBusy: 4000,
   /** --dur-toast-exit: a toast is removed after its fade. */
   toastExit: 200,
