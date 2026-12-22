@@ -6,8 +6,7 @@
 import { useEffect, useState } from 'react';
 import type { ReadyTeam } from '../../../../shared/goals';
 import { host } from '../../../lib/host';
-import { currentStrings, useStrings } from '../../../lib/i18n';
-import { getSetting } from '../../../lib/settings';
+import { useStrings } from '../../../lib/i18n';
 import { createStore, useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
 import { ChevronControl } from '../../../ui/ChevronControl';
@@ -17,11 +16,7 @@ import { Menu, MenuItem } from '../../../ui/Menu';
 import { Face } from '../../motif/face/Face';
 import { fail } from '../actions';
 import { agentColor } from '../colors';
-import { loadControls } from '../controls';
-import { conversationDrafts } from '../drafts';
-import { forAgents } from '../model';
-import { startTool, startValues } from '../new-agent-start';
-import { agentsStore, selectAgent } from '../store';
+import { startTeam } from './start-team';
 import { useCodeProjects } from './store';
 import { goalStrings } from './strings';
 
@@ -60,34 +55,6 @@ export function useReadyTeams(): readonly ReadyTeam[] {
   return teams;
 }
 
-/** The tool and values new agents start on (Settings › Agents), or `null` when none is ready. */
-async function startOn(): Promise<{
-  readonly providerId: string;
-  readonly controls: Readonly<Record<string, string>>;
-} | null> {
-  const { agents, providers } = agentsStore.get();
-  const tool = startTool(forAgents(providers), agents, getSetting('agents.newProvider'));
-  if (tool === null || tool.state !== 'ready') return null;
-  const kept = getSetting('agents.newControls')[tool.id];
-  const known = kept === undefined ? [] : await loadControls(tool.id).catch(() => []);
-  return { providerId: tool.id, controls: startValues(kept, known) };
-}
-
-/** The goal the person ends themselves, already begun in the chief's field. */
-function draftOf(team: ReadyTeam, project: string): string {
-  const s = currentStrings(goalStrings);
-  switch (team.id) {
-    case 'ship':
-      return s.draftShip(project);
-    case 'research':
-      return s.draftResearch;
-    case 'repository':
-      return s.draftRepository(project);
-    default:
-      return s.draftInbox;
-  }
-}
-
 function TeamRow({
   team,
   onStarted,
@@ -99,17 +66,8 @@ function TeamRow({
   const [projectId, setProjectId] = useState(team.projects[0]?.id ?? null);
   const project = team.projects.find((entry) => entry.id === projectId) ?? null;
   const start = async (): Promise<void> => {
-    const tool = await startOn();
-    if (tool === null) return;
     try {
-      const { chiefId } = await host.call('goals.startTeam', { id: team.id, projectId, ...tool });
-      const key = `${chiefId}:main`;
-      // Never over something the person was writing.
-      if (!conversationDrafts.has(key)) {
-        conversationDrafts.set(key, { text: draftOf(team, project?.name ?? ''), chips: [] });
-      }
-      selectAgent(chiefId);
-      onStarted();
+      if (await startTeam(team, projectId)) onStarted();
     } catch (error) {
       fail(error);
     }
