@@ -2097,6 +2097,8 @@ export class AgentsCore {
     for (const thread of this.#threads(agentId, false)) {
       if (!runs.has(thread.id) || thread.id === last || asked.has(thread.id)) continue;
       if (thread.state === 'running' || thread.state === 'waiting') continue;
+      // Nor one that was asking when the app closed.
+      if (this.#waitsIn(thread.id, 0)) continue;
       await this.#archive(thread.id, true).catch((error: unknown) =>
         this.#o.log.warn('a run was not put away', { error }),
       );

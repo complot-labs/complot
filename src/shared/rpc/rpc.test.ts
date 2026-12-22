@@ -87,6 +87,24 @@ describe('rpc', () => {
     await expect(client.call('math.never')).rejects.toMatchObject({ code: 'timeout' });
   });
 
+  it('hands a call without an answer to the caller in its own words, the name of the call to a log', async () => {
+    const heard: string[] = [];
+    const [clientEnd] = createMemoryTransportPair();
+    const client = new RpcClient<TestContract>({
+      startLimitMs: 20,
+      onNoAnswer: (code, detail) => {
+        heard.push(detail);
+        return `words for ${code}`;
+      },
+    });
+    client.attach(clientEnd);
+    await expect(client.call('math.never')).rejects.toMatchObject({
+      code: 'timeout',
+      message: 'words for timeout',
+    });
+    expect(heard).toEqual([expect.stringContaining('math.never')]);
+  });
+
   it('queues calls while detached and sends them on attach', async () => {
     const { client, connect } = setup();
     const pending = client.call('math.add', { a: 1, b: 1 });

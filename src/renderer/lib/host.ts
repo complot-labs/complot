@@ -5,7 +5,9 @@ import { bridge } from './bridge';
 import { reportError } from './errors';
 import { markLaunch } from './launch';
 import { fromDomPort } from './port-transport';
+import { getSetting } from './settings';
 import { createStore, useStore } from './store';
+import { hostStrings } from './strings';
 
 /**
  * The renderer's connection to the host. Use `host.call('domain.method', params)`
@@ -15,6 +17,11 @@ import { createStore, useStore } from './store';
 export const host = new RpcClient<Contract>({
   timeoutMs: 15_000,
   onHandlerError: (error) => reportError('error', error),
+  // The name of the call is for the log; the reason a person reads is a sentence.
+  onNoAnswer: (code, detail) => {
+    reportError('error', detail);
+    return hostStrings[getSetting('general.language')][code];
+  },
 });
 
 const status = createStore<ConnectionStatus>(host.status);

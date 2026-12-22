@@ -20,7 +20,6 @@ import { copyText } from '../../../ui/CopyButton';
 import { EmptyState } from '../../../ui/EmptyState';
 import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
-import { Tooltip } from '../../../ui/Tooltip';
 import { copyTitle } from '../../code/place';
 import { useCopyName } from '../../code/use-place';
 import { messageTarget, type PanelRequest, panel } from '../../code/workbench';
@@ -654,11 +653,8 @@ function FilesTree({
   return (
     <div className="df-root">
       <div className="dock-bar">
-        <Tooltip label={ownCopy === null ? cwd : name} side="bottom" align="start">
-          <span className="dock-bar-title" data-control="files-title">
-            {name}
-          </span>
-        </Tooltip>
+        {/* The place is written under the message box: the tab's head keeps its tools alone. */}
+        <span className="dock-bar-gap" />
         <IconButton label={s.newFile} icon="file-plus" onClick={() => startCreate(here, 'file')} />
         <IconButton
           label={s.newFolder}
