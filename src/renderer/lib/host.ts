@@ -3,6 +3,7 @@ import type { Contract } from '../../shared/contract';
 import { type ConnectionStatus, RpcClient } from '../../shared/rpc/client';
 import { bridge } from './bridge';
 import { reportError } from './errors';
+import { markLaunch } from './launch';
 import { fromDomPort } from './port-transport';
 import { createStore, useStore } from './store';
 
@@ -18,6 +19,7 @@ export const host = new RpcClient<Contract>({
 
 const status = createStore<ConnectionStatus>(host.status);
 host.onStatus((next) => {
+  if (next === 'connected') markLaunch('host');
   status.set(next);
   document.documentElement.dataset.host = next;
 });

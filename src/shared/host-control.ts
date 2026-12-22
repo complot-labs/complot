@@ -1,4 +1,5 @@
 import type { PeerInfo } from './rpc/spec';
+import type { StorageAction, StorageFault } from './storage';
 
 /**
  * Lifecycle messages on the host's parent port (main ↔ host). RPC traffic never
@@ -6,11 +7,20 @@ import type { PeerInfo } from './rpc/spec';
  */
 export type MainToHost =
   | { readonly type: 'connect'; readonly peer: PeerInfo }
-  | { readonly type: 'shutdown' };
+  | { readonly type: 'shutdown' }
+  /** The window has shown its first picture: what waited for it may start (`kernel/launch.ts`). */
+  | { readonly type: 'launched' }
+  /** What the person chose about a database that cannot be opened. */
+  | { readonly type: 'storage-act'; readonly action: StorageAction };
+
+/** The host leaves with this code to be started again at once: the person asked for it. */
+export const HOST_START_AGAIN = 75;
 
 export type HostToMain =
   | { readonly type: 'ready'; readonly pid: number }
   | { readonly type: 'stopped' }
+  /** The database cannot be used: the host waits for the person's choice, running nothing. */
+  | { readonly type: 'storage-fault'; readonly fault: StorageFault }
   | OsRequest
   | BrowserEngineRequest;
 
