@@ -74,6 +74,7 @@ export const PROPER_NAMES: readonly string[] = [
   'Java',
   'Mica',
   'OpenCode',
+  'Pi',
   'PowerShell',
   'WebP',
   'WhatsApp',

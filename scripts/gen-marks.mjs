@@ -7,11 +7,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const dir = process.argv[2];
-const ids = ['claude', 'codex', 'grok', 'opencode', 'antigravity', 'cursor', 'github'];
-// The files of two makers carry clear space around the symbol; the view is fitted to the ink so every mark reads at the same size.
+const ids = ['claude', 'codex', 'grok', 'opencode', 'antigravity', 'cursor', 'github', 'pi'];
+// The files of three makers carry clear space around the symbol; the view is fitted to the ink so every mark reads at the same size.
 const view = {
   codex: '178 178 360 360',
   antigravity: '22.15 22.5 135 135',
+  pi: '165.29 165.29 469.43 469.43',
 };
 /**
  * A color written in a file, and the token that holds it (src/renderer/styles/tokens.css).
@@ -26,6 +27,11 @@ const colors = {
     '#FBBC04': '--mark-antigravity-amber',
     '#FC413D': '--mark-antigravity-red',
     '#00B95C': '--mark-antigravity-green',
+  },
+  pi: {
+    '#F09082': '--mark-pi-coral',
+    '#4D9ABF': '--mark-pi-blue',
+    '#F1BE58': '--mark-pi-amber',
   },
 };
 /** The inner shade of a one-color file, where the maker's file for the other mode uses another. */

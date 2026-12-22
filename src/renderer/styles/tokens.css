@@ -36,7 +36,7 @@
 
   /*
    * Provider marks in their makers' own colors, everywhere a mark is drawn (docs/assets.md).
-   * Claude's spark is clay on every background; Antigravity's icon carries its own colors, the
+   * Claude's spark is clay on every background; Antigravity's and Pi's carry their own colors, the
    * same in both modes. The one-color marks of the others take the maker's file for the mode
    * (below, in each mode).
    */
@@ -48,6 +48,9 @@
   --mark-antigravity-amber: #fbbc04;
   --mark-antigravity-red: #fc413d;
   --mark-antigravity-green: #00b95c;
+  --mark-pi-coral: #f09082;
+  --mark-pi-blue: #4d9abf;
+  --mark-pi-amber: #f1be58;
 
   /*
    * Agent colors: the names an agent's color can take (shared/agents). A face is drawn in it, its
