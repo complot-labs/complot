@@ -316,6 +316,23 @@ describe('opencode driver, OpenCode 2 (replayed)', () => {
     ]);
   });
 
+  it('has its models for whoever asks before the first look ended, or before it began', async () => {
+    // The window asks as it opens; on a busy computer the look takes a while longer.
+    const during = setup();
+    const looking = during.driver.probe();
+    const asked = await during.driver.controls({});
+    await looking;
+    expect(asked.find((control) => control.id === 'model')?.options).toHaveLength(11);
+
+    // Asked with no look at all, OpenCode 1's commands fail; what is asked next is not theirs.
+    const before = setup();
+    const early = before.driver.controls({});
+    await before.driver.probe();
+    const after = await before.driver.controls({});
+    expect((await early).find((control) => control.id === 'model')).toBeUndefined();
+    expect(after.find((control) => control.id === 'model')?.options).toHaveLength(11);
+  });
+
   it('applies the chosen model, then shows the names and variants the session showed', async () => {
     const cacheDir = mkdtempSync(join(tmpdir(), 'complot-opencode2-test-'));
     cleanup.push(() => rmSync(cacheDir, { recursive: true, force: true }));

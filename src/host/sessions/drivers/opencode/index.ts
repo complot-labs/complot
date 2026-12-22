@@ -392,7 +392,11 @@ export class OpenCodeDriver implements ProviderDriver {
   readonly #deps: OpenCodeDeps;
   #catalog: OpenCodeCatalog | null = null;
   #catalogAt = 0;
-  #loading: Promise<OpenCodeCatalog | null> | null = null;
+  /** The listing under way, and the way of OpenCode it asks by. */
+  #loading: {
+    readonly shape: OpenCodeShape;
+    readonly list: Promise<OpenCodeCatalog | null>;
+  } | null = null;
   #looking: Promise<ProviderProbe> | null = null;
   #warm: ReturnType<typeof setTimeout> | null = null;
   /** The version the last probe saw: instructions go through only where it was checked. */
@@ -479,11 +483,14 @@ export class OpenCodeDriver implements ProviderDriver {
     if (this.#catalog && this.#now() - this.#catalogAt < CATALOG_TTL_MS) {
       return Promise.resolve(this.#catalog);
     }
-    this.#loading ??= (async () => {
+    const shape = this.#shape();
+    // One that began before the version was known asks by the other one's commands, and comes
+    // back with nothing: it is not waited for, nor is its answer taken for this one's.
+    if (this.#loading?.shape === shape) return this.#loading.list;
+    const list = (async () => {
       const run = heldRunner(this.#life, this.#deps.run ?? runCommand);
       const cwd = this.#context.cacheDir;
       mkdirSync(cwd, { recursive: true });
-      const shape = this.#shape();
       const [modelArgs, agentArgs] =
         shape === 1
           ? [
@@ -521,9 +528,10 @@ export class OpenCodeDriver implements ProviderDriver {
       this.#catalogAt = this.#now();
       return this.#catalog;
     })().finally(() => {
-      this.#loading = null;
+      if (this.#loading?.list === list) this.#loading = null;
     });
-    return this.#loading;
+    this.#loading = { shape, list };
+    return list;
   }
 
   /** The log switches this executable's `acp --help` lists (it writes its help to stderr). */
@@ -718,6 +726,8 @@ export class OpenCodeDriver implements ProviderDriver {
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.#life.check();
     if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+      // Its commands go by its version, which the look under way is about to say.
+      if (this.#version === null) await this.#looking?.catch(() => null);
       const located = this.#locate();
       if (located.kind === 'found') await this.#load(located.path).catch(() => null);
     }
@@ -865,7 +875,7 @@ export class OpenCodeDriver implements ProviderDriver {
     this.#warm = null;
     await this.#life.dispose();
     await this.#looking?.catch(() => undefined);
-    await this.#loading?.catch(() => undefined);
+    await this.#loading?.list.catch(() => undefined);
   }
 }
 
