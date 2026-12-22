@@ -19,6 +19,7 @@ import type {
   WorkspaceFailure,
   WorkspaceStep,
 } from '../../shared/code';
+import { isBeingMade } from '../../shared/code';
 import type {
   DiscardPreview,
   RunGroup,
@@ -129,6 +130,11 @@ interface Preparation {
   readonly operationId: string;
   /** Ends the wait for the setup script without stopping it. */
   startNow: (() => void) | null;
+  /**
+   * The tool has the first message and only git is still at work on the branch: what is written
+   * now goes to the tool, and Stop stops its turn, never the copy it works in.
+   */
+  handed: boolean;
 }
 
 /** One picture, in bytes: the composer's own limit. */
@@ -301,6 +307,12 @@ export class CodeService {
         continue;
       }
       if (workspace.state !== 'preparing') continue;
+      if (!isBeingMade(workspace)) {
+        // Its tool had the message and git was still at the branch: the thread goes on in its
+        // folder, on whatever git has there.
+        this.#save({ ...workspace, state: 'ready', branch: null });
+        continue;
+      }
       this.#save({
         ...workspace,
         state: 'failed',
@@ -504,7 +516,7 @@ export class CodeService {
         state: workspace.state,
       });
     }
-    if (workspace.state === 'ready') {
+    if (workspace.state === 'ready' || this.#preparing.get(threadId)?.handed === true) {
       await this.#o.sessions().send({
         threadId,
         text: message.text,
@@ -607,12 +619,17 @@ export class CodeService {
    * project's setup script, and the first message. The name a model writes
    * is asked for at the same time and renames the branch when it arrives,
    * without holding the message back.
+   *
+   * Ready means the branch is there: the tool gets the message as soon as the
+   * folder is, and the workspace is ready once git made the branch (and gave
+   * it the model's name, when that one is already known).
    */
   async #prepare(threadId: string): Promise<void> {
     const preparation: Preparation = {
       controller: new AbortController(),
       operationId: randomUUID(),
       startNow: null,
+      handed: false,
     };
     this.#preparing.set(threadId, preparation);
     // Until its tool has the message, what this thread asks of the folder goes first: the
@@ -679,7 +696,7 @@ export class CodeService {
         this.#save({ ...current, step });
       };
       // With no setup script to wait for, the thread takes its worktree before git makes
-      // its branch: the tool starts at once, and the branch is made right after.
+      // its branch: the tool starts at once, and the thread is ready when the branch is made.
       const early = !project.settings.setupScript?.trim();
       let branching: SpareWorktree | null = null;
       let folderNow: Awaited<ReturnType<typeof git.folderChanges>> = null;
@@ -744,7 +761,7 @@ export class CodeService {
         archived: null,
         unread: null,
       });
-      let current = this.#save({
+      this.#save({
         ...this.#require(threadId),
         folder: path,
         repository: true,
@@ -758,7 +775,14 @@ export class CodeService {
       // The first turn's snapshot is of the folder once its branch stands (a base that
       // moved brings files along): it waits for the branch, the tool does not.
       if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
-      this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn ?? (() => undefined));
+      const renaming = this.#renameLater(
+        threadId,
+        repoKey,
+        path,
+        branch,
+        naming,
+        nameTurn ?? (() => undefined),
+      );
       nameTurn = null;
       // What is not committed in the folder comes along before the tool reads a file,
       // while git makes the branch: files copied by path, no call of git.
@@ -810,12 +834,13 @@ export class CodeService {
       if (this.#stopped) return;
       // Read again: messages written meanwhile wait behind the first one.
       const first = this.#require(threadId).pending ?? pending;
-      current = this.#save({
-        ...this.#require(threadId),
-        state: 'ready',
-        step: null,
-        failure: null,
-        pending: null,
+      preparation.handed = true;
+      this.#save({ ...this.#require(threadId), step: null, failure: null, pending: null });
+      const ready = Promise.resolve(branch).then(async () => {
+        if (named !== '') await renaming;
+        const now = this.#store.workspace(threadId);
+        // The thread may be gone by now, or its message may not have reached the tool.
+        if (now?.state === 'preparing') this.#save({ ...now, state: 'ready' });
       });
       this.#o.log.info('worktree prepared', { ...timings, handoverMs: since() });
       if (left > 0) {
@@ -826,7 +851,9 @@ export class CodeService {
           resetsAt: null,
         });
       }
-      if (first !== null) await this.#sendFirst(current.threadId, first);
+      if (first !== null) await this.#sendFirst(threadId, first);
+      handed();
+      await ready;
     } catch (error) {
       if (this.#stopped) return;
       const cancelled = error instanceof Cancelled || signal.aborted;
@@ -898,6 +925,7 @@ export class CodeService {
    * When the name a model wrote arrives, the thread's branch takes it, unless
    * it is the same, the branch went to the remote meanwhile, or the thread
    * moved on. Never fails the thread: the branch keeps the first name.
+   * Resolves once a name that came in time is the branch's, or its turn went by.
    */
   #renameLater(
     threadId: string,
@@ -906,21 +934,20 @@ export class CodeService {
     made: string | Promise<string | null>,
     naming: Promise<string>,
     turn: () => void,
-  ): void {
+  ): Promise<void> {
     const settled = Promise.all([naming, made]);
     const late = new Promise<null>((resolve) => {
       setTimeout(resolve, NAME_TURN_MS, null).unref();
     });
-    void Promise.race([settled, late]).then(async (ready) => {
+    return Promise.race([settled, late]).then(async (intime) => {
       try {
         // Inside the turn held for it: straight to git.
-        if (ready !== null) await this.#rename(threadId, path, ready);
+        if (intime !== null) await this.#rename(threadId, path, intime);
       } finally {
         turn();
       }
-      if (ready !== null) return;
-      const now = await settled;
-      await this.#inRepo(repoKey, () => this.#rename(threadId, path, now));
+      if (intime !== null) return;
+      void settled.then((now) => this.#inRepo(repoKey, () => this.#rename(threadId, path, now)));
     });
   }
 
@@ -1211,6 +1238,7 @@ export class CodeService {
       controller: new AbortController(),
       operationId: randomUUID(),
       startNow: null,
+      handed: false,
     };
     this.#preparing.set(threadId, preparation);
     const { signal } = preparation.controller;
@@ -1389,6 +1417,13 @@ export class CodeService {
     if (preparation === undefined) return;
     if (startNow) {
       preparation.startNow?.();
+      return;
+    }
+    if (preparation.handed) {
+      void this.#o
+        .sessions()
+        .interrupt({ threadId })
+        .catch(() => undefined);
       return;
     }
     preparation.controller.abort();
@@ -1910,7 +1945,8 @@ export class CodeService {
     if (
       workspace === null ||
       workspace.kind !== 'worktree' ||
-      workspace.state !== 'ready' ||
+      workspace.state === 'failed' ||
+      isBeingMade(workspace) ||
       workspace.folder === null ||
       !existsSync(workspace.folder) ||
       this.#sharers(workspace, new Set()).length > 0
