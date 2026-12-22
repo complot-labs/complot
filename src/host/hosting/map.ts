@@ -3,7 +3,6 @@ import type {
   CheckState,
   ChecksSummary,
   MergeMethod,
-  PullRequestDetail,
   PullRequestSummary,
   RepoRef,
   Review,
@@ -42,6 +41,18 @@ export interface GhPull {
   readonly updated_at: string;
   readonly requested_reviewers?: readonly GhUser[];
   readonly requested_teams?: readonly unknown[];
+}
+
+export interface GhIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly body?: string | null;
+  readonly html_url: string;
+  readonly user?: GhUser | null;
+  readonly labels?: readonly (string | { readonly name?: string | null })[];
+  readonly updated_at: string;
+  /** Present when the entry is a pull request: the service lists both together. */
+  readonly pull_request?: unknown;
 }
 
 export interface GhCheckRun {
@@ -278,18 +289,4 @@ export function allowedMethods(repo: GhRepo): MergeMethod[] {
   if (repo.allow_merge_commit !== false) methods.push('merge');
   if (repo.allow_rebase_merge !== false) methods.push('rebase');
   return methods;
-}
-
-export function blockedReason(summary: PullRequestSummary): PullRequestDetail['blockedReason'] {
-  if (summary.state !== 'open') return 'closed';
-  if (summary.draft) return 'draft';
-  if (summary.mergeable === false || summary.mergeableState === 'dirty') return 'conflicts';
-  if (summary.checks.state === 'failed') return 'checksFailed';
-  if (summary.reviewDecision === 'changesRequested') return 'changesRequested';
-  if (summary.checks.state === 'pending') return 'checksPending';
-  if (summary.mergeable === null) return 'unknown';
-  if (summary.mergeableState === 'blocked') {
-    return summary.reviewDecision === 'reviewRequired' ? 'reviewRequired' : 'blocked';
-  }
-  return null;
 }

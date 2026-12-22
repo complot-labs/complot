@@ -1,8 +1,10 @@
 import type { ShipPlan } from '../../../../shared/git';
 import {
+  blockedReason,
   type CheckRun,
   checksSettleIn,
   type PullRequestDetail,
+  type PullRequestSummary,
   type Review,
   type ReviewComment,
   type ReviewThread,
@@ -211,6 +213,58 @@ export function nextOf(input: NextInput): NextStep {
     return { kind: 'elsewhere', who: required ? detail.requestedReviewers : [] };
   }
   return { kind: 'merge', work: input.agent && some(work) ? work : null };
+}
+
+/** Of one that failed, or of one that asks for changes, a summary says that there is one. */
+const someCheck = (index: number): CheckRun => ({
+  id: `${index}`,
+  name: '',
+  state: 'failed',
+  url: null,
+  startedAt: null,
+  completedAt: null,
+  summary: null,
+});
+const SOME_REVIEW: Review = {
+  id: 0,
+  author: null,
+  state: 'changesRequested',
+  body: '',
+  submittedAt: null,
+};
+
+/**
+ * The next step by the same rules, for a list that knows the summary of many pull requests and
+ * has read none of them whole. What only the whole one says (remarks, who asked for what, a
+ * branch rule) can make it another step: whoever acts on it reads the pull request first.
+ */
+export function nextOfSummary(
+  pull: PullRequestSummary,
+  known: Pick<NextInput, 'plan' | 'waiting'>,
+): NextStep {
+  return nextOf({
+    ...known,
+    detail: {
+      ...pull,
+      body: '',
+      checkRuns:
+        pull.checks.state === 'failed'
+          ? Array.from({ length: Math.max(1, pull.checks.failed) }, (_, index) => someCheck(index))
+          : [],
+      reviews: pull.reviewDecision === 'changesRequested' ? [SOME_REVIEW] : [],
+      threads: [],
+      comments: [],
+      allowedMergeMethods: ['squash'],
+      requestedReviewers: [],
+      blockedReason: blockedReason(pull),
+    },
+    self: null,
+    busy: false,
+    sent: null,
+    woken: null,
+    agent: true,
+    now: Number.POSITIVE_INFINITY,
+  });
 }
 
 /** What the press sends, counted: "test · 1 review · 2 comments". */

@@ -319,6 +319,21 @@ export class SessionStore {
     return { items, hasMore };
   }
 
+  /**
+   * The person's messages and the answers whose stored form matches every pattern (SQL `LIKE`,
+   * escaped with a backslash), newest first: what a search then reads in full.
+   */
+  itemsLike(threadId: string, patterns: readonly string[], limit: number): Item[] {
+    const like = patterns.map(() => "AND data LIKE ? ESCAPE '\\'").join(' ');
+    const rows = this.#db
+      .prepare(
+        `SELECT data FROM sessions_items
+          WHERE thread_id = ? AND kind IN ('user', 'text') ${like} ORDER BY seq DESC LIMIT ?`,
+      )
+      .all(threadId, ...patterns, limit) as { data: string }[];
+    return rows.map((row) => JSON.parse(row.data) as Item);
+  }
+
   /** Every item of the thread, in order (forks copy them). */
   allItems(threadId: string): Item[] {
     const rows = this.#db

@@ -115,6 +115,16 @@ Each agent has a browser profile of its own (`session/Partitions/agent-<id>`). T
 - Test hooks (ignored by packaged builds): `COMPLOT_TEST_SETTINGS='{"appearance.theme":"light"}'` seeds settings through validation; `COMPLOT_TEST_BUSY=2` starts the host with two busy holds. `COMPLOT_LOG_LEVEL=debug` adds debug lines.
 - Secrets never go to the repo, the database or logs. When they arrive, use Electron's async `safeStorage` API (`encryptStringAsync` / `decryptStringAsync`) in main; the sync one is deprecated.
 
+## Many threads at once
+
+The `work` domain (`src/host/work/`, `src/shared/work.ts`) reads what the `code`, `git`, `hosting` and `checks` domains know of every thread together and adds three things of its own:
+
+- **Merging without a pull request** (`merge.ts`). The merge is worked out by git with no folder (`merge-tree`), so a conflict is known before anything moves; the folder that shows the base is written only when none of the files the merge touches has uncommitted changes there, nothing is staged (for a real merge), no merge is half done, no thread works in it, and no file git does not follow stands in the way, ignored ones included (git would write over those in silence). After a merge that git refused at the last moment or could not finish, the folder is put back: the index of the merge's files, and on disk only a file that is missing or holds exactly what the merge writes, so what someone saved in that moment stays. Undoing goes back to the commit before, only while the base stands at the merge and it is on no remote. The merged work is on a branch before the base lets go of it, made again when it went with its archived thread. No branch, worktree or commit is ever deleted, and nothing is pushed.
+- **A list of tasks** (`tasks.ts`): at most 20 at once, at most `work.together` (1 – 6, 3 by default) of them at work; the rest wait in `work_tasks`, across restarts. Nothing starts at the plan's limit, while the tool is not ready, or after two failures in a row. Each starts from the base's last commit, without the folder's uncommitted work.
+- **Finding words** (`find.ts`): no index; the database is asked conversation by conversation, the latest first, and the host goes on in between.
+
+Where many worktrees stand costs two calls of git per repository, asked only while the board is on screen, and for the thread on screen when its commit changes.
+
 ## Budget
 
 What the app may cost, read on the development machine (4 cores, shared with other work, so the load of the whole machine is printed next to every reading). Each line names what measures it; a change that moves a reading past its budget says why in its commit.

@@ -4,6 +4,7 @@ import type {
   Attachment,
   GenerateRequest,
   GenerateResult,
+  Item,
   ItemOp,
   MessageOrigin,
   Notice,
@@ -240,6 +241,11 @@ export interface SessionsService {
   removeThread(params: Params<'removeThread'>): Promise<void>;
   forkThread(params: Params<'forkThread'>): Promise<Thread>;
   items(params: Params<'items'>): Result<'items'>;
+  /**
+   * A conversation's messages of the person and answers that match every pattern (SQL `LIKE`),
+   * newest first, for finding words. Optional: test doubles of the service leave it out.
+   */
+  itemsLike?(threadId: string, patterns: readonly string[], limit: number): readonly Item[];
 
   /**
    * Sends a message. `origin` marks a message the person did not type (another

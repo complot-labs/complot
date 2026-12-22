@@ -105,7 +105,9 @@ export type View =
       readonly from?: string;
     }
   /** One request sent to several tools: its runs side by side (`features/code/compare`). */
-  | { readonly kind: 'group'; readonly groupId: string };
+  | { readonly kind: 'group'; readonly groupId: string }
+  /** Every thread in progress, over all projects (`features/code/board`). */
+  | { readonly kind: 'board' };
 
 export const view = createStore<View>({ kind: 'new' });
 

@@ -524,7 +524,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await idle();
     await away();
     // The conversation must still be the one on screen (a run once found Code there instead).
-    if (await page.locator('[data-section="code"]').isVisible()) {
+    if ((await page.locator('#section-code:not([hidden])').count()) > 0) {
       log('  !! Code was on screen after the greeting of day 2; back to the chief');
       failed = true;
       await page.getByRole('tab', { name: sh.agents }).click();

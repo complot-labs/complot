@@ -1,8 +1,9 @@
 /**
  * The order of the palette's results. Pure, so it is tested on its own.
  *
- *   - Nothing typed: the recent commands (newest first), then every
- *     registered command by its group, in the order the groups came, the
+ *   - Nothing typed: what the sources start with (what waits, the latest
+ *     threads), then the recent commands (newest first), then every
+ *     registered command that is not one of many of its kind, by its group, in the order the groups came, the
  *     groups of the feature in front (the section on screen) ahead of the rest.
  *   - Something typed: what matches among the recent commands first, then
  *     the sources placed before the commands (threads, projects, agents),
@@ -34,13 +35,14 @@ export interface ArrangeInput {
   readonly language: Language;
   /** The heading of the recent commands. */
   readonly recentLabel: string;
-  /** How many recent commands show while nothing is typed. */
+  /** How many recent commands show while nothing is typed; fewer under what the sources start with. */
   readonly recentShown?: number;
   /** The feature in front, as the first part of its commands' ids: its groups are listed first. */
   readonly front?: string;
 }
 
 const RECENT_SHOWN = 5;
+const RECENT_UNDER = 3;
 
 function entryOf(command: PaletteCommand, language: Language, recent = false): PaletteEntry {
   return {
@@ -94,11 +96,21 @@ export function arrangePalette(input: ArrangeInput): PaletteEntry[] {
   );
 
   if (!typed) {
+    const start = new Map(
+      input.sources
+        .flatMap((source) => source.start?.(language) ?? [])
+        .map((command) => [command.id, command]),
+    );
+    const shown = input.recentShown ?? (start.size > 0 ? RECENT_UNDER : RECENT_SHOWN);
     return [
+      ...[...start.values()].map((command) => entryOf(command, language)),
       ...asRecent(
-        recent.slice(0, input.recentShown ?? RECENT_SHOWN).map((c) => entryOf(c, language)),
+        recent
+          .filter((command) => !start.has(command.id))
+          .slice(0, shown)
+          .map((c) => entryOf(c, language)),
       ),
-      ...byGroup,
+      ...byGroup.filter((entry) => entry.command.typed !== true),
     ];
   }
 

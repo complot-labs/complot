@@ -76,6 +76,9 @@ export default defineDomain('code', {
     ctx.provide('code', {
       onTurn: (listener) => service.onTurn(listener),
       workspace: (id) => service.workspace(id),
+      turns: (id) => service.turns(id),
+      startThread: (params) => service.startThread(params),
+      recountChanges: (id) => service.recountChanges(id),
       leaveWorktree: (id, mergedHead) => service.leaveWorktree(id, mergedHead),
     });
     // Before a message reaches a thread's tool: its folder is there, and the tool knows what the

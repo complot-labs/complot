@@ -1,11 +1,22 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { MOTION } from '../../styles/motion';
 
-/** A duration token as milliseconds, as it resolves right now (keyboard input and reduced motion make it 0). */
-export function tokenMs(name: string): number {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const value = Number.parseFloat(raw);
-  if (!Number.isFinite(value)) return 0;
-  return raw.endsWith('ms') ? value : value * 1000;
+/*
+ * How long a movement takes right now: nothing when the keyboard asked for it, and no travel
+ * when motion is reduced (the rules of tokens.css, from the same marks on the root). Never read
+ * from the computed style: in the middle of a press that makes the browser work out the style
+ * of the whole window at once, and again for its next frame.
+ */
+const byKey = (): boolean => document.documentElement.dataset.input === 'key';
+
+/** `--dur-slide`: the sidebar and the side panel. */
+export function slideMs(): number {
+  return byKey() || document.documentElement.dataset.motion === 'reduce' ? 0 : MOTION.slide;
+}
+
+/** `--dur-swap`: the two sections crossing. */
+export function swapMs(): number {
+  return byKey() ? 0 : MOTION.swap;
 }
 
 /** A length token in pixels. */

@@ -92,6 +92,12 @@
     overscroll-behavior: contain;
   }
 
+  /* A section put away keeps its boxes, drawn by nobody (shell.css says why). */
+  .shell-section[hidden] {
+    /* biome-ignore lint/complexity/noImportantStyles: the reset hides `hidden` with one */
+    display: contents !important;
+  }
+
   /* Changing numbers never jitter. */
   [data-numeric],
   time {

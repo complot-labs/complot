@@ -26,6 +26,7 @@ import tools from './tools';
 import toolUpdates from './toolUpdates';
 import updates from './updates';
 import voice from './voice';
+import work from './work';
 
 /**
  * Every host domain, in startup order. APPEND-ONLY: add one line for your
@@ -64,4 +65,5 @@ export const hostDomains: { readonly [D in DomainName]: HostDomain<D> } = {
   accounts,
   checks,
   preview,
+  work,
 };
