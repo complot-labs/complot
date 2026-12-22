@@ -138,7 +138,7 @@ export function Shell() {
       <ShellBackdrop />
       <TitleBar />
       <div className="shell-body">
-        <div className="shell-card" />
+        <div className="shell-card" data-main-area="" />
         {SECTIONS.filter((section) => allMade || visited.current.has(section)).map((section) => (
           <SectionFrame
             key={section}

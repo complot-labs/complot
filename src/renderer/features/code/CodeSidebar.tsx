@@ -35,7 +35,6 @@ import {
   groupThreads,
   listedThreads,
   orderedProjects,
-  projectIdOf,
   rangeBetween,
   type SearchHit,
   search,
@@ -44,6 +43,7 @@ import {
 import { prefetchThreadItems } from './items';
 import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
 import { RemovalQuestion } from './sidebar/RemovalQuestion';
+import { RowTip } from './sidebar/RowTip';
 import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
 import {
   clearSelection,
@@ -65,8 +65,9 @@ interface Drop {
 }
 
 /**
- * The Code sidebar: New thread and Search, the threads that need the person
- * or are working, then every project with its threads.
+ * The Code sidebar: New thread and Search, then every project with its threads. A thread is one
+ * row, in its project, always in the same place: what it does is the glyph at its start, so
+ * nothing in the list moves because an agent began or ended.
  */
 export function CodeSidebar() {
   followHost();
@@ -97,20 +98,12 @@ export function CodeSidebar() {
     }),
     [groups, data.threads, data.providers, openGroupId],
   );
-  // A run at work is said once, on its group's line; a run that needs the person is said above too.
-  const working = useMemo(
-    () => grouped.working.filter((thread) => !runs.byThread.has(thread.id)),
-    [grouped.working, runs.byThread],
-  );
-  const projects = useMemo(
-    () => new Map(data.projects.map((project) => [project.id, project])),
-    [data.projects],
-  );
   const hasArchived = useMemo(
     () => [...data.threads.values()].some((thread) => thread.archivedAt !== null),
     [data.threads],
   );
 
+  const nav = useRef<HTMLElement>(null);
   // What a click with Ctrl or Shift needs, read when it happens.
   const live = useRef({ listed: NONE, openId, anchor: null as string | null });
   live.current.listed = useMemo(() => listedThreads(grouped, collapsed), [grouped, collapsed]);
@@ -239,42 +232,10 @@ export function CodeSidebar() {
   const hitsMixed = mixed(
     hits.flatMap((hit) => (hit.kind === 'thread' ? [hit.project?.id ?? null] : [])),
   );
-  const attention = (label: string, threads: typeof grouped.needs) => {
-    const named = mixed(
-      threads.map((thread) => projectIdOf(thread, data.workspaces.get(thread.id))),
-    );
-    return (
-      threads.length > 0 && (
-        <section className="code-group">
-          <GroupLabel>{label}</GroupLabel>
-          <List label={label}>
-            {threads.map((thread) => {
-              const workspace = data.workspaces.get(thread.id);
-              return (
-                <ThreadRow
-                  key={thread.id}
-                  thread={thread}
-                  workspace={workspace}
-                  pullRequest={data.pullRequests.get(thread.id)}
-                  open={openId === thread.id}
-                  chosen={false}
-                  together={NONE}
-                  renaming={false}
-                  place={
-                    named ? place(projects.get(projectIdOf(thread, workspace) ?? '')) : undefined
-                  }
-                  onPick={onPick}
-                />
-              );
-            })}
-          </List>
-        </section>
-      )
-    );
-  };
 
   return (
     <nav
+      ref={nav}
       className="code-side"
       aria-label={s.threads}
       data-folder-over={folderOver ? '' : undefined}
@@ -374,8 +335,6 @@ export function CodeSidebar() {
             letter and built again at Escape are what the person would wait for. */}
         {data.ready && (
           <div className="code-side-lists" hidden={searching}>
-            {attention(s.needsYouOver(grouped.needs.length), grouped.needs)}
-            {attention(s.working, working)}
             <section className="code-group">
               <GroupLabel
                 trailing={
@@ -468,6 +427,7 @@ export function CodeSidebar() {
           </p>
         )}
       </ScrollArea>
+      <RowTip list={nav} />
       <RemovalQuestion />
     </nav>
   );

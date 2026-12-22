@@ -377,7 +377,7 @@ if (pageActs) {
       return {
         head: { x: head.left, y: head.top, width: head.width, height: head.height },
         title: boxOf(document.querySelector('.code-title')),
-        branch: boxOf(document.querySelector('.code-branch')),
+        branch: boxOf(document.querySelector('[data-control="place-branch"]')),
         state: boxOf(document.querySelector('.code-head-tools [data-ship] .ui-chev-label'))
           || boxOf(document.querySelector('.code-head-tools [data-ship]')),
       };

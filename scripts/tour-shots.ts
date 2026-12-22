@@ -815,7 +815,7 @@ await act('limit', async () => {
   await ended(1);
   await rest();
   await shot('l01-limit-reached');
-  const ring = page.locator('.usage-indicator').first();
+  const ring = page.locator('.usage-indicator:visible').first();
   if ((await ring.count()) > 0) {
     await ring.hover();
     await page

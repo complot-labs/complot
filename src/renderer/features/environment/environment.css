@@ -103,6 +103,25 @@
     }
   }
 
+  .env-file {
+    display: flex;
+    gap: var(--space-6);
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .env-file-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .env-file-folder {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-3);
+    text-overflow: ellipsis;
+  }
   .env-value {
     min-width: 0;
     overflow: hidden;

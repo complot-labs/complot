@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FileChange } from '../../../shared/git';
-import type { SessionControl } from '../../../shared/sessions';
 import type { TerminalInfo } from '../../../shared/terminal';
 import {
   addressLabel,
   fileLines,
+  fileParts,
   liveAddresses,
-  modelLabel,
   terminalLabel,
   threadTerminals,
 } from './model';
@@ -65,34 +64,15 @@ describe('fileLines', () => {
   });
 });
 
-describe('modelLabel', () => {
-  const control = (value: string): SessionControl =>
-    ({
-      id: 'model',
-      role: 'model',
-      label: 'Model',
-      options: [
-        {
-          id: 'opus',
-          label: 'Opus 4.5',
-          hint: null,
-          risk: 'none',
-          group: null,
-          unavailable: null,
-        },
-      ],
-      value,
-      defaultValue: 'opus',
-      applies: 'nextTurn',
-    }) as SessionControl;
-
-  it('names the chosen model the way the tool does', () => {
-    expect(modelLabel([control('opus')])).toBe('Opus 4.5');
+describe('fileParts', () => {
+  it('names a file and keeps its folder apart', () => {
+    expect(fileParts('src/cart/total.ts')).toEqual({ name: 'total.ts', folder: 'src/cart' });
+    expect(fileParts('README.md')).toEqual({ name: 'README.md', folder: '' });
+    expect(fileParts('src\\cart\\total.ts')).toEqual({ name: 'total.ts', folder: 'src\\cart' });
   });
 
-  it('says nothing for a value the tool does not list, or without a model control', () => {
-    expect(modelLabel([control('gone')])).toBeNull();
-    expect(modelLabel([])).toBeNull();
+  it('takes a folder written with its slash by its own name', () => {
+    expect(fileParts('design/')).toEqual({ name: 'design', folder: '' });
   });
 });
 

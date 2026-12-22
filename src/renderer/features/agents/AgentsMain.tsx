@@ -9,6 +9,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Tab, TabList, TabPanel, Tabs } from '../../ui/Tabs';
 import { SidePanelFrame, shell, useNamedByHeader } from '../shell';
 import { FirstPictureHold, useHoldFirstPicture } from '../shell/first-picture';
+import { UsageIndicator } from '../usage';
 import './agents.css';
 import './chief/chief.css';
 import { AgentFace } from './AgentFace';
@@ -103,7 +104,15 @@ function AgentsBreadcrumb() {
   return <Breadcrumb items={[who]} headed={headed} />;
 }
 
-shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb });
+/** The plan's use, where Code has it: the tool of the agent on screen, else the most used one. */
+function AgentsFoot() {
+  const state = useAgents();
+  const team = useTeam();
+  const agent = shownRoom(state, team) === null ? shownAgent(state) : null;
+  return <UsageIndicator {...(agent === null ? {} : { providerId: agent.providerId })} />;
+}
+
+shell.registerSection({ id: 'agents', breadcrumb: AgentsBreadcrumb, sidebarFoot: AgentsFoot });
 // Keep and End on a "Keep it?" card in the room reach the engine.
 wireLifeAnswers();
 

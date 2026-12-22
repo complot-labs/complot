@@ -4,6 +4,7 @@ import { useStrings } from '../lib/i18n';
 import { createStore, useStore } from '../lib/store';
 import { Button } from './Button';
 import { useModalFlag } from './modal-state';
+import { useOverMain } from './over-main';
 import { uiStrings } from './strings';
 
 export interface ConfirmOptions {
@@ -46,6 +47,7 @@ export function ConfirmDialog({
   const cancel = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   useModalFlag(open);
+  const place = useOverMain(open);
   return (
     <Base.Root
       open={open}
@@ -55,7 +57,7 @@ export function ConfirmDialog({
     >
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" />
-        <Base.Viewport className="ui-dialog-viewport">
+        <Base.Viewport className="ui-dialog-viewport" style={place}>
           <Base.Popup
             className="ui-dialog ui-glass"
             data-weight="dialog"
