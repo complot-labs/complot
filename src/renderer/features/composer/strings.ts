@@ -78,8 +78,6 @@ export const composerStrings = defineStrings({
     stopEditing: 'Stop editing',
 
     dropHere: 'Drop to attach',
-    noImages: (tool: string) => `${tool} cannot take images`,
-    noImagesBecause: (tool: string, reason: string) => `${tool} cannot take images · ${reason}`,
     tooLarge: (name: string, megabytes: string) =>
       `“${name}” is larger than ${megabytes} MB, the most an image can be`,
     tooMany: (max: number) => `A message holds up to ${max} attachments`,
@@ -186,8 +184,6 @@ export const composerStrings = defineStrings({
     stopEditing: 'Dejar de editar',
 
     dropHere: 'Soltar para adjuntar',
-    noImages: (tool: string) => `${tool} no admite imágenes`,
-    noImagesBecause: (tool: string, reason: string) => `${tool} no admite imágenes · ${reason}`,
     tooLarge: (name: string, megabytes: string) =>
       `«${name}» supera los ${megabytes} MB, el máximo para una imagen`,
     tooMany: (max: number) => `Un mensaje admite hasta ${max} adjuntos`,

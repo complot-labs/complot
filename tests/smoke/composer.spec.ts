@@ -370,12 +370,17 @@ test('a long paste folds into a chip and opens back; a picture and a file are ti
   await empty('tool-claude');
 });
 
-test('a tool that takes no pictures does not offer them and says why on a drop', async () => {
+test('a tool that does not look at pictures is given them all the same, dropped or picked', async () => {
   await specimen('tool-grok').evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  // It gets the picture as its path (its driver decides the form): nothing is refused here.
   await givePicture('tool-grok', 'drop', 'diagram.png');
-  await expect(specimen('tool-grok').locator('.composer-note')).toContainText(
-    'Grok cannot take images',
-  );
+  await expect(tiles('tool-grok')).toHaveCount(1);
+  await expect(tiles('tool-grok')).toHaveAttribute('data-kind', 'picture');
+  await expect(specimen('tool-grok').locator('.composer-note')).toHaveCount(0);
+  await tiles('tool-grok').hover();
+  await tiles('tool-grok')
+    .getByRole('button', { name: /^Remove / })
+    .click();
   await expect(tiles('tool-grok')).toHaveCount(0);
 
   // Pictures and videos have their own button in the row, for every tool; `+` keeps any file.
@@ -469,7 +474,19 @@ test('the row is built from what each tool reports, in the tool’s own words', 
   // Narrow: marks and glyphs, the words gone.
   await expect(control('w360-codex', 'model')).toHaveText('');
   await expect(control('w360-codex', 'sandbox')).toHaveText('');
-  await expect(control('w560-codex', 'sandbox')).toHaveText('Workspace write');
+  // In between it sheds only what does not fit beside attach, the microphone and Send: the words
+  // of two access controls go before the model's name does, and those of one stay.
+  await expect(control('w560-codex', 'sandbox')).toHaveText('');
+  await expect(control('w560-codex', 'model')).toHaveText('GPT-5.3-Codex');
+  await expect(control('w560-claude', 'permissionMode')).toHaveText('Manual');
+  await expect(control('w560-claude', 'model')).toContainText('High');
+  await expect(control('w736-codex', 'sandbox')).toHaveText('Workspace write');
+  await expect(control('w736-codex', 'model')).toContainText('Medium');
+  // Nothing of the row runs past its end, at any width.
+  for (const id of ['w360-codex', 'w480-codex', 'w560-codex', 'w736-codex']) {
+    const foot = specimen(id).locator('.composer-foot');
+    expect(await foot.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  }
 });
 
 test('an unrestricted value asks first, once per thread', async () => {

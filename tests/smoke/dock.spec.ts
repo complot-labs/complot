@@ -258,7 +258,16 @@ test('the panel in the real thread screen: the thread folder, a selection in its
     await p.getByRole('button', { name: 'Open terminal' }).click();
     await expect(front(p)).toHaveAttribute('data-kind', 'terminal');
     await expect(body(p).locator('.xterm').first()).toBeVisible({ timeout: 30_000 });
-    await p.waitForTimeout(4000);
+    // It is there once the shell is, however long that one takes, and nothing runs it by itself.
+    await p.getByRole('button', { name: 'Find in terminal' }).click();
+    const find = p.locator('.dock-find input');
+    await expect(async () => {
+      await find.fill('');
+      await find.fill('typed-by-request.txt');
+      await expect(p.locator('.dock-find-count')).toHaveText(/^1 of \d+$/, { timeout: 1000 });
+    }).toPass({ timeout: 60_000 });
+    await find.press('Escape');
+    await p.waitForTimeout(1000);
     expect(existsSync(made)).toBe(false);
     await body(p).locator('.xterm').first().click();
     await p.keyboard.press('Enter');

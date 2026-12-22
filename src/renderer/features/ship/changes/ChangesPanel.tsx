@@ -38,7 +38,7 @@ import {
 } from '../../../ui';
 import { report } from '../../code/actions';
 import { useCodeData } from '../../code/state';
-import { redoChanges, sayUndone } from '../../code/undo';
+import { planUndo, redoChanges, sayUndone, undoTurn } from '../../code/undo';
 import {
   type PanelRequest,
   type ThreadContext,
@@ -710,13 +710,13 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       .finally(() => setSending(false));
   };
 
-  const undoTurn = async (): Promise<void> => {
+  const askUndo = async (): Promise<void> => {
     if (turn === null) return;
     const asked = { threadId, turnId: turn.turnId };
     try {
       // The confirm counts what the undo will do now: a file discarded since the turn is
       // already as it was, so it is not counted, and the toast after says the same numbers.
-      const planned = await host.call('code.undoPreview', asked);
+      const planned = await planUndo(asked);
       if (planned.restored.length === 0 && planned.removed.length === 0) {
         toast(s.nothingToUndo);
         return;
@@ -729,7 +729,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
         danger: true,
       });
       if (!yes) return;
-      const result = await host.call('code.undoTurn', asked);
+      const result = await undoTurn(asked);
       sayUndone(threadId, result, s.turnUndone(result.restored.length, result.removed.length));
     } catch (error) {
       report(error);
@@ -972,7 +972,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
                   size={28}
                   icon="undo"
                   data-ship="undo-turn"
-                  onClick={() => void undoTurn()}
+                  onClick={() => void askUndo()}
                 >
                   {s.undoTurnShort}
                 </Button>
@@ -982,7 +982,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
                   icon="undo"
                   size={28}
                   data-ship="undo-turn"
-                  onClick={() => void undoTurn()}
+                  onClick={() => void askUndo()}
                 />
               ))}
             <IconButton

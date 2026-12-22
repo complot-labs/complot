@@ -133,7 +133,7 @@ import { StartingHeader, ThreadHeader } from './ThreadHeader';
 import { showTurnChanges } from './TurnChangesDialog';
 import { toolCommandRows, useToolCommands } from './tool-commands';
 import { useTurnTotals } from './turns';
-import { sayUndone } from './undo';
+import { planUndo, sayUndone, undoTurn } from './undo';
 import {
   activeThread,
   panel,
@@ -800,9 +800,12 @@ function Screen({ current }: { readonly current: View }) {
     if (from === undefined || from.after === null) return;
     // Counted as the restore will do it now: each file once, and none discarded since.
     const asked = { threadId: id, turnId: fromTurn, since: true };
-    const planned = await host.call('code.undoPreview', asked);
+    const planned = await planUndo(asked);
     const count = planned.restored.length + planned.removed.length;
     if (count === 0) return;
+    // Reading the folder took its time: the message was sent meanwhile, or another thread is open.
+    const now = live.current.thread;
+    if (now?.id !== id || now.state === 'running' || now.state === 'waiting') return;
     const restore = await confirm({
       title: s.restoreFilesTitle,
       body: s.restoreFilesBody(count),
@@ -810,7 +813,7 @@ function Screen({ current }: { readonly current: View }) {
       cancelLabel: s.keepFiles,
     });
     if (!restore) return;
-    sayUndone(id, await host.call('code.undoTurn', asked));
+    sayUndone(id, await undoTurn(asked));
   };
 
   // Answered here: the next thread that waits is offered above the box, until this one is left.

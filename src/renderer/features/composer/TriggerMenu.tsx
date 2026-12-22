@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { useStrings } from '../../lib/i18n';
 import { Anchored } from '../../ui/Anchored';
@@ -43,34 +43,25 @@ function keepFocus(event: { preventDefault(): void }): void {
 }
 
 /**
- * The list the text opens with `@` or `/`. The editor keeps the caret and the
- * keyboard: this only draws the rows, marks the active one and takes clicks.
+ * The list itself. The surface mounts it a step after the menu that draws it, so what is measured
+ * of it is measured here, as it arrives: from the menu there would be nothing to measure yet, and
+ * the list would take its height once it was already on the screen, moving under the pointer.
  */
-export function TriggerMenu({
+function Rows({
   id,
-  anchor,
+  label,
   items,
-  providerId,
   active,
-  onActive,
-  onAccept,
-  onClose,
-}: TriggerMenuProps) {
-  const s = useStrings(composerStrings);
-  const side = useOpenSide('top');
+  children,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly items: TriggerItems | null;
+  readonly active: number;
+  readonly children: ReactNode;
+}) {
   const list = useRef<HTMLDivElement>(null);
   const count = itemCount(items);
-  // A row's tooltip is placed from the row: past the menu's padding and its scroll bar's room,
-  // measured as the pointer comes in (the bar is there only once the menu has its height), so it
-  // clears the menu's rim and not only the row.
-  const [tipOffset, setTipOffset] = useState(TIP_GAP);
-  const measureTip = (event: React.PointerEvent<HTMLElement>) => {
-    const rim = event.currentTarget.closest('.ui-menu');
-    if (rim === null) return;
-    const inside =
-      rim.getBoundingClientRect().right - event.currentTarget.getBoundingClientRect().right;
-    setTipOffset(Math.max(0, Math.round(inside)) + TIP_GAP);
-  };
 
   // The list ends on a whole row: where the menu's height would cut one (a separator moves them
   // off the grid), the list stops at the last row that fits and the rest scrolls into view.
@@ -98,7 +89,42 @@ export function TriggerMenu({
     });
   }, [id, active, count]);
 
-  const row = (index: number, body: React.ReactNode, key: string, tip?: string) => {
+  return (
+    <div ref={list} id={id} role="listbox" aria-label={label} className="ui-menu-list">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The list the text opens with `@` or `/`. The editor keeps the caret and the
+ * keyboard: this only draws the rows, marks the active one and takes clicks.
+ */
+export function TriggerMenu({
+  id,
+  anchor,
+  items,
+  providerId,
+  active,
+  onActive,
+  onAccept,
+  onClose,
+}: TriggerMenuProps) {
+  const s = useStrings(composerStrings);
+  const side = useOpenSide('top');
+  // A row's tooltip is placed from the row: past the menu's padding and its scroll bar's room,
+  // measured as the pointer comes in (the bar is there only once the menu has its height), so it
+  // clears the menu's rim and not only the row.
+  const [tipOffset, setTipOffset] = useState(TIP_GAP);
+  const measureTip = (event: React.PointerEvent<HTMLElement>) => {
+    const rim = event.currentTarget.closest('.ui-menu');
+    if (rim === null) return;
+    const inside =
+      rim.getBoundingClientRect().right - event.currentTarget.getBoundingClientRect().right;
+    setTipOffset(Math.max(0, Math.round(inside)) + TIP_GAP);
+  };
+
+  const row = (index: number, body: ReactNode, key: string, tip?: string) => {
     const option = (
       // biome-ignore lint/a11y/useKeyWithClickEvents: the editor holds the keyboard and accepts the active row with Enter
       <div
@@ -143,12 +169,11 @@ export function TriggerMenu({
       onClose={onClose}
       className="composer-trigger"
     >
-      <div
-        ref={list}
+      <Rows
         id={id}
-        role="listbox"
-        aria-label={items?.kind === 'command' ? s.commands : s.files}
-        className="ui-menu-list"
+        label={items?.kind === 'command' ? s.commands : s.files}
+        items={items}
+        active={active}
       >
         {items?.kind === 'mention' &&
           items.hits.map((hit, index) =>
@@ -209,7 +234,7 @@ export function TriggerMenu({
         {items?.kind === 'command' && items.commands.length === 0 && (
           <div className="composer-trigger-note">{s.noCommands}</div>
         )}
-      </div>
+      </Rows>
     </Anchored>
   );
 }

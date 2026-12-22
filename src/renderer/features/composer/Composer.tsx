@@ -54,7 +54,7 @@ import { ChipBody } from './Chip';
 import { ContextStrip } from './ContextStrip';
 import { type AddRun, ControlsRow } from './controls/ControlsRow';
 import { ModelControl } from './controls/ModelControl';
-import { can, sendKind, splitControls, whyNot } from './controls/model';
+import { can, sendKind, splitControls } from './controls/model';
 import type { ControlScope } from './controls/parts';
 import { SendButton } from './controls/SendButton';
 import { Editor } from './Editor';
@@ -646,18 +646,12 @@ export function Composer(props: ComposerProps) {
   // ------------------------------------------------------------ attachments
 
   const refuse = (reason: RefusalReason, name: string): void => {
-    const tool = provider?.name ?? '';
-    const why = whyNot(provider, 'images');
     const text =
-      reason === 'noImages'
-        ? why === null
-          ? s.noImages(tool)
-          : s.noImagesBecause(tool, why)
-        : reason === 'tooLarge'
-          ? s.tooLarge(name, megabytes(LIMITS.imageBytes))
-          : reason === 'tooMany'
-            ? s.tooMany(LIMITS.attachments)
-            : s.noPath(name);
+      reason === 'tooLarge'
+        ? s.tooLarge(name, megabytes(LIMITS.imageBytes))
+        : reason === 'tooMany'
+          ? s.tooMany(LIMITS.attachments)
+          : s.noPath(name);
     say(text);
   };
 
@@ -801,10 +795,6 @@ export function Composer(props: ComposerProps) {
     const size = plainText(incoming).length;
     if (plainText(editor.state.doc).length + size > LIMITS.messageChars) {
       say(s.pasteTooLong(count.format(size), count.format(LIMITS.messageChars)));
-      return;
-    }
-    if (incoming.chips.some((chip) => chip.kind === 'image') && !can(provider, 'images')) {
-      refuse('noImages', '');
       return;
     }
     const total =

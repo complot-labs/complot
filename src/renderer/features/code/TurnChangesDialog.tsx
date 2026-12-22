@@ -11,7 +11,7 @@ import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toast';
 import { report } from './actions';
 import { codeStrings } from './strings';
-import { redoChanges, sayUndone } from './undo';
+import { planUndo, redoChanges, sayUndone, undoTurn } from './undo';
 
 interface Target {
   readonly threadId: string;
@@ -68,7 +68,7 @@ export function TurnChangesDialog() {
     target.set(null);
     try {
       // Counted as the undo will do it now: a file discarded since the turn is not counted.
-      const planned = await host.call('code.undoPreview', shown);
+      const planned = await planUndo(shown);
       const count = planned.restored.length + planned.removed.length;
       if (count === 0) {
         toast(s.nothingToUndo);
@@ -81,7 +81,7 @@ export function TurnChangesDialog() {
         danger: true,
       });
       if (!confirmed) return;
-      sayUndone(shown.threadId, await host.call('code.undoTurn', shown));
+      sayUndone(shown.threadId, await undoTurn(shown));
     } catch (error) {
       report(error);
     }

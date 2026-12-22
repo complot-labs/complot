@@ -162,7 +162,7 @@ export async function snapshotTree(
 }
 
 /**
- * What a restore would do now, file by file: the files that differ from the
+ * What a restore would do now, file by file: the files that differ from their
  * snapshot go back, the ones it did not have are removed. A file already as
  * it was there (discarded since) is in neither list. Nothing in the folder,
  * the index or the refs changes; the working tree is read the way a snapshot
@@ -171,12 +171,20 @@ export async function snapshotTree(
 export async function planRestore(
   git: GitRunner,
   paths: RepoPaths,
-  snapshot: string,
-  only: readonly string[] | null,
+  steps: readonly RestoreStep[],
   tempDir: string,
 ): Promise<RestoreResult> {
+  const restored: string[] = [];
+  const removed: string[] = [];
+  if (steps.length === 0) return { restored, removed };
+  // Read once for every step: it is the whole folder, and nothing here changes it.
   const current = await captureWorkingTree(git, paths, tempDir);
-  return planFrom(git, paths, current.tree, snapshot, only);
+  for (const step of steps) {
+    const plan = await planFrom(git, paths, current.tree, step.snapshot, step.paths);
+    restored.push(...plan.restored);
+    removed.push(...plan.removed);
+  }
+  return { restored, removed };
 }
 
 /** `planRestore` from a tree already read of the folder. `unkept`: see `restoreSteps`. */

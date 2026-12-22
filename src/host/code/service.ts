@@ -2245,15 +2245,7 @@ export class CodeService {
    */
   async undoPreview(threadId: string, turnId: string, since = false): Promise<RestoreResult> {
     const plan = await this.#undoPlan(threadId, turnId, since);
-    const git = this.#o.git();
-    const restored: string[] = [];
-    const removed: string[] = [];
-    for (const step of plan.steps) {
-      const result = await git.previewRestore(plan.folder, step.snapshot, step.paths);
-      restored.push(...result.restored);
-      removed.push(...result.removed);
-    }
-    return { restored, removed };
+    return this.#o.git().previewRestore(plan.folder, plan.steps);
   }
 
   /** Which files go back to which snapshot: each path once, to the oldest turn that touched it. */
@@ -2282,6 +2274,8 @@ export class CodeService {
     const steps: RestoreStep[] = [];
     // Oldest first: a path a later turn touched again goes back to how the first one found it.
     for (const turn of turns) {
+      // Measured when it ended: a turn that changed no file has none to put back.
+      if (turn.changes?.files === 0) continue;
       const summary = await git.diff(folder, {
         kind: 'snapshots',
         from: turn.before,
