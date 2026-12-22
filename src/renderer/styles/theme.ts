@@ -200,6 +200,8 @@ function writes(event: KeyboardEvent): boolean {
 
 /** After a key, a pointer that only drifts is not yet the person's hand going back to it. */
 const DRIFT_MS = 300;
+/** Made ready within this long, whether the window rests or not: a hand on its way takes longer. */
+const AHEAD_MS = 60;
 
 /**
  * Whether the keyboard or the pointer asked last (`data-input`). The mark sets the durations of
@@ -219,7 +221,7 @@ function trackInput(): void {
   };
   const soon = (): void => {
     if (root.dataset.input === last || ahead !== undefined) return;
-    ahead = window.requestIdleCallback(now, { timeout: DRIFT_MS });
+    ahead = window.requestIdleCallback(now, { timeout: AHEAD_MS });
   };
   now();
   window.addEventListener(
