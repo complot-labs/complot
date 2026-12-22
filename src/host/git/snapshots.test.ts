@@ -121,13 +121,34 @@ describe('snapshots', { timeout: 60_000 }, () => {
     const paths = ['keep.txt', 'README.md', 'added-later.txt'];
     const status = box.git(root, 'status', '--porcelain');
 
-    const preview = await service.previewRestore(root, snapshot.id, paths);
+    const preview = await service.previewRestore(root, [{ snapshot: snapshot.id, paths }]);
     expect(preview).toEqual({ restored: ['keep.txt'], removed: ['added-later.txt'] });
     expect(box.git(root, 'status', '--porcelain')).toBe(status);
     expect(readFileSync(join(root, 'keep.txt'), 'utf8')).toBe('v2\n');
 
     const done = await service.restoreSnapshots(root, [{ snapshot: snapshot.id, paths }], 't');
     expect(done).toMatchObject(preview);
+  });
+
+  it('counts several steps as the restore of the same steps does them', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    box.write(root, 'first.txt', 'v1\n');
+    const one = await service.snapshot(root, 'thread-6');
+    box.write(root, 'first.txt', 'v2\n');
+    const two = await service.snapshot(root, 'thread-6');
+    box.write(root, 'second.txt', 'later\n');
+
+    const steps = [
+      { snapshot: one.id, paths: ['first.txt'] },
+      { snapshot: two.id, paths: ['second.txt'] },
+    ];
+    const preview = await service.previewRestore(root, steps);
+    expect(preview).toEqual({ restored: ['first.txt'], removed: ['second.txt'] });
+    expect(readFileSync(join(root, 'first.txt'), 'utf8')).toBe('v2\n');
+    expect(await service.previewRestore(root, [])).toEqual({ restored: [], removed: [] });
+    expect(await service.restoreSnapshots(root, steps, 't')).toMatchObject(preview);
+    expect(readFileSync(join(root, 'first.txt'), 'utf8')).toBe('v1\n');
   });
 
   it('keeps what a restore overwrites, so the restore itself can be put back', async () => {

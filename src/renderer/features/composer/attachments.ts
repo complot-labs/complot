@@ -57,8 +57,6 @@ export function kindOf(item: Incoming): IncomingKind {
 }
 
 export type RefusalReason =
-  /** The tool of this thread cannot take pictures. */
-  | 'noImages'
   /** The picture is over the size limit. */
   | 'tooLarge'
   /** The message already holds as many attachments as it may. */

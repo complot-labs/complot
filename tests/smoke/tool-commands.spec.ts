@@ -34,6 +34,27 @@ async function slashRows(page: Page): Promise<string[]> {
   return (await rows(page).allInnerTexts()).map((text) => text.trim());
 }
 
+/** Notes, frame by frame, where the menu's first row stands, from before the menu is there. */
+async function watchFirstRow(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: number[] = [];
+    (window as unknown as { firstRowTops: number[] }).firstRowTops = seen;
+    const until = performance.now() + 10_000;
+    const look = (): void => {
+      const row = document.querySelector('.composer-trigger [role="option"]');
+      if (row !== null) {
+        const top = Math.round(row.getBoundingClientRect().top);
+        if (seen.at(-1) !== top) seen.push(top);
+      }
+      if (performance.now() < until) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+}
+
+const firstRowTops = (page: Page): Promise<number[]> =>
+  page.evaluate(() => (window as unknown as { firstRowTops: number[] }).firstRowTops);
+
 async function closeMenu(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
   // Escape with no menu open leaves the composer: come back to it before emptying it.
@@ -75,6 +96,7 @@ test('the slash menu offers the tool’s own commands once it reported them, and
     await expect
       .poll(async () => (await slashRows(page).finally(() => closeMenu(page))).slice(0, 3))
       .toEqual(['/review', '/explain', '/tidy']);
+    await watchFirstRow(page);
     const after = await slashRows(page);
     expect(after.slice(3).some((row) => row.startsWith('/'))).toBe(false);
     expect(after.length).toBeGreaterThan(3);
@@ -83,6 +105,8 @@ test('the slash menu offers the tool’s own commands once it reported them, and
     // The description is the tool's, on hover; a command without one has no tooltip.
     await rows(page).nth(0).hover();
     await expect(page.locator('.ui-tip')).toHaveText('Review the changes in this folder');
+    // The menu opened where it stays: a row that moves takes itself from under the pointer.
+    expect(await firstRowTops(page)).toHaveLength(1);
     await rows(page).nth(2).hover();
     await expect(page.locator('.ui-tip')).toHaveCount(0);
     // Typing filters; accepting writes the command into the message.
@@ -114,7 +138,11 @@ test('the slash menu offers the tool’s own commands once it reported them, and
     await app.close();
     ({ app, page } = await launchApp({ dataDir }));
     await newThread(page);
-    expect((await slashRows(page)).slice(0, 3)).toEqual(['/review', '/explain', '/tidy']);
+    // Read from the host as the thread opens: a menu that is open already takes them as they come.
+    await slashRows(page);
+    await expect
+      .poll(async () => (await rows(page).allInnerTexts()).map((text) => text.trim()).slice(0, 3))
+      .toEqual(['/review', '/explain', '/tidy']);
     await closeMenu(page);
   } finally {
     await app?.close();

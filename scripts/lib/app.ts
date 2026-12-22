@@ -102,6 +102,20 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
     env,
     timeout: 60_000,
   });
+  // The end of a run is never a question: one that failed with something still at work would
+  // raise "Quit anyway?" on the person's screen and wait there, its own error never said.
+  const close = app.close.bind(app);
+  app.close = async () => {
+    await app
+      .evaluate(({ dialog }) => {
+        dialog.showMessageBox = (async () => ({
+          response: 0,
+          checkboxChecked: false,
+        })) as typeof dialog.showMessageBox;
+      })
+      .catch(() => undefined);
+    await close();
+  };
   try {
     const page = await app.firstWindow();
     await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {

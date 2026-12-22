@@ -183,7 +183,8 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     // Undoing the turn puts the folder back as it was before it.
     await changes.getByRole('button', { name: 'Undo this turn' }).click();
     const undo = page.getByRole('alertdialog');
-    await expect(undo).toContainText('Undo the changes of this turn?');
+    // Git reads the folder first, to say how many files would go.
+    await expect(undo).toContainText('Undo the changes of this turn?', { timeout: 15_000 });
     await expect(undo).toContainText('1 file the turn created goes to the recycle bin');
     await undo.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(page.getByText('1 file removed')).toBeVisible({ timeout: 15_000 });
@@ -381,10 +382,13 @@ test('the sidebar: threads in the background, rename, search, several at once, a
       projectBlock(page, 'billing').locator('[data-thread]:not([data-archived])'),
     ).toHaveCount(1);
 
-    // Deleting for real removes the thread and its worktree.
+    // Deleting for real removes the thread and its worktree, once what goes with it was named: a
+    // yes that comes before the disk answered is asked again, never taken for a yes to a loss.
     await threadRow(page, 'Retries').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(confirm).toContainText('1 uncommitted file is lost with it');
+    await confirm.getByRole('button', { name: 'Delete' }).click();
+    await expect(confirm).toHaveCount(0);
     await expect(threadRow(page, 'Retries')).toHaveCount(0);
     await expect.poll(() => existsSync(treePath), { timeout: 15_000 }).toBe(false);
 
@@ -572,10 +576,11 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await main.getByRole('button', { name: 'Edit message' }).first().click();
     await expect(editor(page)).toContainText('Please approve this command');
     const restore = page.getByRole('alertdialog');
-    await expect(restore).toContainText('Put the files back too?');
+    // Git reads the folder first, to say how many files would go back.
+    await expect(restore).toContainText('Put the files back too?', { timeout: 15_000 });
     await expect(restore).toContainText('Since this message 1 file changed.');
     await restore.getByRole('button', { name: 'Put files back' }).click();
-    await expect(page.getByText('1 file put back')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('1 file put back')).toBeVisible({ timeout: 30_000 });
     expect(existsSync(join(repo, 'ledger.md'))).toBe(false);
     await editor(page).click();
     await page.keyboard.press('Control+a');

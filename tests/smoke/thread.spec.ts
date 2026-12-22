@@ -133,11 +133,11 @@ test('the thread follows a streaming answer, yields to the person, and keeps its
     await page.waitForTimeout(300);
     expect(await moved(page, reading)).toBeLessThanOrEqual(2);
     expect(await ask<number>(page, 'top')).toBeGreaterThan(2000);
-    // And away from the top, where it does.
+    // And away from the top, where it does. The height is read before the page is asked for.
+    const taller = await height(page);
     await ask(page, 'setTop', 300);
     await page.waitForTimeout(150);
     const lower = await topRow(page);
-    const taller = await height(page);
     await expect.poll(() => height(page), { timeout: 10_000 }).toBeGreaterThan(taller + 2000);
     await page.waitForTimeout(300);
     expect(await moved(page, lower)).toBeLessThanOrEqual(2);

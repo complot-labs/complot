@@ -958,16 +958,11 @@ export class GitService {
     });
   }
 
-  /** What `restoreSnapshots` would put back now for one snapshot, without doing it. */
-  async previewRestore(
-    folder: string,
-    snapshot: string,
-    only: readonly string[] | null,
-  ): Promise<RestoreResult> {
+  /** What `restoreSnapshots` would put back now for the same steps, without doing it. */
+  async previewRestore(folder: string, steps: readonly RestoreStep[]): Promise<RestoreResult> {
     const { git, paths } = await this.#context(folder);
     await this.#snapshotRefs(paths.root);
-    const { restored, removed } = await planRestore(git, paths, snapshot, only, this.#tempDir);
-    return { restored, removed };
+    return planRestore(git, paths, steps, this.#tempDir);
   }
 
   async pruneSnapshots(folder: string, threadIds: readonly string[]): Promise<number> {
