@@ -4,6 +4,7 @@ import { valueGlyphs } from '../../../../shared/wording';
 import { useStrings } from '../../../lib/i18n';
 import { Menu } from '../../../ui/Menu';
 import { useOpenSide } from '../../../ui/open-side';
+import type { Side } from '../../../ui/Tooltip';
 import { composerStrings } from '../strings';
 import { accessGlyph, controlTone, type RowLevel, valueLabel } from './model';
 import { type ControlScope, noteOf, OptionRows, TipControl, useNoteText, usePick } from './parts';
@@ -16,8 +17,10 @@ export interface AccessControlProps {
   readonly scope: ControlScope;
   /** The pill: the menu opens clear of it, like the menu of "+". */
   readonly anchor?: RefObject<Element | null>;
-  /** The anchor's edge the menu lines up with: its start by default, its end from the row under the box. */
+  /** The control's edge the menu lines up with: its start by default, its end from the row under the box. */
   readonly align?: 'start' | 'end';
+  /** Where its tooltip stands: above it by default; beside it in the row under the box. */
+  readonly tipSide?: Side;
 }
 
 /**
@@ -33,6 +36,7 @@ export function AccessControl({
   scope,
   anchor,
   align = 'start',
+  tipSide = 'top',
 }: AccessControlProps) {
   const s = useStrings(composerStrings);
   const side = useOpenSide('top');
@@ -46,13 +50,14 @@ export function AccessControl({
     <Menu
       side={side}
       align={align}
-      {...(anchor === undefined ? {} : { anchor, className: 'composer-foot-menu' })}
+      {...(anchor === undefined ? {} : { clearOf: anchor, className: 'composer-foot-menu' })}
       open={open}
       onOpenChange={setOpen}
       trigger={
         <TipControl
           tip={glyph ? s.valueOf(noun, value) : noun}
           tipOff={open}
+          tipSide={tipSide}
           aria-label={s.valueOf(control.label, value)}
           data-control={control.id}
           icon={

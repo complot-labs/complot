@@ -1,7 +1,7 @@
 import { registerHeaderItem } from '../code/workbench';
 import { EnvironmentToggle } from './EnvironmentCards';
 
-export { EnvironmentCards, EnvironmentToggle } from './EnvironmentCards';
+export { EnvironmentCards, EnvironmentToggle, useEnvironmentShown } from './EnvironmentCards';
 
 let undo: (() => void) | null = null;
 

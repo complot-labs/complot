@@ -1,4 +1,4 @@
-import { type MouseEvent, memo } from 'react';
+import { type MouseEvent, memo, useRef } from 'react';
 import type { ThreadWorkspace } from '../../../../shared/code';
 import type { Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
@@ -32,24 +32,44 @@ interface GlyphProps {
 export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const s = useStrings(codeStrings);
   const attention = attentionOf(thread, workspace);
+  // Its nine dots become one mark, once, as the turn ends or stops for the person: seen from the
+  // corner of the eye. A mark that was already there when the row came on screen is simply there.
+  const before = useRef(attention);
+  const landed = useRef(false);
+  if (before.current !== attention) {
+    landed.current = before.current === 'working';
+    before.current = attention;
+  }
   if (attention === 'working') return <WorkingIndicator size={12} label={s.working} />;
   if (attention === 'needs') {
     // A failure needs the person too, but it is not a question: it has the mark of what failed.
     const failed = thread.state === 'failed' || workspace?.state === 'failed';
-    return <StateMark state={failed ? 'failed' : 'needs'} label={failed ? s.failed : s.needsYou} />;
+    return (
+      <StateMark
+        state={failed ? 'failed' : 'needs'}
+        label={failed ? s.failed : s.needsYou}
+        landing={landed.current}
+      />
+    );
   }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
   if (pullRequest !== undefined) {
     const { icon, tone } = pullLook(pullRequest);
     return (
-      <span className="code-mark" data-tone={tone}>
+      <span className="code-mark" data-tone={tone} data-landing={landed.current ? '' : undefined}>
         <Icon name={icon} size={12} />
       </span>
     );
   }
   const changes = workspace?.changes ?? null;
-  if (changes !== null && changes.files > 0) return <Icon name="file-diff" size={12} />;
-  if (thread.unread) return <StateMark state="unread" />;
+  if (changes !== null && changes.files > 0) {
+    return (
+      <span className="code-mark" data-landing={landed.current ? '' : undefined}>
+        <Icon name="file-diff" size={12} />
+      </span>
+    );
+  }
+  if (thread.unread) return <StateMark state="unread" landing={landed.current} />;
   if (workspace?.pinned === true) return <Icon name="pin" size={12} />;
   return null;
 }

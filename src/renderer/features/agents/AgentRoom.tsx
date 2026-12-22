@@ -45,6 +45,7 @@ import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued } from '../composer/host-queue';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
+import { Shimmer } from '../motif/indicator/Shimmer';
 import { isPanelOpen, PanelToggle, shell, useHeaderNames, useWhileVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
@@ -536,7 +537,13 @@ export function ActivityLine({
               : 'working'
         }
       />
-      <span className="ag-activity-words">{last.current}</span>
+      <span key={last.current} className="ag-activity-words">
+        {state === 'working' && status?.activityKind === 'thinking' ? (
+          <Shimmer>{last.current}</Shimmer>
+        ) : (
+          last.current
+        )}
+      </span>
     </div>
   );
 }

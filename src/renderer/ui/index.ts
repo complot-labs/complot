@@ -98,6 +98,7 @@ export {
   type TabsProps,
 } from './Tabs';
 export { Textarea, type TextareaProps } from './Textarea';
+export { endingOf, FileTile, type FileTileProps, PictureTile, type PictureTileProps } from './Tile';
 export { readTime, TimeField, type TimeFieldProps, timeWords } from './TimeField';
 export { dismissToast, renameToast, toast } from './Toast';
 export { type Align, type Side, Tooltip, type TooltipProps } from './Tooltip';

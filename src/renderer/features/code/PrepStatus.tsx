@@ -4,10 +4,8 @@ import type { QueuedMessage } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
-import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
 import { StatusLine } from '../thread';
 import { report } from './actions';
-import { useStartLines } from './PrepSteps';
 import { waitingMessages } from './prep';
 import { codeStrings } from './strings';
 
@@ -58,36 +56,29 @@ function useSetupOutput(path: string | null, following: boolean): string {
 
 export interface PrepStatusProps {
   readonly workspace: ThreadWorkspace;
-  /**
-   * Stop is on screen once: the pill's own button stops the preparation while the
-   * field is empty, so the word stands here only while that button sends a message.
-   */
-  readonly stop: boolean;
   /** Takes up a message that waits, in the box under the line. */
   readonly onEditQueued?: (message: QueuedMessage) => void;
 }
 
 /**
  * The line above the composer while a thread's copy of the project is being
- * made: the step under way and its seconds (the steps themselves are listed
- * under the message), the messages written meanwhile, which wait their turn,
- * and what to do when the copy could not be made: try again, or start in the
- * project folder.
+ * made: the messages written meanwhile, which wait their turn, the setup
+ * command while it runs, and what to do when the copy could not be made: try
+ * again, or start in the project folder. The steps and their clock are listed
+ * under the message.
  */
-export function PrepStatus({ workspace, stop: showStop, onEditQueued }: PrepStatusProps) {
+export function PrepStatus({ workspace, onEditQueued }: PrepStatusProps) {
   const s = useStrings(codeStrings);
   const [shown, setShown] = useState(false);
-  const start = useStartLines(workspace.threadId);
   const waiting = waitingMessages(workspace);
-  const running = start.lines.at(-1);
   const setup = workspace.state === 'preparing' && workspace.step === 'setup';
   const output = useSetupOutput(workspace.folder, setup);
   const threadId = workspace.threadId;
   const resolve = (choice: 'root' | 'worktree'): void => {
     host.call('code.resolveWorkspace', { threadId, workspace: choice }).catch(report);
   };
-  const stop = (startNow: boolean): void => {
-    host.call('code.stopPreparation', { threadId, startNow }).catch(report);
+  const startNow = (): void => {
+    host.call('code.stopPreparation', { threadId, startNow: true }).catch(report);
   };
 
   if (workspace.state === 'failed') {
@@ -123,18 +114,9 @@ export function PrepStatus({ workspace, stop: showStop, onEditQueued }: PrepStat
     host.call('code.editLater', { threadId, id, text: null }).catch(report);
   };
   const edit = onEditQueued === undefined ? {} : { onEditQueued };
+  // The step under way and its clock are the thread's own line, and Stop is the pill's.
   if (!setup) {
-    return (
-      <StatusLine
-        state="running"
-        since={running?.since ?? workspace.activeAt}
-        activity={running === undefined ? s.stepWorktree : start.words(running.step)}
-        queued={waiting}
-        {...(showStop ? { onStop: () => stop(false) } : {})}
-        {...edit}
-        onRemoveQueued={remove}
-      />
-    );
+    return <StatusLine state="idle" queued={waiting} {...edit} onRemoveQueued={remove} />;
   }
 
   return (
@@ -143,7 +125,7 @@ export function PrepStatus({ workspace, stop: showStop, onEditQueued }: PrepStat
         <StatusLine state="idle" queued={waiting} {...edit} onRemoveQueued={remove} />
       )}
       <div className="code-prep" role="status">
-        <WorkingIndicator size={14} />
+        <Icon name="terminal" size={14} />
         <span className="code-prep-text">{s.runningSetup}</span>
         <span className="code-prep-actions">
           {output !== '' && (
@@ -156,14 +138,9 @@ export function PrepStatus({ workspace, stop: showStop, onEditQueued }: PrepStat
               {s.output}
             </button>
           )}
-          <button type="button" className="code-prep-action" onClick={() => stop(true)}>
+          <button type="button" className="code-prep-action" onClick={startNow}>
             {s.startNow}
           </button>
-          {showStop && (
-            <button type="button" className="code-prep-action" onClick={() => stop(false)}>
-              {s.stop}
-            </button>
-          )}
         </span>
       </div>
       {shown && output !== '' && <pre className="code-prep-output">{output}</pre>}
