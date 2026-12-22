@@ -6,6 +6,15 @@
   #root {
     height: 100%;
   }
+  /*
+   * On the way in nothing is drawn until the first picture is whole (`features/shell/first-picture`).
+   * A window that is not on screen yet is given three pictures, then one a second: the list
+   * without its rows and the thread without its conversation used them up, and the whole one
+   * waited, ready, for the rest of that second.
+   */
+  :root[data-launching] #root {
+    opacity: 0;
+  }
 
   html {
     /* Appearance → Text size scales the root; every type token is in rem. */
