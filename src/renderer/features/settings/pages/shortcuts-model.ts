@@ -6,6 +6,7 @@ import {
   parseBinding,
   type ShortcutDefinition,
   type ShortcutScope,
+  scopesMeet,
 } from '../../../lib/shortcuts';
 
 /**
@@ -22,6 +23,8 @@ export interface ShortcutEntry {
   /** The keys it answers to now; empty when it has none. */
   readonly binding: string;
   readonly changed: boolean;
+  /** It steps aside for another shortcut on the same keys (`ShortcutDefinition.yields`). */
+  readonly yields?: boolean;
 }
 
 type Registry = Readonly<Record<string, ShortcutDefinition>>;
@@ -36,6 +39,7 @@ export function entriesOf(registry: Registry, overrides: BindingOverrides): Shor
       defaultBinding: definition.binding,
       binding,
       changed: canonical(binding) !== canonical(definition.binding),
+      ...(definition.yields === true ? { yields: true } : {}),
     };
   });
 }
@@ -117,10 +121,6 @@ export function bindingProblem(binding: string): 'needsModifier' | null {
 
 // ----------------------------------------------------------------- conflicts
 
-function overlaps(a: ShortcutScope, b: ShortcutScope): boolean {
-  return a === 'global' || b === 'global' || a === b;
-}
-
 /** The shortcuts that already answer to these keys where `scope` applies. */
 export function takenBy(
   entries: readonly ShortcutEntry[],
@@ -132,7 +132,7 @@ export function takenBy(
   if (wanted === '') return [];
   return entries.filter(
     (entry) =>
-      entry.id !== except && canonical(entry.binding) === wanted && overlaps(entry.scope, scope),
+      entry.id !== except && canonical(entry.binding) === wanted && scopesMeet(entry.scope, scope),
   );
 }
 
@@ -140,7 +140,10 @@ export function takenBy(
 export function conflictsOf(entries: readonly ShortcutEntry[]): Map<string, ShortcutEntry[]> {
   const conflicts = new Map<string, ShortcutEntry[]>();
   for (const entry of entries) {
-    const others = takenBy(entries, entry.binding, entry.scope, entry.id);
+    if (entry.yields === true && !entry.changed) continue;
+    const others = takenBy(entries, entry.binding, entry.scope, entry.id).filter(
+      (other) => other.yields !== true || other.changed,
+    );
     if (others.length > 0) conflicts.set(entry.id, others);
   }
   return conflicts;

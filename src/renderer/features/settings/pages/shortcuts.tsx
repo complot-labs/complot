@@ -2,7 +2,11 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { BindingOverrides } from '../../../../shared/shortcuts';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../../lib/settings';
-import { type ShortcutDefinition, suspendShortcuts } from '../../../lib/shortcuts';
+import {
+  type ShortcutDefinition,
+  type ShortcutScope,
+  suspendShortcuts,
+} from '../../../lib/shortcuts';
 import { createStore, useStore } from '../../../lib/store';
 import { shortcuts } from '../../../registries/shortcuts';
 import {
@@ -322,6 +326,15 @@ function ShortcutRow({
   );
 }
 
+/** The heading of the shortcuts that work in one place. */
+const SCOPE_WORDS = {
+  global: 'everywhere',
+  code: 'inCode',
+  chat: 'inChat',
+  terminals: 'inTerminals',
+  agents: 'inAgents',
+} as const satisfies Record<ShortcutScope, string>;
+
 /** Every shortcut, grouped by where it works, each with a field that records new keys. */
 export function ShortcutsList() {
   const s = useStrings(strings);
@@ -366,12 +379,7 @@ export function ShortcutsList() {
           // One group needs no heading: every shortcut works in the same place.
           {...(scopes.length > 1
             ? {
-                label:
-                  group.scope === 'global'
-                    ? s.everywhere
-                    : group.scope === 'code'
-                      ? s.inCode
-                      : s.inAgents,
+                label: s[SCOPE_WORDS[group.scope]],
               }
             : {})}
         >

@@ -47,6 +47,20 @@ export const visibleRoom = {
   subscribe: roomOnScreen.subscribe,
 };
 
+const terminalsOnScreen = createStore<readonly string[]>([]);
+
+/** Called by the Terminals view: the terminals of the page on screen. */
+export function setVisibleTerminals(ids: readonly string[]): void {
+  terminalsOnScreen.set((before) =>
+    before.length === ids.length && before.every((id, at) => id === ids[at]) ? before : ids,
+  );
+}
+
+export const visibleTerminals = {
+  get: terminalsOnScreen.get,
+  subscribe: terminalsOnScreen.subscribe,
+};
+
 // ---------------------------------------------------------------- opening
 
 export type OpenRequest =
@@ -54,7 +68,9 @@ export type OpenRequest =
   | { readonly kind: 'agent'; readonly agentId: string; readonly threadId: string | null }
   | { readonly kind: 'project'; readonly projectId: string }
   /** A new thread with the composer focused, in that project (or wherever the Code section starts one). */
-  | { readonly kind: 'newThread'; readonly projectId: string | null };
+  | { readonly kind: 'newThread'; readonly projectId: string | null }
+  /** A terminal of the Terminals view. */
+  | { readonly kind: 'desk'; readonly id: string };
 
 type OpenerOf<K extends OpenRequest['kind']> = (request: Extract<OpenRequest, { kind: K }>) => void;
 
@@ -84,6 +100,7 @@ const SECTION: Readonly<Record<OpenRequest['kind'], 'code' | 'agents'>> = {
   thread: 'code',
   project: 'code',
   newThread: 'code',
+  desk: 'code',
   agent: 'agents',
 };
 
@@ -107,6 +124,9 @@ export function openTarget(target: NotifyTarget): void {
       return;
     case 'agent':
       openThing({ kind: 'agent', agentId: target.agentId, threadId: target.threadId });
+      return;
+    case 'desk':
+      openThing({ kind: 'desk', id: target.id });
       return;
     case 'pullRequest':
       openThing({ kind: 'thread', threadId: target.threadId });

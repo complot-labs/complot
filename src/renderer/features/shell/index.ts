@@ -26,6 +26,7 @@ export const shell = {
 };
 
 export { useHeaderNames, useNamedByHeader } from './heading';
+export { currentPlace, onPlace, placeOf, usePlace } from './place';
 export { PanelHead, PanelToggle, SidePanelFrame, type SidePanelFrameProps } from './SidePanelFrame';
 export { isPanelOpen, usePanelOpen } from './section-context';
 export type { SectionRegistration } from './state';

@@ -9,6 +9,12 @@ describe('each section keeps its own side panel', () => {
     expect(agents.width).not.toBe(code.width);
   });
 
+  it('and so do the two views of Code', () => {
+    const keys = [panelKeys('code'), panelKeys('terminals'), panelKeys('agents')];
+    expect(new Set(keys.map((one) => one.open)).size).toBe(3);
+    expect(new Set(keys.map((one) => one.width)).size).toBe(3);
+  });
+
   it('Code keeps the keys every panel used before, as does a panel outside the shell', () => {
     expect(panelKeys('code')).toEqual({
       open: 'workspace.panelOpen',

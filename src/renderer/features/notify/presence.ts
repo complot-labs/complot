@@ -1,17 +1,17 @@
 /**
  * Tells the host what the person is looking at, so a notification is never
- * raised about it: the window's focus and visibility, the Code thread or the
- * agent on screen (only in the section that is shown), when the person last
+ * raised about it: the window's focus and visibility, the Code thread, the
+ * terminals or the agent on screen (only in the section and view that is shown), when the person last
  * typed, and when they last pressed a key or the pointer anywhere (once a
  * minute at most: the chief speaks first when they come back). Sent only when
  * something changed; nothing is polled.
  */
 import type { Presence } from '../../../shared/notify';
 import { host } from '../../lib/host';
-import { getSetting } from '../../lib/settings';
 import { onWindowVisibility } from '../../lib/visibility';
 import { activeThread } from '../code/workbench';
-import { visibleAgent, visibleRoom } from './seams';
+import { currentPlace, onPlace } from '../shell/place';
+import { visibleAgent, visibleRoom, visibleTerminals } from './seams';
 
 /** A keystroke reports the time again only after this long. */
 const TYPING_REPORT_MS = 2000;
@@ -37,13 +37,14 @@ export function startPresence(): () => void {
   let queued = false;
 
   const now = (): Presence => {
-    const section = getSetting('workspace.section');
+    const place = currentPlace();
     return {
       focused: document.hasFocus(),
       visible,
-      threadId: section === 'code' ? (activeThread.get()?.threadId ?? null) : null,
-      agentId: section === 'agents' ? visibleAgent.get() : null,
-      roomId: section === 'agents' ? visibleRoom.get() : null,
+      threadId: place === 'code' ? (activeThread.get()?.threadId ?? null) : null,
+      agentId: place === 'agents' ? visibleAgent.get() : null,
+      roomId: place === 'agents' ? visibleRoom.get() : null,
+      deskIds: place === 'terminals' ? visibleTerminals.get() : [],
       typedAt,
       activeAt,
     };
@@ -100,9 +101,8 @@ export function startPresence(): () => void {
     activeThread.subscribe(soon),
     visibleAgent.subscribe(soon),
     visibleRoom.subscribe(soon),
-    host.on('settings.changed', (change) => {
-      if (change.key === 'workspace.section') soon();
-    }),
+    visibleTerminals.subscribe(soon),
+    onPlace(soon),
     // A host that restarted knows nothing yet.
     host.onStatus((status) => {
       if (status === 'connected') send(true);

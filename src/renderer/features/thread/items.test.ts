@@ -28,9 +28,8 @@ vi.mock('react', async (original) => {
 /** The section on screen, whether parts drawn now stay, and who hears a change of section. */
 const page = vi.hoisted(() => ({ section: 'code', keep: false, changed: () => undefined as void }));
 vi.mock('../shell/visible', () => ({ sectionVisible: (of: string) => of === page.section }));
-vi.mock('../../lib/settings', async (original) => ({
-  ...(await original<typeof import('../../lib/settings')>()),
-  onSetting: (_key: string, listener: () => void) => {
+vi.mock('../shell/place', () => ({
+  onPlace: (listener: () => void) => {
     page.changed = listener;
     return () => undefined;
   },

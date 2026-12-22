@@ -9,6 +9,7 @@ import {
   firstPictureHeld,
   onFirstPictureFree,
 } from '../features/shell/first-picture';
+import { currentPlace } from '../features/shell/place';
 import { Shell } from '../features/shell/Shell';
 import { useStorageFault } from '../features/storage/fault';
 import { StorageFaultScreen } from '../features/storage/StorageFaultScreen';
@@ -25,9 +26,15 @@ import { UiProvider } from '../ui/UiProvider';
 import { WindowQuestion } from './WindowQuestion';
 
 const shortcutContext: ShortcutContext = {
-  section: () => getSetting('workspace.section'),
+  place: currentPlace,
+  inProgram,
   modalOpen: () => settingsDialog.get().open || isModalOpen(),
 };
+
+/** A terminal of the Terminals view has the keys. */
+function inProgram(): boolean {
+  return document.activeElement?.closest('.desk-term') != null;
+}
 
 const bindingOverrides = () => getSetting('shortcuts.bindings');
 
