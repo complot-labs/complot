@@ -18,6 +18,7 @@ import { Skeleton } from '../../ui/Skeleton';
 import { StateMark } from '../../ui/StateMark';
 import { Tooltip } from '../../ui/Tooltip';
 import { shell } from '../shell';
+import { prefetchThreadItems } from '../thread/items';
 import { AgentFace } from './AgentFace';
 import { AgentMenuItems } from './AgentMenu';
 import { reorderAgents, updateAgent } from './actions';
@@ -46,6 +47,7 @@ import {
   openCreate,
   reloadAgents,
   selectAgent,
+  shownConversation,
   useAgents,
   wireAgents,
 } from './store';
@@ -265,6 +267,11 @@ function RosterRow({ agent, state, wait, before, after, drag, onDrag, onDropped 
             type="button"
             className="ag-row-hit"
             aria-current={selected ? 'true' : undefined}
+            // Its conversation is read as the button goes down, so its room opens whole.
+            onPointerDown={() => {
+              const thread = shownConversation(state, agent)?.thread;
+              if (thread !== undefined) prefetchThreadItems(thread.id);
+            }}
             onClick={() => {
               selectAgent(agent.id);
               shell.closeSidebarSheet();

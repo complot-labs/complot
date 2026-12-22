@@ -40,6 +40,7 @@ import {
   search,
   titleOf,
 } from './derive';
+import { prefetchThreadItems } from './items';
 import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
 import { RemovalQuestion } from './sidebar/RemovalQuestion';
 import { RowTip } from './sidebar/RowTip';
@@ -238,6 +239,13 @@ export function CodeSidebar() {
       className="code-side"
       aria-label={s.threads}
       data-folder-over={folderOver ? '' : undefined}
+      // A thread about to open is read as the button goes down: at its end, a tenth of a second
+      // later, the conversation is usually here and the thread opens whole.
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        const pressed = (event.target as HTMLElement).closest<HTMLElement>('[data-thread]');
+        if (pressed?.dataset.thread !== undefined) prefetchThreadItems(pressed.dataset.thread);
+      }}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}

@@ -27,6 +27,8 @@ export const MOTION = {
   skeletonMin: 400,
   /** --dur-3: panels and the sidebar commit their layout after the slide. */
   slide: 200,
+  /** --dur-swap: a change of section; the one that leaves is put away after it. */
+  swap: 180,
   /** --dur-2: a word of streaming text has finished fading in after this long. */
   wordFade: 150,
   /** One frame of a stepped spinner: 12 frames at 10 fps. */

@@ -188,7 +188,7 @@ Choreography:
 | Tooltip | 500 ms delay, then 120 ms fade; the next tooltips in the same toolbar are instant |
 | Dialog | overlay fade 200 ms; panel opacity + scale 0.97 → 1, 200 ms; close 150 ms |
 | Sidebar, side panel | slide with `transform` 200 ms `--ease-move`; the layout commits at the end. Never animate width |
-| Section switch | the switch thumb slides 200 ms; sidebar content slides 24 px with a crossfade 180 ms; the main area only crossfades 120 ms |
+| Section switch | the switch thumb slides 200 ms; sidebar content slides 24 px with a crossfade 180 ms; the main area that leaves goes at once, the one that arrives goes from opacity 0.4 to 1 in 120 ms. It changes as the button goes down, not at its release |
 | Thread switch | by keyboard: instant. By pointer: content opacity 0.4 → 1 in 100 ms |
 | Message sent | the composer clears instantly; the message rises 6 px with a fade, 200 ms |
 | Streaming text | words fade in over 150 ms (opacity only) in the live block; no caret |
@@ -205,7 +205,8 @@ How the rules above are carried out:
 - **Keyboard or pointer.** The root element carries `data-input="key|pointer"` (the last kind of input). Under `key` the movement tokens resolve to zero: surfaces appear at once and leave with the 80 ms fade; the section switch, the sidebar and the panels change without travel.
 - **Reduced motion** (system, or forced on or off in Appearance) sets movement and scale to zero and the slide durations to 0; opacity fades stay, and loops rest on their first frame.
 - **Sidebar and side panel.** The surface travels with `transform` while the content card's edge follows as a clip, not as a width: collapsing commits the layout at the start and uncovers it, expanding commits it at the end. Nothing reflows during the 200 ms.
-- **Section switch.** Both sections stay mounted; the hidden one carries `hidden` and does not render. By keyboard, or while the window is hidden, the switch is instant.
+- **Section switch.** Both sections stay mounted; the hidden one carries `hidden`, which for a section means put away (`content-visibility: hidden`), not taken out of the page: the browser keeps the style and the layout of everything in it, draws none of it, and shows it again without working them out anew. Its parts are not drawn by React for the switch either: what only does something when its section shows uses `useWhileVisible`, and what draws differently uses `useSectionVisible`. A thing in there that reads its own geometry asks `putAway()` first. By keyboard, or while the window is hidden, the switch is instant.
+- **What moves changes nothing that is inherited.** A custom property, `pointer-events`, `visibility` or a color written on the root of a screen restyles every element under it, twice per movement: a direction, a phase or a state is an attribute, and the rule names the element that moves. Durations are read from `MOTION`, never from the computed style in the middle of a press.
 - **Timers that belong to motion** (toast life, copy confirmation, the skeleton rule, tooltip delay) live in `src/renderer/styles/motion.ts`; durations in CSS are tokens. Nothing else writes a time by hand: `pnpm lint` runs a guard that fails on a color literal, a hand-written radius or a raw duration outside `src/renderer/styles/` (`design-guard: allow <reason>` on the line excuses one).
 
 ## 3. Iconography and marks
