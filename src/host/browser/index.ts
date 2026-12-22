@@ -12,8 +12,15 @@ import { defineDomain } from '../kernel/domain';
 import type { SessionsEvent } from '../sessions/engine/service';
 import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
+import { KeptAsks } from './kept-asks';
 import { KeptTabs } from './kept-tabs';
-import type { BrowserTabEvent, PanelDevices, PanelPages, SignedInTest } from './service';
+import type {
+  BrowserTabEvent,
+  LapsedPage,
+  PanelDevices,
+  PanelPages,
+  SignedInTest,
+} from './service';
 import { browserMigrations, SiteRules } from './sites';
 import { browserStrings } from './strings';
 import { grantTestHook, liveTurnHook, panelTestHook } from './test-hooks';
@@ -47,7 +54,17 @@ export default defineDomain('browser', {
       blocked: (profile, origin) => sites.rule(profile, origin) === 'deny',
       allowed: (profile, origin) => sites.rule(profile, origin) === 'allow',
     });
+    const keptAsks = new KeptAsks(ctx.db);
+    const lapsedListeners = new Set<(page: LapsedPage) => void>();
     const core = new BrowserCore({
+      asks: {
+        list: () => keptAsks.list(),
+        add: (ask) => keptAsks.add(ask),
+        remove: (tabId) => keptAsks.remove(tabId),
+      },
+      lapsedSettled: (page) => {
+        for (const listener of [...lapsedListeners]) listener(page);
+      },
       engine: connectEngine(),
       sites,
       log: ctx.log,
@@ -99,6 +116,12 @@ export default defineDomain('browser', {
         tabListeners.add(listener);
         return () => tabListeners.delete(listener);
       },
+      onLapsedPage: (listener) => {
+        lapsedListeners.add(listener);
+        return () => lapsedListeners.delete(listener);
+      },
+      lapsedPageOf: (threadId) => core.lapsedPageOf(threadId),
+      passLapsedPages: (threadId) => core.passLapsedPages(threadId),
       close: async (tabId) => {
         if (!core.available) return;
         await core.call('close', { tabId }).catch(() => undefined);

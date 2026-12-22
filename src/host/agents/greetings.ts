@@ -34,7 +34,7 @@ import {
   type SpeaksFirst,
   type TipOffer,
 } from '../../shared/presence';
-import type { Notice, Thread } from '../../shared/sessions';
+import { type Notice, type Thread, waitsForPerson } from '../../shared/sessions';
 import type { Database } from '../kernel/database';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import type { SchedulerClock } from './scheduler';
@@ -164,6 +164,7 @@ interface SourceThread {
   readonly unread: boolean;
   readonly preview: string | null;
   readonly pendingRequestId: string | null;
+  readonly lapsed?: Thread['lapsed'];
   readonly updatedAt: number;
 }
 
@@ -434,9 +435,10 @@ export function gatherFacts(src: FactSource): PresenceFact[] {
     const title = clip(thread.title, 80);
     const where = project === null ? `«${title}»` : `«${title}» in ${project}`;
     const place = { kind: 'thread' as const, threadId: thread.id };
-    if (thread.state === 'waiting') {
+    if (waitsForPerson(thread)) {
+      const asked = thread.pendingRequestId ?? thread.lapsed?.requestId ?? thread.updatedAt;
       facts.push({
-        key: `codeWaiting:${thread.id}:${thread.pendingRequestId ?? thread.updatedAt}`,
+        key: `codeWaiting:${thread.id}:${asked}`,
         kind: 'codeWaiting',
         source: 'code',
         text: `Code thread ${where} waits for an answer or an approval`,

@@ -61,6 +61,21 @@ export interface PanelDevices {
 /** The tabs of a Code thread's side panel, in the panel's order; none for a thread never seen. */
 export type PanelPages = (threadId: string) => readonly PanelPage[];
 
+/**
+ * How a page asked for before the app was closed was settled by the person: no call waits for it
+ * any more, so the conversation that asked is told with a message.
+ */
+export interface LapsedPage {
+  readonly tabId: string;
+  readonly profile: ProfileId;
+  readonly threadId: string;
+  /** What the agent had asked. */
+  readonly reason: string;
+  readonly outcome: 'handedBack' | 'dismissed' | 'closed';
+  /** The person's note with a page handed back. */
+  readonly note: string | null;
+}
+
 /** A tab changed (`tab`) or closed (`tab: null`), as the interface hears it. */
 export interface BrowserTabEvent {
   readonly tabId: string;
@@ -80,6 +95,18 @@ export interface BrowserService {
   tabs(profile: ProfileId): readonly BrowserTab[];
   /** Every tab change and close. Returns the remover. */
   subscribe(listener: (event: BrowserTabEvent) => void): () => void;
+  /**
+   * Hears how each page asked for before the app was closed was settled. Returns the remover.
+   * Optional: test doubles leave it out.
+   */
+  onLapsedPage?(listener: (page: LapsedPage) => void): () => void;
+  /** When that conversation asked for a page before the app was closed, while the ask stands. */
+  lapsedPageOf?(threadId: string): number | null;
+  /**
+   * The conversation went on by another way: what it asked before the app was closed no longer
+   * stands, unless the person holds the page now.
+   */
+  passLapsedPages?(threadId: string): void;
   /** Closes one tab; a tab that is gone already is not an error. */
   close(tabId: string): Promise<void>;
   /** Closes every tab of an agent's profile; with `clear`, erases its logins and site data too. */

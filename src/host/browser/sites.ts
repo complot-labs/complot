@@ -35,6 +35,20 @@ export const browserMigrations: readonly Migration[] = [
       CREATE INDEX browser_kept_tabs_profile ON browser_kept_tabs (profile, created_at);
     `,
   },
+  {
+    // A page an agent asked the person to take over, until they answer (`kept-asks.ts`).
+    name: 'kept-asks',
+    up: `
+      CREATE TABLE browser_kept_asks (
+        tab_id TEXT PRIMARY KEY,
+        profile TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        sign_in INTEGER NOT NULL DEFAULT 0,
+        asked_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 /**

@@ -6,7 +6,7 @@
  * arrive. Pure.
  */
 import type { Suggestion } from '../../../shared/code';
-import type { Thread } from '../../../shared/sessions';
+import { type Thread, waitsForPerson } from '../../../shared/sessions';
 import { activityOf, projectIdOf, pullOnLine } from './derive';
 import type { CodeData, PullRequestGlyph } from './state';
 
@@ -50,11 +50,13 @@ export function nextSteps(
   const latest = (test: (thread: Thread) => boolean): Thread | undefined =>
     threads.find((thread) => !used.has(thread.id) && test(thread));
   const rests = (thread: Thread): boolean =>
-    thread.state === 'idle' && data.workspaces.get(thread.id)?.state !== 'failed';
+    thread.state === 'idle' &&
+    !waitsForPerson(thread) &&
+    data.workspaces.get(thread.id)?.state !== 'failed';
 
   const waits = latest((thread) => thread.state !== 'running' && !rests(thread));
   if (waits !== undefined) {
-    add({ kind: waits.state === 'waiting' ? 'asks' : 'failed', threadId: waits.id });
+    add({ kind: waitsForPerson(waits) ? 'asks' : 'failed', threadId: waits.id });
   }
   const standing = (id: string): PullRequestGlyph | undefined =>
     pullOnLine(data.pullRequests.get(id), data.workspaces.get(id));

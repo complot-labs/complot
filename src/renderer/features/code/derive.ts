@@ -6,8 +6,10 @@ import type { ThreadWorkspace } from '../../../shared/code';
 import type { PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
-import type { Thread } from '../../../shared/sessions';
+
+import { type Thread, waitsForPerson } from '../../../shared/sessions';
 import { nextOfSummary } from '../ship/pr/next';
+
 import type { CodeData, PullRequestGlyph, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
@@ -22,7 +24,7 @@ export type Attention = 'needs' | 'working' | null;
 
 export function attentionOf(thread: Thread, workspace: ThreadWorkspace | undefined): Attention {
   if (thread.archivedAt !== null) return null;
-  if (thread.state === 'waiting' || thread.state === 'failed' || workspace?.state === 'failed') {
+  if (waitsForPerson(thread) || thread.state === 'failed' || workspace?.state === 'failed') {
     return 'needs';
   }
   if (thread.state === 'running' || workspace?.state === 'preparing') return 'working';

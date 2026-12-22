@@ -8,6 +8,8 @@ export const agentStrings = defineStrings({
     rememberUndone: (text: string) => `Forgot: ${text}`,
     forgot: (text: string) => `Forgot: ${text}`,
     questionOpen: (text: string) => `Waiting for your answer: ${text}`,
+    /** The person's side of a page asked for before the app was closed, handed back. */
+    pageHandedBack: 'Page handed back',
     questionAnswered: (text: string, answer: string) => `Answered · ${text} · ${answer}`,
     questionDismissed: (text: string) => `Not answered: ${text}`,
     answerLabel: 'Answer',
@@ -132,6 +134,7 @@ export const agentStrings = defineStrings({
     rememberUndone: (text: string) => `Olvidado: ${text}`,
     forgot: (text: string) => `Olvidado: ${text}`,
     questionOpen: (text: string) => `Esperando respuesta: ${text}`,
+    pageHandedBack: 'Página devuelta',
     questionAnswered: (text: string, answer: string) => `Respondido · ${text} · ${answer}`,
     questionDismissed: (text: string) => `Sin respuesta: ${text}`,
     answerLabel: 'Responder',
