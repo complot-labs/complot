@@ -7,13 +7,20 @@ import type { CodeResult, GoalTask } from '../../shared/goals';
 import { quoted } from '../agents/framing';
 
 /** A result as the next task gets it: long enough to work from, short enough to pay for. */
-export const RESULT_FOR_TASK = 4000;
+export const RESULT_FOR_TASK = 8000;
 /** A result as the chief reads it. */
-export const RESULT_FOR_CHIEF = 3000;
+export const RESULT_FOR_CHIEF = 6000;
 
+/**
+ * Cut in its middle: a report closes with its verdict, and a chief that got one without it asked
+ * again and went looking for the rest on the disk.
+ */
 function clip(text: string, limit: number): string {
   const trimmed = text.trim();
-  return trimmed.length <= limit ? trimmed : `${trimmed.slice(0, limit - 1)}… (cut)`;
+  if (trimmed.length <= limit) return trimmed;
+  const end = Math.floor(limit / 3);
+  const left = trimmed.length - limit;
+  return `${trimmed.slice(0, limit - end)}\n… (${left} characters left out) …\n${trimmed.slice(-end)}`;
 }
 
 const list = (names: readonly string[], limit = 12): string =>
@@ -117,7 +124,7 @@ export function planTaskForModel(input: TaskForModel): string {
           ...input.from.map((given) => resultBlock(given, RESULT_FOR_TASK)),
           '',
         ]),
-    `(${input.chief} leads the agents here; this is one task of the plan "${input.goal}". Do only this task. Your final message in this turn is its result: what you found or made, where it is, and anything that is not done.)`,
+    `(${input.chief} leads the agents here; this is one task of the plan "${input.goal}". Do only this task. Your final message in this turn is its result: the outcome first, in a line or two, then what you found or made, where it is, and anything that is not done.)`,
   ].join('\n');
 }
 
@@ -202,7 +209,7 @@ export function wakeForModel(input: WakeInput): string {
   out.push('');
   if (input.read.length > 0) {
     out.push(
-      'Read each result against what done means. One that does not hold: change_plan send_back, with what to fix. One that holds needs no call.',
+      'Read each result against what done means. One that does not hold: change_plan send_back, with what to fix. One that holds needs no call. Judge from what is here, opening no files: what you still need to know, ask with send_back.',
     );
   }
   if (input.failed.length > 0 || input.stuck.length > 0) {

@@ -790,7 +790,11 @@ export class CodeService {
         pending === null
           ? ''
           : subjectOf(pending.text, pending.attachments, this.#o.language()).trim();
-      const subject = asked !== '' ? asked : (sessions.thread({ id: threadId })?.title ?? '');
+      const title = sessions.thread({ id: threadId })?.title ?? '';
+      // An agent gives its thread a name, and its message opens with whatever its owner has to
+      // know: the branch is the work's name, never those words.
+      const byName = pending?.origin !== undefined && title.trim() !== '';
+      const subject = asked === '' || byName ? title : asked;
       const naming = sessions
         .generate({ purpose: 'branchName', input: subject.slice(0, 4000), cwd: project.path })
         .then(

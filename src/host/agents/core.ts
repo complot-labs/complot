@@ -1053,8 +1053,9 @@ export class AgentsCore {
     const created = await this.create({
       name: input.name === null || input.name.trim() === '' ? words.chiefName : input.name,
       role: words.chiefRole,
-      color: null,
-      faceSeed: null,
+      // The star the app introduces it with.
+      color: 'amber',
+      faceSeed: 'star:2',
       instructions: words.chiefInstructions,
       providerId: input.providerId,
       controls,

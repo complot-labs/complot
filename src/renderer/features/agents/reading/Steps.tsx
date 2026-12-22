@@ -282,7 +282,6 @@ function EntryRows({
 /** The group, closed: what was done, then how long it took. Opens to its rows. */
 function SettledSteps({ row }: { readonly row: WorkRowData }) {
   const r = useStrings(readingStrings);
-  const s = useStrings(agentsStrings);
   const { iconOf } = useRoom();
   const [chosen, setChosen] = useToggle(row.key);
   const { sites, keyOf, label } = useShape(row.nodes);
@@ -310,7 +309,7 @@ function SettledSteps({ row }: { readonly row: WorkRowData }) {
       </div>
     );
   }
-  const summary = summaryWords(phrases, r) ?? s.actWorking;
+  const summary = summaryWords(phrases, r) ?? r.stepsBehind(entries.length);
   const first = phrases[0];
   const site = first?.kind === 'browse' && first.things.length === 1 ? first.things[0] : undefined;
   const icon = site === undefined ? null : (iconOf?.(site) ?? null);
