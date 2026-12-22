@@ -49,8 +49,8 @@ export function Dialog({
   className,
 }: DialogProps) {
   useModalFlag(open);
-  const panel = useRef<HTMLDivElement>(null);
   const place = useOverMain(open, size === 'lg');
+  const panel = useRef<HTMLDivElement>(null);
   return (
     <Base.Root
       open={open}
