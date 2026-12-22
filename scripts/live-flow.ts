@@ -26,6 +26,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 import { serveShop, shopSwitch } from './lib/standin-shop.ts';
 
@@ -271,9 +272,11 @@ async function openScout(): Promise<boolean> {
 async function createScout(): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill('Scout');
-  await form.getByLabel('Role', { exact: true }).fill('Shops on the web for the person');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, {
+    name: 'Scout',
+    role: 'Shops on the web for the person',
+    say: 'Be brief.',
+  });
   await pickModel(form);
   if (values.model === undefined) return;
   stepStart = turnsRecorded();
@@ -442,8 +445,7 @@ try {
   // At the level that asks nothing: a clear task on stand-in sites runs with no card.
   if (steps.includes('free')) {
     if (!(await openScout())) await createScout();
-    const control = page.locator('[data-control="details"]');
-    if ((await control.getAttribute('aria-pressed')) !== 'true') await control.click();
+    await showPanelTab(page, 'details');
     const permission = page.locator('[data-section="permission"]');
     await permission.waitFor();
     await permission.evaluate((element) => element.scrollIntoView({ block: 'start' }));

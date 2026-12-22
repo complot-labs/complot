@@ -58,13 +58,13 @@ export function NeedsScreen() {
   return (
     <div className="nd-screen" data-screen="needs">
       <header className="ag-head ui-glass" data-weight="bar">
-        <h1 className="ag-head-name">{s.needsYou}</h1>
+        <h1 className="ag-head-name">{s.needsYou(items.length)}</h1>
       </header>
       {items.length === 0 ? (
         <EmptyState icon="list-checks" line={s.needsNothing} />
       ) : (
         <ScrollArea className="nd-scroll" fade>
-          <ul className="nd-list" aria-label={s.needsYou}>
+          <ul className="nd-list" aria-label={s.needsYou(items.length)}>
             {items.map((item) => {
               const agent = agentOf(state, item.agentId);
               if (agent === null) return null;

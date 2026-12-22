@@ -189,7 +189,6 @@ function RosterRow({ agent, state, wait, before, after, drag, onDrag, onDropped 
         : 'before'
       : undefined;
 
-  // Searching, its neighbors are not the ones of the list: it is moved where it stands whole.
   const menu = (
     <AgentMenuItems agent={agent}>
       {before !== null && (
@@ -310,7 +309,7 @@ function freshJob(agent: Agent, thread: Thread | null): string | null {
   return thread.updatedAt - agent.createdAt < HELLO_MS ? agent.role : null;
 }
 /** The hello of a new agent is over by then, on the slowest tool. */
-const HELLO_MS = 90_000;
+const HELLO_MS = 60_000;
 
 function RosterSkeleton() {
   return (
@@ -470,7 +469,7 @@ export function AgentsSidebar() {
             {state.agents.length > 0 && (
               <Row
                 icon="list-checks"
-                title={s.needsYou}
+                title={s.needsYou(waiting)}
                 selected={screen === 'needs'}
                 trailing={
                   <span

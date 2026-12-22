@@ -34,6 +34,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir, tempDataDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
@@ -79,7 +80,6 @@ const { voiceStrings } = await import('../src/renderer/features/voice/strings.ts
 const { viewerStrings } = await import('../src/renderer/features/dock/viewer/strings.ts');
 const { updateStrings } = await import('../src/renderer/features/updates/strings.ts');
 const { threadStrings } = await import('../src/renderer/features/thread/strings.ts');
-const { agentsStrings } = await import('../src/renderer/features/agents/strings.ts');
 const { chiefStrings } = await import('../src/renderer/features/agents/chief/strings.ts');
 const { codexStrings } = await import('../src/host/sessions/drivers/codex/strings.ts');
 const { shipStrings } = await import('../src/renderer/features/ship/strings.ts');
@@ -93,7 +93,6 @@ const voice = voiceStrings[LANGUAGE];
 const viewer = viewerStrings[LANGUAGE];
 const updates = updateStrings[LANGUAGE];
 const thread = threadStrings[LANGUAGE];
-const agentWords = agentsStrings[LANGUAGE];
 const chief = chiefStrings[LANGUAGE];
 const codex = codexStrings[LANGUAGE];
 const ship = shipStrings[LANGUAGE];
@@ -914,9 +913,7 @@ await act('take-over', { settings: { 'workspace.section': 'agents' } }, async ()
       await page.locator('[data-action="new-agent"]').first().click();
       const form = page.locator('[data-form="create-agent"]');
       await form.waitFor();
-      await form.getByLabel(agentWords.fieldName, { exact: true }).fill(name);
-      await form.getByLabel(agentWords.fieldRole, { exact: true }).fill(role);
-      await form.getByLabel(agentWords.fieldInstructions).fill(`You are ${name}. Be brief.`);
+      await fillAgent(form, { name: name, role: role, say: `You are ${name}. Be brief.` });
       await form.locator(`button[data-body="${body}"]`).click();
       await form.locator(`button[data-color="${color}"]`).click();
       await form.locator('[data-action="create"]').click();

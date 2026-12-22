@@ -10,7 +10,7 @@ export const agentsStrings = defineStrings({
     searchAgents: 'Search',
     clearSearch: 'Clear the search',
     noMatches: (query: string) => `No agent matches “${query}”`,
-    needsYou: 'Needs you',
+    needsYou: (_count: number) => 'Needs you',
     needsCount: (count: number) =>
       count === 1 ? '1 thing waits for you' : `${count} things wait for you`,
     needsNothing: 'Nothing waits for you',
@@ -288,20 +288,6 @@ export const agentsStrings = defineStrings({
     faceDone: 'Finished · new messages',
 
     // Suggestions
-    suggestInstructions: (sentence: string) => `Start on: ${sentence}`,
-    suggestInstructionsSend:
-      'Start on what your instructions say. Tell me your first step before you take it.',
-    suggestFolder: (folder: string) => `Look at ${folder} and tell me what is in it`,
-    suggestRoutine: 'Set up a routine for something you should do regularly',
-    suggestRoutineSend:
-      'Suggest one thing you should do for me on a schedule, and set it up as a routine once I agree',
-    suggestBrowser: 'Open a page in your browser and tell me what you see',
-    suggestBrowserSend:
-      'Open a page in your browser that is useful for your job and tell me what you see there',
-    suggestMemory: 'Tell me what you remember about me',
-    suggestAbilities: 'Tell me what you can do here',
-    suggestAbilitiesSend:
-      'Tell me in a few lines what you can do here and what you would need from me',
 
     // The agent's browser
     whatFirst: (name: string) => `What should ${name} start with?`,
@@ -629,7 +615,7 @@ export const agentsStrings = defineStrings({
     searchAgents: 'Buscar',
     clearSearch: 'Borrar la búsqueda',
     noMatches: (query: string) => `Ningún agente coincide con «${query}»`,
-    needsYou: 'Requiere atención',
+    needsYou: (count: number) => (count > 1 ? 'Requieren atención' : 'Requiere atención'),
     needsCount: (count: number) => (count === 1 ? '1 cosa pendiente' : `${count} cosas pendientes`),
     needsNothing: 'Nada pendiente',
     needsOpen: 'Abrir',
@@ -889,20 +875,6 @@ export const agentsStrings = defineStrings({
     faceSleeping: 'Durmiendo hasta que se renueve el límite de su plan',
     faceSleepingUntil: (time: string) => `Durmiendo hasta ${time}`,
     faceDone: 'Terminó · mensajes nuevos',
-
-    suggestInstructions: (sentence: string) => `Empieza con: ${sentence}`,
-    suggestInstructionsSend:
-      'Empieza con lo que dicen tus instrucciones. Dime tu primer paso antes de darlo.',
-    suggestFolder: (folder: string) => `Mira ${folder} y dime qué contiene`,
-    suggestRoutine: 'Prepara una rutina para algo que debas hacer con regularidad',
-    suggestRoutineSend:
-      'Propón una cosa que debas hacer por mí con un horario y créala como rutina cuando yo acepte',
-    suggestBrowser: 'Abre una página en tu navegador y dime qué ves',
-    suggestBrowserSend:
-      'Abre en tu navegador una página útil para tu trabajo y dime qué ves en ella',
-    suggestMemory: 'Dime qué recuerdas de mí',
-    suggestAbilities: 'Dime qué puedes hacer aquí',
-    suggestAbilitiesSend: 'Dime en pocas líneas qué puedes hacer aquí y qué necesitarías de mí',
 
     whatFirst: (name: string) => `¿Con qué empieza ${name}?`,
     moreActions: 'Más',

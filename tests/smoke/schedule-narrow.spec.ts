@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.ts';
 
@@ -73,9 +74,7 @@ test('at 720 × 600 the routine form has its room and Before keeps each sentence
     await test.step('the panel’s routine form is a dialog with the room the window has', async () => {
       await page.locator('[data-action="new-agent"]').click();
       const create = page.locator('[data-form="create-agent"]');
-      await create.getByLabel('Nombre', { exact: true }).fill('Keeper');
-      await create.getByLabel('Rol', { exact: true }).fill('Lleva las cuentas');
-      await create.getByLabel('Instrucciones').fill('Ser breve.');
+      await fillAgent(create, { name: 'Keeper', role: 'Lleva las cuentas', say: 'Ser breve.' });
       await create.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await expect(page.locator('.ag-room[data-busy]')).toHaveCount(0, { timeout: 90_000 });

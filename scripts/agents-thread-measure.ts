@@ -16,6 +16,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, processMemory, ROOT, removeDir } from './lib/app.ts';
 import { machineLoad } from './lib/measure.ts';
 
@@ -50,9 +51,7 @@ async function makeAgent(page: Page, name: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill('Watches orders');
-  await form.getByLabel('Instructions').fill(`You are ${name}. Be brief.`);
+  await fillAgent(form, { name: name, role: 'Watches orders', say: `You are ${name}. Be brief.` });
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector('.ag-room[data-busy]', { timeout: 15_000 }).catch(() => undefined);

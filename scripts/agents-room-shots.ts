@@ -14,6 +14,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandInShop, serveShop, shopSwitch } from './lib/standin-shop.ts';
 
@@ -185,9 +186,11 @@ for (const [theme, language] of pairs) {
     await resize(app, 1280, 800);
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel(w.name, { exact: true }).fill('Scout');
-    await form.getByLabel(w.role, { exact: true }).fill(language === 'es' ? 'Compras' : 'Shopping');
-    await form.getByLabel(w.instructions).fill('Be brief.');
+    await fillAgent(form, {
+      name: 'Scout',
+      role: language === 'es' ? 'Compras' : 'Shopping',
+      say: 'Be brief.',
+    });
     await form.locator('[data-action="create"]').click();
     await page.locator('.ag-head-name').waitFor();
     await idle(page);
@@ -266,7 +269,7 @@ for (const [theme, language] of pairs) {
     await resize(app, 1280, 800);
 
     // 3. A routine run four times with nothing to tell.
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     await page
       .locator('[data-section="routines"]')
       .evaluate((element) => element.scrollIntoView({ block: 'start' }));
@@ -291,7 +294,7 @@ for (const [theme, language] of pairs) {
         .catch(() => undefined);
       await idle(page);
     }
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     if (values.dump) say(`after the routine:\n${await rows(page)}`);
     for (const size of [
       [1280, 800],

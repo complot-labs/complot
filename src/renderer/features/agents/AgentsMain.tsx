@@ -74,7 +74,7 @@ function AgentsBreadcrumb() {
     screen === 'schedule'
       ? w.schedule
       : screen === 'needs'
-        ? s.needsYou
+        ? s.needsYou(team.attention.items.length)
         : (room?.name ?? agent?.name ?? null);
 
   useEffect(() => {

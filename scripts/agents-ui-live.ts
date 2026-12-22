@@ -14,6 +14,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -130,9 +131,11 @@ try {
   await list.waitFor({ state: 'hidden' });
   await form.waitFor();
 
-  await form.getByLabel('Name').fill('Pilot');
-  await form.getByLabel('Role').fill('Live check');
-  await form.getByLabel('Instructions').fill('Answer in at most five words. Use no tools.');
+  await fillAgent(form, {
+    name: 'Pilot',
+    role: 'Live check',
+    say: 'Answer in at most five words. Use no tools.',
+  });
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
   await shot('live-01-create');
 

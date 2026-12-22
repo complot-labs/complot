@@ -53,7 +53,7 @@ export const makeStrings = defineStrings({
     prices2: 'Which one is the cheapest today, delivery included?',
     prices3: 'Look again every morning and tell me only what changed',
 
-    newsRule: 'Tell me only what is new since the last time, with the links.',
+    newsRule: 'Tell me only what is new since the last time, with the links',
     news1: 'What is new today, in five lines with links?',
     news2: 'Find two sources that disagree and say why',
     news3: 'Every weekday at 8, send me the headlines',
@@ -63,7 +63,7 @@ export const makeStrings = defineStrings({
     writing2: 'Make this shorter without losing anything: I will paste it',
     writing3: 'Give me ten titles for my next piece',
 
-    socialRule: 'Show me a post before it is published.',
+    socialRule: 'Show me a post before it is published',
     social1: 'Draft five posts for this week',
     social2: 'What worked best last month, and why?',
     social3: 'Make a calendar for the next two weeks',
@@ -79,7 +79,7 @@ export const makeStrings = defineStrings({
     travel2: 'Plan three days with places close to each other',
     travel3: 'What do I need before I leave?',
 
-    studyRule: 'Explain in small steps and end with a question for me.',
+    studyRule: 'Explain in small steps and end with a question for me',
     study1: 'Explain it to me as if I had never heard of it',
     study2: 'Ask me ten questions and correct my answers',
     study3: 'Make a plan for the next four weeks',
@@ -151,7 +151,7 @@ export const makeStrings = defineStrings({
     prices2: '¿Cuál es el más barato hoy, con el envío?',
     prices3: 'Mira de nuevo cada mañana y dime solo lo que cambió',
 
-    newsRule: 'Dime solo lo nuevo desde la última vez, con los enlaces.',
+    newsRule: 'Dime solo lo nuevo desde la última vez, con los enlaces',
     news1: '¿Qué hay de nuevo hoy, en cinco líneas con enlaces?',
     news2: 'Encuentra dos fuentes que no coincidan y di por qué',
     news3: 'Cada día hábil a las 8, envíame los titulares',
@@ -161,7 +161,7 @@ export const makeStrings = defineStrings({
     writing2: 'Acorta esto sin perder nada: ahora lo pego',
     writing3: 'Dame diez títulos para mi próximo texto',
 
-    socialRule: 'Muéstrame una publicación antes de publicarla.',
+    socialRule: 'Muéstrame una publicación antes de publicarla',
     social1: 'Redacta cinco publicaciones para esta semana',
     social2: '¿Qué funcionó mejor el mes pasado y por qué?',
     social3: 'Arma un calendario para las próximas dos semanas',
@@ -177,7 +177,7 @@ export const makeStrings = defineStrings({
     travel2: 'Planea tres días con lugares cercanos entre sí',
     travel3: '¿Qué necesito antes de salir?',
 
-    studyRule: 'Explica en pasos pequeños y termina con una pregunta para mí.',
+    studyRule: 'Explica en pasos pequeños y termina con una pregunta para mí',
     study1: 'Explícamelo como si nunca hubiera oído de esto',
     study2: 'Hazme diez preguntas y corrige mis respuestas',
     study3: 'Haz un plan para las próximas cuatro semanas',
@@ -195,10 +195,10 @@ export const makeStrings = defineStrings({
     anyRule: 'Pregúntame cuando algo no esté claro. Di primero qué encontraste y después cómo.',
     any1: 'Dime tu primer paso y después dalo',
     any2: '¿Qué necesitas de mí para hacerlo bien?',
-    any3: 'Hazlo cada mañana hábil y dime qué cambió',
+    any3: 'Hazlo cada día hábil por la mañana y dime qué cambió',
 
     chief1: 'Pregúntame a qué me dedico y propón un equipo',
-    chief2: 'Cada mañana hábil, dime qué me necesita',
+    chief2: 'Cada día hábil por la mañana, dime qué me necesita',
     chief3: '¿Qué puedo encargarle hoy al equipo?',
   },
 });
