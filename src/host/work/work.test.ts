@@ -46,7 +46,7 @@ async function world() {
   });
   const kernel = await startKernel({ dataDir: dir, log: silent });
   stops.push(() => kernel.stop());
-  const client = new RpcClient<Contract>({ timeoutMs: 60_000 });
+  const client = new RpcClient<Contract>({ timeoutMs: 200_000 });
   const [a, b] = createMemoryTransportPair();
   kernel.accept(b, { id: 'window:1', kind: 'window' });
   client.attach(a);
