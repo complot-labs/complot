@@ -806,8 +806,9 @@ describe('code over RPC', { timeout: 120_000 }, () => {
 
     send.mockRejectedValueOnce(new Error('Not now'));
     const started = await start(client, project.id, 'worktree', 'Add a health check');
+    // Said once its copy is taken away: what the person picks then is not undone behind them.
     const failed = await seen.workspace(started.thread.id, ({ state }) => state === 'failed');
-    expect(failed.pending?.text).toBe('Add a health check');
+    expect(failed).toMatchObject({ folder: null, pending: { text: 'Add a health check' } });
     // Tried again, it goes once.
     await client.call('code.resolveWorkspace', { threadId: started.thread.id, workspace: 'root' });
     await seen.thread(started.thread.id, (item) => item.state === 'idle' && item.unread);

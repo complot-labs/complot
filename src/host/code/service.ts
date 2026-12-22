@@ -377,10 +377,14 @@ export class CodeService {
    * more, so an app that stops in between never sends it twice. The window hears that last, when
    * the engine has said the rest: the message, the thread's name, that it works. Heard before,
    * the thread stood there for a moment without its words and without its sign.
+   *
+   * What does not go waits again. `refused`: what the thread is then; one whose copy is still to
+   * be taken away stays `preparing` until that is done, and says its failure itself.
    */
   async #give(
     workspace: ThreadWorkspace,
     message: PendingMessage | null,
+    refused: 'failed' | 'preparing' = 'failed',
   ): Promise<ThreadWorkspace> {
     const { threadId } = workspace;
     let left = message;
@@ -393,14 +397,16 @@ export class CodeService {
         });
       }
     } catch (error) {
-      // What did not go waits where it was, with the reason, for the person to try again.
       const now = this.#stopped ? null : this.#store.workspace(threadId);
       if (now !== null) {
-        const failure: WorkspaceFailure = {
-          code: error instanceof RpcError ? error.code : 'code.failed',
-          message: errorText(error),
-        };
-        this.#save({ ...now, state: 'failed', step: null, failure, pending: left });
+        const failure: WorkspaceFailure | null =
+          refused === 'preparing'
+            ? null
+            : {
+                code: error instanceof RpcError ? error.code : 'code.failed',
+                message: errorText(error),
+              };
+        this.#save({ ...now, state: refused, step: null, failure, pending: left });
       }
       throw error;
     } finally {
@@ -408,7 +414,7 @@ export class CodeService {
       const now = this.#stopped ? null : this.#store.workspace(threadId);
       if (now !== null) this.#o.emit('workspaceChanged', now);
     }
-    return this.#store.workspace(threadId) ?? workspace;
+    return (this.#stopped ? null : this.#store.workspace(threadId)) ?? workspace;
   }
 
   #require(threadId: string): ThreadWorkspace {
@@ -919,9 +925,10 @@ export class CodeService {
       preparation.handed = true;
       const given = { ...this.#require(threadId), step: null, failure: null };
       const ready = Promise.resolve(branch).then(() => {
+        if (this.#stopped) return;
         const now = this.#store.workspace(threadId);
         // The thread may be gone by now, or its message may not have reached the tool.
-        if (now?.state !== 'preparing') return;
+        if (now?.state !== 'preparing' || now.pending !== null) return;
         this.#save({ ...now, state: 'ready' });
         this.#o.log.info('worktree ready', { threadId, ms: since() });
       });
@@ -934,7 +941,7 @@ export class CodeService {
           resetsAt: null,
         });
       }
-      await this.#give(given, first);
+      await this.#give(given, first, 'preparing');
       handed();
       await ready;
     } catch (error) {
@@ -942,6 +949,7 @@ export class CodeService {
       const cancelled = error instanceof Cancelled || signal.aborted;
       // A worktree that was made and then given up is brand new: nothing of the person's is in it.
       if (created !== null) await this.#discardWorktree(threadId, created.worktree.path);
+      if (this.#stopped) return;
       const failure: WorkspaceFailure = cancelled
         ? { code: 'code.cancelled', message: 'Stopped' }
         : {
@@ -1066,8 +1074,8 @@ export class CodeService {
         this.#o.log.warn('a discarded worktree was not removed', { error: errorText(error) });
       }
     }
-    const workspace = this.#store.workspace(threadId);
-    if (workspace === null || this.#stopped) return;
+    const workspace = this.#stopped ? null : this.#store.workspace(threadId);
+    if (workspace === null) return;
     const project =
       workspace.projectId === null
         ? null
