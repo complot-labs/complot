@@ -86,7 +86,10 @@ export interface OpenDeskTerminal {
 
 // ------------------------------------------------------- where things stand
 
-/** Rows and columns; a leaf is the id of a desk terminal, or `tab:<id>` of a side panel's tab. */
+/**
+ * Rows and columns; a leaf is the id of a desk terminal, or a tab of a project's side panel,
+ * `tab:<projectId>/<tabId>` (made and read by the side panel alone).
+ */
 export type DeskTree = string | DeskSplit;
 export interface DeskSplit {
   readonly dir: 'row' | 'col';

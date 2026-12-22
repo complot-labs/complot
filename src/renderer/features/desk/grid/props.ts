@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { DeskLayout } from '../../../../shared/desk';
 
 /**
@@ -36,6 +36,22 @@ export interface DeskLeaf {
   readonly closable?: boolean;
 }
 
+/** Where something let go now would land: beside a leaf, or on a page (one past the last: a new one). */
+export type DeskLanding =
+  | { readonly leaf: string; readonly zone: DeskZone }
+  | { readonly page: number };
+
+/** For something carried into the grid from outside it (a tab of the side panel). */
+export interface DeskGridHandle {
+  /**
+   * It is over this point of the window: draws where it would land, the page marks and `+`
+   * included, as for a leaf of the grid's own. Null: nowhere. With nothing open, page 0.
+   */
+  over(x: number, y: number): DeskLanding | null;
+  /** It was let go or taken back: nothing is drawn any more. */
+  out(): void;
+}
+
 export interface DeskGridProps {
   /** Names the screen; another one is another screen, without a slide between the two. */
   readonly place: string;
@@ -49,4 +65,5 @@ export interface DeskGridProps {
   readonly onClose: (id: string) => void;
   /** A leaf was let go over something outside the grid that takes it (the side panel). */
   readonly onLeave?: (id: string, over: Element) => boolean;
+  readonly handle?: Ref<DeskGridHandle>;
 }
