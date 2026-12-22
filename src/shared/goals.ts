@@ -133,6 +133,13 @@ export interface Goal {
   readonly held: { readonly error: string | null } | null;
   /** The chief is reading results now. */
   readonly reading: boolean;
+  /**
+   * What the chief's last word leaves for the person to answer or do, a line each, until they
+   * write in that conversation or say it is done (`settle`).
+   */
+  readonly needs: readonly string[];
+  /** The chief's last word in its conversation; `null` while there is none. */
+  readonly wordItemId: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly endedAt: number | null;
@@ -216,6 +223,8 @@ export interface GoalsDomain {
     };
     /** Stops every task that runs and ends the plan. What was made stays. */
     stop: { params: { readonly goalId: string }; result: Goal };
+    /** One thing the plan left for the person is done, or needs nothing any more. */
+    settle: { params: { readonly goalId: string; readonly need: string }; result: Goal };
     /** Asks the chief again to read the results it could not read (`held`). */
     readAgain: { params: { readonly goalId: string }; result: Goal };
     /** The person's answer to "start threads in this project?". A no stops the tasks that asked. */

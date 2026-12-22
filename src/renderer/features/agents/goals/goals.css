@@ -464,6 +464,10 @@
     padding: 0;
     list-style: none;
   }
+  /* On the first screen everything stands around its middle: a row is no wider than its words. */
+  .ag-first .gl-teams {
+    max-width: 480px;
+  }
   .gl-team {
     display: flex;
     align-items: center;

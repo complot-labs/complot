@@ -271,14 +271,18 @@ export default defineDomain('goals', {
       },
       waitOn: (thread) => plans.team.waitOn(thread),
       waitAfter: (thread, outcome) => plans.team.waitAfter(thread, outcome),
+      hasPlace: (work) => work.goalId === null || runner.hasPlace(),
       moved: (work) => {
         runner.workMoved(work);
+        // An agent goes on with a thread it had left: it is not the person's for now.
+        if (work.threadId !== null && handed?.has(work.threadId) === true) moreHanded();
         plans.attentionMoved();
         showWork(work);
       },
       ended: (work, result) => {
         plans.attentionMoved();
         showWork(work);
+        moreHanded();
         if (work.goalId !== null) {
           runner.workEnded(work, result);
           return;
@@ -306,7 +310,34 @@ export default defineDomain('goals', {
           .catch((error: unknown) => ctx.log.warn('work in Code was not told', { error }));
       },
     });
+    // ------------------------------------------ what waits to be taken home
+
     const places = ctx.service('work');
+    /** Threads whose work came back to the agent that asked for it, kept until one moves. */
+    let handed: ReadonlyMap<string, CodeWork> | null = null;
+    /** Neither the agent nor a plan that runs goes on with them: they are the person's. */
+    const handedNow = (): ReadonlyMap<string, CodeWork> => {
+      handed ??= new Map(
+        workStore
+          .answered()
+          .filter(({ goalId }) => goalId === null || runner.get(goalId)?.state !== 'running')
+          .map((work) => [work.threadId as string, work]),
+      );
+      return handed;
+    };
+    /** Which threads are the person's changed: each says it, and git is asked where it stands. */
+    const moreHanded = (): void => {
+      const before = handed ?? new Map<string, CodeWork>();
+      handed = null;
+      const now = handedNow();
+      const fresh = [...now.keys()].filter((id) => !before.has(id));
+      for (const id of [...before.keys()].filter((id) => !now.has(id)).concat(fresh)) {
+        places.tell(id);
+      }
+      if (fresh.length > 0) places.read(fresh);
+      plans.attentionMoved();
+    };
+    const states = new Map<string, Goal['state']>();
     const runner: GoalRunner = new GoalRunner({
       clock: realClock,
       log: ctx.log.child('plans'),
@@ -315,14 +346,24 @@ export default defineDomain('goals', {
       works,
       sessions,
       atOnce: () => ctx.settings.get('goals.atOnce'),
-      threadsAtOnce: () => ctx.settings.get('work.together') - places.atWork(),
+      mayTake: () => places.mayTake(),
+      passed: () => places.listsGo(),
       mayStart: (agentId, projectId) =>
         access.get(agentId).projects.some((entry) => entry.projectId === projectId),
       codeTool,
       widerThan,
       project,
-      changed: (goal) => ctx.emit('changed', goal),
-      removed: (id) => ctx.emit('removed', { id }),
+      changed: (goal) => {
+        ctx.emit('changed', goal);
+        const was = states.get(goal.id) ?? 'running';
+        states.set(goal.id, goal.state);
+        // Its threads are the person's once it is over, and the chief's again when it goes on.
+        if ((was === 'running') !== (goal.state === 'running')) moreHanded();
+      },
+      removed: (id) => {
+        states.delete(id);
+        ctx.emit('removed', { id });
+      },
       asksToAllow: (goal, _projectId, name) => {
         const chief = agents.get(goal.agentId);
         if (chief === null) return;
@@ -340,12 +381,42 @@ export default defineDomain('goals', {
       asksChanged: () => plans.attentionMoved(),
     });
 
-    places.share({ atWork: () => runner.threadsAtWork(), freed: () => runner.toolsChanged() });
-
     // What waits for the person in a plan is the chief's to say: a project to allow, and what a
     // thread of Code asks. What an agent asks is already said for that agent.
-    plans.addAttention(() =>
-      runner.waiting().flatMap((goal): AttentionItem[] => [
+    plans.addAttention(() => [
+      ...runner.owed().flatMap((goal) =>
+        goal.needs.map(
+          (need, index): AttentionItem => ({
+            key: `decide:${goal.id}:${need}`,
+            kind: 'decide',
+            agentId: goal.agentId,
+            threadId: goal.threadId,
+            itemId: goal.wordItemId ?? goal.itemId,
+            subjectId: `${goal.id}:${index}`,
+            since: goal.endedAt ?? goal.updatedAt,
+            text: need,
+          }),
+        ),
+      ),
+      ...[...handedNow().values()].flatMap((work): AttentionItem[] =>
+        work.threadId !== null &&
+        agents.get(work.agentId) !== null &&
+        places.isTheirs(work.threadId)
+          ? [
+              {
+                key: `ready:${work.threadId}`,
+                kind: 'ready',
+                agentId: work.agentId,
+                threadId: work.threadId,
+                itemId: null,
+                subjectId: work.threadId,
+                since: work.updatedAt,
+                text: words().ready(work.title, work.projectName),
+              },
+            ]
+          : [],
+      ),
+      ...runner.waiting().flatMap((goal): AttentionItem[] => [
         ...goal.asks.map((ask) => ({
           key: `approval:${goal.id}:${ask.projectId}`,
           kind: 'approval' as const,
@@ -373,7 +444,7 @@ export default defineDomain('goals', {
             : [],
         ),
       ]),
-    );
+    ]);
     plans.onToolsChange(() => {
       runner.toolsChanged();
       works.toolsChanged();
@@ -530,18 +601,52 @@ export default defineDomain('goals', {
         runner.agentChanged(id, agent);
       }),
     );
+    // Merged, sent, or read again by git: whether it still waits to be taken home.
+    offs.push(
+      ctx.listen('work.changed', ({ threadId }) => {
+        if (handedNow().has(threadId)) plans.attentionMoved();
+      }),
+    );
     offs.push(code.onTurn((event) => works.onTurn(event)));
     offs.push(
       ctx.listen('checks.changed', ({ threadId, turnId }) => works.onChecks(threadId, turnId)),
     );
-    offs.push(ctx.listen('code.workspaceChanged', (workspace) => works.onWorkspace(workspace)));
+    offs.push(
+      ctx.listen('code.workspaceChanged', (workspace) => {
+        works.onWorkspace(workspace);
+        if (handedNow().has(workspace.threadId)) plans.attentionMoved();
+      }),
+    );
     offs.push(
       sessions.subscribe((event) => {
         if (event.type === 'turnEnded') runner.turnEnded(event.outcome.threadId);
+        else if (event.type === 'itemsChanged') {
+          if (!runner.owesIn(event.threadId)) return;
+          // The person's own words, not what the app or another agent sends there.
+          const said = event.ops.find(
+            (op) => op.op === 'add' && op.item.kind === 'user' && (op.item.origin ?? null) === null,
+          );
+          if (said?.op === 'add') runner.personWrote(event.threadId, said.item.at);
+        } else if (event.type === 'threadRemoved') {
+          runner.personWrote(event.threadId, Number.POSITIVE_INFINITY);
+          if (handedNow().has(event.threadId)) moreHanded();
+        } else if (event.type === 'threadChanged' && handedNow().has(event.thread.id)) {
+          plans.attentionMoved();
+        }
       }),
     );
     runner.start();
     works.start();
+    // Every place taken is known now: lists may start theirs.
+    places.share({
+      claim: () => ({ atWork: runner.threadsAtWork(), wants: runner.wantsPlace() }),
+      freed: () => runner.toolsChanged(),
+      handed: (threadId) => handedNow().has(threadId),
+    });
+    ctx.afterLaunch(() => {
+      const ids = [...handedNow().keys()];
+      if (ids.length > 0) places.read(ids);
+    });
     ctx.onShutdown(() => {
       for (const off of offs.splice(0)) off();
       runner.stop();
@@ -586,6 +691,8 @@ export default defineDomain('goals', {
           ),
         ),
       stop: (params) => guard(() => runner.stopGoal(goalId(params))),
+      settle: (params) =>
+        guard(() => runner.settle(goalId(params), text(record(params).need, 'need', 400))),
       readAgain: (params) => guard(() => runner.readAgain(goalId(params))),
       allow: (params) =>
         guard(() => {

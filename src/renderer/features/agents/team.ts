@@ -62,7 +62,16 @@ export interface TeamState {
 
 const NOTHING_WAITS: AttentionList = {
   items: [],
-  counts: { question: 0, approval: 0, takeOver: 0, proposal: 0, routinePaused: 0, signedOut: 0 },
+  counts: {
+    question: 0,
+    approval: 0,
+    takeOver: 0,
+    proposal: 0,
+    routinePaused: 0,
+    signedOut: 0,
+    decide: 0,
+    ready: 0,
+  },
 };
 
 export const teamStore = createStore<TeamState>({
@@ -269,8 +278,10 @@ export function teamCount(
   agents: readonly Agent[],
   statuses: Readonly<Record<string, AgentStatus>>,
   attention: AttentionList,
+  /** Threads of Code the agents have at work. */
+  threads = 0,
 ): TeamCount {
-  let working = 0;
+  let working = threads;
   let failed = 0;
   let limited = 0;
   for (const agent of agents) {

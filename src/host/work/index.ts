@@ -35,6 +35,7 @@ export default defineDomain('work', {
       service.start(),
       // A plan that moved may have given a place back.
       ctx.listen('goals.changed', () => service.pump()),
+      ctx.listen('goals.removed', () => service.pump()),
       ctx.listen('hosting.pullRequestChanged', ({ threadId, pullRequest }) =>
         service.pullSeen(threadId, pullRequest),
       ),

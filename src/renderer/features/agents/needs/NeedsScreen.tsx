@@ -14,10 +14,11 @@ import { ScrollArea } from '../../../ui/ScrollArea';
 import { isPanelOpen, shell, useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
+import { openWaiting } from '../goals/open-work';
 import { openStage } from '../stage/stage';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
-import { openAt, useTeam } from '../team';
+import { useTeam } from '../team';
 import { plainLine } from '../text';
 import './needs.css';
 
@@ -28,6 +29,8 @@ const ACTS = {
   proposal: 'verbReview',
   routinePaused: 'needsOpen',
   signedOut: 'needsOpen',
+  decide: 'verbAnswer',
+  ready: 'verbReview',
 } as const satisfies Record<AttentionKind, keyof AgentsStrings>;
 
 function act(item: AttentionItem): void {
@@ -47,7 +50,13 @@ function act(item: AttentionItem): void {
     if (!isPanelOpen()) shell.togglePanel();
     return;
   }
-  openAt(item.agentId, item.threadId, item.itemId);
+  openWaiting(item);
+}
+
+/** What a plan left for the person was done elsewhere, or needs nothing any more. */
+function settle(item: AttentionItem): Promise<void> {
+  const [goalId = ''] = item.subjectId.split(':');
+  return host.call('goals.settle', { goalId, need: item.text }).then(() => undefined, fail);
 }
 
 export function NeedsScreen() {
@@ -86,6 +95,11 @@ export function NeedsScreen() {
                     </span>
                     <p className="nd-ask">{plainLine(item.text)}</p>
                   </span>
+                  {item.kind === 'decide' && (
+                    <Button size={28} data-action="settle" onClick={() => settle(item)}>
+                      {s.needsDone}
+                    </Button>
+                  )}
                   <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
                     {question ? s.verbAnswer : s[ACTS[item.kind]]}
                   </Button>

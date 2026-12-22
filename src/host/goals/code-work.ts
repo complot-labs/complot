@@ -74,6 +74,8 @@ export interface CodeWorksHost {
   /** What a thread's tool makes it wait for: now, and after a turn that ended so. */
   waitOn(thread: Thread): ToolWait | null;
   waitAfter(thread: Thread, outcome: TurnOutcome): ToolWait | null;
+  /** Whether one more thread may work now, for a work that gave its place back (`goOn`). */
+  hasPlace(work: CodeWork): boolean;
   /** It moved: it works, waits for the person, checks, waits for a reset. */
   moved(work: CodeWork): void;
   /** It is over. */
@@ -102,6 +104,8 @@ export class CodeWorks {
   readonly #timers = new Map<string, unknown>();
   /** Works whose thread was asking the person when the app closed: they go on by their press. */
   readonly #asked = new Set<string>();
+  /** Works that could go on and wait for a place, the one that waits longest first. */
+  readonly #inLine = new Set<string>();
   #off: (() => void) | null = null;
   #stopped = false;
 
@@ -229,6 +233,7 @@ export class CodeWorks {
     const work = this.#h.store.get(id);
     if (work === null || !this.isOpen(work)) return;
     this.#clear(id);
+    this.#inLine.delete(id);
     this.#save({ ...work, state: 'stopped' });
     if (work.threadId === null) return;
     const state = this.#h.sessions.thread({ id: work.threadId })?.state;
@@ -249,6 +254,7 @@ export class CodeWorks {
   holdOf(work: CodeWork): TaskHold | null {
     if (work.state === 'checking') return { kind: 'checks' };
     const thread = work.threadId === null ? null : this.#h.sessions.thread({ id: work.threadId });
+    if (this.#inLine.has(work.id)) return { kind: 'turn' };
     if (work.state === 'limited') {
       const wait = thread === null ? null : this.#h.waitOn(thread);
       return wait?.for === 'signIn'
@@ -450,6 +456,7 @@ export class CodeWorks {
     more: { readonly error?: string },
   ): void {
     this.#clear(work.id);
+    this.#inLine.delete(work.id);
     const ended = { ...work, state, until: null, error: more.error ?? null } as CodeWork;
     this.#h.store.save({ ...ended, updatedAt: this.#h.clock.now() });
     const facts =
@@ -492,11 +499,33 @@ export class CodeWorks {
     }
   }
 
-  /** What it waited for is over: it goes on where it stopped. A wait is never one of its tries. */
+  isInLine(): boolean {
+    return this.#inLine.size > 0;
+  }
+
+  /** A place came free: those that wait for one go on, as many as there is room for. */
+  goOn(): void {
+    for (const id of [...this.#inLine]) void this.#goOn(id);
+  }
+
+  /**
+   * What it waited for is over: it goes on where it stopped, once there is a place for it (it
+   * gave its own back). A wait is never one of its tries.
+   */
   async #goOn(id: string): Promise<void> {
     const work = this.#h.store.get(id);
-    if (work === null || work.state !== 'limited') return;
+    if (work === null || work.state !== 'limited') {
+      this.#inLine.delete(id);
+      return;
+    }
     this.#clear(id);
+    if (!this.#h.hasPlace(work)) {
+      if (this.#inLine.has(id)) return;
+      this.#inLine.add(id);
+      this.#h.moved(work);
+      return;
+    }
+    this.#inLine.delete(id);
     await this.#push(
       { ...work, pushes: work.pushes - 1 },
       'You could not take a turn for a while; now you can. Go on where you left off.',

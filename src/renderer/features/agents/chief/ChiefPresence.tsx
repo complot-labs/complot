@@ -12,6 +12,7 @@ import { shell, useSectionVisible } from '../../shell';
 import { agentColor } from '../colors';
 import '../goals/goals.css';
 import '../goals/StartedBy';
+import { useThreadsAtWork } from '../goals/store';
 import { faceStateOf } from '../model';
 import { wirePresence } from '../presence/store';
 import { selectAgent, useAgents, wireAgents } from '../store';
@@ -32,10 +33,11 @@ export function ChiefPresence() {
   }, []);
   // Where the Agents section is on screen, its tile and rows say what waits: no mark here too.
   const agentsShown = useSectionVisible('agents');
+  const threads = useThreadsAtWork();
   const chief = chiefOf(state);
   if (chief === null) return null;
   const status = state.statuses[chief.id];
-  const words = teamWords(state, team, s);
+  const words = teamWords(state, team, s, { threads });
   return (
     <IconButton
       className="ch-presence ui-glass"

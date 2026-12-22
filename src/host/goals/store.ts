@@ -63,6 +63,15 @@ export const goalsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // What a plan that ended leaves for the person (`needs`: JSON, a line each), and the item
+    // of the chief's last word.
+    name: 'goals-needs',
+    up: `
+      ALTER TABLE goals_goals ADD COLUMN needs TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE goals_goals ADD COLUMN word_item_id TEXT;
+    `,
+  },
 ];
 
 // ------------------------------------------------------------------- plans
@@ -129,6 +138,8 @@ interface GoalRow {
   wake: string | null;
   held: string | null;
   news: string;
+  needs: string;
+  word_item_id: string | null;
   created_at: number;
   updated_at: number;
   ended_at: number | null;
@@ -166,6 +177,8 @@ export class GoalStore {
       wake: row.wake === null ? null : (JSON.parse(row.wake) as Wake),
       held: row.held === null ? null : (JSON.parse(row.held) as GoalRecord['held']),
       news: JSON.parse(row.news) as string[],
+      needs: JSON.parse(row.needs) as string[],
+      wordItemId: row.word_item_id,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       endedAt: row.ended_at,
@@ -187,6 +200,16 @@ export class GoalStore {
     return rows.map((row) => this.#goal(row));
   }
 
+  /** Plans that ended and still leave something for the person, oldest first. */
+  owed(): GoalRecord[] {
+    const rows = this.#db
+      .prepare(
+        "SELECT * FROM goals_goals WHERE state != 'running' AND needs != '[]' ORDER BY ended_at",
+      )
+      .all() as unknown as GoalRow[];
+    return rows.map((row) => this.#goal(row));
+  }
+
   /** The latest plans, those that run first. */
   list(limit: number): GoalRecord[] {
     const rows = this.#db
@@ -204,12 +227,13 @@ export class GoalStore {
       this.#db
         .prepare(
           `INSERT INTO goals_goals (id, agent_id, thread_id, item_id, title, state, level, wake, held, news,
-             created_at, updated_at, ended_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             needs, word_item_id, created_at, updated_at, ended_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (id) DO UPDATE SET agent_id = excluded.agent_id, thread_id = excluded.thread_id,
              item_id = excluded.item_id, title = excluded.title, state = excluded.state,
              level = excluded.level,
              wake = excluded.wake, held = excluded.held, news = excluded.news,
+             needs = excluded.needs, word_item_id = excluded.word_item_id,
              updated_at = excluded.updated_at, ended_at = excluded.ended_at`,
         )
         .run(
@@ -223,6 +247,8 @@ export class GoalStore {
           goal.wake === null ? null : JSON.stringify(goal.wake),
           goal.held === null ? null : JSON.stringify(goal.held),
           JSON.stringify(goal.news),
+          JSON.stringify(goal.needs),
+          goal.wordItemId,
           goal.createdAt,
           goal.updatedAt,
           goal.endedAt,
@@ -313,6 +339,21 @@ export class CodeWorkStore {
 
   constructor(db: Database) {
     this.#db = db;
+  }
+
+  /** Threads whose latest work for an agent is over and came back. */
+  answered(): CodeWork[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT * FROM goals_code_work AS work
+         WHERE state = 'answered' AND thread_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM goals_code_work AS later
+           WHERE later.thread_id = work.thread_id AND later.id != work.id
+             AND later.created_at > work.created_at)
+         ORDER BY updated_at`,
+      )
+      .all() as unknown as WorkRow[];
+    return rows.map((row) => this.#work(row));
   }
 
   #work(row: WorkRow): CodeWork {

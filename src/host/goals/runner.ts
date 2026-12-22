@@ -25,6 +25,7 @@ import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
 import type { CodeWorks } from './code-work';
 import {
   codeTaskForModel,
+  needsIn,
   plannedForModel,
   planTaskForModel,
   type TaskForModel,
@@ -71,13 +72,15 @@ export interface RunnerHost {
   readonly store: GoalStore;
   readonly team: TeamPort;
   readonly works: CodeWorks;
-  readonly sessions: Pick<SessionsService, 'thread' | 'sendAndWait' | 'note'>;
+  readonly sessions: Pick<SessionsService, 'thread' | 'sendAndWait' | 'note' | 'items'>;
   readonly atOnce: () => number;
   /**
-   * How many threads of Code may work at once for plans: the one ceiling of lists and plans
-   * (`work.together`), less what lists have at work.
+   * One more thread of Code may work now: the one ceiling of lists and plans (`work.together`),
+   * and it is not a list's turn. A plain reading: it starts nothing.
    */
-  readonly threadsAtOnce: () => number;
+  readonly mayTake: () => boolean;
+  /** A thread of the plans could start and was not let: a place that is a list's is its to take. */
+  readonly passed: () => void;
   /** The person said this agent may start threads in that project. */
   mayStart(agentId: string, projectId: string): boolean;
   /**
@@ -109,6 +112,10 @@ export class GoalRunner {
   readonly #told = new Map<string, string>();
   /** Asks to allow a project that were said, by plan and project. */
   readonly #asked = new Set<string>();
+  /** Plans that ended and still leave something for the person. */
+  readonly #owed = new Map<string, GoalRecord>();
+  /** Works in Code whose tool is at its limit or signed out: they give their place back. */
+  readonly #limited = new Set<string>();
   readonly #pumping = new Set<string>();
   readonly #pumpAgain = new Set<string>();
   #timer: unknown = null;
@@ -122,8 +129,13 @@ export class GoalRunner {
 
   /** Picks up the plans a previous run left. */
   start(): void {
+    for (const goal of this.#h.store.owed()) this.#owed.set(goal.id, goal);
     for (const goal of this.#h.store.running()) {
       this.#running.set(goal.id, goal);
+      for (const { state, workId } of goal.tasks) {
+        const work = state === 'working' && workId !== null ? this.#h.works.get(workId) : null;
+        if (work?.state === 'limited') this.#limited.add(work.id);
+      }
       if (goal.wake === null) continue;
       // The chief's reading went with the app: it reads again what it had not finished.
       this.#edit(goal.id, (now) => ({ ...now, wake: null, tasks: untell(now.tasks) }));
@@ -189,6 +201,8 @@ export class GoalRunner {
       title: goal.title,
       state: goal.state,
       reading: goal.wake !== null,
+      needs: goal.needs,
+      wordItemId: goal.wordItemId,
       asks: this.#asksOf(goal),
       held: held !== null && held.until === null ? { error: held.error } : null,
       createdAt: goal.createdAt,
@@ -396,6 +410,8 @@ export class GoalRunner {
       wake: null,
       held: null,
       news: [],
+      needs: [],
+      wordItemId: null,
       createdAt: now,
       updatedAt: now,
       endedAt: null,
@@ -594,6 +610,53 @@ export class GoalRunner {
     return this.view(this.#require(goalId));
   }
 
+  // ------------------------------------------------ what a plan leaves behind
+
+  /** Plans that ended and wait for the person's word. */
+  owed(): Goal[] {
+    return [...this.#owed.values()].map((goal) => this.view(goal));
+  }
+
+  owesIn(threadId: string): boolean {
+    return [...this.#owed.values()].some((goal) => goal.threadId === threadId);
+  }
+
+  /** The person wrote in that conversation: the chief has the word again. */
+  personWrote(threadId: string, at: number): void {
+    for (const goal of [...this.#owed.values()]) {
+      if (goal.threadId === threadId && at >= (goal.endedAt ?? 0)) this.#owes(goal, []);
+    }
+  }
+
+  /** One of the things it left is done. */
+  settle(goalId: string, need: string): Goal {
+    const goal = this.#require(goalId);
+    if (goal.state !== 'running') {
+      this.#owes(
+        goal,
+        goal.needs.filter((entry) => entry !== need),
+      );
+    }
+    return this.view(this.#require(goalId));
+  }
+
+  #owes(before: GoalRecord, needs: readonly string[]): void {
+    if (this.#stopped || needs.length === before.needs.length) return;
+    const after = { ...before, needs, updatedAt: this.#h.clock.now() };
+    if (needs.length === 0) this.#owed.delete(after.id);
+    else this.#owed.set(after.id, after);
+    this.#h.store.save(after, before);
+    this.#tell(after);
+    this.#h.asksChanged();
+  }
+
+  /** The item of the chief's last words in a turn: where what it left for the person is read. */
+  #wordOf(threadId: string, turnId: string | null): string | null {
+    if (turnId === null) return null;
+    const { items } = this.#h.sessions.items({ threadId, beforeSeq: null, limit: 40 });
+    return items.findLast((item) => item.kind === 'text' && item.turnId === turnId)?.id ?? null;
+  }
+
   /** The person answered whether this chief may start threads in a project. */
   answered(goalId: string, projectId: string, yes: boolean): Goal {
     this.#require(goalId);
@@ -695,11 +758,20 @@ export class GoalRunner {
     this.#pumpAll(goal.id);
   }
 
-  /** Work in Code moved: what it waits for shows on its task. */
+  /**
+   * Work in Code moved: what it waits for shows on its task. One whose tool is at its limit gives
+   * its place back, and takes one again before it goes on (`CodeWorks.goOn`).
+   */
   workMoved(work: CodeWork): void {
     if (this.#stopped || work.goalId === null) return;
     const goal = this.#running.get(work.goalId);
-    if (goal !== undefined) this.#tell(goal);
+    if (goal === undefined) return;
+    const limited = work.state === 'limited';
+    const moved = limited !== this.#limited.has(work.id);
+    if (limited) this.#limited.add(work.id);
+    else this.#limited.delete(work.id);
+    this.#tell(goal);
+    if (moved) this.#pumpAll(goal.id);
   }
 
   /** Work in Code is over. */
@@ -709,6 +781,7 @@ export class GoalRunner {
     if (found === null || found.task.state !== 'working') return;
     const { goal, task } = found;
     const now = this.#h.clock.now();
+    this.#limited.delete(work.id);
     if (work.state === 'answered') {
       this.#task(goal.id, task.number, (before) => ({
         ...before,
@@ -730,14 +803,29 @@ export class GoalRunner {
     this.#pumpAll(goal.id);
   }
 
-  /** Threads of Code its tasks have at work now: the places they take under the shared ceiling. */
+  /**
+   * The places its threads of Code take under the shared ceiling. One that asks the person keeps
+   * its place, as in a list: it goes on the moment they answer. One whose tool cannot take a turn
+   * for hours gives it back.
+   */
   threadsAtWork(): number {
-    return this.#atWork('code');
+    let count = 0;
+    for (const goal of this.#running.values()) {
+      for (const task of goal.tasks) {
+        if (task.state !== 'working' || task.owner.kind !== 'code') continue;
+        if (task.workId === null || !this.#limited.has(task.workId)) count += 1;
+      }
+    }
+    return count;
   }
 
   /** A tool's sign-in, its plan's limit or a ceiling changed: what waited for it goes on. */
   toolsChanged(): void {
+    if (this.#stopped) return;
+    // What was started already goes on before anything new starts.
+    this.#h.works.goOn();
     for (const id of [...this.#running.keys()]) this.#pump(id);
+    if (this.wantsPlace()) this.#h.passed();
   }
 
   /** An agent's state moved: one that is free again, at its limit, or waits for the person. */
@@ -760,6 +848,9 @@ export class GoalRunner {
   /** An agent was changed or deleted. */
   agentChanged(id: string, agent: Agent | null): void {
     if (this.#stopped) return;
+    if (agent === null) {
+      for (const goal of [...this.#owed.values()]) if (goal.agentId === id) this.#owes(goal, []);
+    }
     for (const goal of [...this.#running.values()]) {
       if (goal.agentId === id && agent === null) void this.stopGoal(goal.id);
       else this.#pump(goal.id);
@@ -800,8 +891,11 @@ export class GoalRunner {
 
   /** The plan first; then the others, for whom a place may be free now. */
   #pumpAll(goalId: string): void {
+    // What was started already goes on before anything new starts.
+    this.#h.works.goOn();
     this.#pump(goalId);
     for (const id of [...this.#running.keys()]) if (id !== goalId) this.#pump(id);
+    if (this.wantsPlace()) this.#h.passed();
   }
 
   #startWhatCan(goalId: string): void {
@@ -832,6 +926,7 @@ export class GoalRunner {
   #pick(
     goal: GoalRecord,
     task: TaskRecord,
+    hasPlace: () => boolean = () => this.hasPlace(),
   ):
     | { readonly owner: TaskOwner; readonly passed: 'limited' | 'moved' | null }
     | { readonly hold: TaskHold }
@@ -846,7 +941,13 @@ export class GoalRunner {
           holds.push({ kind: 'allow', projectId: project.id, name: project.name });
           continue;
         }
-        if (this.#atWork('code') >= this.#h.threadsAtOnce()) return { hold: { kind: 'turn' } };
+        const wait = this.#codeWait(goal.agentId);
+        if (wait !== null) {
+          holds.push(wait);
+          passed = 'limited';
+          continue;
+        }
+        if (!hasPlace()) return { hold: { kind: 'turn' } };
       } else {
         const agent = this.#h.team.get(owner.agentId);
         if (agent === null) continue;
@@ -890,16 +991,47 @@ export class GoalRunner {
     );
   }
 
+  /** What a chief's threads of Code wait for, while one of them does: another would wait for it too. */
+  #codeWait(agentId: string): TaskHold | null {
+    for (const goal of this.#running.values()) {
+      if (goal.agentId !== agentId) continue;
+      for (const task of goal.tasks) {
+        if (task.workId === null || !this.#limited.has(task.workId)) continue;
+        const hold = this.#holdOf(goal, task);
+        if (hold?.kind === 'limit' || hold?.kind === 'signIn') return hold;
+      }
+    }
+    return null;
+  }
+
   /** Tasks of every plan that work now; one that waits for the person takes nobody's place. */
-  #atWork(kind: TaskOwner['kind'] | null = null): number {
+  #atWork(): number {
     let count = 0;
     for (const goal of this.#running.values()) {
       for (const task of goal.tasks) {
-        if (task.state !== 'working' || (kind !== null && task.owner.kind !== kind)) continue;
-        if (this.#holdOf(goal, task)?.kind !== 'person') count += 1;
+        if (task.state === 'working' && this.#holdOf(goal, task)?.kind !== 'person') count += 1;
       }
     }
     return count;
+  }
+
+  /** One more thread of Code may work now. */
+  hasPlace(): boolean {
+    return this.#h.mayTake();
+  }
+
+  /** A thread of Code would start, or go on, if there were a place for it. */
+  wantsPlace(): boolean {
+    if (this.#stopped) return false;
+    if (this.#h.works.isInLine()) return true;
+    for (const goal of this.#running.values()) {
+      for (const task of goal.tasks) {
+        if (task.state !== 'waiting' || blockersOf(goal.tasks, task).length > 0) continue;
+        const pick = this.#pick(goal, task, () => true);
+        if ('owner' in pick && pick.owner.kind === 'code') return true;
+      }
+    }
+    return false;
   }
 
   #begin(
@@ -1199,8 +1331,12 @@ export class GoalRunner {
       wakeFor(read) === 'end' &&
       unreadOf(read.tasks).length === 0 &&
       untoldOf(read.tasks).length === 0;
-    if (over) this.#finish(goalId, 'done');
-    else this.#pump(goalId);
+    if (over) {
+      this.#finish(goalId, 'done', {
+        needs: needsIn(outcome.text),
+        wordItemId: this.#wordOf(goal.threadId, outcome.turnId),
+      });
+    } else this.#pump(goalId);
   }
 
   /** Its turn failed: read again at the reset, once more by itself, then when the person asks. */
@@ -1231,10 +1367,15 @@ export class GoalRunner {
     this.#arm();
   }
 
-  #finish(goalId: string, state: 'done' | 'stopped'): GoalRecord {
+  #finish(
+    goalId: string,
+    state: 'done' | 'stopped',
+    word: Pick<GoalRecord, 'needs' | 'wordItemId'> = { needs: [], wordItemId: null },
+  ): GoalRecord {
     const now = this.#h.clock.now();
     const ended = this.#edit(goalId, (goal) => ({
       ...goal,
+      ...word,
       state,
       wake: null,
       held: null,
@@ -1244,10 +1385,12 @@ export class GoalRunner {
       ),
     }));
     this.#running.delete(goalId);
+    if (ended !== null && ended.needs.length > 0) this.#owed.set(goalId, ended);
     for (const key of [...this.#asked]) if (key.startsWith(`${goalId}:`)) this.#asked.delete(key);
     this.#h.asksChanged();
     for (const id of this.#h.store.trim()) {
       this.#told.delete(id);
+      this.#owed.delete(id);
       this.#h.removed(id);
     }
     return ended ?? this.#require(goalId);
@@ -1316,7 +1459,14 @@ export class GoalRunner {
   #reopen(goalId: string): void {
     if (this.#running.has(goalId)) return;
     this.#running.set(goalId, this.#require(goalId));
-    this.#edit(goalId, (now) => ({ ...now, state: 'running', endedAt: null }));
+    this.#owed.delete(goalId);
+    this.#edit(goalId, (now) => ({
+      ...now,
+      state: 'running',
+      endedAt: null,
+      needs: [],
+      wordItemId: null,
+    }));
   }
 
   #find(

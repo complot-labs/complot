@@ -18,6 +18,7 @@ import { fail, setPaused } from '../actions';
 import { agentPaint } from '../colors';
 import { openAgentDialog } from '../dialogs';
 import { DayPopover, useDay } from '../goals/DayPopover';
+import { useThreadsAtWork } from '../goals/store';
 import { useScreen } from '../place';
 import { type AgentsState, openCreate, selectAgent } from '../store';
 import { agentsStrings } from '../strings';
@@ -37,7 +38,16 @@ export function teamWords(
   state: AgentsState,
   team: TeamState,
   s: ChiefStrings,
-  { counted = true, parts: most = 2 }: { readonly counted?: boolean; readonly parts?: number } = {},
+  {
+    counted = true,
+    parts: most = 2,
+    threads = 0,
+  }: {
+    readonly counted?: boolean;
+    readonly parts?: number;
+    /** Threads of Code the agents have at work: they count as the team's. */
+    readonly threads?: number;
+  } = {},
 ): {
   readonly line: string;
   readonly needs: string | null;
@@ -46,7 +56,7 @@ export function teamWords(
   /** Nobody works, failed or is at a limit, and nothing waits. */
   readonly idle: boolean;
 } {
-  const count = teamCount(state.agents, state.statuses, team.attention);
+  const count = teamCount(state.agents, state.statuses, team.attention, threads);
   const needs = counted && count.needsYou > 0 ? s.teamNeedsYou(count.needsYou) : null;
   const parts: string[] = [];
   if (count.working > 0) parts.push(s.teamWorking(count.working));
@@ -191,12 +201,13 @@ export function ChiefTile({
   const [replacing, setReplacing] = useState(false);
   // What came of the work ends its line.
   const day = useDay();
+  const threads = useThreadsAtWork();
   const screen = useScreen();
   if (chief === null) return state.agents.length === 0 ? null : <ChiefInvite state={state} />;
 
   const status = state.statuses[chief.id];
   const done = day.filter((task) => task.state === 'done').length;
-  const words = teamWords(state, team, s, { counted: false, parts: done > 0 ? 1 : 2 });
+  const words = teamWords(state, team, s, { counted: false, parts: done > 0 ? 1 : 2, threads });
   // Where nothing else is to say, the day says it alone.
   const line = done > 0 && words.idle ? '' : words.line;
   const selected = screen === null && state.roomId === null && state.selectedId === chief.id;
