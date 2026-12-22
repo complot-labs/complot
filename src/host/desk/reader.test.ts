@@ -220,6 +220,9 @@ describe('what is not said', () => {
   it('a tool that says nothing is idle after its start, and calls nobody', () => {
     const { reader, heard } = listen('pi', 'a');
     vi.advanceTimersByTime(10_000);
+    expect(reader.reading.state).toBe('starting');
+    reader.up();
+    vi.advanceTimersByTime(4000);
     expect(reader.reading.state).toBe('idle');
     expect(heard.calls).toEqual([]);
   });
@@ -237,11 +240,19 @@ describe('what is not said', () => {
 
   it('a shell works while a command runs, and a tool in it speaks for itself', () => {
     const { reader, heard } = listen(null, 'a');
+    // One that is over at once never shows, and the sign of one that was stopped goes at once.
     reader.command(true);
+    vi.advanceTimersByTime(200);
+    reader.command(false);
+    vi.advanceTimersByTime(2000);
+    expect(heard.states).toEqual([]);
+    reader.command(true);
+    vi.advanceTimersByTime(300);
     reader.status(parseStatus('state=idle') as never);
     reader.status(parseStatus('state=working') as never);
     reader.status(parseStatus('state=clear') as never);
     reader.command(true);
+    vi.advanceTimersByTime(300);
     reader.command(false);
     expect(heard.states).toEqual(['working', 'idle', 'working', 'idle', 'working', 'idle']);
     expect(heard.calls).toEqual([]);

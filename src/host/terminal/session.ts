@@ -40,6 +40,8 @@ export type ProgramSignal =
   | { readonly type: 'resume'; readonly argv: readonly string[] | null }
   /** The person pressed Enter in it. */
   | { readonly type: 'entered' }
+  /** It wrote its first words: said once. */
+  | { readonly type: 'up' }
   /** It drew something: at most once every `DRAWN_MS`, only for a program that asked for it. */
   | { readonly type: 'drawn' };
 
@@ -92,6 +94,9 @@ export const STALE_PEER_MS = 10_000;
 export const RECENT_LINES = 80;
 /** A program that draws is told of at most this often. */
 export const DRAWN_MS = 250;
+/** Escape sequences: a new terminal starts with some of its own, before the program's words. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: they begin with one.
+const ESCAPES = /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\[[0-?]*[ -/]*[@-~]|.)/g;
 
 interface PeerState {
   ackSeq: number;
@@ -208,6 +213,7 @@ export class TerminalSession {
   #exitCode: number | null = null;
   #disposed = false;
   readonly #tellsDrawing: boolean;
+  #up = false;
   #drawnTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #exitWaiters: (() => void)[] = [];
 
@@ -481,6 +487,10 @@ export class TerminalSession {
   #onData(data: string): void {
     this.#seq += data.length;
     const end = this.#seq;
+    if (!this.#up && data.replace(ESCAPES, '').trim() !== '') {
+      this.#up = true;
+      this.#signal({ type: 'up' });
+    }
     if (this.#tellsDrawing && this.#drawnTimer === undefined) {
       this.#drawnTimer = setTimeout(() => {
         this.#drawnTimer = undefined;
