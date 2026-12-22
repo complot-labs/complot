@@ -240,7 +240,7 @@ describe('a store connected with an older app’s access token', () => {
     server.revokeTokens(DOMAIN);
     await test.say(agent.id, 'call app-shopify.list_products {}');
     const threadId = test.core.require(agent.id).mainThreadId as string;
-    expect(results(test.items(threadId)).at(-1)).toContain('Shopify no longer lets the app in');
+    expect(results(test.items(threadId)).at(-1)).toContain('Shopify stopped letting the app in');
     expect(test.core.apps.get(app.id)?.signIn?.state).toBe('lapsed');
   });
 });
