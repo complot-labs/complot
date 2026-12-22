@@ -56,6 +56,8 @@ const CARRY_AFTER = 6;
 const NUDGE = 16;
 /** The window is being sized while its last word of it is this fresh. */
 const WINDOW_REST_MS = 150;
+/** Longer than a dialog takes to go. */
+const KEYS_AGAIN_MS = 320;
 /** The ghost turns to the other side of the pointer this far from the window's edge. */
 const GHOST_ROOM = 300;
 
@@ -75,6 +77,9 @@ function looksOf({ layout, leaf }: DeskGridProps): Looks {
   }
   return { found, gone };
 }
+
+const keysAreNowhere = (): boolean =>
+  document.activeElement === null || document.activeElement === document.body;
 
 type Aim =
   | { readonly leaf: string; readonly zone: DeskZone | 'center' }
@@ -304,17 +309,19 @@ export function DeskGrid(props: DeskGridProps) {
     had.current = { wants, place };
     if (wants === null || element === null || scene === null) return;
     if (!onScreen.current) return;
-    const active = document.activeElement;
-    const lost = active === null || active === document.body;
+    // A question that was asked about it closes a moment later, and leaves the keys nowhere.
+    const later = setTimeout(() => {
+      if (onScreen.current && keysAreNowhere()) keysIn(wants);
+    }, KEYS_AGAIN_MS);
     const same = before !== null && before.wants === wants && before.place === place;
-    if (same && !lost) return;
-    if (!lost && active instanceof HTMLElement) {
-      const elsewhere = !element.contains(active);
-      // Someone writes somewhere else, or walks the page marks with the arrows.
-      if (elsewhere && active.closest('input, textarea, [contenteditable="true"]')) return;
-      if (active.closest('[role="tablist"]') !== null && element.contains(active)) return;
+    if (!same || keysAreNowhere()) {
+      const active = document.activeElement;
+      const field = active?.closest('input, textarea, [contenteditable="true"]') != null;
+      const marks = active?.closest('[role="tablist"]') != null;
+      // Unless someone writes somewhere else, or walks the page marks with the arrows.
+      if (!(element.contains(active) ? marks : field)) keysIn(wants);
     }
-    keysIn(wants);
+    return () => clearTimeout(later);
   }, [wants, place, scene]);
 
   // ------------------------------------------------------ what a hand can do
@@ -419,9 +426,10 @@ export function DeskGrid(props: DeskGridProps) {
     const { pointerId, clientX, clientY } = event;
     const onMove = (move: PointerEvent): void => {
       if (move.pointerId !== pointerId) return;
-      const held = (move.buttons & 1) === 1;
-      if (!held) stop();
-      if (!held) return;
+      if ((move.buttons & 1) === 0) {
+        stop();
+        return;
+      }
       if (Math.hypot(move.clientX - clientX, move.clientY - clientY) < CARRY_AFTER) return;
       stop();
       carry(id, pointerId, move.clientX, move.clientY);
@@ -448,7 +456,14 @@ export function DeskGrid(props: DeskGridProps) {
     const aim = aimAt(at.id, at.x, at.y);
     setLift((old) => (old !== null && sameAim(old.aim, aim) ? old : { id: at.id, aim }));
   }, [scene, lift?.id]);
-  useEffect(() => () => flight.current?.stop(), []);
+  // Whatever a hand is at when the grid goes is over, and what it had put aside is back.
+  useEffect(
+    () => () => {
+      flight.current?.stop();
+      sizing.current?.stop();
+    },
+    [],
+  );
 
   // A web page is a native view: it would be drawn over the ghost and over where it lands.
   const carrying = lift !== null;
