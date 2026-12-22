@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Item } from '../../../../shared/sessions';
 import { arrivalWords, helloOf, isArrival } from './hello';
 import { kindOf, NAMES } from './kinds';
-import { firstAsks, instructionsFrom, nameFor, roleFrom } from './propose';
+import {
+  firstAsks,
+  instructionsFrom,
+  nameFor,
+  type Proposal,
+  proposalOf,
+  roleFrom,
+} from './propose';
 
 describe('what a sentence is about', () => {
   it('reads the kind of work from its words, in both languages', () => {
@@ -60,6 +67,45 @@ describe('who is proposed for it', () => {
   it('offers three things for every kind', () => {
     expect(firstAsks('chief', 'es')).toHaveLength(3);
     expect(new Set(firstAsks('any', 'en')).size).toBe(3);
+  });
+});
+
+describe('what was sent', () => {
+  const how = { given: false, language: 'en', variation: 'ab12' } as const;
+  const asked = 'Keep my calendar clear on Fridays';
+  /** The agent the host makes of it, as the list brings it back. */
+  const made = ({ name, face }: Proposal) => ({ name, color: face.color, faceSeed: face.seed });
+
+  it('stands while the agent just made joins the list its proposal was worked out from', () => {
+    const sent = proposalOf(null, asked, [], how);
+    expect(sent.name).toBe('Theo');
+    expect(sent.face).toEqual({ seed: 'pill:ab12', color: 'teal' });
+    expect(sent.role).toBe('Keep my calendar clear on Fridays');
+
+    const grown = [made(sent)];
+    // Worked out again, the form would turn into somebody else under the eye.
+    const again = proposalOf(null, asked, grown, how);
+    expect(again.name).not.toBe(sent.name);
+    expect(again.face.color).not.toBe(sent.face.color);
+    expect(again.face.seed).not.toBe(sent.face.seed);
+
+    expect(proposalOf(sent, asked, grown, how)).toBe(sent);
+  });
+
+  it('is of one piece when Create is pressed before the words have rested', () => {
+    // The form still shows who the first words called for; what goes is all of the last ones.
+    const rested = proposalOf(null, 'Keep my', [], how);
+    const sent = proposalOf(null, asked, [], how);
+    expect(rested.name).toBe('Nico');
+    expect(proposalOf(sent, 'Keep my', [], how)).toBe(sent);
+  });
+
+  it('goes again as it was when it could not be made, and the words lead again once they change', () => {
+    const sent = proposalOf(null, asked, [], how);
+    // Another agent came meanwhile: the second press still sends what is on screen.
+    const other = [{ name: 'Theo', color: 'teal', faceSeed: 'pill:zz99' } as const];
+    expect(proposalOf(sent, asked, other, how)).toBe(sent);
+    expect(proposalOf(null, 'Answer my mail', other, how).name).toBe('Nina');
   });
 });
 
