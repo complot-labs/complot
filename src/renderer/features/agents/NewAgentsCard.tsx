@@ -8,6 +8,7 @@ import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../lib/settings';
 import { Segmented, SettingsCard, SettingsRow } from '../../ui';
+import { OpenSideProvider } from '../../ui/open-side';
 import type { ProviderPick } from '../composer';
 import { ControlSelect, offered } from '../settings/ControlSelect';
 import { rowDomId } from '../settings/RowView';
@@ -74,18 +75,24 @@ export function NewAgentsCard() {
                 },
               })}
         >
-          <ToolControls
-            scopeKey="agent:settings"
-            providers={providers}
-            provider={tool}
-            controls={controls}
-            onControlChange={(id, value) => {
-              if (chosen !== tool.id) void setSetting('agents.newProvider', tool.id).catch(fail);
-              keep(tool.id, { [id]: value });
-            }}
-            onProviderChange={pick}
-            text="ui"
-          />
+          {/* The look of the choices under it, and its box downward: up, it left the dialog. */}
+          <OpenSideProvider value="bottom">
+            <span className="settings-model">
+              <ToolControls
+                scopeKey="agent:settings"
+                providers={providers}
+                provider={tool}
+                controls={controls}
+                onControlChange={(id, value) => {
+                  if (chosen !== tool.id)
+                    void setSetting('agents.newProvider', tool.id).catch(fail);
+                  keep(tool.id, { [id]: value });
+                }}
+                onProviderChange={pick}
+                text="ui"
+              />
+            </span>
+          </OpenSideProvider>
         </SettingsRow>
       )}
       {tool !== null &&

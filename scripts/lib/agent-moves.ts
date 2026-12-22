@@ -39,6 +39,8 @@ export async function fillAgent(
     .locator('textarea')
     .first()
     .fill(agent.say ?? 'Be brief.');
+  // The name and the job it proposes follow the words a third of a second later, over what is written.
+  await form.page().waitForTimeout(500);
   await form.getByLabel(/^(Name|Nombre)$/).fill(agent.name);
   if (agent.role !== undefined) await form.getByLabel(/^(Role|Rol)$/).fill(agent.role);
 }
