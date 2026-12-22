@@ -130,6 +130,17 @@ export class WorkStore {
   }
 }
 
+/** The one ceiling on threads the app sets to work by itself, for whoever else does (`goals`). */
+export interface ThreadPlaces {
+  /** Threads of lists at work now. */
+  atWork(): number;
+  /**
+   * Joins the count: `atWork` says how many places the other takes, `freed` is called when a
+   * list gives one back.
+   */
+  share(other: { readonly atWork: () => number; readonly freed: () => void }): void;
+}
+
 export interface WorkServiceOptions {
   readonly db: Database;
   readonly log: Logger;
@@ -169,6 +180,7 @@ export class WorkService {
   readonly #store: WorkStore;
   readonly #now: () => number;
   readonly #taskStore: TaskStore;
+  #sharer: Parameters<ThreadPlaces['share']>[0] | null = null;
   readonly #tasks: TaskQueue;
   readonly #pulls: Map<string, PullRequestSummary>;
   readonly #merges: Map<string, MergeRow>;
@@ -191,6 +203,8 @@ export class WorkService {
     this.#taskStore = new TaskStore(options.db);
     this.#tasks = new TaskQueue({
       store: this.#taskStore,
+      others: () => this.#sharer?.atWork() ?? 0,
+      freed: () => this.#sharer?.freed(),
       log: options.log,
       emit: (list) => {
         if (!this.#stopped) options.emit('tasksChanged', list);
@@ -691,6 +705,15 @@ export class WorkService {
 
   pump(): void {
     this.#tasks.pump();
+  }
+
+  places(): ThreadPlaces {
+    return {
+      atWork: () => this.#tasks.atWork(),
+      share: (other) => {
+        this.#sharer = other;
+      },
+    };
   }
 
   projectRemoved(projectId: string): void {

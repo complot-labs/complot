@@ -8,7 +8,8 @@ import type { Database } from '../kernel/database';
 /**
  * A list of tasks, each an ordinary thread in a worktree of its own, a few at a time.
  *
- * What starts processes here is bounded: at most `together` threads of lists are at work at once.
+ * What starts processes here is bounded: at most `together` threads are at work at once, those of
+ * lists and those of the plans of agents (`others`) counted as one.
  * One that waits for the person's answer keeps its place, because it goes on the moment they
  * answer. A place is free again when the thread's first turn has ended, whatever it ended in.
  * Nothing starts while the tool is at its plan's limit or not ready, and after two in a row that
@@ -125,6 +126,10 @@ export interface TaskQueueOptions {
   readonly log: Logger;
   readonly emit: (list: TaskList) => void;
   readonly together: () => number;
+  /** Threads that something else set to work under the same ceiling. */
+  readonly others?: () => number;
+  /** A place came free. */
+  readonly freed?: () => void;
   readonly startThread: (params: StartThreadParams) => Promise<StartedThread>;
   readonly thread: (threadId: string) => Thread | null;
   readonly workspace: (threadId: string) => ThreadWorkspace | null;
@@ -155,6 +160,8 @@ export class TaskQueue {
   #again = false;
   #stopped = false;
   #told = '';
+  /** Threads of lists at work, as last counted. */
+  #going = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: TaskQueueOptions) {
@@ -229,6 +236,7 @@ export class TaskQueue {
       .finally(() => {
         this.#pumping = false;
         this.#tell();
+        this.#count();
         if (this.#again) {
           this.#again = false;
           this.pump();
@@ -243,7 +251,7 @@ export class TaskQueue {
       const waiting = this.#o.store.waiting();
       const next = waiting[0];
       if (next === undefined || this.#holdOf(waiting) !== null) return;
-      if (this.#o.store.going().length >= this.#o.together()) return;
+      if (this.atWork() + (this.#o.others?.() ?? 0) >= this.#o.together()) return;
       try {
         const { thread } = await this.#o.startThread({
           projectId: next.project_id,
@@ -266,6 +274,18 @@ export class TaskQueue {
       }
       this.#tell();
     }
+  }
+
+  /** How many threads of lists are at work: the places they take. */
+  atWork(): number {
+    return this.#o.store.going().length;
+  }
+
+  #count(): void {
+    if (this.#stopped) return;
+    const before = this.#going;
+    this.#going = this.atWork();
+    if (this.#going < before) this.#o.freed?.();
   }
 
   /** Frees the places of threads whose first turn has ended, or that are gone. */

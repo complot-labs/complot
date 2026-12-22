@@ -31,13 +31,17 @@ function world(db = database(), together = 2) {
   const threads = new Map<string, Thread>();
   const started: StartThreadParams[] = [];
   const told: TaskList[] = [];
-  const state = { ready: true, together, now: 1_000_000, refuse: false };
+  const state = { ready: true, together, now: 1_000_000, refuse: false, others: 0, freed: 0 };
   const limits: ProviderLimits[] = [];
   const queue = new TaskQueue({
     store: new TaskStore(db),
     log: silent,
     emit: (list) => told.push(list),
     together: () => state.together,
+    others: () => state.others,
+    freed: () => {
+      state.freed += 1;
+    },
     startThread: async (params) => {
       if (state.refuse) throw new Error('no folder');
       started.push(params);
@@ -97,6 +101,24 @@ describe('a list of tasks', () => {
     await w.end('thread-1', { state: 'idle', preview: 'Done' });
     expect(w.started).toHaveLength(4);
     expect(w.told.at(-1)).toEqual({ waiting: [], hold: null });
+  });
+
+  it('shares its ceiling with the threads of plans, and says when it gives a place back', async () => {
+    const w = world(database(), 3);
+    w.state.others = 2;
+    w.queue.add(list(2));
+    await w.settle();
+    expect(w.started).toHaveLength(1);
+    // The plan's threads end: whoever counts them wakes the list.
+    w.state.others = 0;
+    w.queue.pump();
+    await w.settle();
+    expect(w.started).toHaveLength(2);
+    expect(w.state.freed).toBe(0);
+    // Nothing of the list waits, and the plan is told all the same.
+    await w.end('thread-1', { state: 'idle', preview: 'Done' });
+    expect(w.state.freed).toBe(1);
+    expect(w.queue.atWork()).toBe(1);
   });
 
   it('remembers the issue each thread was started for, once the task itself is gone', async () => {

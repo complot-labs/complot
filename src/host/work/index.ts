@@ -30,8 +30,11 @@ export default defineDomain('work', {
       hosting: ctx.service('hosting'),
       checks: ctx.service('checks'),
     });
+    ctx.provide('work', service.places());
     const offs = [
       service.start(),
+      // A plan that moved may have given a place back.
+      ctx.listen('goals.changed', () => service.pump()),
       ctx.listen('hosting.pullRequestChanged', ({ threadId, pullRequest }) =>
         service.pullSeen(threadId, pullRequest),
       ),

@@ -72,7 +72,10 @@ export interface RunnerHost {
   readonly works: CodeWorks;
   readonly sessions: Pick<SessionsService, 'thread' | 'sendAndWait' | 'note'>;
   readonly atOnce: () => number;
-  /** How many threads of Code work at once: the one ceiling of lists and plans (`work.together`). */
+  /**
+   * How many threads of Code may work at once for plans: the one ceiling of lists and plans
+   * (`work.together`), less what lists have at work.
+   */
   readonly threadsAtOnce: () => number;
   /** The person said this agent may start threads in that project. */
   mayStart(agentId: string, projectId: string): boolean;
@@ -724,6 +727,11 @@ export class GoalRunner {
       this.#news(goal.id, `They stopped task ${task.number} (${task.title}).`);
     }
     this.#pumpAll(goal.id);
+  }
+
+  /** Threads of Code its tasks have at work now: the places they take under the shared ceiling. */
+  threadsAtWork(): number {
+    return this.#atWork('code');
   }
 
   /** A tool's sign-in, its plan's limit or a ceiling changed: what waited for it goes on. */
