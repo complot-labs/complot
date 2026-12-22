@@ -8,6 +8,7 @@ import type {
 } from '../../../../shared/sessions';
 import { ProviderMark } from '../../../assets/marks/ProviderMark';
 import { useStrings } from '../../../lib/i18n';
+import { useSetting } from '../../../lib/settings';
 import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { type Side, Tooltip } from '../../../ui/Tooltip';
@@ -120,7 +121,39 @@ export function ControlsRow({
     if (width > 0) setLevel(startLevel(width));
   }, [width, words]);
 
-  // After every render: while the words do not fit, shed one more step. Runs before paint.
+  const reading = readContext(context);
+  const { provider } = scope;
+  const silent = !can(provider, 'approvals') ? whyNot(provider, 'approvals') : null;
+  const inRow = level < 4 ? sets.access : [];
+  const shed = level < 4 ? [] : sets.access;
+  const hasModel = sets.model !== null || canSwitchProvider || onHandOff !== undefined;
+
+  // Everything the room depends on. The row is drawn far more often than any of it changes (each
+  // time the thread says something), and measuring has the browser lay the whole window out at
+  // once, in the middle of the drawing.
+  const type = [
+    useSetting('appearance.textSize'),
+    useSetting('appearance.font'),
+    useSetting('appearance.fontFamily'),
+  ].join(' ');
+  const fit = [
+    words,
+    width,
+    level,
+    type,
+    s.actsUnasked,
+    provider.id,
+    silent !== null,
+    hasModel,
+    reading !== null,
+    recording,
+    bare,
+    sets.other.length,
+    addRun?.tools.length ?? 0,
+  ].join('|');
+
+  // While the words do not fit, shed one more step. Runs before paint.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `fit` is all of what is measured
   useLayoutEffect(() => {
     const element = foot.current;
     if (element === null || width === 0 || level >= LAST_FITTED_LEVEL) return;
@@ -128,14 +161,7 @@ export function ControlsRow({
     if (element.scrollWidth > element.clientWidth + 0.5) {
       setLevel((current) => (current === level ? nextLevel(current) : current));
     }
-  });
-
-  const reading = readContext(context);
-  const { provider } = scope;
-  const silent = !can(provider, 'approvals') ? whyNot(provider, 'approvals') : null;
-  const inRow = level < 4 ? sets.access : [];
-  const shed = level < 4 ? [] : sets.access;
-  const hasModel = sets.model !== null || canSwitchProvider || onHandOff !== undefined;
+  }, [fit]);
 
   const field = (
     <>

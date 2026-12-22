@@ -67,3 +67,15 @@ export function ThreadHeader({
     </header>
   );
 }
+
+/** The header while the host makes the thread: its name, where it will stay. */
+export function StartingHeader({ title }: { readonly title: string }) {
+  useHeaderNames('code');
+  return (
+    <header className="code-head ui-glass" data-weight="bar">
+      <div className="code-head-title">
+        <h1 className="code-title">{title}</h1>
+      </div>
+    </header>
+  );
+}

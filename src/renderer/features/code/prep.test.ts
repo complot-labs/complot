@@ -3,8 +3,10 @@ import type { ThreadWorkspace, WorkspaceStep } from '../../../shared/code';
 import type { Item } from '../../../shared/sessions';
 import { copyName, copyTitle } from './place';
 import {
+  firstMessage,
   HANDOVER_MS,
   handingOver,
+  itemsShown,
   pendingTurn,
   type StartLog,
   startingItems,
@@ -207,5 +209,35 @@ describe('the name of a copy', () => {
     expect(copyName(workspace({ kind: 'root' }), projects)).toBeNull();
     expect(copyName(workspace({ projectId: 'gone' }), projects)).toBeNull();
     expect(copyName(undefined, projects)).toBeNull();
+  });
+});
+
+describe('the first message before the conversation has it', () => {
+  const ids = { itemId: 'drawn-item', turnId: 'drawn-turn' };
+  const begun = { ids, text: 'Hello', attachments: [], at: 900, threadId: 't1' };
+  const thread = { id: 't1', createdAt: 950 };
+
+  it('is the one it was just started with, and only in its own thread', () => {
+    const root = workspace({ kind: 'root', state: 'ready', pending: null });
+    expect(firstMessage(thread, root, begun)).toMatchObject({ id: 'drawn-item', text: 'Hello' });
+    expect(firstMessage({ id: 't2', createdAt: 1 }, root, begun)).toBeNull();
+    // Refused, or drawn no more: nothing is left of it.
+    expect(firstMessage(thread, root, null)).toBeNull();
+  });
+
+  it('keeps its ids while it waits for the copy, so it is the same row all the way', () => {
+    const waits = workspace({ pending: { text: 'Hello', attachments: [], drawn: ids } });
+    expect(firstMessage(thread, waits, null)).toMatchObject({
+      id: 'drawn-item',
+      turnId: 'drawn-turn',
+    });
+    expect(firstMessage(thread, workspace(), null)).toMatchObject({ id: 'pending:t1' });
+  });
+
+  it('never shows beside the conversation that has it', () => {
+    const first = firstMessage(thread, undefined, begun);
+    expect(itemsShown([], first)).toEqual([first]);
+    const real = [user('drawn-item', 'drawn-turn')];
+    expect(itemsShown(real, first)).toBe(real);
   });
 });

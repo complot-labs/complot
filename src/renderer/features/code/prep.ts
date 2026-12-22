@@ -7,7 +7,8 @@
  */
 
 import { isBeingMade, type ThreadWorkspace, type WorkspaceStep } from '../../../shared/code';
-import type { Item, QueuedMessage } from '../../../shared/sessions';
+import type { Item, QueuedMessage, Thread } from '../../../shared/sessions';
+import type { Starting } from './state';
 
 /** A line of the list: a step of the copy, or the tool starting. */
 export type StartStep = WorkspaceStep | 'tool';
@@ -99,6 +100,49 @@ export function waitingMessages(workspace: ThreadWorkspace | undefined): readonl
   return workspace.pending?.next ?? NONE;
 }
 const NONE: readonly QueuedMessage[] = [];
+
+/** The message a Send started a thread with, as the item it will be in the conversation. */
+export function startedItem(begun: Starting): Item {
+  return {
+    id: begun.ids.itemId,
+    seq: 0,
+    turnId: begun.ids.turnId,
+    at: begun.at,
+    kind: 'user',
+    text: begun.text,
+    attachments: begun.attachments,
+  };
+}
+
+/**
+ * The thread's first message while its conversation does not have it yet: the one that waits for
+ * the copy, or the one it was just started with here. Under the ids it will have, where the
+ * window made them: the item that comes is then the very same one.
+ */
+export function firstMessage(
+  thread: Pick<Thread, 'id' | 'createdAt'>,
+  workspace: ThreadWorkspace | undefined,
+  begun: Starting | null,
+): Item | null {
+  const pending = workspace?.pending ?? null;
+  if (pending !== null) {
+    return {
+      id: pending.drawn?.itemId ?? `pending:${thread.id}`,
+      seq: 0,
+      turnId: pending.drawn?.turnId ?? null,
+      at: workspace?.activeAt ?? thread.createdAt,
+      kind: 'user',
+      text: pending.text,
+      attachments: pending.attachments,
+    };
+  }
+  return begun !== null && begun.threadId === thread.id ? startedItem(begun) : null;
+}
+
+/** What the thread draws: its conversation, or its first message alone until that is there. Never both. */
+export function itemsShown(items: readonly Item[], first: Item | null): readonly Item[] {
+  return items.length > 0 || first === null ? items : [first];
+}
 
 /** The turn a message that waits for its copy is drawn in, so the list under it has a place. */
 export function pendingTurn(threadId: string): string {

@@ -3,6 +3,8 @@
  * open, start, rename, pin, archive and delete threads; add, order and remove
  * projects. Each action talks to the host and says so when it fails.
  */
+
+import type { StartedThread } from '../../../shared/code';
 import type { Project } from '../../../shared/projects';
 import { RpcError } from '../../../shared/rpc/errors';
 import type { Attachment, EarlierSession, Thread } from '../../../shared/sessions';
@@ -26,10 +28,12 @@ import {
   dismiss,
   NEW_DRAFT,
   resolveChoices,
+  type Starting,
   setView,
   showProjects,
   showThread,
   showWorkspace,
+  starting,
 } from './state';
 import { codeStrings } from './strings';
 import { messageTarget } from './workbench';
@@ -148,23 +152,42 @@ export async function startThread(
   if (resolved.provider === null || resolved.provider.state !== 'ready') {
     throw new Error(words().noTool);
   }
-  const started = await host.call('code.startThread', {
-    projectId: resolved.project?.id ?? null,
-    // Still being read: the host decides once the folder is known.
-    workspace: resolved.reading ? 'default' : resolved.workspace,
-    baseRef: resolved.baseRef,
-    providerId: resolved.provider.id,
-    controls,
-    firstMessage: message.text,
+  // The message is in a conversation in the next frame; the host makes the thread meanwhile.
+  const own: Starting = {
+    ids: { itemId: crypto.randomUUID(), turnId: crypto.randomUUID() },
+    text: message.text,
     attachments: message.attachments,
-  });
+    at: Date.now(),
+    threadId: null,
+  };
+  if (!background) starting.set(own);
+  let started: StartedThread;
+  try {
+    started = await host.call('code.startThread', {
+      projectId: resolved.project?.id ?? null,
+      // Still being read: the host decides once the folder is known.
+      workspace: resolved.reading ? 'default' : resolved.workspace,
+      baseRef: resolved.baseRef,
+      providerId: resolved.provider.id,
+      controls,
+      firstMessage: message.text,
+      attachments: message.attachments,
+      drawn: own.ids,
+    });
+  } catch (error) {
+    // No thread: the new thread's screen comes back, and the box puts the message in it again.
+    starting.set((now) => (now === own ? null : now));
+    throw error;
+  }
   void setSetting('code.lastProvider', resolved.provider.id);
   rememberControls(resolved.provider.id, controls);
   leaveModes(resolved.provider.id);
   if (resolved.project !== null) void setSetting('code.lastProject', resolved.project.id);
   adopt(started.thread, started.workspace);
+  if (background) return;
   // The new thread takes the place of the draft it was written in: keys typed since stay.
-  if (!background) setView(started.thread.id, NEW_DRAFT);
+  setView(started.thread.id, NEW_DRAFT);
+  starting.set({ ...own, threadId: started.thread.id });
 }
 
 /** A mode that was on belongs to the thread just started: the next draft begins without it. */
