@@ -103,10 +103,9 @@ export const EntryRowView = memo(function EntryRowView({
           onCancel={onCancel}
         />
       ) : (
-        <span className="ui-row-title">{entry.name}</span>
-      )}
-      {!renaming && (
-        <span className="df-end">
+        // What changed is said right after the name it is about, not at the other end of the panel.
+        <span className="ui-row-title df-name">
+          <span className="df-name-text">{entry.name}</span>
           {mark !== null ? (
             <span className="df-mark" role="img" aria-label={markNames[mark]}>
               {MARK_LETTERS[mark]}
@@ -114,6 +113,10 @@ export const EntryRowView = memo(function EntryRowView({
           ) : (
             dot && <span className="df-dot" role="img" aria-label={s.holdsChanges} />
           )}
+        </span>
+      )}
+      {!renaming && (
+        <span className="df-end">
           {tools && (
             <Menu
               align="end"

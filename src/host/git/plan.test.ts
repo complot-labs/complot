@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ShipAction, ShipFacts, ShipReason } from '../../shared/git';
-import type { PullRequestSummary } from '../../shared/hosting';
+import { CHECKS_START_MS, type PullRequestSummary } from '../../shared/hosting';
 import { decide, mergeBlocker } from './plan';
 
 const repo = { host: 'github', owner: 'acme', name: 'widgets' } as const;
 const HEAD = 'a'.repeat(40);
+const NOW = 10 * 60_000;
 
 function facts(overrides: Partial<ShipFacts> = {}): ShipFacts {
   return {
@@ -284,7 +285,7 @@ describe('next step matrix', () => {
         isRepository: row.isRepository ?? true,
         busy: row.busy ?? false,
         facts: row.facts,
-        now: 1,
+        now: NOW,
       });
       expect({ action: plan.action, reason: plan.reason, newBranch: plan.newBranch }).toEqual({
         action: row.action,
@@ -310,10 +311,35 @@ describe('next step matrix', () => {
     expect(offline({ changes, remote: null, repo: null }).needsConnection).toBe(false);
   });
 
+  it('offers no merge until the checks of a new commit had time to start', () => {
+    const none = { state: 'none', total: 0, passed: 0, failed: 0, pending: 0 } as const;
+    const at = (now: number, pull: Partial<PullRequestSummary>) => {
+      const { action, reason } = decide({
+        folder: 'x',
+        isRepository: true,
+        busy: false,
+        facts: facts({ pullRequest: pr({ checks: none, ...pull }) }),
+        now,
+      });
+      return { action, reason };
+    };
+    const opened = 1_000_000;
+    const waits = { action: 'view', reason: 'checksPending' };
+    const ready = { action: 'merge', reason: 'readyToMerge' };
+    expect(at(opened + 1000, { updatedAt: opened })).toEqual(waits);
+    // A clock a little behind the service's is still "just now"; one far behind is not believed.
+    expect(at(opened - 5000, { updatedAt: opened })).toEqual(waits);
+    expect(at(opened - 10 * 60_000, { updatedAt: opened })).toEqual(ready);
+    // A repository with no checks at all is ready once they had their chance.
+    expect(at(opened + CHECKS_START_MS, { updatedAt: opened })).toEqual(ready);
+    expect(at(opened + 1000, { updatedAt: opened, checks: pr().checks })).toEqual(ready);
+  });
+
   it('names the first merge blocker', () => {
     expect(mergeBlocker(pr())).toBeNull();
     expect(mergeBlocker(pr({ mergeable: null }))).toBe('checksPending');
     expect(mergeBlocker(pr({ mergeableState: 'blocked' }))).toBe('notMergeable');
+    expect(mergeBlocker(pr({ mergeableState: 'behind' }))).toBe('notMergeable');
     expect(mergeBlocker(pr({ reviewDecision: 'reviewRequired' }))).toBe('notMergeable');
     expect(mergeBlocker(pr({ draft: true, reviewDecision: 'changesRequested' }))).toBe('draft');
   });
