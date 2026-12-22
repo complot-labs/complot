@@ -27,7 +27,9 @@ import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
 import { LevelChoice } from './LevelChoice';
 import { kindOf, LOOKS } from './make/kinds';
 import { instructionsFrom, nameFor, roleFrom } from './make/propose';
+import { shows } from './make/proposed';
 import { makeStrings } from './make/strings';
+import { useProposed } from './make/useProposed';
 import { forAgents, reasonOf } from './model';
 import { startTool } from './new-agent-start';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
@@ -126,19 +128,23 @@ function CreateForm({ preset }: FormProps) {
   const kind = useMemo(() => kindOf(settled), [settled]);
   // Each proposal follows the words until the person changes it by hand.
   const [ownFace, setOwnFace] = useState<FaceChoice | null>(preset.face);
-  const [ownName, setOwnName] = useState<string | null>(
-    preset.name === '' ? null : uniqueName(preset.name, agents),
-  );
-  const [ownRole, setOwnRole] = useState<string | null>(preset.role === '' ? null : preset.role);
-  const [ownDo, setOwnDo] = useState<string | null>(null);
   const [variation] = useState(() => parseSeed(randomSeed()).variation);
   const face = ownFace ?? {
     seed: formatSeed(freeBody(agents, LOOKS[kind].body), variation),
     color: freeColor(agents, LOOKS[kind].color),
   };
-  const name = ownName ?? nameFor(kind, agents);
-  const role = ownRole ?? roleFrom(settled);
-  const instructions = ownDo ?? (given ? say : instructionsFrom(settled, language));
+  // What each field would say for the words as they stand now: what it keeps when it is touched,
+  // and what Create sends for the ones that were not.
+  const nameNow = (): string => nameFor(kindOf(say), agents);
+  const roleNow = (): string => roleFrom(say);
+  const doNow = (): string => (given ? say.trim() : instructionsFrom(say, language));
+  const name = useProposed(
+    nameFor(kind, agents),
+    nameNow,
+    preset.name === '' ? null : uniqueName(preset.name, agents),
+  );
+  const role = useProposed(roleFrom(settled), roleNow, preset.role === '' ? null : preset.role);
+  const instructions = useProposed(given ? say : instructionsFrom(settled, language), doNow);
   // One part of it open at a time: its look, its instructions, or its model and permissions.
   const [open, setOpen] = useState<'face' | 'do' | 'runs' | null>(null);
   const toggle = (part: 'face' | 'do' | 'runs') => () =>
@@ -194,8 +200,7 @@ function CreateForm({ preset }: FormProps) {
     event.preventDefault();
     if (busy || !usable || provider === null || (!chief && !said)) return;
     // Read from the words as they stand now, not as they last rested.
-    const asked = say.trim();
-    const called = (ownName ?? nameFor(kindOf(asked), agents)).trim();
+    const called = shows(name.field, nameNow()).trim();
     if (called === '') {
       setProblem(s.nameMissing);
       return;
@@ -228,10 +233,10 @@ function CreateForm({ preset }: FormProps) {
     host
       .call('agents.create', {
         name: called,
-        role: (ownRole ?? roleFrom(asked)).trim(),
+        role: shows(role.field, roleNow()).trim(),
         color: face.color,
         faceSeed: face.seed,
-        instructions: (ownDo ?? (given ? asked : instructionsFrom(asked, language))).trim(),
+        instructions: shows(instructions.field, doNow()).trim(),
         providerId: provider.id,
         controls: values,
         browserMode: level,
@@ -334,22 +339,22 @@ function CreateForm({ preset }: FormProps) {
             <div className="ag-make-names">
               <Input
                 size={28}
-                value={name}
+                value={name.value}
+                {...name.props}
                 maxLength={60}
                 autoFocus={chief}
                 aria-label={s.fieldName}
                 invalid={problem === s.nameMissing}
                 {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
-                onChange={(event) => setOwnName(event.currentTarget.value)}
               />
               {!chief && (
                 <Input
                   size={28}
-                  value={role}
+                  value={role.value}
+                  {...role.props}
                   maxLength={120}
                   aria-label={s.fieldRole}
                   placeholder={s.rolePlaceholder}
-                  onChange={(event) => setOwnRole(event.currentTarget.value)}
                 />
               )}
             </div>
@@ -403,9 +408,9 @@ function CreateForm({ preset }: FormProps) {
           <Textarea
             rows={5}
             maxHeight="14rem"
-            value={instructions}
+            value={instructions.value}
+            {...instructions.props}
             aria-label={s.fieldInstructions}
-            onChange={(event) => setOwnDo(event.currentTarget.value)}
           />
         )}
         {open === 'runs' && provider !== null && (
