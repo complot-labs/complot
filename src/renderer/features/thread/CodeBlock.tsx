@@ -20,8 +20,15 @@ const LONG = 30;
 const CLIP = 24;
 /** Lines per chunk of an open block: only the last chunk changes while code streams. */
 const CHUNK = 40;
-/** A block that flies past while scrolling never asks for highlighting. */
+/** A block that flies past while the page scrolls never asks for highlighting; one at rest asks at once. */
 const HIGHLIGHT_DELAY = 120;
+let scrolledAt = Number.NEGATIVE_INFINITY;
+if (typeof document !== 'undefined') {
+  const note = (): void => {
+    scrolledAt = performance.now();
+  };
+  document.addEventListener('scroll', note, { capture: true, passive: true });
+}
 
 const PlainChunk = memo(function PlainChunk({ text }: { readonly text: string }) {
   return text;
@@ -88,11 +95,14 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
       return;
     }
     let live = true;
-    const timer = setTimeout(() => {
+    const ask = (): void => {
       void highlight(language, code).then((result) => {
         if (live) setLines(result);
       });
-    }, HIGHLIGHT_DELAY);
+    };
+    const scrolling = performance.now() - scrolledAt < HIGHLIGHT_DELAY;
+    const timer = scrolling ? setTimeout(ask, HIGHLIGHT_DELAY) : undefined;
+    if (!scrolling) ask();
     return () => {
       live = false;
       clearTimeout(timer);
