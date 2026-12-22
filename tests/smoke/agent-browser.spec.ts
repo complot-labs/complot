@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
-import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
+import {
+  hostPid,
+  launchApp,
+  ROOT,
+  removeDir,
+  showWindow,
+  untilGone,
+} from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
 /**
@@ -66,14 +73,6 @@ async function captures(app: ElectronApplication): Promise<number> {
     state.testCaptures = 0;
     return count;
   });
-}
-
-async function setShown(app: ElectronApplication, shown: boolean): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, show) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (show) win?.show();
-    else win?.hide();
-  }, shown);
 }
 
 /** Runs a script in the agent's page at this address (main's side: no input, no gesture needed). */
@@ -289,12 +288,12 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       expect(taken, 'pictures while it acts').toBeLessThanOrEqual(6);
 
       // Hidden, nothing is taken, though the agent goes on.
-      await setShown(app as ElectronApplication, false);
+      await showWindow(app as ElectronApplication, false);
       await page.waitForTimeout(1000);
       await captures(app as ElectronApplication);
       await page.waitForTimeout(6000);
       expect(await captures(app as ElectronApplication), 'pictures while hidden').toBe(0);
-      await setShown(app as ElectronApplication, true);
+      await showWindow(app as ElectronApplication, true);
       await idle(page);
       await expect(page.locator('.ag-card[data-driven]')).toHaveCount(0, { timeout: 15_000 });
       // Its turn over, the card stays on the page it used last.

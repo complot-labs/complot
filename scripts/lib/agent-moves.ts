@@ -45,6 +45,38 @@ export async function fillAgent(
   if (agent.role !== undefined) await form.getByLabel(/^(Role|Rol)$/).fill(agent.role);
 }
 
+/**
+ * A new agent said hello. Its room is not a conversation yet: its character over the question its
+ * hello ends in, and no bubble until the person writes.
+ */
+export async function saidHello(page: Page): Promise<void> {
+  await page.locator('.ag-room .ag-hello-ask').waitFor({ timeout: 30_000 });
+}
+
+/**
+ * Writes in the room's field and sends it, and waits for the turn it starts: seen at work, or
+ * already at its end when it was over before anybody looked.
+ */
+export async function sayInRoom(page: Page, text: string): Promise<void> {
+  await page.locator('.ag-room .composer-editor').click();
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(
+    (words) => {
+      if (document.querySelector('.ag-room[data-busy]') !== null) return true;
+      const rows = [...document.querySelectorAll<HTMLElement>('.ag-room .th-item')];
+      const said = rows.findLastIndex((row) => row.dataset.kind === 'user');
+      return (
+        said >= 0 &&
+        rows[said]?.textContent?.includes(words) === true &&
+        rows.slice(said + 1).some((row) => row.dataset.kind === 'footer')
+      );
+    },
+    text,
+    { timeout: 15_000 },
+  );
+}
+
 /** In its details, something it does on its own: at a time (a routine) or when something happens (a watch). */
 export async function addOnItsOwn(page: Page, when: 'time' | 'event'): Promise<void> {
   await page.locator('[data-action="add-on-its-own"]').click();

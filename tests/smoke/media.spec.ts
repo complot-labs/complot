@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
-import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
+import { fillAgent, panelTab, saidHello, sayInRoom } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
@@ -206,10 +206,7 @@ test('in Agents, the picture the agent’s browser takes shows under its steps a
     const idle = () =>
       expect(page.locator(`${room}[data-busy]`)).toHaveCount(0, { timeout: 90_000 });
     const say = async (text: string): Promise<void> => {
-      await page.locator(`${room} .composer-editor`).click();
-      await page.keyboard.insertText(text);
-      await page.keyboard.press('Enter');
-      await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
+      await sayInRoom(page, text);
       await idle();
     };
 
@@ -221,7 +218,7 @@ test('in Agents, the picture the agent’s browser takes shows under its steps a
       say: 'Look at the pages I name. Be brief.',
     });
     await form.locator('[data-action="create"]').click();
-    await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
+    await saidHello(page);
     await idle();
     // Browsing without asking, so the page opens without a question in between.
     await panelTab(page, 'details');

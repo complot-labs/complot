@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
 import { addOnItsOwn, fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
-import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
+import { launchApp, ROOT, removeDir, showWindow } from '../../scripts/lib/app.ts';
 import {
   type LiveStandIns,
   leagueTools,
@@ -78,14 +78,6 @@ const PERSON_SIGNS_IN = `(() => {
   return true;
 })()`;
 
-async function setShown(app: ElectronApplication, shown: boolean): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, visible) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (visible) win?.show();
-    else win?.hide();
-  }, shown);
-}
-
 async function notified(app: ElectronApplication): Promise<{ title: string; body: string }[]> {
   return app.evaluate(
     () =>
@@ -141,10 +133,11 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await idle(page);
       await showPanelTab(page, 'details');
       await page
-        .locator('[data-section="watches"]')
+        .locator('[data-section="routines"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await expect(page.locator('[data-empty="watches"]')).toHaveText(
-        'Ask Scout to keep an eye on something: “Tell me when the score changes”',
+      // One card for what it does on its own, at a time or when something happens.
+      await expect(page.locator('[data-empty="on-its-own"]')).toHaveText(
+        'Ask Scout: “Every day at 9:00, sum up my mail” or “Tell me when the price drops”',
       );
     });
 
@@ -313,13 +306,13 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       live?.signOut();
       // The person is away, the window in the tray: told once, on the desktop. (With the
       // conversation in front, the line written there is all that is said.)
-      await setShown(app as ElectronApplication, false);
+      await showWindow(app as ElectronApplication, false);
       const told = async () =>
         (await notified(app as ElectronApplication)).filter((n) =>
           n.body.includes('Sign in on Scout’s computer'),
         ).length;
       await expect.poll(told, { timeout: 90_000 }).toBe(1);
-      await setShown(app as ElectronApplication, true);
+      await showWindow(app as ElectronApplication, true);
       await expect(pageRow).toHaveAttribute('data-state', 'stopped', { timeout: 15_000 });
       // Its reason in the warning ink, and the one thing that fixes it; the switch stays, off.
       await expect(pageRow.locator('.ag-watch-stopped > span')).toHaveText('Signed out');
@@ -374,6 +367,11 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       );
       await idle(page);
       const tool = page.locator('.ag-watch[data-kind="tool"]');
+      // What ended is one closed line under what goes on ("Ended · 1").
+      await expect(tool).toHaveCount(0);
+      const ended = page.locator('[data-action="show-ended"]');
+      await expect(ended).toContainText('1');
+      await ended.click();
       await expect(tool).toHaveAttribute('data-state', 'ended');
       await expect(tool.locator('.ag-routine-when-words')).toContainText('Ended by the agent');
       await expect(tool.locator('.ag-routine-when-words')).toContainText('The season is over');

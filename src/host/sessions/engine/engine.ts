@@ -161,6 +161,11 @@ interface ActiveTurn {
   carried: boolean;
   /** A routine, a watch or a briefing started it: nobody is about to write the next message. */
   readonly fired: boolean;
+  /**
+   * An agent's own hello, asked for by the app: the lists do not show it as what the agent said
+   * last, because nobody has handed it anything yet.
+   */
+  readonly hello: boolean;
   /** What the domains did and say before this turn's message; null until they were asked. */
   before: readonly MessageBefore[] | null;
   /**
@@ -1775,6 +1780,7 @@ export class SessionEngine {
       renewed: false,
       carried: false,
       fired: isFire(origin),
+      hello: origin?.kind === 'greeting',
       before: null,
       lapsedNote: lapsedNote ?? runtime.lapsedNote,
       limit: null,
@@ -2699,7 +2705,9 @@ export class SessionEngine {
       if (asked === null) record.unread = true;
       // A stopped turn says so where the conversation is listed, never an earlier answer.
       if (asked !== null) this.#leave(record, asked);
-      else if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
+      else if (turn.hello) {
+        // The lists go on saying what they said: nobody has handed this agent anything yet.
+      } else if (status === 'interrupted') record.preview = this.#o.strings().interrupted;
       else {
         // Never words the conversation folds: a notification said again shows as the notification.
         const shown = turnPreview(turn.lastText, toolItems, turn.ends);

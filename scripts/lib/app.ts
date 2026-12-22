@@ -112,6 +112,12 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
     if (process.env.COMPLOT_LOW !== undefined) {
       const session = await page.context().newCDPSession(page);
       await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      // It shows off the screen and is put in its place a moment later: sized before that, its
+      // page comes out wider than the window.
+      for (let waited = 0; waited < 30_000; waited += 250) {
+        if (await app.evaluate(() => (globalThis as { __low?: boolean }).__low === true)) break;
+        await new Promise((done) => setTimeout(done, 250));
+      }
     }
     return { app, page };
   } catch (error) {
@@ -119,6 +125,19 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
     await app.close().catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Hides the window to the tray, or shows it again. A run kept behind the person's windows shows
+ * it without activating it.
+ */
+export async function showWindow(app: ElectronApplication, shown: boolean): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, show) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!show) win?.hide();
+    else if (process.env.COMPLOT_LOW !== undefined) win?.showInactive();
+    else win?.show();
+  }, shown);
 }
 
 export async function windowVisible(app: ElectronApplication): Promise<boolean> {
