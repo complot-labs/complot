@@ -282,6 +282,7 @@
       min-width: 0;
     }
     &[data-ready] > li {
+      --move: inherit;
       animation: ag-rise var(--dur-3) var(--ease-out) both;
     }
   }
@@ -1001,6 +1002,7 @@
     /* A message being written when it appears: its words rise into place, its bubble is just
        there (a surface that fades shows what is behind it). */
     &[data-enter] > :is(.ab-bubble, .ab-gutter) > * {
+      --move: inherit;
       animation: th-rise var(--dur-3) var(--ease-out) both;
     }
   }
@@ -1741,6 +1743,7 @@
   .ab-marker[data-enter] > .ab-marker-chip > *,
   .ab-aside[data-enter] .ab-aside-body > *,
   .ab-work[data-enter] .ab-work-body > * {
+    --move: inherit;
     animation: th-rise var(--dur-3) var(--ease-out) both;
   }
 

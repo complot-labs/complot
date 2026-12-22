@@ -29,7 +29,7 @@
     }
     & > .th-dock:not([data-travel]) {
       transition:
-        max-width var(--th-dock-dur) var(--ease-move),
+        max-width var(--dur-dock) var(--ease-move),
         translate var(--dur-slide) var(--ease-move);
     }
   }

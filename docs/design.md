@@ -194,7 +194,7 @@ Choreography:
 | A turn under way | one line, from Send to the end: what changes on it comes last and fades in over 150 ms, in place; a step stands at least 420 ms, however fast the next ones come (`MOTION.calmWords`); numbers are tabular |
 | A turn ends | the sign becomes the state's mark in its own slot, 0.4 → 1 on the snap spring, once; a turn that ended well lands in `--ok` and rests in the line's quiet ink; the clock beside it becomes the turn's time |
 | A picture attached | its tile is there at once, 0.86 → 1 on the snap spring with a 150 ms fade; the picture comes in over it as soon as it can be drawn; one taken out: the others close the gap in 200 ms |
-| Streaming text | words fade in over 150 ms (opacity only) in the live block; no caret |
+| Streaming text | grows on the window's pace, thirty-two pictures a second at most (`MOTION.textBeat`). Its newest words come in lighter and take their full ink in two steps, 125 ms in all: a plain colour by a word's age, set in the pictures the text draws anyway, never an animation; a block read again keeps each word's ink; no caret |
 | Work row expand | height 200 ms `--ease-move`, content fade 150 ms; chevron rotates 150 ms |
 | Toast | drops 16 px + fade 300 ms; leaves in 200 ms; 4 s, a failure 10 s; while others wait their turn, 2 s and a failure 4 s; every one leaves by itself; one at a time |
 | Copy confirmation | the glyph swaps to a check for 1.5 s. No toast |
@@ -205,7 +205,7 @@ Loops (spinners, shimmers, pulses) are never CSS animations (a running animation
 
 How the rules above are carried out:
 
-- **Keyboard or pointer.** The root element carries `data-input="key|pointer"` (the last kind of input). Under `key` the movement tokens resolve to zero: surfaces appear at once and leave with the 80 ms fade; the section switch, the sidebar and the panels change without travel.
+- **Keyboard or pointer.** The root element carries `data-input="key|pointer"` (the last kind of input). Under `key` the movement tokens resolve to zero: surfaces appear at once and leave with the 80 ms fade; the section switch, the sidebar and the panels change without travel. These tokens (`--move`, `--dur-open`, `--dur-slide`…) are the only ones that are not inherited, and what uses one is named once in the list at the end of `tokens.css`: the mark changes with the first shortcut after a press, and written on the root for all to inherit it restyled every element of the window in that press.
 - **Reduced motion** (system, or forced on or off in Appearance) sets movement and scale to zero and the slide durations to 0; opacity fades stay, and loops rest on their first frame.
 - **Sidebar and side panel.** The surface travels with `transform` while the content card's edge follows as a clip, not as a width: collapsing commits the layout at the start and uncovers it, expanding commits it at the end. Nothing reflows during the 200 ms.
 - **Section switch.** Both sections stay mounted; the hidden one carries `hidden`, which for a section means put away (`content-visibility: hidden`), not taken out of the page: the browser keeps the style and the layout of everything in it, draws none of it, and shows it again without working them out anew. Its parts are not drawn by React for the switch either: what only does something when its section shows uses `useWhileVisible`, and what draws differently uses `useSectionVisible`. A thing in there that reads its own geometry asks `putAway()` first. By keyboard, or while the window is hidden, the switch is instant.
