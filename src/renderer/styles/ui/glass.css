@@ -9,7 +9,7 @@
  *
  *   .ui-glass                        regular: floats over content and holds a few controls
  *   .ui-glass[data-weight="thick"]   thick: it is read (menus, popovers, the palette, toasts, tooltips)
- *   .ui-glass[data-weight="dialog"]  a dialog: read for long, over the scrim; nearly its own layer
+ *   .ui-glass[data-weight="dialog"]  a dialog: read for long, over the scrim; its own layer, whole
  *   .ui-glass[data-weight="bar"]     a bar flush with its card: the surface's own color, no rim
  *
  * Never glass on glass: what sits inside a glass surface is flat and shows a
@@ -39,8 +39,8 @@
     --glass-paint: var(--glass-body-thick);
   }
   /*
-   * A dialog's body is nearly its own layer (96 %): a blur under it is not seen, and redrawing it
-   * over the whole dialog on every change inside cost frames. Its rim and drop say glass.
+   * A dialog's body is its own layer: nothing behind it is read across its words, and there is
+   * nothing to blur. Its rim and drop say glass.
    */
   .ui-glass[data-weight="dialog"] {
     --glass-paint: var(--glass-body-dialog);

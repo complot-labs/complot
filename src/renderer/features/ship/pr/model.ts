@@ -21,6 +21,11 @@ const CHECK_ORDER: Readonly<Record<CheckState, number>> = {
   skipped: 6,
 };
 
+/** Over, and nothing anyone has to look at: it passed, or it did not apply. */
+export function isSettled(state: CheckState): boolean {
+  return state === 'passed' || state === 'skipped' || state === 'neutral';
+}
+
 /** What needs the person first: failures, then what still runs, then the rest. */
 export function orderChecks(runs: readonly CheckRun[]): CheckRun[] {
   return [...runs].sort(
