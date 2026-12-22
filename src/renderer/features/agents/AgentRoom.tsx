@@ -4,7 +4,6 @@
  */
 import {
   type ReactNode,
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -14,12 +13,13 @@ import {
 } from 'react';
 import type { Agent, AgentConversation, AgentStatus } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
-import type {
-  Item,
-  QueuedMessage,
-  RequestAnswer,
-  Thread,
-  ToolCall,
+import {
+  type Item,
+  type QueuedMessage,
+  type RequestAnswer,
+  requestStands,
+  type Thread,
+  type ToolCall,
 } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
@@ -50,9 +50,11 @@ import { useHoldFirstPicture } from '../shell/first-picture';
 import {
   type FileRef,
   StatusLine,
+  showCard,
   type ThreadActions,
   ThreadStage,
   type ThreadSuggestion,
+  useCardAway,
 } from '../thread';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
@@ -449,55 +451,6 @@ function useLingering(active: boolean): boolean {
   return shown;
 }
 
-/** The newest card that waits, in this conversation. */
-function cardIn(anchor: HTMLElement | null): HTMLElement | null {
-  const cards = anchor
-    ?.closest('.th-stage')
-    ?.querySelectorAll<HTMLElement>('.th-scroll .th-request');
-  return cards?.[cards.length - 1] ?? null;
-}
-
-/** Where what waits for the person is, when it is out of sight: `none` has no card here. */
-type Away = 'above' | 'below' | 'none';
-
-/**
- * Whether what waits for the person is out of sight, and on which side. With the card on screen
- * the card says it, and nothing else does (`null`).
- */
-function useCardAway(
-  anchor: RefObject<HTMLElement | null>,
-  waiting: boolean,
-  items: readonly Item[],
-): Away | null {
-  const [away, setAway] = useState<Away | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the card is looked for again when the list changes
-  useEffect(() => {
-    if (!waiting) {
-      setAway(null);
-      return;
-    }
-    const card = cardIn(anchor.current);
-    const root = card?.closest('.th-scroll') ?? null;
-    if (card === null || root === null) {
-      setAway('none');
-      return;
-    }
-    // Under the header or the dock is out of sight too.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const seen = entries.at(-1);
-        if (seen === undefined) return;
-        const top = seen.rootBounds?.top ?? 0;
-        setAway(seen.isIntersecting ? null : seen.boundingClientRect.top < top ? 'above' : 'below');
-      },
-      { root, rootMargin: '-64px 0px -120px 0px' },
-    );
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, [anchor, waiting, items]);
-  return waiting ? away : null;
-}
-
 export function ActivityLine({
   agent,
   status,
@@ -772,6 +725,7 @@ export function AgentConversationView({
   useAgentTabsKept(agent.id);
   const held = useHolding(agent.id);
   const composer = useRef<ComposerHandle>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
   const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
@@ -1055,7 +1009,11 @@ export function AgentConversationView({
     status.waitingFor !== 'takeOver' &&
     (status.threadId === null || status.threadId === threadId);
   const anchor = useRef<HTMLSpanElement>(null);
-  const cardAway = useCardAway(anchor, waits, shownItems);
+  const asks = useMemo(
+    () => shownItems.some((item) => item.kind === 'request' && requestStands(item.request)),
+    [shownItems],
+  );
+  const cardAway = useCardAway(anchor, threadId, waits, asks);
 
   if (conversation.phase === 'error') {
     return (
@@ -1108,7 +1066,7 @@ export function AgentConversationView({
                     cardAway === 'above' || cardAway === 'below'
                       ? {
                           to: cardAway,
-                          run: () => cardIn(anchor.current)?.scrollIntoView({ block: 'center' }),
+                          run: () => showCard(anchor),
                         }
                       : undefined
                   }
@@ -1119,6 +1077,7 @@ export function AgentConversationView({
                   <StatusLine
                     state="idle"
                     queued={queued}
+                    editing={editing}
                     waitsFor={agent.name}
                     held={!working && threadState !== 'waiting' && !agent.paused}
                     // In the field below, which a paused agent or a tool not ready takes away.
@@ -1188,6 +1147,7 @@ export function AgentConversationView({
                     else conversationDrafts.set(id, draft);
                   }}
                   onSend={send}
+                  onEditingQueued={setEditing}
                   // Its turn waits while the person holds a page: there is nothing to stop.
                   {...(held ? {} : { onStop: stop })}
                   microphone={<MicButton dictation={dictation} />}
@@ -1209,6 +1169,7 @@ export function AgentConversationView({
                 liveTexts={conversation.liveTexts}
                 cwd={agent.workspace}
                 running={running || conversation.sending}
+                sending={conversation.sending}
                 activity={null}
                 hasOlder={conversation.hasOlder}
                 loadingOlder={conversation.loadingOlder}

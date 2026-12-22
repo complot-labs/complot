@@ -344,8 +344,9 @@
    * The whole chat takes them: the conversation and the composer, under the header. One veil
    * covers that region while they are over it. It is material: it cuts in and out at once, and
    * what is behind it is blurred and dimmed through one filter on this one element; nothing
-   * under it changes its own opacity, so the window's backdrop never shows through the words. The
-   * blur is light: what is behind stays a shape the person knows, a step back. A thin line of the
+   * under it changes its own opacity, so the window's backdrop never shows through the words. It
+   * is a step back and no more: what is behind keeps most of its light and its words can be made
+   * out. It is the same over a thread, a new thread and an agent's room. A thin line of the
    * accent runs round the region, concentric with its corners, and one pill in
    * the accent says what a drop does; only the pill arrives. The veil is also what the drop
    * lands on, so nothing under it (the floating Environment) takes the drag away from the chat.
@@ -356,6 +357,8 @@
     /* Over the dock (2) and the floating Environment (3); under the header and every sheet. */
     z-index: 4;
     display: grid;
+    /* The pill stands in the middle of what the box and what stands on it leave free over them. */
+    grid-template-rows: var(--drop-room, 1fr);
     place-items: center;
     contain: strict;
     background: color-mix(in srgb, var(--bg-surface) var(--drop-veil-tint), transparent);
@@ -372,15 +375,9 @@
   :root[data-glass="on"] .composer-drop-veil {
     backdrop-filter: blur(var(--drop-veil-blur));
   }
-  /*
-   * No blur with the material off (the setting, or the system asking for less transparency),
-   * nor over the empty thread, where something moves behind (docs/design.md §2.6): a denser dim
-   * of the same surface reads the same.
-   */
-  :root[data-glass="off"] .composer-drop-veil,
-  :root[data-glass="on"] .th-stage[data-empty] > .composer-drop-veil {
-    backdrop-filter: none;
-    background: var(--veil-body);
+  /* No blur with the material off (the setting, or the system asking for less transparency). */
+  :root[data-glass="off"] .composer-drop-veil {
+    background: color-mix(in srgb, var(--bg-surface) var(--drop-veil-flat), transparent);
   }
   .composer-drop-pill {
     display: inline-flex;

@@ -375,6 +375,8 @@
     }
     &[data-zoomed] {
       grid-template: auto / auto;
+      /* In the middle while there is room at its sides; from its edge, to be moved, when there is not. */
+      place-content: safe center;
       place-items: start;
       overflow: auto;
       cursor: grab;

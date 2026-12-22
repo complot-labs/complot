@@ -82,6 +82,8 @@ export interface TimelineProps extends ThreadActions {
   readonly liveTexts?: LiveTexts | null;
   /** A turn is running. */
   readonly running: boolean;
+  /** A message the person just sent is on its way: the view goes to it, wherever it was. */
+  readonly sending?: boolean;
   /** What the tool says it is doing right now, in its own words. */
   readonly activity?: string | null;
   /** Whether the text of the tool's thinking can be opened. */
@@ -454,6 +456,7 @@ function TimelineView({
   threadId,
   items,
   running,
+  sending = false,
   liveTexts,
   activity = null,
   showReasoning = true,
@@ -575,6 +578,10 @@ function TimelineView({
   });
   const [selected, setSelected] = useState<{ from: string; to: string } | null>(null);
   const [away, setAway] = useState(false);
+  // What is at its end is a question: "Waiting for you" is the way to it, and says more.
+  const last = items.at(-1);
+  const asks = last?.kind === 'request' && requestStands(last.request);
+  const jumps = away && !asks;
   /** The person's messages whose exchanges are on screen, first and last (the map marks them). */
   const [seen, setSeen] = useState<readonly [number, number]>([-1, -1]);
 
@@ -943,6 +950,10 @@ function TimelineView({
     moveTo(view.scrollHeight);
     settle();
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the message is drawn
+  useLayoutEffect(() => {
+    if (sending) jump();
+  }, [sending]);
 
   /** A tick of the map was pressed: its message comes to the top of the view. */
   const goTo = (key: string): void => {
@@ -1105,7 +1116,7 @@ function TimelineView({
   }
 
   return (
-    <div className={cx('th-root', className)} data-away={away ? '' : undefined}>
+    <div className={cx('th-root', className)} data-away={jumps ? '' : undefined}>
       <div
         ref={scroller}
         className="th-scroll"
@@ -1143,13 +1154,13 @@ function TimelineView({
         type="button"
         className="th-jump ui-glass"
         data-weight="thick"
-        data-hidden={away ? undefined : ''}
-        tabIndex={away ? 0 : -1}
-        aria-hidden={!away}
+        data-hidden={jumps ? undefined : ''}
+        tabIndex={jumps ? 0 : -1}
+        aria-hidden={!jumps}
         onClick={jump}
       >
-        {/* Away from the end of a turn that runs, it carries the sign the end is showing. */}
-        {away && running ? <WorkingIndicator size={12} /> : <Icon name="arrow-down" size={14} />}
+        {/* Away from the end of a turn that works, it carries the sign the end is showing. */}
+        {jumps && running ? <WorkingIndicator size={12} /> : <Icon name="arrow-down" size={14} />}
         {s.jumpToLatest}
       </button>
     </div>

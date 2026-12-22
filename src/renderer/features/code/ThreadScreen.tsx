@@ -508,6 +508,7 @@ function Screen({ current }: { readonly current: View }) {
   // The pencils of the queue and of the sent messages: the box takes the message up as it was
   // written. They are there while the box is, which a tool that is not ready takes away.
   const canEdit = provider?.state === 'ready';
+  const [editing, setEditing] = useState<string | null>(null);
   const editQueued = (queued: QueuedMessage): void => {
     if (thread === undefined) return;
     composer.current?.edit(editableMessage(thread.id, queued), queued.id);
@@ -1184,6 +1185,7 @@ function Screen({ current }: { readonly current: View }) {
     },
     onSend,
     onStop,
+    onEditingQueued: setEditing,
     ...(strip === undefined ? {} : { contextStrip: strip }),
     ...(place === undefined ? {} : { place }),
     ...(canRunSeveral
@@ -1277,6 +1279,7 @@ function Screen({ current }: { readonly current: View }) {
                   {workspace !== undefined && (preparing || undecided) ? (
                     <PrepStatus
                       workspace={workspace}
+                      editing={editing}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                     />
                   ) : (
@@ -1285,6 +1288,7 @@ function Screen({ current }: { readonly current: View }) {
                     <StatusLine
                       state="idle"
                       queued={thread.queued}
+                      editing={editing}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                       onRemoveQueued={(queuedId) => {
                         host
@@ -1302,7 +1306,12 @@ function Screen({ current }: { readonly current: View }) {
                       }}
                     />
                   )}
-                  <WaitingChip key="waiting" stage={stage} waiting={state === 'waiting'} />
+                  <WaitingChip
+                    key="waiting"
+                    stage={stage}
+                    threadId={thread.id}
+                    waiting={state === 'waiting'}
+                  />
                   {/* While the Environment names them beside the thread, they are said there. */}
                   {!environmentShown && (
                     <SubagentsChip
@@ -1348,6 +1357,7 @@ function Screen({ current }: { readonly current: View }) {
                     threadId={thread.id}
                     items={items}
                     running={busy || loaded.sending}
+                    sending={loaded.sending}
                     activity={making}
                     cwd={workspace?.folder ?? thread.cwd}
                     hasOlder={loaded.hasOlder}

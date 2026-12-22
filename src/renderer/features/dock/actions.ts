@@ -46,6 +46,18 @@ export function openPanel(): void {
   if (!getSetting('workspace.panelOpen')) void setSetting('workspace.panelOpen', true);
 }
 
+/** Its layout with the panel open because the app opened it; as it was when it is open already. */
+export function openedByItself(layout: DockLayout): DockLayout {
+  return layout.open === true ? layout : { ...layout, open: true, byItself: true };
+}
+
+/** Its layout as the person leaves the panel: their choice from here on. */
+function chosen(layout: DockLayout, open: boolean): DockLayout {
+  if (layout.open === open) return layout;
+  const { byItself: _, ...rest } = layout;
+  return { ...rest, open };
+}
+
 /** Brings a tab to the front. */
 export function showTab(
   context: ThreadContext,
@@ -213,7 +225,8 @@ export function showKind(kindId: string): void {
  * A thread remembers whether its panel was open and how wide. The shell keeps
  * one open state and one width; this applies a thread's own when it comes on
  * screen and records what the person changes while it is there. A thread seen
- * for the first time takes the panel as it is, and remembers that.
+ * for the first time takes the panel as the person has it, and remembers that:
+ * one that opened by itself in the thread before (a preview) stays with that one.
  */
 export function followThreads(): () => void {
   let current: string | null = activeThread.get()?.threadId ?? null;
@@ -242,7 +255,11 @@ export function followThreads(): () => void {
   const offThread = activeThread.subscribe(() => {
     const next = activeThread.get()?.threadId ?? null;
     if (next === current) return;
+    const left = current === null ? undefined : getLayout(current);
     current = next;
+    if (left?.byItself === true && getSetting('workspace.panelOpen')) {
+      void setSetting('workspace.panelOpen', false);
+    }
     if (next !== null) apply(next);
   });
 
@@ -256,7 +273,7 @@ export function followThreads(): () => void {
     if (getSetting('workspace.section') !== 'code') return;
     if (change.key === 'workspace.panelOpen') {
       const open = change.value;
-      changeLayout(threadId, (layout) => (layout.open === open ? layout : { ...layout, open }));
+      changeLayout(threadId, (layout) => chosen(layout, open));
     } else if (change.key === 'workspace.panelWidth') {
       const width = change.value;
       changeLayout(threadId, (layout) => (layout.width === width ? layout : { ...layout, width }));

@@ -10,6 +10,10 @@ import type { ComposerHandle } from './types';
 const STAGE = '.th-stage';
 /** The pill takes a drop on itself, text included (Composer.tsx): it is not taken twice. */
 const PILL = '.composer-card';
+/** What floats over the stage's end: the box, and what stands on it (a greeting, the chips). */
+const DOCK = '.th-dock';
+/** Less room than this over the dock and the pill stands in the middle of it all. */
+const ROOM_MIN = 72;
 
 export interface ChatDropProps {
   /** The composer of this chat: what is dropped goes into it. */
@@ -117,8 +121,16 @@ export function ChatDrop({ composer }: ChatDropProps) {
  */
 function DropVeil() {
   const s = useStrings(composerStrings);
+  const veil = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = veil.current;
+    const dock = element?.parentElement?.querySelector(DOCK);
+    if (element == null || dock == null) return;
+    const room = dock.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    if (room >= ROOM_MIN) element.style.setProperty('--drop-room', `${Math.floor(room)}px`);
+  }, []);
   return (
-    <div className="composer-drop-veil" aria-hidden="true">
+    <div ref={veil} className="composer-drop-veil" aria-hidden="true">
       <div className="composer-drop-pill">
         <Icon name="paperclip" size={16} />
         <span>{s.dropHere}</span>

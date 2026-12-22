@@ -109,7 +109,8 @@ export const TurnFooter = memo(function TurnFooter({
     </span>
   );
   const mark = dash ? (
-    <Tooltip label={s.turnPartly} side="top">
+    // Beside the column, where nothing is written: over it stand the last words of the answer.
+    <Tooltip label={s.turnPartly} side="left">
       {drawn}
     </Tooltip>
   ) : (

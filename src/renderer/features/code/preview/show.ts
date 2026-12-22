@@ -2,7 +2,14 @@ import type { DockLayout, DockTab } from '../../../../shared/dock';
 import type { PreviewChange, PreviewTarget } from '../../../../shared/preview';
 import { host } from '../../../lib/host';
 import { getSetting } from '../../../lib/settings';
-import { currentLayout, frontTab, openPanel, rememberTab, showTab } from '../../dock/actions';
+import {
+  currentLayout,
+  frontTab,
+  openedByItself,
+  openPanel,
+  rememberTab,
+  showTab,
+} from '../../dock/actions';
 import { readState } from '../../dock/browser/address';
 import { forgetPage, liveUrl } from '../../dock/browser/pages';
 import { addTab, type KindInfo } from '../../dock/model';
@@ -184,17 +191,21 @@ function onScreen(threadId: string): ThreadContext | null {
 }
 
 /** Brings the tab to the front: the panel opens; a thread not on screen finds it so. */
-function bringForward(threadId: string, tab: DockTab): void {
+function bringForward(threadId: string, tab: DockTab, byItself: boolean): void {
   const context = onScreen(threadId);
   setMarked(threadId, false);
   if (context !== null) {
+    if (byItself && !getSetting('workspace.panelOpen')) changeLayout(threadId, openedByItself);
     openPanel();
     showTab(context, tab.id, 'show');
     return;
   }
   // Seen later: the panel is open on it, and its page loads when it is drawn.
   giveIntent(threadId, tab.id, 'show');
-  changeLayout(threadId, (layout) => ({ ...layout, open: true, activeId: tab.id }));
+  changeLayout(threadId, (layout) => ({
+    ...(byItself ? openedByItself(layout) : { ...layout, open: true }),
+    activeId: tab.id,
+  }));
 }
 
 /** Two changes for one thread that waited while the window was hidden, as one. */
@@ -242,7 +253,7 @@ export async function applyChange(change: PreviewChange): Promise<void> {
     if (change.phase === 'end') setMarked(threadId, true);
     return;
   }
-  bringForward(threadId, tab);
+  bringForward(threadId, tab, true);
 }
 
 /** The person asked for the preview (the turn footer's "Preview"): it comes back and to the front. */
@@ -251,7 +262,7 @@ export async function revealPreview(threadId: string): Promise<void> {
   if (preview.target === null) return;
   if (preview.closed) setClosed(threadId, false);
   const tab = await hold(threadId, preview.target, false);
-  bringForward(threadId, tab);
+  bringForward(threadId, tab, false);
 }
 
 /** Whether the preview tab is in front of the panel the person sees now. */

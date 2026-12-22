@@ -20,6 +20,8 @@ export interface StatusLineProps {
   readonly onStop?: () => void;
   /** Takes the message up in the box under the line, as it was written. Without it: no pencil. */
   readonly onEditQueued?: (message: QueuedMessage) => void;
+  /** The one that is being rewritten in the box: its row says so and has nothing to press. */
+  readonly editing?: string | null;
   readonly onRemoveQueued?: (id: string) => void;
   /** Sends a queued message at once, ahead of the turn's end. */
   readonly onSendQueuedNow?: (id: string) => void;
@@ -34,13 +36,23 @@ export interface StatusLineProps {
 
 interface QueuedRowProps {
   readonly message: QueuedMessage;
+  readonly editing: boolean;
   readonly onEdit: ((message: QueuedMessage) => void) | undefined;
   readonly onRemove: ((id: string) => void) | undefined;
   readonly onSendNow: ((id: string) => void) | undefined;
 }
 
-function QueuedRow({ message, onEdit, onRemove, onSendNow }: QueuedRowProps) {
+function QueuedRow({ message, editing, onEdit, onRemove, onSendNow }: QueuedRowProps) {
   const s = useStrings(threadStrings);
+  if (editing) {
+    return (
+      <li className="th-queued" data-editing="">
+        <Icon name="pencil" size={14} />
+        <span className="th-queued-text">{message.text}</span>
+        <span className="th-queued-state">{s.editingQueued}</span>
+      </li>
+    );
+  }
   return (
     <li className="th-queued">
       <Icon name="corner-down-left" size={14} />
@@ -92,6 +104,7 @@ export const StatusLine = memo(function StatusLine({
   queued = [],
   onStop,
   onEditQueued,
+  editing = null,
   onRemoveQueued,
   onSendQueuedNow,
   waitsFor = null,
@@ -112,6 +125,7 @@ export const StatusLine = memo(function StatusLine({
             <QueuedRow
               key={message.id}
               message={message}
+              editing={message.id === editing}
               onEdit={onEditQueued}
               onRemove={onRemoveQueued}
               onSendNow={onSendQueuedNow}

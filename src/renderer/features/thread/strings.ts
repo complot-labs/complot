@@ -127,6 +127,7 @@ export const threadStrings = defineStrings({
     stop: 'Stop',
     queuedMessages: 'Queued messages',
     editQueued: 'Edit',
+    editingQueued: 'Editing',
     removeQueued: 'Remove',
     sendQueuedNow: 'Send now',
     /** While messages wait for the agent's turn: when they go. */
@@ -256,6 +257,7 @@ export const threadStrings = defineStrings({
     stop: 'Detener',
     queuedMessages: 'Mensajes en cola',
     editQueued: 'Editar',
+    editingQueued: 'Editando',
     removeQueued: 'Quitar',
     sendQueuedNow: 'Enviar ahora',
     queueSendsWhen: (name: string, count: number) =>
