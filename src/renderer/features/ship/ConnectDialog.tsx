@@ -1,12 +1,14 @@
+import './ship.css';
 import { useEffect, useRef, useState } from 'react';
 import type {
+  ConnectWith,
   CredentialSource,
   CredentialSourceInfo,
   HostingAccount,
 } from '../../../shared/hosting';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
-import { Badge, Button, Dialog, Icon, Input } from '../../ui';
+import { Badge, Button, Dialog, Icon, Input, Spinner, Tooltip } from '../../ui';
 import { setConnection, useConnection } from './connection';
 import { shipStrings } from './strings';
 
@@ -22,74 +24,124 @@ export interface ConnectDialogProps {
 
 const TOKEN_PAGE =
   'https://github.com/settings/tokens/new?scopes=repo,workflow&description=Complot';
+/** The host waits five minutes for a sign-in in the browser; the call, a little longer. */
+const BROWSER_MS = 5 * 60_000 + 30_000;
 
 function codeOf(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? code : 'unknown';
 }
 
+/** The ways this computer has, as last read: the dialog opens on what it will show. */
+let known: readonly CredentialSourceInfo[] | null = null;
+
+/** Git's or the `gh` command line's sign-in can be asked for: one press may be enough. */
+const oneWay = (sources: readonly CredentialSourceInfo[] | null): boolean =>
+  sources === null || sources.some((item) => item.source !== 'token' && item.available);
+
 /**
- * Connects GitHub where it is needed. The sources come in the order the
- * person is most likely to have them: the `gh` command line, the sign-in Git
- * already keeps for github.com, or a token pasted here. A source that cannot
- * be used on this computer says why and offers nothing to press.
+ * Connects GitHub where it is needed. One press does it wherever it can: with
+ * the sign-in this computer already has (Git's, or the `gh` command line's),
+ * else by signing in in the browser, which Git's own credential manager opens.
+ * A token pasted here is the other way, behind its own words; on a computer
+ * with neither it is the only one, and stands alone. A way that does not exist
+ * here is not drawn.
  */
 export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialogProps) {
   const s = useStrings(shipStrings);
   const connection = useConnection();
-  const [sources, setSources] = useState<readonly CredentialSourceInfo[] | null>(null);
-  const [busy, setBusy] = useState<CredentialSource | 'disconnect' | null>(null);
+  const [sources, setSources] = useState(known);
+  const [busy, setBusy] = useState<ConnectWith | 'disconnect' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [pasting, setPasting] = useState(false);
   const [token, setToken] = useState('');
   const tokenField = useRef<HTMLInputElement>(null);
+  const signIn = useRef<HTMLButtonElement>(null);
+  /** Each opening is a try of its own: an answer that arrives after it closed is not for it. */
+  const opening = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     setFailure(null);
     setToken('');
+    setPasting(false);
+    setBusy(null);
+    opening.current++;
     let live = true;
     void host
       .call('hosting.sources')
       .then((list) => {
+        known = list;
         if (live) setSources(list);
       })
-      .catch(() => {
-        if (live) setSources([{ source: 'token', available: true, reason: null }]);
-      });
+      .catch(() => undefined);
     return () => {
       live = false;
+      opening.current++;
+      // A sign-in still open in the browser is not waited for once the dialog is gone.
+      void host.call('hosting.cancelConnect').catch(() => undefined);
     };
   }, [open]);
 
-  const connect = (source: CredentialSource, value: string | null): void => {
+  const account = connection?.state === 'connected' ? connection.account : null;
+  const byToken = pasting || !oneWay(sources);
+  useEffect(() => {
+    if (open && byToken && account === null) tokenField.current?.focus();
+  }, [open, byToken, account]);
+
+  const failed = (error: unknown): void => {
+    const code = codeOf(error);
+    if (code === 'hosting.cancelled') return;
+    setFailure(
+      code === 'hosting.auth_failed' || code === 'hosting.forbidden'
+        ? s.connectRefused
+        : code === 'hosting.source_unavailable'
+          ? s.connectNothing
+          : code === 'hosting.storage_unavailable'
+            ? s.connectNoStore
+            : code === 'hosting.network'
+              ? s.failNetwork
+              : s.connectFailed,
+    );
+  };
+
+  const connect = async (source: ConnectWith, value: string | null): Promise<void> => {
     if (busy !== null) return;
-    setBusy(source);
+    const mine = opening.current;
+    const here = (): boolean => mine === opening.current;
+    const ask = (way: ConnectWith): Promise<HostingAccount> => {
+      setBusy(way);
+      return host.call(
+        'hosting.connect',
+        { source: way, token: value },
+        { timeoutMs: way === 'browser' ? BROWSER_MS : 60_000 },
+      );
+    };
     setFailure(null);
-    host
-      .call('hosting.connect', { source, token: value }, { timeoutMs: 60_000 })
-      .then((account) => {
-        setToken('');
-        setConnection({ state: 'connected', account });
-        if (onConnected !== undefined) {
-          onOpenChange(false);
-          onConnected(account);
-        }
-      })
-      .catch((error: unknown) => {
-        const code = codeOf(error);
-        setFailure(
-          code === 'hosting.auth_failed' || code === 'hosting.forbidden'
-            ? s.connectRefused
-            : code === 'hosting.source_unavailable'
-              ? s.connectUnavailable
-              : code === 'hosting.storage_unavailable'
-                ? s.connectNoStore
-                : code === 'hosting.network'
-                  ? s.failNetwork
-                  : s.connectFailed,
-        );
-      })
-      .finally(() => setBusy(null));
+    try {
+      const next = await ask(source).catch((error: unknown) => {
+        const { data } = (error ?? {}) as { data?: { browser?: unknown } | null };
+        // Nothing here is signed in: the same press goes on in the browser.
+        if (source !== 'computer' || data?.browser !== true || !here()) throw error;
+        return ask('browser');
+      });
+      setConnection({ state: 'connected', account: next });
+      if (!here()) return;
+      setToken('');
+      if (onConnected !== undefined) {
+        onOpenChange(false);
+        onConnected(next);
+      }
+    } catch (error) {
+      if (!here()) return;
+      failed(error);
+      // What this computer has did not do it: the other way is the next step.
+      if (source === 'computer' && codeOf(error) === 'hosting.source_unavailable') {
+        setPasting(true);
+      }
+    } finally {
+      if (here()) setBusy(null);
+    }
   };
 
   const disconnect = (): void => {
@@ -102,11 +154,7 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
       .finally(() => setBusy(null));
   };
 
-  const info = (source: CredentialSource): CredentialSourceInfo | null =>
-    sources?.find((item) => item.source === source) ?? null;
   const via: Record<CredentialSource, string> = { gh: s.viaGh, git: s.viaGit, token: s.viaToken };
-
-  const account = connection?.state === 'connected' ? connection.account : null;
   const why =
     connection?.state === 'notConnected'
       ? connection.reason === 'invalid'
@@ -116,33 +164,29 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
           : null
       : null;
 
-  const sourceRow = (source: 'gh' | 'git', label: string) => {
-    const item = info(source);
-    if (item === null) return null;
-    return (
-      <li className="ship-source" data-off={item.available ? undefined : ''}>
-        <span className="ship-source-text">
-          <span>{label}</span>
-          {/* Why it is not offered, in the app's words: the host's reason is English. */}
-          {!item.available && (
-            <span className="ship-source-why">{source === 'gh' ? s.ghMissing : s.gitMissing}</span>
-          )}
-        </span>
-        {item.available && (
-          <Button
-            variant="outline"
-            size={28}
-            loading={busy === source}
-            disabled={busy !== null && busy !== source}
-            data-ship-source={source}
-            onClick={() => connect(source, null)}
-          >
-            {s.use}
-          </Button>
-        )}
-      </li>
-    );
-  };
+  const said =
+    failure !== null ? (
+      <p className="ship-badline" role="alert">
+        <Icon name="circle-alert" size={14} />
+        {failure}
+      </p>
+    ) : busy === 'browser' ? (
+      <p className="ship-waitline" role="status" data-ship="in-browser">
+        <Spinner size={14} />
+        {s.inBrowser}
+      </p>
+    ) : why !== null && account === null ? (
+      <p className="ship-warnline">
+        <Icon name="triangle-alert" size={14} />
+        {why}
+      </p>
+    ) : null;
+
+  const close = (
+    <Button variant="quiet" onClick={() => onOpenChange(false)}>
+      {account === null ? s.cancel : s.done}
+    </Button>
+  );
 
   return (
     <Dialog
@@ -150,91 +194,124 @@ export function ConnectDialog({ open, onOpenChange, onConnected }: ConnectDialog
       onOpenChange={onOpenChange}
       title={s.connectTitle}
       description={account === null ? s.connectWhy : undefined}
-      size="md"
-      initialFocus={account === null ? tokenField : undefined}
+      initialFocus={account !== null ? undefined : byToken ? tokenField : signIn}
       actions={
-        <Button variant="quiet" onClick={() => onOpenChange(false)}>
-          {account === null ? s.cancel : s.done}
-        </Button>
+        account !== null || busy === 'browser' ? (
+          // The sign-in goes on in the browser: here there is only the way out.
+          close
+        ) : byToken ? (
+          <>
+            {oneWay(sources) && (
+              <Button
+                variant="quiet"
+                className="ship-other-way"
+                disabled={busy !== null}
+                onClick={() => {
+                  setPasting(false);
+                  setFailure(null);
+                }}
+              >
+                {s.back}
+              </Button>
+            )}
+            {close}
+            <Button
+              type="submit"
+              form="ship-token-form"
+              variant="primary"
+              loading={busy === 'token'}
+              disabled={token.trim() === ''}
+              data-ship="connect-token"
+            >
+              {s.connect}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="quiet"
+              className="ship-other-way"
+              disabled={busy !== null}
+              data-ship="use-token"
+              onClick={() => {
+                setPasting(true);
+                setFailure(null);
+              }}
+            >
+              {s.useToken}
+            </Button>
+            {close}
+            <Tooltip label={s.signInHow}>
+              <Button
+                ref={signIn}
+                variant="primary"
+                loading={busy === 'computer'}
+                data-ship="sign-in"
+                onClick={() => void connect('computer', null)}
+              >
+                {s.signIn}
+              </Button>
+            </Tooltip>
+          </>
+        )
       }
     >
       {account !== null ? (
-        <div className="ship-account" data-ship="account">
-          <Icon name="circle-check" className="ship-ok" />
-          <span className="ship-source-text">
-            <span>{s.connectedAs(account.login)}</span>
-            <span className="ship-source-why">{via[account.source]}</span>
-          </span>
-          {account.missingScopes.length > 0 && (
-            <Badge tone="warn">{s.missingScopes(account.missingScopes.join(', '))}</Badge>
-          )}
-          <Button variant="outline" size={28} loading={busy === 'disconnect'} onClick={disconnect}>
-            {s.disconnect}
-          </Button>
-        </div>
-      ) : (
         <>
-          {why !== null && (
-            <p className="ship-warnline">
-              <Icon name="triangle-alert" size={14} />
-              {why}
-            </p>
-          )}
-          <ul className="ship-sources">
-            {sourceRow('gh', s.sourceGh)}
-            {sourceRow('git', s.sourceGit)}
-            <li className="ship-source ship-source-token">
-              <form
-                className="ship-token"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (token.trim() !== '') connect('token', token.trim());
-                }}
-              >
-                <label className="ship-source-text" htmlFor="ship-token">
-                  {s.sourceToken}
-                </label>
-                <span className="ship-token-row">
-                  <Input
-                    id="ship-token"
-                    ref={tokenField}
-                    size={28}
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-label={s.tokenField}
-                    aria-describedby="ship-token-scopes"
-                    fieldClassName="ship-token-field"
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                  />
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size={28}
-                    loading={busy === 'token'}
-                    disabled={token.trim() === '' || (busy !== null && busy !== 'token')}
-                  >
-                    {s.connect}
-                  </Button>
-                </span>
-                <span className="ship-token-help" id="ship-token-scopes">
-                  {s.tokenScopes}
-                  {' · '}
-                  <a href={TOKEN_PAGE} target="_blank" rel="noreferrer">
-                    {s.createToken}
-                  </a>
-                </span>
-              </form>
-            </li>
-          </ul>
+          <div className="ship-account" data-ship="account">
+            <Icon name="circle-check" className="ship-ok" />
+            <span className="ship-source-text">
+              <span>{s.connectedAs(account.login)}</span>
+              <span className="ship-source-why">{via[account.source]}</span>
+            </span>
+            {account.missingScopes.length > 0 && (
+              <Badge tone="warn">{s.missingScopes(account.missingScopes.join(', '))}</Badge>
+            )}
+            <Button
+              variant="outline"
+              size={28}
+              loading={busy === 'disconnect'}
+              onClick={disconnect}
+            >
+              {s.disconnect}
+            </Button>
+          </div>
+          {said}
         </>
-      )}
-      {failure !== null && (
-        <p className="ship-badline" role="alert">
-          <Icon name="circle-alert" size={14} />
-          {failure}
-        </p>
+      ) : byToken ? (
+        <form
+          id="ship-token-form"
+          className="ship-token"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (token.trim() !== '') void connect('token', token.trim());
+          }}
+        >
+          <Input
+            id="ship-token"
+            ref={tokenField}
+            size={32}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label={s.tokenField}
+            aria-describedby="ship-token-scopes"
+            placeholder={s.tokenField}
+            fieldClassName="ship-token-field"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+          />
+          <span className="ship-token-help" id="ship-token-scopes">
+            {s.tokenScopes}
+            {' · '}
+            <a href={TOKEN_PAGE} target="_blank" rel="noreferrer">
+              {s.createToken}
+            </a>
+          </span>
+          {said}
+        </form>
+      ) : (
+        (said ?? undefined)
       )}
     </Dialog>
   );

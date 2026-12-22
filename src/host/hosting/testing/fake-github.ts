@@ -578,6 +578,16 @@ export class FakeGitHub {
       }
     }
 
+    const asked = /^\/pulls\/(\d+)\/requested_reviewers$/.exec(rest);
+    if (asked && method === 'POST') {
+      const number = Number(asked[1]);
+      const { reviewers = [] } = body as { reviewers?: string[] };
+      this.updatePull(owner, name, number, {
+        requested_reviewers: reviewers.map((login) => ({ login })),
+      });
+      return this.#send(response, request, 201, this.pull(owner, name, number));
+    }
+
     const issueComments = /^\/issues\/(\d+)\/comments$/.exec(rest);
     if (issueComments) {
       const number = Number(issueComments[1]);

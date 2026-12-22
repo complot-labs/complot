@@ -36,6 +36,11 @@ export interface RemoteApp {
   actsFreely?(): boolean | Promise<boolean>;
   /** The question an approval asks before an acting tool runs, in the person's language. */
   approvalTitle?(tool: string): string;
+  /**
+   * A call did not go through: what the model reads instead of the failure's own words
+   * (`null`: those). The app leaves the person their way to put it right here.
+   */
+  failed?(error: Error): string | null;
 }
 
 /**

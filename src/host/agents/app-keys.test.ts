@@ -1,13 +1,17 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type KeyStandIn, startKeyStandIn } from '../../../scripts/lib/standin-key';
 import type { AgentDraft, AppKeyResult } from '../../shared/agents';
+import { catalogApp } from '../../shared/app-catalog';
 import { openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { silent } from '../sessions/engine/testing';
 import { checkedAddress, checkedKey, connectWithKey, type KeyTarget } from './app-keys';
 import { AppError, AppStore } from './apps';
+import { feedAddress } from './calendar-feed';
 import { agentsMigrations } from './migrations';
-import { makeCore, results, testBox } from './testing';
+import { makeCore, results, testBox, until } from './testing';
 
 /**
  * Apps connected with a key the person pasted, against local stand-ins of a
@@ -177,9 +181,7 @@ describe('an app connected with a key', () => {
     server.revoke();
     await say(agent.id, 'call app-semrush.list_tasks {}');
     const threadId = core.require(agent.id).mainThreadId as string;
-    expect(results(items(threadId)).at(-1)).toContain(
-      'Semrush no longer takes its key. Tell the person it needs a new key',
-    );
+    expect(results(items(threadId)).at(-1)).toContain('Semrush stopped letting the app in');
     expect(core.apps.get(app.id)?.signIn).toMatchObject({ state: 'lapsed', reason: 'refused' });
 
     // A wrong new key leaves it as it was: lapsed, the app still there.
@@ -193,7 +195,10 @@ describe('an app connected with a key', () => {
     expect(again.app?.signIn?.state).toBe('connected');
     expect(core.apps.list()).toHaveLength(1);
     await say(agent.id, 'call app-semrush.list_tasks {}');
-    expect(results(items(threadId)).at(-1)).toContain('Write the quarterly summary');
+    // The agent also heard that the app is back, so its turn may come after that one.
+    await until(
+      () => results(items(threadId)).at(-1)?.includes('Write the quarterly summary') === true,
+    );
     expect(places(test)).not.toContain('invented-second-key');
   });
 
@@ -337,5 +342,120 @@ describe('the switches of the agents an app reaches, over the migration', () => 
     expect(fresh.grants).toEqual([]);
     apps.grant(fresh.id, { kind: 'agent', agentId: 'two' }, true, 6);
     expect(apps.get(fresh.id)?.grants).toEqual([{ kind: 'agent', agentId: 'two' }]);
+  });
+});
+
+describe('a calendar at its private address', () => {
+  const secret = 'private-0f3a9c71d2';
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:1',
+    'DTSTART:20990105T150000Z',
+    'DTEND:20990105T160000Z',
+    'SUMMARY:Board meeting',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  /** The service: the calendar at its private address, a page anywhere else. */
+  async function service() {
+    let gone = false;
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      asked.push(req.url ?? '');
+      if (gone || !(req.url ?? '').includes(secret)) res.writeHead(404).end();
+      else res.writeHead(200, { 'content-type': 'text/calendar' }).end(ics);
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    cleanup.push(() => new Promise<void>((done) => server.close(() => done())));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return {
+      origin,
+      asked,
+      address: `${origin}/calendar/ical/someone/${secret}/basic.ics`,
+      end: () => {
+        gone = true;
+      },
+    };
+  }
+
+  const give = (test: Test, target: KeyTarget, address: string, calendar: string | null) =>
+    connectWithKey(
+      {
+        apps: test.core.apps,
+        accounts: test.core.accounts,
+        now: Date.now,
+        address: () => '',
+        calendar,
+      },
+      target,
+      address,
+      AbortSignal.timeout(20_000),
+    );
+
+  it('takes only that service’s own private address', () => {
+    const listed = catalogApp('google-calendar');
+    if (listed === null) throw new Error('not listed');
+    const good = `https://calendar.google.com/calendar/ical/me%40example.com/${secret}/basic.ics`;
+    expect(feedAddress(listed, ` ${good} `)).toBe(good);
+    expect(feedAddress(listed, good.replace('https:', 'webcal:'))).toBe(good);
+    for (const bad of [
+      good.replace('https:', 'http:'),
+      good.replace('calendar.google.com', 'calendar.google.com.example.net'),
+      good.replace('https://', 'https://me:pw@'),
+      'https://calendar.google.com/calendar/u/0/r',
+      'http://127.0.0.1:8080/calendar/ical/x/basic.ics',
+      'hello',
+    ]) {
+      expect(feedAddress(listed, bad), bad).toBeNull();
+    }
+  });
+
+  it('is read by an agent that has it, its address sealed and never shown', async () => {
+    const calendar = await service();
+    const test = await setup();
+    const { core, say, items } = test;
+    const agent = await core.create(draft('Planner'));
+    const wrong = await give(
+      test,
+      { service: 'google-calendar' },
+      `${calendar.origin}/calendar/ical/someone/other/basic.ics`,
+      calendar.origin,
+    );
+    expect(wrong).toEqual({ app: null, failed: 'refused', detail: null });
+    expect(core.apps.list()).toEqual([]);
+
+    const done = await give(
+      test,
+      { service: 'google-calendar' },
+      calendar.address,
+      calendar.origin,
+    );
+    expect(done.failed).toBeNull();
+    const app = done.app;
+    if (app === null) throw new Error('not connected');
+    expect(app.lastTest).toMatchObject({ ok: true, tools: ['list_events', 'find_free_time'] });
+    expect(places(test)).not.toContain(secret);
+
+    core.apps.grant(app.id, { kind: 'agent', agentId: agent.id }, true, 2);
+    await say(
+      agent.id,
+      'call app-google-calendar.list_events {"from":"2099-01-01","to":"2099-01-31"}',
+    );
+    const threadId = core.require(agent.id).mainThreadId as string;
+    const said = results(items(threadId)).at(-1) ?? '';
+    expect(said).toContain('Board meeting');
+    expect(JSON.stringify(items(threadId))).not.toContain(secret);
+
+    // The person makes a new address: the old one stops, and a card says so where it stopped.
+    calendar.end();
+    core.accounts.forget(app.id);
+    await say(agent.id, 'call app-google-calendar.list_events {}');
+    expect(core.apps.get(app.id)?.signIn?.state).toBe('lapsed');
+    expect(JSON.stringify(items(threadId))).not.toContain(secret);
+    expect(
+      items(threadId).some((item) => item.kind === 'notice' && item.notice.code === 'appLapsed'),
+    ).toBe(true);
   });
 });

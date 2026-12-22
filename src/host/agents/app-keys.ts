@@ -5,11 +5,15 @@
  * it took is sealed in the OS-protected store and kept. A key that did not
  * work leaves nothing behind, and the reason comes back for the interface to
  * word. The key is never returned, logged, or put in an error.
+ *
+ * A calendar's private address (`CatalogApp.feed`) comes the same way and is
+ * kept the same way: it is all anyone needs to read that calendar.
  */
 import type { AppKeyResult, ConnectedApp } from '../../shared/agents';
 import { catalogApp } from '../../shared/app-catalog';
 import type { Accounts } from './accounts';
 import { AppError, type AppStore } from './apps';
+import { feedAddress, feedOf } from './calendar-feed';
 
 /** Whom the key is for. */
 export type KeyTarget =
@@ -60,6 +64,8 @@ export interface KeyDeps {
   readonly now: () => number;
   /** A listed service's key address (tests point it at a stand-in). */
   readonly address: (service: string) => string;
+  /** Where a scripted run's calendar is, on this computer; absent in the app. */
+  readonly calendar?: string | null;
 }
 
 export async function connectWithKey(
@@ -68,15 +74,38 @@ export async function connectWithKey(
   pasted: string,
   signal: AbortSignal,
 ): Promise<AppKeyResult> {
-  const key = checkedKey(pasted);
+  let key = checkedKey(pasted);
   let app: ConnectedApp;
   let added = false;
+  const calendar = 'service' in target ? catalogApp(target.service) : null;
   if ('id' in target) {
     const existing = deps.apps.get(target.id);
     if (existing === null || existing.transport.kind !== 'key') {
       throw new AppError('This app does not take a key');
     }
     app = existing;
+    const kept = feedOf(existing);
+    if (kept !== null) {
+      const address = feedAddress(kept, key, deps.calendar ?? null);
+      if (address === null) return { app: existing, failed: 'refused', detail: null };
+      key = address;
+    }
+  } else if (calendar?.feed !== undefined) {
+    const address = feedAddress(calendar, key, deps.calendar ?? null);
+    if (address === null) return { app: null, failed: 'refused', detail: null };
+    key = address;
+    const existing = deps.apps.ofServiceKey(calendar.id);
+    if (existing !== null) {
+      app = existing;
+    } else {
+      // Beside the app only the service's own page: the address itself is the secret.
+      app = deps.apps.addKey(
+        calendar.name,
+        { kind: 'key', url: calendar.url, service: calendar.id, header: '', prefix: '' },
+        deps.now(),
+      );
+      added = true;
+    }
   } else if ('service' in target) {
     const listed = catalogApp(target.service);
     if (listed?.key === undefined) throw new AppError(`${target.service} takes no key`);

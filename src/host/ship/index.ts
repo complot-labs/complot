@@ -1,8 +1,11 @@
-import { idSegment, oneOf, record } from '../git/validate';
+import { MERGE_METHODS } from '../../shared/hosting';
+import { RpcError } from '../../shared/rpc/errors';
+import { idSegment, int, oneOf, record, str } from '../git/validate';
 import type { HostingEvent } from '../hosting/service';
 import { defineDomain } from '../kernel/domain';
 import type { SessionsEvent } from '../sessions/engine/service';
 import type { ApprovalHandler } from '../tools/types';
+import { MergeLater } from './merge-later';
 import { shipStrings } from './strings';
 import { PULL_REQUEST_TOOLSET, pullRequestToolset } from './tools';
 import { ShipWatch, shipMigrations } from './watch';
@@ -10,7 +13,8 @@ import { ShipWatch, shipMigrations } from './watch';
 /**
  * The ship domain: thin by design. Committing, pushing and opening a pull
  * request are the git and hosting domains' work; this one follows a thread's
- * pull request afterwards (see `watch.ts`) and offers the pull request tools
+ * pull request afterwards (see `watch.ts`), merges it when its checks pass if
+ * the person asked for that (see `merge-later.ts`), and offers the pull request tools
  * to the coding tools of Code threads (see `tools.ts`).
  *
  * It starts after the domains it reads (sessions, git, hosting, tools), so
@@ -56,6 +60,22 @@ export default defineDomain('ship', {
       leaveWorktree: (threadId, mergedHead) => code.leaveWorktree(threadId, mergedHead),
     });
 
+    const later = new MergeLater({
+      db: ctx.db,
+      log: ctx.log.child('merge'),
+      emit: (event, payload) => {
+        if (!stopped) ctx.emit(event, payload);
+      },
+      hosting: {
+        pullRequest: (repo, number) => hosting.pullRequest(repo, number),
+        mergePullRequest: (repo, number, method, expectedHead) =>
+          hosting.mergePullRequest(repo, number, method, expectedHead),
+        nudge: (threadId) => hosting.nudge(threadId),
+      },
+      note: (merge, why) => watch.notMerged(merge.threadId, merge.repo, merge.number, why),
+    });
+    later.start();
+
     /** A tool's question, asked in the thread as the coding tool's own approvals are. */
     const askInThread =
       (threadId: string): ApprovalHandler =>
@@ -90,10 +110,17 @@ export default defineDomain('ship', {
     const offs = [
       hosting.subscribe((event: HostingEvent) => {
         if (event.type === 'watch') watch.onNotice(event.payload);
+        else if (event.type === 'pullRequestChanged') {
+          const { threadId, pullRequest } = event.payload;
+          void later.look(threadId, pullRequest);
+        }
       }),
       sessions.subscribe((event: SessionsEvent) => {
         watch.onSessions(event);
-        if (event.type === 'threadRemoved') tools.revoke(`ship:${event.threadId}`);
+        if (event.type === 'threadRemoved') {
+          later.drop(event.threadId);
+          tools.revoke(`ship:${event.threadId}`);
+        }
       }),
       tools.register(
         pullRequestToolset({
@@ -134,6 +161,7 @@ export default defineDomain('ship', {
     ctx.onShutdown(() => {
       stopped = true;
       watch.stop();
+      later.stop();
       for (const off of offs.splice(0)) off();
     });
 
@@ -148,6 +176,33 @@ export default defineDomain('ship', {
         return watch.setMode(idSegment(p.threadId, 'threadId'), mode);
       },
       typing: (params) => watch.typing(idSegment(record(params).threadId, 'threadId')),
+      pendingMerge: (params) => later.of(idSegment(record(params).threadId, 'threadId')),
+      mergeWhenPassed: (params) => {
+        const p = record(params);
+        const threadId = idSegment(p.threadId, 'threadId');
+        const wanted = record(p.repo, 'repo');
+        const number = int(p.number, 'number', 1, 1_000_000_000);
+        // Only the pull request this thread follows: the watch is what says when it can be merged.
+        const link = hosting
+          .links(threadId)
+          .find(
+            (item) =>
+              item.number === number &&
+              item.repo.owner === wanted.owner &&
+              item.repo.name === wanted.name,
+          );
+        if (link === undefined) {
+          throw new RpcError('hosting.not_found', 'This thread does not follow that pull request');
+        }
+        return later.ask({
+          threadId,
+          repo: link.repo,
+          number,
+          method: oneOf(p.method, 'method', MERGE_METHODS),
+          expectedHead: str(p.expectedHead, 'expectedHead', 128),
+        });
+      },
+      dropPendingMerge: (params) => later.drop(idSegment(record(params).threadId, 'threadId')),
     };
   },
 });

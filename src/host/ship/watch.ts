@@ -3,12 +3,13 @@ import type { RepoInfo } from '../../shared/git';
 import type { PullRequestLink, RepoRef, WatchNotice } from '../../shared/hosting';
 import type { Language } from '../../shared/i18n';
 import type { Item, Notice, Thread } from '../../shared/sessions';
-import type { ShipDomain, ThreadWatch, WatchAction, WatchMode } from '../../shared/ship';
+import type { LastWake, ShipDomain, ThreadWatch, WatchAction, WatchMode } from '../../shared/ship';
 import { WATCH_MODES } from '../../shared/ship';
 import type { Database } from '../kernel/database';
 import type { Migration } from '../kernel/migrations';
 import type { SessionsEvent } from '../sessions/engine/service';
 import { pullRequestNumbers } from './links';
+import { mergeLaterMigration } from './merge-later';
 import { shipStrings } from './strings';
 
 type Events = ShipDomain['events'];
@@ -46,6 +47,11 @@ export const shipMigrations: readonly Migration[] = [
         updated_at INTEGER NOT NULL
       ) STRICT;
     `,
+  },
+  mergeLaterMigration,
+  {
+    name: 'add-last-wake',
+    up: 'ALTER TABLE ship_threads ADD COLUMN last_wake TEXT;',
   },
 ];
 
@@ -106,6 +112,7 @@ interface Row {
   thread_id: string;
   mode: string | null;
   wakes: number;
+  last_wake: string | null;
 }
 
 interface PendingWake {
@@ -151,7 +158,7 @@ export class ShipWatch {
   #row(threadId: string): Row | null {
     return (
       (this.#o.db
-        .prepare('SELECT thread_id, mode, wakes FROM ship_threads WHERE thread_id = ?')
+        .prepare('SELECT thread_id, mode, wakes, last_wake FROM ship_threads WHERE thread_id = ?')
         .get(threadId) as unknown as Row | undefined) ?? null
     );
   }
@@ -174,7 +181,16 @@ export class ShipWatch {
       effective: mode ?? this.#o.settings.watch(),
       wakes: row?.wakes ?? 0,
       limit: this.#o.settings.maxWakes(),
+      lastWake: readWake(row?.last_wake ?? null),
     };
+  }
+
+  /** What the agent was woken for, kept for the pull request's card. The row exists: it was just counted. */
+  #noteWake(threadId: string, wake: LastWake): void {
+    this.#o.db
+      .prepare('UPDATE ship_threads SET last_wake = ? WHERE thread_id = ?')
+      .run(JSON.stringify(wake), threadId);
+    this.#o.emit('watchChanged', this.state(threadId));
   }
 
   setMode(threadId: string, mode: WatchMode | null): ThreadWatch {
@@ -299,12 +315,25 @@ export class ShipWatch {
     }
   }
 
+  /** A merge the person asked for did not happen, and nothing else in the thread says why. */
+  notMerged(threadId: string, repo: RepoRef, number: number, why: 'moved' | 'refused'): void {
+    if (this.#stopped || this.#o.sessions.thread({ id: threadId }) === null) return;
+    const s = shipStrings[this.#o.settings.language()];
+    this.#note(
+      threadId,
+      'warn',
+      'pullRequest.notMerged',
+      why === 'moved' ? s.notMergedMoved(number) : s.notMergedRefused(number),
+      { repo, number },
+    );
+  }
+
   #note(
     threadId: string,
     level: Notice['level'],
     code: string,
     text: string,
-    notice: WatchNotice,
+    notice: Pick<WatchNotice, 'repo' | 'number'>,
   ): void {
     try {
       this.#o.sessions.note(threadId, {
@@ -427,6 +456,17 @@ export class ShipWatch {
     try {
       await this.#o.sessions.send({ threadId, text, attachments: [], whenBusy: 'queue' });
       if (this.#stopped) return;
+      this.#noteWake(threadId, {
+        at: this.#now(),
+        kind,
+        what:
+          notice.event.kind === 'checksFailed'
+            ? notice.event.failed.map((check) => check.name).join(', ')
+            : notice.event.kind === 'changesRequested'
+              ? (notice.event.reviewer ?? '')
+              : '',
+        headSha: notice.pullRequest.headSha,
+      });
       this.#o.emit('acted', {
         threadId,
         repo: notice.repo,
@@ -578,6 +618,21 @@ export class ShipWatch {
         this.#o.log.warn('pull request not linked', { error: message(error) });
       }
     }
+  }
+}
+
+function readWake(text: string | null): LastWake | null {
+  if (text === null) return null;
+  try {
+    const wake = JSON.parse(text) as Partial<LastWake>;
+    return typeof wake.at === 'number' &&
+      (wake.kind === 'checksFailed' || wake.kind === 'changesRequested') &&
+      typeof wake.what === 'string' &&
+      typeof wake.headSha === 'string'
+      ? { at: wake.at, kind: wake.kind, what: wake.what, headSha: wake.headSha }
+      : null;
+  } catch {
+    return null;
   }
 }
 

@@ -537,12 +537,12 @@ export class ToolHub implements ToolsService {
       if (raw.isError) error = firstText({ content: raw.content })?.slice(0, 300) ?? null;
     } catch (thrown) {
       const aborted = signal.aborted;
+      const denied = thrown instanceof ToolError && thrown.denied;
+      const told =
+        aborted || denied || !(thrown instanceof Error) ? null : (app.failed?.(thrown) ?? null);
       const message = aborted
         ? reasonText(signal.reason)
-        : thrown instanceof Error
-          ? thrown.message
-          : 'The app failed unexpectedly';
-      const denied = thrown instanceof ToolError && thrown.denied;
+        : (told ?? (thrown instanceof Error ? thrown.message : 'The app failed unexpectedly'));
       result = {
         content: [{ type: 'text', text: message }],
         isError: true,

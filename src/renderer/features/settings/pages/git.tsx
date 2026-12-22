@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { WorktreeUsage } from '../../../../shared/git';
-import type { CredentialSource, CredentialSourceInfo } from '../../../../shared/hosting';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
-import { Badge, Button, IconButton, Input, Menu, MenuItem, MiddleTruncate } from '../../../ui';
+import { Badge, Button, IconButton, Input, MiddleTruncate } from '../../../ui';
+import { ConnectDialog } from '../../ship/ConnectDialog';
 import { bytesText } from '../data/format';
 import { errorText, useResource } from '../data/resource';
 import { gitIdentity, hosting, machine, projects } from '../data/stores';
@@ -15,44 +15,11 @@ interface RowProps {
   readonly labelId: string;
 }
 
-/** GitHub: who is connected, or the ways to connect that exist on this computer. */
+/** GitHub: who is connected, or the one press that connects (the same dialog as everywhere). */
 export function GithubControl({ labelId }: RowProps) {
   const s = useStrings(strings);
   const connection = useResource(hosting);
-  const [sources, setSources] = useState<readonly CredentialSourceInfo[]>([]);
-  const [asking, setAsking] = useState(false);
-  const [token, setToken] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const connected = connection.value?.state === 'connected';
-
-  useEffect(() => {
-    if (connected) return;
-    let alive = true;
-    host
-      .call('hosting.sources')
-      .then((list) => {
-        if (alive) setSources(list.filter((source) => source.available));
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [connected]);
-
-  const connect = (source: CredentialSource, secret: string | null): void => {
-    setBusy(true);
-    setFailure(null);
-    host
-      .call('hosting.connect', { source, token: secret })
-      .then(() => {
-        setAsking(false);
-        setToken('');
-        return hosting.refresh();
-      })
-      .catch((error: unknown) => setFailure(errorText(error)))
-      .finally(() => setBusy(false));
-  };
+  const [connecting, setConnecting] = useState(false);
 
   if (connection.value === undefined) {
     return connection.error === null ? null : (
@@ -78,80 +45,22 @@ export function GithubControl({ labelId }: RowProps) {
       </>
     );
   }
-  if (failure !== null) {
-    return <ErrorLine text={s.connectFailed} reason={failure} onRetry={() => setFailure(null)} />;
-  }
-  if (asking) {
-    return (
-      <form
-        className="settings-inline"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (token.trim() !== '') connect('token', token.trim());
-        }}
-      >
-        <Input
-          size={28}
-          type="password"
-          autoFocus
-          fieldClassName="settings-field"
-          aria-label={s.token}
-          placeholder={s.tokenPlaceholder}
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-        />
-        <Button
-          size={28}
-          variant="primary"
-          type="submit"
-          loading={busy}
-          disabled={token.trim() === ''}
-        >
-          {s.connect}
-        </Button>
-        <IconButton
-          label={s.cancel}
-          icon="x"
-          size={28}
-          onClick={() => {
-            setAsking(false);
-            setToken('');
-          }}
-        />
-      </form>
-    );
-  }
-  const names: Record<CredentialSource, string> = {
-    gh: s.sourceGh,
-    git: s.sourceGit,
-    token: s.sourceToken,
-  };
   return (
     <>
       {connection.value.reason !== 'never' && <Badge tone="warn">{s.needsAttention}</Badge>}
-      <Menu
-        align="end"
-        trigger={
-          <Button size={28} variant="outline" iconEnd="chevron-down" loading={busy}>
-            {s.connect}
-          </Button>
-        }
+      <Button
+        size={28}
+        variant="outline"
+        aria-describedby={labelId}
+        onClick={() => setConnecting(true)}
       >
-        {sources.map((source) => (
-          <MenuItem
-            key={source.source}
-            onSelect={() => {
-              if (source.source === 'token') setAsking(true);
-              else connect(source.source, null);
-            }}
-          >
-            {names[source.source]}
-          </MenuItem>
-        ))}
-        {!sources.some((source) => source.source === 'token') && (
-          <MenuItem onSelect={() => setAsking(true)}>{names.token}</MenuItem>
-        )}
-      </Menu>
+        {s.connect}
+      </Button>
+      <ConnectDialog
+        open={connecting}
+        onOpenChange={setConnecting}
+        onConnected={() => void hosting.refresh()}
+      />
     </>
   );
 }

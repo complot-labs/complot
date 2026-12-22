@@ -29,7 +29,14 @@ export interface HostingHarness {
     deleteBranchOnMerge: boolean;
   };
   /** What the `gh` / `git` sources answer (null: signed out). */
-  readonly sources: { gh: string | null; git: string | null };
+  readonly sources: {
+    gh: string | null;
+    git: string | null;
+    /** What signing in in the browser answers; undefined: Git has no manager that can. */
+    browser?: string | null;
+  };
+  /** The tokens the browser's sign-in was told Git had refused, and the ones it was told to keep. */
+  readonly signIns: { refused: (string | null)[]; kept: string[] };
   close(): void;
 }
 
@@ -50,18 +57,32 @@ export function hostingService(
     openAsDraft: false,
     deleteBranchOnMerge: true,
   };
-  const sources = { gh: null as string | null, git: null as string | null };
+  const sources: HostingHarness['sources'] = { gh: null, git: null };
+  const signIns: HostingHarness['signIns'] = { refused: [], kept: [] };
   const credentials: CredentialSources = {
     sources: async () => [
       {
         source: 'gh',
         available: sources.gh !== null,
+        browser: false,
         reason: sources.gh === null ? 'The GitHub CLI (gh) is not installed' : null,
       },
-      { source: 'git', available: true, reason: null },
-      { source: 'token', available: true, reason: null },
+      { source: 'git', available: true, browser: sources.browser !== undefined, reason: null },
+      { source: 'token', available: true, browser: false, reason: null },
     ],
     read: async (source: Exclude<CredentialSource, 'token'>) => sources[source],
+    signIn: async (_signal, refused) => {
+      signIns.refused.push(refused);
+      const token = sources.browser ?? null;
+      if (token === null) return null;
+      return {
+        token,
+        keep: async () => {
+          signIns.kept.push(token);
+          sources.git = token;
+        },
+      };
+    },
   };
   const service = new HostingService({
     db,
@@ -89,6 +110,7 @@ export function hostingService(
     events,
     settings,
     sources,
+    signIns,
     close() {
       service.shutdown();
       db.close();

@@ -34,8 +34,13 @@ export type HostingErrorCode =
   | 'hosting.rejected'
   /** The folder has no remote on a known host. */
   | 'hosting.no_repository'
-  /** The chosen credential source is not available on this machine. */
+  /**
+   * The chosen credential source is not available on this machine. `computer`: nothing here is
+   * signed in; `data: { browser }` says whether signing in in the browser is possible.
+   */
   | 'hosting.source_unavailable'
+  /** The person stopped a sign-in in the browser. */
+  | 'hosting.cancelled'
   /** Merge refused; `data: { reason }` says why (checks, reviews, conflicts, draft). */
   | 'hosting.not_mergeable'
   /** Secure storage is not available, so a pasted token cannot be kept. */
@@ -46,9 +51,20 @@ export type HostingErrorCode =
 /** Where the credential comes from. The app never reads a credential store itself. */
 export type CredentialSource = 'gh' | 'git' | 'token';
 
+/**
+ * How the person asked to connect: with one source by name, with whatever this
+ * computer is signed in with already (`computer`: Git's own sign-in, then the
+ * `gh` CLI's), or by signing in in the browser (`browser`: Git's own credential
+ * manager opens GitHub's page there and keeps the sign-in where Git keeps it).
+ */
+export type ConnectWith = CredentialSource | 'computer' | 'browser';
+
 export interface CredentialSourceInfo {
   readonly source: CredentialSource;
+  /** Installed here and set up to hold a sign-in (whether it holds one is only known by asking it). */
   readonly available: boolean;
+  /** It can also sign in in the browser. */
+  readonly browser: boolean;
   /** Why it cannot be used here (e.g. the `gh` CLI is not installed). */
   readonly reason: string | null;
 }
@@ -169,6 +185,8 @@ export interface PullRequestDetail extends PullRequestSummary {
   /** Conversation comments (not attached to a line). */
   readonly comments: readonly ReviewComment[];
   readonly allowedMergeMethods: readonly MergeMethod[];
+  /** People whose review is asked for and has not come. */
+  readonly requestedReviewers: readonly string[];
   /** Why it cannot be merged now, `null` when it can. */
   readonly blockedReason:
     | 'draft'
@@ -181,6 +199,25 @@ export interface PullRequestDetail extends PullRequestSummary {
     | 'unknown'
     | 'closed'
     | null;
+}
+
+/**
+ * How long after a pull request changed no check at all still means "not yet":
+ * the service starts them a few seconds after a push, and until then a pull
+ * request looks ready to merge when nobody knows whether it is.
+ */
+export const CHECKS_START_MS = 25_000;
+
+/** How long until the checks of a pull request that shows none can be believed; 0 when they can. */
+export function checksSettleIn(
+  pull: Pick<PullRequestSummary, 'state' | 'updatedAt' | 'checks'>,
+  now: number,
+): number {
+  if (pull.state !== 'open' || pull.checks.state !== 'none') return 0;
+  const age = now - pull.updatedAt;
+  // A clock far behind the service's would hold it forever: past a minute it is not believed.
+  if (age < -60_000) return 0;
+  return Math.max(0, CHECKS_START_MS - age);
 }
 
 // -------------------------------------------------------------------- watch
@@ -240,11 +277,13 @@ export interface HostingDomain {
   methods: {
     connection: { params: undefined; result: HostingConnection };
     sources: { params: undefined; result: readonly CredentialSourceInfo[] };
-    /** Connects with the source the person chose; validates the credential first. */
+    /** Connects the way the person chose; validates the credential first. */
     connect: {
-      params: { readonly source: CredentialSource; readonly token: string | null };
+      params: { readonly source: ConnectWith; readonly token: string | null };
       result: HostingAccount;
     };
+    /** Stops waiting for a sign-in in the browser. */
+    cancelConnect: { params: undefined; result: void };
     disconnect: { params: undefined; result: void };
 
     /** The hosted repository of a folder's primary remote, `null` when none. */
@@ -291,6 +330,8 @@ export interface HostingDomain {
     markReady: { params: Number_; result: PullRequestSummary };
     /** Brings the base branch's new commits into the pull request's branch, on the service. Refused when they conflict. */
     updateBranch: { params: Number_ & { readonly expectedHead: string | null }; result: void };
+    /** Asks these people for a review, again when they gave one already. */
+    requestReview: { params: Number_ & { readonly reviewers: readonly string[] }; result: void };
     comment: { params: Number_ & { readonly body: string }; result: ReviewComment };
     reply: {
       params: Number_ & { readonly commentId: number; readonly body: string };

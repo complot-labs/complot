@@ -7,7 +7,7 @@
  * Optional values are `null`; times are epoch milliseconds.
  */
 
-import type { RepoRef } from './hosting';
+import type { MergeMethod, RepoRef } from './hosting';
 import { choice, flag, integer, type SettingSpec } from './setting';
 
 /**
@@ -32,6 +32,17 @@ export interface ThreadWatch {
   readonly wakes: number;
   /** The `ship.maxWakes` setting: at this many the app only notifies. */
   readonly limit: number;
+  /** The last time the app woke the agent in this thread, and what for. */
+  readonly lastWake: LastWake | null;
+}
+
+export interface LastWake {
+  readonly at: number;
+  readonly kind: 'checksFailed' | 'changesRequested';
+  /** The names of the checks that failed, or of the reviewer; '' when nobody is named. */
+  readonly what: string;
+  /** The commit it was for. */
+  readonly headSha: string;
 }
 
 /** Something the watch did in a thread. */
@@ -44,6 +55,21 @@ export interface WatchAction {
   readonly did: 'woke' | 'notified';
   /** Why a thread set to `wake` was only notified; `null` otherwise. */
   readonly held: 'limit' | null;
+  readonly at: number;
+}
+
+/**
+ * The person's word that a thread's pull request is merged as soon as its
+ * checks pass. It is for one commit: a new one takes it back, and so does
+ * anything that needs the person (a failed check, requested changes, a conflict).
+ */
+export interface PendingMerge {
+  readonly threadId: string;
+  readonly repo: RepoRef;
+  readonly number: number;
+  readonly method: MergeMethod;
+  /** The commit the person agreed to merge. */
+  readonly headSha: string;
   readonly at: number;
 }
 
@@ -69,6 +95,8 @@ export const shipSettings = {
   watch: choice(WATCH_MODES, 'notify'),
   /** Automatic messages in a row before the app only notifies, until the person writes. */
   maxWakes: integer(3, { min: 1, max: 20 }),
+  /** Whether fixing by itself was offered on a pull request: it is asked once. */
+  autofixOffered: flag(false),
   /** Archive a thread when its pull request merges. */
   archiveOnMerge: flag(false),
   /** Offer the pull request tools to coding tools in Code threads. */
@@ -77,6 +105,8 @@ export const shipSettings = {
   defaultBranch,
   /** Two columns in the diff viewer when the panel is wide enough. */
   diffSplit: flag(false),
+  /** Long lines wrap: `auto` where the room is narrow (under 640 px), or always, or never. */
+  diffWrap: choice(['auto', 'on', 'off'] as const, 'auto'),
   /** Hide changes that are only whitespace. */
   diffIgnoreWhitespace: flag(false),
 };
@@ -94,9 +124,26 @@ export interface ShipDomain {
      * waits until this has not been said for a few seconds.
      */
     typing: { params: { readonly threadId: string }; result: void };
+    /** The merge a thread's pull request waits for, if the person asked for one. */
+    pendingMerge: { params: { readonly threadId: string }; result: PendingMerge | null };
+    /** Merges it when its checks pass (at once, when they have). Asked and confirmed by the person. */
+    mergeWhenPassed: {
+      params: {
+        readonly threadId: string;
+        readonly repo: RepoRef;
+        readonly number: number;
+        readonly method: MergeMethod;
+        /** Refuse if the head moved since the person looked. */
+        readonly expectedHead: string;
+      };
+      result: PendingMerge | null;
+    };
+    /** Takes that word back. */
+    dropPendingMerge: { params: { readonly threadId: string }; result: void };
   };
   events: {
     watchChanged: ThreadWatch;
+    pendingMergeChanged: { readonly threadId: string; readonly merge: PendingMerge | null };
     acted: WatchAction;
     /** A pull request seen in the thread's own output was linked to it. */
     linked: { readonly threadId: string; readonly repo: RepoRef; readonly number: number };
