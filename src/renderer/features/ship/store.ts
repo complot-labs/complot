@@ -3,6 +3,7 @@ import type { GitStatus, ShipOptions, ShipPhase, ShipPlan, ShipResult } from '..
 import type { PullRequestLink, PullRequestSummary } from '../../../shared/hosting';
 import type { ThreadState } from '../../../shared/sessions';
 import { host } from '../../lib/host';
+import { isPassing } from '../../lib/retry';
 import { codeData } from '../code/state';
 import { activeThread } from '../code/workbench';
 import { useSectionVisible } from '../shell/visible';
@@ -34,7 +35,10 @@ export interface FolderState {
   readonly folder: string;
   readonly status: GitStatus | null;
   readonly plan: ShipPlan | null;
-  /** The code of the error that kept the plan from being read (`git.invalid_folder`…). */
+  /**
+   * The code of the error that kept the plan from being read (`git.invalid_folder`…). A read that
+   * got no answer in time says nothing of the folder: it is not one, and is made again.
+   */
   readonly planError: string | null;
   readonly run: ShipRun | null;
   readonly outcome: ShipOutcome | null;
@@ -96,6 +100,58 @@ function errorCode(error: unknown): string {
   return typeof code === 'string' ? code : 'unknown';
 }
 
+// ------------------------------------------------- reads with no answer in time
+
+/** Pauses before a read that got no answer is made again; the last one repeats while it is needed. */
+export const AGAIN_MS: readonly number[] = [2_000, 5_000, 15_000, 30_000];
+
+interface Again {
+  /** How many times in a row it was asked again. */
+  tries: number;
+  /** The status is missing too, not the next step alone. */
+  whole: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+const again = new Map<string, Again>();
+
+/** An answer came: nothing is owed. */
+function settled(key: string): void {
+  const owed = again.get(key);
+  if (owed === undefined) return;
+  if (owed.timer !== null) clearTimeout(owed.timer);
+  again.delete(key);
+}
+
+/**
+ * The host was too slow, or away: what is known of the folder stays on screen, and the read is
+ * made again by itself, each time after a longer pause so a busy computer is not asked harder.
+ * Only while the folder is on screen; the others are read when they are shown again.
+ */
+function askAgain(folder: string, whole: boolean): void {
+  const key = folderKey(folder);
+  if (!watched.has(key)) {
+    settled(key);
+    return;
+  }
+  const owed = again.get(key) ?? { tries: 0, whole: false, timer: null };
+  again.set(key, owed);
+  owed.whole ||= whole;
+  if (owed.timer !== null) return;
+  const pause = AGAIN_MS[Math.min(owed.tries, AGAIN_MS.length - 1)];
+  owed.tries++;
+  owed.timer = setTimeout(() => {
+    owed.timer = null;
+    // Off the screen, or a run is under way, whose end reads the folder anyway.
+    if (!watched.has(key) || folderState(folder).run !== null) {
+      settled(key);
+      return;
+    }
+    const all = owed.whole;
+    owed.whole = false;
+    void (all ? refresh(folder) : readPlan(folder));
+  }, pause);
+}
+
 /** Reads the status alone and draws it, unless a newer one arrived while it was read. */
 async function readStatusNow(folder: string): Promise<GitStatus> {
   const status = await host.call('git.status', { folder });
@@ -111,8 +167,11 @@ async function readPlan(folder: string): Promise<void> {
   try {
     const plan = await host.call('git.nextStep', { folder });
     if (folderState(folder).run === null) patch(folder, { plan, planError: null });
-  } catch {
-    // The next whole read says what is wrong with the folder.
+    const key = folderKey(folder);
+    if (again.get(key)?.whole !== true) settled(key);
+  } catch (error) {
+    // The next whole read says what is wrong with the folder; no answer in time is asked again.
+    if (isPassing(error)) askAgain(folder, false);
   }
 }
 
@@ -142,18 +201,25 @@ export function refresh(folder: string): Promise<void> {
       readStatusNow(folder),
     ]);
     const change: { -readonly [K in keyof FolderState]?: FolderState[K] } = {};
+    const planLate = plan.status === 'rejected' && isPassing(plan.reason);
+    const statusLate = status.status === 'rejected' && isPassing(status.reason);
     if (plan.status === 'fulfilled') {
       change.plan = plan.value;
       change.planError = null;
-    } else {
+    } else if (!planLate) {
       change.planError = errorCode(plan.reason);
       // A folder that is gone (a worktree removed after its merge) has no next step.
       if (change.planError === 'git.invalid_folder' || change.planError === 'git.not_repository') {
         change.plan = null;
       }
     }
-    if (status.status === 'rejected' && change.planError !== null) change.status = null;
+    // Neither can be read, and not for want of time: there is nothing true to show.
+    if (status.status === 'rejected' && !statusLate && plan.status === 'rejected' && !planLate) {
+      change.status = null;
+    }
     patch(folder, change);
+    if (planLate || statusLate) askAgain(folder, statusLate);
+    else settled(key);
   })().finally(() => inFlight.delete(key));
   inFlight.set(key, work);
   return work;
