@@ -1,0 +1,84 @@
+/* Several threads from one list: the row under the message box and the project's issues. */
+
+/* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .code-list-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    min-height: var(--h-control-sm);
+    padding-inline: var(--space-8);
+    margin-top: var(--space-4);
+    /* In the columns and the weight of the strip's words, right under it. */
+    & > .ui-btn:not([data-icon-only]) {
+      --btn-px: var(--space-6);
+      gap: var(--space-6);
+      font-weight: var(--weight-regular);
+    }
+  }
+  .code-list-said {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    padding-inline: var(--space-6);
+    color: var(--text);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    &[data-over] {
+      color: var(--warn);
+    }
+  }
+
+  .code-issues {
+    max-height: 50vh;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+  }
+  .code-issues > li {
+    min-width: 0;
+  }
+  .code-issue {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    min-height: var(--h-control);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-md);
+    &:hover {
+      background: var(--fill-1);
+    }
+    & > span:last-child {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .code-issue-number {
+    flex: none;
+    margin-inline-end: var(--space-8);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .code-issue-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .code-issues-together {
+    display: inline-flex;
+    align-items: center;
+    align-self: stretch;
+    margin-inline-end: auto;
+  }
+}

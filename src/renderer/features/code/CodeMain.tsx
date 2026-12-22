@@ -8,11 +8,14 @@ import { useFirstPictureShown, useHoldFirstPicture } from '../shell/first-pictur
 import './code.css';
 import './commands';
 import './snapshots';
+import { BoardScreen } from './board/BoardScreen';
+import { followWork } from './board/store';
 import { CodeBreadcrumb } from './CodeBreadcrumb';
 import { CompareScreen } from './compare/CompareScreen';
 import { followGroups } from './compare/store';
 import { EarlierSessions } from './EarlierSessions';
 import { useThreadItems } from './items';
+import { IssuesDialog } from './list/IssuesDialog';
 import { threadsOnScreen } from './rows-on-screen';
 import { CodeFoot, useCodeOpeners } from './services';
 import { activeThreadId, followHost, useCodeData, useView } from './state';
@@ -41,6 +44,7 @@ function CodeFirstPicture() {
 export function CodeMain() {
   followHost();
   followGroups();
+  followWork();
   useCodeOpeners();
   const view = useView();
   const pictured = useFirstPictureShown();
@@ -69,9 +73,16 @@ export function CodeMain() {
   return (
     <>
       {!pictured && <CodeFirstPicture />}
-      {view.kind === 'group' ? <CompareScreen groupId={view.groupId} /> : <ThreadScreen />}
+      {view.kind === 'group' ? (
+        <CompareScreen groupId={view.groupId} />
+      ) : view.kind === 'board' ? (
+        <BoardScreen />
+      ) : (
+        <ThreadScreen />
+      )}
       <TurnChangesDialog />
       <EarlierSessions />
+      <IssuesDialog />
     </>
   );
 }

@@ -43,6 +43,7 @@ import {
   ProjectMenu,
   type ProviderPick,
 } from '../composer';
+import { parseDraft } from '../composer/editor/draft';
 import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued, stillWaits } from '../composer/host-queue';
 import { EnvironmentCards } from '../environment';
@@ -84,6 +85,7 @@ import {
   setUnread,
   startThread,
 } from './actions';
+import { NextChip } from './board/NextChip';
 import { startGroup } from './compare/actions';
 import { runnableTools } from './compare/model';
 import { RunsRow, startingValues } from './compare/RunsRow';
@@ -92,11 +94,16 @@ import { compareStrings } from './compare/strings';
 import { controlsMark, loadControls, useControls } from './controls';
 import { folderOf, orderedProjects, projectIdOf, titleOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
+import { ThreadFind } from './find/ThreadFind';
 import { folderMoves, headName, useFolderHead } from './folder-head';
 import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
+import { useBehind } from './list/base';
+import { ListRow } from './list/ListRow';
+import { readDraft, showIssues, startList, useListOffer } from './list/store';
+import { listStrings } from './list/strings';
 import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
@@ -317,6 +324,8 @@ function Screen({ current }: { readonly current: View }) {
     thread === undefined && resolved.project !== null && resolved.canWorktree && !resolved.reading;
   const added = useAddedRuns();
   const several = canRunSeveral && added.length > 0;
+  // …or one thread for each task of a list. The two do not mix.
+  const listOn = useListOffer().on && canRunSeveral && !several;
   const usage = useUsage();
   const runTools = useMemo(
     () => runnableTools(data.providers, usage.limits),
@@ -410,7 +419,10 @@ function Screen({ current }: { readonly current: View }) {
   const composer = useRef<ComposerHandle>(null);
   const background = useRef(false);
   const [hasText, setHasText] = useState(false);
-  useEffect(() => setHasText(draftOf(key) !== undefined), [key]);
+  useEffect(() => {
+    setHasText(draftOf(key) !== undefined);
+    readDraft(empty ? (parseDraft(draftOf(key)) ?? null) : null);
+  }, [key, empty]);
   // The sub-agent shown in the thread's place, per thread: another thread opens on its own chat.
   const [agentView, setAgentView] = useState<{ key: string; id: string } | null>(null);
   const agentOpen = agentView !== null && agentView.key === key ? agentView.id : null;
@@ -430,6 +442,10 @@ function Screen({ current }: { readonly current: View }) {
       const quiet = background.current;
       background.current = false;
       const first = { text: message.text, attachments: message.attachments };
+      if (listOn) {
+        await startList(first, shown, quiet);
+        return;
+      }
       // Tools added under the box: the same request on each, side by side.
       if (canRunSeveral && addedRuns.get().length > 0) {
         await startGroup(first, shown, addedRuns.get());
@@ -785,6 +801,10 @@ function Screen({ current }: { readonly current: View }) {
     sayUndone(id, await host.call('code.undoTurn', asked));
   };
 
+  // Answered here: the next thread that waits is offered above the box, until this one is left.
+  const [answeredIn, setAnsweredIn] = useState<string | null>(null);
+  useEffect(() => setAnsweredIn((id) => (id === key ? id : null)), [key]);
+
   const media = useMediaActions(thread?.id ?? null, showInPanel);
   const timeline =
     thread === undefined
@@ -819,7 +839,7 @@ function Screen({ current }: { readonly current: View }) {
           onAnswer: (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => {
             host
               .call('sessions.answer', { threadId: thread.id, requestId, answer, via })
-              .catch(report);
+              .then(() => setAnsweredIn(thread.id), report);
           },
           onRetry: (turnId: string) => {
             const message = userItemOf(turnId);
@@ -982,6 +1002,13 @@ function Screen({ current }: { readonly current: View }) {
     }
   };
 
+  const l = useStrings(listStrings);
+  // The branch the next thread starts from, against its copy on the remote.
+  const behind = useBehind(
+    empty && resolved.canWorktree ? project : null,
+    resolved.workspace === 'worktree' || several || listOn ? resolved.baseRef : null,
+    visible,
+  );
   const strip = useMemo<ContextStripProps | undefined>(() => {
     if (!empty) return undefined;
     const update = (settings: { defaultWorkspace?: 'root' | 'worktree'; baseBranch?: string }) => {
@@ -1002,7 +1029,21 @@ function Screen({ current }: { readonly current: View }) {
         onAdd: () => void addProject(),
       },
       // Several runs each take a worktree of their own: there is nothing to choose there.
-      ...(project !== null && resolved.canWorktree && !several
+      ...(behind === undefined ? {} : { behind }),
+      ...(project !== null && project.git.repo !== null
+        ? {
+            issues: {
+              label: l.issues,
+              onOpen: () =>
+                showIssues({
+                  projectId: project.id,
+                  project: project.name,
+                  controls: live.current.shown,
+                }),
+            },
+          }
+        : {}),
+      ...(project !== null && resolved.canWorktree && !several && !listOn
         ? {
             workspace: {
               value: resolved.workspace,
@@ -1013,7 +1054,7 @@ function Screen({ current }: { readonly current: View }) {
       // With no base chosen it names what the folder shows, once that was read: never a guess.
       ...(project !== null &&
       resolved.canWorktree &&
-      (resolved.workspace === 'worktree' || several) &&
+      (resolved.workspace === 'worktree' || several || listOn) &&
       (resolved.baseRef !== null || folderHead !== undefined)
         ? {
             branch: {
@@ -1035,7 +1076,7 @@ function Screen({ current }: { readonly current: View }) {
           }
         : {}),
     };
-  }, [empty, project, resolved, data.projects, several, folderHead]);
+  }, [empty, project, resolved, data.projects, several, listOn, folderHead, behind, l]);
 
   // -------------------------------------------------------------- render
 
@@ -1156,6 +1197,7 @@ function Screen({ current }: { readonly current: View }) {
                   )}
                   <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
+                  <NextChip key="next" answered={answeredIn === thread.id} />
                 </>
               )
             }
@@ -1205,6 +1247,7 @@ function Screen({ current }: { readonly current: View }) {
                   setDraft(owner, draft);
                   // An edit left empty still has something to give back, and nothing to send.
                   if (owner === key) setHasText(draft !== null && draft.text !== '');
+                  if (owner === key && empty) readDraft(draft);
                 }}
                 onSend={onSend}
                 onStop={onStop}
@@ -1214,7 +1257,7 @@ function Screen({ current }: { readonly current: View }) {
                   ? {
                       runs: {
                         add:
-                          added.length < MAX_RUNS - 1
+                          !listOn && added.length < MAX_RUNS - 1
                             ? {
                                 label: runWords.addRun,
                                 tools: runTools,
@@ -1227,12 +1270,15 @@ function Screen({ current }: { readonly current: View }) {
                               }
                             : undefined,
                         row: (
-                          <RunsRow
-                            runs={added}
-                            tools={runTools}
-                            providers={data.providers}
-                            onError={report}
-                          />
+                          <>
+                            {!several && <ListRow />}
+                            <RunsRow
+                              runs={added}
+                              tools={runTools}
+                              providers={data.providers}
+                              onError={report}
+                            />
+                          </>
                         ),
                       },
                     }
@@ -1243,6 +1289,7 @@ function Screen({ current }: { readonly current: View }) {
           >
             {/* Files dropped anywhere on the chat go to its composer. */}
             <ChatDrop composer={composer} />
+            {thread !== undefined && <ThreadFind threadId={thread.id} />}
             {thread !== undefined && timeline !== null && (
               // The list holds an answer's text as of its last change; what was written since
               // is kept beside it, for the row that shows it (`items.ts`).

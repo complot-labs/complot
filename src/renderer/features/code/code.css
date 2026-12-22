@@ -56,6 +56,21 @@
     gap: var(--space-4);
   }
 
+  /* The number stands at the row's end, where every row's does; under the pointer the keys take it. */
+  .code-waits {
+    position: relative;
+    & > .ui-row-reveal {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: var(--space-8);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .code-waits:is(:hover, :focus-within) > .ui-row-trail:not(.ui-row-reveal) {
+      visibility: hidden;
+    }
+  }
+
   /* The time gives its place to the row's actions; nothing shifts. */
   :is(.code-row, .code-project-head) > .ui-row {
     position: relative;
@@ -192,6 +207,36 @@
     color: var(--text-3);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .code-counts {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-4);
+    font-variant-numeric: tabular-nums;
+  }
+  .code-add {
+    color: var(--diff-add);
+  }
+  .code-del {
+    color: var(--diff-del);
+  }
+  /* How many threads wait for the person: the number a glance looks for, quiet at zero. */
+  .code-waiting {
+    color: var(--warn);
+    font-weight: var(--weight-medium);
+    &[data-none] {
+      color: var(--text-3);
+      font-weight: var(--weight-regular);
+    }
+  }
+  /* The next thread that waits, by its name, above the message box. */
+  .code-next {
+    max-width: calc(var(--space-48) * 6);
+    & > .ui-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
   .code-none {
     padding: var(--space-4) var(--space-8) var(--space-4)

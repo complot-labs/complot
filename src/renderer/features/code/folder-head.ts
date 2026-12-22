@@ -6,6 +6,14 @@ import { host } from '../../lib/host';
 const known = new Map<string, FolderHead | null>();
 /** How many times each folder was seen on another branch or commit than the reading before. */
 const moves = new Map<string, number>();
+/** What reads each folder again, for the parts that show it. */
+const readers = new Map<string, Set<() => void>>();
+
+/** The app itself moved a folder's branch: whoever shows it reads it now. */
+export function readFolderHead(folder: string): void {
+  for (const read of readers.get(folder) ?? []) read();
+}
+
 const same = (a: FolderHead | null | undefined, b: FolderHead | null): boolean =>
   a !== undefined && a?.head === b?.head && a?.branch === b?.branch;
 
@@ -35,9 +43,12 @@ export function useFolderHead(folder: string | null, on: boolean): FolderHead | 
       );
     };
     read();
+    const reading = readers.get(folder) ?? new Set();
+    readers.set(folder, reading.add(read));
     window.addEventListener('focus', read);
     return () => {
       live = false;
+      reading.delete(read);
       window.removeEventListener('focus', read);
     };
   }, [folder, on]);

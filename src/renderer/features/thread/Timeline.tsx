@@ -33,6 +33,7 @@ import {
   type ThreadContextValue,
   useStableActions,
 } from './context';
+import { registerTimeline } from './finding';
 import { LiveTextContext, type LiveTexts, useItemText } from './live';
 import { unshownMedia } from './media/derive';
 import { TurnMedia } from './media/Parts';
@@ -943,6 +944,36 @@ function TimelineView({
       settle();
     });
   };
+
+  // Finding in the conversation goes to a message by its id and marks what is on the page.
+  useEffect(() => {
+    const view = scroller.current;
+    if (view === null) return;
+    return registerTimeline(threadId, {
+      element: view,
+      show: (itemId) => {
+        const { indexOf: places } = live.current;
+        const key = [`user:${itemId}`, `text:${itemId}`].find((row) => places.has(row));
+        if (key === undefined) return false;
+        // A row on the page stays where it is: the match itself is brought into view.
+        if (elements.current.has(key)) state.current.pinned = false;
+        else going.current(key);
+        return true;
+      },
+      firstInView: () => {
+        const edge = view.getBoundingClientRect().top;
+        let first: number | null = null;
+        for (const row of live.current.rows) {
+          if (row.kind !== 'user' && row.kind !== 'text') continue;
+          const box = elements.current.get(row.key)?.getBoundingClientRect();
+          if (box === undefined || box.bottom <= edge) continue;
+          first = row.item.seq;
+          break;
+        }
+        return first;
+      },
+    });
+  }, [threadId]);
 
   // The map of the scroll, in the room between what floats over the thread's ends. It is the
   // thread's own: another presentation of the rows (an agent's bubbles) has none.

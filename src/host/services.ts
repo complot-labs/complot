@@ -18,6 +18,7 @@ export interface HostServices {
   notify: import('../shared/notify').NotifyService;
   accounts: import('./accounts/service').AccountsService;
   code: import('./code/service').CodeTurns;
+  checks: { latest(threadId: string): import('../shared/checks').TurnChecks | null };
 }
 
 export type ServiceName = keyof HostServices;

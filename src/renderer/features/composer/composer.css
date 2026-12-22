@@ -837,6 +837,12 @@
       min-width: 0;
     }
   }
+  /* An act beside the strip's controls: the ink and the room of their words. */
+  .composer-context-act {
+    --btn-px: var(--space-6);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-regular);
+  }
   /* What is still being learned about the folder, where its controls will be. */
   .composer-context-note {
     display: inline-flex;
