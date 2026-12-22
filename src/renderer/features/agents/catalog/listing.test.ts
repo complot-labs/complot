@@ -238,14 +238,21 @@ describe('the catalogue', () => {
     const google = catalogApp('google-calendar');
     const outlook = catalogApp('outlook-calendar');
     if (google === null || outlook === null) throw new Error('not listed');
-    expect(feedWords(google, en)).toEqual([
+    expect(feedWords(google, es, 'es')).toEqual([
+      'Abrir la configuración de Google Calendar y elegir el calendario en «Configuración de mis calendarios»',
+      'Copiar la «Dirección secreta en formato iCal», cerca del final de su página',
+    ]);
+    expect(feedWords(google, en, 'en')).toEqual([
       'Open Google Calendar’s settings and choose your calendar under “Settings for my calendars”',
       'Copy the “Secret address in iCal format” near the end of its page',
     ]);
     for (const entry of [google, outlook]) {
-      for (const w of [en, es]) {
-        expect(feedWords(entry, w)).toHaveLength(2);
-        expect(feedWords(entry, w).join(' ')).not.toMatch(/“”|«»|undefined/);
+      for (const [language, w] of [
+        ['en', en],
+        ['es', es],
+      ] as const) {
+        expect(feedWords(entry, w, language)).toHaveLength(2);
+        expect(feedWords(entry, w, language).join(' ')).not.toMatch(/“”|«»|undefined/);
         expect(feedFailureWords('refused', null, entry, w)).toContain(entry.name);
       }
     }

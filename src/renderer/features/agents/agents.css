@@ -3387,6 +3387,15 @@
        for it by eye (logos.ts). Only the file made for the theme's background
        is shown (docs/assets.md). */
     &[data-logo] {
+      position: relative;
+      /* Its edge, over the picture: an icon on white is still a tile on a white page. */
+      &::after {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 var(--hair) var(--line);
+        content: "";
+      }
       & > img {
         flex: none;
         width: calc(var(--logo-fit, 1) * 100%);

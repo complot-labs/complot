@@ -10,7 +10,7 @@
  * floats over the list.
  */
 import { type ReactNode, useState } from 'react';
-import type { ConnectedApp } from '../../../../shared/agents';
+import type { Agent, ConnectedApp } from '../../../../shared/agents';
 import { type CatalogApp, wayOf } from '../../../../shared/app-catalog';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
@@ -23,7 +23,7 @@ import { agentsStrings } from '../strings';
 import { AgentPick } from './AgentPick';
 import { AskWith } from './AskWith';
 import { KeyField, UseWith } from './EntryCard';
-import { entryStrings } from './entries/strings';
+import { type EntryStrings, entryStrings } from './entries/strings';
 import { FeedSetup } from './FeedSetup';
 import {
   connectedAs,
@@ -49,7 +49,7 @@ import {
   titleOf,
 } from './parts';
 import { StoreSetup } from './StoreSetup';
-import { appsStrings } from './strings';
+import { type AppsStrings, appsStrings } from './strings';
 import { closePage } from './view';
 import { removeApp, signOutSite, testWords } from './YourApps';
 
@@ -216,6 +216,22 @@ function ServerConnect({ entry }: { readonly entry: CatalogApp }) {
   );
 }
 
+/** Who may use an app, in a few words: nobody yet, one or two by name, or how many. */
+function whoWords(
+  app: ConnectedApp,
+  agents: readonly Agent[],
+  s: AppsStrings,
+  w: EntryStrings,
+): string {
+  const names = agents
+    .filter((agent) =>
+      app.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agent.id),
+    )
+    .map((agent) => agent.name);
+  if (names.length === 0) return w.useNobody;
+  return names.length <= 2 ? names.join(', ') : s.agents(names.length);
+}
+
 /**
  * A connection the app holds (a sign-in, a key, a server added by its
  * address): where it stands and its one action, the agents that use it, and
@@ -225,6 +241,7 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
   const s = useStrings(appsStrings);
   const a = useStrings(agentsStrings);
   const w = useStrings(entryStrings);
+  const { agents } = useAgents();
   const [testing, setTesting] = useState(false);
   const [renewing, setRenewing] = useState(false);
   // The form again, for the refusal it answers: the next attempt (a new `at`) shows its own state.
@@ -394,12 +411,15 @@ function Held({ app, entry }: { readonly app: ConnectedApp; readonly entry: Cata
       </div>
       {(state === null || state === 'connected') && <AskWith apps={[app]} />}
       {usable && (
-        <>
-          <h4 className="ag-page-label">{w.useWith}</h4>
-          <div className="ui-settings-card ag-page-card">
-            <UseWith app={app} />
-          </div>
-        </>
+        // The agents were named above, to ask one of them: who may use it is one line that says it,
+        // and opens to change it.
+        <div className="ag-other-way" data-block="who">
+          <Collapsible title={w.useWith} trailing={whoWords(app, agents, s, w)}>
+            <div className="ui-settings-card ag-page-card">
+              <UseWith app={app} />
+            </div>
+          </Collapsible>
+        </div>
       )}
       {state !== 'signingIn' && (
         <span className="ag-page-foot">

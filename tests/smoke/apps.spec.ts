@@ -326,7 +326,12 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   await card().locator('[data-action="connect-key"]').click();
   await expect(card().locator('.ag-app-state')).toHaveText('Connected · 2 tools');
   await expect(card().getByLabel('Key', { exact: true })).toHaveCount(0);
+  // Nobody may use it yet; one line says so, and opens to change it.
+  const users = card().locator('[data-block="who"]');
+  await expect(users.locator('.ui-collapse-trigger')).toContainText('No agent yet');
+  await users.locator('.ui-collapse-trigger').click();
   await card().getByRole('switch', { name: 'Builder' }).click();
+  await expect(users.locator('.ui-collapse-trigger')).toContainText('Builder');
   await expect(card().getByRole('switch', { name: 'Builder' })).toBeChecked();
   await back();
   // Found by the search, it shows once: in Your apps, not again in its group.

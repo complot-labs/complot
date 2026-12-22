@@ -220,7 +220,8 @@ export const entryStrings = defineStrings({
     keyAddress: 'The key the server’s owner gave you',
 
     // Who uses an app.
-    useWith: 'Use it with',
+    useWith: 'Who may use it',
+    useNobody: 'No agent yet',
     usedBy: (count: number) =>
       count === 0 ? 'No agent uses it' : count === 1 ? '1 agent' : `${count} agents`,
     useNeedsAgent: 'Create an agent first',
@@ -571,7 +572,8 @@ export const entryStrings = defineStrings({
     keyX: 'La clave de la app de X, que solo puede leer',
     keyAddress: 'La clave que dio quien administra el servidor',
 
-    useWith: 'Usarla con',
+    useWith: 'Quién puede usarla',
+    useNobody: 'Ningún agente todavía',
     usedBy: (count: number) =>
       count === 0 ? 'Ningún agente la usa' : count === 1 ? '1 agente' : `${count} agentes`,
     useNeedsAgent: 'Hace falta crear un agente',

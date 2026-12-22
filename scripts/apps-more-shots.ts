@@ -216,6 +216,8 @@ async function openAdded(page: Page, name: string): Promise<void> {
 
 /** Sets one agent's switch on a page to the state wanted. */
 async function setSwitch(page: Page, agent: string, on: boolean): Promise<void> {
+  const line = card(page).locator('[data-block="who"] .ui-collapse-trigger');
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
   const toggle = card(page).getByRole('switch', { name: agent });
   if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) await toggle.click();
   await until(

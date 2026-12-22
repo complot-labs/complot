@@ -177,8 +177,16 @@
     gap: var(--space-4);
     min-width: 0;
   }
-  .ag-other-way .ui-collapse-panel > * {
+  /* What opens is cut at its edges while it moves: room there for a chip's fill and a field's ring. */
+  .ag-other-way .ui-collapse-panel {
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+  }
+  .ag-other-way .ui-collapse-panel > section {
     padding-block: var(--space-8) var(--space-12);
+  }
+  .ag-other-way .ui-collapse-panel > .ui-settings-card {
+    margin-block-start: var(--space-4);
   }
   .ag-page-foot {
     display: flex;

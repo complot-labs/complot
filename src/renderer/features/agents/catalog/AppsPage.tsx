@@ -59,7 +59,8 @@ export function AppsTools() {
       fieldClassName="ag-apps-search"
       aria-label={s.search}
       placeholder={s.search}
-      value={state.query}
+      // An app's page is not a search: what was typed comes back with the way back.
+      value={state.open === null ? state.query : ''}
       onChange={(event) => {
         const query = event.target.value;
         appsView.set((before) => ({
@@ -96,7 +97,11 @@ export function AppsPage() {
   const [columns, grid] = useColumns();
   const toAll = () => appsView.set((before) => ({ ...before, show: 'all', open: null }));
   const backLabel =
-    state.show !== 'all' && state.show !== 'custom' ? groupLabel(state.show, w) : s.allApps;
+    state.show !== 'all' && state.show !== 'custom'
+      ? groupLabel(state.show, w)
+      : state.query.trim() === ''
+        ? s.allApps
+        : s.results;
 
   if (state.open !== null) {
     const open = state.open;
