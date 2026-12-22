@@ -2,7 +2,7 @@ import { memo, type RefObject, useEffect, useMemo, useReducer, useRef, useState 
 import { flushSync } from 'react-dom';
 import { mediaKindOf, nameOf } from '../../../shared/media';
 import { putAway } from '../../lib/on-screen';
-import { every } from '../../lib/pacer';
+import { every, motionReduced } from '../../lib/pacer';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { ThreadContext, type ThreadContextValue, useThread } from './context';
@@ -23,6 +23,10 @@ export interface ProseProps {
   readonly className?: string;
 }
 
+/** Text does not flow here: nobody sees it (a section put away), or motion is reduced. */
+const still = (root: HTMLElement | null): boolean =>
+  motionReduced() || (root !== null && putAway(root));
+
 interface Reveal {
   /** Characters on screen, whole words of them (`snapToWord`). */
   readonly shown: number;
@@ -39,7 +43,8 @@ interface Reveal {
  * words are still coming in. A beat draws only when there is something new to
  * see (`TextPictures`), and the working sign's pictures fall on the same
  * beats. Nothing steps while the window is hidden: the first beat after
- * catches up. In a section put away nothing flows: what comes is there at once.
+ * catches up. In a section put away, and with motion reduced, nothing flows:
+ * what comes is there at once, and what waited too.
  */
 function useReveal(
   source: string,
@@ -79,6 +84,7 @@ function useReveal(
       if (target === null || state.pictures === null) return;
       const text = state.source;
       const at = performance.now();
+      if (still(root.current)) target.showAll();
       const shown = snapToWord(text, Math.min(target.tick(at), text.length));
       const { draw, settled } = state.pictures.at(at, shown);
       const coming = target.pending || !settled;
@@ -96,13 +102,13 @@ function useReveal(
         state.stop = undefined;
       }
     };
-    if (current.pending && root.current !== null && putAway(root.current)) {
+    if (current.pending && still(root.current)) {
       current.showAll();
       state.stop?.();
       state.stop = undefined;
     }
     if (current.pending) {
-      // Text, not decoration: it keeps coming in the background and under reduced motion.
+      // Text, not decoration: it keeps coming in the background.
       state.stop ??= every(MOTION.textBeat, step, { motion: false });
     } else if (state.stop === undefined) {
       const shown = snapToWord(source, current.shown);
@@ -222,8 +228,8 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
     stream.current ??= new BlockStream();
     return stream.current.update(visible);
   }, [visible, live]);
-  // Nor does anything come in behind the other section.
-  const instant = firstPaint.current || (root.current !== null && putAway(root.current));
+  // Nor does anything come in where nothing flows.
+  const instant = firstPaint.current || (live && still(root.current));
   useEffect(() => {
     firstPaint.current = false;
   }, []);

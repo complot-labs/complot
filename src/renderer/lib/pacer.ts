@@ -25,16 +25,14 @@ function wire(): Pace {
     },
   });
   const root = document.documentElement;
-  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = window.matchMedia(REDUCED);
   // The theme runtime keeps these on the root: the window hidden to the tray or minimized
   // (`data-window`), in the background (`data-active`), motion reduced by the setting or the
   // system (`data-motion`). A window covered by others is hidden to the page itself.
   const read = (): void => {
     made.setVisible(root.dataset.window !== 'hidden' && document.visibilityState !== 'hidden');
     made.setActive(root.dataset.active !== 'false');
-    made.setReduced(
-      root.dataset.motion === undefined ? motion.matches : root.dataset.motion === 'reduce',
-    );
+    made.setReduced(motionReduced());
   };
   read();
   new MutationObserver(read).observe(root, {
@@ -44,6 +42,14 @@ function wire(): Pace {
   document.addEventListener('visibilitychange', read);
   motion.addEventListener('change', read);
   return made;
+}
+
+const REDUCED = '(prefers-reduced-motion: reduce)';
+
+/** Motion is reduced now, by the setting or by the system. */
+export function motionReduced(): boolean {
+  const { motion } = document.documentElement.dataset;
+  return motion === undefined ? window.matchMedia(REDUCED).matches : motion === 'reduce';
 }
 
 /** The one pace of this window. */
