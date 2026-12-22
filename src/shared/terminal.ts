@@ -178,6 +178,13 @@ export const SHELL_MARK_OSC = 6973;
  */
 export const PTY_PROFILE = { backend: 'conpty', buildNumber: 22621 } as const;
 
+/**
+ * The line being typed reflows with the others, as the pseudo-console reflows it: left as it
+ * was, a terminal made narrower loses the end of it for good, and what the shell writes next
+ * lands on another row.
+ */
+export const REFLOW_CURSOR_LINE = true;
+
 /** How long a terminal opened with a command may take to begin it (its shell starts first). */
 const BEGINS_MS = 15_000;
 

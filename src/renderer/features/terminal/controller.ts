@@ -5,7 +5,12 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import { RpcError } from '../../../shared/rpc/errors';
-import { PTY_PROFILE, type TerminalInfo, type TerminalOutput } from '../../../shared/terminal';
+import {
+  PTY_PROFILE,
+  REFLOW_CURSOR_LINE,
+  type TerminalInfo,
+  type TerminalOutput,
+} from '../../../shared/terminal';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { FIND_HIGHLIGHT_LIMIT, findDecorations } from './find';
@@ -139,6 +144,7 @@ export class TerminalController {
       theme: look.colors,
       allowProposedApi: true,
       windowsPty: { ...PTY_PROFILE },
+      reflowCursorLine: REFLOW_CURSOR_LINE,
       rightClickSelectsWord: false,
       smoothScrollDuration: 0,
       fastScrollSensitivity: 5,
