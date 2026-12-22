@@ -48,7 +48,8 @@ test('the app starts, persists, hides to the tray, survives a host crash and ask
     // The section switch swaps the workspace and keeps the other one mounted.
     await page.getByRole('tab', { name: 'Agents' }).click();
     await expect(section(page, 'agents')).toBeVisible();
-    await expect(section(page, 'code')).toBeHidden();
+    // Put away, its boxes keep their place: the mark says it, not its size.
+    await expect(section(page, 'code')).toHaveAttribute('hidden', '');
     await expect(section(page, 'code')).toHaveCount(1);
     await page.keyboard.press('Control+1');
     await expect(section(page, 'code')).toBeVisible();
