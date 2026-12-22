@@ -84,7 +84,7 @@ import { RunsRow, startingValues } from './compare/RunsRow';
 import { addedRuns, addRun, useAddedRuns } from './compare/store';
 import { compareStrings } from './compare/strings';
 import { controlsMark, loadControls, useControls } from './controls';
-import { folderOf, orderedProjects, projectIdOf } from './derive';
+import { folderOf, orderedProjects, projectIdOf, titleOf } from './derive';
 import { showEarlierSessions } from './EarlierSessions';
 import { ThreadFind } from './find/ThreadFind';
 import { folderMoves, headName, useFolderHead } from './folder-head';
@@ -96,8 +96,10 @@ import { useBehind } from './list/base';
 import { ListRow } from './list/ListRow';
 import { readDraft, showIssues, startList, useListOffer } from './list/store';
 import { listStrings } from './list/strings';
+import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
+import { PULL_NEWS } from './pull-news';
 import { CodeTimeline } from './services';
 import {
   adopt,
@@ -163,6 +165,29 @@ function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
       recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
     />
   );
+}
+
+type Words = (typeof codeStrings)['en'];
+
+/** Why a thread is offered on the new-thread screen: its glyph and a word, in the state's color. */
+function whyOffered(
+  step: Exclude<NextStep, { kind: 'review' }>,
+  s: Words,
+): Omit<ThreadSuggestion, 'id' | 'text'> {
+  switch (step.kind) {
+    case 'failed':
+      return { note: s.failed, tone: 'bad', icon: 'circle-x' };
+    case 'asks':
+      return { note: s.needsYou, tone: 'warn', icon: 'circle-alert' };
+    case 'changed':
+      return { note: s.stepChanged, icon: 'file-diff' };
+    case 'last':
+      return { note: s.stepLast, icon: 'message-square' };
+    case 'pull': {
+      const { word, tone } = PULL_NEWS[step.pull];
+      return { note: s[word], tone, icon: 'git-pull-request' };
+    }
+  }
 }
 
 /** The branch checked out in a folder, read when the thread opens and when a turn ends. */
@@ -919,28 +944,26 @@ function Screen({ current }: { readonly current: View }) {
   ]);
 
   const suggestions = useMemo<readonly ThreadSuggestion[]>(() => {
-    if (suggested === null || suggested.projectId !== projectId || project === null) return [];
-    return suggested.list.map((entry): ThreadSuggestion => {
-      if (entry.kind === 'continue') {
-        return {
-          id: `continue:${entry.threadId}`,
-          text: s.continueThread(data.threads.get(entry.threadId)?.title ?? entry.branch),
-          icon: 'message-square',
-        };
-      }
-      if (entry.kind === 'review') {
+    if (project === null) return [];
+    const read = suggested !== null && suggested.projectId === project.id ? suggested.list : [];
+    return nextSteps(data, project.id, read).map((step): ThreadSuggestion => {
+      if (step.kind === 'review') {
         return { id: 'review', text: s.reviewChanges(project.name), icon: 'file-diff' };
       }
+      const opened = data.threads.get(step.threadId);
       return {
-        id: `checks:${entry.threadId}:${entry.number}`,
-        text: s.fixChecks(entry.number),
-        icon: 'circle-x',
+        id: `continue:${step.threadId}`,
+        text:
+          opened === undefined
+            ? s.newThread
+            : titleOf(opened, data.workspaces.get(step.threadId), s.newThread),
+        ...whyOffered(step, s),
       };
     });
-  }, [suggested, projectId, project, s, data.threads]);
+  }, [suggested, project, s, data]);
 
   const onSuggestion = (suggestion: ThreadSuggestion): void => {
-    const [kind, id, number] = suggestion.id.split(':');
+    const [kind, id] = suggestion.id.split(':');
     if (kind === 'continue' && id !== undefined) {
       openThread(id);
     } else if (kind === 'review' && project !== null) {
@@ -964,9 +987,6 @@ function Screen({ current }: { readonly current: View }) {
           adopt(started.thread, started.workspace);
           setView(started.thread.id);
         }, report);
-    } else if (kind === 'checks' && id !== undefined) {
-      openThread(id);
-      sendToThread(id, s.checksPrompt(Number(number)), [], 'queue').catch(report);
     }
   };
 
@@ -1061,13 +1081,7 @@ function Screen({ current }: { readonly current: View }) {
     return {
       project: owner === undefined ? null : { name: owner.name, folder: folder ?? owner.path },
       branch:
-        branchName === null
-          ? null
-          : {
-              name: branchName,
-              worktree: workspace?.kind === 'worktree',
-              changes: workspace?.changes ?? null,
-            },
+        branchName === null ? null : { name: branchName, worktree: workspace?.kind === 'worktree' },
       ...(folder === null
         ? {}
         : {
@@ -1091,7 +1105,6 @@ function Screen({ current }: { readonly current: View }) {
           thread={thread}
           workspace={workspace}
           context={context}
-          branch={workspace?.branch ?? branch}
           hasPanel={hasPanel}
           scrolled={scrolled}
         />

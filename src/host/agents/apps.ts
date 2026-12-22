@@ -10,6 +10,7 @@ import type {
   AppTransport,
   AppTransportDraft,
   ConnectedApp,
+  ConnectorOrigin,
   ToolAppsListing,
 } from '../../shared/agents';
 import type { ProviderStatus } from '../../shared/sessions';
@@ -211,14 +212,15 @@ export class AppStore {
 
   /**
    * A service the person signs in to, waiting for the sign-in; `clientId`:
-   * through the person's own app registered with it.
+   * through the person's own app registered with it; `from`: a connector
+   * found in the public registry.
    */
   addAccount(
     name: string,
     url: string,
     service: string | null,
     now: number,
-    clientId?: string,
+    extra: { readonly clientId?: string; readonly from?: ConnectorOrigin } = {},
   ): ConnectedApp {
     const clean = this.#name(name);
     const id = crypto.randomUUID();
@@ -226,7 +228,8 @@ export class AppStore {
       kind: 'account',
       url,
       service,
-      ...(clientId === undefined ? {} : { clientId }),
+      ...(extra.clientId === undefined ? {} : { clientId: extra.clientId }),
+      ...(extra.from === undefined ? {} : { from: extra.from }),
     };
     const signIn: AppSignIn = {
       state: 'signingIn',
@@ -258,6 +261,23 @@ export class AppStore {
       .prepare('UPDATE agents_apps SET transport = ?, secret = NULL, updated_at = ? WHERE id = ?')
       .run(JSON.stringify(transport), now, id);
     return this.get(id) as ConnectedApp;
+  }
+
+  /**
+   * A server that answers anyone, or (`open: false`) one that asks for a
+   * sign-in after all: nothing is sealed for the first.
+   */
+  setOpen(id: string, open: boolean, now: number): void {
+    const row = this.#require(id);
+    const { open: _was, ...before } = JSON.parse(row.transport) as Extract<
+      AppTransport,
+      { kind: 'account' }
+    >;
+    if (before.kind !== 'account') throw new AppError('This app does not sign in');
+    const transport: AppTransport = open ? { ...before, open: true } : before;
+    this.#db
+      .prepare('UPDATE agents_apps SET transport = ?, secret = NULL, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(transport), now, id);
   }
 
   /**

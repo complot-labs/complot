@@ -176,7 +176,9 @@ try {
 
     const first = await turn(PROMPTS[0]);
     log(`turn 1 ends with: ${first}`);
-    const branch = ((await page.locator('.code-branch').textContent()) ?? '').trim();
+    const branch = (
+      (await page.locator('[data-control="place-branch"]').textContent()) ?? ''
+    ).trim();
     const blocks = git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
     const block = blocks.find((entry) => entry.includes(`branch refs/heads/${branch}`));
     const tree = /^worktree (.+)$/m.exec(block ?? '')?.[1]?.trim() ?? '';

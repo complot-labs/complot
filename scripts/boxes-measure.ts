@@ -1456,7 +1456,7 @@ async function agents(): Promise<void> {
       trigger: () => page.locator('.ag-row[data-agent]:visible').first(),
     });
   }
-  const ring = page.locator('.ag-room .usage-indicator');
+  const ring = page.locator('.usage-indicator:visible');
   if ((await ring.count()) > 0) {
     await box({
       scene: 'agents',

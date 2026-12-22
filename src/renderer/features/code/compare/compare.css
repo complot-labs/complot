@@ -28,7 +28,7 @@
     white-space: nowrap;
   }
 
-  /* ── The group in the sidebar: its runs one step further in ─────────────── */
+  /* ── The group in the sidebar: its runs, each tool's mark in the column of the names ── */
   .code-run-group {
     display: flex;
     flex-direction: column;
@@ -36,7 +36,7 @@
     min-width: 0;
   }
   .code-side .code-run-row > .ui-row {
-    padding-inline-start: var(--space-32);
+    padding-inline-start: calc(var(--space-8) + var(--icon) + var(--space-8));
   }
   .code-run-done {
     display: inline-flex;

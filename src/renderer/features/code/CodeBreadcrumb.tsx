@@ -14,10 +14,10 @@ import { codeStrings } from './strings';
 const PRODUCT = 'Complot';
 
 /**
- * The quiet path in the title bar: project, then thread. While the thread's
- * header is on screen the title lives there alone and the path says only the
- * project. The window title names the thread while the Code section is the
- * one on screen.
+ * The quiet path in the title bar: project, then thread, for a screen that has no header of its
+ * own. While a header is on screen the centre is empty: the title is in the header and the
+ * project under the message box, and a name is written once per screen. The window title names
+ * the thread while the Code section is the one on screen.
  */
 export function CodeBreadcrumb() {
   const s = useStrings(codeStrings);
@@ -55,8 +55,6 @@ export function CodeBreadcrumb() {
     };
   }, [section, title]);
 
-  if (title === null) return null;
-  return (
-    <Breadcrumb items={project === undefined ? [title] : [project.name, title]} headed={headed} />
-  );
+  if (title === null || headed) return null;
+  return <Breadcrumb items={project === undefined ? [title] : [project.name, title]} />;
 }

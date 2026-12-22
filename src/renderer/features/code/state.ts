@@ -4,7 +4,6 @@
  * stays the source of truth.
  */
 import type { ThreadWorkspace } from '../../../shared/code';
-import type { PullRequestSummary } from '../../../shared/hosting';
 import type { Project } from '../../../shared/projects';
 import type { ProviderStatus, SessionControl, Thread } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
@@ -13,10 +12,21 @@ import { markLaunch } from '../../lib/launch';
 import { getSetting, setSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
 import type { WorkspaceChoice } from '../composer';
-import { orderedProjects } from './derive';
+import { orderedProjects, pullRequestGlyph } from './derive';
 
-/** The state glyph a thread's pull request gets in the sidebar. */
-export type PullRequestGlyph = 'open' | 'draft' | 'merged' | 'closed';
+/**
+ * How a thread's pull request stands, as its row in the sidebar says it: what is left to do comes
+ * before what merely is.
+ */
+export type PullRequestGlyph =
+  | 'conflicts'
+  | 'failed'
+  | 'changes'
+  | 'ready'
+  | 'open'
+  | 'draft'
+  | 'merged'
+  | 'closed';
 
 export interface CodeData {
   /** The first reading from the host arrived. */
@@ -27,6 +37,12 @@ export interface CodeData {
   readonly workspaces: ReadonlyMap<string, ThreadWorkspace>;
   readonly providers: readonly ProviderStatus[];
   readonly pullRequests: ReadonlyMap<string, PullRequestGlyph>;
+  /**
+   * When each thread took its place in the list: as it was first seen, then each time a turn
+   * begins. A turn that ends moves nothing, so a row stays under the pointer while others work.
+   * Absent for a thread: when it was last worked in.
+   */
+  readonly places?: ReadonlyMap<string, number>;
 }
 
 export const codeData = createStore<CodeData>({
@@ -307,11 +323,23 @@ export function dismiss(
 
 // ------------------------------------------------------------- following
 
-function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGlyph {
-  if (pullRequest.state === 'merged') return 'merged';
-  if (pullRequest.state === 'closed') return 'closed';
-  return pullRequest.draft ? 'draft' : 'open';
+/** The places the threads have now, with one for every thread that has none yet. */
+function placed(
+  threads: ReadonlyMap<string, Thread>,
+  workspaces: ReadonlyMap<string, ThreadWorkspace>,
+): ReadonlyMap<string, number> {
+  const known = codeData.get().places ?? new Map<string, number>();
+  let next: Map<string, number> | null = null;
+  for (const [id, thread] of threads) {
+    if (known.has(id)) continue;
+    next ??= new Map(known);
+    next.set(id, workspaces.get(id)?.activeAt ?? thread.updatedAt);
+  }
+  return next ?? known;
 }
+
+const atWork = (thread: Thread | undefined): boolean =>
+  thread?.state === 'running' || thread?.state === 'waiting';
 
 const isCodeThread = (thread: Thread): boolean => thread.scope.kind !== 'agent';
 
@@ -388,6 +416,8 @@ async function load(): Promise<void> {
     patch({ ready: true });
     markLaunch('lists');
   }
+  const { threads, workspaces } = codeData.get();
+  patch({ places: placed(threads, workspaces) });
 }
 
 let following = false;
@@ -414,11 +444,16 @@ export function followHost(): void {
   });
   host.on('sessions.threadChanged', (thread) => {
     if (!isCodeThread(thread) || leavingThreads.has(thread.id)) return;
-    patch({ threads: withEntry(codeData.get().threads, thread.id, thread) });
+    const data = codeData.get();
+    const threads = withEntry(data.threads, thread.id, thread);
+    const begins = atWork(thread) && !atWork(data.threads.get(thread.id));
+    const places = placed(threads, data.workspaces);
+    patch({ threads, places: begins ? withEntry(places, thread.id, Date.now()) : places });
   });
   host.on('sessions.threadRemoved', ({ id }) => {
     patch({
       threads: withEntry(codeData.get().threads, id, undefined),
+      places: withEntry(codeData.get().places ?? new Map(), id, undefined),
       pullRequests: withEntry(codeData.get().pullRequests, id, undefined),
     });
     if (selection.get().has(id)) {

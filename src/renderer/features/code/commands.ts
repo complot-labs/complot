@@ -9,7 +9,6 @@ import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
 import { commandPalette, type PaletteCommand } from '../../ui/palette-store';
-import type { MarkedState } from '../../ui/StateMark';
 import { handOffThread } from '../limits';
 import { shell } from '../shell';
 import { shellState } from '../shell/state';
@@ -354,7 +353,7 @@ commandPalette.addSource({
     const toOpen = (
       thread: Thread,
       group: string,
-      mark: MarkedState | undefined,
+      look: Pick<PaletteCommand, 'icon' | 'mark'>,
     ): PaletteCommand => {
       const workspace = data.workspaces.get(thread.id);
       const projectId = projectIdOf(thread, workspace);
@@ -363,20 +362,16 @@ commandPalette.addSource({
         id: `thread:${thread.id}`,
         title: titleOf(thread, workspace, codeStrings[language].newThread),
         group,
-        ...(mark === undefined ? { icon: 'message-square' } : { mark }),
+        ...look,
         ...(project === undefined ? {} : { note: project.name }),
         run: toCode(() => openThread(thread.id)),
       };
     };
-    const waiting = needs
-      .slice(0, WAITING_SHOWN)
-      .map((line) =>
-        toOpen(
-          line.thread,
-          boardStrings[language].needsYou,
-          line.need === null ? undefined : markOf(line.need),
-        ),
-      );
+    const waiting = needs.slice(0, WAITING_SHOWN).map((line) =>
+      toOpen(line.thread, boardStrings[language].needsYou, {
+        mark: line.need === null ? 'needs' : markOf(line.need),
+      }),
+    );
     if (!inCode()) return waiting;
     const waits = new Set(needs.map((line) => line.thread.id));
     const open = activeThreadId();
@@ -385,7 +380,7 @@ commandPalette.addSource({
       .filter((it) => it.archivedAt === null && it.id !== open && !waits.has(it.id))
       .sort((a, b) => at(b) - at(a))
       .slice(0, LATEST_SHOWN)
-      .map((thread) => toOpen(thread, boardStrings[language].latest, undefined));
+      .map((thread) => toOpen(thread, boardStrings[language].latest, { icon: 'message-square' }));
     return [...waiting, ...latest];
   },
 });

@@ -29,7 +29,6 @@ import { StateMark } from '../../../ui/StateMark';
 import { toast } from '../../../ui/Toast';
 import { continueAt } from '../../limits';
 import { limitStrings } from '../../limits/strings';
-import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { clockText } from '../../settings/data/usage-model';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { ConnectDialog } from '../../ship/ConnectDialog';
@@ -44,8 +43,9 @@ import { archiveThreads, openNew, openThread } from '../actions';
 import { checksStrings } from '../checks/strings';
 import { groupTitle } from '../compare/model';
 import { openGroup } from '../compare/store';
-import { projectIdOf, titleOf } from '../derive';
+import { projectIdOf, pullRequestGlyph, titleOf } from '../derive';
 import { ThreadMenuItems } from '../sidebar/menus';
+import { ThreadGlyph } from '../sidebar/ThreadRow';
 import { useCodeData } from '../state';
 import { codeStrings } from '../strings';
 import {
@@ -300,19 +300,21 @@ function BoardRow({ lead, title, note, place, counts, time, acts, onOpen, quiet 
   );
 }
 
+/**
+ * The mark of a line: the thread's own, as its row in the sidebar has it. What only this screen
+ * knows (failed checks here, a merge left half done, work that went home) has its own.
+ */
 function Lead({ line }: { readonly line: Line }) {
-  if (line.need !== null) return <StateMark state={markOf(line.need)} size={14} />;
-  if (line.stage === 'working') return <WorkingIndicator size={12} />;
-  const pull = line.work?.pull ?? null;
-  const glyph: IconName =
-    line.stage === 'merged'
-      ? 'git-merge'
-      : line.stage === 'pull'
-        ? pull?.draft === true
-          ? 'git-pull-request-draft'
-          : 'git-pull-request'
-        : 'file-diff';
-  return <Icon name={glyph} size={14} />;
+  const { thread, workspace, work, need, stage } = line;
+  if (need === 'checks' || need === 'unfinished') return <StateMark state={markOf(need)} />;
+  if (stage === 'merged') return <Icon name="git-merge" size={12} />;
+  return (
+    <ThreadGlyph
+      thread={thread}
+      workspace={workspace}
+      pullRequest={work?.pull == null ? undefined : pullRequestGlyph(work.pull)}
+    />
+  );
 }
 
 /** Where a pull request stands, in the words of its own card. */
@@ -670,7 +672,7 @@ function CompareLine({
   return (
     <div className="board-item" data-group={group.id}>
       <BoardRow
-        lead={<Icon name="git-compare" size={14} />}
+        lead={<Icon name="git-compare" size={12} />}
         title={title}
         note={s.compareRuns(group.runs.length)}
         place={project?.name}
@@ -741,7 +743,7 @@ function Waiting({ projects }: { readonly projects: ReadonlyMap<string, Project>
         <div key={task.id} className="board-item" data-task={task.id}>
           <BoardRow
             quiet
-            lead={<StateMark state="waiting" size={14} />}
+            lead={<StateMark state="waiting" />}
             title={task.title}
             note={index === 0 && hold === null ? s.startsNext : ''}
             place={projects.get(task.projectId)?.name}

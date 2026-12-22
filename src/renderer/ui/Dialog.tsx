@@ -2,6 +2,7 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import type { ReactNode, RefObject } from 'react';
 import { cx } from './cx';
 import { useModalFlag } from './modal-state';
+import { useOverMain } from './over-main';
 
 export interface DialogProps {
   readonly open: boolean;
@@ -45,6 +46,7 @@ export function Dialog({
   className,
 }: DialogProps) {
   useModalFlag(open);
+  const place = useOverMain(open, size === 'lg');
   return (
     <Base.Root
       open={open}
@@ -55,7 +57,7 @@ export function Dialog({
     >
       <Base.Portal>
         <Base.Backdrop className="ui-backdrop" />
-        <Base.Viewport className="ui-dialog-viewport">
+        <Base.Viewport className="ui-dialog-viewport" style={place}>
           <Base.Popup
             className={cx('ui-dialog ui-glass', className)}
             data-weight="dialog"

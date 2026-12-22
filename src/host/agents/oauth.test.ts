@@ -283,3 +283,66 @@ describe('the loopback redirect', () => {
     expect(await waiting).toBe('the-code');
   });
 });
+
+describe('what a server may say about itself', () => {
+  const at = 'https://mcp.example.com/mcp';
+  const prm = 'https://mcp.example.com/.well-known/oauth-protected-resource/mcp';
+  const meta = 'https://auth.example.com/.well-known/oauth-authorization-server';
+  const good = {
+    issuer: 'https://auth.example.com',
+    authorization_endpoint: 'https://auth.example.com/authorize',
+    token_endpoint: 'https://auth.example.com/token',
+    registration_endpoint: 'https://auth.example.com/register',
+    code_challenge_methods_supported: ['S256'],
+  };
+  const resource = {
+    body: { resource: at, authorization_servers: ['https://auth.example.com'] },
+  };
+
+  it('signs in to a server that answers anyone but publishes a sign-in', async () => {
+    const found = await discover(at, {
+      signal: signal(),
+      fetch: table({ [at]: { body: { result: {} } }, [prm]: resource, [meta]: { body: good } }),
+    });
+    expect(found.server.tokenEndpoint).toBe('https://auth.example.com/token');
+  });
+
+  it('tells a server with no sign-in from one that asks for it and does not say how', async () => {
+    const openOf = async (status: number): Promise<unknown> => {
+      try {
+        await discover(at, { signal: signal(), fetch: table({ [at]: { status } }) });
+      } catch (error) {
+        return error instanceof SignInError ? [error.reason, error.open] : error;
+      }
+      return null;
+    };
+    expect(await openOf(200)).toEqual(['noSignIn', true]);
+    expect(await openOf(401)).toEqual(['noSignIn', false]);
+  });
+
+  it('never lets a server out on the internet send the app to this computer', async () => {
+    const named = (body: Record<string, unknown>) =>
+      reasonOf(
+        discover(at, {
+          signal: signal(),
+          fetch: table({ [at]: { status: 401 }, [prm]: resource, [meta]: { body } }),
+        }),
+      );
+    expect(await named(good)).toBe('resolved');
+    expect(await named({ ...good, token_endpoint: 'http://127.0.0.1:9/token' })).toBe('refused');
+    expect(await named({ ...good, authorization_endpoint: 'http://localhost:9/a' })).toBe(
+      'refused',
+    );
+    expect(await named({ ...good, registration_endpoint: 'http://[::1]:9/r' })).toBe('unsupported');
+    const asked: string[] = [];
+    const away = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return new Response(null, {
+        status: 307,
+        headers: { location: 'http://127.0.0.1:9/mcp' },
+      });
+    }) as typeof fetch;
+    expect(await reasonOf(discover(at, { signal: signal(), fetch: away }))).toBe('unreachable');
+    expect(asked.some((address) => address.includes('127.0.0.1'))).toBe(false);
+  });
+});

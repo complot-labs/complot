@@ -161,7 +161,7 @@ const popover = (page: Page): Locator => page.locator('.usage-popover');
 
 /** The ring's popover, opened by the pointer, on the Claude Code panel. */
 async function openUsage(page: Page): Promise<Locator> {
-  await page.locator('.usage-indicator[data-provider="claude"]').hover();
+  await page.locator('.usage-indicator[data-provider="claude"]:visible').hover();
   await expect(popover(page)).toBeVisible();
   const panel = popover(page).locator('.usage-panel[data-provider="claude"][data-shown]');
   await expect(panel).toBeVisible();
@@ -262,7 +262,7 @@ test('an added account is the same tool with another sign-in, switched where usa
     await expect(page.locator('[data-account-mark]')).toHaveCount(0);
 
     // The ring's popover: each account, its plan and its own usage; Use switches at once.
-    await expect(page.locator('.usage-indicator[data-provider="claude"]')).toHaveAttribute(
+    await expect(page.locator('.usage-indicator[data-provider="claude"]:visible')).toHaveAttribute(
       'aria-label',
       'Claude Code usage 70 %',
     );
@@ -282,7 +282,7 @@ test('an added account is the same tool with another sign-in, switched where usa
     ).toBeVisible();
     // The ring reads the account in use: the added account's fullest window (its weekly 40 %),
     // no longer the first account's 70 %.
-    await expect(page.locator('.usage-indicator[data-provider="claude"]')).toHaveAttribute(
+    await expect(page.locator('.usage-indicator[data-provider="claude"]:visible')).toHaveAttribute(
       'aria-label',
       'Claude Code usage 40 %',
     );
@@ -299,7 +299,7 @@ test('an added account is the same tool with another sign-in, switched where usa
 
     // With the keyboard: the ring, the row of tools, then Use on the first account.
     // Reached with Tab, the ring opens as hover does (its key comes up on it).
-    const ring = page.locator('.usage-indicator[data-provider="claude"]');
+    const ring = page.locator('.usage-indicator[data-provider="claude"]:visible');
     await ring.focus();
     await ring.dispatchEvent('keyup', { key: 'Tab' });
     panel = popover(page).locator('.usage-panel[data-provider="claude"][data-shown]');
@@ -506,7 +506,7 @@ test('Antigravity: one added account in the second store of the same home, used 
 
     // Use, in the ring's popover: the same conversation goes on, on the added account, with the
     // own home's settings.
-    await page.locator('.usage-indicator[data-provider="antigravity"]').hover();
+    await page.locator('.usage-indicator[data-provider="antigravity"]:visible').hover();
     const panel = popover(page).locator('.usage-panel[data-provider="antigravity"][data-shown]');
     await expect(panel).toBeVisible();
     await expect(panel.locator('[data-account-block]')).toHaveCount(2);
