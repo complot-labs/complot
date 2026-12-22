@@ -21,6 +21,8 @@ export interface TurnFooterProps {
   readonly answer?: () => string;
   /** Why the turn stopped, when something said so. */
   readonly reason?: string | null;
+  /** It ended by itself, but not all it tried went through: the mark does not say it did. */
+  readonly partly?: boolean;
   /** The newest turn keeps its actions in view; older ones show them on hover. */
   readonly latest?: boolean;
   /** The turn ended just now, on screen: its mark is drawn once, then rests. */
@@ -36,6 +38,7 @@ export const TurnFooter = memo(function TurnFooter({
   turnId,
   answer,
   reason = null,
+  partly = false,
   latest = false,
   landing = false,
 }: TurnFooterProps) {
@@ -92,14 +95,25 @@ export const TurnFooter = memo(function TurnFooter({
   ].filter((part) => part !== false);
 
   // How the turn ended, in the slot its working sign stood in: what was light is now a mark.
-  const mark = (
+  // Failed and stopped are written beside theirs; a dash is explained under the pointer.
+  const dash = partly && !stopped;
+  const state = failed ? 'failed' : stopped ? 'stopped' : dash ? 'partly' : 'done';
+  const drawn = (
     <span className="th-row-lead th-ended">
       <StateMark
-        state={failed ? 'failed' : stopped ? 'stopped' : 'done'}
+        state={state}
         size={14}
         landing={landing}
+        {...(dash ? { label: s.turnPartly } : {})}
       />
     </span>
+  );
+  const mark = dash ? (
+    <Tooltip label={s.turnPartly} side="top">
+      {drawn}
+    </Tooltip>
+  ) : (
+    drawn
   );
   const footer = (
     <div

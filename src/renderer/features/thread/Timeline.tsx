@@ -302,6 +302,7 @@ const RowView = memo(function RowView({
           }
           turnId={row.item.turnId}
           reason={row.reason}
+          partly={row.partly}
           latest={latest}
           landing={entering}
           {...(texts.length === 0

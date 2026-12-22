@@ -10,7 +10,7 @@
  * made of changed, so only the row that is streaming re-renders.
  */
 import { LANGUAGES } from '../../../shared/i18n';
-import type { Item, Notice } from '../../../shared/sessions';
+import type { Item, Notice, PersonRequest } from '../../../shared/sessions';
 import { threadStrings } from './strings';
 
 export type UserItem = Extract<Item, { kind: 'user' }>;
@@ -61,6 +61,11 @@ export type TimelineRow =
       readonly texts: readonly TextItem[];
       /** Why the turn stopped, when a notice of the turn said so. */
       readonly reason: string | null;
+      /**
+       * It ended by itself, but not all it tried went through: its last step was refused or
+       * failed, or it left something only the person can set up. Its mark does not say "done".
+       */
+      readonly partly: boolean;
       /** When the turn's first item came: its time, when the tool did not say it. */
       readonly since: number | null;
     }
@@ -101,6 +106,12 @@ export function mustAct(notice: Notice): boolean {
 }
 
 /** Notices that only repeat what the turn footer says. */
+function wasDenied({ type, choices, answeredWith }: PersonRequest): boolean {
+  return (
+    type === 'approval' && choices.find((choice) => choice.id === answeredWith)?.role === 'deny'
+  );
+}
+
 function isTurnEndNotice(notice: Notice): boolean {
   return notice.code === 'interrupted' || notice.code === 'failed';
 }
@@ -215,8 +226,19 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
 
   // When each turn's first item came, for the footer of a turn the tool did not time.
   const turnStart = new Map<string, number>();
+  // And whether its last step went through: one that failed on the way and was put right did.
+  const undone = new Map<string, boolean>();
   for (const item of items) {
-    if (item.turnId !== null && !turnStart.has(item.turnId)) turnStart.set(item.turnId, item.at);
+    if (item.turnId === null) continue;
+    if (!turnStart.has(item.turnId)) turnStart.set(item.turnId, item.at);
+    if (item.kind === 'tool' && item.tool.parentItemId === null) {
+      undone.set(item.turnId, item.tool.status === 'failed' || item.tool.status === 'denied');
+    } else if (
+      (item.kind === 'notice' && item.notice.action != null) ||
+      (item.kind === 'request' && wasDenied(item.request))
+    ) {
+      undone.set(item.turnId, true);
+    }
   }
 
   const rows: TimelineRow[] = [];
@@ -332,6 +354,10 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
           item,
           texts,
           reason,
+          partly:
+            item.summary.status === 'completed' &&
+            item.turnId !== null &&
+            undone.get(item.turnId) === true,
           since: item.turnId === null ? null : (turnStart.get(item.turnId) ?? null),
         });
         texts = [];
@@ -397,6 +423,7 @@ function sameRow(a: TimelineRow, b: TimelineRow): boolean {
       return (
         a.item === other.item &&
         a.reason === other.reason &&
+        a.partly === other.partly &&
         a.since === other.since &&
         sameList(a.texts, other.texts)
       );

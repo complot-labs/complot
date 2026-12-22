@@ -103,6 +103,7 @@ export const threadStrings = defineStrings({
     forkHere: 'Fork from here',
     turnFailed: 'Failed',
     turnInterrupted: 'Stopped',
+    turnPartly: 'Its last step did not go through',
     retry: 'Retry',
 
     notices: (count: number) => (count === 1 ? '1 notice' : `${count} notices`),
@@ -227,6 +228,7 @@ export const threadStrings = defineStrings({
     forkHere: 'Bifurcar desde aquí',
     turnFailed: 'Falló',
     turnInterrupted: 'Detenido',
+    turnPartly: 'Su último paso no se completó',
     retry: 'Reintentar',
 
     notices: (count: number) => (count === 1 ? '1 aviso' : `${count} avisos`),

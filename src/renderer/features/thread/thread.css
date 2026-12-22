@@ -2001,12 +2001,13 @@
   /*
    * How a turn ended, at the head of its last line, in the slot where the sign of its work stood,
    * so a thread reads down one edge. A turn that ended well asks for nothing: its mark is in the
-   * quiet ink of the line, and only the one that ended just now is in its own color as it lands.
+   * quiet ink of the line, and only the one that ended just now is in its own color as it lands. One
+   * whose last step did not go through has a dash there instead: it ended, and does not say well.
    */
   .th-ended {
     height: var(--h-control-xs);
     margin-inline-end: var(--space-2);
-    & > [data-state="done"] {
+    & > :is([data-state="done"], [data-state="partly"]) {
       color: inherit;
     }
     & > [data-state="done"][data-landing] {
