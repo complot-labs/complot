@@ -46,10 +46,13 @@ export interface WorkspaceFailure {
    * A `git.*` code as the git domain reports it, or one of this domain's:
    * `code.interrupted` (the app stopped while preparing), `code.cancelled`
    * (the person stopped it), `code.folder_missing` (the folder is gone),
-   * `code.failed`.
+   * `code.not_sent` (the folder is there; its tool did not take the message), `code.failed`.
    */
   readonly code: string;
-  /** Facts for the log; the interface has its own words for the codes it knows. */
+  /**
+   * Facts for the log; the interface has its own words for the codes it knows. Of a message not
+   * sent it is the reason, in the person's language, and is shown.
+   */
   readonly message: string;
 }
 

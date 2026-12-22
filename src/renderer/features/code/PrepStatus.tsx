@@ -22,6 +22,8 @@ function failureText(s: (typeof codeStrings)['en'], workspace: ThreadWorkspace):
       return s.prepCancelled;
     case 'code.folder_missing':
       return s.prepFolderMissing;
+    case 'code.not_sent':
+      return s.prepNotSent(failure.message);
     case 'git.branch_not_found':
       return s.prepBaseMissing;
     case 'git.no_commit':

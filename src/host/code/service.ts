@@ -414,12 +414,7 @@ export class CodeService {
       const now = this.#stopped ? null : this.#store.workspace(threadId);
       if (now !== null) {
         const failure: WorkspaceFailure | null =
-          refused === 'preparing'
-            ? null
-            : {
-                code: error instanceof RpcError ? error.code : 'code.failed',
-                message: errorText(error),
-              };
+          refused === 'preparing' ? null : { code: 'code.not_sent', message: errorText(error) };
         this.#save({ ...now, state: refused, step: null, failure, pending: left });
       }
       throw error;
@@ -781,6 +776,8 @@ export class CodeService {
     const began = performance.now();
     const since = (): number => Math.round(performance.now() - began);
     const timings: Record<string, number | boolean> = {};
+    // The copy was made and the tool did not take the message: that is what failed.
+    let refused = false;
     // The repository's turn held for the branch's later name, until that takes it over.
     let nameTurn: (() => void) | null = null;
     try {
@@ -976,7 +973,10 @@ export class CodeService {
           resetsAt: null,
         });
       }
-      await this.#give(given, first, 'preparing');
+      await this.#give(given, first, 'preparing').catch((error: unknown) => {
+        refused = true;
+        throw error;
+      });
       handed();
       await ready;
     } catch (error) {
@@ -985,12 +985,10 @@ export class CodeService {
       // A worktree that was made and then given up is brand new: nothing of the person's is in it.
       if (created !== null) await this.#discardWorktree(threadId, created.worktree.path);
       if (this.#stopped) return;
+      const code = error instanceof RpcError ? error.code : 'code.failed';
       const failure: WorkspaceFailure = cancelled
         ? { code: 'code.cancelled', message: 'Stopped' }
-        : {
-            code: error instanceof RpcError ? error.code : 'code.failed',
-            message: errorText(error),
-          };
+        : { code: refused ? 'code.not_sent' : code, message: errorText(error) };
       // The screen says it in words; git's own text (paths and all) is kept here.
       if (!cancelled) {
         this.#o.log.warn('worktree not prepared', {

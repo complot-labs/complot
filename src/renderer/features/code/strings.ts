@@ -170,6 +170,7 @@ export const codeStrings = defineStrings({
     prepBusy: 'The repository was busy with another action',
     prepNoRemote: 'The repository has no remote to fetch from',
     prepFailed: 'The worktree could not be created',
+    prepNotSent: (reason: string) => `The message was not sent · ${reason}`,
 
     /** After a thread's name, on the new-thread screen: why it is offered. */
     stepChanged: 'Changes to review',
@@ -366,6 +367,7 @@ export const codeStrings = defineStrings({
     prepBusy: 'El repositorio estaba ocupado con otra acción',
     prepNoRemote: 'El repositorio no tiene un remoto del que traer cambios',
     prepFailed: 'No se pudo crear el worktree',
+    prepNotSent: (reason: string) => `El mensaje no se envió · ${reason}`,
 
     stepChanged: 'Cambios por revisar',
     stepLast: 'Último hilo',
