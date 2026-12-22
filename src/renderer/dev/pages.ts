@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { ReadingDev } from '../features/agents/reading/dev/ReadingDev';
 import { BrowserDev } from '../features/browser/BrowserDev';
 import { PanelHostDev } from '../features/code/dev/PanelHostDev';
+import { GridDev } from '../features/desk/grid/dev/GridDev';
 import { DockDev } from '../features/dock/dev/DockDev';
 import { MotifPage } from '../features/motif/dev/MotifPage';
 import { ServicesPage } from '../features/notify/dev/ServicesPage';
@@ -83,4 +84,5 @@ export const devPages = {
   usage: { title: 'Plan usage', Component: UsageDev },
   'usage/live': { title: 'Plan usage · Live', Component: UsageLiveDev },
   'usage/switch': { title: 'Plan usage · One tool at a time', Component: UsageSwitchDev },
+  'desk/grid': { title: 'Terminals · The grid', Component: GridDev },
 } satisfies Record<string, DevPage>;

@@ -416,7 +416,10 @@ export function putLeaf(
   if (target === null) {
     pages[to] = { tree: id, auto: true, focus: id };
   } else if (near && where.beside !== undefined) {
-    const stood = to === from ? (without(standing(layout.pages[to] as DeskPage, room), id) as DeskTree) : standing(target, room);
+    const stood =
+      to === from
+        ? (without(standing(layout.pages[to] as DeskPage, room), id) as DeskTree)
+        : standing(target, room);
     const { leaf, zone } = where.beside;
     pages[to] = { tree: beside(stood, leaf, id, zone), auto: false, focus: id };
   } else if (target.auto) {
