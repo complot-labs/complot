@@ -18,7 +18,6 @@ const kit = readFileSync(join(renderer, 'styles', 'ui', 'lists.css'), 'utf8');
 const BOXES = [
   '.ag-detail-block',
   '.ag-folder',
-  '.ag-danger',
   '.ag-apps-note',
   '.ag-app',
   '.ag-app-add',
