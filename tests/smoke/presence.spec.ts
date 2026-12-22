@@ -168,6 +168,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await fetch(await (mail as StandIn).approve(opened().at(-1) as string));
       const held = entry.locator('[data-held="Fastmail"]');
       await expect(held).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+      await entry.locator('[data-block="who"] .ui-collapse-trigger').click();
       await entry.getByRole('switch', { name: 'Vera' }).click();
       await expect(entry.getByRole('switch', { name: 'Vera' })).toBeChecked();
       await page.keyboard.press('Escape');

@@ -351,6 +351,7 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     // Gmail on Research's computer: the person signs in on the page put in their hands.
     await openApps(page);
     await settings(page).locator('.ag-cell[data-service="gmail"]').click();
+    await settings(page).locator('[data-other-way="browser"] .ui-collapse-trigger').click();
     await pickAgent(settings(page).locator('.ag-page'), 'Research');
     await settings(page).locator('.ag-page [data-action="sign-in-site"]').click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
