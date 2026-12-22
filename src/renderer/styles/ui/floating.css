@@ -290,6 +290,9 @@
     z-index: var(--z-dialog);
     inset: 0;
     display: grid;
+    /* Never wider than the room it is given: an auto column grows with a dialog of a fixed width,
+       whose foot then runs off the window's edge. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     padding: var(--dialog-gap-y) var(--space-24);
     /* A question stands over the middle of the main area it is about (ui/over-main.ts). */

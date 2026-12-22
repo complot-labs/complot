@@ -22,11 +22,15 @@ interface Probe {
   jump(shiftMs: number): Promise<{ decision: string; gatherMs: number }>;
 }
 
+/** How far the jumps moved the chief's clock from the computer's. */
+let moved = 0;
+
 /**
  * Time moves on and the person is active again: what the window would report on their return.
  * Resolves with what the chief decided.
  */
 async function jump(page: Page, shiftMs: number): Promise<string> {
+  moved += shiftMs;
   const { decision } = await page.evaluate(
     (ms) => (window as unknown as { __complotPresence: Probe }).__complotPresence.jump(ms),
     shiftMs,
@@ -36,17 +40,19 @@ async function jump(page: Page, shiftMs: number): Promise<string> {
 
 /**
  * The chief's day turns at four in the morning, so a jump of some hours means one thing at noon
- * and another near midnight. Every run starts its story at nine in the morning of the chief's
- * clock, whatever the hour of the computer.
+ * and another near midnight. The chief is made on the computer's own day, whatever its hour (the
+ * day it was made on is read on that clock); from the next one on the story starts at nine.
  */
+const DAY_TURNS_AT_HOUR = 4;
 const STORY_STARTS_AT_HOUR = 9;
 
-function untilMorning(): number {
-  const now = new Date();
-  const morning = new Date(now);
-  morning.setHours(STORY_STARTS_AT_HOUR, 0, 0, 0);
-  if (morning.getTime() <= now.getTime()) morning.setDate(morning.getDate() + 1);
-  return morning.getTime() - now.getTime();
+/** Until this hour of the chief's next day, on its clock. */
+function untilTomorrow(hour: number): number {
+  const now = Date.now() + moved;
+  const at = new Date(now - DAY_TURNS_AT_HOUR * HOUR);
+  at.setDate(at.getDate() + 1);
+  at.setHours(hour, 0, 0, 0);
+  return at.getTime() - now;
 }
 
 async function idle(page: Page): Promise<void> {
@@ -106,17 +112,18 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
     const tip = page.locator(`${room} [data-card="tip"]`);
 
     await test.step('a chief made today said its hello: no second greeting the same day', async () => {
-      await jump(page, untilMorning());
       await page.locator('[data-action="create-chief"]').click();
       await page.locator('[data-form="create-agent"] [data-action="create"]').click();
       await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
       await idle(page);
-      expect(await jump(page, 3 * HOUR)).toBe('quiet:nothingNew');
+      // Back after some hours of the same day; in its last ones, after what is left of it.
+      const away = Math.min(3 * HOUR, untilTomorrow(DAY_TURNS_AT_HOUR) - 60_000);
+      expect(await jump(page, away)).toBe(away < 2 * HOUR ? 'quiet:notAway' : 'quiet:nothingNew');
       await expect(greetings).toHaveCount(0);
     });
 
     await test.step('a new day brings the greeting, as the chief newest message', async () => {
-      expect(await jump(page, DAY)).toBe('greet:first');
+      expect(await jump(page, untilTomorrow(STORY_STARTS_AT_HOUR))).toBe('greet:first');
       await expect(greetings).toHaveCount(1, { timeout: 60_000 });
       const first = greetings.first();
       await expect(first).toHaveAttribute('data-greeting', 'first');

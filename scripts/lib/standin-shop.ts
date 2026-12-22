@@ -32,9 +32,9 @@ export interface StandInShop {
   close(): Promise<void>;
 }
 
-/** Makes `shop.test` and `www.shop.test` resolve to this machine in the app's browser. */
+/** Makes `shop.test` and every name under it resolve to this machine in the app's browser. */
 export function shopSwitch(): string {
-  return `--host-resolver-rules=MAP ${SHOP_HOST} 127.0.0.1,MAP www.${SHOP_HOST} 127.0.0.1`;
+  return `--host-resolver-rules=MAP ${SHOP_HOST} 127.0.0.1,MAP *.${SHOP_HOST} 127.0.0.1`;
 }
 
 const esc = (text: string): string =>

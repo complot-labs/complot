@@ -185,7 +185,7 @@ function RosterRow({ agent, state, wait, before, after, drag, onDrag, onDropped 
   const screen = useScreen();
   const selected = screen === null && state.roomId === null && state.selectedId === agent.id;
   const at = lastActivity(agent, state.conversations[agent.id]);
-  const hasMessages = thread !== null && thread.preview !== null;
+  const hasMessages = thread !== null;
   const dropSide =
     drag !== null && typeof drag.over === 'object' && drag.over?.id === agent.id
       ? drag.over.after
@@ -309,16 +309,9 @@ function RosterRow({ agent, state, wait, before, after, drag, onDrag, onDropped 
   );
 }
 
-/**
- * The job of an agent nobody has handed anything yet: its thread stands where its own hello left
- * it, a few moments after it was made.
- */
-function freshJob(agent: Agent, thread: Thread | null): string | null {
-  if (thread === null) return agent.role;
-  return thread.updatedAt - agent.createdAt < HELLO_MS ? agent.role : null;
-}
-/** The hello of a new agent is over by then, on the slowest tool. */
-const HELLO_MS = 60_000;
+/** The job of an agent nobody has handed anything yet: at most it said its own hello. */
+const freshJob = (agent: Agent, thread: Thread | null): string | null =>
+  thread === null || thread.preview === null ? agent.role : null;
 
 function RosterSkeleton() {
   return (

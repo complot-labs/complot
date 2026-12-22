@@ -201,6 +201,26 @@ describe('session engine: turns and items', () => {
     expect(engine.thread({ id: thread.id })?.preview).toBe('Bet check ended: its end date came');
   });
 
+  it('does not show an agent’s own hello as what it said last, and shows what comes after', async () => {
+    const { driver, engine } = await setup();
+    const thread = await engine.createThread(threadParams());
+    const says = async (text: string, origin: { kind: 'greeting' } | null, reply: string) => {
+      const sent = { threadId: thread.id, text, attachments: [], whenBusy: 'auto' as const };
+      await engine.send({ ...sent, origin });
+      await settle();
+      const session = driver.last;
+      session.emit({ type: 'turnStarted', model: null });
+      session.emit({ type: 'textDone', id: `t-${text}`, text: reply });
+      session.emit({ type: 'turnEnded', status: 'completed', model: null, error: null });
+      await settle();
+      return engine.thread({ id: thread.id })?.preview;
+    };
+    expect(
+      await says('Say hello', { kind: 'greeting' }, 'Hello. What do I start with?'),
+    ).toBeNull();
+    expect(await says('The orders', null, 'Two are late.')).toBe('Two are late.');
+  });
+
   it('batches renderer updates and streams text as appends', async () => {
     const { harness, driver, engine } = await setup();
     const thread = await engine.createThread(threadParams());

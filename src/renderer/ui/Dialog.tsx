@@ -2,7 +2,7 @@ import { Dialog as Base } from '@base-ui/react/dialog';
 import { type ReactNode, type RefObject, useRef } from 'react';
 import { cx } from './cx';
 import { useModalFlag } from './modal-state';
-import { useOverMain } from './over-main';
+import { FORM_WIDTH, QUESTION_WIDTH, useOverMain } from './over-main';
 
 export interface DialogProps {
   readonly open: boolean;
@@ -34,6 +34,9 @@ export interface DialogProps {
   readonly className?: string;
 }
 
+/** How wide each size wants to be (floating.css); a workspace takes the window. */
+const WIDTHS = { sm: QUESTION_WIDTH, md: FORM_WIDTH, lg: null } as const;
+
 /** A modal panel over a scrim. Focus stays inside and returns to where it was. */
 export function Dialog({
   open,
@@ -49,7 +52,7 @@ export function Dialog({
   className,
 }: DialogProps) {
   useModalFlag(open);
-  const place = useOverMain(open, size === 'lg');
+  const place = useOverMain(open, WIDTHS[size]);
   const panel = useRef<HTMLDivElement>(null);
   return (
     <Base.Root

@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { addOnItsOwn, fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
+import {
+  addOnItsOwn,
+  fillAgent,
+  panelTab,
+  sayInRoom as send,
+} from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
@@ -15,13 +20,6 @@ import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts'
  */
 
 const room = '.ag-room';
-
-async function send(page: Page, text: string): Promise<void> {
-  await page.locator(`${room} .composer-editor`).click();
-  await page.keyboard.insertText(text);
-  await page.keyboard.press('Enter');
-  await expect(page.locator(`${room}[data-busy]`)).toHaveCount(1, { timeout: 15_000 });
-}
 
 /** The conversation shown is neither working nor waiting. */
 async function idle(page: Page): Promise<void> {
@@ -69,19 +67,27 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await expect(row).toHaveCount(1);
-      // The app's own first message is a quiet marker, not a bubble the person wrote.
-      await expect(page.locator('.ab-marker-note')).toContainText('Keeper starts here');
-      await expect(page.locator('.ab-person')).toHaveCount(0);
-      await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
+      // Its hello is the room's first screen, the question it ends in the largest words of it:
+      // no conversation yet, and nothing the person wrote.
+      await expect(page.locator(`${room} .ag-hello-ask`)).toHaveText('What should I start with?', {
+        timeout: 30_000,
+      });
+      await expect(page.locator('.ab-person, .ab-agent')).toHaveCount(0);
       await idle(page);
+      // Before it was handed anything, its row says its job.
+      await expect(row.locator('.ag-row-preview')).toHaveText('Remembers things');
     });
 
     await test.step('a message goes out as the person’s bubble and the agent answers', async () => {
-      const answers = await page.locator('.ab-agent').count();
       await send(page, 'Hello there.');
       await expect(page.locator('.ab-person')).toHaveCount(1);
+      // The conversation begins with its hello, under the app's own quiet marker.
+      await expect(page.locator('.ab-marker-note')).toContainText('Keeper starts here');
+      await expect(page.locator('.ab-agent').first()).toContainText('What should I start with?');
       await idle(page);
-      expect(await page.locator('.ab-agent').count()).toBeGreaterThan(answers);
+      expect(await page.locator('.ab-agent').count()).toBeGreaterThan(1);
+      // The row says what it answered now, however soon that was.
+      await expect(row.locator('.ag-row-preview')).not.toHaveText('Remembers things');
     });
 
     await test.step('a turn that failed offers Retry, which sends the same words again', async () => {
@@ -118,8 +124,8 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       const undo = page.locator('[data-action="undo-remember"]');
       await expect(undo).toBeVisible();
       await panelTab(page, 'details');
-      // The details hold the model control: the head does not draw it a second time.
-      await expect(page.locator('.ag-head .composer-model')).toHaveCount(0);
+      // The head does not change when the panel opens: its model stays where it was.
+      await expect(page.locator('.ag-head .composer-model')).toHaveCount(1);
       await section(page, 'memory');
       const facts = page.locator('[data-section="memory"] .ag-fact');
       await expect(facts).toHaveCount(1);

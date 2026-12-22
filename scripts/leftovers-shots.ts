@@ -683,7 +683,7 @@ async function marks(theme: string, language: string, width: number, height: num
     await firstModel(page);
     await form.locator('[data-action="create"]').click();
     await page.locator('.ag-head-name').waitFor();
-    await page.locator('.ab-agent').first().waitFor({ timeout: 30_000 });
+    await page.locator('.ag-room .ag-hello-ask').waitFor({ timeout: 30_000 });
     await page.waitForFunction(() => document.querySelector('.ag-room[data-busy]') === null, null, {
       timeout: 90_000,
     });

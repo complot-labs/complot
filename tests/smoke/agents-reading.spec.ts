@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { addOnItsOwn, fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, panelTab, saidHello } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import {
   askedFiveTimes,
@@ -30,7 +30,7 @@ async function makeAgent(page: Page, name: string): Promise<void> {
   await fillAgent(form, { name: name, role: 'Watches orders', say: `You are ${name}. Be brief.` });
   await form.locator('[data-action="create"]').click();
   await expect(page.locator('.ag-head-name')).toHaveText(name);
-  await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
+  await saidHello(page);
   await idle(page);
 }
 

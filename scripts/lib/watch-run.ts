@@ -181,6 +181,8 @@ export async function connectApp(
   await row.and(page.locator('[data-state="connected"]')).waitFor({ timeout: 15_000 });
   if (agents.length === 0) return;
   await row.click();
+  // Who may use it is one closed line on its page.
+  await entry.locator('[data-block="who"] .ui-collapse-trigger').click();
   for (const agent of agents) {
     const on = entry.getByRole('switch', { name: agent, exact: true });
     if ((await on.getAttribute('aria-checked')) !== 'true') await on.click();

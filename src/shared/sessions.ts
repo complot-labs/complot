@@ -189,6 +189,7 @@ export interface Thread {
    */
   readonly lapsed?: LapsedAsk | null;
   readonly unread: boolean;
+  /** What was last said in it, for the lists; `null` until then. An agent's own hello is not it. */
   readonly preview: string | null;
   readonly queued: readonly QueuedMessage[];
   readonly context: ContextUsage | null;
