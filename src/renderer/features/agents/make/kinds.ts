@@ -127,7 +127,7 @@ const STEMS: readonly (readonly [Exclude<Kind, 'any' | 'chief'>, readonly string
       'stock',
       'offer',
       'supplier',
-      'competitor',
+      'competi',
       'cheap',
       'precio',
       'proveedor',

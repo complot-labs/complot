@@ -656,7 +656,9 @@ function useFirstAsks(agent: Agent): readonly ThreadSuggestion[] {
   const language = useLanguage();
   const { apps } = useApps();
   return useMemo(() => {
-    const kind = agent.primary ? 'chief' : kindOf(`${agent.role} ${agent.instructions}`);
+    // Its job and what it was told first; the rule after that speaks of how, not of what.
+    const told = agent.instructions.split('\n\n')[0] ?? '';
+    const kind = agent.primary ? 'chief' : kindOf(`${agent.role} ${told}`);
     const folder = agent.folders[0];
     const app = agent.tools.apps
       ? apps.find((entry) =>
@@ -712,7 +714,7 @@ export function AgentConversationView({
   /**
    * Drawn in the agent's computer, large: the page shown beside it, or `null` while the page is
    * not on screen with it. A request to take over the page beside it is said under that page,
-   * where it is taken; any other is a card here, with its picture.
+   * where it is taken; any other is a card here.
    */
   readonly beside?: string | null;
 }) {
