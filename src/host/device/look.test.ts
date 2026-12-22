@@ -38,6 +38,9 @@ describe('the Device tab, as a Code thread’s agent sees it', () => {
     expect(looks.rotate('a', { ...DEVICE, orientation: 'landscape' })).toBe(
       'The drawn phone is turned upright.',
     );
+    expect(looks.rotate('a', { ...DEVICE, two: true })).toBe(
+      'Both drawn phones are turned on their side.',
+    );
   });
 
   it('places a scripted press on the page as drawn', () => {

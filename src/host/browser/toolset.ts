@@ -744,7 +744,7 @@ export class BrowserTools {
       {
         name: 'tabs',
         description:
-          'Lists the tabs of this thread’s side panel: the person’s pages and its Device tab, beside the chat. The other tools take a tabId from it (device: the Device tab); without one, the page the panel shows.',
+          'Lists the tabs of this thread’s side panel: the person’s pages and its Device tab, beside the chat. The other tools take a tabId from it (device, device-2: the Device tab’s phones); without one, the page the panel shows.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true },
         run: async (_input, context) => this.#panelList(context),

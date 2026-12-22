@@ -9,10 +9,10 @@ import { EmptyState } from '../../../ui/EmptyState';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
 import type { DockTabProps } from '../../dock/kinds';
+import { showRun } from '../../dock/run';
 import { giveIntent } from '../../dock/store';
 import { useInstallOffer } from '../install';
 import { codeStrings } from '../strings';
-import { panel } from '../workbench';
 import { startServer } from './start';
 import { noteTarget } from './store';
 import { previewStrings } from './strings';
@@ -142,7 +142,7 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
                 <Button
                   variant="outline"
                   icon="terminal"
-                  onClick={() => panel.open({ kind: 'terminal', sessionId })}
+                  onClick={() => showRun(context, sessionId)}
                 >
                   {s.showTerminal}
                 </Button>

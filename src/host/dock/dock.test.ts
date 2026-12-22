@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Contract } from '../../shared/contract';
+import { deskPanelId } from '../../shared/desk';
 import {
   DEFAULT_SEARCH_ENGINE,
   type DockLayout,
@@ -237,6 +238,35 @@ describe('the side panel’s pages, as its agent sees them', () => {
       pageTabId: null,
     });
   });
+
+  it('name each of the two phones of a Device tab, with its own page, both in front', () => {
+    const state = {
+      model: 'iphone-18-pro',
+      tabId: 'e1',
+      secondModel: 'pixel-10',
+      secondTabId: 'e2',
+      sessionId: 't1',
+    };
+    const pages = panelPages({
+      tabs: [{ id: 'device', kind: 'device', state }],
+      activeId: 'device',
+      closed: [],
+      width: null,
+      open: true,
+    });
+    expect(pages.map((page) => [page.tabId, page.shown, page.device])).toEqual([
+      [
+        'device',
+        true,
+        expect.objectContaining({ model: 'iphone-18-pro', pageTabId: 'e1', two: true }),
+      ],
+      [
+        'device-2',
+        true,
+        expect.objectContaining({ model: 'pixel-10', pageTabId: 'e2', two: true }),
+      ],
+    ]);
+  });
 });
 
 describe('parseLayout', () => {
@@ -251,6 +281,27 @@ describe('parseLayout', () => {
     expect(parseLayout(layout)).toEqual(layout);
     expect(parseLayout('x')).toBeNull();
     expect(parseLayout({ tabs: 'x' })).toBeNull();
+  });
+});
+
+describe('a removed project', () => {
+  it('takes the panel beside its terminals with it', async () => {
+    const root = tempDir();
+    const dataDir = join(root, 'data');
+    mkdirSync(dataDir);
+    const { kernel, client } = await boot(dataDir);
+    cleanup.push(() => kernel.stop());
+    const project = await client.call('projects.add', { path: root, name: null });
+    const threadId = deskPanelId(project.id);
+    const out = {
+      ...layout,
+      tabs: layout.tabs.map((tab, at) => (at === 0 ? { ...tab, out: true as const } : tab)),
+    };
+    await client.call('dock.saveLayout', { threadId, layout: out });
+    // A tab that stands among the terminals is kept as one.
+    expect(await client.call('dock.layout', { threadId })).toEqual(out);
+    await client.call('projects.remove', { id: project.id });
+    await expect.poll(() => client.call('dock.layout', { threadId })).toBeNull();
   });
 });
 

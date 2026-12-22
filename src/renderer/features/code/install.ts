@@ -8,10 +8,9 @@ import {
 import type { TerminalInfo } from '../../../shared/terminal';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
-import { openTab } from '../dock/actions';
+import { runInSight, showRun } from '../dock/run';
 import { putSession } from '../dock/terminal/sessions';
 import type { ThreadContext } from './workbench';
-import { panel } from './workbench';
 
 /** How often the folder is looked at while a shell that reports nothing installs. */
 const LOOK_MS = 3000;
@@ -189,12 +188,11 @@ export function useInstallOffer({
   const command = known?.command ?? null;
   const install = (): void => {
     if (root === null || command === null) return;
-    startInstall(root, command, context.threadId, known?.missing ?? true)
-      .then((started) => {
-        setRun({ ...started, state: 'installing' });
-        // In front: an install is watched in its terminal.
-        openTab(context, 'terminal', { sessions: [started.sessionId] }, { intent: null });
-      })
+    const startedAt = Date.now();
+    const fromNothing = known?.missing ?? true;
+    // In front: an install is watched in its terminal.
+    runInSight(context, { root, what: { command, title: command } }, null)
+      .then((sessionId) => setRun({ root, sessionId, startedAt, fromNothing, state: 'installing' }))
       .catch((error: unknown) => {
         reportError('error', error);
         setRun(null);
@@ -205,11 +203,6 @@ export function useInstallOffer({
     missing: known === undefined ? undefined : (known?.missing ?? false),
     state,
     install,
-    showTerminal:
-      sessionId === null || state === 'idle'
-        ? null
-        : () => {
-            panel.open({ kind: 'terminal', sessionId });
-          },
+    showTerminal: sessionId === null || state === 'idle' ? null : () => showRun(context, sessionId),
   };
 }

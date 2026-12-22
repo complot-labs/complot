@@ -86,6 +86,11 @@ export function useLayout(threadId: string): DockLayout | undefined {
   return layout;
 }
 
+/** Every panel known now, a thread's or a project's. */
+export function useLayouts(): ReadonlyMap<string, DockLayout> {
+  return useStore(layouts);
+}
+
 function save(threadId: string): void {
   timers.delete(threadId);
   const layout = layouts.get().get(threadId);

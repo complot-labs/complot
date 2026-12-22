@@ -4,7 +4,7 @@ import { host } from '../../../lib/host';
 import { currentStrings, useStrings } from '../../../lib/i18n';
 import { lazyPart } from '../../../lib/parts';
 import { confirm } from '../../../ui/ConfirmDialog';
-import type { PanelRequest, PanelTabKind } from '../../code/workbench';
+import { isDesk, type PanelRequest, type PanelTabKind } from '../../code/workbench';
 import type { DockKindExtra, Route, TabLook } from '../kinds';
 import { dockStrings } from '../strings';
 import {
@@ -97,6 +97,8 @@ export const terminalKind: { seam: Omit<PanelTabKind, 'Component'>; extra: DockK
     title: () => currentStrings(dockStrings).terminal,
     icon: 'terminal',
     order: 30,
+    // Beside a project's terminals, a terminal is one of them.
+    when: (context) => !isDesk(context),
   },
   extra: {
     multiple: true,

@@ -20,23 +20,48 @@
   }
 
   /*
-   * The stage: the room the phone stands in the middle of, and under it one line kept for a
-   * note, there whether a note is said or not, so a note that comes or goes never moves the
-   * phone. It never paints a surface of its own.
+   * One phone or two, beside each other or one above the other (`stand.ts`), on the panel's own
+   * surface. Each has a stage: its name over it, the room it stands in, and under it one line
+   * kept for a note, there whether a note is said or not, so a note that comes or goes never
+   * moves the phone. Two phones start at the same height, under their names.
    */
-  .dv-stage {
+  .dv-phones {
     display: flex;
     flex: 1;
-    flex-direction: column;
+    gap: var(--space-8);
     min-width: 0;
     min-height: 0;
-    padding: var(--space-16) var(--space-16) var(--space-8);
+    padding: var(--space-8) var(--space-16) var(--space-4);
     overflow: hidden;
+
+    &[data-way="column"] {
+      flex-direction: column;
+    }
+  }
+  .dv-stage {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+    min-height: 0;
+  }
+  .dv-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+    min-width: 0;
+
+    & > * {
+      min-width: 0;
+    }
   }
   .dv-room {
     display: flex;
     flex: 1;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     min-width: 0;
     min-height: 0;
@@ -63,7 +88,7 @@
   .dv-note {
     flex: none;
     min-height: var(--type-meta-line);
-    margin: var(--space-8) 0 0;
+    margin: 0;
     overflow: hidden;
     color: var(--text-2);
     font-size: var(--type-meta);

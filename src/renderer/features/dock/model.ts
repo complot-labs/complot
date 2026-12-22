@@ -61,9 +61,12 @@ export function reconcile(layout: DockLayout, kinds: readonly KindInfo[]): DockL
   return tabs === null ? layout : { ...layout, tabs };
 }
 
-/** The tabs that can be shown now: their kind is registered and applies to the thread. */
+/**
+ * The tabs the panel shows now: their kind is registered and applies to the thread, and they do
+ * not stand among the terminals.
+ */
 export function visibleTabs(layout: DockLayout, kinds: readonly KindInfo[]): readonly DockTab[] {
-  return layout.tabs.filter((tab) => kindOf(kinds, tab.kind)?.applies === true);
+  return layout.tabs.filter((tab) => tab.out !== true && kindOf(kinds, tab.kind)?.applies === true);
 }
 
 /** The tab in front: the remembered one while it can be shown, else the first that can. */
@@ -112,8 +115,45 @@ export function addTab(
 }
 
 export function activate(layout: DockLayout, tabId: string): DockLayout {
-  if (layout.activeId === tabId || !layout.tabs.some((tab) => tab.id === tabId)) return layout;
+  if (layout.activeId === tabId) return layout;
+  // One that stands among the terminals is brought forward there.
+  if (!layout.tabs.some((tab) => tab.id === tabId && tab.out !== true)) return layout;
   return { ...layout, activeId: tabId };
+}
+
+/** The tab in front once this one is gone from the panel. */
+function frontWithout(
+  layout: DockLayout,
+  tabId: string,
+  kinds: readonly KindInfo[],
+): string | null {
+  if (activeTab(layout, kinds)?.id !== tabId) return layout.activeId;
+  const visible = visibleTabs(layout, kinds);
+  const at = visible.findIndex((item) => item.id === tabId);
+  return (visible[at + 1] ?? visible[at - 1])?.id ?? null;
+}
+
+/** A tab leaves the panel for the terminals. It keeps all it holds. */
+export function moveOut(layout: DockLayout, tabId: string, kinds: readonly KindInfo[]): DockLayout {
+  const tab = layout.tabs.find((item) => item.id === tabId);
+  if (tab === undefined || tab.out === true) return layout;
+  return {
+    ...layout,
+    activeId: frontWithout(layout, tabId, kinds),
+    tabs: layout.tabs.map((item) => (item === tab ? { ...item, out: true } : item)),
+  };
+}
+
+/** A tab comes back from the terminals: last of the strip, and in front. */
+export function moveIn(layout: DockLayout, tabId: string): DockLayout {
+  const tab = layout.tabs.find((item) => item.id === tabId);
+  if (tab?.out !== true) return layout;
+  const { out: _, ...back } = tab;
+  return {
+    ...layout,
+    activeId: tabId,
+    tabs: [...layout.tabs.filter((item) => item !== tab), back],
+  };
 }
 
 /**
@@ -128,13 +168,7 @@ export function closeTab(
 ): DockLayout {
   const tab = layout.tabs.find((item) => item.id === tabId);
   if (tab === undefined) return layout;
-  const visible = visibleTabs(layout, kinds);
-  const front = activeTab(layout, kinds);
-  let activeId = layout.activeId;
-  if (front?.id === tabId) {
-    const at = visible.findIndex((item) => item.id === tabId);
-    activeId = (visible[at + 1] ?? visible[at - 1])?.id ?? null;
-  }
+  const activeId = frontWithout(layout, tabId, kinds);
   const closed =
     isHome(tab, kinds) && !layout.closed.includes(tab.kind)
       ? [...layout.closed, tab.kind]

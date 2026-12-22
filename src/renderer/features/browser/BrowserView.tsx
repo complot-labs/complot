@@ -32,6 +32,12 @@ export interface BrowserViewProps {
    */
   readonly frozen?: boolean;
   /**
+   * The box is on its way to another place (its tab moves among the terminals): the page is drawn
+   * as its still image, which moves and is cut with the box, and what is left of the page itself
+   * follows it at the size it had. It takes its new size once, when it has arrived.
+   */
+  readonly moving?: boolean;
+  /**
    * An agent's page: taken off screen it goes back to the size the agent
    * works at, not the size this box gave it. A person's own page keeps its
    * size, so it is as they left it when they come back.
@@ -60,6 +66,7 @@ export function BrowserView({
   addressShown = false,
   readOnly = false,
   frozen = false,
+  moving = false,
   agentSize = false,
   foot = 0,
   radius = 0,
@@ -75,7 +82,9 @@ export function BrowserView({
   const failed =
     tab === null || tab?.crashed === true || (tab?.error != null && tab.loading === false);
   const live = tab != null && !failed && windowShown;
-  const isCovered = covered || appCovered || frozen;
+  const isCovered = covered || appCovered || frozen || moving;
+  /** The size the page was last given, kept while its box moves. */
+  const given = useRef<{ readonly width: number; readonly height: number } | null>(null);
 
   useEffect(() => {
     return views.onStill(tabId, (message) => {
@@ -98,15 +107,15 @@ export function BrowserView({
     let until = 0;
     const send = (): void => {
       const r = element.getBoundingClientRect();
+      const size = (moving ? given.current : null) ?? {
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
       const rect: Rect | null =
         onScreen && r.width >= 1 && r.height >= 1
-          ? {
-              x: Math.round(r.left),
-              y: Math.round(r.top),
-              width: Math.round(r.width),
-              height: Math.round(r.height),
-            }
+          ? { x: Math.round(r.left), y: Math.round(r.top), ...size }
           : null;
+      if (rect !== null) given.current = size;
       const key =
         rect === null
           ? 'none'
@@ -128,7 +137,8 @@ export function BrowserView({
     const tick = (): void => {
       frame = 0;
       send();
-      if (performance.now() < until) frame = requestAnimationFrame(tick);
+      // What moves the box may say nothing of it (a scripted animation): followed to its end.
+      if (moving || performance.now() < until) frame = requestAnimationFrame(tick);
     };
     const follow = (): void => {
       until = performance.now() + FOLLOW_MS;
@@ -153,6 +163,7 @@ export function BrowserView({
     window.addEventListener('resize', follow);
     // The first placement (and every change of cover) goes out at once.
     send();
+    if (moving) follow();
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
@@ -160,7 +171,7 @@ export function BrowserView({
       for (const name of events) document.removeEventListener(name, moved, true);
       window.removeEventListener('resize', follow);
     };
-  }, [tabId, live, isCovered, readOnly, frozen, agentSize, foot, radius]);
+  }, [tabId, live, isCovered, readOnly, frozen, moving, agentSize, foot, radius]);
 
   // Off screen when this box goes away.
   useEffect(
@@ -206,8 +217,9 @@ export function BrowserView({
           alt=""
           src={still.dataUrl}
           className={`pointer-events-none absolute inset-0 size-full select-none ${
-            // Frozen, the box changes under the still: cut from the top left, never stretched.
-            frozen ? 'object-cover object-left-top' : 'object-fill'
+            // The box changes under the still: cut from the top left, never stretched. A phone's
+            // screen keeps its shape at any size, and is seen whole.
+            (frozen || moving) && radius === 0 ? 'object-cover object-left-top' : 'object-fill'
           }`}
           // What floats at the foot is over the page's picture as it is over the page: the foot is
           // not drawn under it either.

@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import {
   type DeviceSpec,
   frameOf,
-  PHONES,
+  parsePhones,
   parseSpec,
   phoneById,
   type ServerStatus,
@@ -20,6 +20,7 @@ import {
   serverWords,
 } from '../../shared/expo';
 import { RpcError } from '../../shared/rpc/errors';
+import { atWork } from '../../shared/terminal';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
@@ -29,7 +30,7 @@ import { DeviceLooks } from './look';
 /**
  * The device domain: whether a thread's folder is an Expo app, whether its
  * dev server answers, telling a page of the Device tab's own browser which
- * phone it is on, and which phone each project draws. It starts nothing: the
+ * phone it is on, and which phones each project draws. It starts nothing: the
  * renderer starts the server in a terminal the person sees.
  */
 
@@ -68,6 +69,11 @@ export const deviceMigrations: readonly Migration[] = [
         updated_at INTEGER NOT NULL
       ) STRICT;
     `,
+  },
+  {
+    // The phone drawn beside the first; null while there is one.
+    name: 'second-phone',
+    up: 'ALTER TABLE device_phone ADD COLUMN second TEXT;',
   },
 ];
 
@@ -207,11 +213,7 @@ export default defineDomain('device', {
     const looks = new DeviceLooks({
       serverWorking: (id) => {
         const session = id === null ? undefined : terminal.list().find((item) => item.id === id);
-        return (
-          session !== undefined &&
-          session.status === 'running' &&
-          (session.command !== null || (session.kind === 'task' && session.lastCommand === null))
-        );
+        return session !== undefined && atWork(session);
       },
       emit: (event, payload) => ctx.emit(event, payload),
       shrinkOf: (tabId) => shown.get(tabId)?.spec.scale ?? 1,
@@ -257,12 +259,8 @@ export default defineDomain('device', {
           }
         }
       }
-      // A command runs now, or a task's command has not started or ended yet (the shell is still
-      // getting ready). A command that ended has stopped the server, whatever the shell does next.
-      const working =
-        session !== null &&
-        session.status === 'running' &&
-        (session.command !== null || (session.kind === 'task' && session.lastCommand === null));
+      // A command that ended has stopped the server, whatever the shell does next.
+      const working = session !== null && atWork(session);
       // It answered before and did not now: busy, not dead. One started elsewhere is held for a
       // short while.
       const known = project === null ? undefined : answered.get(project.root);
@@ -441,10 +439,11 @@ export default defineDomain('device', {
       `INSERT INTO device_seen (project, state, updated_at) VALUES (?, ?, ?)
        ON CONFLICT (project) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`,
     );
-    const phoneGet = ctx.db.prepare('SELECT model FROM device_phone WHERE project = ?');
-    const phoneSet = ctx.db.prepare(
-      `INSERT INTO device_phone (project, model, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT (project) DO UPDATE SET model = excluded.model, updated_at = excluded.updated_at`,
+    const phonesGet = ctx.db.prepare('SELECT model, second FROM device_phone WHERE project = ?');
+    const phonesSet = ctx.db.prepare(
+      `INSERT INTO device_phone (project, model, second, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (project) DO UPDATE SET model = excluded.model, second = excluded.second,
+         updated_at = excluded.updated_at`,
     );
 
     return {
@@ -470,19 +469,20 @@ export default defineDomain('device', {
         }
         seenSet.run(project, p.state, Date.now());
       },
-      phone: (params) => {
+      phones: (params) => {
         const project = v.nonEmpty(v.record(params).project, 'project', 1000);
-        const row = phoneGet.get(project) as { model?: unknown } | undefined;
-        // A phone the list no longer has is forgotten: the tab draws its own then.
-        return PHONES.some((phone) => phone.id === row?.model) ? (row?.model as string) : null;
+        const row = phonesGet.get(project) as { model?: unknown; second?: unknown } | undefined;
+        // A phone the list no longer has is forgotten: with none left, the tab draws its own.
+        return parsePhones([row?.model, row?.second].filter((id) => parsePhones([id]) !== null));
       },
-      setPhone: (params) => {
+      setPhones: (params) => {
         const p = v.record(params);
         const project = v.nonEmpty(p.project, 'project', 1000);
-        if (!PHONES.some((phone) => phone.id === p.model)) {
-          throw new RpcError('invalid_params', 'model is not a phone of the list');
+        const models = parsePhones(p.models);
+        if (models === null) {
+          throw new RpcError('invalid_params', 'models are not one or two phones of the list');
         }
-        phoneSet.run(project, p.model as string, Date.now());
+        phonesSet.run(project, models[0] as string, models[1] ?? null, Date.now());
       },
     };
   },

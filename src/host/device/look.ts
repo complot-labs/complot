@@ -1,5 +1,5 @@
 /**
- * A Code thread's agent and its Device tab: what the drawn phone is, why it shows no app when it
+ * A Code thread's agent and its Device tab: what each drawn phone is, why it shows no app when it
  * shows none, and its turn. The side panel's tools ask here (`PanelDevices`); the web build's page
  * is the browser's own to read and act on. Looking starts nothing.
  */
@@ -42,6 +42,9 @@ export class DeviceLooks implements PanelDevices {
 
   rotate(threadId: string, device: PanelDevice): string {
     this.#o.emit('agentRotate', { threadId, dockTabId: device.dockTabId });
-    return `The drawn phone is turned ${device.orientation === 'portrait' ? 'on its side' : 'upright'}.`;
+    const upright = device.orientation === 'landscape';
+    return device.two === true
+      ? `Both drawn phones are turned ${upright ? 'upright' : 'on their side'}.`
+      : `The drawn phone is turned ${upright ? 'upright' : 'on its side'}.`;
   }
 }

@@ -22,7 +22,7 @@ import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
 import { copyTitle } from '../../code/place';
 import { useCopyName } from '../../code/use-place';
-import { messageTarget, type PanelRequest, panel } from '../../code/workbench';
+import { messageTarget, type PanelRequest, panel, type ThreadContext } from '../../code/workbench';
 import { showInViewer } from '../../thread';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
@@ -87,7 +87,7 @@ const why = (error: unknown): string =>
  * It lands on the text that has just appeared, which must not take it for a
  * double click of its own and select itself.
  */
-function keepOnSecondPress(path: string): void {
+function keepOnSecondPress(path: string, context: ThreadContext): void {
   const stop = (): void => {
     window.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('click', onClick, true);
@@ -101,7 +101,7 @@ function keepOnSecondPress(path: string): void {
     if (event.detail < 2) return;
     event.preventDefault();
     event.stopPropagation();
-    panel.open({ kind: 'file', path });
+    panel.open({ kind: 'file', path }, context);
   };
   const timer = setTimeout(stop, SECOND_PRESS_MS);
   window.addEventListener('mousedown', onDown, true);
@@ -318,11 +318,11 @@ function FilesTree({
   const openFile = (path: string, keep: boolean): void => {
     if (keep && showInViewer(threadId, path)) return;
     if (keep) {
-      panel.open({ kind: 'file', path });
+      panel.open({ kind: 'file', path }, context);
       return;
     }
-    keepOnSecondPress(path);
-    panel.open({ kind: 'file', path, preview: true });
+    keepOnSecondPress(path, context);
+    panel.open({ kind: 'file', path, preview: true }, context);
   };
 
   const startCreate = (folder: string, kind: 'file' | 'dir'): void => {
@@ -361,7 +361,7 @@ function FilesTree({
       .then((made) => {
         session.reload([folder]);
         session.show(keyIn(folder, made));
-        if (kind === 'file') panel.open({ kind: 'file', path: made.path });
+        if (kind === 'file') panel.open({ kind: 'file', path: made.path }, context);
       })
       .catch((error: unknown) => fail(s.createFailed(name, why(error))));
     return true;

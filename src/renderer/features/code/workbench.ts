@@ -203,9 +203,13 @@ const panelListeners = new Set<PanelListener>();
 
 /** The side panel: anything may ask it to show something for the thread on screen. */
 export const panel = {
-  /** Returns false when there is no thread on screen, no panel to answer, or none that shows this. */
-  open(request: PanelRequest): boolean {
-    const context = active.get();
+  /**
+   * Returns false when there is no thread on screen, no panel to answer, or none that shows this.
+   * `of`: whose panel, for one who knows (a tab that stands among the terminals of several
+   * projects).
+   */
+  open(request: PanelRequest, of?: ThreadContext): boolean {
+    const context = of ?? active.get();
     if (context === null || panelListeners.size === 0) return false;
     let answered = false;
     for (const listener of [...panelListeners]) {
