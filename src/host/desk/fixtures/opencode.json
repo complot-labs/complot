@@ -1,0 +1,129 @@
+{
+  "version": "OpenCode 2.6.7",
+  "folder": "oc-a",
+  "steps": [
+    [16150, "status", "state=idle:app=opencode"],
+    [17315, "title", "OpenCode"],
+    [21043, "mark", "plain"],
+    [
+      22746,
+      "status",
+      "state=working:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE1OjM2LjkxNVo="
+    ],
+    [
+      23138,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE1OjM2LjkxNVo="
+    ],
+    [
+      23140,
+      "status",
+      "state=working:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE1OjM2Ljk0OFo="
+    ],
+    [
+      23142,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE1OjM2Ljk0OFo="
+    ],
+    [23142, "title", "OpenCode"],
+    [23518, "status", "state=working:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      23519,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="
+    ],
+    [23520, "title", "OC | Stub session name"],
+    [27914, "status", "state=clear:id=ses_d6063e7acffe0c0KM8G1CKsobu"],
+    [27923, "status", "state=idle:app=opencode"],
+    [29251, "mark", "runtool"],
+    [30646, "status", "state=working:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      30656,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="
+    ],
+    [
+      35115,
+      "status",
+      "state=blocked:kind=permission:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=UGVybWlzc2lvbiBuZWVkcyBpbnB1dA=="
+    ],
+    [
+      35117,
+      "status",
+      "state=blocked:id=ses_d6063e7acffe0c0KM8G1CKsobu:kind=permission:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=UGVybWlzc2lvbiBuZWVkcyBpbnB1dA=="
+    ],
+    [35606, "mark", "approve"],
+    [35640, "status", "state=working:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      35641,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="
+    ],
+    [43179, "status", "state=clear:id=ses_d6063e7acffe0c0KM8G1CKsobu"],
+    [43179, "status", "state=idle:app=opencode"],
+    [43981, "mark", "ask"],
+    [45227, "status", "state=working:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      45228,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="
+    ],
+    [
+      48295,
+      "status",
+      "state=blocked:kind=question:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=SW5wdXQgbmVlZHMgcmVzcG9uc2U="
+    ],
+    [
+      48334,
+      "status",
+      "state=blocked:id=ses_d6063e7acffe0c0KM8G1CKsobu:kind=question:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=SW5wdXQgbmVlZHMgcmVzcG9uc2U="
+    ],
+    [50368, "status", "state=working:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      50370,
+      "status",
+      "state=working:id=ses_d6063e7acffe0c0KM8G1CKsobu:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="
+    ],
+    [53318, "status", "state=clear:id=ses_d6063e7acffe0c0KM8G1CKsobu"],
+    [53321, "status", "state=idle:app=opencode"],
+    [53350, "title", "OC | Stub session name"],
+    [55227, "mark", "new"],
+    [56019, "title", "OpenCode"],
+    [
+      59707,
+      "status",
+      "state=working:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE2OjE0LjAyOFo="
+    ],
+    [
+      59743,
+      "status",
+      "state=working:id=ses_d606356b4ffeYiai9IJa76h595:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE2OjE0LjAyOFo="
+    ],
+    [
+      59747,
+      "status",
+      "state=working:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE2OjE0LjA0MFo="
+    ],
+    [
+      59747,
+      "status",
+      "state=working:id=ses_d606356b4ffeYiai9IJa76h595:app=opencode:title=TmV3IHNlc3Npb24gLSAyMDI2LTEyLTIyVDIxOjE2OjE0LjA0MFo="
+    ],
+    [59747, "title", "OpenCode"],
+    [59846, "title", "OC | Stub session name"],
+    [59846, "status", "state=working:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      59848,
+      "status",
+      "state=working:id=ses_d606356b4ffeYiai9IJa76h595:app=opencode:title=U3R1YiBzZXNzaW9uIG5hbWU="
+    ],
+    [63495, "status", "state=clear:id=ses_d606356b4ffeYiai9IJa76h595"],
+    [63496, "status", "state=idle:app=opencode"],
+    [63521, "title", "OC | Stub session name"],
+    [66125, "mark", "ctrl-c"],
+    [66265, "title", ""],
+    [66267, "status", "state=clear"],
+    [66268, "title", ""],
+    [67110, "exit", "130"]
+  ]
+}

@@ -400,6 +400,12 @@ export default defineDomain('accounts', {
       },
       // A conversation no longer keeps an account of its own: the one in use is used.
       choose: () => undefined,
+      environment: (providerId) => {
+        if (!canAddAccount(providerId)) return {};
+        const homeId = settle(providerId);
+        const folder = homeId === OWN_HOME ? null : homes.folderOf(homeId);
+        return folder === null ? {} : envFor(providerId, folder);
+      },
       limitsInUse: (providerId) => {
         if (!canAddAccount(providerId)) return undefined;
         const homeId = homes.defaultOf(providerId);

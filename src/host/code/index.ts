@@ -85,6 +85,10 @@ export default defineDomain('code', {
       turns: (id) => service.turns(id),
       recountChanges: (id) => service.recountChanges(id),
       leaveWorktree: (id, mergedHead) => service.leaveWorktree(id, mergedHead),
+      makeCopy: (params) => service.makeCopy(params),
+      remakeCopy: (params) => service.remakeCopy(params),
+      dropCopy: (folder) => service.dropCopy(folder),
+      adopt: (params) => service.adopt(params),
     });
     // Before a message reaches a thread's tool: its folder is there, and the tool knows what the
     // person undid of its work.

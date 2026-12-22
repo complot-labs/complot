@@ -9,6 +9,7 @@ import { RpcError } from '../../../shared/rpc/errors';
 import type {
   Attachment,
   DrawnIds,
+  EarlierSession,
   GenerateRequest,
   GenerateResult,
   Item,
@@ -625,15 +626,56 @@ export class SessionEngine {
     if (driver?.earlierSessions === undefined || status?.listsSessions !== true) return [];
     if (!this.#o.providers.can(params.providerId, 'resume')) return [];
     const found = await driver.earlierSessions(params.cwd);
+    const held = new Set(this.heldConversations(params.providerId));
+    for (const holder of this.#conversationHolders) {
+      for (const id of holder(params.providerId)) held.add(id);
+    }
+    return cleanEarlier(found, held);
+  }
+
+  /** Who else holds conversations (`SessionsService.addConversationHolder`). */
+  readonly #conversationHolders = new Set<(providerId: ProviderId) => Iterable<string>>();
+
+  addConversationHolder(holder: (providerId: ProviderId) => Iterable<string>): () => void {
+    this.#conversationHolders.add(holder);
+    return () => this.#conversationHolders.delete(holder);
+  }
+
+  heldConversations(providerId: ProviderId): ReadonlySet<string> {
     const held = new Set<string>();
     for (const archived of [false, true]) {
       for (const record of this.#store.listThreads(null, archived)) {
-        if (record.providerId !== params.providerId) continue;
+        if (record.providerId !== providerId) continue;
         if (record.providerSessionId !== null) held.add(record.providerSessionId);
         if (record.forkOf !== null) held.add(record.forkOf);
       }
     }
-    return cleanEarlier(found, held);
+    return held;
+  }
+
+  async toolSessions(providerId: ProviderId, cwd: string): Promise<readonly EarlierSession[]> {
+    const driver = this.#o.providers.driver(providerId);
+    const status = this.#o.providers.status(providerId);
+    if (driver?.earlierSessions === undefined || status?.listsSessions !== true) return [];
+    return cleanEarlier(await driver.earlierSessions(cwd), new Set());
+  }
+
+  conversationOf(threadId: string): string | null {
+    const record = this.#store.getThread(threadId);
+    return record === undefined || record.forkOf !== null ? null : record.providerSessionId;
+  }
+
+  async letGo(threadId: string): Promise<boolean> {
+    const runtime = this.#runtimes.get(threadId);
+    if (this.#store.listQueue(threadId).length > 0) return false;
+    if (runtime === undefined) return true;
+    if (runtime.turn !== null) return false;
+    this.#clearIdle(runtime);
+    const session = runtime.session;
+    runtime.session = null;
+    runtime.generation++;
+    if (session !== null) await this.#closeSession(session);
+    return true;
   }
 
   isReady(providerId: ProviderId): boolean {
