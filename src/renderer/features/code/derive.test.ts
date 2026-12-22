@@ -97,7 +97,10 @@ describe('what the sidebar reads out of the data', () => {
     expect(attentionOf(thread('a', { state: 'failed' }), undefined)).toBe('needs');
     expect(attentionOf(thread('a'), workspace('a', { state: 'failed' }))).toBe('needs');
     expect(attentionOf(thread('a', { state: 'running' }), undefined)).toBe('working');
-    expect(attentionOf(thread('a'), workspace('a', { state: 'preparing' }))).toBe('working');
+    const making = { state: 'preparing', folder: null, step: 'worktree' } as const;
+    expect(attentionOf(thread('a'), workspace('a', making))).toBe('working');
+    // Its tool has the message, git is still at its branch: a turn that ended reads as ended.
+    expect(attentionOf(thread('a'), workspace('a', { state: 'preparing' }))).toBeNull();
     expect(attentionOf(thread('a'), workspace('a'))).toBeNull();
     // An archived thread asks for nothing.
     expect(attentionOf(thread('a', { state: 'waiting', archivedAt: 1 }), undefined)).toBeNull();

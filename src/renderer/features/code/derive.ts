@@ -2,7 +2,7 @@
  * What the sidebar and the thread screen read out of the mirrored data:
  * order, groups, titles, search. Pure functions.
  */
-import type { ThreadWorkspace } from '../../../shared/code';
+import { isBeingMade, type ThreadWorkspace } from '../../../shared/code';
 import { blockedReason, checksSettleIn, type PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
@@ -24,7 +24,9 @@ export function attentionOf(thread: Thread, workspace: ThreadWorkspace | undefin
   if (waitsForPerson(thread) || thread.state === 'failed' || workspace?.state === 'failed') {
     return 'needs';
   }
-  if (thread.state === 'running' || workspace?.state === 'preparing') return 'working';
+  // Its tool has the message and git is still at the branch: that is nobody's work to see.
+  const making = workspace !== undefined && isBeingMade(workspace);
+  if (thread.state === 'running' || making) return 'working';
   return null;
 }
 

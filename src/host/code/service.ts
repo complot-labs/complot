@@ -639,8 +639,9 @@ export class CodeService {
    * without holding the message back.
    *
    * Ready means the branch is there: the tool gets the message as soon as the
-   * folder is, and the workspace is ready once git made the branch (and gave
-   * it the model's name, when that one is already known).
+   * folder is, and the workspace is ready once git made the branch. The model's
+   * name comes after that, some ten calls of git that nobody waits for: the
+   * workspace takes it when git has it.
    */
   async #prepare(threadId: string): Promise<void> {
     const preparation: Preparation = {
@@ -793,14 +794,7 @@ export class CodeService {
       // The first turn's snapshot is of the folder once its branch stands (a base that
       // moved brings files along): it waits for the branch, the tool does not.
       if (typeof branch !== 'string') this.#chain(threadId, () => branch.then(() => undefined));
-      const renaming = this.#renameLater(
-        threadId,
-        repoKey,
-        path,
-        branch,
-        naming,
-        nameTurn ?? (() => undefined),
-      );
+      this.#renameLater(threadId, repoKey, path, branch, naming, nameTurn ?? (() => undefined));
       nameTurn = null;
       // What is not committed in the folder comes along before the tool reads a file,
       // while git makes the branch: files copied by path, no call of git.
@@ -854,11 +848,12 @@ export class CodeService {
       const first = this.#require(threadId).pending ?? pending;
       preparation.handed = true;
       this.#save({ ...this.#require(threadId), step: null, failure: null, pending: null });
-      const ready = Promise.resolve(branch).then(async () => {
-        if (named !== '') await renaming;
+      const ready = Promise.resolve(branch).then(() => {
         const now = this.#store.workspace(threadId);
         // The thread may be gone by now, or its message may not have reached the tool.
-        if (now?.state === 'preparing') this.#save({ ...now, state: 'ready' });
+        if (now?.state !== 'preparing') return;
+        this.#save({ ...now, state: 'ready' });
+        this.#o.log.info('worktree ready', { threadId, ms: since() });
       });
       this.#o.log.info('worktree prepared', { ...timings, handoverMs: since() });
       if (left > 0) {
@@ -943,7 +938,6 @@ export class CodeService {
    * When the name a model wrote arrives, the thread's branch takes it, unless
    * it is the same, the branch went to the remote meanwhile, or the thread
    * moved on. Never fails the thread: the branch keeps the first name.
-   * Resolves once a name that came in time is the branch's, or its turn went by.
    */
   #renameLater(
     threadId: string,
@@ -952,12 +946,12 @@ export class CodeService {
     made: string | Promise<string | null>,
     naming: Promise<string>,
     turn: () => void,
-  ): Promise<void> {
+  ): void {
     const settled = Promise.all([naming, made]);
     const late = new Promise<null>((resolve) => {
       setTimeout(resolve, NAME_TURN_MS, null).unref();
     });
-    return Promise.race([settled, late]).then(async (intime) => {
+    void Promise.race([settled, late]).then(async (intime) => {
       try {
         // Inside the turn held for it: straight to git.
         if (intime !== null) await this.#rename(threadId, path, intime);
