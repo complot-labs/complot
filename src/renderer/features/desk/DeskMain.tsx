@@ -52,6 +52,7 @@ import {
   leafOf,
   loadLayout,
   showTerminal,
+  takeLayout,
   useDeskData,
   useLayoutOf,
 } from './state';
@@ -120,7 +121,7 @@ export default function DeskMain() {
             <DeskGrid
               place={place}
               layout={layout}
-              onLayout={(next) => changeLayout(place, () => next)}
+              onLayout={(next) => takeLayout(place, next)}
               leaf={leaf}
               onSplit={(id, zone) => newTerminal({ where: { beside: { leaf: id, zone } } })}
               onClose={(id) => {

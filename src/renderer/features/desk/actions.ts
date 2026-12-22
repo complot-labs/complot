@@ -329,12 +329,31 @@ export async function closeLeaf(leaf: string): Promise<void> {
 
 const moving = new Set<string>();
 
+/** A thread the host has just made is told of a moment after the answer that names it. */
+function threadIsHere(threadId: string): Promise<void> {
+  return new Promise((done) => {
+    const look = (): void => {
+      if (!codeData.get().threads.has(threadId)) return;
+      clearTimeout(limit);
+      off();
+      done();
+    };
+    const off = codeData.subscribe(look);
+    const limit = setTimeout(() => {
+      off();
+      done();
+    }, 3000);
+    look();
+  });
+}
+
 /** Its conversation goes on as a chat thread; the terminal ends. */
 export async function toChat(id: string): Promise<void> {
   if (moving.has(id)) return;
   moving.add(id);
   try {
     const { threadId } = await host.call('desk.toChat', { id });
+    await threadIsHere(threadId);
     openThread(threadId);
   } catch (error) {
     report(error);

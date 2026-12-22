@@ -125,6 +125,8 @@ export function leafOf(layout: DeskLayout, id: string): string | null {
 /** How long a change of layout waits for more before it is saved. */
 const SAVE_MS = 400;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Places on their way to a terminal: until they have it, one nobody placed may be theirs. */
+let held = 0;
 const loading = new Map<string, Promise<void>>();
 const saved = new Map<string, string>();
 
@@ -176,6 +178,16 @@ export function changeLayout(place: string, how: (layout: DeskLayout) => DeskLay
   if (layout !== undefined) putLayout(place, how(layout));
 }
 
+/**
+ * A layout as the person left it in the grid. It was made from the one on screen: a terminal that
+ * came in the same moment gets its place again.
+ */
+export function takeLayout(place: string, next: DeskLayout): void {
+  const data = deskData.get();
+  if (!data.layouts.has(place)) return;
+  putLayout(place, held > 0 ? next : settled(next, place, data));
+}
+
 const belongs = (terminal: DeskTerminal, place: string): boolean =>
   place === DESK_ALL || terminal.projectId === place;
 
@@ -199,9 +211,6 @@ export function settled(layout: DeskLayout, place: string, data: DeskData): Desk
   }
   return next;
 }
-
-/** Places on their way to a terminal: until they have it, one nobody placed may be theirs. */
-let held = 0;
 
 /** Every layout that was read, with what came and went. */
 function settle(): void {
@@ -446,6 +455,13 @@ export function followDesk(): void {
   host.on('desk.changed', putTerminal);
   host.on('desk.removed', ({ id }) => gone(id));
   host.on('desk.toolsChanged', (tools) => patch({ tools }));
+  host.on('projects.removed', ({ id }) => {
+    // Its screen goes with it: nothing of it is kept, nor saved again.
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    saved.delete(id);
+    patch({ layouts: withEntry(deskData.get().layouts, id, undefined) });
+  });
   host.onStatus((status) => {
     if (status === 'connected') void load();
   });

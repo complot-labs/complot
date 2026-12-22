@@ -3,6 +3,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -13,6 +14,7 @@ import {
 import type { DeskTerminal, DeskTool } from '../../../shared/desk';
 import { reportError } from '../../lib/errors';
 import { useStrings } from '../../lib/i18n';
+import { lazyPart } from '../../lib/parts';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
@@ -20,13 +22,19 @@ import { dragFromWindow, isFileDrag, watchWindowDrags } from '../composer/drop';
 import { FindBar } from '../dock/parts/FindBar';
 import '../dock/dock.css';
 import { type FindCount, findCount } from '../terminal/find';
-import { TerminalView, type TerminalViewHandle } from '../terminal/TerminalView';
+import type { TerminalViewHandle, TerminalViewProps } from '../terminal/TerminalView';
 import { wake } from './actions';
 import { filesAsText, pastedFiles } from './dropped';
 import { registerProgram } from './programs';
 import { sizeOf } from './size';
 import { deskStrings } from './strings';
 import { useTurn } from './turns';
+
+/** Read apart: after a quit every terminal is asleep, and the first picture needs none. */
+const TerminalView = lazyPart<TerminalViewProps>(async () => {
+  const { TerminalView: View } = await import('../terminal/TerminalView');
+  return { default: View };
+});
 
 export interface PlaceState {
   /** It has the keys. */
@@ -153,11 +161,15 @@ function ProgramBody({ terminal, name, session, active, shown, settled }: Progra
 
   // What stands outside reaches it by its terminal's name, while it runs.
   const { id } = terminal;
+  const [handle, setHandle] = useState<TerminalViewHandle | null>(null);
+  const attach = useCallback((next: TerminalViewHandle | null): void => {
+    view.current = next;
+    setHandle(next);
+  }, []);
   useEffect(() => {
-    const handle = view.current;
-    if (!made || !running || handle === null) return;
+    if (!running || handle === null) return;
     return registerProgram(id, { view: handle, find: openFind });
-  }, [id, made, running, openFind]);
+  }, [id, running, handle, openFind]);
 
   const files = useFiles(running, view);
   const asleep = terminal.state === 'asleep';
@@ -188,17 +200,19 @@ function ProgramBody({ terminal, name, session, active, shown, settled }: Progra
         />
       )}
       {made && (
-        <TerminalView
-          ref={view}
-          sessionId={session}
-          className="desk-view"
-          visible={shown}
-          settled={settled}
-          autoFocus={active && !finding}
-          kept
-          idleCursor={false}
-          last={!running}
-        />
+        <Suspense fallback={null}>
+          <TerminalView
+            ref={attach}
+            sessionId={session}
+            className="desk-view"
+            visible={shown}
+            settled={settled}
+            autoFocus={active && !finding}
+            kept
+            idleCursor={false}
+            last={!running}
+          />
+        </Suspense>
       )}
       {!running && (
         <div className="desk-ended">

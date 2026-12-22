@@ -33,7 +33,7 @@ const shortcutContext: ShortcutContext = {
 
 /** A terminal of the Terminals view has the keys. */
 function inProgram(): boolean {
-  return document.activeElement?.closest('.desk-term') != null;
+  return document.activeElement?.closest('.xterm')?.closest('.desk-term') != null;
 }
 
 const bindingOverrides = () => getSetting('shortcuts.bindings');

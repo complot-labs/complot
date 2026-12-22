@@ -3,6 +3,7 @@ import {
   Suspense,
   startTransition,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import { CODE_VIEWS, type CodeViewId } from '../../../shared/code';
 import { useStrings } from '../../lib/i18n';
 import { lazyPart } from '../../lib/parts';
 import { useSetting } from '../../lib/settings';
+import { MOTION } from '../../styles/motion';
 import { Segmented } from '../../ui/Segmented';
 import '../desk/commands';
 import { openTerminal } from '../desk/actions';
@@ -73,6 +75,20 @@ function useMade(): (view: CodeViewId) => boolean {
 function Views({ chat, terminals }: { readonly chat: ReactNode; readonly terminals: ReactNode }) {
   const view = useSetting('code.view');
   const made = useMade();
+  const shown = useRef<HTMLDivElement>(null);
+  // Shown again, a conversation's rows are drawn in its first frame, as behind a section (thread.css).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another view is another element
+  useLayoutEffect(() => {
+    const element = shown.current;
+    if (element === null) return;
+    element.setAttribute('data-fresh', '');
+    const done = (): void => element.removeAttribute('data-fresh');
+    const timer = setTimeout(done, MOTION.swap);
+    return () => {
+      clearTimeout(timer);
+      done();
+    };
+  }, [view]);
   return (
     <>
       {CODE_VIEWS.map(
@@ -80,6 +96,7 @@ function Views({ chat, terminals }: { readonly chat: ReactNode; readonly termina
           made(one) && (
             <div
               key={one}
+              ref={one === view ? shown : undefined}
               className="code-view"
               data-view={one}
               data-away={one === view ? undefined : ''}

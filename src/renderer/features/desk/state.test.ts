@@ -246,3 +246,23 @@ describe('whose terminals are on screen', () => {
     expect(desk.resolvePlace('*', [project('a')], data)).toBe('a');
   });
 });
+
+describe('a change made in the grid', () => {
+  it('keeps one that came in the same moment', () => {
+    say('desk.changed', terminal('t1'));
+    const seen = layout();
+    say('desk.changed', terminal('t2'));
+    // The grid answers from what it had drawn: it knew nothing of the second.
+    desk.takeLayout('a', { ...seen, pages: seen.pages.map((page) => ({ ...page, auto: false })) });
+    expect(allLeaves(layout())).toEqual(['t1', 't2']);
+  });
+
+  it('a project that is removed takes its screen with it, and nothing is saved again', () => {
+    say('desk.changed', terminal('t1'));
+    say('projects.removed', { id: 'a' });
+    say('desk.removed', { id: 't1' });
+    desk.flushLayouts();
+    expect(desk.deskData.get().layouts.has('a')).toBe(false);
+    expect(calls.some((call) => call.method === 'desk.saveLayout')).toBe(false);
+  });
+});
