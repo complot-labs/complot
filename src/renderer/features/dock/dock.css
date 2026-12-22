@@ -291,6 +291,7 @@
     /* Among the terminals: it fills its place, under a head that is not the panel's. */
     &[data-out] {
       height: 100%;
+      outline: none;
       border-top: 0;
       container: dock panel / inline-size;
     }

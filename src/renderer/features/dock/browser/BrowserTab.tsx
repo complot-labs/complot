@@ -241,7 +241,11 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
   useEffect(() => {
     if (intent === null || mode === 'wait') return;
     setIntent(null);
-    if (mode === 'page') return;
+    if (mode === 'page') {
+      // The keys of a browser work from the tab itself; a page takes them when it is pressed.
+      if (intent === 'focus' && isDesk(context)) root.current?.focus();
+      return;
+    }
     if (mode === 'rest') {
       // Asked for: the page loads. Shown by itself: it loads, and the keyboard stays where it is.
       // Reached by the keyboard: its one action takes the focus.

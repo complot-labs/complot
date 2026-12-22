@@ -13,16 +13,16 @@ import { createStore, useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MenuItem } from '../../ui/Menu';
-import { coverBrowserViews, pagesMoved } from '../browser/views';
+import { coverBrowserViews, pagesMoved, views } from '../browser/views';
 import { useCodeData } from '../code/state';
 import type { ThreadContext } from '../code/workbench';
 import type { DeskLeaf } from '../desk/grid/props';
 import { moveTabToPanel } from './actions';
 import { projectContext } from './desk';
-import { readTabLeaf } from './door';
+import { deskDoor, readTabLeaf, tabLeaf } from './door';
 import { type DockKind, type DockKindExtra, findKind, kindInfos, useKinds } from './kinds';
 import { Moving } from './parts/moving';
-import { loadLayout, useLayout, useLayouts } from './store';
+import { giveIntent, loadLayout, useLayout, useLayouts } from './store';
 import { dockStrings } from './strings';
 import { TabBody } from './TabBody';
 import './dock.css';
@@ -165,8 +165,32 @@ export function DockTabBody({ context, tabId, shown, settled }: DockTabBodyProps
   );
   const root = useRef<HTMLDivElement>(null);
   const travels = useTravels(root);
+  const { threadId, projectId } = context;
+  // A press in a page is told by the page alone: its place takes the keys as any other does.
+  useEffect(
+    () =>
+      views.onFocused((pageId) => {
+        const mine = root.current?.querySelector(`[data-browser-view="${CSS.escape(pageId)}"]`);
+        if (mine != null && projectId !== null) deskDoor()?.show(tabLeaf(projectId, tabId));
+      }),
+    [projectId, tabId],
+  );
   return (
-    <div ref={root} className="dock-body" data-out="" data-tab={tabId}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only hands the keyboard on to what is in it
+    <div
+      ref={root}
+      className="dock-body"
+      data-out=""
+      data-tab={tabId}
+      // The place has the keys: what is in it takes them, as a tab reached by the keyboard does.
+      data-desk-keys=""
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget && keyboardLed()) {
+          giveIntent(threadId, tabId, 'focus');
+        }
+      }}
+    >
       {shown && travels !== null && tab !== undefined && kind !== undefined && applies && (
         <Moving value={!settled || travels}>
           <TabBody tab={tab} kind={kind} context={context} />
@@ -175,6 +199,8 @@ export function DockTabBody({ context, tabId, shown, settled }: DockTabBodyProps
     </div>
   );
 }
+
+const keyboardLed = (): boolean => document.documentElement.dataset.input === 'key';
 
 /**
  * Whether the place this stands in is on its way, null until that is read (before the first

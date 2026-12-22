@@ -281,6 +281,9 @@ describe('a turn that started a server', () => {
       terminalOf('t1', folder(), ['http://localhost:7070']),
     ];
     expect(terminalAddresses(terminals, 't1', cwd)).toEqual(['http://localhost:8080/']);
+    // A project's own panel, beside its terminals: whoever's they are, in its folder.
+    expect(terminalAddresses(terminals, null, cwd)).toContain('http://localhost:8080/');
+    expect(terminalAddresses(terminals, null, join(cwd, 'elsewhere'))).toEqual([]);
   });
 });
 

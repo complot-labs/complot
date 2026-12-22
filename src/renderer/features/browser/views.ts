@@ -9,7 +9,11 @@ type StillMessage = Extract<MainToViews, { type: 'still' }>;
 /** A card's picture of its page, and the agent's acts on that page (its pointer). */
 export type ThumbMessage = Extract<MainToViews, { type: 'thumbShot' | 'thumbAct' }>;
 type LayerActMessage = Extract<MainToViews, { type: 'layerAct' }>;
-type PreviewMessage = Exclude<MainToViews, StillMessage | ThumbMessage | LayerActMessage>;
+type FocusedMessage = Extract<MainToViews, { type: 'focused' }>;
+type PreviewMessage = Exclude<
+  MainToViews,
+  StillMessage | ThumbMessage | LayerActMessage | FocusedMessage
+>;
 
 /**
  * The window's port to the browser views in main: where each view sits, the
@@ -24,6 +28,7 @@ class ViewsClient {
   readonly #previews = new Map<string, (message: PreviewMessage) => void>();
   readonly #thumbs = new Map<string, (message: ThumbMessage) => void>();
   readonly #layerActs = new Set<(act: LayerActMessage['act']) => void>();
+  readonly #focused = new Set<(tabId: string) => void>();
 
   send(message: ViewsToMain): void {
     if (this.#port !== null) {
@@ -84,6 +89,14 @@ class ViewsClient {
     };
   }
 
+  /** The keyboard went into a page on screen. */
+  onFocused(listener: (tabId: string) => void): () => void {
+    this.#focused.add(listener);
+    return () => {
+      this.#focused.delete(listener);
+    };
+  }
+
   #connect(): void {
     if (this.#requested) return;
     this.#requested = true;
@@ -104,6 +117,10 @@ class ViewsClient {
     const message = raw as MainToViews;
     if (message.type === 'still') {
       for (const listener of [...(this.#stills.get(message.tabId) ?? [])]) listener(message);
+      return;
+    }
+    if (message.type === 'focused') {
+      for (const listener of [...this.#focused]) listener(message.tabId);
       return;
     }
     if (message.type === 'layerAct') {

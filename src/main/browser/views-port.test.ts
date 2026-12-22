@@ -27,9 +27,16 @@ function setup(capture: () => Promise<unknown>) {
     capture,
     setLiveVisible: (visible: boolean) => live.push(visible),
   };
+  let tell: (event: { type: string; tabId: string }) => void = () => undefined;
   const engine = {
     find: (id: string) => (id === 'page' ? tab : undefined),
     place: () => undefined,
+    listen: (listener: typeof tell) => {
+      tell = listener;
+      return () => {
+        tell = () => undefined;
+      };
+    },
   };
   const log = { debug: () => undefined, info: () => undefined, warn: () => undefined };
   const logger = { ...log, child: () => logger };
@@ -48,10 +55,23 @@ function setup(capture: () => Promise<unknown>) {
       },
     });
   const shown = (token: number) => receive({ data: { type: 'stillShown', tabId: 'page', token } });
-  return { views, sent, live, place, shown };
+  const focused = (tabId: string) => tell({ type: 'focused', tabId });
+  return { views, sent, live, place, shown, focused };
 }
 
 const image = { toJPEG: () => Buffer.from('still') };
+
+describe('the keyboard in a page', () => {
+  it('is told to the window for a page on screen, and for no other', () => {
+    const { sent, place, focused } = setup(() => Promise.resolve(image));
+    focused('page');
+    expect(sent).toEqual([]);
+    place(false);
+    focused('page');
+    focused('another');
+    expect(sent.filter((m) => m.type === 'focused')).toEqual([{ type: 'focused', tabId: 'page' }]);
+  });
+});
 
 describe('the still under a surface of the app', () => {
   beforeEach(() => vi.useFakeTimers());
