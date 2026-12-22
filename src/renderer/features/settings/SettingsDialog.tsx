@@ -53,7 +53,7 @@ export function SettingsDialog() {
       size="lg"
       bare
       title={s.title}
-      initialFocus={searchField}
+      initialFocus="panel"
       onOpenChange={(next, reason) => {
         if (next) return;
         // Escape peels one layer at a time; the dialog is the last one.
