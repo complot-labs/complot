@@ -225,6 +225,8 @@ export class CodeService {
   readonly #o: CodeServiceOptions;
   readonly #store: CodeStore;
   readonly #now: () => number;
+  /** The worktrees just made for a first message, while git makes their branch. */
+  readonly #made = new Map<string, 'clean' | 'carrying'>();
   readonly #preparing = new Map<string, Preparation>();
   /** Per project, the threads between Send and their tool having the message. */
   readonly #starting = new Map<string, Set<Promise<void>>>();
@@ -362,8 +364,14 @@ export class CodeService {
   #save(workspace: ThreadWorkspace): ThreadWorkspace {
     if (this.#stopped) return workspace;
     this.#store.save(workspace);
-    this.#o.emit('workspaceChanged', workspace);
+    if (workspace.state !== 'preparing') this.#made.delete(workspace.threadId);
+    this.#o.emit('workspaceChanged', this.#withMade(workspace));
     return workspace;
+  }
+
+  #withMade(workspace: ThreadWorkspace): ThreadWorkspace {
+    const made = this.#made.get(workspace.threadId);
+    return made === undefined ? workspace : { ...workspace, made };
   }
 
   #require(threadId: string): ThreadWorkspace {
@@ -377,7 +385,7 @@ export class CodeService {
   // --------------------------------------------------------------- reading
 
   workspaces(): readonly ThreadWorkspace[] {
-    return this.#store.workspaces();
+    return this.#store.workspaces().map((workspace) => this.#withMade(workspace));
   }
 
   workspace(threadId: string): ThreadWorkspace | null {
@@ -780,6 +788,11 @@ export class CodeService {
         archived: null,
         unread: null,
       });
+      // Known without git: the branch is new, and a copy nothing is brought to is clean.
+      this.#made.set(
+        threadId,
+        followsFolder && (folderNow === null || folderNow.paths.length > 0) ? 'carrying' : 'clean',
+      );
       this.#save({
         ...this.#require(threadId),
         folder: path,
@@ -1744,6 +1757,7 @@ export class CodeService {
   #forget(threadId: string): void {
     this.#lastSnapshot.delete(threadId);
     this.#news.delete(threadId);
+    this.#made.delete(threadId);
     if (this.#store.workspace(threadId) === null) return;
     this.#store.remove(threadId);
     this.#o.undos.removeThread(threadId);

@@ -23,9 +23,10 @@ vi.mock('../../lib/host', () => ({
     status: 'connected',
   },
 }));
+const workspaces = new Map<string, object>();
 vi.mock('../code/state', () => ({
   codeData: {
-    get: () => ({ threads: new Map(), workspaces: new Map() }),
+    get: () => ({ threads: new Map(), workspaces }),
     subscribe: () => () => undefined,
   },
 }));
@@ -137,6 +138,68 @@ describe('a folder git is slow to answer about', () => {
     });
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(asked('git.nextStep')).toBe(2);
+  });
+});
+
+describe('a worktree the app is making', () => {
+  const files = (count: number) => () =>
+    Promise.resolve({
+      updatedAt: 1,
+      files: Array.from({ length: count }, (_, at) => ({ path: `${at}.ts` })),
+      totals: { files: count, added: count, removed: 0 },
+    });
+  const ahead = (aheadOfBase: number) => () =>
+    Promise.resolve({ action: 'nothing', facts: { root: null, aheadOfBase } });
+  const being = (overrides: object = {}): string => {
+    const made = `C:/work/made-${++folders}`;
+    workspaces.set('t1', { folder: made, made: 'clean', ...overrides });
+    return made;
+  };
+  afterEach(() => workspaces.clear());
+
+  it('is known to hold nothing before git says a word, until something is seen in it', async () => {
+    const made = being();
+    expect(folderState(made)).toMatchObject({ made: 'untouched', status: null, plan: null });
+    // It is ready and its plan came: it is still as it was made.
+    workspaces.set('t1', { folder: made });
+    answer({ status: files(0), plan: ahead(0) });
+    await refresh(made);
+    expect(folderState(made).made).toBe('untouched');
+    answer({ status: files(2), plan: ahead(0) });
+    await refresh(made);
+    expect(folderState(made).made).toBe('changed');
+    // Committed: nothing is uncommitted again, which is not the same as nothing done.
+    answer({ status: files(0), plan: ahead(1) });
+    await refresh(made);
+    expect(folderState(made).made).toBe('changed');
+  });
+
+  it('leaves it to the status when work in progress was brought to it', async () => {
+    const made = being({ made: 'carrying' });
+    expect(folderState(made).made).toBe('unread');
+    // Read while the files are still on their way: none there yet is not none.
+    answer({ status: files(0), plan: late });
+    await refresh(made);
+    expect(folderState(made).made).toBe('unread');
+    answer({ status: files(0), plan: ahead(0) });
+    await refresh(made);
+    expect(folderState(made).made).toBe('untouched');
+  });
+
+  it('is not new any more once it went: made again it stands on what was done before', async () => {
+    const made = being();
+    const gone = () => Promise.reject(new RpcError('git.invalid_folder', 'Gone'));
+    answer({ status: gone, plan: gone });
+    await refresh(made);
+    expect(folderState(made).made).toBeNull();
+    answer({ status: files(0), plan: ahead(2) });
+    await refresh(made);
+    expect(folderState(made).made).toBeNull();
+  });
+
+  it('is no other folder: one made again for a thread that worked before, one nobody knows', () => {
+    expect(folderState(being({ made: undefined })).made).toBeNull();
+    expect(folderState(`C:/work/made-${++folders}`).made).toBeNull();
   });
 });
 

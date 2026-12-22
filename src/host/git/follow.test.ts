@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GitStatus } from '../../shared/git';
 import { GitRunner } from './runner';
 import type { GitServiceOptions } from './service';
 import { overSsh } from './sync';
@@ -56,7 +57,14 @@ describe('following a folder', { timeout: 120_000 }, () => {
     await service.nextStep(root);
     // The watcher stands once the first change is heard; what stood before it is read again.
     box.write(root, 'one.txt', 'one\n');
-    await expect.poll(changed, { timeout: 60_000 }).toBeGreaterThan(0);
+    // The first one said may come of a read that began before the file was there: the next has it.
+    const said = () =>
+      (
+        events.findLast((event) => event.event === 'statusChanged')?.payload as
+          | GitStatus
+          | undefined
+      )?.totals.files;
+    await expect.poll(said, { timeout: 60_000 }).toBe(1);
     expect((await service.nextStep(root)).facts.changes.files).toBe(1);
 
     const ran = vi.spyOn(GitRunner.prototype, 'run');
