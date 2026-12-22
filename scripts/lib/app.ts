@@ -107,6 +107,12 @@ export async function launchApp(options: LaunchOptions): Promise<RunningApp> {
     await page.waitForSelector('html[data-host="connected"][data-window="visible"]', {
       timeout: 30_000,
     });
+    // A run kept behind the person's own windows is never the active one: its page still counts
+    // as focused, as it would for whoever works in it.
+    if (process.env.COMPLOT_LOW !== undefined) {
+      const session = await page.context().newCDPSession(page);
+      await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    }
     return { app, page };
   } catch (error) {
     // A start that never got there is closed, so the caller can clear its data folder.
