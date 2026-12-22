@@ -236,10 +236,15 @@ export class ToolUpdatesChecker {
   /** Looks now. Resolves with the state once the check ended (at once with the switch off). */
   async check(): Promise<ToolUpdatesState> {
     if (this.#stopped || !this.#o.enabled()) return this.state();
-    this.#checking ??= this.#run().finally(() => {
-      this.#checking = null;
+    if (this.#checking === null) {
+      this.#checking = this.#run().finally(() => {
+        this.#checking = null;
+        this.#emit();
+      });
+      // Told once it is noted as running: told before, the window would hear that nothing is, and
+      // Check again would rest while the search goes on.
       this.#emit();
-    });
+    }
     await this.#checking;
     return this.state();
   }
@@ -580,7 +585,6 @@ export class ToolUpdatesChecker {
     this.#clearTimer();
     const abort = new AbortController();
     this.#abort = abort;
-    this.#emit();
     try {
       const providers = (await this.#o.providers()).filter(
         (provider) => provider.state !== 'notInstalled',

@@ -136,11 +136,12 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(tab(page, 'codex')).toHaveAttribute('aria-selected', 'true');
     expect(await box(page)).toEqual(first);
 
-    // Crossing a mark chooses nothing; resting on one chooses it.
+    // Crossing a mark chooses nothing; resting on one chooses it. The row stands at the foot of the
+    // box, the edge by the ring: the pointer crosses it on its way up into what the box says.
     const across = await tab(page, 'antigravity').boundingBox();
     if (across === null) throw new Error('no Antigravity mark');
     await page.mouse.move(across.x + across.width / 2, across.y + across.height / 2);
-    await page.mouse.move(across.x + across.width / 2, across.y + across.height + 30);
+    await page.mouse.move(across.x + across.width / 2, across.y - 30);
     await page.waitForTimeout(500);
     await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
     await tab(page, 'antigravity').hover();

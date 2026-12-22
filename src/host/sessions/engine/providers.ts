@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Logger } from '../../../node/log';
+import { maskAddress } from '../../../shared/accounts';
 import type {
   Capability,
   ProviderId,
@@ -538,26 +539,36 @@ export class ProviderRegistry {
     const kept = new Map<ProviderId, ProviderStatus>();
     const file = this.#options.cacheFile;
     if (file === undefined) return kept;
-    let raw: unknown;
+    let text: string;
     try {
-      raw = JSON.parse(readFileSync(file, 'utf8'));
+      // What a write cut short left beside the file goes: only this file's own unfinished copy.
+      rmSync(`${file}.tmp`, { force: true });
+      text = readFileSync(file, 'utf8');
     } catch {
       return kept;
     }
-    if (!Array.isArray(raw)) return kept;
-    for (const item of raw as unknown[]) {
-      if (isKeptStatus(item)) kept.set(item.id, item);
-    }
+    const list = keptIn(text);
+    for (const status of list) kept.set(status.id, status);
+    // Builds before 0.2.21 wrote the account's address here: it goes now, not at the next look.
+    if (JSON.stringify(list) !== text) this.#writeKept(file, list);
     return kept;
   }
 
-  /** Writes what each tool said, for the next start. A failure to write costs only that. */
+  /** Writes what each tool said, for the next start. */
   #keep(): void {
     const file = this.#options.cacheFile;
     if (file === undefined) return;
-    const list = [...this.#entries.values()]
-      .map((entry) => entry.status)
-      .filter((status) => KEPT_STATES.has(status.state));
+    this.#writeKept(
+      file,
+      [...this.#entries.values()]
+        .map((entry) => entry.status)
+        .filter((status) => KEPT_STATES.has(status.state))
+        .map(withoutAddress),
+    );
+  }
+
+  /** A failure to write costs only what the next start would have known. */
+  #writeKept(file: string, list: readonly ProviderStatus[]): void {
     try {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(`${file}.tmp`, JSON.stringify(list));
@@ -587,6 +598,35 @@ function pause(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms).unref?.();
   });
+}
+
+/** The statuses in the kept file's text, as they may be kept; none when it is not one. */
+function keptIn(text: string): ProviderStatus[] {
+  try {
+    const raw: unknown = JSON.parse(text);
+    return Array.isArray(raw) ? raw.filter(isKeptStatus).map(withoutAddress) : [];
+  } catch {
+    return [];
+  }
+}
+
+const ADDRESS = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi;
+
+/**
+ * A status as it is written to disk: who is signed in is read from the tool when it is shown and
+ * never kept (the first look of a run brings it back), nor is an address a reason happens to name.
+ */
+function withoutAddress(status: ProviderStatus): ProviderStatus {
+  const plain = (reason: string | null): string | null =>
+    reason?.replace(ADDRESS, (address) => maskAddress(address)) ?? null;
+  return {
+    ...status,
+    reason: plain(status.reason),
+    account: status.account === null ? null : { label: null, plan: status.account.plan },
+    ...(status.own === undefined
+      ? {}
+      : { own: { ...status.own, reason: plain(status.own.reason) } }),
+  };
 }
 
 function isKeptStatus(value: unknown): value is ProviderStatus {

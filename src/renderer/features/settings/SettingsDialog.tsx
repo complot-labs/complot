@@ -18,10 +18,31 @@ import { settingsStrings } from './strings';
  */
 const workspace = fetchOnce(() => import('./SettingsWorkspace'));
 fetchAhead(workspace.load);
-/** Opened before the fetch has ended, the dialog waits for its pages through this one. */
+/** For pages that could not be fetched: the dialog opens all the same and asks for them again. */
 const AwaitedWorkspace = lazy(workspace.load);
-/** The pages as an opening draws them: on hand, or waited for. */
+/** The pages as an opening draws them. */
 const pagesNow = () => workspace.ready() ?? AwaitedWorkspace;
+
+/**
+ * Asked for in the window's first moments, before its pages are here, the dialog opens with them
+ * a moment later: never an empty box that fills.
+ */
+function useOpenWithPages(open: boolean): boolean {
+  const [waited, setWaited] = useState(false);
+  const waits = open && !waited && workspace.ready() === null;
+  useEffect(() => {
+    if (!waits) return;
+    let live = true;
+    const done = (): void => {
+      if (live) setWaited(true);
+    };
+    workspace.load().then(done, done);
+    return () => {
+      live = false;
+    };
+  }, [waits]);
+  return open && !waits;
+}
 
 /**
  * The Settings dialog (Ctrl+,). Its pages, rows and search index come from
@@ -30,7 +51,7 @@ const pagesNow = () => workspace.ready() ?? AwaitedWorkspace;
  */
 export function SettingsDialog() {
   const s = useStrings(settingsStrings);
-  const { open } = useStore(settingsDialog);
+  const open = useOpenWithPages(useStore(settingsDialog).open);
   const searchField = useRef<HTMLInputElement>(null);
   // What the pages show is read once the window rests, so the first opening draws every page
   // with its values and its list of pages as it stays: nothing empty that fills a moment later.

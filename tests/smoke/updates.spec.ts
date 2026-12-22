@@ -103,7 +103,13 @@ test('a newer release is downloaded, verified, and installed only when asked (dr
       await row.getByRole('button', { name: 'Check now' }).click();
       await expect(row).toContainText(`Version ${VERSION} is ready`);
       await expect(page.locator('html[data-update="ready"]')).toHaveCount(1);
-      await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+      // In the title bar, for whoever is not in Settings: behind a dialog nothing of it is there.
+      const update = page.getByRole('button', { name: 'Update', exact: true });
+      await expect(update).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+      await expect(update).toBeVisible();
+      await about(page);
 
       const kept = join(dataDir, 'updates', FILE);
       expect(existsSync(kept)).toBe(true);

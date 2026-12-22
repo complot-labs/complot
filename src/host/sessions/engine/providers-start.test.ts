@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,12 +10,16 @@ import { ManualDriver, silent } from './testing';
 
 /** A tool whose every look waits until the test answers it (or fails it). */
 class HeldDriver extends ManualDriver {
-  readonly asks: { answer: () => void; fail: (error: Error) => void }[] = [];
+  readonly asks: {
+    answer: (said?: Partial<ProviderProbe>) => void;
+    fail: (error: Error) => void;
+  }[] = [];
 
   override probe(): Promise<ProviderProbe> {
     return new Promise<ProviderProbe>((resolve, reject) => {
       this.asks.push({
-        answer: () => void super.probe().then(resolve, reject),
+        answer: (said = {}) =>
+          void super.probe().then((probe) => resolve({ ...probe, ...said }), reject),
         fail: reject,
       });
     });
@@ -101,6 +105,44 @@ describe('the tools at start', () => {
     expect(second.providers.status('tool')?.state).toBe('ready');
     driver.asks[0]?.answer();
     await looking;
+  });
+
+  it('never writes who is signed in, and takes out what an earlier build wrote', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'providers-'));
+    folders.push(folder);
+    const cacheFile = join(folder, 'providers.json');
+    const driver = new HeldDriver('tool', 'Tool');
+    const { providers } = registry({ tool: driver }, { cacheFile });
+    await providers.load();
+    const looking = providers.probe();
+    await tick();
+    driver.asks[0]?.answer({ account: { label: 'ana.lopez@example.com', plan: 'Plus' } });
+    await looking;
+    // Read from the tool while the app runs; on disk only the plan.
+    expect(providers.status('tool')?.account?.label).toBe('ana.lopez@example.com');
+    const written = JSON.parse(readFileSync(cacheFile, 'utf8'));
+    expect(written[0].account).toEqual({ label: null, plan: 'Plus' });
+
+    // As a build before wrote it, with a copy a cut write left beside it.
+    const old = [
+      {
+        ...written[0],
+        reason: 'Signed in as ana.lopez@example.com, on tool@1.2.3',
+        account: { label: 'ana.lopez@example.com', plan: 'Plus' },
+      },
+    ];
+    writeFileSync(cacheFile, JSON.stringify(old));
+    writeFileSync(`${cacheFile}.tmp`, JSON.stringify(old));
+    const next = registry({ tool: new HeldDriver('tool', 'Tool') }, { cacheFile });
+    await next.providers.load();
+    // Gone as the app opens, before any tool is looked at.
+    expect(readFileSync(cacheFile, 'utf8')).not.toContain('ana.lopez@');
+    expect(readFileSync(cacheFile, 'utf8')).toContain('tool@1.2.3');
+    expect(existsSync(`${cacheFile}.tmp`)).toBe(false);
+    expect(next.providers.status('tool')).toMatchObject({
+      state: 'ready',
+      account: { label: null, plan: 'Plus' },
+    });
   });
 
   it('never keeps a failure for the next start', async () => {

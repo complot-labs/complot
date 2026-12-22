@@ -75,7 +75,8 @@ test.afterAll(async () => {
 
 test('near the limit, the ring, the popover, the warning and the card say one thing', async () => {
   await page.getByRole('button', { name: 'Near the limit' }).click();
-  await expect(ring()).toHaveAttribute('aria-label', /85 %/);
+  // The app's first turn: its tool starts with it.
+  await expect(ring()).toHaveAttribute('aria-label', /85 %/, { timeout: 20_000 });
   // 85 % is under the warning share (90 % unless changed): neutral everywhere, no warning.
   await expect(ring()).toHaveAttribute('data-tone', 'neutral');
   await expect(warning()).toHaveCount(0);

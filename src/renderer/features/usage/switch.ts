@@ -132,9 +132,12 @@ export type RingHold = 'free' | 'open' | 'shut';
  * is the ring's own (`pressed`) and is refused here outright, not merely ignored: a press that is
  * let through is kept by the popover as the way it was opened, and a popover opened by a press
  * never opens on hover after it. One click on the ring left its hover dead until the window was
- * reloaded.
+ * reloaded. A hover that would change nothing (the pointer leaving a ring a press already closed)
+ * is refused for the same reason: let through, the next box, opened with Tab, is taken for one the
+ * pointer opened, and Tab never walks into it.
  */
 export function ringOpenChange(
+  open: boolean,
   show: () => void,
   hide: () => void,
   hold: () => RingHold,
@@ -143,6 +146,7 @@ export function ringOpenChange(
     const byHover = change.reason === 'trigger-hover';
     const refused =
       change.reason === 'trigger-press' ||
+      (byHover && next === open) ||
       (byHover && next && hold() === 'shut') ||
       (byHover && !next && hold() === 'open');
     if (refused) {
