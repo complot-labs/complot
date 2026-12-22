@@ -237,7 +237,8 @@ export function boardOf(input: BoardInput): Board {
       stage === 'merged'
         ? (mergedAt(workspace, work) ?? 0)
         : need === 'ask' || need === 'failed'
-          ? thread.updatedAt
+          ? // What the app closed on waits since it was asked: opening the app is no news of it.
+            (thread.lapsed?.at ?? thread.updatedAt)
           : activityOf(thread, workspace);
     // At work the agent has it: what its pull request asked for is not offered a second time.
     const step = stage === 'working' ? null : stepOf(workspace, work, now);

@@ -365,6 +365,26 @@ describe('the next one that waits', () => {
     expect(next(null, null)).toBe('early');
   });
 
+  it('keeps its order and its hours after the app was closed and opened', () => {
+    const lapsed = (at: number): Made => ({
+      thread: {
+        state: 'idle',
+        updatedAt: NOW,
+        lapsed: {
+          requestId: 'r',
+          itemId: 'i',
+          turnId: 't',
+          title: 'Run it?',
+          at,
+          type: 'approval',
+        },
+      },
+    });
+    const after = board({ late: lapsed(NOW - HOUR), early: lapsed(NOW - 9 * HOUR) }).needs;
+    expect(ids(after)).toEqual(['early', 'late']);
+    expect(after.map((line) => line.at)).toEqual([NOW - 9 * HOUR, NOW - HOUR]);
+  });
+
   it('goes on from the last one, answered or passed over, and round to the beginning', () => {
     expect(next('early', 'early')).toBe('middle');
     const answered = needs.filter((line) => line.thread.id !== 'middle');
