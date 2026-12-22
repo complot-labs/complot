@@ -573,6 +573,9 @@ function TakeOverCard({
           >
             {s.notNow}
           </Button>
+          {tab.request?.lapsed === true && (
+            <span className="th-request-closed">{s.closedMeanwhile}</span>
+          )}
         </div>
       </div>
     </section>

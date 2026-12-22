@@ -1755,7 +1755,10 @@ export class SessionEngine {
     record.state = 'running';
     record.pendingRequestId = null;
     // The person writes something else than what waited since the app closed: it waits no more.
-    if (record.lapsed !== null) turn.lapsedNote ??= this.#passLapsed(runtime, record);
+    if (record.lapsed !== null) {
+      const passed = this.#passLapsed(runtime, record);
+      turn.lapsedNote ??= passed;
+    }
     record.updatedAt = now;
     // The first message names a thread until its title is written; a fork's first one too.
     if (

@@ -314,6 +314,8 @@ export const agentsStrings = defineStrings({
     asksSignIn: 'Asks you to sign in',
     takeOver: 'Take over',
     notNow: 'Not now',
+    /** On a page asked for before the app was closed. */
+    closedMeanwhile: 'Complot was closed meanwhile',
     youAreInControl: 'You are in control',
     handBack: 'Hand back',
     asleep: 'Asleep',
@@ -914,6 +916,7 @@ export const agentsStrings = defineStrings({
     asksSignIn: 'Pide que se inicie sesión',
     takeOver: 'Tomar el control',
     notNow: 'Ahora no',
+    closedMeanwhile: 'Complot se cerró mientras tanto',
     youAreInControl: 'Control manual',
     handBack: 'Devolver',
     asleep: 'En reposo',
