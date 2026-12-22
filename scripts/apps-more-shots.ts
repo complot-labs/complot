@@ -26,7 +26,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { fillAgent, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, processMemory, ROOT, removeDir } from './lib/app.ts';
 import { machineSample } from './lib/measure.ts';
@@ -225,6 +225,12 @@ async function setSwitch(page: Page, agent: string, on: boolean): Promise<void> 
   );
 }
 
+/** Chooses the agent on a page of an app, where there are several. */
+async function pickAgent(on: Locator, name: string): Promise<void> {
+  const one = on.locator('.ag-pick-one', { hasText: name });
+  if ((await one.count()) > 0) await one.click();
+}
+
 const connected = (page: Page) => card(page).locator('[data-held][data-state="connected"]');
 
 /** The sign-in the app asked the browser to open, approved by the stand-in. */
@@ -351,6 +357,7 @@ say(
     // HubSpot, through the person's own app.
     seen = opened().length;
     await openCard(page, 'hubspot');
+    await card(page).locator('[data-action="use-own-app"]').click();
     await connectOwn(page, CLIENT, SECRET);
     await approve(crm, seen);
     await connected(page).waitFor({ timeout: 15_000 });
@@ -386,7 +393,8 @@ say(
 
     // Gmail, in the agent's browser: signed in by the person on Scout's computer.
     await openCard(page, 'gmail');
-    await card(page).locator('[data-action="sign-in-site"]', { hasText: 'Scout' }).click();
+    await pickAgent(card(page), 'Scout');
+    await card(page).locator('[data-action="sign-in-site"]').click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
     await pageAt(app, '/signin');
     await inPage(app, '/signin', PERSON_SIGNS_IN);

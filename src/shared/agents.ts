@@ -582,6 +582,38 @@ export interface AgentMessage {
 
 // ------------------------------------------------------------ connected apps
 
+/**
+ * Where a connector the app does not list came from: the public registry of
+ * tool servers. `publisher` is what the registry checked of whoever put it
+ * there: their domain, or their account on GitHub (`github.com/…`).
+ */
+export interface ConnectorOrigin {
+  /** Its name in the registry (`com.example/server`). */
+  readonly name: string;
+  readonly publisher: string;
+  /**
+   * The service itself runs it: the words searched name the publisher's own
+   * checked domain and the server is under it. `false`: someone else's, whose
+   * word that a tool only reads is not believed.
+   */
+  readonly service: boolean;
+}
+
+/** A connector a search of the public registry found, as the person reads it. */
+export interface FoundConnector {
+  /** Its name in the registry: what connecting it names. */
+  readonly id: string;
+  readonly title: string;
+  /** Its publisher's own line about it. */
+  readonly line: string;
+  readonly publisher: string;
+  readonly service: boolean;
+  /** The host its server answers at. */
+  readonly host: string;
+  /** Its server takes only a key. */
+  readonly key: boolean;
+}
+
 /** How the app reaches a connected app's tool server. Secret values never travel back. */
 export type AppTransport =
   | {
@@ -615,6 +647,10 @@ export type AppTransport =
        * only in the OS-protected store, with the sign-in.
        */
       readonly clientId?: string;
+      /** Its server answers anyone: there was nothing to sign in to, and nothing is kept for it. */
+      readonly open?: true;
+      /** Found in the public registry, and by whom it was put there. */
+      readonly from?: ConnectorOrigin;
     }
   | {
       /**
@@ -663,6 +699,8 @@ export type AppTransport =
        * as. The key is the app password the person made for it.
        */
       readonly account?: string;
+      /** Found in the public registry, and by whom it was put there. */
+      readonly from?: ConnectorOrigin;
     };
 
 /**
@@ -1616,6 +1654,27 @@ export interface AgentsDomain {
         | { readonly service: string; readonly key: string }
         | { readonly name: string; readonly url: string; readonly key: string }
         | { readonly id: string; readonly key: string };
+      result: AppKeyResult;
+    };
+    /**
+     * Searches the public registry of tool servers for connectors the app does
+     * not list. Only the words are sent. `failed`: the registry did not answer.
+     */
+    findConnectors: {
+      params: { readonly words: string };
+      result: { readonly found: readonly FoundConnector[]; readonly failed: boolean };
+    };
+    /**
+     * Connects a connector `findConnectors` just showed, by its id: its server's own
+     * sign-in opens, or `key` is tried first. `confirmed`: the person said yes to a
+     * publisher that is not the service itself.
+     */
+    connectFound: {
+      params: {
+        readonly id: string;
+        readonly key: string | null;
+        readonly confirmed: boolean;
+      };
       result: AppKeyResult;
     };
     /**

@@ -130,11 +130,13 @@ test('the catalogue lists services by group, searches, and ends with any server'
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
   await expect(dialog()).toBeVisible();
 
-  // Every group is a section with its count; the first entries of each, one mark and one name.
+  // First what most people connect first; then every group is a section with its count and its
+  // first entries, one mark and one name.
+  await expect(dialog().locator('[data-block="starters"] .ag-cell')).toHaveCount(6);
   const groups = dialog().locator('section[data-kind]');
-  await expect(groups).toHaveCount(7);
-  await expect(dialog().locator('section[data-kind="work"] .ag-kind-count')).toHaveText('16');
-  await expect(dialog().locator('section[data-kind="work"] .ag-cell')).toHaveCount(8);
+  await expect(groups).toHaveCount(8);
+  await expect(dialog().locator('section[data-kind="work"] .ag-kind-count')).toHaveText('12');
+  await expect(dialog().locator('section[data-kind="work"] .ag-cell')).toHaveCount(9);
   await expect(cell('notion')).toHaveText('Notion');
   // Nothing connected yet: there is no list of the person's apps.
   await expect(mine()).toHaveCount(0);
@@ -148,19 +150,21 @@ test('the catalogue lists services by group, searches, and ends with any server'
   await cell('google-ads').click();
   await expect(entry('google-ads')).toContainText('In an agent’s browser, signed in as you');
   await expect(entry('google-ads')).toContainText('Create an agent first');
+  // Nothing typed here leaves the computer until the person asks for the public registry.
+  await expect(dialog().locator('[data-action="search-registry"]')).toHaveCount(0);
   await back();
-  await expect(groups).toHaveCount(7);
+  await expect(groups).toHaveCount(8);
 
   // "See all" shows the whole group, and a way back.
   await dialog().locator('section[data-kind="work"] [data-action="see-all"]').click();
   await expect(groups).toHaveCount(1);
-  await expect(dialog().locator('.ag-cell')).toHaveCount(16);
+  await expect(dialog().locator('.ag-cell')).toHaveCount(12);
   // A page opened from a group goes back to that group.
   await cell('linear').click();
-  await dialog().getByRole('button', { name: 'Work and projects' }).click();
+  await dialog().getByRole('button', { name: 'Tasks and projects' }).click();
   await expect(groups).toHaveCount(1);
   await dialog().getByRole('button', { name: 'All apps' }).click();
-  await expect(groups).toHaveCount(7);
+  await expect(groups).toHaveCount(8);
 
   // The search narrows every group, by name or by what a service does.
   const search = dialog().getByRole('searchbox', { name: 'Search apps' });
@@ -205,7 +209,8 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   await back();
   await expect(account).toHaveAttribute('data-state', 'signingIn');
   await expect(account).toContainText('Waiting for the browser');
-  await expect(cell('fastmail').locator('.ag-cell-state')).toHaveText('Waiting for the browser');
+  // It shows once: in Your apps, no longer in its group.
+  await expect(cell('fastmail')).toHaveCount(0);
   // What the browser was asked to open is the stand-in's own sign-in, with PKCE and the resource.
   await expect.poll(() => opened().length).toBeGreaterThan(seen);
   const asked = new URL(opened().at(-1) as string);
@@ -217,7 +222,6 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   // is quiet: one line with its tools counted and the agents it reaches, no buttons.
   await signIn(seen);
   await expect(account).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
-  await expect(cell('fastmail').locator('.ag-cell-state')).toHaveText('Connected');
   expect((mail as StandIn).registrations).toHaveLength(1);
   await expect(account).toContainText('4 tools', { timeout: 15_000 });
   await expect(account).toContainText('No agent');
@@ -347,7 +351,7 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
     true,
   );
 
-  // Removed: gone from Your apps and from the catalogue's state.
+  // Removed: gone from Your apps, and back in its group.
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
   await dialog().getByRole('searchbox', { name: 'Search apps' }).fill('');
   await row.click();
@@ -355,7 +359,7 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
   await back();
   await expect(row).toHaveCount(0);
-  await expect(cell('github').locator('.ag-cell-state')).toHaveCount(0);
+  await expect(cell('github')).toBeVisible();
   expect(await page.content()).not.toContain(KEY);
 });
 
@@ -365,15 +369,16 @@ test('a service through the person’s own app: three refusals said in words, th
   await dialog().getByRole('searchbox', { name: 'Search apps' }).fill('hubspot');
   await cell('hubspot').click();
   const hub = entry('hubspot');
-  // Its own server first, through an app registered once; the agent's browser second.
-  await expect(hub).toContainText('HubSpot’s own server, through an app you register with HubSpot');
+  // The agent's browser first; its own server, through an app registered once, on request.
+  await expect(hub).toContainText('In an agent’s browser, signed in as you');
+  await hub.locator('[data-action="use-own-app"]').click();
   await expect(hub.locator('.ag-steps > li')).toHaveCount(3);
   await expect(hub.locator('.ag-address')).toContainText(ownAppRedirect());
   await expect(hub.locator('[data-action="open-developer-page"]')).toHaveAttribute(
     'href',
     /^https:\/\/developers\.hubspot\.com\//,
   );
-  await expect(hub).toContainText('Or in an agent’s browser');
+  await expect(hub.locator('[data-action="use-first-way"]')).toBeVisible();
   const form = hub.locator('[data-form="own-app"]');
   await expect(form.getByLabel('Client secret', { exact: true })).toHaveAttribute(
     'type',

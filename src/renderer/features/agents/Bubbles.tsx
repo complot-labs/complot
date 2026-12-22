@@ -28,6 +28,7 @@ import { useThread } from '../thread/context';
 import { useItemText } from '../thread/live';
 import { fail, messageOf } from './actions';
 import { AgentAside, RunFace, runMarks } from './aside';
+import { LapsedCard } from './catalog/LapsedCard';
 import { MadeCard } from './chief/MadeCard';
 import {
   BriefingJumps,
@@ -864,6 +865,12 @@ function noticeBody(
       return (
         <AgentAside place={place}>
           <DraftCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'app':
+      return (
+        <AgentAside place={place}>
+          <LapsedCard item={item} fallback={content} />
         </AgentAside>
       );
     case 'nudge':

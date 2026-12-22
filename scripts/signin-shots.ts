@@ -22,7 +22,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { closePanel, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
@@ -302,6 +302,12 @@ async function section(page: Page, id: string): Promise<void> {
     .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 }
 
+/** Chooses the agent on a page of an app, where there are several. */
+async function pickAgent(on: Locator, name: string): Promise<void> {
+  const one = on.locator('.ag-pick-one', { hasText: name });
+  if ((await one.count()) > 0) await one.click();
+}
+
 async function createAgent(page: Page, name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
@@ -345,9 +351,8 @@ async function setUp(language: 'en' | 'es'): Promise<string> {
     // Gmail on Research's computer: the person signs in on the page put in their hands.
     await openApps(page);
     await settings(page).locator('.ag-cell[data-service="gmail"]').click();
-    await settings(page)
-      .locator('.ag-page [data-action="sign-in-site"]', { hasText: 'Research' })
-      .click();
+    await pickAgent(settings(page).locator('.ag-page'), 'Research');
+    await settings(page).locator('.ag-page [data-action="sign-in-site"]').click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
     await pageAt(app, '/signin');
     await inPage(app, '/signin', PERSON_SIGNS_IN);
@@ -569,13 +574,6 @@ for (const theme of THEMES) {
           'Settings › Apps, Your apps: Gmail "Signed in on Research’s computer" with "Research can do anything in Gmail that you can" and Sign out; one state per app; under them Gmail’s catalogue row starts (REAL "Gmail has two states and two actions on one screen")',
         );
         await settings(page)
-          .locator('.ag-cell[data-service="gmail"]')
-          .evaluate((element) => element.scrollIntoView({ block: 'center' }));
-        await shot(
-          'gmail-row',
-          'Gmail in Mail and calendar: what it is for in one line, then In your apps like Fastmail beside it, no Sign in under its Signed in (REAL "Gmail has two states…"; REAL "Gmail’s catalogue text runs 4 lines"); the two names level across the row',
-        );
-        await settings(page)
           .locator('section[data-kind="software"]')
           .evaluate((element) => element.scrollIntoView({ block: 'center' }));
         await shot(
@@ -649,7 +647,8 @@ for (const theme of THEMES) {
           'apps-signed-out',
           'Gmail’s page after Sign out on Research’s computer: Research offered a sign-in again, with its verb',
         );
-        await gmailPage.locator('[data-action="sign-in-site"]', { hasText: 'Research' }).click();
+        await pickAgent(gmailPage, 'Research');
+        await gmailPage.locator('[data-action="sign-in-site"]').click();
         await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
         await pageAt(app, '/signin');
         await windowShot(
