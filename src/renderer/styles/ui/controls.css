@@ -352,6 +352,23 @@
     & > .ui-btn[data-variant="outline"]:last-child {
       margin-inline-start: calc(-1 * var(--hair));
     }
+    /*
+     * The two segments are one capsule, and so is its focus ring: drawn around a segment it was
+     * cut square where the other begins. Which of the two has the keys is said by its fill.
+     */
+    &:has(> .ui-btn:focus-visible) {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+    & > .ui-btn:focus-visible {
+      outline: none;
+      &[data-variant="primary"] {
+        background: color-mix(in srgb, var(--accent) 82%, var(--on-accent));
+      }
+      &:is([data-variant="outline"], [data-variant="quiet"]) {
+        background: var(--fill-2);
+      }
+    }
   }
   .ui-split-divider {
     width: var(--hair);

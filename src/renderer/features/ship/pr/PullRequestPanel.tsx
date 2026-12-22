@@ -1,29 +1,31 @@
 import '../ship.css';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  CheckRun,
-  CheckState,
-  MergeMethod,
-  PullRequestDetail,
-  PullRequestSummary,
-  Review,
-  ReviewComment,
-  ReviewThread,
+import {
+  type CheckRun,
+  type CheckState,
+  checksSettleIn,
+  type PullRequestDetail,
+  type PullRequestSummary,
+  type Review,
+  type ReviewThread,
 } from '../../../../shared/hosting';
 import type { ThreadWatch, WatchMode } from '../../../../shared/ship';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
-import { getSetting } from '../../../lib/settings';
+import { useSetting } from '../../../lib/settings';
 import {
   Badge,
   Button,
   confirm,
+  copyText,
   EmptyState,
   Icon,
   IconButton,
   type IconName,
   Menu,
+  MenuCheckItem,
   MenuItem,
+  MenuSeparator,
   MiddleTruncate,
   RelativeTime,
   Skeleton,
@@ -31,13 +33,27 @@ import {
   Textarea,
   toast,
 } from '../../../ui';
+import { useCodeData } from '../../code/state';
 import { messageTarget, type PanelRequest, type ThreadContext } from '../../code/workbench';
 import { Prose, ThreadScope } from '../../thread';
 import { ConnectDialog } from '../ConnectDialog';
+import { showPullInFront } from '../changes-front';
 import { useConnection } from '../connection';
-import { pullRequestRead, refresh, setThreadSummary, useThreadPullRequest } from '../store';
+import {
+  pullRequestRead,
+  refresh,
+  setThreadSummary,
+  useFolder,
+  useThreadPullRequest,
+} from '../store';
 import { type ShipWords, shipStrings } from '../strings';
-import { blockedWord, hostFailure, methodWord, orderChecks, timeline } from './model';
+import { AutoFix } from './AutoFix';
+import { workMessage } from './hand';
+import { askMerge, dropPendingMerge, mergeWhenPassed, usePendingMerge } from './merge';
+import { hostFailure, isSettled, orderChecks, timeline } from './model';
+import { NextCard } from './NextCard';
+import { nextOf, type OpenWork } from './next';
+import { noteSent, useSent } from './sent';
 
 export interface PullRequestPanelProps {
   readonly context: ThreadContext;
@@ -78,7 +94,9 @@ interface ViewProps {
   readonly active: boolean;
 }
 
-type Busy = 'merge' | 'ready' | 'close' | 'update' | null;
+export type Busy = 'merge' | 'ready' | 'close' | 'update' | 'fix' | 'ask' | null;
+
+const BUSY_STATES = ['running', 'waiting'];
 
 function stamp(pull: PullRequestSummary | null): string {
   if (pull === null) return '';
@@ -103,16 +121,21 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
   const connected = connection?.state === 'connected';
   const [detail, setDetail] = useState<PullRequestDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [connect, setConnect] = useState(false);
   const [watch, setWatch] = useState<ThreadWatch | null>(null);
   const generation = useRef(0);
   const target = messageTarget(threadId);
+  const running = BUSY_STATES.includes(useCodeData().threads.get(threadId)?.state ?? 'idle');
+  const plan = useFolder(folder)?.plan ?? null;
+  const sent = useSent(`${threadId}#${number}`);
+  const pending = usePendingMerge(threadId);
+  const byDefault = useSetting('ship.watch');
+  // The card here has the next step: the header's git control steps back while it is in front.
+  useEffect(() => (active ? showPullInFront(threadId) : undefined), [active, threadId]);
 
   const load = useCallback((): void => {
     const gen = ++generation.current;
-    setLoading(true);
     host
       .call('hosting.pullRequest', { repo: { host: 'github', owner, name }, number })
       .then((next) => {
@@ -125,9 +148,6 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
         if (gen !== generation.current) return;
         const code = (failure as { code?: unknown } | null)?.code;
         setError(typeof code === 'string' ? code : 'unknown');
-      })
-      .finally(() => {
-        if (gen === generation.current) setLoading(false);
       });
   }, [owner, name, number]);
 
@@ -161,6 +181,14 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
   const repo = { host: 'github' as const, owner, name };
   const pull: PullRequestSummary | null = detail ?? summary;
 
+  // A commit just pushed shows no checks yet: it is read again once they had time to start.
+  const settle = detail === null ? 0 : checksSettleIn(detail, Date.now());
+  useEffect(() => {
+    if (!active || settle <= 0) return;
+    const timer = setTimeout(load, settle + 200);
+    return () => clearTimeout(timer);
+  }, [active, settle, load]);
+
   const after = (next: PullRequestSummary | undefined): void => {
     if (next !== undefined) setThreadSummary(threadId, next);
     void host.call('hosting.nudge', { threadId }).catch(() => undefined);
@@ -181,14 +209,26 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
       .finally(() => setBusy(null));
   };
 
-  const send = (text: string): void => {
+  const send = (text: string): boolean => {
     const to = messageTarget(threadId);
     if (to === null) {
       toast({ text: s.couldNot, tone: 'error' });
-      return;
+      return false;
     }
     to.send(text);
     toast({ text: s.sentToAgent, tone: 'ok', id: 'ship.sent' });
+    return true;
+  };
+
+  /** Hands open work to the agent as one message, with the end of each failed check's log. */
+  const hand = async (work: OpenWork): Promise<void> => {
+    if (detail === null || busy !== null) return;
+    setBusy('fix');
+    const text = await workMessage(detail, work, s);
+    setBusy(null);
+    if (send(text)) {
+      noteSent(`${threadId}#${number}`, detail.headSha, work);
+    }
   };
 
   if (pull === null) {
@@ -231,24 +271,25 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
   }
 
   const open = pull.state === 'open';
+  const self = connection?.state === 'connected' ? connection.account.login : null;
+  const step =
+    detail === null
+      ? null
+      : nextOf({
+          detail,
+          self,
+          busy: running,
+          sent,
+          woken: watch?.lastWake?.headSha ?? null,
+          plan,
+          waiting: pending !== null && pending.number === number,
+          agent: target !== null,
+          now: Date.now(),
+        });
   const merge = (): void => {
     if (detail === null) return;
-    const wanted = getSetting('hosting.mergeMethod');
-    const method: MergeMethod | undefined = detail.allowedMergeMethods.includes(wanted)
-      ? wanted
-      : detail.allowedMergeMethods[0];
-    if (method === undefined) return;
-    void confirm({
-      title: s.mergeTitle(detail.number),
-      body: s.mergeBody(
-        methodWord(method, s),
-        detail.baseBranch,
-        detail.headBranch,
-        getSetting('hosting.deleteBranchOnMerge'),
-      ),
-      confirmLabel: s.merge,
-    }).then((yes) => {
-      if (!yes) return;
+    void askMerge(detail, s, false).then((method) => {
+      if (method === null) return;
       run('merge', () =>
         host.call('hosting.mergePullRequest', {
           repo,
@@ -271,27 +312,11 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
     });
   };
 
-  const fix = (check: CheckRun): void => {
-    let text = s.fixRequest(check.name, number, check.url ?? pull.url);
-    host
-      .call('hosting.checkLog', { repo, checkId: check.id })
-      .then((log) => {
-        const tail = log?.text.trim() ?? '';
-        if (tail !== '') text += `\n\n${s.fixLog}\n\n${fenced(tail.slice(-6000))}`;
-      })
-      .catch(() => undefined)
-      .finally(() => send(text));
-  };
-
-  const modes: readonly (WatchMode | null)[] = [null, 'notify', 'wake', 'off'];
-  const modeWord = (mode: WatchMode | null): string =>
-    mode === null
-      ? s.watchFollow
-      : mode === 'wake'
-        ? s.watchWake
-        : mode === 'off'
-          ? s.watchOff
-          : s.watchNotify;
+  const setMode = (mode: WatchMode | null): void =>
+    void host
+      .call('ship.setWatch', { threadId, mode })
+      .then(setWatch)
+      .catch(() => toast({ text: s.couldNot, tone: 'error' }));
 
   return (
     <div
@@ -313,44 +338,6 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
             <MiddleTruncate text={pull.headBranch} keep={12} className="ship-branch" />
           </span>
           <span className="ship-grow" />
-          {open && watch !== null && (
-            <Menu
-              align="end"
-              trigger={
-                <IconButton
-                  label={`${s.watch}: ${modeWord(watch.mode === null ? watch.effective : watch.mode)}`}
-                  icon={watch.effective === 'off' ? 'bell-off' : 'bell'}
-                  size={24}
-                  data-ship="watch"
-                />
-              }
-            >
-              {modes.map((mode) => (
-                <MenuItem
-                  key={mode ?? 'follow'}
-                  current={watch.mode === mode}
-                  onSelect={() =>
-                    void host
-                      .call('ship.setWatch', { threadId, mode })
-                      .then(setWatch)
-                      .catch(() => toast({ text: s.couldNot, tone: 'error' }))
-                  }
-                >
-                  {modeWord(mode)}
-                </MenuItem>
-              ))}
-            </Menu>
-          )}
-          <IconButton
-            label={s.refresh}
-            icon="refresh"
-            size={24}
-            disabled={loading}
-            onClick={() => {
-              void host.call('hosting.nudge', { threadId }).catch(() => undefined);
-              load();
-            }}
-          />
           <a
             className="ui-btn ship-out"
             data-variant="quiet"
@@ -365,164 +352,117 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
           >
             <Icon name="external-link" size={14} />
           </a>
+          <Menu
+            align="end"
+            trigger={
+              <IconButton label={s.moreOnPr} icon="ellipsis" size={24} data-ship="pr-more" />
+            }
+          >
+            <MenuItem
+              icon="refresh"
+              onSelect={() => {
+                void host.call('hosting.nudge', { threadId }).catch(() => undefined);
+                load();
+              }}
+            >
+              {s.refresh}
+            </MenuItem>
+            <MenuItem
+              icon="copy"
+              onSelect={() =>
+                void copyText(pull.url).then((ok) => ok && toast({ text: s.linkCopied }))
+              }
+            >
+              {s.copyLink}
+            </MenuItem>
+            {/* While it fixes by itself, telling is what is left when it cannot. */}
+            {open && watch !== null && watch.effective !== 'wake' && (
+              <MenuCheckItem
+                icon={watch.effective === 'off' ? 'bell-off' : 'bell'}
+                checked={watch.effective === 'notify'}
+                onCheckedChange={(on) => {
+                  const next = on ? 'notify' : 'off';
+                  setMode(byDefault === next ? null : next);
+                }}
+              >
+                {s.watchNotify}
+              </MenuCheckItem>
+            )}
+            {open && (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  icon="git-pull-request-closed"
+                  tone="danger"
+                  disabled={busy !== null}
+                  onSelect={close}
+                >
+                  {s.closePr}
+                </MenuItem>
+              </>
+            )}
+          </Menu>
         </div>
       </header>
 
       <div className="ship-pr-body">
-        {open && watch !== null && watch.effective === 'wake' && watch.wakes >= watch.limit && (
-          <p className="ship-warnline">
-            <Icon name="triangle-alert" size={14} />
-            {s.watchLimit(watch.limit)}
-          </p>
-        )}
-
         {/* Merged, nothing is left to do here: the badge says it, and the header offers Archive. */}
-        {pull.state !== 'merged' && (
-          <section className="ship-pr-next" data-ship="pr-next">
-            {pull.state === 'closed' ? (
-              <p className="ship-pr-state">
-                <Icon name="git-pull-request-closed" size={14} />
-                {s.closedLine}
-              </p>
-            ) : detail === null ? (
+        {pull.state !== 'merged' &&
+          (detail === null || step === null ? (
+            <div className="ship-next" aria-busy>
               <Skeleton width="48%" />
-            ) : (
-              <>
-                {detail.blockedReason === 'conflicts' && (
-                  <div className="ship-pr-callout" data-tone="warn" data-ship="conflicts">
-                    <p className="ship-pr-callout-title">
-                      <Icon name="triangle-alert" size={14} />
-                      {s.conflictsTitle}
-                    </p>
-                    <p>{s.conflictsLine(detail.baseBranch)}</p>
-                    {target !== null && (
-                      <Button
-                        variant="outline"
-                        size={28}
-                        icon="send"
-                        data-ship="resolve"
-                        onClick={() => send(s.resolveRequest(number, detail.baseBranch))}
-                      >
-                        {s.resolveWithAgent}
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {detail.blockedReason !== 'conflicts' && detail.mergeableState === 'behind' && (
-                  <div className="ship-pr-callout" data-ship="behind">
-                    <p className="ship-pr-callout-title">{s.behindTitle(detail.baseBranch)}</p>
-                    <p>{s.behindLine}</p>
-                    <Button
-                      variant="outline"
-                      size={28}
-                      icon="refresh"
-                      loading={busy === 'update'}
-                      disabled={busy !== null}
-                      data-ship="update-branch"
-                      onClick={() =>
-                        run('update', () =>
-                          host
-                            .call('hosting.updateBranch', {
-                              repo,
-                              number,
-                              expectedHead: detail.headSha,
-                            })
-                            .then(() => {
-                              toast({ text: s.branchUpdated, tone: 'ok' });
-                              return undefined;
-                            }),
-                        )
-                      }
-                    >
-                      {s.updateBranch}
-                    </Button>
-                  </div>
-                )}
-                <p
-                  className="ship-pr-state"
-                  data-tone={
-                    detail.blockedReason === null
-                      ? 'ok'
-                      : detail.blockedReason === 'checksFailed' ||
-                          detail.blockedReason === 'conflicts'
-                        ? 'bad'
-                        : undefined
-                  }
-                  data-ship="merge-state"
-                >
-                  {detail.blockedReason === null ? (
-                    <>
-                      <Icon name="circle-check" size={14} />
-                      {s.readyToMerge}
-                    </>
-                  ) : detail.blockedReason === 'checksFailed' ||
-                    detail.blockedReason === 'conflicts' ? (
-                    // What broke and needs the person is marked as the ready state is.
-                    <>
-                      <Icon name="circle-x" size={14} />
-                      {blockedWord(detail.blockedReason, s)}
-                    </>
-                  ) : (
-                    blockedWord(detail.blockedReason, s)
-                  )}
-                </p>
-                <div className="ship-pr-actions">
-                  {detail.draft ? (
-                    <Button
-                      variant="primary"
-                      size={28}
-                      loading={busy === 'ready'}
-                      disabled={busy !== null}
-                      data-ship="ready"
-                      onClick={() =>
-                        run('ready', () => host.call('hosting.markReady', { repo, number }))
-                      }
-                    >
-                      {s.readyForReview}
-                    </Button>
-                  ) : (
-                    // What cannot be merged has no Merge button: the line above says why.
-                    detail.allowedMergeMethods.length > 0 &&
-                    (detail.blockedReason === null || detail.blockedReason === 'unknown') && (
-                      // The header's git control is the one filled Merge; here it is a regular button.
-                      <Button
-                        variant="outline"
-                        size={28}
-                        icon="git-merge"
-                        loading={busy === 'merge'}
-                        disabled={busy !== null}
-                        data-ship="merge"
-                        onClick={merge}
-                      >
-                        {s.merge}
-                      </Button>
-                    )
-                  )}
-                  <span className="ship-grow" />
-                  <Button
-                    variant="quiet"
-                    size={28}
-                    loading={busy === 'close'}
-                    disabled={busy !== null}
-                    data-ship="close"
-                    onClick={close}
-                  >
-                    {s.closePr}
-                  </Button>
-                </div>
-              </>
-            )}
-          </section>
-        )}
+            </div>
+          ) : (
+            <NextCard
+              step={step}
+              detail={detail}
+              words={s}
+              busy={busy}
+              changes={plan?.facts.changes ?? null}
+              onFix={(work) => void hand(work)}
+              onAskAgain={(who) =>
+                run('ask', () =>
+                  host
+                    .call('hosting.requestReview', { repo, number, reviewers: who })
+                    .then(() => undefined),
+                )
+              }
+              onReady={() => run('ready', () => host.call('hosting.markReady', { repo, number }))}
+              onUpdate={() =>
+                run('update', () =>
+                  host
+                    .call('hosting.updateBranch', { repo, number, expectedHead: detail.headSha })
+                    .then(() => {
+                      toast({ text: s.branchUpdated, tone: 'ok' });
+                      return undefined;
+                    }),
+                )
+              }
+              onMerge={merge}
+              onWhenPassed={() => mergeWhenPassed(threadId, detail, s)}
+              onKeepOpen={() => dropPendingMerge(threadId)}
+              foot={
+                open && target !== null && watch !== null ? (
+                  <AutoFix watch={watch} words={s} onMode={setMode} />
+                ) : undefined
+              }
+            />
+          ))}
 
         {detail !== null && (
           <>
-            <Checks detail={detail} words={s} onFix={open && target !== null ? fix : null} />
+            <Checks
+              detail={detail}
+              words={s}
+              onFix={
+                open && target !== null ? (check) => void hand({ ...NONE, checks: [check] }) : null
+              }
+            />
             <Conversation
               detail={detail}
               words={s}
               canWrite={connected}
-              onSend={target !== null ? send : null}
+              onSend={target !== null ? (work) => void hand(work) : null}
               onReply={(commentId, body) =>
                 host.call('hosting.reply', { repo, number, commentId, body }).then(load)
               }
@@ -544,12 +484,8 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
   );
 }
 
-function fenced(text: string): string {
-  // A fence longer than any run of backticks inside what it holds.
-  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
-  const fence = '`'.repeat(longest + 1);
-  return `${fence}\n${text}\n${fence}`;
-}
+/** One piece of work, handed over by itself. */
+const NONE: OpenWork = { checks: [], reviews: [], threads: [], comments: [], conflicts: false };
 
 function StateBadge({
   pull,
@@ -625,9 +561,16 @@ interface ChecksProps {
   readonly onFix: ((check: CheckRun) => void) | null;
 }
 
+/** This many checks that passed are listed; more are one line that opens. */
+const PASSED_SHOWN = 4;
+
 function Checks({ detail, words: s, onFix }: ChecksProps) {
   const runs = orderChecks(detail.checkRuns);
   const { checks } = detail;
+  const [all, setAll] = useState(false);
+  const calm = runs.filter((check) => isSettled(check.state));
+  const folded = !all && calm.length > PASSED_SHOWN;
+  const shown = folded ? runs.filter((check) => !isSettled(check.state)) : runs;
   return (
     <section className="ship-pr-section" data-ship="checks">
       <h3>
@@ -639,10 +582,12 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
         )}
       </h3>
       {runs.length === 0 ? (
-        <p className="ship-pr-none">{s.noChecks}</p>
+        <p className="ship-pr-none">
+          {checksSettleIn(detail, Date.now()) > 0 ? s.nextSettling : s.noChecks}
+        </p>
       ) : (
         <ul className="ship-checks">
-          {runs.map((check) => (
+          {shown.map((check) => (
             <li key={check.id} className="ship-check" data-state={check.state}>
               {check.state === 'running' ? (
                 <Spinner size={14} />
@@ -654,11 +599,18 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
               </span>
               {/* The offer stands before the state, so every state keeps one column. */}
               {check.state === 'failed' && onFix !== null && (
-                <Button variant="outline" size={24} data-ship="fix" onClick={() => onFix(check)}>
-                  {s.fixWithAgent}
-                </Button>
+                <IconButton
+                  label={s.fixWithAgent}
+                  icon="send"
+                  size={24}
+                  data-ship="fix"
+                  onClick={() => onFix(check)}
+                />
               )}
-              <span className="ship-check-state">{checkWord(check.state, s)}</span>
+              {/* A check that passed is said by its glyph: the word is for what still needs a look. */}
+              <span className={check.state === 'passed' ? 'sr-only' : 'ship-check-state'}>
+                {checkWord(check.state, s)}
+              </span>
               {check.url !== null && (
                 <a
                   className="ui-btn ship-out"
@@ -676,6 +628,14 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
               )}
             </li>
           ))}
+          {folded && (
+            <li className="ship-check" data-state="passed">
+              <button type="button" className="ship-more" onClick={() => setAll(true)}>
+                <Icon name="chevron-right" size={12} />
+                {s.moreChecks(calm.length)}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>
@@ -689,7 +649,7 @@ interface ConversationProps {
   readonly words: ShipWords;
   readonly canWrite: boolean;
   /** Null when there is no coding tool to send to. */
-  readonly onSend: ((text: string) => void) | null;
+  readonly onSend: ((work: OpenWork) => void) | null;
   readonly onReply: (commentId: number, body: string) => Promise<void>;
   readonly onComment: (body: string) => Promise<void>;
 }
@@ -702,6 +662,7 @@ function Body({ text }: { readonly text: string }) {
   return <Prose text={text} className="ship-pr-prose" />;
 }
 
+/** Who said it and when, and at the end of the line what can be done with it. */
 function Said({
   author,
   at,
@@ -714,12 +675,30 @@ function Said({
   readonly children?: ReactNode;
 }) {
   return (
-    <p className="ship-said-by">
+    <div className="ship-said-by">
       <span className="ship-author">{author}</span>
       {verb}
       {at !== null && <RelativeTime date={at} className="ship-when" />}
-      {children}
-    </p>
+      {children !== undefined && <span className="ship-said-acts">{children}</span>}
+    </div>
+  );
+}
+
+function SendIcon({
+  words: s,
+  onSend,
+}: {
+  readonly words: ShipWords;
+  readonly onSend: () => void;
+}) {
+  return (
+    <IconButton
+      label={s.sendToAgent}
+      icon="send"
+      size={24}
+      data-ship="send-to-agent"
+      onClick={onSend}
+    />
   );
 }
 
@@ -760,24 +739,15 @@ function Conversation({
                 </li>
               );
             }
-            const author = entry.comment.author ?? s.someone;
+            const { comment } = entry;
             return (
-              <li key={`c${entry.comment.id}`} className="ship-talk-item" data-kind="comment">
-                <Said author={author} at={entry.comment.createdAt} />
-                <Body text={entry.comment.body} />
-                {open && onSend !== null && (
-                  <div className="ship-talk-actions">
-                    <Button
-                      variant="quiet"
-                      size={24}
-                      icon="send"
-                      data-ship="send-to-agent"
-                      onClick={() => onSend(s.commentOnPr(author, entry.comment.body))}
-                    >
-                      {s.sendToAgent}
-                    </Button>
-                  </div>
-                )}
+              <li key={`c${comment.id}`} className="ship-talk-item" data-kind="comment">
+                <Said author={comment.author ?? s.someone} at={comment.createdAt}>
+                  {open && onSend !== null ? (
+                    <SendIcon words={s} onSend={() => onSend({ ...NONE, comments: [comment] })} />
+                  ) : undefined}
+                </Said>
+                <Body text={comment.body} />
               </li>
             );
           })}
@@ -811,7 +781,7 @@ function ReviewLine({
 }: {
   readonly review: Review;
   readonly words: ShipWords;
-  readonly onSend: ((text: string) => void) | null;
+  readonly onSend: ((work: OpenWork) => void) | null;
 }) {
   const author = review.author ?? s.someone;
   const look = REVIEW[review.state];
@@ -824,7 +794,8 @@ function ReviewLine({
           ? s.reviewDismissed
           : s.reviewCommented;
   const body = review.body.trim();
-  const actionable = review.state === 'changesRequested' || review.state === 'commented';
+  const actionable =
+    body !== '' && (review.state === 'changesRequested' || review.state === 'commented');
   return (
     <>
       <Said
@@ -836,21 +807,12 @@ function ReviewLine({
             {verb}
           </span>
         }
-      />
+      >
+        {actionable && onSend !== null ? (
+          <SendIcon words={s} onSend={() => onSend({ ...NONE, reviews: [review] })} />
+        ) : undefined}
+      </Said>
       {body !== '' && <Body text={body} />}
-      {body !== '' && actionable && onSend !== null && (
-        <div className="ship-talk-actions">
-          <Button
-            variant="quiet"
-            size={24}
-            icon="send"
-            data-ship="send-to-agent"
-            onClick={() => onSend(s.reviewRequest(author, body))}
-          >
-            {s.sendToAgent}
-          </Button>
-        </div>
-      )}
     </>
   );
 }
@@ -865,23 +827,32 @@ function ThreadBlock({
   readonly thread: ReviewThread;
   readonly words: ShipWords;
   readonly canWrite: boolean;
-  readonly onSend: ((text: string) => void) | null;
+  readonly onSend: ((work: OpenWork) => void) | null;
   readonly onReply: (commentId: number, body: string) => Promise<void>;
 }) {
   const [replying, setReplying] = useState(false);
   const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
-  const first = thread.comments[0];
-  const whole = (comments: readonly ReviewComment[]): string =>
-    comments.length === 1
-      ? (comments[0]?.body ?? '')
-      : comments.map((comment) => `${comment.author ?? s.someone}: ${comment.body}`).join('\n\n');
   return (
     <>
-      <p className="ship-thread-where">
+      <div className="ship-thread-where">
         <Icon name="file-diff" size={14} />
         <MiddleTruncate text={where} keep={18} />
         {thread.outdated && <Badge>{s.outdated}</Badge>}
-      </p>
+        <span className="ship-said-acts">
+          {canWrite && !replying && (
+            <IconButton
+              label={s.reply}
+              icon="reply"
+              size={24}
+              data-ship="reply"
+              onClick={() => setReplying(true)}
+            />
+          )}
+          {onSend !== null && thread.comments.length > 0 && (
+            <SendIcon words={s} onSend={() => onSend({ ...NONE, threads: [thread] })} />
+          )}
+        </span>
+      </div>
       <ul className="ship-thread">
         {thread.comments.map((comment) => (
           <li key={comment.id}>
@@ -890,7 +861,7 @@ function ThreadBlock({
           </li>
         ))}
       </ul>
-      {replying ? (
+      {replying && (
         <Write
           label={s.reply}
           placeholder={s.replyPlaceholder}
@@ -900,33 +871,6 @@ function ThreadBlock({
           onSubmit={(body) => onReply(thread.id, body).then(() => setReplying(false))}
           mark="reply"
         />
-      ) : (
-        <div className="ship-talk-actions">
-          {canWrite && (
-            <Button
-              variant="quiet"
-              size={24}
-              icon="reply"
-              data-ship="reply"
-              onClick={() => setReplying(true)}
-            >
-              {s.reply}
-            </Button>
-          )}
-          {onSend !== null && first !== undefined && (
-            <Button
-              variant="quiet"
-              size={24}
-              icon="send"
-              data-ship="send-to-agent"
-              onClick={() =>
-                onSend(s.commentRequest(first.author ?? s.someone, where, whole(thread.comments)))
-              }
-            >
-              {s.sendToAgent}
-            </Button>
-          )}
-        </div>
       )}
     </>
   );
@@ -981,7 +925,8 @@ function Write({ label, placeholder, words: s, autoFocus, mark, onSubmit, onCanc
           }
         }}
       />
-      <span className="ship-write-actions">
+      {/* Nothing to send is no button to send it: the field stands alone until it holds words. */}
+      <span className="ship-write-actions" hidden={onCancel === undefined && text.trim() === ''}>
         {onCancel !== undefined && (
           <Button variant="quiet" size={28} onClick={onCancel}>
             {s.cancel}

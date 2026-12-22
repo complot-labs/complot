@@ -277,6 +277,10 @@ describe('the watch in a thread', () => {
     expect(w.sent[1]?.text).toContain('sam requested changes on pull request #7');
     expect(w.sent[1]?.text).toContain('Rename it');
     expect(w.watch.state('t1').wakes).toBe(2);
+    // What it was last woken for is kept, and outlives a change of the mode.
+    const last = { kind: 'changesRequested', what: 'sam', headSha: pullRequest.headSha };
+    expect(w.changed.at(-1)).toMatchObject({ wakes: 2, lastWake: last });
+    expect(w.watch.setMode('t1', null)).toMatchObject({ lastWake: last });
   });
 
   it('stops waking after the limit in a row and says so, until the person writes', async () => {

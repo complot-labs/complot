@@ -146,15 +146,25 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
-  /* An empty tab: the pages visited lately, or one quiet line. */
+  /*
+   * An empty tab: what this project serves or starts, the pages visited lately, or one quiet
+   * line. A column of its own in the upper part, so a name and its address stay together.
+   */
   .db-start {
     display: flex;
     flex: 1;
     flex-direction: column;
+    align-items: center;
+    gap: var(--space-20);
     min-width: 0;
     min-height: 0;
-    padding: var(--space-8);
+    padding: clamp(var(--space-12), 14cqb, calc(var(--space-48) * 2)) var(--space-12)
+      var(--space-12);
     overflow-y: auto;
+    & > section {
+      width: 100%;
+      max-width: calc(var(--space-48) * 9);
+    }
   }
   /* Why the thread's tool does not look at these pages: one quiet line under the tool row. */
   .db-look-note {

@@ -1807,6 +1807,22 @@
       font-variant-numeric: tabular-nums;
     }
   }
+  /* What was noted of the pull request opens it: the line is the control, and says so at its end. */
+  .th-notice-open {
+    max-width: 100%;
+    text-align: start;
+    cursor: default;
+    & > .th-notice-go {
+      flex: none;
+      align-self: center;
+      color: var(--text-3);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .th-notice-open:hover {
+      color: var(--text);
+    }
+  }
   .th-notice-actions {
     display: flex;
     flex: none;

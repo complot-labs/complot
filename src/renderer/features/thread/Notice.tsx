@@ -14,6 +14,8 @@ import { type NoticeChoice, useThread } from './context';
 import { formatReset } from './format';
 import { mustAct, type NoticeItem } from './model';
 import { useToggle } from './open-state';
+import { PullNotices } from './PullNotices';
+import { isPullNotice } from './pull-notices';
 import { threadStrings } from './strings';
 
 const GLYPH: Readonly<Record<NoticeItem['notice']['level'], IconName>> = {
@@ -101,6 +103,7 @@ export const NoticeLine = memo(function NoticeLine({ item }: NoticeLineProps) {
       </div>
     );
   }
+  if (isPullNotice(item)) return <PullNotices items={[item]} />;
   const act = mustAct(notice);
   const fix = notice.action ?? null;
   const run = actions.onNoticeAction;
@@ -167,6 +170,8 @@ export const NoticeGroup = memo(function NoticeGroup({ items, groupKey }: Notice
   const s = useStrings(threadStrings);
   const [chosen, setChosen] = useToggle(groupKey);
   const warns = items.some((item) => item.notice.level !== 'info');
+  // All of it is about the thread's pull request: said in words, on the line that opens it.
+  if (items.every(isPullNotice)) return <PullNotices items={items} />;
   return (
     <Collapsible.Root open={chosen ?? false} onOpenChange={setChosen} className="th-work">
       <Collapsible.Trigger className="th-row">

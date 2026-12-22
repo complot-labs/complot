@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { HistoryAction } from '../../../../shared/browser';
 import type { HistoryEntry } from '../../../../shared/dock';
+import type { PreviewOffers } from '../../../../shared/preview';
 import { RpcError } from '../../../../shared/rpc/errors';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
@@ -29,6 +30,9 @@ import { List, Row } from '../../../ui/Row';
 import { toast } from '../../../ui/Toast';
 import { BrowserView } from '../../browser/BrowserView';
 import { views } from '../../browser/views';
+import { startServer } from '../../code/preview/start';
+import { previewOf, setClosed } from '../../code/preview/store';
+import { previewStrings } from '../../code/preview/strings';
 import { messageTarget } from '../../code/workbench';
 import { currentLayout, openTab } from '../actions';
 import { useIntent } from '../hooks';
@@ -61,8 +65,8 @@ import './browser-tab.css';
 
 /** Below this the tool row keeps only what a browser cannot do without; the rest moves into More. */
 const NARROW_BELOW = 420;
-/** Pages listed on an empty tab. */
-const RECENT = 8;
+/** Pages visited lately, listed on an empty tab. */
+const RECENT = 3;
 /** How long "Add screenshot" waits for the picture of the page before it gives up. */
 const STILL_WAIT_MS = 4000;
 
@@ -71,6 +75,8 @@ const DEVICE_ICONS: Readonly<Record<Device, IconName>> = {
   tablet: 'tablet',
   phone: 'smartphone',
 };
+
+const NO_OFFERS: PreviewOffers = { running: [], start: null };
 
 /** A request is acted on once, however often its tab comes back to the front. */
 const answered = new WeakSet<object>();
@@ -89,6 +95,7 @@ const answered = new WeakSet<object>();
 export default function BrowserTab({ tab, context, request, remember }: DockTabProps) {
   const s = useStrings(browserTabStrings);
   const d = useStrings(dockStrings);
+  const p = useStrings(previewStrings);
   const engineId = useSetting('dock.searchEngine');
   const state = readState(tab.state);
   const page = usePage(state.tabId);
@@ -115,6 +122,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
   const [capturing, setCapturing] = useState(false);
   const [storing, setStoring] = useState(false);
   const [recent, setRecent] = useState<readonly HistoryEntry[] | null>(null);
+  const [offers, setOffers] = useState<PreviewOffers>(NO_OFFERS);
   const [room, setRoom] = useState(0);
   const narrow = useNarrowerThan(root, NARROW_BELOW);
 
@@ -242,10 +250,17 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
     } else if (intent !== 'show') address.current?.focus();
   }, [intent, mode]);
 
-  // An empty tab lists the pages visited lately.
+  // An empty tab lists what the thread's project serves now, or what starts it, and the pages
+  // visited lately.
   useEffect(() => {
     if (mode !== 'new') return;
     let current = true;
+    void host
+      .call('preview.offers', { threadId })
+      .then((next) => {
+        if (current) setOffers(next);
+      })
+      .catch(() => undefined);
     void host
       .call('dock.history', { query: '', limit: RECENT })
       .catch(() => [])
@@ -255,7 +270,23 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
     return () => {
       current = false;
     };
-  }, [mode]);
+  }, [mode, threadId]);
+
+  /** The project's own script, in a terminal tab; this tab waits for its page and shows it. */
+  const startProject = async (start: NonNullable<PreviewOffers['start']>): Promise<void> => {
+    try {
+      const session = await startServer(context, tab.id, start);
+      if (previewOf(threadId)?.closed === true) setClosed(threadId, false);
+      const { root, name: project, script, command } = start;
+      remember({
+        preview: true,
+        previewStart: { root, name: project, script, command },
+        previewSession: session,
+      });
+    } catch {
+      toast({ text: p.startFailed, tone: 'error' });
+    }
+  };
 
   // A page that opens another (a link in a new tab) gets a tab of its own, right after this one.
   useEffect(() => {
@@ -587,10 +618,40 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
         />
       ) : mode === 'new' ? (
         <div className="db-start">
-          {recent === null ? null : recent.length === 0 ? (
-            <p className="db-start-note">{s.noRecent}</p>
-          ) : (
-            <>
+          {(offers.running.length > 0 || offers.start !== null) && (
+            <section>
+              <GroupLabel>{s.thisProject}</GroupLabel>
+              <List label={s.thisProject}>
+                {offers.running.map((address) => (
+                  <Row
+                    key={address}
+                    icon="globe"
+                    size={30}
+                    title={shownAddress(address)}
+                    onClick={() => go(address)}
+                  />
+                ))}
+                {offers.start !== null && (
+                  <Row
+                    icon="play"
+                    size={30}
+                    title={s.startProject(offers.start.name)}
+                    trailing={<span className="db-recent-address">{offers.start.command}</span>}
+                    data-ship="start-project"
+                    onClick={() => {
+                      if (offers.start !== null) void startProject(offers.start);
+                    }}
+                  />
+                )}
+              </List>
+            </section>
+          )}
+          {recent !== null &&
+            recent.length === 0 &&
+            offers.running.length === 0 &&
+            offers.start === null && <p className="db-start-note">{s.noRecent}</p>}
+          {recent !== null && recent.length > 0 && (
+            <section>
               <GroupLabel>{s.recent}</GroupLabel>
               <List label={s.recent}>
                 {recent.map((entry) => (
@@ -608,7 +669,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
                   />
                 ))}
               </List>
-            </>
+            </section>
           )}
         </div>
       ) : (
