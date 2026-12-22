@@ -148,7 +148,6 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
   const [rowRoom, setRowRoom] = useState<RowRoom | null>(null);
   const wrapSetting = useSetting('dock.wrapLines');
 
-  const [preview, setPreview] = useState(() => sessions.get(key)?.preview ?? vector);
   const [editing, setEditing] = useState(() => sessions.get(key)?.editing ?? false);
   /** Grows when the field must take its text from the document again (a reload, a discard). */
   const [resets, setResets] = useState(0);
@@ -161,6 +160,11 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
 
   // Where the next view opens: the line a fresh request names (in the middle), else where the tab was left.
   const fresh = request !== null && !answered.has(request) ? positive(request.line) : undefined;
+  // A page of words opens to be read, its source behind the pencil; asked for at a line (a change,
+  // a search), it opens there, which only the source has.
+  const [preview, setPreview] = useState(
+    () => sessions.get(key)?.preview ?? (vector || (markdown && fresh === undefined)),
+  );
   const [firstPlace] = useState(() =>
     fresh === undefined
       ? { line: positive(tab.state.line) ?? 1, center: false }
@@ -259,8 +263,10 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
     // A passing look (a press in the tree, the agent being followed) leaves the focus where it is.
     skipFocus.current = request.preview === true || request.follow === true;
     const line = positive(request.line);
-    if (line !== undefined) goToRef.current(line, positive(request.column) ?? 1);
-  }, [request]);
+    if (line === undefined) return;
+    if (markdown) setPreview(false);
+    goToRef.current(line, positive(request.column) ?? 1);
+  }, [request, markdown]);
 
   const focusBody = (): void => {
     if (editor.current !== null) editor.current.focus();
@@ -314,13 +320,15 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
     showMatch(next);
   };
 
-  const stopEditing = (): void => {
+  /** Leaves the field. A page of words is read again as one, unless what comes next needs its source. */
+  const stopEditing = (toRead = true): void => {
     if (!inEdit) return;
     const top = editor.current?.topLine();
     if (top !== undefined) place.current = { line: top, center: false };
     setCurrent(editor.current?.caret().line ?? current);
     wantFocus.current = true;
     setEditing(false);
+    if (markdown && toRead) setPreview(true);
   };
 
   const startEditing = (): void => {
@@ -338,7 +346,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
   const openFind = (): void => {
     if (!canFind) return;
     // Matches are drawn in the reading view: finding leaves the field (what was typed stays).
-    if (inEdit) stopEditing();
+    if (inEdit) stopEditing(false);
     if (inPreview) setPreview(false);
     // The focus goes to the find field, not to the text.
     wantFocus.current = false;
@@ -537,7 +545,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
   useLayoutEffect(() => measureBar(), [measureBar, dirty, editable, meta]);
 
   const togglePreview = (): void => {
-    if (inEdit) stopEditing();
+    if (inEdit) stopEditing(false);
     wantFocus.current = false;
     setFindOpen(false);
     setPreview(!preview);
@@ -677,7 +685,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
             icon="pencil"
             keys="Ctrl+E"
             pressed={inEdit}
-            onClick={inEdit ? stopEditing : startEditing}
+            onClick={inEdit ? () => stopEditing() : startEditing}
           />
         )}
         {inRow.has('wrap') && (

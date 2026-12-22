@@ -16,6 +16,8 @@ import { formatDuration, MINUS } from './format';
 import { asFileRef } from './markdown/paths';
 import { threadStrings } from './strings';
 
+/** A time under this says nothing: "Took 0.0 s". */
+const TOOK_MIN_MS = 100;
 /** Lines of output drawn before the person asks for all of it. */
 const TAIL = 200;
 /** Closer to the end than this, the output keeps following its last line. */
@@ -164,6 +166,7 @@ export const CommandDetail = memo(function CommandDetail({
       .finally(() => setLoading(false));
   };
 
+  const took = durationMs !== null && !asked && durationMs >= TOOK_MIN_MS ? durationMs : null;
   const note = tail.hidden > 0 ? s.earlierLines(tail.hidden) : cut ? s.earlierOutputCut : null;
   const empty = output.trim() === '';
 
@@ -207,10 +210,10 @@ export const CommandDetail = memo(function CommandDetail({
           />
         </div>
       </div>
-      {(where !== null || (durationMs !== null && !asked)) && (
+      {(where !== null || took !== null) && (
         <div className="th-detail-line">
           {where !== null && <span>{s.inFolder(where)}</span>}
-          {durationMs !== null && !asked && <span>{s.tookTime(formatDuration(durationMs))}</span>}
+          {took !== null && <span>{s.tookTime(formatDuration(took))}</span>}
           {detail.exitCode !== null && detail.exitCode !== 0 && (
             <span>{s.exitCode(detail.exitCode)}</span>
           )}
@@ -452,7 +455,7 @@ export function ToolDetailView({
       return (
         <div className="th-detail-line">
           <WebLink url={detail.url} />
-          {durationMs !== null && durationMs !== undefined && (
+          {durationMs !== null && durationMs !== undefined && durationMs >= 1000 && (
             <span>{s.tookTime(formatDuration(durationMs))}</span>
           )}
         </div>

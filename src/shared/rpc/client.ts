@@ -23,6 +23,12 @@ export interface RpcClientOptions {
   readonly startLimitMs?: number;
   /** Receives errors thrown by event handlers, which are otherwise isolated. */
   readonly onHandlerError?: (error: unknown, topic: string) => void;
+  /**
+   * A call got no answer: `detail` says which one and why, for a log. What it returns is the
+   * error's message, which an interface shows as the reason of a failure; without it the message
+   * is the detail.
+   */
+  readonly onNoAnswer?: (code: 'timeout' | 'disconnected', detail: string) => string;
 }
 
 interface PendingCall {
@@ -56,6 +62,7 @@ export class RpcClient<C extends ContractSpec> {
   readonly #timeoutMs: number;
   readonly #startLimitMs: number;
   readonly #onHandlerError: ((error: unknown, topic: string) => void) | undefined;
+  readonly #onNoAnswer: RpcClientOptions['onNoAnswer'];
   readonly #pending = new Map<number, PendingCall>();
   readonly #topics = new Map<string, Set<EventHandler>>();
   readonly #statusListeners = new Set<(status: ConnectionStatus) => void>();
@@ -69,6 +76,7 @@ export class RpcClient<C extends ContractSpec> {
     this.#timeoutMs = options.timeoutMs ?? 15_000;
     this.#startLimitMs = options.startLimitMs ?? START_LIMIT_MS;
     this.#onHandlerError = options.onHandlerError;
+    this.#onNoAnswer = options.onNoAnswer;
   }
 
   get status(): ConnectionStatus {
@@ -100,7 +108,7 @@ export class RpcClient<C extends ContractSpec> {
     this.#ready = false;
     for (const call of [...this.#pending.values()]) {
       if (call.sent)
-        this.#settle(call.id, new RpcError('disconnected', `${call.method}: connection lost`));
+        this.#settle(call.id, this.#noAnswer('disconnected', `${call.method}: connection lost`));
       // A call that waited for a server that went away waits for the next one, bounded.
       else this.#bound(call);
     }
@@ -135,7 +143,7 @@ export class RpcClient<C extends ContractSpec> {
         call.timer = setTimeout(() => {
           this.#settle(
             id,
-            new RpcError(
+            this.#noAnswer(
               'timeout',
               `${method}: the host did not start in ${this.#startLimitMs} ms`,
             ),
@@ -183,6 +191,10 @@ export class RpcClient<C extends ContractSpec> {
     transport.send({ kind: 'request', id: call.id, method: call.method, params: call.params });
   }
 
+  #noAnswer(code: 'timeout' | 'disconnected', detail: string): RpcError {
+    return new RpcError(code, this.#onNoAnswer?.(code, detail) ?? detail);
+  }
+
   /** Starts the call's own time limit, once. */
   #bound(call: PendingCall): void {
     if (call.bounded) return;
@@ -191,7 +203,7 @@ export class RpcClient<C extends ContractSpec> {
     call.timer = setTimeout(() => {
       this.#settle(
         call.id,
-        new RpcError('timeout', `${call.method}: no response in ${call.timeoutMs} ms`),
+        this.#noAnswer('timeout', `${call.method}: no response in ${call.timeoutMs} ms`),
       );
     }, call.timeoutMs);
   }

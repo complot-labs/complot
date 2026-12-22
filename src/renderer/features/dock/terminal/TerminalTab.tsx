@@ -24,8 +24,6 @@ import { MiddleTruncate } from '../../../ui/Row';
 import { SplitButton } from '../../../ui/SplitButton';
 import { Splitter } from '../../../ui/Splitter';
 import { toast } from '../../../ui/Toast';
-import { copyTitle } from '../../code/place';
-import { useCopyName } from '../../code/use-place';
 import { messageTarget, panel, panelFill, usePanelFill } from '../../code/workbench';
 import { type FindCount, findCount } from '../../terminal/find';
 import { TerminalView, type TerminalViewHandle } from '../../terminal/TerminalView';
@@ -170,7 +168,6 @@ function TerminalBody({
   const s = useStrings(terminalTabStrings);
   const d = useStrings(dockStrings);
   const threadId = context.threadId;
-  const copy = useCopyName(threadId);
   const tabId = tab.id;
   const tabKey = `${threadId} ${tabId}`;
   const { sessions, ready } = useSessions();
@@ -602,13 +599,14 @@ function TerminalBody({
 
   // ------------------------------------------------------------- the view
 
-  const rootName = copy === null ? null : copyTitle(copy);
+  // The thread's own folder is written under the message box: the head names only a folder the
+  // shell went to from there, or the script it runs.
   const title =
     front === undefined
-      ? folderLabel(null, cwd, rootName)
+      ? ''
       : front.kind === 'task'
         ? front.title
-        : folderLabel(folderOf(front), cwd, rootName);
+        : folderLabel(folderOf(front), cwd, '');
   const latest = front?.status === 'running' ? front.urls[front.urls.length - 1] : undefined;
   const address =
     latest !== undefined && front !== undefined && !dismissed(front.id, latest) ? latest : null;

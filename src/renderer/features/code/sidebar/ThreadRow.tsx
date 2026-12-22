@@ -3,7 +3,7 @@ import type { ThreadWorkspace } from '../../../../shared/code';
 import type { Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { ContextMenu } from '../../../ui/ContextMenu';
-import { Icon, type IconName } from '../../../ui/Icon';
+import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Menu } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
@@ -12,19 +12,11 @@ import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { renameThread } from '../actions';
 import { activityOf, attentionOf, titleOf } from '../derive';
+import { pullLook } from '../pull-news';
 import { type PullRequestGlyph, setRenaming } from '../state';
 import { codeStrings } from '../strings';
 import { InlineEdit } from './InlineEdit';
 import { ThreadMenuItems } from './menus';
-
-const PULL_REQUEST_ICON: Readonly<Record<PullRequestGlyph, IconName>> = {
-  open: 'git-pull-request',
-  draft: 'git-pull-request-draft',
-  merged: 'git-merge',
-  closed: 'git-pull-request-closed',
-};
-
-const MINUS = '\u2212';
 
 interface GlyphProps {
   readonly thread: Thread;
@@ -32,7 +24,11 @@ interface GlyphProps {
   readonly pullRequest: PullRequestGlyph | undefined;
 }
 
-/** The 12 px state of a thread: working, needs the person, unread, its pull request, or nothing. */
+/**
+ * The 12 px state of a thread: working, needs the person, its pull request, changes nobody has
+ * sent on yet; and, where none of these is true, a dot while it is unread. What tells an unread
+ * thread is its name, in the full ink and the medium weight, so news never hides what a thread is.
+ */
 export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   const s = useStrings(codeStrings);
   const attention = attentionOf(thread, workspace);
@@ -42,11 +38,18 @@ export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
     const failed = thread.state === 'failed' || workspace?.state === 'failed';
     return <StateMark state={failed ? 'failed' : 'needs'} label={failed ? s.failed : s.needsYou} />;
   }
-  if (thread.unread && thread.archivedAt === null) {
-    return <StateMark state="unread" label={s.unread} />;
-  }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
-  if (pullRequest !== undefined) return <Icon name={PULL_REQUEST_ICON[pullRequest]} size={12} />;
+  if (pullRequest !== undefined) {
+    const { icon, tone } = pullLook(pullRequest);
+    return (
+      <span className="code-mark" data-tone={tone}>
+        <Icon name={icon} size={12} />
+      </span>
+    );
+  }
+  const changes = workspace?.changes ?? null;
+  if (changes !== null && changes.files > 0) return <Icon name="file-diff" size={12} />;
+  if (thread.unread) return <StateMark state="unread" />;
   if (workspace?.pinned === true) return <Icon name="pin" size={12} />;
   return null;
 }
@@ -59,12 +62,14 @@ export interface ThreadRowProps extends GlyphProps {
   /** The ids picked together with this row, when it is one of them. */
   readonly together: readonly string[];
   readonly renaming: boolean;
-  /** Shown at the end instead of the time: the project, in the lists that mix projects. */
-  readonly place?: string;
   readonly onPick: (threadId: string, event: MouseEvent) => void;
 }
 
-/** A thread in the sidebar: its state, its title, and when it was last worked in or what it changed. */
+/**
+ * A thread in the sidebar: its state, its title, and at its end when it was last worked in, or how
+ * its pull request stands when that is news. How much it changed is in the row's tip and in the
+ * header, not here: two coloured figures on half the rows were the loudest thing in the list.
+ */
 export const ThreadRow = memo(function ThreadRow({
   thread,
   workspace,
@@ -73,7 +78,6 @@ export const ThreadRow = memo(function ThreadRow({
   chosen,
   together,
   renaming,
-  place,
   onPick,
 }: ThreadRowProps) {
   const s = useStrings(codeStrings);
@@ -97,23 +101,22 @@ export const ThreadRow = memo(function ThreadRow({
     );
   }
 
-  const changes = workspace?.changes ?? null;
+  // Its word when there is news to act on, or an end to the work; else when it was last worked in.
+  const pull =
+    pullRequest === undefined ||
+    thread.archivedAt !== null ||
+    attentionOf(thread, workspace) !== null
+      ? null
+      : pullLook(pullRequest);
   const meta =
-    place !== undefined ? (
-      <span className="code-row-place">{place}</span>
-    ) : changes !== null && (changes.added > 0 || changes.removed > 0) ? (
-      <span className="code-counts">
-        {changes.added > 0 && <span className="code-add">+{changes.added}</span>}
-        {changes.removed > 0 && (
-          <span className="code-del">
-            {MINUS}
-            {changes.removed}
-          </span>
-        )}
-      </span>
-    ) : (
+    pull?.word === undefined ? (
       <RelativeTime date={activityOf(thread, workspace)} />
+    ) : (
+      <span className="code-mark" data-tone={pull.tone}>
+        {s[pull.word]}
+      </span>
     );
+  const unread = thread.unread && thread.archivedAt === null;
   const menu = <ThreadMenuItems thread={thread} workspace={workspace} together={together} />;
 
   return (
@@ -122,10 +125,21 @@ export const ThreadRow = memo(function ThreadRow({
         className="code-row"
         data-thread={thread.id}
         data-archived={thread.archivedAt !== null ? '' : undefined}
+        data-unread={unread ? '' : undefined}
+        data-attention={attentionOf(thread, workspace) ?? undefined}
       >
         <Row
           leading={glyph}
-          title={title}
+          title={
+            unread ? (
+              <>
+                {title}
+                <span className="sr-only" role="img" aria-label={s.unread} />
+              </>
+            ) : (
+              title
+            )
+          }
           trailing={<span className="code-row-meta">{meta}</span>}
           actions={
             <Menu align="start" trigger={<IconButton size={24} icon="ellipsis" label={s.more} />}>
