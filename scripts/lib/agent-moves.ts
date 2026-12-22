@@ -49,3 +49,10 @@ export async function closePanel(page: Page): Promise<void> {
   if (!(await panel.isVisible())) return;
   await panel.locator('.shell-panel-head > button').last().click();
 }
+
+/** The new-agent form's line of model and permissions, open: its controls are behind it. */
+export async function openRuns(form: Locator): Promise<void> {
+  const line = form.locator('[data-control="runs-on"]');
+  await line.waitFor({ timeout: 120_000 });
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+}

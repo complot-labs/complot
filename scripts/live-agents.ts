@@ -35,7 +35,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, panelTab } from './lib/agent-moves.ts';
+import { fillAgent, openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -321,6 +321,7 @@ async function look(): Promise<void> {
   if (await chiefFirst.isVisible().catch(() => false)) await chiefFirst.click();
   else await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   await control.click();
@@ -352,6 +353,7 @@ async function look(): Promise<void> {
 
 /** The model (and effort) of the form, by part of its name; nothing is sent without one. */
 async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   if (values.model === undefined) {
@@ -717,6 +719,7 @@ async function delegate(): Promise<void> {
 async function hello(): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   if (values.model !== undefined) {
@@ -751,11 +754,11 @@ async function hello(): Promise<void> {
       if (await list.isVisible()) await page.keyboard.press('Escape');
     }
   }
-  await form.getByLabel('Name').fill('Pilot');
-  await form.getByLabel('Role').fill('Harbor pilot');
-  await form
-    .getByLabel('Instructions')
-    .fill('You are a calm harbor pilot. Answer in one short sentence.');
+  await fillAgent(form, {
+    name: 'Pilot',
+    role: 'Harbor pilot',
+    say: 'You are a calm harbor pilot. Answer in one short sentence.',
+  });
   say(`chosen: ${(await control.getAttribute('aria-label')) ?? ''}`);
   await shot('01-create');
   await form.locator('[data-action="create"]').click();
@@ -1069,6 +1072,7 @@ async function procs(): Promise<void> {
     await page.waitForTimeout(1000);
   }
   await page.locator('[data-action="new-agent"]').first().click();
+  await openRuns(page.locator('[data-form="create-agent"]'));
   await page.locator('[data-form="create-agent"] [data-control="model"]').click();
   for (let round = 0; round < 10; round++) {
     say(`  ${[...treeOf(appPid).values()].join(', ')}`);

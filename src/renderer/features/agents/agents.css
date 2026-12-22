@@ -452,7 +452,9 @@
       line-height: var(--type-ui-line);
       font-weight: var(--weight-medium);
     }
+    /* Three lines from the start: it asks for a sentence, not for a word. */
     & > .ui-textarea {
+      min-height: calc(var(--type-prose-line) * 3 + 2 * var(--space-12));
       padding: var(--space-12);
       font-size: var(--type-prose);
       line-height: var(--type-prose-line);
@@ -585,6 +587,11 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* What the agent is told, in the panel and in the form: room for a few lines before it scrolls. */
+  .ag-section > .ui-textarea,
+  .ag-make-more + .ui-textarea {
+    min-height: calc(var(--type-ui-line) * 4 + var(--space-12));
   }
   .ag-make-runs {
     display: flex;

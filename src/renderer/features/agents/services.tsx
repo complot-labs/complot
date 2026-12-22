@@ -21,14 +21,14 @@ export function AgentTimeline(props: ComponentProps<typeof Timeline>) {
   return <Timeline showReasoning={showReasoning} {...props} {...limitActions} {...media} />;
 }
 
-/** The usage ring of the tool the agent on screen runs on, where Code has its own. */
+/** The plan's use, where Code has it: the tool of the agent on screen, or the most used one with none. */
 export function AgentsFoot() {
   const { agents, selectedId } = useAgents();
   const agent =
     agents.find((entry) => entry.id === selectedId) ??
     agents.find((entry) => entry.primary) ??
     agents[0];
-  return agent === undefined ? null : <UsageIndicator providerId={agent.providerId} />;
+  return <UsageIndicator {...(agent === undefined ? {} : { providerId: agent.providerId })} />;
 }
 
 /** Says which agent's conversation is on screen while the section and the window show it. */

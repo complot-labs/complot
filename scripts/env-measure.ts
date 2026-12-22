@@ -790,7 +790,7 @@ async function take(
     seen.deviceTab = (await tab(page, 'device').count()) > 0;
     if ((await tab(page, 'files').count()) > 0) {
       await tab(page, 'files').first().click();
-      await page.locator('.df-root .dock-bar-title').waitFor({ timeout: 10_000 });
+      await page.locator('.df-root .dock-bar').waitFor({ timeout: 10_000 });
       await page
         .locator('.df-root [role="treeitem"]')
         .first()

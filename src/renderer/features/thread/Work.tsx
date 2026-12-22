@@ -11,10 +11,11 @@ import { useStrings } from '../../lib/i18n';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MiddleTruncate } from '../../ui/Row';
 import { useSeconds } from './clock';
-import { type ToolWords, useThread } from './context';
+import { type ThreadActions, type ToolWords, useThread } from './context';
 import { PathText, ToolDetailView } from './Detail';
 import { formatDuration, formatElapsed, MINUS } from './format';
 import { useItemText } from './live';
+import { asFileRef } from './markdown/paths';
 import { CallMedia, GroupMedia } from './media/Parts';
 import { type ReasoningItem, stepCount, type WorkItem, type WorkNode } from './model';
 import { WorkingIndicator } from './motif';
@@ -186,6 +187,25 @@ function describe(
   }
 }
 
+/** Where a step that only names a place goes on a press: the file it read, the page it fetched. */
+function placeOf(tool: ToolCall, actions: ThreadActions): (() => void) | null {
+  const { detail } = tool;
+  if (detail?.type === 'read' && detail.path.trim() !== '' && actions.onOpenFile !== undefined) {
+    const open = actions.onOpenFile;
+    const ref = asFileRef(detail.path) ?? { path: detail.path, line: null, column: null };
+    return () => open(ref);
+  }
+  if (
+    detail?.type === 'fetch' &&
+    /^https?:\/\//i.test(detail.url) &&
+    actions.onOpenLink !== undefined
+  ) {
+    const open = actions.onOpenLink;
+    return () => open(detail.url);
+  }
+  return null;
+}
+
 function holds(node: WorkNode, id: string): boolean {
   return node.children.some((child) => child.item.id === id || holds(child, id));
 }
@@ -277,8 +297,10 @@ export const WorkRow = memo(function WorkRow({
       </div>
     );
     // A sub-agent's detail is often only its task again, which the row already says. So is a
-    // search's, when the row carries its query and its count: there is nothing to open.
+    // search's, when the row carries its query and its count: there is nothing to open. A file
+    // read and a page fetched are only their own address: a press goes there (`placeOf`).
     const repeats =
+      (words === null && (tool.detail?.type === 'read' || tool.detail?.type === 'fetch')) ||
       (tool.detail?.type === 'generic' &&
         node.children.length > 0 &&
         tool.detail.output === null &&
@@ -375,6 +397,10 @@ export const WorkRow = memo(function WorkRow({
     item.tool.parentItemId === null
       ? actions.onOpenAgent
       : undefined;
+  // A file read or a page fetched has nothing under it but its own address: the row goes to it.
+  const place =
+    words === null && panel === null && item.kind === 'tool' ? placeOf(item.tool, actions) : null;
+  const go = openAgent !== undefined ? () => openAgent(item.id) : place;
 
   const line = (
     <>
@@ -388,7 +414,7 @@ export const WorkRow = memo(function WorkRow({
             ) : (
               <span className="th-glyph th-lead">{lead}</span>
             )}
-            {(panel !== null || openAgent !== undefined) && (
+            {(panel !== null || go !== null) && (
               <Icon name="chevron-right" size={12} className="th-chevron" />
             )}
           </>
@@ -425,14 +451,14 @@ export const WorkRow = memo(function WorkRow({
     </>
   );
 
-  if (openAgent !== undefined) {
+  if (go !== null) {
     return (
       <button
         type="button"
         className="th-row"
         data-tone={view.bad ? 'bad' : undefined}
         data-opens=""
-        onClick={() => openAgent(item.id)}
+        onClick={go}
       >
         {line}
       </button>

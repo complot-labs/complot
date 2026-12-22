@@ -266,7 +266,7 @@ const SENT: ReadonlySet<string> = new Set<string>([
   'host/limits/strings.ts:briefWait',
   'host/limits/strings.ts:carryIntro',
   'host/limits/strings.ts:carryYou',
-  ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
+  ...['reviewPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
     'syncRequest',
     // Everything open on a pull request, as one message.
@@ -513,9 +513,10 @@ describe('every strings table', () => {
       }
     }
     expect(fixed).toEqual([]);
-    // Each list that had the fixed line keeps the count: Code's sidebar, the roster, a
-    // briefing's card. (The chief's tile says its count in words and opens no list.)
-    expect(byCount).toBeGreaterThanOrEqual(3);
+    // Each list that had the fixed line keeps the count: the roster, a briefing's card. (Code's
+    // sidebar has no such list: a thread that waits says so on its own row. The chief's tile says
+    // its count in words and opens no list.)
+    expect(byCount).toBeGreaterThanOrEqual(2);
   });
 
   // A feature that writes its own settings page is outside the schema, where a row's name is

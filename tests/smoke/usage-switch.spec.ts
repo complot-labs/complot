@@ -90,10 +90,10 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await page.waitForSelector('.ag-starts[data-ready]');
     await page.locator('[data-action="create-chief"]').click();
     await page.locator('[data-form="create-agent"] [data-action="create"]').click();
-    const ring = page.locator('[data-section="agents"] .usage-indicator');
+    const ring = page.locator('.usage-indicator:visible');
 
-    // The ring at the foot of the sidebar speaks for the tool of the room on screen (the demo tool: 40 % at most), not for the
-    // fullest tool of all (Codex at 70 %).
+    // At the foot of the sidebar, as in Code: it speaks for the tool of the agent on screen (the
+    // demo tool: 40 % at most), not for the fullest tool of all (Codex at 70 %).
     await expect(ring).toHaveAttribute('data-provider', 'demo', { timeout: 30_000 });
     await expect(ring).toHaveAttribute('aria-label', 'Demo usage 40 %');
 
@@ -232,7 +232,7 @@ test('in Code: the ring follows the tool on screen, and a tool with no figure ha
       env: ENV,
       settings: { 'appearance.theme': 'dark', 'code.lastProvider': 'cursor' },
     }));
-    const ring = page.locator('.usage-indicator');
+    const ring = page.locator('.usage-indicator:visible');
     await expect(page.getByRole('heading', { name: NEW_THREAD })).toBeVisible();
 
     // Another tool chosen in the composer: the ring follows it.
@@ -341,7 +341,7 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
     await expect(settings(page)).toHaveCount(0);
 
     // Its conversation has no ring, with the figures in.
-    await expect(page.locator('.usage-indicator')).toHaveCount(0);
+    await expect(page.locator('.usage-indicator:visible')).toHaveCount(0);
 
     // A turn of OpenCode that completes: the refusal no longer holds, and is not said.
     await page.locator('.code-main [role="textbox"]').click();

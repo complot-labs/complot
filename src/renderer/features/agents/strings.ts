@@ -107,7 +107,7 @@ export const agentsStrings = defineStrings({
     startNotesDo:
       'You keep track of what I ask you to remember: decisions, dates and things to do. Remember each one, and when I ask, tell me what is open.',
     startBlank: 'Start from nothing',
-    startBlankLine: 'Name it, tell it what to do, choose its model',
+    startBlankLine: 'Say in a sentence what it should do',
 
     // Create
     createTitle: 'New agent',
@@ -708,7 +708,7 @@ export const agentsStrings = defineStrings({
     startNotesDo:
       'Llevas la cuenta de lo que te pido recordar: decisiones, fechas y cosas por hacer. Recuerda cada una y, cuando pregunte, dime qué sigue pendiente.',
     startBlank: 'Empezar desde cero',
-    startBlankLine: 'Nombre, tarea y modelo a elegir',
+    startBlankLine: 'Basta una frase con lo que debe hacer',
 
     createTitle: 'Nuevo agente',
     createAction: 'Crear agente',

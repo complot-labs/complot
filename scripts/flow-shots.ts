@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { closePanel, fillAgent, showPanelTab } from './lib/agent-moves.ts';
+import { closePanel, fillAgent, openRuns, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveShop, shopSwitch } from './lib/standin-shop.ts';
 
@@ -410,6 +410,7 @@ for (const theme of ['dark', 'light'] as const) {
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
       await fillAgent(form, { name: 'Scout', role: language === 'es' ? 'Compras' : 'Shopping' });
+      await openRuns(form);
       const field = form.locator('[data-field="permission"]');
       await field.waitFor();
       await field.evaluate((element) => element.scrollIntoView({ block: 'center' }));
