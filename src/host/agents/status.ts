@@ -208,6 +208,8 @@ export class StatusTracker {
     const takeOver = tabs.find((tab) => tab.request !== null) ?? null;
     const question = s.questions(agentId)[0] ?? null;
     const waitingThread = threads.find((t) => t.state === 'waiting') ?? null;
+    // What a tool was asking when the app closed waits for the person as it did.
+    const left = threads.find((t) => t.lapsed != null) ?? null;
     const limits = s.limits(agent.providerId);
     const failedThread =
       threads.find(
@@ -253,7 +255,13 @@ export class StatusTracker {
       };
     }
     if (takeOver !== null) {
-      return { ...base, state: 'waiting', waitingFor: 'takeOver', tabId: takeOver.id };
+      return {
+        ...base,
+        state: 'waiting',
+        waitingFor: 'takeOver',
+        tabId: takeOver.id,
+        ...(takeOver.request?.lapsed === true ? { lapsed: true } : {}),
+      };
     }
     if (waitingThread !== null) {
       return {
@@ -261,6 +269,15 @@ export class StatusTracker {
         state: 'waiting',
         waitingFor: this.#asks.has(waitingThread.id) ? 'answer' : 'review',
         threadId: waitingThread.id,
+      };
+    }
+    if (left !== null) {
+      return {
+        ...base,
+        state: 'waiting',
+        waitingFor: left.lapsed?.type === 'question' ? 'answer' : 'review',
+        threadId: left.id,
+        lapsed: true,
       };
     }
     const working = busy[0] ?? null;

@@ -647,4 +647,11 @@ export const agentsMigrations: readonly Migration[] = [
       ALTER TABLE agents_agents ADD COLUMN person_setup INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // A task of one of the chief's plans (`host/goals`): the plan follows it, not the chief.
+    name: 'delegations-of-plans',
+    up: `
+      ALTER TABLE agents_delegations ADD COLUMN plan INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

@@ -254,17 +254,25 @@
   }
 
   /*
-   * "Jump to latest": a compact pill just above the dock, with a dense body of its own and a
-   * soft halo of the surface around it, so it reads over a picture as well as over the
-   * background. It appears the moment the person starts to scroll, over text that is moving,
-   * so it is its own layer from the start, shown and hidden by opacity alone.
+   * "Jump to latest" has a place of its own, where the thread has no words: beside the message
+   * box, on the bare surface, in line with Send. It covers nothing there, so it needs nothing
+   * around it to be read. Where the column leaves no room beside it, it stands above the box and
+   * the thread ends before it, as it does before the chips. It is its own layer from the start,
+   * shown and hidden by opacity alone: it comes the moment the person starts to scroll.
    */
   .th-jump {
-    --th-halo: color-mix(in srgb, var(--bg-surface) 72%, transparent);
-    --glass-drop: var(--drop-chip), 0 0 var(--space-16) var(--space-6) var(--th-halo);
+    --glass-drop: var(--drop-chip);
+    --th-jump-x: 0px;
     position: absolute;
-    bottom: calc(var(--th-dock-h, 0px) + var(--space-12));
-    left: round(down, 50%, 1px);
+    /* The middle of the box's last line, whatever its height: 1 px of edge, 8 of room, 28 of row. */
+    bottom: calc(
+      var(--th-foot-h, 0px) +
+      var(--hair) +
+      var(--space-8) +
+      (var(--h-control-sm) - var(--h-control-xs)) /
+      2
+    );
+    left: calc(round(down, 50%, 1px) + var(--column-w) / 2 + var(--space-12));
     z-index: 1;
     display: inline-flex;
     align-items: center;
@@ -279,7 +287,7 @@
     white-space: nowrap;
     user-select: none;
     cursor: default;
-    translate: var(--half) 0;
+    translate: var(--th-jump-x) 0;
     will-change: opacity, translate;
     transition:
       opacity var(--dur-2) var(--ease-out),
@@ -288,15 +296,37 @@
       color var(--dur-2) var(--ease-out);
     &[data-hidden] {
       opacity: 0;
-      translate: var(--half) calc(var(--space-6) * var(--move));
+      translate: var(--th-jump-x) calc(var(--space-6) * var(--move));
       pointer-events: none;
       transition:
         opacity var(--dur-1) var(--ease-out),
         translate var(--dur-1) var(--ease-out);
     }
     &:active {
-      translate: var(--half) calc(var(--space-2) * var(--move) / 2);
+      translate: var(--th-jump-x) calc(var(--space-2) * var(--move) / 2);
       transition-duration: var(--dur-0);
+    }
+  }
+  /* 168 px at each side of the column: the control's words at the largest text size, and air. */
+  @container thread (width < 1072px) {
+    .th-jump {
+      --th-jump-x: var(--half);
+      bottom: calc(var(--th-dock-h, 0px) + var(--space-12));
+      left: round(down, 50%, 1px);
+    }
+    .th-root::before {
+      content: "";
+      position: absolute;
+      inset: auto var(--scrollbar) 0;
+      z-index: 1;
+      height: calc(var(--th-dock-h, 0px) + var(--space-12) + var(--h-control-xs) + var(--space-32));
+      background: linear-gradient(to bottom, transparent, var(--bg-surface) var(--space-32));
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--dur-2) var(--ease-out);
+    }
+    .th-root[data-away]::before {
+      opacity: 1;
     }
   }
   @media (hover: hover) and (pointer: fine) {
@@ -738,6 +768,15 @@
     &[data-enter] {
       animation: th-rise var(--dur-3) var(--ease-out) both;
     }
+  }
+  /* Who wrote it, when it was not the person. */
+  .th-user-from {
+    padding-inline: var(--space-12);
+    padding-bottom: var(--space-2);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
   }
   @keyframes th-rise {
     from {
@@ -1731,6 +1770,12 @@
       display: none;
     }
   }
+  /* What was asked when the app closed: the fact stands after its two ways on, quiet. */
+  .th-request-closed {
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
   /* What an "always" choice will allow, said on the button itself. */
   .th-scope-text {
     margin-inline-start: var(--space-6);
@@ -1962,12 +2007,13 @@
   /*
    * How a turn ended, at the head of its last line, in the slot where the sign of its work stood,
    * so a thread reads down one edge. A turn that ended well asks for nothing: its mark is in the
-   * quiet ink of the line, and only the one that ended just now is in its own color as it lands.
+   * quiet ink of the line, and only the one that ended just now is in its own color as it lands. One
+   * whose last step did not go through has a dash there instead: it ended, and does not say well.
    */
   .th-ended {
     height: var(--h-control-xs);
     margin-inline-end: var(--space-2);
-    & > [data-state="done"] {
+    & > :is([data-state="done"], [data-state="partly"]) {
       color: inherit;
     }
     & > [data-state="done"][data-landing] {

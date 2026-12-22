@@ -34,7 +34,6 @@ import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import {
   ChatDrop,
   Composer,
-  type ComposerDraft,
   type ComposerHandle,
   type ComposerMessage,
   type FileHit,
@@ -48,7 +47,13 @@ import { Face } from '../motif/face/Face';
 import { Shimmer } from '../motif/indicator/Shimmer';
 import { isPanelOpen, PanelToggle, shell, useHeaderNames, useWhileVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
-import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import {
+  type FileRef,
+  StatusLine,
+  type ThreadActions,
+  ThreadStage,
+  type ThreadSuggestion,
+} from '../thread';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -67,6 +72,9 @@ import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useRoomConversation } from './conversation';
+import { conversationDrafts } from './drafts';
+import { GoalChips } from './goals/GoalChips';
+import { withoutReadings } from './goals/model';
 import { roomState } from './header-state';
 import { arrivalWords, helloOf, isArrival } from './make/hello';
 import { kindOf, LOOKS } from './make/kinds';
@@ -109,6 +117,7 @@ import {
   refusedCredential,
   siteOf,
   withoutAskedStep,
+  withoutLapsedPage,
   withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
@@ -593,6 +602,7 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
           {site !== name && <span className="ag-takeover-site">{site}</span>}
         </h2>
         <p className="ag-takeover-why">{tab.request?.reason ?? title}</p>
+        {tab.request?.lapsed === true && <p className="th-request-closed">{s.closedMeanwhile}</p>}
       </div>
       <div className="ag-takeover-actions">
         <Button
@@ -652,9 +662,6 @@ function Arrival({
 }
 
 // ------------------------------------------------------------- conversation
-
-/** Drafts of every conversation field, by `draftKey`: the large view's fields keep theirs here too. */
-export const conversationDrafts = new Map<string, ComposerDraft>();
 
 /**
  * Three things to hand over first, each sent as it reads: from a folder or an app it was given,
@@ -776,6 +783,7 @@ export function AgentConversationView({
   );
   const asked = takeOverTab !== null && !takeOverTab.held ? takeOverTab : null;
   const standing = asked !== null;
+  const lapsedPage = asked?.request?.lapsed === true;
   // A running step on a page is said by the pill under the page beside it, and it does not
   // count while the person holds a page (the turn waits on them).
   const pageInSight = beside != null || held;
@@ -805,7 +813,10 @@ export function AgentConversationView({
   const shownItems = useMemo(() => {
     const drawn = withoutAskedStep(
       withoutStandingRequest(
-        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        withoutLapsedPage(
+          withoutSaidTwice(withoutMovedQuestions(withoutReadings(items), questions, threadId)),
+          lapsedPage,
+        ),
         standing,
       ),
     ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
@@ -815,7 +826,7 @@ export function AgentConversationView({
     return foldQuietRuns(
       withAsides(withOwnLines(elsewhere, { isReminder: (id) => reminders.has(id) }), turnLive),
     ).items;
-  }, [items, questions, threadId, standing, pageInSight, turnLive, reminders]);
+  }, [items, questions, threadId, standing, lapsedPage, pageInSight, turnLive, reminders]);
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const named = callWords(tool, s);
@@ -932,6 +943,13 @@ export function AgentConversationView({
     (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => {
       if (threadId === null) return;
       void host.call('sessions.answer', { threadId, requestId, answer, via }).catch(fail);
+    },
+    [threadId],
+  );
+  const onSettleLapsed = useCallback<NonNullable<ThreadActions['onSettleLapsed']>>(
+    (requestId, act, answer, via) => {
+      if (threadId === null) return;
+      host.call('sessions.settleLapsed', { threadId, requestId, act, answer, via }).catch(fail);
     },
     [threadId],
   );
@@ -1069,6 +1087,7 @@ export function AgentConversationView({
                   onGo={() => cardIn(anchor.current)?.scrollIntoView({ block: 'center' })}
                 />
                 {threadId !== null && <ContinuingLine threadId={threadId} />}
+                <GoalChips threadId={threadId} />
                 {queueLine && threadId !== null && (
                   <StatusLine
                     state="idle"
@@ -1172,6 +1191,7 @@ export function AgentConversationView({
                 onOpenLink={openExternal}
                 onOpenFile={onOpenFile}
                 onAnswer={onAnswer}
+                onSettleLapsed={onSettleLapsed}
                 onOpenLevel={onOpenLevel}
                 {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
                 loadOutput={loadOutput}

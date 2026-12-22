@@ -119,6 +119,21 @@ export function ThreadNotices() {
               />
               <TurnFooter
                 summary={{
+                  status: 'completed',
+                  durationMs: 2600,
+                  model: 'Demo Swift',
+                  filesChanged: 0,
+                  added: 0,
+                  removed: 0,
+                  error: null,
+                }}
+                turnId="turn-5"
+                answer={() => 'I could not run the command.'}
+                partly
+                latest
+              />
+              <TurnFooter
+                summary={{
                   status: 'interrupted',
                   durationMs: 23_000,
                   model: 'Demo Swift',

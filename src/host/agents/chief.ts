@@ -242,6 +242,10 @@ function askedBy(
       return `its watch on ${origin.app}`;
     case 'presence':
       return 'the app, asking it to greet the person';
+    case 'goal':
+      return 'its plan';
+    case 'code':
+      return 'its work in Code';
   }
 }
 
@@ -337,7 +341,7 @@ export function readBack(input: {
     for (const item of items) {
       if (item.kind !== 'request') continue;
       const how =
-        item.request.state === 'pending'
+        item.request.state === 'pending' || item.request.state === 'lapsed'
           ? 'waiting'
           : item.request.state === 'answered'
             ? 'answered'

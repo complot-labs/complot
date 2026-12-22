@@ -628,6 +628,25 @@ export default defineDomain('agents', {
       },
       spokeFirst: (threadId) => core.greeter.spokeFirst(threadId),
       subscribe: (listener) => core.subscribe(listener),
+      plans: {
+        team: core.teamPort(),
+        addTools: (source) => core.addTools(source),
+        toolsChanged: (agentId) => core.toolsChanged(agentId),
+        addAttention: (source) => core.addAttention(source),
+        attentionMoved: () => core.attentionMoved(),
+        onToolsChange: (hear) => core.onToolsChange(hear),
+        setLines: (lines) => core.setPlanLines(lines),
+        access: (agent) => core.accessOf(agent),
+        createChief: (input) => core.createPrimary(input),
+        create: (draft) => core.create(draft),
+        grantApp: (appId, agentId) => {
+          const grant = { kind: 'agent', agentId } as const;
+          core.apps.grant(appId, grant, true, Date.now());
+          core.appGrantChanged(grantTarget(grant));
+          ctx.emit('appsChanged', core.apps.list());
+        },
+        apps: () => core.apps.list(),
+      },
       watchStopped: (id) => {
         const watch = core.watches.get(id);
         return watch === null || watch.ended !== null ? null : (watch.stopped?.at ?? null);
@@ -659,6 +678,12 @@ export default defineDomain('agents', {
     const registry = new ConnectorRegistry({ now: Date.now, ...registryAddress() });
 
     return {
+      taskAgain: (params) => {
+        const p = obj(params);
+        return guard(() =>
+          core.taskAgain(id(p.id), p.to === null || p.to === undefined ? null : id(p.to, 'to')),
+        );
+      },
       list: () => core.list(),
       get: (params) => core.get(id(obj(params).id)),
       create: (params) => guard(() => core.create(draftOf(params))),

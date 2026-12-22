@@ -139,8 +139,11 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await expect(allow).toBeVisible({ timeout: 30_000 });
     const branch = 'demo-please-approve-the-status-check';
     await expect(page.locator('[data-control="place-branch"]')).toContainText(branch);
-    // The worktree is real: a folder under the data folder, on a branch of the repository.
-    expect(box.git(repo, 'worktree', 'list', '--porcelain')).toContain(`refs/heads/${branch}`);
+    // The worktree is real: a folder under the data folder, on a branch of the repository (its
+    // name is under the box a moment before git has it: the tool does not wait for that).
+    await expect
+      .poll(() => box.git(repo, 'worktree', 'list', '--porcelain'), { timeout: 15_000 })
+      .toContain(`refs/heads/${branch}`);
     expect(existsSync(join(dataDir, 'worktrees'))).toBe(true);
     expect(box.git(repo, 'status', '--porcelain').trim()).toBe('');
     // While the turn waits a file appears in the worktree, as a tool would write it.
@@ -165,11 +168,14 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     await expect(page.getByText('1 queued')).toHaveCount(0);
     await expect(needs).toHaveCount(0);
 
-    // The turn says what it changed on disk, measured between its two snapshots; the thread's
-    // row counts what its worktree holds uncommitted.
+    // The turn says what it changed on disk, measured between its two snapshots; the header counts
+    // what the worktree holds uncommitted, and the thread's row wears the mark of it.
+    const uncommitted = page.locator('.code-head [data-ship="chip"]');
+    const mark = threadRow(page, /approve the status check/).locator('.code-mark');
     const changed = page.locator('.th-footer button', { hasText: '1 file' });
     await expect(changed).toBeVisible({ timeout: 15_000 });
-    await expect(threadRow(page, /approve the status check/).locator('.code-add')).toHaveText('+1');
+    await expect(uncommitted).toHaveText('+1', { timeout: 15_000 });
+    await expect(mark).toHaveCount(1);
     await changed.click();
     // The side panel has a Changes tab: the turn's changes open there, not in the section's own dialog.
     const changes = page.locator('[data-ship="changes"][data-scope="turn"]');
@@ -185,18 +191,21 @@ test('a thread in its own worktree: approval, queue, stop, and everything back a
     // The panel goes back to closed, as the rest of this thread's story has it.
     await page.locator('.code-head').getByRole('button', { name: 'Toggle side panel' }).click();
     await expect(changes).toHaveCount(0);
-    await expect(threadRow(page, /approve the status check/).locator('.code-add')).toHaveCount(0);
+    await expect(uncommitted).toHaveCount(0);
+    await expect(mark).toHaveCount(0);
 
     // A long answer is seen while it streams, and stops when the person says so.
     await send(page, 'Give me the slow answer');
     await expect(page.getByText(/Line 2 of a long answer/)).toBeVisible({ timeout: 30_000 });
-    await expect(sidebar(page).locator('section', { hasText: 'Working' })).toBeVisible();
+    // Its own row says it works, where it has always been in the list.
+    const working = sidebar(page).locator('[data-thread][data-attention="working"]');
+    await expect(working).toHaveCount(1);
     await page.keyboard.press('Control+.');
     await expect(page.getByText('Stopped', { exact: true }).first()).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.getByText(/Line 40 of a long answer/)).toHaveCount(0);
-    await expect(sidebar(page).locator('section', { hasText: 'Working' })).toHaveCount(0);
+    await expect(working).toHaveCount(0);
 
     // The title is renamed where it stands, and the sidebar follows.
     await page.locator('.code-title').dblclick();
@@ -333,7 +342,7 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await page.keyboard.press('Escape');
     await expect(search).toHaveCount(0);
 
-    // What a thread changed in its own worktree shows on its row, and deleting says what is lost.
+    // A thread holds what it changed in its own worktree, and deleting it says what is lost.
     // Its folder is the one on its branch (worktrees made ahead are named before the thread is).
     const blocks = box.git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
     const block = blocks.find((entry) => /^branch refs\/heads\/\S*retry/m.test(entry));

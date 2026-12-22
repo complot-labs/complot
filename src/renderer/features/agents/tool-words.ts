@@ -69,6 +69,9 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'team_status',
     'team_digest',
   ],
+  // The chief's plans, and work handed to Code.
+  plan: ['plan', 'change_plan'],
+  code: ['work_in_code'],
 };
 
 /** Names that say which toolset they belong to without the server in front. */
@@ -88,6 +91,7 @@ const BARE: ReadonlyMap<string, string> = new Map(
             'assign',
             'mention',
             'delegations',
+            'plan',
           ].includes(tool),
       )
       .map((tool) => [tool, toolset] as const),
@@ -187,6 +191,10 @@ export function doingWords(call: OwnCall, s: AgentsStrings): string {
       if (call.tool === 'assign') return s.doingAssign;
       if (call.tool === 'propose_agent' || call.tool === 'propose_team') return s.doingPropose;
       return s.doingAgents;
+    case 'plan':
+      return s.doingPlan;
+    case 'code':
+      return s.doingWorkInCode;
     default:
       return s.actWorking;
   }
@@ -349,6 +357,12 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
     case 'routines.end_routine':
       // Its id or its name; an id is never shown.
       return on(s.didRoutineEnd, ID.test(String(input.id ?? '')) ? null : (input.id ?? input.name));
+    case 'plan.plan':
+      return on(s.didPlan, input.goal);
+    case 'plan.change_plan':
+      return only(s.didChangePlan);
+    case 'code.work_in_code':
+      return on(s.didWorkInCode, input.title ?? input.project);
     case 'agents.team_status':
       return only(s.didTeamStatus);
     case 'agents.team_digest':
@@ -508,6 +522,8 @@ const LEAVES: Readonly<Record<string, string>> = {
   'agents.send_message': 'message',
   'agents.assign': 'delegation',
   'agents.create_agent': 'agentMade',
+  'plan.plan': 'goal',
+  'code.work_in_code': 'codeWork',
 };
 
 /**
@@ -634,12 +650,35 @@ export function refusedCredential(call: CallLike): boolean {
  */
 export function withoutStandingRequest(items: readonly Item[], standing: boolean): readonly Item[] {
   if (!standing) return items;
-  const asking = (item: Item): boolean => {
-    if (item.kind !== 'tool' || item.tool.status !== 'running') return false;
-    const own = ownCall(item.tool.name);
-    return own !== null && own.toolset === 'browser' && own.tool === 'ask_person';
-  };
+  const asking = (item: Item): boolean =>
+    asksPerson(item) && item.kind === 'tool' && item.tool.status === 'running';
   return items.some(asking) ? items.filter((item) => !asking(item)) : items;
+}
+
+/** The step with which the agent asks the person to take over a page. */
+function asksPerson(item: Item): boolean {
+  if (item.kind !== 'tool') return false;
+  const own = ownCall(item.tool.name);
+  return own !== null && own.toolset === 'browser' && own.tool === 'ask_person';
+}
+
+/**
+ * The same for a page asked for before the app was closed: its turn ended with the app and the
+ * ask came back, so neither the step cut short nor "Stopped" under it is drawn while its card
+ * stands. The last turn alone: what came after it moved the conversation on.
+ */
+export function withoutLapsedPage(items: readonly Item[], lapsed: boolean): readonly Item[] {
+  if (!lapsed) return items;
+  const step = items.findLast(asksPerson);
+  const last = items.findLast((item) => item.turnId !== null)?.turnId ?? null;
+  if (step === undefined || last === null || step.turnId !== last) return items;
+  return items.filter(
+    (item) =>
+      item.turnId !== last ||
+      (item !== step &&
+        item.kind !== 'turnEnd' &&
+        !(item.kind === 'notice' && item.notice.code === 'interrupted')),
+  );
 }
 
 /** Words without the mark that leads to a target ("Asked you:" → "Asked you"). */

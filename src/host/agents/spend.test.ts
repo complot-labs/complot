@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentDraft, Memory, RoutineDraft } from '../../shared/agents';
 import type { Thread } from '../../shared/sessions';
 import { BrowserTools } from '../browser/toolset';
+import { codeToolset, planToolset } from '../goals/tools';
 import { offered } from '../tools/schema';
 import type { ToolsetDefinition } from '../tools/types';
 import { repliesToolset } from './drafts';
@@ -56,6 +57,8 @@ const browserOptions = {
   evaluate: false,
 };
 
+const PROJECTS = ['storefront', 'orders-api', 'field-notes'];
+
 /** Every tool an agent with everything on is offered, as its coding tool sends them. */
 function definitions(chief: boolean, creates: 'itself' | 'ask' = 'itself') {
   const browser = new BrowserTools({ core: { onTab: () => () => {} } } as never);
@@ -67,6 +70,14 @@ function definitions(chief: boolean, creates: 'itself' | 'ask' = 'itself') {
     [browser.definition() as never, browserOptions],
     [watchesToolset(nobody) as never, { browser: browserOptions, apps: true }],
     [repliesToolset(nobody) as never, {}],
+    ...(chief
+      ? [
+          [planToolset(nobody) as never, { projects: PROJECTS }] as [
+            ToolsetDefinition<never>,
+            unknown,
+          ],
+        ]
+      : []),
   ];
   const tools = sets.flatMap(([set, raw]) => {
     const options = set.parseOptions(raw);
@@ -97,6 +108,16 @@ describe('the size of the tools', () => {
     // The chief of staff's took 40,676.
     expect(definitions(true, 'itself').size).toBeLessThan(20_000);
     expect(definitions(true, 'ask').size).toBeLessThan(20_000);
+  });
+
+  it('adds little for an agent the person lets work in Code', () => {
+    const set = codeToolset(nobody);
+    const said = set.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.describeFor?.({ projects: PROJECTS }) ?? tool.description,
+      inputSchema: offered(tool.inputSchema),
+    }));
+    expect(JSON.stringify(said).length).toBeLessThan(750);
   });
 
   it('offers names, types, choices and words: the limits are the hub’s to hold', () => {
@@ -157,7 +178,7 @@ describe('the instructions', () => {
       },
       toolsMissing: null,
       memories: { included: [], omitted: 0 },
-      team: team ? { members: [], tools: true, creates: 'itself' } : null,
+      team: team ? { members: [], tools: true, creates: 'itself', plans: true } : null,
     });
 
   it('stay within their budget', () => {

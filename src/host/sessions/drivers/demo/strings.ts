@@ -29,6 +29,8 @@ export const demoStrings = defineStrings({
     deny: 'Deny',
     denyStop: 'Deny and stop',
     question: 'A question',
+    startPlan: 'Start',
+    keepPlanning: 'Keep planning',
     accessToken: 'Access token',
     setUpSandbox: 'Set up the sandbox',
     // A limit in the thread in the words the composer and the usage ring use for it.
@@ -58,6 +60,8 @@ export const demoStrings = defineStrings({
     deny: 'Denegar',
     denyStop: 'Denegar y detener',
     question: 'Una pregunta',
+    startPlan: 'Empezar',
+    keepPlanning: 'Seguir planificando',
     accessToken: 'Token de acceso',
     setUpSandbox: 'Configurar el sandbox',
     limitWarning: 'Límite de 5 horas: 85 % usado',

@@ -7,7 +7,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from '
 import type { Delegation } from '../../../shared/agents';
 import type { FileEntry } from '../../../shared/files';
 import { mediaKindOf } from '../../../shared/media';
-import type { MessageOrigin } from '../../../shared/sessions';
+import { type MessageOrigin, requestStands } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
@@ -45,6 +45,8 @@ import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { Folded } from './Folded';
 import { clock, dayLabel, whenWords } from './format';
+import { CodeWorkCard } from './goals/CodeWorkCard';
+import { GoalCard } from './goals/GoalCard';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
@@ -249,7 +251,9 @@ function PersonMessage({
         : null;
   return (
     <div className="ab-row ab-person" {...runMarks(place)}>
-      {origin?.kind === 'answer' && <span className="ab-caption">{s.answerMarker}</span>}
+      {origin?.kind === 'answer' && origin.again !== true && (
+        <span className="ab-caption">{s.answerMarker}</span>
+      )}
       {origin?.kind === 'room' && <span className="ab-caption">{c.inRoom(origin.room)}</span>}
       {origin === null ? content : <SaidBubble said={said ?? ''} />}
     </div>
@@ -861,6 +865,18 @@ function noticeBody(
           <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
+    case 'goal':
+      return (
+        <AgentAside place={place}>
+          <GoalCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'codeWork':
+      return (
+        <AgentAside place={place}>
+          <CodeWorkCard item={item} fallback={content} />
+        </AgentAside>
+      );
     case 'draft':
       return (
         <AgentAside place={place}>
@@ -903,6 +919,11 @@ function body(
           return <HelloMarker at={row.item.at} />;
         // The app asking the chief to greet: the greeting itself is all that shows.
         case 'presence':
+          return null;
+        // The app waking the chief to read its plan, or an agent with what Code made: the plan
+        // and the work's own card say it, and the agent's words follow.
+        case 'goal':
+        case 'code':
           return null;
         case 'routine':
           return <RoutineMarker row={row} place={place} />;
@@ -952,7 +973,7 @@ function body(
       });
     case 'request':
       // Settled, it is one line in the words it has among the steps: "Allowed once · Open …?".
-      if (row.item.request.state !== 'pending') {
+      if (!requestStands(row.item.request)) {
         return (
           <AgentAside place={place}>
             <SettledAsk item={row.item} />

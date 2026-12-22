@@ -248,6 +248,39 @@ describe('rooms', () => {
     expect(said()[1]?.text).toContain('Here is a short answer');
   }, 30_000);
 
+  it('says in the room what a member goes on with after the app was closed on its request', async () => {
+    const first = await team();
+    const { core, writer, scout, messages } = first;
+    const room = core.createRoom({ name: 'Pair', memberIds: [writer.id, scout.id], hostId: null });
+    await core.postToRoom(room.id, 'approve', [], null);
+    await until(() => core.status.get(writer.id)?.state === 'waiting');
+    const threadId = core.status.get(writer.id)?.threadId as string;
+    expect(messages(room.id).filter((m) => m.kind === 'notice')).toHaveLength(1);
+    cleanup.pop();
+    await first.close();
+
+    const second = await makeCore({ dir: first.harness.dir });
+    cleanup.push(second.dispose);
+    const said = () =>
+      (second.core.roomMessages(room.id, 100, null).messages as RoomMessage[]).slice(2);
+    const requestId = second.sessions.thread({ id: threadId })?.lapsed?.requestId ?? '';
+    await second.sessions.settleLapsed?.({ threadId, requestId, act: 'askAgain', answer: null });
+    const asked = () => second.items(threadId).filter((i) => i.kind === 'request');
+    await until(() => asked().length === 2);
+    const live = asked()[1];
+    second.sessions.answer({
+      threadId,
+      requestId: live?.kind === 'request' ? live.request.id : '',
+      answer: { choiceId: 'allow', text: null, picks: {} },
+    });
+    await until(() => said().some((m) => m.kind === 'message'));
+    // One notice for the new request, none for how the old one ended, and its answer.
+    expect(said()).toMatchObject([
+      { kind: 'notice' },
+      { kind: 'message', agentId: writer.id, text: 'The command ran.' },
+    ]);
+  }, 30_000);
+
   it('points the room to a take-over the member asked for while answering there', async () => {
     let tabs: BrowserTab[] = [];
     const listeners: ((event: BrowserTabEvent) => void)[] = [];

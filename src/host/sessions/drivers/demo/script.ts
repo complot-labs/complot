@@ -81,6 +81,8 @@ export type Step =
       readonly decisions?: boolean;
     }
   | { readonly type: 'question' }
+  /** A plan the person approves before the work starts. */
+  | { readonly type: 'proposal' }
   | { readonly type: 'secret' }
   | { readonly type: 'setup' }
   | { readonly type: 'limit'; readonly reached?: boolean; readonly liftMs?: number }
@@ -128,6 +130,11 @@ export function saidAfterCall(
   switch (tool) {
     // The task's card names the agent and the task: handing it on adds no sentence.
     case 'assign':
+      return '';
+    // The plan is drawn where it was made, and says what changed in it.
+    case 'plan':
+    case 'change_plan':
+    case 'work_in_code':
       return '';
     // The new agent's card names it, its role and its way in: making it adds no sentence.
     case 'create_agent':
@@ -189,14 +196,41 @@ export function saidAfterCall(
 
 /** A `say` line: what the demo answers, word for word (a picture's run says what it found). */
 const SAY = /^\s*say\s+(.+?)\s*$/;
+/** `wait 4000 ms`, `write src/a.ts 30 lines`, `fail with <words>`: a turn of a plan, played whole. */
+const WAIT = /^\s*wait\s+(\d+)\s+ms\s*$/;
+const WRITE = /^\s*write\s+(\S+)\s+(\d+)\s+lines\s*$/;
+const FAIL = /^\s*fail\s+with\s+(.+?)\s*$/;
 
-/** The `call` and `say` lines of a prompt, as steps. */
+/** The `call`, `say`, `wait`, `write` and `fail` lines of a prompt, as steps; `\n` in `say` is a line break. */
 export function callSteps(prompt: string): Step[] {
   const steps: Step[] = [];
   for (const line of prompt.split(/\r?\n/)) {
     const said = SAY.exec(line);
     if (said !== null) {
-      steps.push({ type: 'text', text: said[1] ?? '' });
+      steps.push({ type: 'text', text: (said[1] ?? '').replaceAll('\\n', '\n') });
+      continue;
+    }
+    const wait = WAIT.exec(line);
+    if (wait !== null) {
+      steps.push({ type: 'pause', ms: Number(wait[1]) });
+      continue;
+    }
+    const failed = FAIL.exec(line);
+    if (failed !== null) {
+      steps.push({ type: 'fail', error: failed[1] ?? '' });
+      continue;
+    }
+    const wrote = WRITE.exec(line);
+    if (wrote !== null) {
+      const lines = Array.from(
+        { length: Number(wrote[2]) },
+        (_, at) => `export const line${at + 1} = ${at + 1};`,
+      );
+      steps.push(
+        make(`write-${steps.length + 1}`, wrote[1] ?? '', () =>
+          Buffer.from(`${lines.join('\n')}\n`),
+        ),
+      );
       continue;
     }
     const match = CALL.exec(line);
@@ -599,7 +633,36 @@ const FIRST_ANSWERS: readonly (readonly [string, string])[] = [
   ['Preséntate en una o dos frases', 'Hola. ¿Con qué empiezo?'],
 ];
 
-export function scriptFor(prompt: string): Step[] {
+/** What the app says in front of the person's words, one paragraph each: never read as theirs. */
+const FROM_APP = /^\(From the app: [^\n]*\)\n\n/;
+
+/**
+ * Asked to ask again what it was asking when the app closed: it asks it anew, as a tool does; an
+ * answer or other words of the person go on as any message.
+ */
+function askedAgain(note: string): Step | null {
+  if (!note.includes('not a permission')) return null;
+  const command = /[«¿](?:Run|Ejecutar) ([^?»]+)\?»/.exec(note)?.[1];
+  if (command !== undefined) return { type: 'approval', id: 'approval-again', command };
+  if (note.includes(PROPOSAL_TITLE)) return { type: 'proposal' };
+  return { type: 'question' };
+}
+
+/** The plan the demo tool puts to the person. */
+export const PROPOSAL_TITLE = 'Cache the product pictures';
+export const PROPOSAL = `1. Keep each picture once, under the hash of its contents
+2. Serve the small size in the list and the full one on the product page
+3. Drop what no page has asked for in 30 days
+
+The first visit after a release stays as slow as it is today.`;
+
+export function scriptFor(message: string): Step[] {
+  let prompt = message;
+  for (let note = FROM_APP.exec(prompt); note !== null; note = FROM_APP.exec(prompt)) {
+    const again = askedAgain(note[0]);
+    if (again !== null) return [again];
+    prompt = prompt.slice(note[0].length);
+  }
   // The chief speaks first: a hello written only from the facts it was given.
   const greeting = demoGreeting(prompt);
   if (greeting !== null) return [{ type: 'text', text: greeting }];
@@ -673,6 +736,7 @@ export function scriptFor(prompt: string): Step[] {
     return [{ type: 'approval', id: 'approval-1', command: 'git status' }];
   }
   if (has('question')) return [{ type: 'question' }];
+  if (has('propose')) return [{ type: 'proposal' }];
   if (has('decide')) {
     return [{ type: 'approval', id: 'approval-1', command: 'npm install', decisions: true }];
   }
