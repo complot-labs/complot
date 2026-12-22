@@ -17,6 +17,12 @@ const STILL_QUALITY = 90;
  * hangs or is never painted must not leave the page over the app's surface.
  */
 export const STILL_MS = 600;
+/**
+ * A page whose box went is hidden at once, and leaves the window this much later: one whose tab
+ * only went to stand somewhere else is given its new box within the same moment, and taking it to
+ * its hidden window and back costs more than everything else in the move.
+ */
+export const LINGER_MS = 120;
 
 interface Cover {
   covered: boolean;
@@ -39,6 +45,8 @@ export class ViewsPort {
   /** Tabs asked to take the keyboard before they were on screen. */
   readonly #focusWanted = new Set<string>();
   readonly #covers = new Map<string, Cover>();
+  /** Pages without a box, hidden and about to leave the window. */
+  readonly #leaving = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #send = (message: MainToViews): void => this.#port.postMessage(message);
   readonly #layer: StageLayer;
   /** The pointer over a Code thread's side panel page, and the page it is on. */
@@ -93,11 +101,13 @@ export class ViewsPort {
     this.#previews.stopAll(this.#send);
     this.#layer.dispose();
     this.#sideLayer.dispose();
-    for (const tabId of this.#placed) {
+    for (const timer of this.#leaving.values()) clearTimeout(timer);
+    for (const tabId of [...this.#placed, ...this.#leaving.keys()]) {
       this.#engine.find(tabId)?.setLiveVisible(true);
       this.#engine.place(tabId, null);
     }
     this.#placed.clear();
+    this.#leaving.clear();
     this.#focusWanted.clear();
     this.#port.close();
   }
@@ -185,12 +195,23 @@ export class ViewsPort {
     const tab = this.#engine.find(tabId);
     if (tab === undefined) return;
     if (rect !== null) tab.setRadius(radius);
+    const had = this.#placed.has(tabId);
     if (rect === null) this.#placed.delete(tabId);
     else this.#placed.add(tabId);
     const focus = rect !== null && this.#focusWanted.delete(tabId);
     // Off screen nobody can act on it: the hold on the person's input goes with the place.
     tab.setReadOnly(rect !== null && readOnly);
-    this.#engine.place(tabId, rect, rest, foot);
+    const leaving = this.#leaving.get(tabId);
+    if (rect === null && !rest && (had || leaving !== undefined)) {
+      if (leaving === undefined) this.#leave(tabId);
+    } else {
+      if (leaving !== undefined) {
+        clearTimeout(leaving);
+        this.#leaving.delete(tabId);
+        tab.setLiveVisible(true);
+      }
+      this.#engine.place(tabId, rect, rest, foot);
+    }
     if (focus) tab.focus();
 
     const cover = this.#covers.get(tabId) ?? { covered: false, token: 0, deadline: null };
@@ -201,7 +222,7 @@ export class ViewsPort {
     const token = ++cover.token;
     clearDeadline(cover);
     if (!wantCover) {
-      tab.setLiveVisible(true);
+      if (rect !== null) tab.setLiveVisible(true);
       this.#send({ type: 'still', tabId, token, dataUrl: null });
       return;
     }
@@ -218,6 +239,19 @@ export class ViewsPort {
       const dataUrl = `data:image/jpeg;base64,${image.toJPEG(STILL_QUALITY).toString('base64')}`;
       this.#send({ type: 'still', tabId, token, dataUrl });
     });
+  }
+
+  /** Its box went: nothing of it is seen from now on, and a moment later it leaves the window. */
+  #leave(tabId: string): void {
+    this.#engine.find(tabId)?.setLiveVisible(false);
+    this.#leaving.set(
+      tabId,
+      setTimeout(() => {
+        this.#leaving.delete(tabId);
+        this.#engine.place(tabId, null);
+        this.#engine.find(tabId)?.setLiveVisible(true);
+      }, LINGER_MS),
+    );
   }
 
   /** The covered live view gives way: its still is painted, or it is late or will never come. */
