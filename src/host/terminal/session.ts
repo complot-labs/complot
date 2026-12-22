@@ -380,6 +380,12 @@ export class TerminalSession {
       // The shell echoes what was typed after this write: the text is read from the screen then.
       this.#echoAt = this.#inputAt;
       this.#startCommand('');
+    } else if (data.includes('\u0003') && this.#guessed && this.#command?.text === null) {
+      // Stopped before the shell said it took the line: it may have thrown the line away and be
+      // at the same prompt still. A command that does run is told by its own mark.
+      this.#echoAt = null;
+      this.#dropCommand();
+      this.#state = 'input';
     }
     if (data.includes('\r')) this.#signal({ type: 'entered' });
     this.#pty.write(data);

@@ -145,6 +145,8 @@ interface Live {
   checkedAt: number;
   /** A shell's foreground command, once it has run for a moment. */
   command: string | null;
+  /** The same as the shell said it last: it may read it in pieces. */
+  running: string;
   commandTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -569,6 +571,7 @@ export class DeskService implements DeskWaits {
       servePrinted: '',
       checkedAt: 0,
       command: null,
+      running: '',
       commandTimer: null,
     };
     entry.live = live;
@@ -1008,6 +1011,7 @@ export class DeskService implements DeskWaits {
       if (live.commandTimer !== null) clearTimeout(live.commandTimer);
       live.commandTimer = null;
       live.command = null;
+      live.running = '';
       // What it served ended with it.
       this.#stopServing(live);
       live.reader.command(false);
@@ -1016,12 +1020,18 @@ export class DeskService implements DeskWaits {
     }
     // A server that answers is up, not at work.
     live.reader.command(live.serves === null);
-    const name = oneLine(command, MAX_NAME);
-    if (name === '' || live.command !== null || live.commandTimer !== null) return;
+    live.running = oneLine(command, MAX_NAME);
+    if (live.command !== null) {
+      if (live.running === '' || live.running === live.command) return;
+      live.command = live.running;
+      this.#publish(entry);
+      return;
+    }
+    if (live.commandTimer !== null) return;
     live.commandTimer = setTimeout(() => {
       live.commandTimer = null;
       if (entry.live !== live) return;
-      live.command = name;
+      live.command = live.running || null;
       this.#publish(entry);
     }, COMMAND_NAME_MS);
   }

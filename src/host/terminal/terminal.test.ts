@@ -364,6 +364,15 @@ describe('terminal sessions (real shells)', () => {
     expect(h.info(info.id).urls).toEqual(['http://localhost:5199/']);
   }, 90_000);
 
+  it('reads a command line wider than the rows, in a shell that does not report it', async () => {
+    const h = harness({ shell: 'cmd' });
+    const { id } = await h.open({ cols: 30, rows: 20 });
+    const command = 'ping -n 60 127.0.0.1 -w 4000 -l 32 -i 128 -4';
+    h.service.write(id, `${command}\r`);
+    await waitFor(() => (h.info(id).command?.text ?? null) !== null, 10_000, 'the command');
+    expect(h.info(id).command?.text).toBe(command);
+  }, 60_000);
+
   it('takes local addresses from output, never from the command line being typed', async () => {
     const h = harness();
     const { id } = await h.open({ cols: 100, rows: 30 });

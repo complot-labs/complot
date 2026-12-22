@@ -1,8 +1,11 @@
+import { execFile } from 'node:child_process';
+import { join } from 'node:path';
 import type { DeskServes } from '../../shared/desk';
 import { portsInUrls } from '../../shared/expo';
 import { portOf } from '../../shared/preview';
 import { detectProject, serves as servesExpo } from '../device';
-import { ancestry, listeningPorts, namedProcesses, probe } from '../preview/ports';
+import { ancestry, listeningPorts, parseNamedProcesses, probe } from '../preview/ports';
+import type { ProcessRow } from '../terminal/processes';
 
 /**
  * What a terminal's running command serves on this computer: only what answers, and only when the
@@ -26,12 +29,45 @@ export interface ServesLook {
   readonly metro: boolean;
 }
 
+const POWERSHELL = join(
+  process.env.SystemRoot ?? 'C:\\Windows',
+  'System32',
+  'WindowsPowerShell',
+  'v1.0',
+  'powershell.exe',
+);
+
+/**
+ * A process and the ones above it, up to `until`: asked one by one. The whole table took three
+ * times as long (5.3 s against 1.6 s with this computer at work, 2026-12-22).
+ */
+function processesUpTo(pid: number, until: number): Promise<ProcessRow[]> {
+  const script = [
+    `$id = ${pid}`,
+    'for ($i = 0; $i -lt 32 -and $id -gt 0; $i++) {',
+    '  $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id"',
+    '  if ($null -eq $p) { break }',
+    '  "{0} {1} {2} {3}" -f $p.ProcessId, $p.ParentProcessId, ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds(), $p.Name',
+    `  if ($id -eq ${until}) { break }`,
+    '  $id = $p.ParentProcessId',
+    '}',
+  ].join('\n');
+  return new Promise((resolve) => {
+    execFile(
+      POWERSHELL,
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 30_000 },
+      (error, stdout) => resolve(error ? [] : parseNamedProcesses(stdout)),
+    );
+  });
+}
+
 /** Whether the process that holds a port descends from `pid`; null when that cannot be read. */
 async function holds(pid: number, port: number): Promise<boolean | null> {
   const holder = (await listeningPorts()).find((item) => item.port === port);
   if (holder === undefined) return null;
   if (holder.pid === pid) return true;
-  const rows = await namedProcesses();
+  const rows = await processesUpTo(holder.pid, pid);
   if (rows.length === 0) return null;
   return ancestry(holder.pid, new Map(rows.map((row) => [row.pid, row]))).includes(pid);
 }
