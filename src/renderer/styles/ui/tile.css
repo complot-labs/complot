@@ -1,0 +1,241 @@
+/*
+ * What a person attaches, as a tile (ui/Tile.tsx; docs/design.md §5.5): the same in the row over
+ * the text of the message box and over the bubble of the sent message. 64 px tall, the kit's
+ * card corner, one hairline over it. A picture is a square; any other file is as tall and as
+ * wide as its name needs.
+ */
+@layer components {
+  .ui-tile {
+    --tile: calc(var(--space-32) * 2);
+    --tile-r: calc(var(--r-lg) * var(--smooth-k));
+    position: relative;
+    display: block;
+    flex: none;
+    height: var(--tile);
+    min-width: 0;
+    max-width: 100%;
+    /* It arrives once, where it will stay: a fade, and a small growth on the kit's spring. */
+    &[data-enter] {
+      animation:
+        ui-tile-fade var(--dur-open) var(--ease-out),
+        ui-tile-settle var(--dur-grow) var(--spring-snap);
+    }
+    &[data-kind="picture"] {
+      width: var(--tile);
+    }
+  }
+  @keyframes ui-tile-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes ui-tile-settle {
+    from {
+      scale: calc(1 - 0.14 * var(--move));
+    }
+  }
+
+  .ui-tile-face {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--tile-r);
+    corner-shape: squircle;
+    background: var(--fill-1);
+    color: var(--text-2);
+    text-align: start;
+    cursor: zoom-in;
+    & > * {
+      grid-area: 1 / 1;
+    }
+    /* The edge, over whatever the picture is: a dark one on a dark box still has a shape. */
+    &::after {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      corner-shape: inherit;
+      box-shadow: inset 0 0 0 var(--hair) var(--line-strong);
+      content: "";
+      pointer-events: none;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  .ui-tile-still {
+    cursor: default;
+  }
+
+  /* ── A picture ────────────────────────────────────────────────────────── */
+  .ui-tile-picture {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    opacity: 0;
+    /* The picture comes in over its tile, which is already in its place. */
+    transition: opacity var(--dur-2) var(--ease-out);
+    &[data-shown] {
+      opacity: 1;
+    }
+    &[data-plate="light"] {
+      background: var(--plate-light);
+    }
+    &[data-plate="dark"] {
+      background: var(--plate-dark);
+    }
+    & > img {
+      display: block;
+      min-height: 0;
+      max-width: 100%;
+      max-height: 100%;
+    }
+    &[data-fit="cover"] > img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    /* A phone's screen, a long page: from near its top, where it says what it is. */
+    &[data-focus="top"] > img {
+      object-position: 50% 12%;
+    }
+    &[data-fit="whole"] > img {
+      width: 100%;
+      height: 100%;
+      padding: var(--space-8);
+      object-fit: contain;
+    }
+  }
+  /* On its way: nothing for a moment (most take none), then a quiet sign that it is coming. */
+  .ui-tile-wait {
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    transition: opacity var(--dur-2) var(--ease-out) var(--dur-3);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  /*
+   * What is written over a picture: its own dark body and light ink in both modes, because what is
+   * under it is the picture's and not the app's.
+   */
+  .ui-tile-play,
+  .ui-tile-length,
+  .ui-tile-remove {
+    background: var(--over-picture);
+    color: var(--on-picture);
+  }
+  .ui-tile-play {
+    display: grid;
+    place-items: center;
+    width: var(--h-control-xs);
+    height: var(--h-control-xs);
+    border-radius: var(--r-full);
+  }
+  .ui-tile-length {
+    place-self: end;
+    margin: var(--space-4);
+    padding-inline: var(--space-4);
+    border-radius: var(--r-xs);
+    font-size: var(--type-micro);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--type-micro-line);
+  }
+
+  /* ── Any other file ───────────────────────────────────────────────────── */
+  .ui-tile[data-kind="file"] > .ui-tile-face {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    width: auto;
+    max-width: calc(var(--tile) * 3.5);
+    padding-inline: var(--space-12) var(--space-16);
+    cursor: default;
+  }
+  button.ui-tile-face {
+    transition: background-color var(--dur-2) var(--ease-out);
+  }
+  .ui-tile-glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--h-control);
+    height: var(--h-control);
+    border-radius: var(--r-sm);
+    background: var(--fill-2);
+    color: var(--text-2);
+  }
+  .ui-tile-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ui-tile-name,
+  .ui-tile-kind {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ui-tile-name {
+    color: var(--text);
+    font-size: var(--type-ui);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-ui-line);
+  }
+  .ui-tile-kind {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+  }
+
+  /* ── The cross on the corner: under the pointer, or with the keyboard's focus in the tile ── */
+  .ui-tile-remove {
+    position: absolute;
+    top: var(--space-4);
+    right: var(--space-4);
+    display: grid;
+    place-items: center;
+    width: var(--icon-lg);
+    height: var(--icon-lg);
+    border-radius: var(--r-full);
+    opacity: 0;
+    cursor: default;
+    /* Drawn at 20 px, taken at 28: the corner is easy to hit. */
+    &::before {
+      position: absolute;
+      inset: calc(-1 * var(--space-4));
+      border-radius: inherit;
+      content: "";
+    }
+    &:active {
+      scale: calc(1 - 0.06 * var(--move));
+    }
+    .ui-tile:has(:focus-visible) > & {
+      opacity: 1;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ui-tile:hover > .ui-tile-remove {
+      opacity: 1;
+    }
+    .ui-tile-remove:hover {
+      background: var(--over-picture-strong);
+    }
+    .ui-tile[data-kind="file"] > button.ui-tile-face:hover {
+      background: var(--fill-2);
+      transition-duration: var(--dur-0);
+    }
+  }
+  @media (hover: none) {
+    .ui-tile-remove {
+      opacity: 1;
+    }
+  }
+}

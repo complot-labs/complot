@@ -136,6 +136,11 @@ export function tileOf(chip: ComposerChip): string | null {
   return chip.kind === 'file' && !chip.folder ? (chip.clip?.thumb ?? null) : null;
 }
 
+/** A clip whose frame could be read: its tile says that it plays, and for how long. */
+export function isClip(chip: ComposerChip): boolean {
+  return chip.kind === 'file' && chip.clip !== undefined && pictureOf(chip) === null;
+}
+
 /** A clip's length as a player writes it: `0:07`, `12:30`, `1:02:03`. */
 export function clipLength(seconds: number): string {
   const whole = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));

@@ -237,7 +237,7 @@ const row = (title: string | RegExp) =>
  * for the reader: the timeline draws only the rows near the screen, so footers cannot be counted.
  */
 const ended = async (_count: number): Promise<void> => {
-  const busy = page.locator('.code-main .th-status-state');
+  const busy = page.locator('.code-main [data-control="stop"]');
   await busy
     .first()
     .waitFor({ timeout: 6000 })
@@ -448,7 +448,7 @@ await act('states', async () => {
   await rest();
   await shot('c01-waiting-request');
   await send('Then tell me what changed');
-  await page.locator('.th-status-state').first().waitFor({ timeout: 10_000 });
+  await page.locator('.th-status-word').first().waitFor({ timeout: 10_000 });
   await page.waitForTimeout(600);
   await rest();
   await shot('c02-queued-chip');

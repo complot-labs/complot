@@ -38,6 +38,16 @@ export interface PlaceRowProps extends ComposerPlace {
 /** Below this width the access controls are their glyphs (docs/design.md §6, `xs`). */
 const NARROW = 420;
 
+/** The longest path a tooltip says on one line. */
+const PATH_MAX = 38;
+
+/** A path on one line: its beginning and its end, which say which folder it is. */
+function oneLine(path: string): string {
+  if (path.length <= PATH_MAX) return path;
+  const tail = Math.ceil(PATH_MAX * 0.64);
+  return `${path.slice(0, PATH_MAX - tail - 1)}…${path.slice(-tail)}`;
+}
+
 function useNarrow(element: RefObject<HTMLElement | null>): boolean {
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
@@ -69,7 +79,8 @@ function Word({ icon, label }: { readonly icon: IconName; readonly label: string
  * beside the Git button. At the end, what is used less than the line above: the tool's access
  * controls; then, once it is worth knowing, how much of the tool's context the conversation takes,
  * in words (a ring is the plan's use, at the sidebar's foot, and nothing else).
- * Only what is real is drawn.
+ * Only what is real is drawn. Under it is the window's edge and over it the box, so a tooltip of
+ * the row opens beside it, on the side where nothing is written.
  */
 export function PlaceRow({
   project,
@@ -95,7 +106,7 @@ export function PlaceRow({
           (onOpenFolder === undefined ? (
             <Word icon="folder" label={project.name} />
           ) : (
-            <Tooltip label={project.folder} side="top">
+            <Tooltip label={oneLine(project.folder)} side="left">
               <ChevronControl
                 size={24}
                 icon="folder"
@@ -111,7 +122,7 @@ export function PlaceRow({
           (onTogglePanel === undefined ? (
             <Word icon={branchGlyph} label={branch.name} />
           ) : (
-            <Tooltip label={panelOpen ? s.closePanel : s.openPanel} side="top">
+            <Tooltip label={panelOpen ? s.closePanel : s.openPanel} side="right">
               <ChevronControl
                 size={24}
                 icon={branchGlyph}
@@ -133,10 +144,11 @@ export function PlaceRow({
               index={index}
               level={narrow ? 2 : 0}
               scope={scope}
+              tipSide="left"
               {...(anchor === undefined ? {} : { anchor, align: 'end' as const })}
             />
           ))}
-        <ContextWord reading={reading} />
+        <ContextWord reading={reading} tipSide="right" />
       </div>
     </div>
   );

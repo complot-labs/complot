@@ -10,16 +10,18 @@
  */
 import { Collapsible } from '@base-ui/react/collapsible';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
-import type { ToolCall } from '../../../../shared/sessions';
+import type { Item, ToolCall } from '../../../../shared/sessions';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { GroupMedia, type TimelineRow, type WorkNode, WorkRow } from '../../thread';
+import { useCalm } from '../../thread/calm';
 import { useThread } from '../../thread/context';
 import { formatDuration } from '../../thread/format';
 import { useTextOf } from '../../thread/live';
 import { WorkingIndicator } from '../../thread/motif';
 import { useToggle } from '../../thread/open-state';
-import { Elapsed } from '../../thread/Work';
+import { signOf } from '../../thread/phase';
+import { TurnClock } from '../../thread/Work';
 import { setStepNow } from '../activity';
 import { useRoom } from '../room-context';
 import { type AgentsStrings, agentsStrings } from '../strings';
@@ -428,37 +430,59 @@ function LiveSteps({ row }: { readonly row: WorkRowData }) {
           <span className="th-row-name">{r.stepsBehind(finished.length)}</span>
         </Collapsible.Trigger>
       ) : (
-        <LiveLine doing={doing} since={since} count={finished.length} opens={finished.length > 0} />
+        <LiveLine
+          doing={doing}
+          item={active?.node.item ?? null}
+          since={row.since ?? since}
+          count={finished.length}
+        />
       )}
       <GroupMedia nodes={row.nodes} />
     </Collapsible.Root>
   );
 }
 
+/**
+ * The line of a turn under way, in the order it has in Code: the sign, the turn's clock, the
+ * steps already done, and last the one thing that changes, what the agent does now.
+ */
 function LiveLine({
   doing,
+  item,
   since,
   count,
-  opens,
 }: {
   readonly doing: string;
+  readonly item: Item | null;
   readonly since: number | null;
   readonly count: number;
-  readonly opens: boolean;
 }) {
   const r = useStrings(readingStrings);
+  const now = useCalm({ doing, sign: signOf(item) }, doing);
   const parts = (
     <>
       <span className="th-row-lead">
-        <WorkingIndicator />
+        <WorkingIndicator pattern={now.value.sign} />
       </span>
-      <span className="th-row-name">{doing}</span>
-      {count > 0 && <span className="th-row-note">{r.stepsBehind(count)}</span>}
+      {since !== null && (
+        <>
+          <TurnClock since={since} />
+          <i aria-hidden="true">·</i>
+        </>
+      )}
+      {count > 0 && (
+        <>
+          <span className="th-row-note">{r.stepsBehind(count)}</span>
+          <i aria-hidden="true">·</i>
+        </>
+      )}
+      <span key={now.key} className="th-now">
+        <span className="th-row-name">{now.value.doing}</span>
+      </span>
       <span className="th-row-fill" />
-      {since !== null && <Elapsed since={since} />}
     </>
   );
-  if (!opens) {
+  if (count === 0) {
     return (
       <div className="th-row" role="status" data-doing="">
         {parts}

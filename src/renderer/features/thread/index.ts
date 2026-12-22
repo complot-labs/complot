@@ -50,6 +50,7 @@ export {
 } from './Timeline';
 export { TurnFooter, type TurnFooterProps } from './TurnFooter';
 export { UserAttachments, UserMessage, type UserMessageProps } from './UserMessage';
+export { WaitingChip, type WaitingChipProps } from './Waiting';
 export {
   WorkGroup,
   type WorkGroupProps,

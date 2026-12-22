@@ -249,6 +249,28 @@ describe('buildRows', () => {
     ]);
   });
 
+  it('keeps the line of a folded turn under the answer it writes, where its footer will stand', () => {
+    const asked = user('u', 't');
+    const items = [asked, tool('a', 't'), text('x', 't', 'So far', true)];
+    const rows = buildRows(items, { running: true, foldWork: true });
+    expect(kinds(rows)).toEqual(['user', 'work', 'text', 'working']);
+    expect(rows.at(-1)).toMatchObject({ writing: true, since: asked.at });
+    expect(gapBefore('text', 'working')).toBe(gapBefore('text', 'footer'));
+    // Not folded (an agent's room), the words that arrive are the sign.
+    expect(kinds(buildRows(items, { running: true }))).toEqual(['user', 'work', 'text']);
+  });
+
+  it('counts a running turn from the message that began it, on its newest row alone', () => {
+    const first = user('u', 't');
+    const items = [first, tool('a', 't'), text('x', 't', 'Now the tests.'), tool('b', 't')];
+    const works = buildRows(items, { running: true, foldWork: true }).filter(
+      (row) => row.kind === 'work',
+    );
+    expect(works.map((row) => row.since)).toEqual([null, first.at]);
+    const ended = buildRows(items, { running: false, foldWork: true });
+    expect(ended.every((row) => row.kind !== 'work' || row.since === null)).toBe(true);
+  });
+
   it('folds a run of notices into one row and never folds one the person must act on', () => {
     const rows = buildRows(
       [
