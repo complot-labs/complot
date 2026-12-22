@@ -12,6 +12,7 @@ import {
   nextPinned,
   PIN_SLACK,
   rowAt,
+  startsAt,
   tailRange,
   visibleRange,
 } from './pinning';
@@ -360,6 +361,21 @@ describe('snapToWord', () => {
     expect(snapToWord('x'.repeat(100), 10)).toBe(10);
     expect(snapToWord('hello', 0)).toBe(0);
     expect(snapToWord('hello', 9)).toBe(5);
+  });
+});
+
+describe('where a view that appears stands', () => {
+  const row = { key: 'user:u4', offset: 12 };
+
+  it('is the row it was left at, or its end when it was there', () => {
+    expect(startsAt({ pinned: false, anchor: row }, false)).toBe(row);
+    expect(startsAt({ pinned: true, anchor: row }, false)).toBeNull();
+    expect(startsAt({ pinned: false, anchor: null }, false)).toBeNull();
+  });
+
+  it('is its end each time for a conversation that opens at what was said last', () => {
+    // Beside the page: he had been at the top of it once, and had written twice since.
+    expect(startsAt({ pinned: false, anchor: row }, true)).toBeNull();
   });
 });
 

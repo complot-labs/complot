@@ -613,7 +613,7 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
     case 'failed':
       // At its plan's limit the same message would fail again: it goes on when the limit lifts.
       return lifts === null
-        ? act(s.tryAgain, () => tryAgain(id))
+        ? act(s.retry, () => tryAgain(id))
         : act(limits.continueAt(clockText(lifts, Date.now(), language)), () =>
             continueAt(id, lifts),
           );
