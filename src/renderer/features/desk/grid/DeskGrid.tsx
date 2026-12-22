@@ -222,6 +222,8 @@ export function DeskGrid(props: DeskGridProps) {
       ...(by === null ? {} : by),
     });
     carried.current = null;
+    // A hand may have left them elsewhere, which React does not know of.
+    placeGutters(gutters.current, scene);
     gridRoom.set(scene.room);
   }, [scene, mover]);
 
@@ -484,10 +486,7 @@ export function DeskGrid(props: DeskGridProps) {
     const before = last.current as Scene;
     last.current = next;
     mover.go(stepsOf(before, next), { ms, easing: easeMove(), live: ms === 0 });
-    for (const gutter of next.gutters) {
-      const element = gutters.current.get(gutterKey(gutter));
-      if (element !== undefined) Object.assign(element.style, boxStyle(gutter));
-    }
+    placeGutters(gutters.current, next);
   };
 
   const pull = (gutter: Gutter, event: React.PointerEvent<HTMLElement>): void => {
@@ -757,6 +756,13 @@ function landingIn(scene: Scene, aim: Aim): Box | null {
   if ('page' in aim) return scene.layout.pages.length === 0 ? { x: 0, y: 0, ...scene.room } : null;
   const box = scene.shown.has(aim.leaf) ? scene.boxes.get(aim.leaf) : undefined;
   return box === undefined ? null : landingBox(box, aim.zone);
+}
+
+function placeGutters(elements: ReadonlyMap<string, HTMLElement>, { gutters }: Scene): void {
+  for (const gutter of gutters) {
+    const element = elements.get(gutterKey(gutter));
+    if (element !== undefined) Object.assign(element.style, boxStyle(gutter));
+  }
 }
 
 const gutterKey = (gutter: Gutter): string => `${gutter.path.join('.')}-${gutter.at}-${gutter.dir}`;
