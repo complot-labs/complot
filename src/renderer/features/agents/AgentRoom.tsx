@@ -2,8 +2,17 @@
  * An agent's room: its header, its conversation in bubbles, the line that says
  * what it is doing, and the composer.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Agent, AgentConversation, AgentStatus, AgentTool } from '../../../shared/agents';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { Agent, AgentConversation, AgentStatus } from '../../../shared/agents';
 import type { BrowserTab } from '../../../shared/browser';
 import type {
   Item,
@@ -20,9 +29,9 @@ import { Button } from '../../ui/Button';
 import { ChevronControl } from '../../ui/ChevronControl';
 import { confirm } from '../../ui/ConfirmDialog';
 import { EmptyState } from '../../ui/EmptyState';
+import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
-import { PageThumb } from '../browser/PageThumb';
 import {
   ChatDrop,
   Composer,
@@ -37,31 +46,33 @@ import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued } from '../composer/host-queue';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
-import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
+import { isPanelOpen, PanelToggle, shell, useHeaderNames, useSectionVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
 import { AgentFace } from './AgentFace';
+import { AgentMenuItems } from './AgentMenu';
 import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
 import { useStepNow, workingWords } from './activity';
 import { useApps } from './apps';
 import { renderBubbleRow } from './Bubbles';
+import { asksFor } from './catalog/asks/families';
+import { askStrings } from './catalog/asks/strings';
+import { serviceOf, titleOf } from './catalog/parts';
 import { useJump } from './chief/jump';
 import { LeadMark } from './chief/mark';
 import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useRoomConversation } from './conversation';
-import { headerState } from './header-state';
-import {
-  faceStateOf,
-  retryOf,
-  type Suggestion,
-  suggestionsFor,
-  withoutMovedQuestions,
-} from './model';
+import { roomState } from './header-state';
+import { arrivalWords, helloOf, isArrival } from './make/hello';
+import { kindOf, LOOKS } from './make/kinds';
+import { firstAsks } from './make/propose';
+import { makeStrings } from './make/strings';
+import { faceStateOf, folderLeaf, retryOf, withoutMovedQuestions } from './model';
 import { nameOf as pageName } from './panel/pages';
 import {
   askOfQuestions,
@@ -86,18 +97,11 @@ import { useRoutines } from './routines';
 import { AgentTimeline, useAgentOnScreen } from './services';
 import { siteName } from './sites';
 import { openStage } from './stage/stage';
-import {
-  chooseThread,
-  focusDetails,
-  type PanelTab,
-  shownConversation,
-  showPanelTab,
-  useAgents,
-} from './store';
+import { chooseThread, focusDetails, shownConversation, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
 import { agentTabsNow, useAgentTab, useAgentTabsKept, useHolding } from './tabs';
-import { useTeam } from './team';
+import { openAt, useTeam } from './team';
 import {
   callSaid,
   callWords,
@@ -228,6 +232,8 @@ function ConversationSwitcher({
 const NAMED_FROM = 600;
 /** Under this width the character alone says the state: the words beside the name step out. */
 const STATE_FROM = 420;
+/** Under this width the brief is its glyph. */
+const BRIEF_FROM = 720;
 
 function levelFor(width: number): RowLevel {
   if (width >= 680) return 0;
@@ -235,6 +241,10 @@ function levelFor(width: number): RowLevel {
   return 3;
 }
 
+/**
+ * The head of an agent's room, over the conversation and its side panel alike, as a thread's is
+ * in Code: whose room it is on the left, what it runs on and what can be done on the right.
+ */
 function RoomHeader({
   agent,
   status,
@@ -251,7 +261,7 @@ function RoomHeader({
   const language = useLanguage();
   // The agent's name is written in this header, so the title bar's path does not write it again.
   useHeaderNames('agents');
-  const { providers, panelTab } = useAgents();
+  const { providers } = useAgents();
   const { briefings } = useTeam();
   const writing = Object.values(briefings).some((briefing) => briefing.state === 'writing');
   const [asking, setAsking] = useState(false);
@@ -262,7 +272,6 @@ function RoomHeader({
       .catch(fail)
       .finally(() => setAsking(false));
   };
-  const panelOpen = usePanelOpen();
   const head = useRef<HTMLElement>(null);
   const who = useRef<HTMLDivElement>(null);
   const model = useRef<HTMLSpanElement>(null);
@@ -282,15 +291,6 @@ function RoomHeader({
     return () => observer.disconnect();
   }, []);
 
-  const toggle = (tab: PanelTab): void => {
-    if (panelOpen && panelTab === tab) {
-      shell.togglePanel();
-      return;
-    }
-    showPanelTab(tab);
-    if (!panelOpen) shell.togglePanel();
-  };
-
   // Another tool's model: the agent moves there at once and the same conversation goes on; the
   // new tool hears it whole with the next message.
   const moveTool = (pick: ProviderPick): void => {
@@ -304,10 +304,9 @@ function RoomHeader({
     })();
   };
 
-  // What it is doing, beside its name: the role gives way first, then this. While the person
-  // holds one of its pages, the line under the conversation says it, and only that.
-  const holding = useHolding(agent.id);
-  const state = headerState(status, s, language, holding);
+  // Beside its name, only what the conversation on screen does not show: what it does or asks in
+  // another one (a press goes there), or the plan's limit.
+  const state = roomState(status, shown?.thread.id ?? null, s, language);
   const stateShown = state !== null && width >= STATE_FROM;
 
   // Whether the name and its state are whole in what the controls leave them: each part's own
@@ -347,13 +346,7 @@ function RoomHeader({
 
   return (
     <header ref={head} className="ag-head ui-glass" data-weight="bar">
-      {/* The badge says the state; the character's hover adds what it is doing, never "Paused" again. */}
-      <AgentFace
-        agent={agent}
-        status={status}
-        size={24}
-        hint={stateShown && status?.state === 'paused' ? false : 'state'}
-      />
+      <AgentFace agent={agent} status={status} size={24} hint="state" />
       <div ref={who} className="ag-head-who">
         {/* The name and its state stay on the one line shown; the role gives way first. */}
         <span className="ag-head-title">
@@ -363,7 +356,18 @@ function RoomHeader({
           </span>
           {stateShown && (
             <span className="ag-head-state" role="status" data-state={status?.state}>
-              <Badge tone={state.tone}>{state.words}</Badge>
+              {state.threadId === null ? (
+                <Badge tone={state.tone}>{state.words}</Badge>
+              ) : (
+                <button
+                  type="button"
+                  className="ag-head-go"
+                  data-action="go-to-state"
+                  onClick={() => openAt(agent.id, state.threadId, null)}
+                >
+                  <Badge tone={state.tone}>{state.words}</Badge>
+                </button>
+              )}
             </span>
           )}
         </span>
@@ -372,7 +376,7 @@ function RoomHeader({
 
       {agent.primary &&
         !agent.paused &&
-        (width >= 720 ? (
+        (width >= BRIEF_FROM ? (
           <Button
             size={28}
             icon="calendar-clock"
@@ -391,42 +395,32 @@ function RoomHeader({
             onClick={briefNow}
           />
         ))}
-      {/* The details panel holds the same control: with it open, the head does not repeat it. */}
-      {provider !== null &&
-        reading.controls !== null &&
-        !(panelOpen && panelTab === 'details') &&
-        !modelOut && (
-          <span ref={model} className="ag-head-model" data-control="model">
-            <ToolControls
-              scopeKey={`agent:${agent.id}`}
-              providers={providers}
-              provider={provider}
-              controls={reading.controls}
-              busy={busy}
-              started={agent.mainThreadId !== null}
-              level={levelFor(width)}
-              onControlChange={(id, value) =>
-                void updateAgent(agent.id, { controls: { [id]: value } })
-              }
-              onHandOff={moveTool}
-            />
-          </span>
-        )}
+      {provider !== null && reading.controls !== null && !modelOut && (
+        <span ref={model} className="ag-head-model" data-control="model">
+          <ToolControls
+            scopeKey={`agent:${agent.id}`}
+            providers={providers}
+            provider={provider}
+            controls={reading.controls}
+            busy={busy}
+            started={agent.mainThreadId !== null}
+            level={levelFor(width)}
+            onControlChange={(id, value) =>
+              void updateAgent(agent.id, { controls: { [id]: value } })
+            }
+            onHandOff={moveTool}
+          />
+        </span>
+      )}
       <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
-      <IconButton
-        label={s.showBrowser}
-        icon="globe"
-        pressed={panelOpen && panelTab === 'browser'}
-        data-control="browser"
-        onClick={() => toggle('browser')}
-      />
-      <IconButton
-        label={s.showDetails}
-        icon="sliders"
-        pressed={panelOpen && panelTab === 'details'}
-        data-control="details"
-        onClick={() => toggle('details')}
-      />
+      <Menu
+        side="bottom"
+        align="end"
+        trigger={<IconButton label={s.moreActions} icon="ellipsis" data-control="agent-menu" />}
+      >
+        <AgentMenuItems agent={agent} />
+      </Menu>
+      <PanelToggle />
     </header>
   );
 }
@@ -446,19 +440,63 @@ function useLingering(active: boolean): boolean {
   return shown;
 }
 
+/** The newest card that waits, in this conversation. */
+function cardIn(anchor: HTMLElement | null): HTMLElement | null {
+  const cards = anchor
+    ?.closest('.th-stage')
+    ?.querySelectorAll<HTMLElement>('.th-scroll .th-request');
+  return cards?.[cards.length - 1] ?? null;
+}
+
+/**
+ * Whether what waits for the person is out of sight: no card of it is drawn here, or it is
+ * scrolled away. With the card on screen the card says it, and nothing else does.
+ */
+function useCardAway(
+  anchor: RefObject<HTMLElement | null>,
+  waiting: boolean,
+  items: readonly Item[],
+): boolean {
+  const [away, setAway] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the card is looked for again when the list changes
+  useEffect(() => {
+    if (!waiting) {
+      setAway(false);
+      return;
+    }
+    const card = cardIn(anchor.current);
+    const root = card?.closest('.th-scroll') ?? null;
+    if (card === null || root === null) {
+      setAway(true);
+      return;
+    }
+    // Under the header or the dock is out of sight too.
+    const observer = new IntersectionObserver(
+      (entries) => setAway(entries.at(-1)?.isIntersecting === false),
+      { root, rootMargin: '-64px 0px -120px 0px' },
+    );
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [anchor, waiting, items]);
+  return waiting && away;
+}
+
 export function ActivityLine({
   agent,
   status,
   working,
   held,
   waiting = false,
+  onGo,
 }: {
   readonly agent: Agent;
   readonly status: AgentStatus | undefined;
   readonly working: boolean;
   readonly held: boolean;
-  /** It waits for the person and no card above says so: the line says what it waits for. */
+  /** It waits for the person and its card is out of sight: the line says what it waits for. */
   readonly waiting?: boolean;
+  /** Brings that card back: the line is then a button. */
+  readonly onGo?: () => void;
 }) {
   const s = useStrings(agentsStrings);
   const step = useStepNow(agent.id);
@@ -477,6 +515,14 @@ export function ActivityLine({
   if (working || held || waiting) last.current = words;
   if (!shown) return null;
   const state = held ? 'held' : waiting ? 'waiting' : 'working';
+  if (state === 'waiting' && onGo !== undefined) {
+    return (
+      <button type="button" className="ag-activity" data-state="waiting" onClick={onGo}>
+        <Icon name="arrow-up" size={14} />
+        <span className="ag-activity-words">{last.current}</span>
+      </button>
+    );
+  }
   return (
     <div className="ag-activity" role="status" data-state={state}>
       <Face
@@ -498,25 +544,18 @@ export function ActivityLine({
 
 // ------------------------------------------------------------ take-over card
 
-function TakeOverCard({
-  agent,
-  tab,
-  pictured,
-}: {
-  readonly agent: Agent;
-  readonly tab: BrowserTab;
-  /** The page's own card is on screen beside the conversation: its picture is not drawn twice. */
-  readonly pictured: boolean;
-}) {
+/**
+ * The page is one press away and says itself when it opens, so its card needs no picture of it:
+ * the site it is on, the agent's own sentence, and what to do.
+ */
+function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: BrowserTab }) {
   const s = useStrings(agentsStrings);
   const apps = useApps();
-  const seen = useSectionVisible('agents');
   // A sign-in wall: the person signs in themselves, on the agent's computer.
   const signIn = tab.signIn === true;
-  const title = signIn
-    ? s.signInTitle(agent.name, siteName(tab.url, apps.apps))
-    : s.takeOverTitle(agent.name);
+  const site = siteName(tab.url, apps.apps);
   const name = pageName(tab) ?? s.emptyPage;
+  const title = signIn ? s.signInTitle(agent.name, site) : s.takeOverTitle(agent.name);
   const [busy, setBusy] = useState(false);
   // Taken, the page fills the room: the real page, in the person's hands.
   const take = (): void => {
@@ -534,40 +573,75 @@ function TakeOverCard({
       data-tab={tab.id}
       data-sign-in={signIn ? '' : undefined}
     >
-      {!pictured && (
-        <button
-          type="button"
-          className="ag-takeover-page"
-          aria-label={name}
-          onClick={() => openStage(agent.id, tab.id)}
-        >
-          <PageThumb tabId={tab.id} active={seen} className="ag-takeover-thumb" />
-        </button>
-      )}
+      <span className="ag-takeover-icon">
+        {tab.favicon !== null ? (
+          <img src={tab.favicon} alt="" width={16} height={16} draggable={false} />
+        ) : (
+          <Icon name="globe" size={16} />
+        )}
+      </span>
       <div className="ag-takeover-text">
-        <h2 className="ag-takeover-title">{title}</h2>
-        {tab.request !== null && <p className="ag-takeover-why">{tab.request.reason}</p>}
-        <p className="ag-takeover-site">{name}</p>
-        <div className="ag-takeover-actions">
-          <Button
-            variant="primary"
-            size={28}
-            icon="hand"
-            loading={busy}
-            data-action="take-over"
-            onClick={take}
-          >
-            {s.takeOver}
-          </Button>
-          <Button
-            size={28}
-            onClick={() => void host.call('browser.dismissRequest', { tabId: tab.id }).catch(fail)}
-          >
-            {s.notNow}
-          </Button>
-        </div>
+        <h2 className="ag-takeover-title">
+          <span className="ag-takeover-name">{name}</span>
+          {/* A page names itself; where it really is, is the address's to say. */}
+          {site !== name && <span className="ag-takeover-site">{site}</span>}
+        </h2>
+        <p className="ag-takeover-why">{tab.request?.reason ?? title}</p>
+      </div>
+      <div className="ag-takeover-actions">
+        <Button
+          size={28}
+          onClick={() => void host.call('browser.dismissRequest', { tabId: tab.id }).catch(fail)}
+        >
+          {s.notNow}
+        </Button>
+        <Button
+          variant="primary"
+          size={28}
+          icon="hand"
+          loading={busy}
+          data-action="take-over"
+          onClick={take}
+        >
+          {s.takeOver}
+        </Button>
       </div>
     </section>
+  );
+}
+
+// ------------------------------------------------------------- the first minute
+
+/**
+ * Before the first message the room is the agent: its character, what it said on arriving with
+ * its question the largest words on the screen, and the field right under it. The room its words
+ * take is kept from the start, so nothing moves when they come.
+ */
+function Arrival({
+  agent,
+  status,
+  words,
+}: {
+  readonly agent: Agent;
+  readonly status: AgentStatus | undefined;
+  /** What it said; `null`: it was not asked to say anything, and the app asks for it. */
+  readonly words: string | null;
+}) {
+  const s = useStrings(agentsStrings);
+  const hello = helloOf(words ?? '');
+  const ask = words === null ? s.whatFirst(agent.name) : hello.ask;
+  return (
+    <span className="ag-hello">
+      <AgentFace agent={agent} status={status} size={96} hint={false} />
+      <span className="sr-only">{agent.name}</span>
+      <span
+        className="ag-hello-words"
+        data-waits={ask === '' && hello.intro === '' ? '' : undefined}
+      >
+        {hello.intro !== '' && <span className="ag-hello-intro">{hello.intro}</span>}
+        {ask !== '' && <span className="ag-hello-ask">{ask}</span>}
+      </span>
+    </span>
   );
 }
 
@@ -576,33 +650,39 @@ function TakeOverCard({
 /** Drafts of every conversation field, by `draftKey`: the large view's fields keep theirs here too. */
 export const conversationDrafts = new Map<string, ComposerDraft>();
 
-function suggestionText(suggestion: Suggestion, s: AgentsStrings): { label: string; send: string } {
-  switch (suggestion.kind) {
-    case 'instructions':
-      return { label: s.suggestInstructions(suggestion.subject), send: s.suggestInstructionsSend };
-    case 'folder': {
-      const text = s.suggestFolder(suggestion.subject);
-      return { label: text, send: text };
-    }
-    case 'routine':
-      return { label: s.suggestRoutine, send: s.suggestRoutineSend };
-    case 'browser':
-      return { label: s.suggestBrowser, send: s.suggestBrowserSend };
-    case 'memory':
-      return { label: s.suggestMemory, send: s.suggestMemory };
-    case 'abilities':
-      return { label: s.suggestAbilities, send: s.suggestAbilitiesSend };
-  }
+/**
+ * Three things to hand over first, each sent as it reads: from a folder or an app it was given,
+ * then from the kind of work its job speaks of. Read in plain code (`make/kinds.ts`).
+ */
+function useFirstAsks(agent: Agent): readonly ThreadSuggestion[] {
+  const m = useStrings(makeStrings);
+  const words = useStrings(askStrings);
+  const language = useLanguage();
+  const { apps } = useApps();
+  return useMemo(() => {
+    // Its job and what it was told first; the rule after that speaks of how, not of what.
+    const told = agent.instructions.split('\n\n')[0] ?? '';
+    const kind = agent.primary ? 'chief' : kindOf(`${agent.role} ${told}`);
+    const folder = agent.folders[0];
+    const app = agent.tools.apps
+      ? apps.find((entry) =>
+          entry.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agent.id),
+        )
+      : undefined;
+    // What the app's own page offers to ask with it, first of all: one wording for one request.
+    const withApp =
+      app === undefined ? undefined : asksFor(serviceOf(app), titleOf(app), words).asks[0];
+    const icon = LOOKS[kind].icon;
+    const asks: ThreadSuggestion[] = [
+      ...(withApp === undefined ? [] : [{ id: 'app', text: withApp, icon: 'plug' as const }]),
+      ...(folder === undefined
+        ? []
+        : [{ id: 'folder', text: m.askFolder(folderLeaf(folder.path)), icon: 'folder' as const }]),
+      ...firstAsks(kind, language).map((text, index) => ({ id: `${kind}${index}`, text, icon })),
+    ];
+    return asks.slice(0, 3);
+  }, [agent, apps, language, m, words]);
 }
-
-const SUGGESTION_ICONS = {
-  instructions: 'target',
-  folder: 'folder',
-  routine: 'alarm-clock',
-  browser: 'globe',
-  memory: 'bookmark',
-  abilities: 'sparkles',
-} as const;
 
 /** The paths a turn's edits named, as the tool wrote them. */
 function editedPaths(items: readonly Item[], turnId: string): readonly string[] {
@@ -639,7 +719,7 @@ export function AgentConversationView({
   /**
    * Drawn in the agent's computer, large: the page shown beside it, or `null` while the page is
    * not on screen with it. A request to take over the page beside it is said under that page,
-   * where it is taken; any other is a card here, with its picture.
+   * where it is taken; any other is a card here.
    */
   readonly beside?: string | null;
 }) {
@@ -913,33 +993,28 @@ export function AgentConversationView({
     [workspace, folders],
   );
 
-  const usable = (tool: AgentTool): boolean =>
-    agent.tools[tool] &&
-    (status?.abilities.find((ability) => ability.id === tool)?.available ?? true);
-  const suggestions: readonly (ThreadSuggestion & { readonly send: string })[] = suggestionsFor(
-    agent,
-    usable,
-  ).map((suggestion) => {
-    const text = suggestionText(suggestion, s);
-    return {
-      id: suggestion.kind,
-      text: text.label,
-      icon: SUGGESTION_ICONS[suggestion.kind],
-      send: text.send,
-    };
-  });
+  const suggestions = useFirstAsks(agent);
 
   const working = running || (status?.state === 'working' && status.threadId === threadId);
   // A step that runs says in the conversation what the agent does: the line under it does not
   // say it again.
   const stepRunning = items.some((item) => item.kind === 'tool' && item.tool.status === 'running');
-  // The page's card beside the conversation already shows the page that asks.
-  const panelOpen = usePanelOpen();
-  const cardsShown = beside === undefined && panelOpen && state.panelTab === 'browser';
   const askedHere = asked !== null && beside != null && asked.id === beside;
   const queued = thread?.queued ?? [];
   const queueLine = queued.length > 0 && threadId !== null;
-  const empty = conversation.phase === 'ready' && items.length === 0 && !running;
+  // Nothing said yet, or only its arrival: the room is the agent and what to hand it.
+  const arrival =
+    conversation.phase === 'ready' && beside === undefined && !queueLine && isArrival(items);
+  const empty = conversation.phase === 'ready' && ((items.length === 0 && !running) || arrival);
+  const waits =
+    !working &&
+    asked === null &&
+    !queueLine &&
+    status?.state === 'waiting' &&
+    status.waitingFor !== 'takeOver' &&
+    (status.threadId === null || status.threadId === threadId);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const cardAway = useCardAway(anchor, waits, shownItems);
 
   if (conversation.phase === 'error') {
     return (
@@ -964,23 +1039,18 @@ export function AgentConversationView({
             className="ag-stage"
             empty={empty}
             greeting={
-              // Its name and role are in the header right above: here the character alone greets.
-              <span className="ag-hello">
-                <AgentFace agent={agent} status={status} size={96} />
-                <span className="sr-only">{agent.name}</span>
-              </span>
+              <Arrival
+                agent={agent}
+                status={status}
+                words={items.length === 0 ? null : arrivalWords(items)}
+              />
             }
             suggestions={agent.paused ? [] : suggestions}
-            onSuggestion={(suggestion) => {
-              const found = suggestions.find((entry) => entry.id === suggestion.id);
-              if (found !== undefined) say(found.send);
-            }}
+            onSuggestion={(suggestion) => say(suggestion.text)}
             status={
               <>
                 {/* The request is said here; the page's card in the Browser tab only marks it. */}
-                {asked !== null && !askedHere && (
-                  <TakeOverCard agent={agent} tab={asked} pictured={cardsShown} />
-                )}
+                {asked !== null && !askedHere && <TakeOverCard agent={agent} tab={asked} />}
                 {/* One line above the field at a time. While it asks the person to take over, the
                   card above says what it waits for; while messages wait, their line says it
                   ("Sends when … finishes", "3 messages held · Send"); otherwise this one says
@@ -991,14 +1061,8 @@ export function AgentConversationView({
                   working={working && asked === null && !queueLine && !stepRunning}
                   // Beside the page, its pill says the person holds it: the column does not.
                   held={held && beside == null && !queueLine}
-                  waiting={
-                    !working &&
-                    asked === null &&
-                    !queueLine &&
-                    status?.state === 'waiting' &&
-                    status.waitingFor !== 'takeOver' &&
-                    (status.threadId === null || status.threadId === threadId)
-                  }
+                  waiting={cardAway}
+                  onGo={() => cardIn(anchor.current)?.scrollIntoView({ block: 'center' })}
                 />
                 {threadId !== null && <ContinuingLine threadId={threadId} />}
                 {queueLine && threadId !== null && (
@@ -1063,7 +1127,8 @@ export function AgentConversationView({
                   onControlChange={(id, value) =>
                     void updateAgent(agent.id, { controls: { [id]: value } })
                   }
-                  state={threadState}
+                  // While it introduces itself there is nothing of the person's to stop.
+                  state={arrival ? 'idle' : threadState}
                   started={threadId !== null}
                   files={searchFiles}
                   attach={hostAttachSource}
@@ -1085,7 +1150,8 @@ export function AgentConversationView({
           >
             {/* Files dropped anywhere on the conversation go to its field, as in a Code thread. */}
             <ChatDrop composer={composer} />
-            {conversation.phase === 'ready' && threadId !== null && (
+            <span ref={anchor} hidden />
+            {conversation.phase === 'ready' && threadId !== null && !arrival && (
               <AgentTimeline
                 className="ag-thread"
                 threadId={threadId}
@@ -1114,8 +1180,18 @@ export function AgentConversationView({
   );
 }
 
-/** One agent on the whole card: who it is, what was said, what it is doing now. */
-export function AgentRoom({ agent }: { readonly agent: Agent }) {
+/**
+ * One agent on the whole card: who it is, what was said, what it is doing now. Its head spans the
+ * card; the conversation and its side panel (`frame`) stand under it, as in Code.
+ */
+export function AgentRoom({
+  agent,
+  frame,
+}: {
+  readonly agent: Agent;
+  /** Puts the conversation beside its side panel. */
+  readonly frame: (conversation: ReactNode) => ReactNode;
+}) {
   const state = useAgents();
   const status = state.statuses[agent.id];
   const shown = shownConversation(state, agent);
@@ -1131,13 +1207,15 @@ export function AgentRoom({ agent }: { readonly agent: Agent }) {
       style={agentPaint(agent.color)}
     >
       <RoomHeader agent={agent} status={status} shown={shown} busy={busy} />
-      <AgentConversationView
-        key={key}
-        draftKey={key}
-        agent={agent}
-        status={status}
-        thread={thread}
-      />
+      {frame(
+        <AgentConversationView
+          key={key}
+          draftKey={key}
+          agent={agent}
+          status={status}
+          thread={thread}
+        />,
+      )}
     </div>
   );
 }

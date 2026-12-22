@@ -17,6 +17,7 @@ import type { ProviderStatus, Thread } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { quietly } from '../../lib/retry';
 import { createStore, useStore } from '../../lib/store';
+import { leaveScreen } from './place';
 
 /** What the create dialog starts from. */
 export interface CreatePreset {
@@ -44,6 +45,8 @@ export const BLANK_PRESET: CreatePreset = {
 
 export type PanelTab = 'browser' | 'details';
 export type DetailsSection =
+  | 'instructions'
+  | 'speaks'
   | 'about'
   | 'model'
   | 'memory'
@@ -349,17 +352,20 @@ export function wireAgents(): void {
 // ---------------------------------------------------------------- selection
 
 export function selectAgent(id: string): void {
+  leaveScreen();
   const { selectedId, roomId } = agentsStore.get();
   if (selectedId !== id || roomId !== null) patch({ selectedId: id, roomId: null });
 }
 
 /** Shows a room in place of an agent's conversation; `null` goes back to the selected agent. */
 export function selectRoom(id: string | null): void {
+  if (id !== null) leaveScreen();
   if (agentsStore.get().roomId !== id) patch({ roomId: id });
 }
 
 /** Shows a conversation of an agent; `null` goes back to its main one. */
 export function chooseThread(agentId: string, threadId: string | null): void {
+  leaveScreen();
   const { [agentId]: _before, ...rest } = agentsStore.get().chosenThread;
   patch({ chosenThread: threadId === null ? rest : { ...rest, [agentId]: threadId } });
   if (threadId === null) return;

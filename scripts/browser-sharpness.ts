@@ -32,6 +32,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, hostPid, launchApp, ROOT, removeDir, untilGone } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -325,15 +326,13 @@ async function measureScale(scale: number, origin: string): Promise<ScaleResult>
     const size = await placeWindow(app);
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel('Name').fill('Scout');
-    await form.getByLabel('Role').fill('Reads pages');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Scout', role: 'Reads pages', say: 'Be brief.' });
     await form.locator('[data-action="create"]').click();
     await page.locator('.ag-head-name').waitFor();
     await idle(page);
     await send(page, call('tabs', { action: 'new', url: `${origin}/notes.html` }));
     await idle(page);
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     const tabId = (await page.locator('.ag-card').first().getAttribute('data-tab')) ?? '';
     await page.locator('.ag-card').first().click();
     await page.locator('.ag-cs').waitFor();
@@ -397,9 +396,7 @@ async function measureBefore(appDir: string, scale: number, origin: string): Pro
     const size = await placeWindow(app);
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel('Name').fill('Scout');
-    await form.getByLabel('Role').fill('Reads pages');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Scout', role: 'Reads pages', say: 'Be brief.' });
     await form.locator('[data-action="create"]').click();
     await page.locator('.ag-head-name').waitFor();
     await idle(page);

@@ -21,10 +21,21 @@ export interface FaceProps {
   readonly label?: string;
   /** A portrait: it shows its state and never moves (a choice in a grid, a past message). */
   readonly still?: boolean;
+  /**
+   * While it waits for the person, a ring round it, inside its own square: the body steps down to
+   * make room for it. For the roster alone, where nothing beside the character asks yet; in a
+   * room the card asks.
+   */
+  readonly ringed?: boolean;
   readonly className?: string;
 }
 
 const BURST = [0, 1, 2, 3, 4, 5] as const;
+
+/** The body's side inside its ring, in even pixels: 26 in 32, 32 in 40. */
+function insideRing(size: number): number {
+  return Math.round((size * 0.81) / 2) * 2;
+}
 
 /** The parts around the body, in whole pixels of this size. */
 function measures(size: number) {
@@ -73,12 +84,15 @@ function arcsOf(geometry: Geometry, kind: 'glad' | 'shut'): { d: string; stroke:
 export function Face({
   seed,
   color,
-  size = 32,
+  size: square = 32,
   state = 'idle',
   label,
   still = false,
+  ringed = false,
   className,
 }: FaceProps) {
+  const ring = ringed && state === 'waiting';
+  const size = ring ? insideRing(square) : square;
   const root = useRef<HTMLSpanElement>(null);
   const eyes = useRef<HTMLSpanElement>(null);
   const orbit = useRef<HTMLSpanElement>(null);
@@ -139,6 +153,7 @@ export function Face({
   const ahead = manner.gaze === 'ahead';
   const style = {
     '--chr-size': `${size}px`,
+    ...(ring ? { '--chr-edge': `${(square - size) / 2}px` } : {}),
     '--chr-u': `${size / 100}px`,
     '--chr-ew': `${geometry.eyeWide}px`,
     '--chr-eh': `${geometry.eyeTall}px`,
@@ -178,6 +193,7 @@ export function Face({
       data-tier={geometry.tier}
       data-body={recipe.body.id}
       data-plain={color === undefined ? '' : undefined}
+      data-ringed={ring ? '' : undefined}
       style={style}
       {...naming}
     >
@@ -231,7 +247,7 @@ export function Face({
           )}
         </span>
       )}
-      {state === 'waiting' && !tiny && <span className="chr-ring" />}
+      {ring && <span className="chr-ring" />}
       {state === 'asleep' && (
         <span className="chr-doze">
           <i />

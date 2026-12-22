@@ -4,19 +4,17 @@ import type { Item, ProviderStatus } from '../../../shared/sessions';
 import type { TimelineRow } from '../thread';
 import {
   authorOf,
-  detailSections,
+  detailGroups,
   faceStateOf,
-  firstSentence,
   forAgents,
   isSilent,
   lastActivity,
   latestConversation,
+  movedAgents,
   placeRow,
   RUN_GAP_MS,
-  reorderPinned,
   retryOf,
   rosterGroups,
-  suggestionsFor,
   TIME_GAP_MS,
   verbOf,
   waitsByAgent,
@@ -93,45 +91,12 @@ describe('the roster', () => {
     agent('di', { order: 3, pinned: true }),
     agent('ed', { order: 4, role: 'reads the web' }),
   ];
-  const at: Record<string, number> = { ada: 5, bo: 10, cy: 30, di: 1, ed: 20 };
-  const activity = (a: Agent): number => at[a.id] ?? 0;
+  const ids = (list: readonly Agent[]) => list.map((a) => a.id);
 
-  it('groups by who needs the person, then pinned in their order, then the rest by recent activity', () => {
-    const groups = rosterGroups(
-      agents,
-      { cy: status('waiting'), ada: status('working') },
-      activity,
-      '',
-    );
-    expect(groups.needsYou.map((a) => a.id)).toEqual(['cy']);
-    expect(groups.pinned.map((a) => a.id)).toEqual(['ada', 'di']);
-    expect(groups.rest.map((a) => a.id)).toEqual(['ed', 'bo']);
-  });
-
-  it('puts a pinned agent that waits under Needs you, the longest wait first', () => {
-    const groups = rosterGroups(
-      agents,
-      { di: status('waiting'), cy: status('waiting') },
-      activity,
-      '',
-    );
-    expect(groups.needsYou.map((a) => a.id)).toEqual(['di', 'cy']);
-    expect(groups.pinned.map((a) => a.id)).toEqual(['ada']);
-  });
-
-  it('puts under Needs you every agent with something in the list of what waits, not only one asking', () => {
-    // bo offered a routine, cy asks a question, di is paused with a request open: all three
-    // wait for the person, as the chief's list says.
-    const groups = rosterGroups(
-      agents,
-      { cy: status('waiting'), di: status('paused') },
-      activity,
-      '',
-      new Set(['bo', 'cy', 'di']),
-    );
-    expect(groups.needsYou.map((a) => a.id)).toEqual(['di', 'bo', 'cy']);
-    expect(groups.pinned.map((a) => a.id)).toEqual(['ada']);
-    expect(groups.rest.map((a) => a.id)).toEqual(['ed']);
+  it('keeps the person’s own order in both groups, whoever works, asks or spoke last', () => {
+    const groups = rosterGroups([...agents].reverse(), '');
+    expect(ids(groups.pinned)).toEqual(['ada', 'di']);
+    expect(ids(groups.rest)).toEqual(['bo', 'cy', 'ed']);
   });
 
   it('keeps for each agent the oldest thing that waits for the person', () => {
@@ -151,10 +116,10 @@ describe('the roster', () => {
   });
 
   it('searches names and roles, every word', () => {
-    expect(rosterGroups(agents, {}, activity, 'WEB').rest.map((a) => a.id)).toEqual(['ed']);
-    expect(rosterGroups(agents, {}, activity, 'ed web').rest.map((a) => a.id)).toEqual(['ed']);
-    const none = rosterGroups(agents, {}, activity, 'ed nothing');
-    expect([...none.needsYou, ...none.pinned, ...none.rest]).toEqual([]);
+    expect(ids(rosterGroups(agents, 'WEB').rest)).toEqual(['ed']);
+    expect(ids(rosterGroups(agents, 'ed web').rest)).toEqual(['ed']);
+    const none = rosterGroups(agents, 'ed nothing');
+    expect([...none.pinned, ...none.rest]).toEqual([]);
   });
 
   it('takes the newest conversation as the last activity', () => {
@@ -183,11 +148,16 @@ describe('the roster', () => {
     expect(latestConversation([] as never)).toBeNull();
   });
 
-  it('moves an agent among the pinned ones and keeps the others behind', () => {
-    expect(reorderPinned(agents, 'di', 'ada')).toEqual(['di', 'ada', 'bo', 'cy', 'ed']);
-    expect(reorderPinned(agents, 'ada', null)).toEqual(['di', 'ada', 'bo', 'cy', 'ed']);
-    // Dropping an agent that was not pinned puts it among the pinned ones.
-    expect(reorderPinned(agents, 'cy', 'di')).toEqual(['ada', 'cy', 'di', 'bo', 'ed']);
+  it('moves an agent inside its group and keeps every other where it was', () => {
+    expect(movedAgents(agents, 'di', 'ada', true)).toEqual(['di', 'ada', 'bo', 'cy', 'ed']);
+    expect(movedAgents(agents, 'ada', null, true)).toEqual(['di', 'ada', 'bo', 'cy', 'ed']);
+    expect(movedAgents(agents, 'ed', 'bo', false)).toEqual(['ada', 'di', 'ed', 'bo', 'cy']);
+  });
+
+  it('puts an agent dropped in the other group at that place of it', () => {
+    expect(movedAgents(agents, 'cy', 'di', true)).toEqual(['ada', 'cy', 'di', 'bo', 'ed']);
+    expect(movedAgents(agents, 'di', 'cy', false)).toEqual(['ada', 'bo', 'di', 'cy', 'ed']);
+    expect(movedAgents(agents, 'di', null, false)).toEqual(['ada', 'bo', 'cy', 'ed', 'di']);
   });
 });
 
@@ -274,33 +244,6 @@ describe('bubbles', () => {
     expect(isSilent(footer(NOON, 'failed'))).toBe(false);
     expect(isSilent(text(NOON))).toBe(false);
     expect(placeRow(footer(NOON, 'completed'), null, null).separator).toBeNull();
-  });
-});
-
-describe('suggestions for an empty conversation', () => {
-  it('cuts the first sentence of the instructions at a word', () => {
-    expect(firstSentence('Watch the builds. Tell me when one fails.')).toBe('Watch the builds');
-    expect(firstSentence('  \n')).toBe('');
-    const long = firstSentence(`${'word '.repeat(30)}end.`);
-    expect(long.endsWith('…')).toBe(true);
-    expect(long.length).toBeLessThanOrEqual(73);
-    expect(long.includes('  ')).toBe(false);
-  });
-
-  it('offers at most three, from what the agent was told and can really use', () => {
-    const helper = agent('ada', {
-      instructions: 'Keep my notes.',
-      folders: [{ path: 'C:\\work\\site' }] as never,
-    });
-    expect(suggestionsFor(helper, () => true)).toEqual([
-      { kind: 'instructions', subject: 'Keep my notes' },
-      { kind: 'folder', subject: 'site' },
-      { kind: 'routine', subject: '' },
-    ]);
-    expect(suggestionsFor(agent('bo'), (tool) => tool === 'memory')).toEqual([
-      { kind: 'memory', subject: '' },
-      { kind: 'abilities', subject: '' },
-    ]);
   });
 });
 
@@ -515,31 +458,39 @@ describe("an agent's details", () => {
       tools: { browser, memory: true, routines: true, agents: true, apps },
     } as Partial<Agent>);
 
-  it('hold its browser settings beside its permission, only while it may use its browser', () => {
-    expect(detailSections(tools(true))).toEqual([
+  const sections = (given: Partial<Agent>) =>
+    Object.fromEntries(
+      detailGroups(given as Agent).map(({ group, sections: list }) => [group, list]),
+    );
+
+  it('answer four questions, in the order a person has them', () => {
+    expect(detailGroups(tools(true) as Agent).map(({ group }) => group)).toEqual([
+      'does',
+      'uses',
+      'asks',
       'about',
-      'model',
-      'permission',
-      'computer',
-      'memory',
-      'routines',
-      'tools',
-      'danger',
     ]);
-    expect(detailSections(tools(false))).toEqual([
-      'about',
-      'model',
-      'permission',
-      'memory',
-      'routines',
-      'tools',
-      'danger',
-    ]);
+    expect(sections(tools(true))).toEqual({
+      does: ['instructions', 'routines', 'memory'],
+      uses: ['tools'],
+      asks: ['permission', 'computer'],
+      about: ['about', 'model', 'danger'],
+    });
+  });
+
+  it('hold the rules of its sites only while it may use its browser', () => {
+    expect(sections(tools(false)).asks).toEqual(['permission']);
+  });
+
+  it('say how the chief of staff speaks first and gets new agents, and nobody else', () => {
+    const chief = sections({ ...tools(true), primary: true });
+    expect(chief.does).toContain('speaks');
+    expect(chief.asks).toContain('team');
   });
 
   it('hold what it does by itself in one card: its watches are in the routines card', () => {
-    expect(detailSections(tools(false, false))).toContain('routines');
-    expect(detailSections(tools(true))).not.toContain('watches');
+    expect(sections(tools(false, false)).does).toContain('routines');
+    expect(sections(tools(true)).does).not.toContain('watches');
   });
 });
 

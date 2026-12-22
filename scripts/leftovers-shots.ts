@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -718,7 +719,7 @@ async function marks(theme: string, language: string, width: number, height: num
       'leftovers MINOR marks-agent-*-es: "Agregar un / jefe de gabinete" broke over two lines',
       (await sidebar.isVisible()) ? { clip: sidebar } : {},
     );
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     const section = page.locator('[data-section="model"]');
     await section.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await page.waitForTimeout(400);

@@ -24,6 +24,7 @@ import {
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -139,8 +140,7 @@ async function idle(page: Page, timeout = 90_000): Promise<void> {
 }
 
 async function detailsOpen(page: Page): Promise<void> {
-  const button = page.locator('[data-control="details"]');
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await showPanelTab(page, 'details');
   await page.locator('.ag-details').waitFor();
 }
 
@@ -167,9 +167,11 @@ say('setting up: an agent, three services and a watch');
     await resize(app, 1280, 800);
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel('Name', { exact: true }).fill('Scout');
-    await form.getByLabel('Role', { exact: true }).fill('Keeps an eye on the inbox');
-    await form.getByLabel('Instructions').fill('You are Scout. Be brief.');
+    await fillAgent(form, {
+      name: 'Scout',
+      role: 'Keeps an eye on the inbox',
+      say: 'You are Scout. Be brief.',
+    });
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector('.ag-head-name:text-is("Scout")');
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
