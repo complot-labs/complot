@@ -66,19 +66,21 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
 
 /**
  * Shows at once what a press makes true, then asks the host. When the host refuses, what was
- * shown is taken back and the reason is said.
+ * shown is taken back and the reason is said. True: it is done.
  */
 async function ahead(
   show: () => void,
   undo: () => void,
   work: () => Promise<unknown>,
-): Promise<void> {
+): Promise<boolean> {
   show();
   try {
     await work();
+    return true;
   } catch (error) {
     undo();
     report(error);
+    return false;
   }
 }
 
@@ -276,6 +278,10 @@ export async function pinThread(threadId: string, pinned: boolean): Promise<void
   );
 }
 
+/**
+ * Archives threads, or brings them back. A row that leaves the list says so, with the way back:
+ * Undo returns exactly the ones that left, and the screen to the one that was on it.
+ */
 export async function archiveThreads(
   threadIds: readonly string[],
   archived: boolean,
@@ -293,7 +299,7 @@ export async function archiveThreads(
     return thread === undefined ? [] : [thread];
   });
   const now = Date.now();
-  await ahead(
+  const done = await ahead(
     () => {
       for (const thread of before) {
         showThread(
@@ -309,6 +315,25 @@ export async function archiveThreads(
     },
     () => host.call('code.archive', { threadIds: [...threadIds], archived }),
   );
+  const left = before.filter((thread) => thread.archivedAt === null);
+  const only = left[0];
+  if (!done || !archived || only === undefined) return;
+  const s = words();
+  toast({
+    ...(left.length === 1
+      ? { about: threadTitle(only), text: s.archived }
+      : { text: s.threadsArchived(left.length) }),
+    action: {
+      label: s.undo,
+      run: () => {
+        const ids = left.map((thread) => thread.id);
+        const back = open !== null && ids.includes(open) && activeThreadId() === null;
+        void archiveThreads(ids, false).then(() => {
+          if (back) openThread(open);
+        });
+      },
+    },
+  });
 }
 
 /**
@@ -375,8 +400,8 @@ function lossOf(
     checking: s.checkingFiles,
   };
   if (worktrees === 0) return { worktrees, check: null, ...said };
+  // A read that fails is said in the question itself, where it matters, and nowhere else.
   const check = readLoss(threadIds);
-  check.catch(report);
   return { worktrees, check, ...said };
 }
 

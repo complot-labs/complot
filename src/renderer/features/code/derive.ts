@@ -6,7 +6,7 @@ import type { ThreadWorkspace } from '../../../shared/code';
 import { blockedReason, checksSettleIn, type PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
-import { type Thread, waitsForPerson } from '../../../shared/sessions';
+import { THREAD_TITLE_MAX, type Thread, waitsForPerson } from '../../../shared/sessions';
 import type { CodeData, PullRequestGlyph, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
@@ -55,8 +55,6 @@ export function activityOf(thread: Thread, workspace: ThreadWorkspace | undefine
   return workspace?.activeAt ?? thread.updatedAt;
 }
 
-const TITLE_MAX = 80;
-
 /** The thread's title; before it has one, the first line of the message that waits to be sent. */
 export function titleOf(
   thread: Thread,
@@ -69,7 +67,7 @@ export function titleOf(
   const message = workspace?.pending ?? null;
   const words = message === null ? '' : ownWords(message.text, message.attachments);
   const line = words.trim().split('\n')[0]?.trim() ?? '';
-  return line === '' ? placeholder : line.slice(0, TITLE_MAX);
+  return line === '' ? placeholder : line.slice(0, THREAD_TITLE_MAX);
 }
 
 export function projectIdOf(thread: Thread, workspace: ThreadWorkspace | undefined): string | null {

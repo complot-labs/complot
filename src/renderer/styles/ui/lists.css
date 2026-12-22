@@ -64,8 +64,13 @@
     .ui-row:is([aria-selected="true"], [aria-current], [data-selected]):hover {
       background: var(--fill-2);
     }
-    /* Trailing actions of a row appear with the pointer or with focus inside. */
-    .ui-row:not(:hover, :focus-within) .ui-row-reveal {
+    /*
+     * Trailing actions of a row appear with the pointer, for whoever walks the list with the keys,
+     * and while their menu is open. Not for any focus inside: a menu that closes hands it back to
+     * its glyph, and a row pressed a while ago then showed its actions beside the one under the
+     * pointer.
+     */
+    .ui-row:not(:hover, :has(:focus-visible), :has([data-popup-open])) .ui-row-reveal {
       opacity: 0;
     }
   }
@@ -463,8 +468,9 @@
       mask-image: linear-gradient(
         to bottom,
         transparent,
-        black min(var(--fade), var(--scroll-area-overflow-y-start, 0px)),
-        black calc(100% - min(var(--fade), var(--scroll-area-overflow-y-end, 0px))),
+        /* Whole after a few pixels: a row cut near the end thins out there too, never a hard edge. */
+        black min(var(--fade), 4 * var(--scroll-area-overflow-y-start, 0px)),
+        black calc(100% - min(var(--fade), 4 * var(--scroll-area-overflow-y-end, 0px))),
         transparent
       );
     }

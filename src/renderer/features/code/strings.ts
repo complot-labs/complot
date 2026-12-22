@@ -24,6 +24,7 @@ export const codeStrings = defineStrings({
     filter: 'Filter',
     showArchived: 'Show archived',
     archived: 'Archived',
+    threadsArchived: (count: number) => `${count} threads archived`,
     emptyProjects: 'No projects yet',
     noThreadsHere: 'No threads yet',
     onlyArchived: 'Show the archived threads',
@@ -54,6 +55,10 @@ export const codeStrings = defineStrings({
     pullChanges: 'Changes asked',
     pullReady: 'Ready',
     pullMerged: 'Merged',
+    /** In the row's tip, where there is room for more than a word. */
+    pullOpen: 'Pull request open',
+    pullDraft: 'Draft pull request',
+    pullClosed: 'Pull request closed',
     pullRequest: 'Pull request',
 
     deleteThreadTitle: (title: string) => `Delete the thread “${title}”?`,
@@ -228,6 +233,7 @@ export const codeStrings = defineStrings({
     filter: 'Filtrar',
     showArchived: 'Mostrar archivados',
     archived: 'Archivado',
+    threadsArchived: (count: number) => `${count} hilos archivados`,
     emptyProjects: 'Todavía no hay proyectos',
     noThreadsHere: 'Todavía no hay hilos',
     onlyArchived: 'Mostrar los hilos archivados',
@@ -257,6 +263,9 @@ export const codeStrings = defineStrings({
     pullChanges: 'Cambios pedidos',
     pullReady: 'Listo',
     pullMerged: 'Fusionado',
+    pullOpen: 'Pull request abierto',
+    pullDraft: 'Pull request en borrador',
+    pullClosed: 'Pull request cerrado',
     pullRequest: 'Pull request',
 
     deleteThreadTitle: (title: string) => `¿Eliminar el hilo «${title}»?`,

@@ -295,6 +295,7 @@
     /* A question stands over the middle of the main area it is about (ui/over-main.ts). */
     padding-inline: calc(var(--main-left, 0px) + var(--space-24))
       calc(var(--main-right, 0px) + var(--space-24));
+    padding-block-end: calc(var(--dialog-gap-y) + 2 * var(--question-lift, 0px));
     pointer-events: none;
     &[data-placement="top"] {
       align-items: start;

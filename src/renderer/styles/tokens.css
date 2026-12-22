@@ -217,7 +217,7 @@
   --menu-min-w: 180px;
   --popover-max-w: 360px;
   --tooltip-max-w: 280px;
-  --toast-w: 440px;
+  --toast-w: 640px;
   /* What stands at each end of the title bar, which a toast in its middle keeps clear of. */
   --toast-clear: 200px;
   --palette-w: 560px;
@@ -227,6 +227,8 @@
    * by the system over the page, and a dialog that reached under them lost its corner to them.
    */
   --dialog-gap-y: calc(var(--titlebar-h) + var(--space-8));
+  /* How far over the middle a question stands, in a window with the height for it. */
+  --question-rise: round(max(0px, (100vh - 640px) * 0.105), 1px);
   --dialog-h: min(680px, 100vh - 2 * var(--dialog-gap-y));
   --dialog-sm-w: min(400px, 100vw - 48px);
   --settings-nav-w: 248px;

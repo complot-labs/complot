@@ -149,6 +149,7 @@ export const ThreadRow = memo(function ThreadRow({
         data-archived={thread.archivedAt !== null ? '' : undefined}
         data-unread={unread ? '' : undefined}
         data-attention={attentionOf(thread, workspace) ?? undefined}
+        data-word={pull?.word === undefined ? undefined : ''}
       >
         <Row
           leading={glyph}

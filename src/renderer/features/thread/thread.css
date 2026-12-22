@@ -645,6 +645,17 @@
       white-space: nowrap;
     }
   }
+  /* Nothing to name: no empty line over the code. Its tools lie over the corner of its first line. */
+  .th-code-head[data-bare] {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    padding-inline-start: 0;
+    & + .th-code-body {
+      padding-top: var(--space-12);
+    }
+  }
   .th-code-tools {
     display: flex;
     flex: none;
@@ -657,6 +668,13 @@
    * thread scrolls under a resting pointer, that is every row that passes.
    */
   @media (hover: hover) and (pointer: fine) {
+    /* The end of that line thins out under them, on whatever the block stands. */
+    .th-code:is(:hover, :focus-within) > .th-code-head[data-bare] + .th-code-body {
+      mask:
+        linear-gradient(to left, transparent var(--space-48), black calc(var(--space-40) * 2)) top /
+        100% var(--space-32) no-repeat,
+        linear-gradient(black, black) 0 var(--space-32) / 100% 100% no-repeat;
+    }
     .th-code:not(:hover, :focus-within)
       .th-code-tools
       > .ui-btn:not([data-copied], [aria-pressed="true"]) {

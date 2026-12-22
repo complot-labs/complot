@@ -402,7 +402,7 @@ export function Floating() {
             <Button
               onClick={async () => {
                 const yes = await confirm({
-                  title: 'Sandbox: use “Full access”?',
+                  title: 'Switch sandbox to “Full access”?',
                   body: 'The tool acts without asking and can reach outside this folder',
                   confirmLabel: 'Use “Full access”',
                   warn: true,

@@ -68,6 +68,45 @@ describe('the next steps of the new-thread screen', () => {
     ]);
   });
 
+  it('names all who wait and all that is broken before anything that is only newer', () => {
+    const all = data(
+      [
+        thread('newest'),
+        thread('green'),
+        thread('red'),
+        thread('fell', { state: 'failed' }),
+        thread('asks', { state: 'waiting' }),
+        thread('asks too', { state: 'waiting' }),
+      ],
+      [
+        workspace('newest', 9, 4),
+        workspace('green', 8),
+        workspace('red', 7),
+        workspace('fell', 6),
+        workspace('asks', 5),
+        workspace('asks too', 4),
+      ],
+      new Map([
+        ['green', 'ready'],
+        ['red', 'failed'],
+      ]),
+    );
+    expect(nextSteps(all, 'web', [{ kind: 'review', files: 1 }])).toEqual([
+      { kind: 'asks', threadId: 'asks' },
+      { kind: 'asks', threadId: 'asks too' },
+      { kind: 'failed', threadId: 'fell' },
+    ]);
+    // Answered: what is broken takes the places, then what is ready; the newest still waits.
+    const answered = new Map(all.threads);
+    answered.set('asks', thread('asks', { state: 'running' }));
+    answered.set('asks too', thread('asks too', { state: 'running' }));
+    expect(nextSteps({ ...all, threads: answered }, 'web', [])).toEqual([
+      { kind: 'failed', threadId: 'fell' },
+      { kind: 'pull', threadId: 'red', pull: 'failed' },
+      { kind: 'pull', threadId: 'green', pull: 'ready' },
+    ]);
+  });
+
   it('calls a thread the last one only when it is', () => {
     const steps = nextSteps(
       data(

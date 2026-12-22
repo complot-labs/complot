@@ -88,6 +88,25 @@ describe('a yes before the disk answered', () => {
     expect(await asked).toBe(true);
   });
 
+  it('stays and says it does not know when the disk cannot be read, before a yes and after it', async () => {
+    const late = (): Promise<Lost> => Promise.reject(new Error('The host did not answer in time'));
+    const asked = askRemoval(ask(late()));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(await answerOf(asked)).toBe('asking');
+    expect(pending.get()).toMatchObject({ open: true, read: { files: 0, unknown: 1 } });
+    agreeToRemoval();
+    expect(await asked).toBe(true);
+
+    const early = askRemoval(ask(late()));
+    agreeToRemoval();
+    await Promise.resolve();
+    await Promise.resolve();
+    // The yes was to words that did not say it: it is asked again.
+    expect(await answerOf(early)).toBe('asking');
+    expect(pending.get()).toMatchObject({ open: true, early: false, read: { unknown: 1 } });
+  });
+
   it('is taken back by Cancel while the disk is read', async () => {
     const { check, answer } = disk();
     const asked = askRemoval(ask(check));

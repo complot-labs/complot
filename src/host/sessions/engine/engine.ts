@@ -25,7 +25,7 @@ import type {
   ToolCall,
   TurnSummary,
 } from '../../../shared/sessions';
-import { isModeValue, takesLateAnswer } from '../../../shared/sessions';
+import { isModeValue, THREAD_TITLE_MAX, takesLateAnswer } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
 import { limitsStrings } from '../../limits/strings';
 import { buildTranscript } from '../../limits/transcript';
@@ -1789,7 +1789,8 @@ export class SessionEngine {
         !this.#store.hasOtherTurn(threadId, turn.id))
     ) {
       const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
-      record.title = clip(firstLine(subjectOf(input.text, input.attachments, language)), 60);
+      const line = firstLine(subjectOf(input.text, input.attachments, language));
+      record.title = clip(line, THREAD_TITLE_MAX);
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);

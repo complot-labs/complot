@@ -384,12 +384,32 @@ export function Composer(props: ComposerProps) {
     live.current.onDraftChange?.(savedDraft(doc, editNow.current), owner);
   }, []);
 
-  /** The message changed: its draft is reported once it rests. */
+  /**
+   * The message changed: its draft is reported once it rests. One left empty is reported at once:
+   * the app closed in that moment would bring back words that were erased.
+   */
   const touchDraft = useCallback((): void => {
     if (loading.current) return;
     draftDirty.current = true;
     clearTimeout(draftTimer.current);
+    if (isBlankDoc(docNow.current) && attachedNow.current.length === 0) {
+      flushDraft(thread.current);
+      return;
+    }
     draftTimer.current = setTimeout(() => flushDraft(thread.current), DRAFT_REST_MS);
+  }, [flushDraft]);
+
+  // Nor does the last word typed wait while the window goes: hidden, left or closed.
+  useEffect(() => {
+    const now = (): void => flushDraft(thread.current);
+    window.addEventListener('blur', now);
+    window.addEventListener('pagehide', now);
+    document.addEventListener('visibilitychange', now);
+    return () => {
+      window.removeEventListener('blur', now);
+      window.removeEventListener('pagehide', now);
+      document.removeEventListener('visibilitychange', now);
+    };
   }, [flushDraft]);
 
   /** The person added to the row or took from it: a draft brought back with Up is theirs now. */

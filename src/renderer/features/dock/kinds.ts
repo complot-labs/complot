@@ -27,8 +27,8 @@ export type TabMark = 'busy' | 'dirty' | 'ok' | 'bad' | 'new' | null;
 export interface TabLook {
   readonly title: string;
   /**
-   * The title is the name of what the tab holds now (a page, a file) and changes with it. Such
-   * tabs share one width, so a name that changes moves none of the tabs after it.
+   * The title is the name of what the tab holds now (a page) and changes by itself while the
+   * person is in it. Such tabs share one width, so a name that changes moves none of the others.
    */
   readonly named?: boolean;
   readonly icon: IconName;
