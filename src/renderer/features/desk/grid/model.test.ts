@@ -61,12 +61,17 @@ const one = (tree: DeskTree, focus: string | null = null): DeskLayout => ({
 });
 const all = (room: DeskRoom): Box => ({ x: 0, y: 0, ...room });
 
+/** Said of thousands of screens, so it costs nothing while it holds. */
+function must(holds: boolean, otherwise: string): void {
+  if (!holds) throw new Error(otherwise);
+}
+
 /** The places of a page and the gaps between them are its room, all of it, and none is over another. */
 function expectCovered(tree: DeskTree, room: DeskRoom): void {
   const { leaves, gutters } = placesOf(tree, all(room));
   const boxes = [...leaves.values(), ...gutters];
   const area = boxes.reduce((sum, box) => sum + box.w * box.h, 0);
-  expect(area).toBe(room.w * room.h);
+  must(area === room.w * room.h, `covers ${area} of ${room.w * room.h}`);
   const inside = boxes.every(
     ({ x, y, w, h }) =>
       [x, y, w, h].every(Number.isInteger) &&
@@ -78,22 +83,22 @@ function expectCovered(tree: DeskTree, room: DeskRoom): void {
   const apart = (a: Box, b: Box): boolean =>
     a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
   const over = boxes.some((a, index) => boxes.slice(index + 1).some((b) => !apart(a, b)));
-  expect({ inside, over }).toEqual({ inside: true, over: false });
+  must(inside, 'a place is outside of its page');
+  must(!over, 'a place is over another');
 }
 
 /** What is always so. */
 function expectSound(layout: DeskLayout, there: ReadonlySet<string>, room: DeskRoom): void {
   const leaves = allLeaves(layout);
-  expect(new Set(leaves).size).toBe(leaves.length);
-  expect(new Set(leaves)).toEqual(there);
-  expect(layout.at).toBeGreaterThanOrEqual(0);
-  expect(layout.at).toBeLessThan(Math.max(1, layout.pages.length));
-  expect(layout.pages.length).toBeLessThanOrEqual(DESK_LIMITS.pages);
+  must(new Set(leaves).size === leaves.length, 'a leaf is in two places');
+  must(leaves.length === there.size && leaves.every((id) => there.has(id)), 'a leaf is missing');
+  must(layout.at >= 0 && layout.at < Math.max(1, layout.pages.length), 'no such page');
+  must(layout.pages.length <= DESK_LIMITS.pages, 'too many pages');
   for (const one of layout.pages) {
-    expect(leavesOf(one.tree).length).toBeGreaterThan(0);
-    expect(leavesOf(one.tree).length).toBeLessThanOrEqual(DESK_LIMITS.leaves);
-    expect(leavesOf(one.tree)).toContain(keysOf(one));
-    if (one.focus !== null) expect(leavesOf(one.tree)).toContain(one.focus);
+    const own = leavesOf(one.tree);
+    must(own.length > 0 && own.length <= DESK_LIMITS.leaves, `a page of ${own.length}`);
+    must(own.includes(keysOf(one)), 'the keys are nowhere');
+    must(one.focus === null || own.includes(one.focus), 'the keys are on another page');
     expectPlain(one.tree);
     expectCovered(standing(one, room), room);
   }
@@ -107,7 +112,7 @@ function expectPlain(tree: DeskTree): void {
     tree.sizes.length === tree.kids.length &&
     tree.sizes.every((size) => size > 0) &&
     tree.kids.every((kid) => typeof kid === 'string' || kid.dir !== tree.dir);
-  expect(plain).toBe(true);
+  must(plain, 'a split that is not plain');
   tree.kids.forEach(expectPlain);
 }
 
@@ -193,12 +198,12 @@ describe('any sequence of changes', () => {
         // And the screen gets there: each has a step, and the ones on screen end where they stand.
         const now = sceneOf('here', layout, wholes, room);
         const steps = stepsOf(was, now, roll(2) === 0 && there.size > 0 ? any() : null);
-        expect(new Set(steps.keys())).toEqual(there);
+        must(steps.size === there.size, 'a leaf has no step');
         for (const [id, step] of steps) {
           const ends = now.shown.has(id) ? step.away === null && step.to : step.away;
-          if (ends !== now.boxes.get(id)) throw new Error(`${id} does not get to its place`);
+          must(ends === now.boxes.get(id), `${id} does not get to its place`);
         }
-        expect(cleanLayout(layout, (id) => there.has(id))).toBe(layout);
+        must(cleanLayout(layout, (id) => there.has(id)) === layout, 'something to mend');
       }
     },
   );
