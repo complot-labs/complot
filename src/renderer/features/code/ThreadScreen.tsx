@@ -24,6 +24,7 @@ import type {
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
+import { useSameList, useSteadyProps } from '../../lib/steady';
 import { useStore } from '../../lib/store';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
@@ -163,7 +164,10 @@ interface DictatingComposerProps extends Omit<ComposerProps, 'ref' | 'microphone
  * feature's: it is absent while dictation is off. Levels arrive many times a
  * second while recording, so only this part draws again then.
  */
-function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
+const DictatingComposer = memo(function DictatingComposer({
+  handle,
+  ...props
+}: DictatingComposerProps) {
   const dictation = useDictation({ onText: (text) => handle.current?.insertText(text) });
   return (
     <Composer
@@ -173,7 +177,7 @@ function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
       recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
     />
   );
-}
+});
 
 type Words = (typeof codeStrings)['en'];
 
@@ -531,6 +535,7 @@ function Screen({ current }: { readonly current: View }) {
     provider.capabilities.includes('resume')
       ? provider.id
       : null;
+  const threadHere = thread?.id ?? null;
   const commands = useMemo<readonly ComposerCommand[]>(() => {
     // The tool's own commands first, as it reported them; then the app's. A new thread that
     // has not started offers no New thread: it is one already.
@@ -550,8 +555,8 @@ function Screen({ current }: { readonly current: View }) {
           }),
       });
     }
-    if (thread !== undefined) {
-      const id = thread.id;
+    if (threadHere !== null) {
+      const id = threadHere;
       list.push({
         id: 'code.new',
         name: 'new',
@@ -580,15 +585,17 @@ function Screen({ current }: { readonly current: View }) {
       });
     }
     return list;
-  }, [thread, canFork, s, toolCommands, earlierTool, earlierProject, earlierFolder]);
+  }, [threadHere, canFork, s, toolCommands, earlierTool, earlierProject, earlierFolder]);
 
-  const recall = useMemo(
-    () =>
-      loaded.items
-        .filter((item) => item.kind === 'user')
-        .map((item) => item.text)
-        .reverse(),
-    [loaded.items],
+  const recall = useSameList(
+    useMemo(
+      () =>
+        loaded.items
+          .filter((item) => item.kind === 'user')
+          .map((item) => item.text)
+          .reverse(),
+      [loaded.items],
+    ),
   );
 
   // ---------------------------------------------------------------- seam
@@ -1110,6 +1117,92 @@ function Screen({ current }: { readonly current: View }) {
     if (event.key === 'Enter') background.current = empty && (event.ctrlKey || event.metaKey);
   };
 
+  // The box under the conversation. The screen is drawn each time the thread says something (it
+  // began, it named itself, it ended); the box only when something it shows is another.
+  const box = useSteadyProps<DictatingComposerProps>({
+    handle: composer,
+    threadId: key,
+    providers: data.providers,
+    providerId: provider?.id ?? null,
+    controls,
+    onControlChange,
+    canSwitchProvider: empty,
+    onProviderChange: ({ providerId, modelId }) => {
+      loadControls(providerId).then((list) => {
+        const model = list.find((control) => control.role === 'model');
+        choices.set((now) => ({
+          ...now,
+          providerId,
+          controls: {
+            ...lastControls[providerId],
+            ...(model === undefined ? {} : { [model.id]: modelId }),
+          },
+        }));
+      }, report);
+    },
+    loadControls,
+    ...(thread === undefined
+      ? {}
+      : {
+          // Another tool's model: the same thread goes on there, in place. While a
+          // turn runs, it finishes first and the thread's line says so.
+          onHandOff: ({ providerId, modelId }: ProviderPick) => {
+            void moveThread(thread.id, providerId, modelId);
+          },
+        }),
+    onOpenProviderSettings: () => openSettings('accounts'),
+    state: preparing ? 'running' : state,
+    started: thread !== undefined && items.length > 0,
+    context: thread?.context ?? null,
+    ...(files === undefined ? {} : { files }),
+    commands,
+    attach: hostAttachSource,
+    recall,
+    initialDraft: draftOf(key),
+    ...(carriedFrom === undefined ? {} : { carriedFrom }),
+    onDraftChange: (draft, owner) => {
+      setDraft(owner, draft);
+      // An edit left empty still has something to give back, and nothing to send.
+      if (owner === key) setHasText(draft !== null && draft.text !== '');
+      if (owner === key && empty) readDraft(draft);
+    },
+    onSend,
+    onStop,
+    ...(strip === undefined ? {} : { contextStrip: strip }),
+    ...(place === undefined ? {} : { place }),
+    ...(canRunSeveral
+      ? {
+          runs: {
+            add:
+              !listOn && added.length < MAX_RUNS - 1
+                ? {
+                    label: runWords.addRun,
+                    tools: runTools,
+                    onAdd: ({ providerId, modelId }: ProviderPick) => {
+                      startingValues(providerId, modelId).then(
+                        (values) => addRun(providerId, values),
+                        report,
+                      );
+                    },
+                  }
+                : undefined,
+            row: (
+              <>
+                {!several && <ListRow />}
+                <RunsRow
+                  runs={added}
+                  tools={runTools}
+                  providers={data.providers}
+                  onError={report}
+                />
+              </>
+            ),
+          },
+        }
+      : {}),
+    autoFocus: true,
+  });
+
   return (
     <div className="code-main" onScrollCapture={onScroll}>
       {thread !== undefined && context !== null && (
@@ -1201,91 +1294,7 @@ function Screen({ current }: { readonly current: View }) {
                 </>
               )
             }
-            composer={
-              <DictatingComposer
-                handle={composer}
-                threadId={key}
-                providers={data.providers}
-                providerId={provider?.id ?? null}
-                controls={controls}
-                onControlChange={onControlChange}
-                canSwitchProvider={empty}
-                onProviderChange={({ providerId, modelId }) => {
-                  loadControls(providerId).then((list) => {
-                    const model = list.find((control) => control.role === 'model');
-                    choices.set((now) => ({
-                      ...now,
-                      providerId,
-                      controls: {
-                        ...lastControls[providerId],
-                        ...(model === undefined ? {} : { [model.id]: modelId }),
-                      },
-                    }));
-                  }, report);
-                }}
-                loadControls={loadControls}
-                {...(thread === undefined
-                  ? {}
-                  : {
-                      // Another tool's model: the same thread goes on there, in place. While a
-                      // turn runs, it finishes first and the thread's line says so.
-                      onHandOff: ({ providerId, modelId }: ProviderPick) => {
-                        void moveThread(thread.id, providerId, modelId);
-                      },
-                    })}
-                onOpenProviderSettings={() => openSettings('accounts')}
-                state={preparing ? 'running' : state}
-                started={thread !== undefined && items.length > 0}
-                context={thread?.context ?? null}
-                {...(files === undefined ? {} : { files })}
-                commands={commands}
-                attach={hostAttachSource}
-                recall={recall}
-                initialDraft={draftOf(key)}
-                {...(carriedFrom === undefined ? {} : { carriedFrom })}
-                onDraftChange={(draft, owner) => {
-                  setDraft(owner, draft);
-                  // An edit left empty still has something to give back, and nothing to send.
-                  if (owner === key) setHasText(draft !== null && draft.text !== '');
-                  if (owner === key && empty) readDraft(draft);
-                }}
-                onSend={onSend}
-                onStop={onStop}
-                {...(strip === undefined ? {} : { contextStrip: strip })}
-                {...(place === undefined ? {} : { place })}
-                {...(canRunSeveral
-                  ? {
-                      runs: {
-                        add:
-                          !listOn && added.length < MAX_RUNS - 1
-                            ? {
-                                label: runWords.addRun,
-                                tools: runTools,
-                                onAdd: ({ providerId, modelId }: ProviderPick) => {
-                                  startingValues(providerId, modelId).then(
-                                    (values) => addRun(providerId, values),
-                                    report,
-                                  );
-                                },
-                              }
-                            : undefined,
-                        row: (
-                          <>
-                            {!several && <ListRow />}
-                            <RunsRow
-                              runs={added}
-                              tools={runTools}
-                              providers={data.providers}
-                              onError={report}
-                            />
-                          </>
-                        ),
-                      },
-                    }
-                  : {})}
-                autoFocus
-              />
-            }
+            composer={<DictatingComposer {...box} />}
           >
             {/* Files dropped anywhere on the chat go to its composer. */}
             <ChatDrop composer={composer} />
