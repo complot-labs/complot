@@ -32,6 +32,8 @@ export interface MenuProps {
   /** Names the filter field, e.g. "Filter models". */
   readonly filterLabel?: string;
   readonly open?: boolean;
+  /** Made by the press that opens it: it is there open. */
+  readonly startOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   /** Where the focus goes when the menu closes, instead of back to the trigger (a text field the menu acts on). */
   readonly finalFocus?: RefObject<HTMLElement | null>;
@@ -53,6 +55,7 @@ export function Menu({
   filter = false,
   filterLabel,
   open,
+  startOpen = false,
   onOpenChange,
   finalFocus,
   className,
@@ -61,6 +64,7 @@ export function Menu({
   const clear = useClearAnchor(pressed, clearOf);
   const root = (
     <Base.Root
+      defaultOpen={startOpen}
       {...(open === undefined ? {} : { open })}
       {...(onOpenChange === undefined
         ? {}

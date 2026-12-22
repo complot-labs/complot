@@ -20,6 +20,8 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
   /** A toggle: `true` or `false` sets aria-pressed and the active look. */
   readonly pressed?: boolean;
   readonly tooltipSide?: Side;
+  /** False: its tip is not made yet (a line of many nobody came to, `asked.ts`). It looks the same. */
+  readonly tip?: boolean;
   /**
    * What it started is still running: the glyph turns (a turning arrow) or gives way to the
    * spinner, and presses wait. A press that returns a promise makes it busy by itself.
@@ -40,6 +42,7 @@ export function IconButton({
   variant = 'quiet',
   pressed,
   tooltipSide = 'bottom',
+  tip = true,
   busy: owned = false,
   onClick,
   className,
@@ -47,6 +50,30 @@ export function IconButton({
 }: IconButtonProps) {
   const { busy, press } = useBusyPress(onClick, owned);
   const glyph = size === 24 ? 14 : 16;
+  const button = (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      aria-busy={busy || undefined}
+      {...rest}
+      onClick={press}
+      className={cx('ui-btn', className)}
+      data-variant={variant}
+      data-size={size}
+      data-icon-only=""
+      data-busy={busy ? '' : undefined}
+    >
+      {icon !== undefined ? (
+        <BusyGlyph name={icon} size={glyph} busy={busy} filled={pressed === true} />
+      ) : busy ? (
+        <Spinner size={glyph} />
+      ) : (
+        children
+      )}
+    </button>
+  );
+  if (!tip) return button;
   return (
     <Tooltip
       label={label}
@@ -54,27 +81,7 @@ export function IconButton({
       {...(shortcut === undefined ? {} : { shortcut })}
       {...(keys === undefined ? {} : { keys })}
     >
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={pressed}
-        aria-busy={busy || undefined}
-        {...rest}
-        onClick={press}
-        className={cx('ui-btn', className)}
-        data-variant={variant}
-        data-size={size}
-        data-icon-only=""
-        data-busy={busy ? '' : undefined}
-      >
-        {icon !== undefined ? (
-          <BusyGlyph name={icon} size={glyph} busy={busy} filled={pressed === true} />
-        ) : busy ? (
-          <Spinner size={glyph} />
-        ) : (
-          children
-        )}
-      </button>
+      {button}
     </Tooltip>
   );
 }

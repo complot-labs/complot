@@ -69,6 +69,14 @@ describe('following a folder', { timeout: 120_000 }, () => {
     expect(status.totals.files).toBe(2);
     // The watcher's own three commands, whatever the window asks after them.
     expect(ran.mock.calls.map(([call]) => call.args[0])).toEqual(['status', 'diff', 'diff']);
+    // Who asks once and hears nothing afterwards is never given an answer of a moment ago.
+    ran.mockClear();
+    expect((await service.status(root, true)).totals.files).toBe(2);
+    expect(ran.mock.calls.map(([call]) => call.args[0])).toContain('status');
+    // Nor one that began before it asked, which may have passed a file written since.
+    ran.mockClear();
+    await Promise.all([service.status(root, true), service.status(root, true)]);
+    expect(ran.mock.calls.filter(([call]) => call.args[0] === 'status')).toHaveLength(2);
 
     // A commit made outside the app moves what stands: the step is worked out anew.
     ran.mockRestore();

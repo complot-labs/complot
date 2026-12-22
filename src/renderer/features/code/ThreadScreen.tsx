@@ -928,14 +928,20 @@ function Screen({ current }: { readonly current: View }) {
   useEffect(() => {
     if (!empty || projectId === null || !visible) return;
     let fresh = true;
-    host.call('code.suggestions', { projectId }).then(
-      (list) => {
-        if (fresh) setSuggested({ projectId, list });
-      },
-      () => undefined,
-    );
+    const read = (): void => {
+      host.call('code.suggestions', { projectId }).then(
+        (list) => {
+          if (fresh) setSuggested({ projectId, list });
+        },
+        () => undefined,
+      );
+    };
+    read();
+    // The person changes files outside the app too: read again as they come back to it.
+    window.addEventListener('focus', read);
     return () => {
       fresh = false;
+      window.removeEventListener('focus', read);
     };
   }, [empty, projectId, visible]);
 
