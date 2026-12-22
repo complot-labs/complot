@@ -57,20 +57,6 @@
   }
 
   /* The number stands at the row's end, where every row's does; under the pointer the keys take it. */
-  .code-waits {
-    position: relative;
-    & > .ui-row-reveal {
-      position: absolute;
-      inset-block: 0;
-      inset-inline-end: var(--space-8);
-    }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .code-waits:is(:hover, :has(:focus-visible)) > .ui-row-trail:not(.ui-row-reveal) {
-      visibility: hidden;
-    }
-  }
-
   /* The time gives its place to the row's actions; nothing shifts. */
   :is(.code-row, .code-project-head) > .ui-row {
     position: relative;
@@ -246,6 +232,10 @@
   /* The next thread that waits, by its name, above the message box. */
   .code-next {
     max-width: calc(var(--space-48) * 6);
+    & > .code-next-word {
+      flex: none;
+      color: var(--text-2);
+    }
     & > .ui-label {
       min-width: 0;
       overflow: hidden;

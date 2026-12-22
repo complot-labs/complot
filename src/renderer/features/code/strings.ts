@@ -259,7 +259,7 @@ export const codeStrings = defineStrings({
     copied: 'Copiado',
     unread: 'No leído',
     pullConflicts: 'Conflictos',
-    pullFailed: 'Falló',
+    pullFailed: 'Verificación fallida',
     pullChanges: 'Cambios pedidos',
     pullReady: 'Listo',
     pullMerged: 'Fusionado',

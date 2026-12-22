@@ -9,6 +9,7 @@
 import type { Suggestion } from '../../../shared/code';
 import { type Thread, waitsForPerson } from '../../../shared/sessions';
 import { activityOf, projectIdOf } from './derive';
+import { pullOnLine } from './pull-news';
 import type { CodeData, PullRequestGlyph } from './state';
 
 /** A pull request that has something left for the person to do. */
@@ -55,7 +56,9 @@ export function nextSteps(
     !waitsForPerson(thread) &&
     data.workspaces.get(thread.id)?.state !== 'failed';
   const pullOf = (thread: Thread): PullRequestGlyph | undefined =>
-    rests(thread) ? data.pullRequests.get(thread.id) : undefined;
+    rests(thread)
+      ? pullOnLine(data.pullRequests.get(thread.id), data.workspaces.get(thread.id))
+      : undefined;
 
   for (const thread of free()) {
     if (waitsForPerson(thread)) add({ kind: 'asks', threadId: thread.id });

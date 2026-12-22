@@ -125,6 +125,7 @@ export function startIssues(
       return {
         title: `#${issue.number} ${issue.title}`.slice(0, 200),
         text: body === '' ? task : `${task}\n\n${s.issueText}\n\n${body}`,
+        issue: issue.number,
       };
     }),
     controls,

@@ -1,13 +1,5 @@
 import './board.css';
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type Ref,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { isBeingMade } from '../../../../shared/code';
 import { blockedReason, type PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
@@ -16,7 +8,6 @@ import type { Project } from '../../../../shared/projects';
 import type { PersonRequest, ProviderLimits } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -27,15 +18,17 @@ import { RelativeTime } from '../../../ui/RelativeTime';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { SplitButton } from '../../../ui/SplitButton';
 import { StateMark } from '../../../ui/StateMark';
-import { toast } from '../../../ui/Toast';
+import { dismissToast, toast } from '../../../ui/Toast';
 import { continueAt } from '../../limits';
 import { limitStrings } from '../../limits/strings';
+import { toastIdOf } from '../../notify/client';
 import { clockText } from '../../settings/data/usage-model';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { ConnectDialog } from '../../ship/ConnectDialog';
 import { usePendingMerge } from '../../ship/pr/merge';
 import { blockedWord } from '../../ship/pr/model';
 import { fixLabel, type NextStep } from '../../ship/pr/next';
+import { useSent } from '../../ship/pr/sent';
 import { type ShipWords, shipStrings } from '../../ship/strings';
 import { LapsedCard, RequestCard, ThreadScope } from '../../thread';
 import { Elapsed } from '../../thread/Work';
@@ -86,7 +79,10 @@ export function BoardScreen() {
   const [connecting, setConnecting] = useState<string | null>(null);
   // The question open under its line. Undefined: the first one that waits, so the next opens as
   // one is answered; null: the person closed it.
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  // A list was just started: no question stands open over what it started.
+  const [chosen, setChosen] = useState<string | null | undefined>(() =>
+    boardAim.get() ? null : undefined,
+  );
   const firstAsk = board.needs.find((line) => line.need === 'ask')?.thread.id ?? null;
   const open = chosen === undefined ? firstAsk : chosen;
 
@@ -111,23 +107,10 @@ export function BoardScreen() {
       onConnect={() => setConnecting(entry.thread.id)}
     />
   );
-  // A list was just started: what it started comes into view, wherever the rest of the board ends.
-  const working = useRef<HTMLHeadingElement>(null);
-  const aimed = useStore(boardAim);
-  const works = board.working.length > 0;
-  useEffect(() => {
-    if (!aimed || !works) return;
-    boardAim.set(false);
-    working.current?.scrollIntoView({ block: 'center' });
-  }, [aimed, works]);
-  const group = (
-    label: string,
-    lines: readonly Line[],
-    trailing?: ReactNode,
-    head?: Ref<HTMLHeadingElement>,
-  ): ReactNode =>
+  useEffect(() => boardAim.set(false), []);
+  const group = (label: string, lines: readonly Line[], trailing?: ReactNode): ReactNode =>
     lines.length === 0 ? null : (
-      <Group label={label} count={lines.length} trailing={trailing} head={head}>
+      <Group label={label} count={lines.length} trailing={trailing}>
         {lines.map(line)}
       </Group>
     );
@@ -146,7 +129,8 @@ export function BoardScreen() {
     <div className="code-main">
       <header className="code-head ui-glass" data-weight="bar">
         <div className="code-head-title">
-          <h1 className="code-title">{s.inProgress}</h1>
+          <h1 className="code-title">{s.needsYou}</h1>
+          <span className="board-count">{board.needs.length}</span>
         </div>
       </header>
       {nothing && data.ready ? (
@@ -163,7 +147,14 @@ export function BoardScreen() {
         <ScrollArea className="board" fade>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: it only carries the arrow keys from line to line */}
           <div className="board-grid" onKeyDown={onArrows}>
-            {group(s.needsYou, board.needs)}
+            {/* The screen's own title is theirs: they stand right under it, unlabelled. */}
+            <section className="board-group" aria-label={s.needsYou}>
+              {board.needs.length === 0 ? (
+                <p className="board-none">{s.nothingWaits}</p>
+              ) : (
+                board.needs.map(line)
+              )}
+            </section>
             {readyCount > 0 && (
               <Group label={s.ready} count={readyCount}>
                 {board.compare.map((entry) => (
@@ -178,7 +169,7 @@ export function BoardScreen() {
               </Group>
             )}
             {group(s.pulls, board.pull)}
-            {group(s.working, board.working, undefined, working)}
+            {group(s.working, board.working)}
             <Waiting projects={projects} />
             {group(
               s.mergedToday,
@@ -232,18 +223,16 @@ function Group({
   label,
   count,
   trailing,
-  head,
   children,
 }: {
   readonly label: string;
   readonly count: number;
   readonly trailing?: ReactNode;
-  readonly head?: Ref<HTMLHeadingElement> | undefined;
   readonly children: ReactNode;
 }) {
   return (
     <section className="board-group" aria-label={label}>
-      <h2 ref={head} className="board-label">
+      <h2 className="board-label">
         <span>{label}</span>
         <span className="board-count">{count}</span>
         {trailing !== undefined && <span className="board-label-end">{trailing}</span>}
@@ -309,6 +298,8 @@ function Lead({ line }: { readonly line: Line }) {
   const { thread, workspace, work, need, stage } = line;
   if (need === 'checks' || need === 'unfinished') return <StateMark state={markOf(need)} />;
   if (stage === 'merged') return <Icon name="git-merge" size={12} />;
+  // Work to look at, committed or not, in a pull request already or not: one mark for the group.
+  if (stage === 'ready') return <Icon name="file-diff" size={12} />;
   return (
     <ThreadGlyph
       thread={thread}
@@ -502,6 +493,7 @@ function ThreadLine({
             />
           }
         />
+        {asking && ask !== null && <Quiet threadId={thread.id} />}
         {asking && ask !== null && (
           <div className="board-ask">
             <ThreadScope cwd={workspace?.folder ?? thread.cwd}>
@@ -546,6 +538,27 @@ interface ActsProps {
   readonly onConnect: () => void;
 }
 
+/** While a question is open here, the notice that says the same thread waits steps aside. */
+function Quiet({ threadId }: { readonly threadId: string }) {
+  const visible = useSectionVisible('code');
+  useEffect(() => {
+    if (!visible) return;
+    const id = toastIdOf({ kind: 'thread', threadId });
+    dismissToast(id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = host.on('notify.shown', ({ target }) => {
+      if (target?.kind === 'thread' && target.threadId === threadId) {
+        timer = setTimeout(() => dismissToast(id));
+      }
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [threadId, visible]);
+  return null;
+}
+
 /** When each window that is used up resets. */
 const fullWindows = (usage: ProviderLimits | undefined): number[] =>
   (usage?.windows ?? []).flatMap((window) =>
@@ -567,6 +580,7 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
   const { thread, work, need, stage, step } = line;
   const id = thread.id;
   const pull = work?.pull ?? null;
+  const sent = useSent(`${id}#${pull?.number ?? ''}`);
   const act = (label: string, run: () => unknown): ReactNode => (
     <Button size={28} variant="outline" onClick={run}>
       {label}
@@ -601,8 +615,17 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
     default:
       break;
   }
+  if (stage === 'pull' && pull === null) {
+    return (
+      <Button size={28} onClick={() => showPull(id)}>
+        {s.view}
+      </Button>
+    );
+  }
   if (pull !== null && step !== null && step.kind !== 'ship') {
-    const label = pullAct(step, ship);
+    // Handed to the agent, and the pull request stands where it stood then.
+    const again = step.kind === 'fix' && sent !== null && sent.head === pull.headSha;
+    const label = again ? ship.sendAgain : pullAct(step, ship);
     return label !== null ? (
       act(label, () => movePull(id, pull, step.kind))
     ) : (
@@ -616,12 +639,14 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
     return (
       <>
         {merged !== null && pull?.state !== 'merged' && (
-          <IconButton
-            size={28}
-            icon="undo"
-            label={s.undoMerge}
-            onClick={() => undoMerge(merged.id, merged.base)}
-          />
+          <span className="board-aside">
+            <IconButton
+              size={28}
+              icon="undo"
+              label={s.undoMerge}
+              onClick={() => undoMerge(merged.id, merged.base)}
+            />
+          </span>
         )}
         {thread.archivedAt === null && (
           <Button size={28} onClick={() => archiveThreads([id], true)}>
@@ -639,9 +664,11 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
   const [first, ...rest] = waysHome(line, hosted);
   return (
     <>
-      <Button size={28} onClick={() => reviewThread(line)}>
-        {s.review}
-      </Button>
+      <span className="board-aside">
+        <Button size={28} onClick={() => reviewThread(line)}>
+          {s.review}
+        </Button>
+      </span>
       {first === undefined ? null : rest.length === 0 ? (
         act(label(first), () => run(first))
       ) : (

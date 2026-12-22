@@ -11,7 +11,7 @@
  *     Inside a section the best match comes first; a source gives its own
  *     answers best first.
  *
- * A command is listed once: in "Recent" when it is there.
+ * A command is listed once: in "Recent" when it is there, else where it is found first.
  */
 import type { Language } from '../../shared/i18n';
 import { rank } from './palette-match';
@@ -121,6 +121,7 @@ export function arrangePalette(input: ArrangeInput): PaletteEntry[] {
       .filter((command) => !recentIds.has(command.id))
       .map((command) => entryOf(command, language));
 
+  const once = new Set<string>();
   return [
     ...asRecent(
       rank(
@@ -131,5 +132,5 @@ export function arrangePalette(input: ArrangeInput): PaletteEntry[] {
     ...found('before'),
     ...byGroup,
     ...found('after'),
-  ];
+  ].filter(({ command }) => !once.has(command.id) && once.add(command.id) !== undefined);
 }
