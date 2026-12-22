@@ -212,7 +212,7 @@ export function Material() {
 
       <Section
         title="Bar"
-        note="A header flush with its card: the surface's own color, no rim. What scrolls under it shows through."
+        note="A header flush with its card: the surface's own color, opaque, no rim. What scrolls under it is hidden."
       >
         <div
           className="relative overflow-hidden rounded-xl bg-surface hairline"
@@ -229,7 +229,7 @@ export function Material() {
           </div>
         </div>
         <Label>
-          <Token>.ui-glass[data-weight=&quot;bar&quot;]</Token> · body --glass-body-bar
+          <Token>.ui-glass[data-weight=&quot;bar&quot;]</Token> · body --bg-surface
         </Label>
       </Section>
     </Page>

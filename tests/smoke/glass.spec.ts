@@ -6,8 +6,9 @@ const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
 
 /**
  * The material and the dock in the real built app, with the scripted tool:
- * one switch turns the blur on and off without moving anything; the thread
- * runs under the header and under the pill, keeps its end in view while an
+ * one switch turns the blur on and off without moving anything; the header is
+ * one plain surface with the top of the window in both; the thread runs under
+ * it and under the pill, keeps its end in view while an
  * answer streams and while the pill grows; a plan under way is a chip above
  * the pill; and the pill holds its field row and its foot.
  */
@@ -34,6 +35,37 @@ const behind = (page: Page, selector: string): Promise<string> =>
     .locator(selector)
     .first()
     .evaluate((element) => getComputedStyle(element).backdropFilter);
+
+/** What a bar is painted with, beside the surface it stands on: the same, opaque, and no filter. */
+const barOf = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const probe = document.createElement('div');
+      probe.style.background = 'var(--bg-surface)';
+      element.append(probe);
+      const surface = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      // Drawn once over nothing, a color says how much of what is behind it shows.
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const ink = canvas.getContext('2d');
+      const { backgroundColor, backgroundImage, backdropFilter } = getComputedStyle(element);
+      if (ink === null) throw new Error('no canvas');
+      ink.fillStyle = backgroundColor;
+      ink.fillRect(0, 0, 1, 1);
+      return {
+        filter: backdropFilter,
+        picture: backgroundImage,
+        ofTheSurface: backgroundColor === surface,
+        alpha: ink.getImageData(0, 0, 1, 1).data[3],
+      };
+    });
+
+/** The top of the window is one plain surface: what scrolls under the header is hidden cleanly. */
+const PLAIN_BAR = { filter: 'none', picture: 'none', ofTheSurface: true, alpha: 255 };
 
 /** How far the thread is from its end, in pixels. */
 const fromEnd = (page: Page): Promise<number> =>
@@ -133,14 +165,14 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
 
     await test.step('on blurs what floats, off is solid and declares no filter, and nothing moves', async () => {
       expect(await behind(page, PILL)).toContain('blur(');
-      expect(await behind(page, '.code-head')).toContain('blur(');
+      expect(await barOf(page, '.code-head')).toEqual(PLAIN_BAR);
       const before = await edges(page, PILL);
       const headBefore = await edges(page, '.code-head');
 
       await pressGlass(page);
       await expect(root).toHaveAttribute('data-glass', 'off');
       expect(await behind(page, PILL)).toBe('none');
-      expect(await behind(page, '.code-head')).toBe('none');
+      expect(await barOf(page, '.code-head')).toEqual(PLAIN_BAR);
       expect(await edges(page, PILL)).toEqual(before);
       expect(await edges(page, '.code-head')).toEqual(headBefore);
       // A menu too: the thick weight is as solid as the rest.

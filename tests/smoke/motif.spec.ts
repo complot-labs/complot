@@ -9,9 +9,32 @@ import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 
 const backdrop = (page: Page) => page.locator('[data-stage] .motif-backdrop');
 
+/** A run kept behind the person's own windows: it is never raised, and its page counts as focused. */
+const LOW = process.env.COMPLOT_LOW !== undefined;
+
+/** The window in front of the others, unless this run stays behind them. */
+async function toFront(app: ElectronApplication): Promise<void> {
+  if (LOW) return;
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win?.moveTop();
+    win?.focus();
+  });
+}
+
+/** The hidden window shown again; in a run that stays behind, off the screen and not activated. */
+async function showAgain(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, low) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!low) return win?.show();
+    win?.setPosition(-20_000, 0);
+    win?.showInactive();
+  }, LOW);
+}
+
 /** Brings the window to the front first: the backdrop stops, by design, when it is not. */
 async function running(app: ElectronApplication, page: Page): Promise<string | null> {
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.focus());
+  await toFront(app);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   return backdrop(page).getAttribute('data-running');
 }
@@ -31,15 +54,29 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await expect(page.locator('.motif-mark').first()).toBeVisible();
     await page.click('[data-tab="faces"]');
     await expect(page.locator('[data-wall] .chr')).toHaveCount(120);
-    const drawn = await page.evaluate<{ bodies: number; painted: number; states: number }>(`(() => {
+    // Each takes the whole square it was given. The one that waits stands smaller inside its ring,
+    // and it is the ring that reaches the edge of the square.
+    const drawn = await page.evaluate<{
+      bodies: number;
+      painted: number;
+      states: number;
+      inside: number;
+    }>(`(() => {
       const all = [...document.querySelectorAll('[data-wall] .chr')];
+      const wide = (one) => one.getBoundingClientRect().width;
+      const square = (one) => {
+        const ring = one.querySelector('.chr-ring');
+        return { body: wide(one), whole: ring === null ? wide(one) : wide(ring) };
+      };
+      const waiting = all.filter((one) => one.dataset.state === 'waiting');
       return {
         bodies: new Set(all.map((one) => one.querySelector('path').getAttribute('d'))).size,
-        painted: all.filter((one) => one.getBoundingClientRect().width === 56).length,
+        painted: all.filter((one) => square(one).whole === 56).length,
         states: new Set(all.map((one) => one.dataset.state)).size,
+        inside: waiting.filter((one) => square(one).body > 40 && square(one).body < 56).length,
       };
     })()`);
-    expect(drawn).toEqual({ bodies: 12, painted: 120, states: 10 });
+    expect(drawn).toEqual({ bodies: 12, painted: 120, states: 10, inside: 12 });
     // Each state shows what stands for it: the mark of a failure, the ring of a wait, the dots of a thought.
     await expect(page.locator('[data-wall] .chr[data-state="failed"] .chr-bang')).toHaveCount(12);
     await expect(page.locator('[data-wall] .chr[data-state="waiting"] .chr-ring')).toHaveCount(12);
@@ -47,11 +84,7 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await expect(page.locator('[data-wall] .chr[data-state="working"] .chr-orbit')).toHaveCount(12);
     // A change of state reaches the character, and its one scheduler steps the work. (Characters
     // stand still behind another window: this one comes to the front first.)
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0];
-      win?.moveTop();
-      win?.focus();
-    });
+    await toFront(app);
     await page.click('[data-replay="working"]');
     const turned = (): Promise<string> =>
       page.evaluate<string>("document.querySelector('[data-play] .chr-orbit')?.style.rotate ?? ''");
@@ -85,13 +118,18 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await expect(backdrop(page)).toHaveAttribute('data-renderer', /^(webgl|software)$/);
     await expect(page.locator('canvas.motif-backdrop-canvas')).toHaveCount(1);
     await expect.poll(() => running(app as ElectronApplication, page)).toBe('true');
+    // The stage is taller than what the window leaves under the page's controls: it is brought
+    // whole into view, or the press falls below the window's edge.
+    await page.locator('[data-stage]').scrollIntoViewIfNeeded();
     const box = await backdrop(page).boundingBox();
-    if (box !== null) await page.mouse.click(box.x + box.width * 0.92, box.y + box.height * 0.92);
-    await expect
-      .poll(async () => Number(await backdrop(page).getAttribute('data-frames')), {
-        timeout: 10_000,
-      })
-      .toBeGreaterThan(0);
+    if (box === null) throw new Error('no backdrop');
+    await page.mouse.click(box.x + box.width * 0.92, box.y + box.height * 0.92);
+    const frames = async (): Promise<number> =>
+      Number(await backdrop(page).getAttribute('data-frames'));
+    await expect.poll(frames, { timeout: 10_000 }).toBeGreaterThan(0);
+    // The light settles, and nothing is drawn again while it rests.
+    await expect.poll(frames, { timeout: 10_000 }).toBe(0);
+    await expect(backdrop(page)).toHaveAttribute('data-running', 'true');
     await expect(page.locator('[data-readout]')).toContainText('sessions 1');
 
     // It holds still while the host asks it to, and while something covers its center.
@@ -109,7 +147,7 @@ test('the characters draw and the backdrop appears, stops and releases everythin
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
     await expect(backdrop(page)).toHaveAttribute('data-stopped-by', /hidden/);
     await expect(backdrop(page)).toHaveAttribute('data-running', 'false');
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.show());
+    await showAgain(app);
     await expect.poll(() => running(app as ElectronApplication, page)).toBe('true');
 
     // Text in the composer calms it to sixty percent.
