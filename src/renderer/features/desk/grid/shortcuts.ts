@@ -3,9 +3,10 @@ import { type GridKeys, gridHasKeys, withGrid } from './keys';
 import { gridStrings } from './strings';
 
 /**
- * The screen of terminals from the keyboard, only while the keys are in it. No tool that runs in
- * a terminal takes these: Ctrl+Alt with an arrow, and Ctrl with the page keys, reach none of
- * them. The ones the side panel has too do there what they always did (`yields`).
+ * The screen of terminals from the keyboard, only while the keys are in it. What is typed to a
+ * tool, and every key it is worked with, still reaches it: none of them takes Ctrl+Alt with an
+ * arrow at its prompt, nor Ctrl with the page keys. The ones the side panel has too do there what
+ * they always did (`yields`).
  */
 const key = (
   binding: string,

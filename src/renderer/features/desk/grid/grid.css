@@ -24,6 +24,8 @@
     corner-shape: squircle;
     background: var(--bg-inset);
     outline: none;
+    /* A picture of its own from the start: a movement that begins has nothing to draw first. */
+    will-change: transform;
 
     /* On another page, or behind the one in full size: neither drawn nor laid out. */
     &[data-away] {
@@ -125,6 +127,7 @@
     margin-inline-start: auto;
     padding-inline-start: var(--space-4);
     background: var(--bg-inset);
+    will-change: transform;
   }
   .desk-state {
     display: inline-flex;
@@ -215,6 +218,20 @@
     }
     .desk-grid[data-lifting] > & {
       display: none;
+    }
+  }
+
+  .desk-shield {
+    position: fixed;
+    inset: 0;
+    z-index: 7;
+    display: none;
+    .desk-grid[data-sizing] > & {
+      display: block;
+      cursor: col-resize;
+    }
+    .desk-grid[data-sizing="col"] > & {
+      cursor: row-resize;
     }
   }
 

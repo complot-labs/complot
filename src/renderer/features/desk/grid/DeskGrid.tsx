@@ -14,6 +14,7 @@ import { watchOnScreen } from '../../../lib/on-screen';
 import { onWindowVisibility } from '../../../lib/visibility';
 import { MOTION } from '../../../styles/motion';
 import { ContextMenu } from '../../../ui';
+import { coverBrowserViews } from '../../browser/views';
 import { follow } from './drag';
 import './grid.css';
 import { answerKeys } from './keys';
@@ -57,6 +58,23 @@ const NUDGE = 16;
 const WINDOW_REST_MS = 150;
 /** The ghost turns to the other side of the pointer this far from the window's edge. */
 const GHOST_ROOM = 300;
+
+interface Looks {
+  readonly found: ReadonlyMap<string, DeskLeaf>;
+  /** The ids the caller no longer knows, a line each. */
+  readonly gone: string;
+}
+
+function looksOf({ layout, leaf }: DeskGridProps): Looks {
+  const found = new Map<string, DeskLeaf>();
+  let gone = '';
+  for (const id of allLeaves(layout)) {
+    const look = leaf(id);
+    if (look === null) gone += `${id}\n`;
+    else found.set(id, look);
+  }
+  return { found, gone };
+}
 
 type Aim =
   | { readonly leaf: string; readonly zone: DeskZone | 'center' }
@@ -112,16 +130,8 @@ const sizedByHand = (root: HTMLElement): boolean =>
  * The screen of terminals: where each one stands, the pages, and every way of moving them. The
  * layout is the caller's; the grid only asks for the next one. How it gets there is `mover.ts`'s.
  */
-export function DeskGrid({
-  place,
-  layout: given,
-  onLayout,
-  leaf,
-  onSplit,
-  onClose,
-  onLeave,
-  handle,
-}: DeskGridProps) {
+export function DeskGrid(props: DeskGridProps) {
+  const { place, layout: given, onLayout, onSplit, onClose, onLeave, handle } = props;
   const s = useStrings(gridStrings);
   const root = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
@@ -129,19 +139,16 @@ export function DeskGrid({
   const [mover] = useState(() => new Mover());
   const [size, setSize] = useState<DeskRoom | null>(null);
   const [lift, setLift] = useState<Lift | null>(null);
-  const [held, setHeld] = useState<string | null>(null);
   /** The one whose head the menu was asked on. */
   const [aimed, setAimed] = useState<string | null>(null);
 
   // ----------------------------------------------------------- what is there
 
-  const looks = new Map<string, DeskLeaf>();
-  let gone = '';
-  for (const id of allLeaves(given)) {
-    const look = leaf(id);
-    if (look === null) gone += `${id}\n`;
-    else looks.set(id, look);
-  }
+  // The caller is asked when it has something to say. What the grid does by itself (something
+  // carried, a menu, its own size) draws none of the places again.
+  const asked = useRef<{ props: DeskGridProps; looks: Looks } | null>(null);
+  if (asked.current?.props !== props) asked.current = { props, looks: looksOf(props) };
+  const { found: looks, gone } = asked.current.looks;
   const layout = useMemo(() => {
     const lost = new Set(gone.split('\n'));
     return cleanLayout(given, (id) => !lost.has(id));
@@ -441,6 +448,10 @@ export function DeskGrid({
   }, [scene, lift?.id]);
   useEffect(() => () => flight.current?.stop(), []);
 
+  // A web page is a native view: it would be drawn over the ghost and over where it lands.
+  const carrying = lift !== null;
+  useEffect(() => (carrying ? coverBrowserViews() : undefined), [carrying]);
+
   // ----------------------------------------------- carried in from outside
 
   useImperativeHandle(
@@ -485,13 +496,14 @@ export function DeskGrid({
     event.preventDefault();
     const row = gutter.dir === 'row';
     const start = row ? event.clientX : event.clientY;
-    const html = document.documentElement;
+    const handle = event.currentTarget;
+    const uncover = coverBrowserViews();
     let next = scene;
     let told = false;
     mover.finish();
-    setHeld(gutterKey(gutter));
-    html.style.setProperty('--resizing-cursor', row ? 'col-resize' : 'row-resize');
-    html.dataset.resizing = '';
+    // On the grid alone: a mark on the root of the page would style every element of it again.
+    handle.dataset.held = '';
+    element.dataset.sizing = gutter.dir;
     const stop = follow(element, event, {
       move: (x, y) => {
         const lengths = pulled(gutter, (row ? x : y) - start);
@@ -502,9 +514,9 @@ export function DeskGrid({
       },
       end: (_, escaped) => {
         sizing.current = null;
-        setHeld(null);
-        delete html.dataset.resizing;
-        html.style.removeProperty('--resizing-cursor');
+        delete handle.dataset.held;
+        delete element.dataset.sizing;
+        uncover();
         if (told) return;
         if (escaped) draw(scene, moveMs());
         else if (next.layout !== scene.layout) now.current.onLayout(next.layout);
@@ -570,16 +582,16 @@ export function DeskGrid({
     },
   };
   const [hands] = useState<Hands>(() => {
-    const asked = (): Hands => latest.current as Hands;
+    const its = (): Hands => latest.current as Hands;
     return {
-      take: (id) => asked().take(id),
-      press: (id, event) => asked().press(id, event),
-      keysIn: (id) => asked().keysIn(id),
-      split: (id, zone) => asked().split(id, zone),
-      fullSize: (id) => asked().fullSize(id),
-      toPage: (id, page) => asked().toPage(id, page),
-      close: (id) => asked().close(id),
-      items: (id) => asked().items(id),
+      take: (id) => its().take(id),
+      press: (id, event) => its().press(id, event),
+      keysIn: (id) => its().keysIn(id),
+      split: (id, zone) => its().split(id, zone),
+      fullSize: (id) => its().fullSize(id),
+      toPage: (id, page) => its().toPage(id, page),
+      close: (id) => its().close(id),
+      items: (id) => its().items(id),
     };
   });
 
@@ -616,17 +628,7 @@ export function DeskGrid({
 
   const ids = [...looks.keys()].filter((id) => pageOf(layout, id) >= 0).sort();
   const aim = lift?.aim ?? null;
-  const landing =
-    scene === null || aim === null
-      ? null
-      : 'page' in aim
-        ? layout.pages.length === 0
-          ? { x: 0, y: 0, ...scene.room }
-          : null
-        : landingBox(
-            (scene.whole === null ? scene.spots : scene.boxes).get(aim.leaf) as Box,
-            aim.zone,
-          );
+  const landing = scene === null || aim === null ? null : landingIn(scene, aim);
   const lifted = lift === null || lift.id === null ? undefined : looks.get(lift.id);
   const strip =
     layout.pages.length > 1 ||
@@ -690,7 +692,6 @@ export function DeskGrid({
             aria-valuemax={100}
             className="desk-gutter"
             data-dir={gutter.dir}
-            data-held={held === key ? '' : undefined}
             style={boxStyle(gutter)}
             onPointerDown={(event) => pull(gutter, event)}
             onDoubleClick={() => halve(gutter)}
@@ -708,6 +709,8 @@ export function DeskGrid({
           />
         );
       })}
+      {/* While a hand sizes, the pointer keeps its look over everything. */}
+      <div className="desk-shield" />
       {landing !== null && (
         <Landing box={landing} still={document.documentElement.dataset.motion === 'reduce'} />
       )}
@@ -747,6 +750,13 @@ export function DeskGrid({
   return (
     <ContextMenu menu={aimed === null ? null : latest.current.items(aimed)}>{grid}</ContextMenu>
   );
+}
+
+/** Where it is drawn. Null on a page's mark, which says so itself, and over one that has just gone. */
+function landingIn(scene: Scene, aim: Aim): Box | null {
+  if ('page' in aim) return scene.layout.pages.length === 0 ? { x: 0, y: 0, ...scene.room } : null;
+  const box = scene.shown.has(aim.leaf) ? scene.boxes.get(aim.leaf) : undefined;
+  return box === undefined ? null : landingBox(box, aim.zone);
 }
 
 const gutterKey = (gutter: Gutter): string => `${gutter.path.join('.')}-${gutter.at}-${gutter.dir}`;
