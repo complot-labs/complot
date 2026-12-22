@@ -20,6 +20,7 @@ import {
   type Shown,
 } from '../../shared/notify';
 import { RpcError } from '../../shared/rpc/errors';
+import { waitsForPerson } from '../../shared/sessions';
 import { parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
 import { AttentionBook } from './attention';
@@ -167,7 +168,8 @@ export default defineDomain('notify', {
         if (target.kind === 'agent') {
           return ctx.service('agents').status(target.agentId)?.state === 'waiting';
         }
-        return ctx.service('sessions').thread({ id: target.threadId })?.state === 'waiting';
+        const thread = ctx.service('sessions').thread({ id: target.threadId });
+        return thread !== null && waitsForPerson(thread);
       } catch {
         return false;
       }

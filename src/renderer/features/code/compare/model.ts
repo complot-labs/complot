@@ -3,9 +3,14 @@
  * the state of a run, the group's name, which tools may take a run, the rows
  * of a project in the sidebar, and which two runs a file is shown for.
  */
-import type { ThreadWorkspace } from '../../../../shared/code';
+import { isBeingMade, type ThreadWorkspace } from '../../../../shared/code';
 import type { CompareFile, GroupRun, RunGroup } from '../../../../shared/code-groups';
-import type { ProviderLimits, ProviderStatus, Thread } from '../../../../shared/sessions';
+import {
+  type ProviderLimits,
+  type ProviderStatus,
+  type Thread,
+  waitsForPerson,
+} from '../../../../shared/sessions';
 
 export type RunState =
   | 'preparing'
@@ -26,11 +31,11 @@ export function runState(
   if (run.threadId === null) return 'notStarted';
   if (thread === undefined) return 'gone';
   if (thread.archivedAt !== null) return 'archived';
-  if (workspace?.state === 'preparing') return 'preparing';
+  if (workspace !== undefined && isBeingMade(workspace)) return 'preparing';
   if (workspace?.state === 'failed') {
     return workspace.failure?.code === 'code.cancelled' ? 'stopped' : 'failed';
   }
-  if (thread.state === 'waiting') return 'needs';
+  if (waitsForPerson(thread)) return 'needs';
   if (thread.state === 'running') return 'working';
   if (thread.state === 'failed') return 'failed';
   return 'done';

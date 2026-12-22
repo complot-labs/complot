@@ -86,6 +86,12 @@ export const threadStrings = defineStrings({
     requestCancelled: 'Cancelled',
     // The tool closed its own request while it went on: nobody answered it.
     requestUnanswered: 'Closed by the tool, not answered',
+    /** What was asked when the app closed, once the person let it go or had it asked again. */
+    requestLapsed: 'Not answered',
+    /** On the card of what was asked when the app closed. */
+    closedMeanwhile: 'Complot was closed meanwhile',
+    askAgain: 'Ask again',
+    dismissAsk: 'Dismiss',
     sendAnswer: 'Send answer',
     ownAnswer: 'Something else',
     typeAnswer: 'Type your answer',
@@ -103,6 +109,7 @@ export const threadStrings = defineStrings({
     forkHere: 'Fork from here',
     turnFailed: 'Failed',
     turnInterrupted: 'Stopped',
+    turnPartly: 'Its last step did not go through',
     retry: 'Retry',
 
     notices: (count: number) => (count === 1 ? '1 notice' : `${count} notices`),
@@ -211,6 +218,10 @@ export const threadStrings = defineStrings({
     requestAnswered: 'Respondido',
     requestCancelled: 'Cancelado',
     requestUnanswered: 'Cerrado por la herramienta, sin respuesta',
+    requestLapsed: 'Sin respuesta',
+    closedMeanwhile: 'Complot se cerró mientras tanto',
+    askAgain: 'Volver a preguntar',
+    dismissAsk: 'Descartar',
     sendAnswer: 'Enviar respuesta',
     ownAnswer: 'Otra respuesta',
     typeAnswer: 'Escribir una respuesta',
@@ -227,6 +238,7 @@ export const threadStrings = defineStrings({
     forkHere: 'Bifurcar desde aquí',
     turnFailed: 'Falló',
     turnInterrupted: 'Detenido',
+    turnPartly: 'Su último paso no se completó',
     retry: 'Reintentar',
 
     notices: (count: number) => (count === 1 ? '1 aviso' : `${count} avisos`),

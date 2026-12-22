@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Suggestion } from '../../../shared/code';
+import { isBeingMade, type Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
 import { panelCallWords } from '../../../shared/panel/words';
 import type {
@@ -342,7 +342,7 @@ function Screen({ current }: { readonly current: View }) {
         ? folder
         : null,
   );
-  const preparing = workspace?.state === 'preparing';
+  const preparing = workspace !== undefined && isBeingMade(workspace);
   const undecided = workspace?.state === 'failed';
 
   // ------------------------------------------------------------ controls
@@ -835,6 +835,16 @@ function Screen({ current }: { readonly current: View }) {
               .call('sessions.answer', { threadId: thread.id, requestId, answer, via })
               .then(() => setAnsweredIn(thread.id), report);
           },
+          onSettleLapsed: (
+            requestId: string,
+            act: 'answer' | 'askAgain' | 'dismiss',
+            answer: RequestAnswer | null,
+            via: 'press' | 'key',
+          ) => {
+            host
+              .call('sessions.settleLapsed', { threadId: thread.id, requestId, act, answer, via })
+              .catch(report);
+          },
           onRetry: (turnId: string) => {
             const message = userItemOf(turnId);
             if (message === undefined) return;
@@ -1155,7 +1165,7 @@ function Screen({ current }: { readonly current: View }) {
             status={
               thread !== undefined && (
                 <>
-                  {workspace !== undefined && workspace.state !== 'ready' ? (
+                  {workspace !== undefined && (preparing || undecided) ? (
                     <PrepStatus
                       workspace={workspace}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}

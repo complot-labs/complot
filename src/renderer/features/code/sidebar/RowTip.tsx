@@ -1,7 +1,7 @@
 import { Tooltip as Base } from '@base-ui/react/tooltip';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { ThreadWorkspace } from '../../../../shared/code';
-import type { Thread } from '../../../../shared/sessions';
+import { type Thread, waitsForPerson } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
 import { MOTION } from '../../../styles/motion';
@@ -116,7 +116,7 @@ function stateWords(
   const attention = attentionOf(thread, workspace);
   if (attention === 'working') return { words: s.working };
   if (attention === 'needs') {
-    return thread.state === 'waiting'
+    return waitsForPerson(thread)
       ? { words: s.needsYou, tone: 'warn' }
       : { words: s.failed, tone: 'bad' };
   }

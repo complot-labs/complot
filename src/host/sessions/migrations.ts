@@ -101,4 +101,10 @@ export const sessionsMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    // What a thread's tool was asking when the app closed (`Thread.lapsed`, as JSON), until the
+    // person answers it, has it asked again or lets it go.
+    name: 'thread-lapsed',
+    up: `ALTER TABLE sessions_threads ADD COLUMN lapsed TEXT;`,
+  },
 ];

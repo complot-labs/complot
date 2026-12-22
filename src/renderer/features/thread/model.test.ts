@@ -310,6 +310,34 @@ describe('buildRows', () => {
     );
   });
 
+  it('does not say "done" of a turn whose last step did not go through', () => {
+    const partly = (...items: readonly Item[]): boolean => {
+      const rows = buildRows([user('u', 't'), ...items, end('e', 't')], { running: false });
+      return (rows.at(-1) as Extract<TimelineRow, { kind: 'footer' }>).partly;
+    };
+    const failed = tool('a', 't', { status: 'failed' });
+    expect(partly(tool('a', 't'), text('x', 't'))).toBe(false);
+    expect(partly(text('x', 't'))).toBe(false);
+    // Refused, failed, or left to the person to set up.
+    expect(partly(tool('a', 't', { status: 'denied' }), text('x', 't'))).toBe(true);
+    expect(partly(failed, text('x', 't'))).toBe(true);
+    expect(partly(request('q', 't', { state: 'answered', answeredWith: 'deny' }))).toBe(true);
+    const setup = notice('n', 't', 'sandboxSetup');
+    if (setup.kind !== 'notice') throw new Error('a notice');
+    const action = { label: 'Set up', command: 'demo setup' };
+    expect(partly({ ...setup, notice: { ...setup.notice, action } }, text('x', 't'))).toBe(true);
+    // One that failed on the way and was put right is a turn that went well; so is one with a
+    // sub-agent's own failure inside it.
+    expect(partly(failed, tool('b', 't'))).toBe(false);
+    const inside = tool('c', 't', { status: 'failed', parentItemId: 'b' });
+    expect(partly(tool('b', 't', { category: 'agent' }), inside)).toBe(false);
+    // Failed and stopped turns have marks of their own.
+    const stopped = buildRows([user('u', 't'), failed, end('e', 't', 'interrupted')], {
+      running: false,
+    });
+    expect(stopped.at(-1)).toMatchObject({ kind: 'footer', partly: false });
+  });
+
   it('drops a stored stop reason that only repeats the status, whatever language wrote it', () => {
     const said = (words: string) => {
       const stored = notice('n', 't', 'interrupted', 'info') as Extract<Item, { kind: 'notice' }>;
@@ -355,6 +383,28 @@ describe('buildRows', () => {
         { ...end('e', 't', 'failed'), at: 9004 },
       ]),
     ).toEqual([undefined]);
+  });
+});
+
+describe('what was asked when the app closed', () => {
+  const closed = (state: PersonRequest['state'], leftBy?: 'app'): Item[] => [
+    user('u', 't'),
+    text('x', 't', 'I check the folder first.'),
+    tool('a', 't', { status: 'denied', endedAt: 1_000_000 }),
+    request('r', 't', { state, callItemId: 'a', ...(leftBy === undefined ? {} : { leftBy }) }),
+    { ...end('e', 't', 'interrupted'), at: 1_000_010 } as Item,
+  ];
+
+  it('stands as its card, without the step it asks about nor an end under it', () => {
+    const rows = buildRows(closed('lapsed'), { running: false });
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'text', 'request']);
+  });
+
+  it('once settled, it alone says what was asked: the step that never ran is not a step', () => {
+    const rows = buildRows(closed('cancelled', 'app'), { running: false });
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'text', 'work', 'footer']);
+    const work = rows[2];
+    expect(work?.kind === 'work' ? work.nodes.map((node) => node.item.id) : null).toEqual(['r']);
   });
 });
 

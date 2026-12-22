@@ -31,6 +31,9 @@ export const sessionStrings = defineStrings({
     forkTitle: (title: string) => (title === '' ? 'Fork' : `Fork of “${title}”`),
     threadMissing: 'This thread no longer exists',
     requestMissing: 'This request was already answered or cancelled',
+    /** The person's message when they have the tool ask again what it asked before the app closed. */
+    askAgain: 'Ask again',
+    onlyAsk: 'Complot was closed while this waited: it can only be asked again',
     queuedMissing: 'This queued message was already sent or removed',
     invalidChoice: 'That choice is not one the tool offered',
     invalidControl: (label: string, value: string) => `"${value}" is not an option of ${label}`,
@@ -78,6 +81,8 @@ export const sessionStrings = defineStrings({
     forkTitle: (title: string) => (title === '' ? 'Bifurcación' : `Bifurcación de «${title}»`),
     threadMissing: 'Este hilo ya no existe',
     requestMissing: 'Esta solicitud ya se respondió o se canceló',
+    askAgain: 'Volver a preguntar',
+    onlyAsk: 'Complot se cerró mientras esto esperaba: solo se puede volver a preguntar',
     queuedMissing: 'Este mensaje en cola ya se envió o se quitó',
     invalidChoice: 'Esa opción no es una de las que ofreció la herramienta',
     invalidControl: (label: string, value: string) => `"${value}" no es una opción de ${label}`,

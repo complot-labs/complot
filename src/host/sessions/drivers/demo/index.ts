@@ -24,7 +24,15 @@ import type {
 import { contentMedia } from '../../media/wire';
 import { DriverLife, killProcessTree } from '../lifecycle';
 import { type RecordedBlock, recordedStream } from './recorded';
-import { callSteps, chunks, type Step, saidAfterCall, scriptFor } from './script';
+import {
+  callSteps,
+  chunks,
+  PROPOSAL,
+  PROPOSAL_TITLE,
+  type Step,
+  saidAfterCall,
+  scriptFor,
+} from './script';
 import type { StandIn } from './stand-ins';
 import { type DemoStrings, demoWords } from './strings';
 
@@ -591,6 +599,32 @@ class DemoSession implements DriverSession {
         );
         const picked = answer.texts?.color ?? answer.picks.color?.[0] ?? answer.text ?? 'nothing';
         await this.#step({ type: 'text', text: `You picked ${picked}.` }, `${block}-after`, signal);
+        return;
+      }
+      case 'proposal': {
+        const words = this.#driver.words();
+        const answer = await this.#ask(
+          {
+            id: 'proposal',
+            type: 'plan',
+            title: PROPOSAL_TITLE,
+            detail: { type: 'generic', input: PROPOSAL, output: null },
+            questions: [],
+            choices: [
+              { id: 'allow', label: words.startPlan, role: 'allow' },
+              { id: 'deny', label: words.keepPlanning, role: 'deny' },
+            ],
+            state: 'pending',
+            answeredWith: null,
+          },
+          signal,
+        );
+        const starts = answer.choiceId === 'allow';
+        await this.#step(
+          { type: 'text', text: starts ? 'I start with the first step.' : 'I keep planning.' },
+          `${block}-after`,
+          signal,
+        );
         return;
       }
       case 'secret': {

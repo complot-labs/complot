@@ -68,14 +68,15 @@ export function NeedsScreen() {
             {items.map((item) => {
               const agent = agentOf(state, item.agentId);
               if (agent === null) return null;
+              const status = state.statuses[agent.id];
+              // A tool's own question is answered, as its row says: only a permission is reviewed.
+              const question =
+                item.kind === 'approval' &&
+                status?.waitingFor === 'answer' &&
+                status.threadId === item.threadId;
               return (
                 <li key={item.key} className="nd-row" data-kind={item.kind}>
-                  <AgentFace
-                    agent={agent}
-                    status={state.statuses[agent.id]}
-                    size={32}
-                    hint={false}
-                  />
+                  <AgentFace agent={agent} status={status} size={32} hint={false} />
                   <span className="nd-text">
                     <span className="nd-line">
                       <span className="nd-name">{agent.name}</span>
@@ -86,7 +87,7 @@ export function NeedsScreen() {
                     <p className="nd-ask">{plainLine(item.text)}</p>
                   </span>
                   <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
-                    {s[ACTS[item.kind]]}
+                    {question ? s.verbAnswer : s[ACTS[item.kind]]}
                   </Button>
                 </li>
               );

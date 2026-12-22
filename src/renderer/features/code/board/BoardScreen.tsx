@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { isBeingMade } from '../../../../shared/code';
 import { blockedReason, type PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
 import { plainLine } from '../../../../shared/plain';
@@ -36,7 +37,7 @@ import { usePendingMerge } from '../../ship/pr/merge';
 import { blockedWord } from '../../ship/pr/model';
 import { fixLabel, type NextStep } from '../../ship/pr/next';
 import { type ShipWords, shipStrings } from '../../ship/strings';
-import { RequestCard, ThreadScope } from '../../thread';
+import { LapsedCard, RequestCard, ThreadScope } from '../../thread';
 import { Elapsed } from '../../thread/Work';
 import { useUsage } from '../../usage';
 import { archiveThreads, openNew, openThread } from '../actions';
@@ -404,7 +405,7 @@ function noteOf(
     if (pull?.state === 'merged') return s.pull(pull.number, s.mergedInto(pull.baseBranch));
     return s.mergedInto(work?.merged?.base ?? base);
   }
-  if (stage === 'working' && workspace?.state === 'preparing') return s.preparing;
+  if (stage === 'working' && workspace !== undefined && isBeingMade(workspace)) return s.preparing;
   if (stage === 'working' && thread.state !== 'running') return s.goesOnAtReset;
   const said = plainLine(thread.preview ?? '');
   if (stage === 'working') return said;
@@ -446,7 +447,13 @@ function ThreadLine({
   // Told already to go in once its checks pass: nothing more to press here.
   const later = usePendingMerge(line.step?.kind === 'whenPassed' ? thread.id : null);
   const shown: Line = later === null ? line : { ...line, step: { kind: 'waiting' } };
-  const ask = useAsk(thread.id, need === 'ask' ? thread.pendingRequestId : null);
+  // What it was asking when the app closed is asked again or answered here too, on its own card.
+  const lapsed = thread.lapsed?.requestId ?? null;
+  const ask = useAsk(thread.id, need === 'ask' ? (thread.pendingRequestId ?? lapsed) : null);
+  const couldNot = (error: unknown): void => {
+    const text = s.couldNot(error instanceof Error ? error.message : String(error));
+    toast({ text, tone: 'error' });
+  };
   const { limits } = useUsage();
   const usage = limits?.find((entry) => entry.providerId === thread.providerId);
   const atLimit = usage?.state === 'reached' || usage?.refusal != null;
@@ -498,27 +505,27 @@ function ThreadLine({
         {asking && ask !== null && (
           <div className="board-ask">
             <ThreadScope cwd={workspace?.folder ?? thread.cwd}>
-              <RequestCard
-                key={ask.id}
-                request={ask}
-                keyboard={keyboard}
-                autoFocus={keyboard}
-                onAnswer={(answer, via) => {
-                  host
-                    .call('sessions.answer', {
-                      threadId: thread.id,
-                      requestId: ask.id,
-                      answer,
-                      via,
-                    })
-                    .then(onAnswered, (error: unknown) =>
-                      toast({
-                        text: s.couldNot(error instanceof Error ? error.message : String(error)),
-                        tone: 'error',
-                      }),
-                    );
-                }}
-              />
+              {ask.id === lapsed ? (
+                <LapsedCard
+                  key={ask.id}
+                  request={ask}
+                  onAct={(act, answer, via) => {
+                    const settled = { threadId: thread.id, requestId: ask.id, act, answer, via };
+                    host.call('sessions.settleLapsed', settled).then(onAnswered, couldNot);
+                  }}
+                />
+              ) : (
+                <RequestCard
+                  key={ask.id}
+                  request={ask}
+                  keyboard={keyboard}
+                  autoFocus={keyboard}
+                  onAnswer={(answer, via) => {
+                    const given = { threadId: thread.id, requestId: ask.id, answer, via };
+                    host.call('sessions.answer', given).then(onAnswered, couldNot);
+                  }}
+                />
+              )}
             </ThreadScope>
           </div>
         )}
