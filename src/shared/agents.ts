@@ -1269,7 +1269,9 @@ export interface Proposal {
  * `approval` (any request waiting in a conversation); a `takeOver` (a page an
  * agent asked the person to take); an open `proposal`; a routine paused after
  * three failures (`routinePaused`); a coding tool that is signed out while
- * agents need it (`signedOut`).
+ * agents need it (`signedOut`); what a plan that ended leaves for the person
+ * to answer or do (`decide`); a thread of Code an agent started whose work is
+ * done and not home (`ready`; `threadId` is that thread).
  */
 export const ATTENTION_KINDS = [
   'question',
@@ -1278,6 +1280,8 @@ export const ATTENTION_KINDS = [
   'proposal',
   'routinePaused',
   'signedOut',
+  'decide',
+  'ready',
   /** An agent's last turn failed: it stands until it is tried again, or the chief hands it on. */
   'failed',
 ] as const;

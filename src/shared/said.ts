@@ -69,6 +69,18 @@ export const HANDING_OVER = (
   'di dio dar seguimiento'
 ).split(' ');
 
+/**
+ * The words of offering something to the person ("I suggested a routine", "te propuse un
+ * equipo"): beside the card of the offer, which names it and has its two buttons, they say
+ * nothing new.
+ */
+export const OFFERING = (
+  'suggested suggest suggesting suggestion proposed propose proposing proposal offered offer ' +
+  'team teams agent agents routine routines new card look take accept dismiss ' +
+  'sugerí sugirió sugerir sugerencia propuse propuso proponer propuesta ofrecí equipo equipos ' +
+  'agente agentes rutina rutinas nuevo nueva tarjeta mirar revisar aceptar descartar'
+).split(' ');
+
 /** A number, written in digits or as a word (words are read as digits by `contentWords`). */
 const isNumber = (word: string): boolean => /^\d+$/.test(word);
 

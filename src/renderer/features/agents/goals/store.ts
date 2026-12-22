@@ -105,6 +105,17 @@ export function useStarted(threadId: string | null): StartedInCode | null {
   );
 }
 
+/** Threads of Code that agents have at work now: not one that asks, or waits for its tool. */
+export function threadsAtWork(started: GoalsState['started']): number {
+  return Object.values(started).filter(
+    ({ state, hold }) => state === 'working' && (hold === null || hold.kind === 'checks'),
+  ).length;
+}
+
+export function useThreadsAtWork(): number {
+  return useSyncExternalStore(goalsStore.subscribe, () => threadsAtWork(goalsStore.get().started));
+}
+
 const NONE: readonly Goal[] = [];
 let runningOf: { of: GoalsState['goals']; thread: string; list: readonly Goal[] } | null = null;
 

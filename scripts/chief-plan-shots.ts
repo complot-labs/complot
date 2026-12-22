@@ -54,6 +54,7 @@ const W = {
     newAgent: 'New agent',
     newTeam: 'New team',
     details: 'Details',
+    needsYou: /Needs you/,
     goal: 'Get the spring sale ready to launch on Friday',
     planned: 'On it. You will hear from me when it is ready.',
     title: 'Spring sale launch',
@@ -105,7 +106,7 @@ const W = {
       'The products endpoint returns `price` and `salePrice`. Outside the sale `salePrice` is null.',
       'The note is ready: what launches, at nine on Friday, and who to call if the banner is not there.',
     ],
-    end: 'The spring sale is ready for Friday.\\n\\n- The banner and the sale prices are built, each in its own thread of Code, with their checks passed\\n- The offer leads with 20 % off everything\\n- Two prices do not match the catalogue: Harbor lamp and Reed basket\\n\\n**What needs you:** say which price is right for those two, and merge both threads.',
+    end: 'The spring sale is ready for Friday.\\n\\n- The banner and the sale prices are built, each in its own thread of Code, with their checks passed\\n- The offer leads with 20 % off everything\\n- Two prices do not match the catalogue: Harbor lamp and Reed basket\\n\\n→ Which price is right for Harbor lamp and Reed basket?',
     add: 'Prepare the mail for customers who bought last year',
     word: 'Keep it under 80 words',
   },
@@ -115,6 +116,7 @@ const W = {
     newAgent: 'Nuevo agente',
     newTeam: 'Nuevo equipo',
     details: 'Detalles',
+    needsYou: /Requieren? atención/,
     goal: 'Dejar lista la venta de primavera para el viernes',
     planned: 'En marcha. Aviso cuando esté lista.',
     title: 'Venta de primavera',
@@ -166,7 +168,7 @@ const W = {
       'El listado devuelve `price` y `salePrice`. Fuera de la venta `salePrice` es nulo.',
       'La nota está lista: qué se lanza, el viernes a las nueve, y a quién llamar si el aviso no aparece.',
     ],
-    end: 'La venta de primavera está lista para el viernes.\\n\\n- El aviso y los precios de venta están hechos, cada uno en su hilo de Código, con las verificaciones aprobadas\\n- La oferta empieza con 20 % en todo\\n- Dos precios no coinciden con el catálogo: Lámpara Puerto y Canasta Junco\\n\\n**Lo pendiente:** decir qué precio vale para esos dos y fusionar los dos hilos.',
+    end: 'La venta de primavera está lista para el viernes.\\n\\n- El aviso y los precios de venta están hechos, cada uno en su hilo de Código, con las verificaciones aprobadas\\n- La oferta empieza con 20 % en todo\\n- Dos precios no coinciden con el catálogo: Lámpara Puerto y Canasta Junco\\n\\n→ ¿Qué precio vale para Lámpara Puerto y Canasta Junco?',
     add: 'Preparar el correo para quienes compraron la vez anterior',
     word: 'Menos de 80 palabras',
   },
@@ -487,6 +489,23 @@ try {
   await shot('the-end-close', plan);
   const texts = await page.locator(`${room} .ab-bubble`).allInnerTexts();
   say(`  bubbles in the chief's room: ${texts.length}`);
+
+  // His own turn is counted in both sections: the question, and the two threads to take home.
+  const waits = page.locator('.ag-roster-top').getByRole('button', { name: W.needsYou });
+  await waits.click();
+  await page.waitForSelector('.nd-row[data-kind="ready"]', { timeout: 30_000 });
+  await away();
+  await shot('needs-you-agents');
+  const rows = await page.locator('.nd-row').count();
+  say(`  things that need the person: ${rows}`);
+  await page.locator('.nd-row[data-kind="ready"] [data-action="act"]').first().click();
+  await page.waitForSelector('[data-started-by]', { timeout: 30_000 });
+  await page.locator('.code-side-top').getByRole('button', { name: W.needsYou }).click();
+  await page.waitForSelector('.board-item[data-stage="ready"]', { timeout: 30_000 });
+  await away();
+  await shot('needs-you-code');
+  await page.keyboard.press('Control+2');
+  await openChief();
 
   await page.locator('[data-action="open-day"]').click();
   await settle(400);

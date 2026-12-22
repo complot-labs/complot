@@ -98,6 +98,53 @@ const ids = (lines: readonly { readonly thread: Thread }[]): string[] =>
 const changes = { files: 2, added: 5, removed: 1 };
 const failing = { turnId: 't', state: 'done', failed: ['lint'], sentAt: null } as const;
 
+describe('what an agent started and is done with', () => {
+  const thread = { queued: [], lapsed: null } as Partial<Thread>;
+  const ids = (lines: Board['needs']): string[] => lines.map((line) => line.thread.id);
+
+  it('needs the person until it is home, with the words and acts of work that is ready', () => {
+    const made = board({
+      theirs: { thread, work: { ahead: 2, handed: true } },
+      own: { thread, work: { ahead: 2 } },
+      pull: { thread, work: { ahead: 1, handed: true, unpushed: 0, pull: pull() } },
+      review: {
+        thread,
+        work: {
+          ahead: 1,
+          handed: true,
+          unpushed: 0,
+          pull: pull({ mergeableState: 'blocked', reviewDecision: 'reviewRequired' }),
+        },
+      },
+      nothing: { thread, work: { handed: true } },
+      home: {
+        thread,
+        work: {
+          handed: true,
+          merged: { id: 'm', threadId: 'home', base: 'main', at: NOW - HOUR, files: 1 },
+        },
+      },
+      again: { thread: { ...thread, state: 'running' }, work: { ahead: 2, handed: true } },
+    });
+    expect(ids(made.needs).sort()).toEqual(['pull', 'theirs']);
+    expect(made.needs.map((line) => line.need)).toEqual([null, null]);
+    // The person was in their own: it is ready, and nothing asks for them.
+    expect(ids(made.ready)).toEqual(['own']);
+    expect(ids(made.pull)).toEqual(['review']);
+    expect(ids(made.working)).toEqual(['again']);
+    expect(ids(made.merged)).toEqual(['home']);
+  });
+
+  it('comes after what stands still until the person acts', () => {
+    const made = board({
+      done: { thread, work: { ahead: 2, handed: true }, workspace: { activeAt: NOW - 9 * HOUR } },
+      asks: { thread: { ...thread, state: 'waiting', pendingRequestId: 'r' } },
+    });
+    expect(ids(made.needs)).toEqual(['asks', 'done']);
+    expect(nextNeed(made.needs, 'asks', cursorOf(made.needs[0] as never))?.thread.id).toBe('done');
+  });
+});
+
 describe('everything in progress', () => {
   it('counts what was asked when the app closed as an ask, before anything it left behind', () => {
     const lapsed = { requestId: 'r', itemId: 'i', turnId: 't', title: 'Run it?', at: 1 };

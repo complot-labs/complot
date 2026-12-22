@@ -121,14 +121,32 @@ export function issueFor(
   return found === undefined ? null : Number(found.issue.slice(name.length)) || null;
 }
 
+/** What one of the two that share the ceiling takes of it, and whether it has more to start now. */
+export interface PlaceClaim {
+  readonly atWork: number;
+  readonly wants: boolean;
+}
+
+/**
+ * Whether a free place is left to the other. Lists and plans take turns: it goes to the one with
+ * fewer threads at work, and between equals to the plan. One of the two never yields, so a place
+ * somebody wants is always taken.
+ */
+export function yieldsPlace(kind: 'list' | 'plan', mine: number, other: PlaceClaim): boolean {
+  return other.wants && (kind === 'plan' ? mine > other.atWork : mine >= other.atWork);
+}
+
 export interface TaskQueueOptions {
   readonly store: TaskStore;
   readonly log: Logger;
   readonly emit: (list: TaskList) => void;
   readonly together: () => number;
-  /** Threads that something else set to work under the same ceiling. */
-  readonly others?: () => number;
-  /** A place came free. */
+  /**
+   * What something else has at work under the same ceiling; `null` while it has not said yet (the
+   * app is starting): nothing starts before it has.
+   */
+  readonly others?: () => PlaceClaim | null;
+  /** A place came free, or is left to the other: it takes it now. */
   readonly freed?: () => void;
   readonly startThread: (params: StartThreadParams) => Promise<StartedThread>;
   readonly thread: (threadId: string) => Thread | null;
@@ -137,6 +155,8 @@ export interface TaskQueueOptions {
   readonly limits: () => readonly ProviderLimits[];
   readonly now?: () => number;
 }
+
+const NOBODY: PlaceClaim = { atWork: 0, wants: false };
 
 /** When a tool at its plan's limit takes turns again; undefined: it is not at its limit. */
 export function limitOf(
@@ -162,6 +182,8 @@ export class TaskQueue {
   #told = '';
   /** Threads of lists at work, as last counted. */
   #going = 0;
+  /** A thread that is being started: its place is taken before it has a row of its own. */
+  #starting = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: TaskQueueOptions) {
@@ -251,7 +273,14 @@ export class TaskQueue {
       const waiting = this.#o.store.waiting();
       const next = waiting[0];
       if (next === undefined || this.#holdOf(waiting) !== null) return;
-      if (this.atWork() + (this.#o.others?.() ?? 0) >= this.#o.together()) return;
+      const others = this.#o.others === undefined ? NOBODY : this.#o.others();
+      if (others === null || this.atWork() + others.atWork >= this.#o.together()) return;
+      if (yieldsPlace('list', this.atWork(), others)) {
+        this.#o.freed?.();
+        return;
+      }
+      this.#starting = 1;
+      this.#going = Math.max(this.#going, this.atWork());
       try {
         const { thread } = await this.#o.startThread({
           projectId: next.project_id,
@@ -271,6 +300,8 @@ export class TaskQueue {
         this.#failures = FAILURES;
         this.#o.log.warn('a task did not start', { error: String(error) });
         return;
+      } finally {
+        this.#starting = 0;
       }
       this.#tell();
     }
@@ -278,7 +309,13 @@ export class TaskQueue {
 
   /** How many threads of lists are at work: the places they take. */
   atWork(): number {
-    return this.#o.store.going().length;
+    return this.#o.store.going().length + this.#starting;
+  }
+
+  /** It would start a thread now if there were a place. */
+  wants(): boolean {
+    const waiting = this.#o.store.waiting();
+    return waiting.length > 0 && this.#holdOf(waiting) === null;
   }
 
   #count(): void {

@@ -32,6 +32,7 @@ function world(
   const started: { firstMessage: string; workspace: string; origin: unknown }[] = [];
   const checks = new Map<string, TurnChecks>();
   const waits: { now: ToolWait | null } = { now: null };
+  const places = { free: true };
   const finding = { now: Promise.resolve() as Promise<void> };
   let listener: (event: SessionsEvent) => void = () => undefined;
   const state = (id: string, next: ThreadState, more: Partial<Thread> = {}): void => {
@@ -92,6 +93,7 @@ function world(
             },
           },
     hosting: () => null,
+    hasPlace: () => places.free,
     waitOn: () => waits.now,
     waitAfter: (_thread, outcome) => outcome.waitsFor ?? null,
     moved: () => undefined,
@@ -162,6 +164,7 @@ function world(
     db,
     finding,
     over,
+    places,
     run,
     sent,
     started,
@@ -256,6 +259,25 @@ describe('work handed to Code', () => {
     await flush();
     expect(w.back).toEqual(['one']);
     expect(w.over[0]?.code?.checks).toEqual({ passed: [], failed: ['test'] });
+  });
+
+  it('gave its place back at the limit, and goes on when there is one again', async () => {
+    const w = world();
+    const id = (await w.begin()).threadId as string;
+    const until = w.clock.now() + 3_600_000;
+    w.turnEnds(id, 'one', { status: 'failed', waitsFor: { for: 'limit', until } });
+    w.places.free = false;
+    await w.clock.advance(3_600_001);
+    expect(w.sent).toHaveLength(0);
+    expect(w.works.isInLine()).toBe(true);
+    expect(w.works.holdOf(w.store.ofThread(id) as CodeWork)).toEqual({ kind: 'turn' });
+    w.works.goOn();
+    expect(w.sent).toHaveLength(0);
+    w.places.free = true;
+    w.works.goOn();
+    await flush();
+    expect(w.sent).toHaveLength(1);
+    expect(w.works.isInLine()).toBe(false);
   });
 
   it('does not wait for checks a project does not have', async () => {

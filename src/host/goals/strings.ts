@@ -6,10 +6,12 @@ export const goalWords = defineStrings({
     /** On the card an agent raises before its first thread in a project. */
     startIn: (project: string) => `Start threads in ${project}?`,
     asksToStart: (chief: string, project: string) => `${chief} asks to start threads in ${project}`,
+    ready: (title: string, project: string) => `“${title}” is ready to merge in ${project}`,
   },
   es: {
     startIn: (project: string) => `¿Iniciar hilos en ${project}?`,
     asksToStart: (chief: string, project: string) => `${chief} pide iniciar hilos en ${project}`,
+    ready: (title: string, project: string) => `«${title}» está listo para fusionar en ${project}`,
   },
 });
 

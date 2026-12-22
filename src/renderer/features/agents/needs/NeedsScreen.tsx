@@ -16,10 +16,11 @@ import { isPanelOpen, shell, useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
 import { tryAgainFrom } from '../again';
+import { openWaiting } from '../goals/open-work';
 import { openStage } from '../stage/stage';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
-import { openAt, useTeam } from '../team';
+import { useTeam } from '../team';
 import { plainLine } from '../text';
 import './needs.css';
 
@@ -30,6 +31,8 @@ const ACTS = {
   proposal: 'verbReview',
   routinePaused: 'needsOpen',
   signedOut: 'needsOpen',
+  decide: 'verbAnswer',
+  ready: 'verbReview',
   failed: 'needsAgain',
 } as const satisfies Record<AttentionKind, keyof AgentsStrings>;
 
@@ -65,7 +68,13 @@ function act(item: AttentionItem): void {
 
 /** The place where it is: the conversation at that card, or at the turn that failed. */
 function see(item: AttentionItem): void {
-  openAt(item.agentId, item.threadId, item.itemId);
+  openWaiting(item);
+}
+
+/** What a plan left for the person was done elsewhere, or needs nothing any more. */
+function settle(item: AttentionItem): Promise<void> {
+  const [goalId = ''] = item.subjectId.split(':');
+  return host.call('goals.settle', { goalId, need: item.text }).then(() => undefined, fail);
 }
 
 /** Its own words: that a page is asked for is what its act says. */
@@ -105,6 +114,11 @@ const NeedRow = memo(function NeedRow({
         </span>
         <span className="nd-ask">{wordsOf(item)}</span>
       </button>
+      {item.kind === 'decide' && (
+        <Button size={28} data-action="settle" onClick={() => settle(item)}>
+          {s.needsDone}
+        </Button>
+      )}
       <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
         {question ? s.verbAnswer : s[ACTS[item.kind]]}
       </Button>

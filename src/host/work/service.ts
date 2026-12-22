@@ -20,6 +20,7 @@ import type {
   ThreadWork,
   WorkDomain,
 } from '../../shared/work';
+import { isTheirsToTakeHome } from '../../shared/work-home';
 import type { GitRunner } from '../git/runner';
 import type { Database } from '../kernel/database';
 import type { HostServices } from '../services';
@@ -27,7 +28,7 @@ import { asState, forwardBase, readBase } from './base';
 import { type BranchFacts, homeNames, leftUnfinished, readBranches } from './facts';
 import { findInThread, findWords, likePattern } from './find';
 import { applyMerge, Blocked, findBase, type Prepared, prepareMerge, undoMerge } from './merge';
-import { issueFor, TaskQueue, TaskStore } from './tasks';
+import { issueFor, type PlaceClaim, TaskQueue, TaskStore, yieldsPlace } from './tasks';
 
 type Events = WorkDomain['events'];
 
@@ -130,15 +131,33 @@ export class WorkStore {
   }
 }
 
-/** The one ceiling on threads the app sets to work by itself, for whoever else does (`goals`). */
+/** What whoever else sets threads to work (`goals`) says of them. */
+export interface ThreadSharer {
+  /** The places its threads take, and whether it has more to start. */
+  readonly claim: () => PlaceClaim;
+  /** A place came free, or a list left it one: it starts what it can. */
+  readonly freed: () => void;
+  /** An agent started this thread and neither it nor its plan goes on with it. */
+  readonly handed: (threadId: string) => boolean;
+}
+
+/**
+ * The one ceiling on threads the app sets to work by itself, and where the work of one stands,
+ * for whoever else sets threads to work (`goals`).
+ */
 export interface ThreadPlaces {
-  /** Threads of lists at work now. */
-  atWork(): number;
-  /**
-   * Joins the count: `atWork` says how many places the other takes, `freed` is called when a
-   * list gives one back.
-   */
-  share(other: { readonly atWork: () => number; readonly freed: () => void }): void;
+  /** One more thread of the other may work now: there is a place, and it is not a list's turn. */
+  mayTake(): boolean;
+  /** It is a list's turn, and there is a place. */
+  listsGo(): void;
+  /** Joins the count. No list starts a thread before this: the count would be short. */
+  share(other: ThreadSharer): void;
+  /** What the other says of a thread changed. */
+  tell(threadId: string): void;
+  /** Asks git where these threads' branches stand; `changed` says it. */
+  read(threadIds: readonly string[]): void;
+  /** What the thread made waits for the person to take it home (`isTheirsToTakeHome`). */
+  isTheirs(threadId: string): boolean;
 }
 
 export interface WorkServiceOptions {
@@ -180,7 +199,7 @@ export class WorkService {
   readonly #store: WorkStore;
   readonly #now: () => number;
   readonly #taskStore: TaskStore;
-  #sharer: Parameters<ThreadPlaces['share']>[0] | null = null;
+  #sharer: ThreadSharer | null = null;
   readonly #tasks: TaskQueue;
   readonly #pulls: Map<string, PullRequestSummary>;
   readonly #merges: Map<string, MergeRow>;
@@ -203,7 +222,7 @@ export class WorkService {
     this.#taskStore = new TaskStore(options.db);
     this.#tasks = new TaskQueue({
       store: this.#taskStore,
-      others: () => this.#sharer?.atWork() ?? 0,
+      others: () => this.#sharer?.claim() ?? null,
       freed: () => this.#sharer?.freed(),
       log: options.log,
       emit: (list) => {
@@ -260,6 +279,7 @@ export class WorkService {
             },
       merged: merge === undefined ? null : toMerge(merge),
       folder: this.#folders.get(threadId) ?? null,
+      ...(this.#sharer?.handed(threadId) === true ? { handed: true } : {}),
     };
   }
 
@@ -709,11 +729,33 @@ export class WorkService {
     this.#tasks.pump();
   }
 
+  /** There is a place, and whose it is by turns. */
+  #placeFor(whose: 'lists' | 'other'): boolean {
+    const mine = this.#tasks.atWork();
+    const other = this.#sharer?.claim().atWork ?? 0;
+    if (mine + other >= this.#o.together()) return false;
+    const lists = yieldsPlace('plan', other, { atWork: mine, wants: this.#tasks.wants() });
+    return whose === 'lists' ? lists : !lists;
+  }
+
   places(): ThreadPlaces {
     return {
-      atWork: () => this.#tasks.atWork(),
+      mayTake: () => this.#placeFor('other'),
+      // Only when it is theirs: a list that is woken for a place it leaves to the other would
+      // wake it back.
+      listsGo: () => {
+        if (this.#placeFor('lists')) this.#tasks.pump();
+      },
       share: (other) => {
         this.#sharer = other;
+        this.#tasks.pump();
+      },
+      tell: (threadId) => this.tell(threadId),
+      read: (threadIds) => this.read(threadIds),
+      isTheirs: (threadId) => {
+        const thread = this.#codeThread(threadId);
+        if (thread === null || this.#sharer?.handed(threadId) !== true) return false;
+        return isTheirsToTakeHome(thread, this.#o.code.workspace(threadId), this.#view(threadId));
       },
     };
   }

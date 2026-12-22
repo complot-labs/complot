@@ -60,6 +60,11 @@ export interface ThreadWork {
    * the last thread that changed files there and of no other.
    */
   readonly folder: ChangeTotals | null;
+  /**
+   * An agent started it, and neither that agent nor its plan goes on with it: what is left to do
+   * is the person's (`shared/work-home.ts`). Absent: no.
+   */
+  readonly handed?: boolean;
 }
 
 // ------------------------------------------------------------------ merging

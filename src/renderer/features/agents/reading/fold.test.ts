@@ -318,6 +318,39 @@ describe('own lines', () => {
     expect(more.some((item) => item.kind === 'text' && !isAside(item))).toBe(true);
   });
 
+  it('folds the words that only say an offer again: its card names it and has the buttons', () => {
+    const offered = (
+      tool: string,
+      input: Record<string, unknown>,
+      said: string,
+      turnId: string,
+    ): Item[] => [
+      {
+        ...base(`c-${turnId}`, turnId, T0 + 100),
+        kind: 'tool',
+        name: tool,
+        tool: call(tool, input, 'done', T0 + 100, 50, 'Offered.'),
+      } as unknown as Item,
+      { ...base(`t-${turnId}`, turnId, T0 + 200), kind: 'text', text: said, streaming: false },
+    ];
+    const stands = (items: readonly Item[]): boolean =>
+      withOwnLines(items).some((item) => item.kind === 'text' && !isAside(item));
+    const routine = { name: 'Morning inbox', prompt: 'Check the inbox', schedule: {} };
+    const suggest = 'mcp__complot-routines__suggest_routine';
+    const propose = 'mcp__complot-agents__propose_team';
+    const team = { members: [{ name: 'Planner', role: 'Breaks work into steps' }] };
+    expect(stands(offered(suggest, routine, 'I suggested a routine, Morning inbox.', 'a'))).toBe(
+      false,
+    );
+    expect(stands(offered(propose, team, 'I suggested a team for you to look at.', 'b'))).toBe(
+      false,
+    );
+    expect(stands(offered(propose, team, 'Te propuse un equipo con Planner.', 'c'))).toBe(false);
+    expect(
+      stands(offered(suggest, routine, 'Before that, your calendar needs a sign-in.', 'd')),
+    ).toBe(true);
+  });
+
   it('does not say the notification twice when the last words only repeat it', () => {
     // Recorded with a free model: it notified, then answered with the same sentence.
     const said = 'Two chairs: shipped, due Monday.';

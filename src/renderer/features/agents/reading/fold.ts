@@ -27,7 +27,7 @@
 
 import type { AgentQuestion } from '../../../../shared/agents';
 import { approvalAnswered } from '../../../../shared/asks';
-import { addsTo, HANDING_OVER } from '../../../../shared/said';
+import { addsTo, HANDING_OVER, OFFERING } from '../../../../shared/said';
 import type { Item, PersonRequest, ToolCall } from '../../../../shared/sessions';
 import { CONNECTED_APP_PREFIX } from '../../../../shared/tools';
 import type { WorkNode } from '../../thread';
@@ -183,7 +183,8 @@ function toldBefore(
       }
     }
     // A task handed out is said by its card: the agent, the task and handing it over.
-    const handed = item.kind === 'tool' ? handedOver(item.tool) : null;
+    // An offer is said by its card as well.
+    const handed = item.kind === 'tool' ? (handedOver(item.tool) ?? offeredBy(item.tool)) : null;
     if (handed !== null) add(told, item.turnId, handed);
     // A card that asks whether a routine is still wanted asks; the words above it explain.
     if (item.kind === 'notice' && item.notice.life != null && item.notice.code === 'ended') {
@@ -196,6 +197,16 @@ function toldBefore(
     }
   }
   return { told, ends };
+}
+
+const OFFERS: ReadonlySet<string> = new Set(['propose_agent', 'propose_team', 'suggest_routine']);
+
+/** What an offer's card says when a call left one: every word it was given, and the act. */
+function offeredBy(tool: ToolCall): string | null {
+  const own = ownCall(tool.name);
+  if (own === null || !OFFERS.has(own.tool) || tool.status !== 'done') return null;
+  if (tool.detail?.type !== 'generic') return null;
+  return `${tool.detail.input.replace(/[{}[\]"\\]/g, ' ')}. ${OFFERING.join(' ')}`;
 }
 
 /** What a task's card says when a call handed a task to an agent: its name, the task, the act. */

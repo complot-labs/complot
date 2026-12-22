@@ -8,6 +8,7 @@ import { runMigrations } from '../kernel/migrations';
 import type { TurnOutcome } from '../sessions/engine/service';
 import { silent } from '../sessions/engine/testing';
 import type { CodeWorks, StartWork } from './code-work';
+import { needsIn } from './framing';
 import { circleOf } from './plan';
 import { GoalRunner } from './runner';
 import { type CodeWork, GoalStore, goalsMigrations } from './store';
@@ -149,6 +150,8 @@ function world(
       return work;
     },
     say: async () => undefined,
+    goOn: () => undefined,
+    isInLine: () => false,
     halt: async (id: string) => {
       halted.push(id);
     },
@@ -163,6 +166,7 @@ function world(
     sessions: {
       thread: () => ({ state: chiefState, queued: [] }) as never,
       note: () => 'item-1',
+      items: () => ({ items: [] }) as never,
       sendAndWait: ({ text, origin }) =>
         new Promise((resolve) => {
           chiefState = 'running';
@@ -185,7 +189,8 @@ function world(
         }),
     },
     atOnce: () => options.atOnce ?? 4,
-    threadsAtOnce: () => options.threads ?? 3,
+    mayTake: () => runner.threadsAtWork() < (options.threads ?? 3),
+    passed: () => undefined,
     mayStart: (_agent, project) => allowed.has(project),
     codeTool: async (_agent, at) => {
       toolLevels.push(at);
@@ -709,6 +714,61 @@ describe('the level a plan was asked at', () => {
     });
     await flush();
     expect(w.started.filter((entry) => entry.again)).toHaveLength(0);
+  });
+});
+
+describe('what a plan leaves for the person', () => {
+  const ended = async (words: string) => {
+    const w = await world();
+    await w.plan([task('a', to('Scout'))]);
+    await w.answers('Scout', 'A');
+    expect(w.wakes[0]?.step).toBe('end');
+    await w.wakes[0]?.end({ text: words });
+    expect(w.now().state).toBe('done');
+    return w;
+  };
+
+  it('is what the chief marked in its last word, until the person writes there', async () => {
+    const w = await ended(
+      'The sale is ready.\n\n→ Which price is right for **Harbor lamp**?\n- → Call the printer',
+    );
+    expect(w.now().needs).toEqual(['Which price is right for Harbor lamp?', 'Call the printer']);
+    expect(w.runner.owed().map((goal) => goal.id)).toEqual([w.now().id]);
+    expect(w.runner.owesIn('main')).toBe(true);
+    // Words that were there before the plan ended answer nothing.
+    w.runner.personWrote('main', 0);
+    expect(w.now().needs).toHaveLength(2);
+    w.runner.personWrote('main', w.clock.now());
+    expect(w.now().needs).toEqual([]);
+    expect(w.runner.owed()).toEqual([]);
+  });
+
+  it('is let go one by one, and kept across a restart', async () => {
+    const w = await ended('Done.\n→ Pick a price\n→ Call the printer');
+    w.runner.settle(w.now().id, 'Pick a price');
+    w.runner.stop();
+    const later = await world({ db: w.db });
+    later.runner.start();
+    expect(later.runner.owed().map((goal) => goal.needs)).toEqual([['Call the printer']]);
+    later.runner.settle(w.now().id, 'Call the printer');
+    expect(later.runner.owed()).toEqual([]);
+  });
+
+  it('is nothing when the plan goes on again', async () => {
+    const w = await ended('→ Pick a price');
+    w.runner.personAdds(w.now().id, 'And a mail', { kind: 'agent', agentId: 'Kai' });
+    expect(w.now().needs).toEqual([]);
+    expect(w.runner.owed()).toEqual([]);
+  });
+
+  it('is read without a model: marks first, else a closing question, else nothing', () => {
+    expect(needsIn('All done. Nothing needs you.')).toEqual([]);
+    expect(needsIn('It is ready.\n\n¿Cuál de los dos precios vale?')).toEqual([
+      '¿Cuál de los dos precios vale?',
+    ]);
+    expect(needsIn('Is it ready? Yes: everything passed.')).toEqual([]);
+    expect(needsIn('1. → **Pick** `one`\nShall I?')).toEqual(['Pick one']);
+    expect(needsIn(`→ ${'x'.repeat(400)}`)[0]).toHaveLength(200);
   });
 });
 

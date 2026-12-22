@@ -29,9 +29,9 @@ export function markOf(task: GoalTask): TaskMark {
     case 'working':
       return task.hold?.kind === 'person'
         ? 'needsYou'
-        : task.hold?.kind === 'limit'
-          ? 'held'
-          : 'working';
+        : task.hold === null || task.hold.kind === 'checks'
+          ? 'working'
+          : 'held';
     case 'answered':
       return 'toCheck';
     default:
