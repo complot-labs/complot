@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GitRunner } from './runner';
 import type { GitServiceOptions } from './service';
 import { gitService, type Sandbox, sandbox } from './testing/sandbox';
 import { isInside } from './validate';
@@ -37,6 +38,54 @@ const create = (service: ReturnType<typeof setup>['service'], folder: string, sl
     threadId: 'thread-1',
     fetch: true,
   });
+
+describe('the next step in a worktree of the app’s', { timeout: 60_000 }, () => {
+  it('counts what its branch has beyond the base it was cut from, read once', async () => {
+    const { box, service } = setup();
+    const root = published(box);
+    const { worktree } = await create(service, root, 'Retries');
+    const { path } = worktree;
+    const run = vi.spyOn(GitRunner.prototype, 'run');
+    const fresh = await service.nextStep(path);
+    const asked = run.mock.calls.map(([call]) => call.args.filter((arg) => !arg.startsWith('-')));
+    run.mockRestore();
+    expect(fresh.facts).toMatchObject({ aheadOfBase: 0, unpublished: 0, branch: 'retries' });
+    // Seven rounds of git once: the repository read twice, then the base, then the counts.
+    expect(asked.filter(([command]) => command === 'config')).toHaveLength(1);
+    expect(asked.filter(([command]) => command === 'for-each-ref')).toHaveLength(1);
+
+    for (const name of ['one', 'two']) {
+      box.write(path, `${name}.txt`, name);
+      box.git(path, 'add', '--all');
+      box.git(path, 'commit', '--quiet', '-m', name);
+    }
+    const { baseRef } = fresh.facts;
+    expect((await service.nextStep(path)).facts).toMatchObject({
+      baseRef,
+      aheadOfBase: 2,
+      unpublished: 2,
+    });
+    box.git(path, 'push', '--quiet', 'origin', 'HEAD:refs/heads/elsewhere');
+    expect((await service.nextStep(path)).facts).toMatchObject({ aheadOfBase: 2, unpublished: 0 });
+  });
+
+  it('finds another base when the one it was cut from is gone', async () => {
+    const { box, service } = setup();
+    const root = published(box);
+    box.git(root, 'switch', '--quiet', '-c', 'topic');
+    const { worktree, baseRef } = await create(service, root, 'Retries');
+    expect(baseRef).toBe('topic');
+    box.write(worktree.path, 'one.txt', 'one');
+    box.git(worktree.path, 'add', '--all');
+    box.git(worktree.path, 'commit', '--quiet', '-m', 'One');
+    box.git(root, 'switch', '--quiet', 'main');
+    box.git(root, 'branch', '-D', 'topic');
+    expect((await service.nextStep(worktree.path)).facts).toMatchObject({
+      baseRef: 'origin/main',
+      aheadOfBase: 1,
+    });
+  });
+});
 
 describe('worktrees', { timeout: 60_000 }, () => {
   it('creates a worktree from the project base, fetched, copies files and runs the setup script', async () => {

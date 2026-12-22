@@ -232,6 +232,29 @@ interface StandingFacts {
   readonly unpublished: number;
 }
 
+/** What a branch has beyond the base its worktree was cut from. */
+interface BeyondBase {
+  readonly baseRef: string;
+  readonly aheadOfBase: number;
+  readonly unpublished: number;
+}
+
+/** The longest the next step waits for a branch being made; read without it after. */
+const BRANCH_WAIT_MS = 10_000;
+
+/** Waits for `done`, but no longer than this. */
+async function withinMs(done: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    done,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 const INSPECT_TTL_MS = 3000;
 /**
  * How long a followed folder's status answers whoever asks after it was read, while nothing
@@ -289,6 +312,8 @@ export class GitService {
   readonly #setups = new Map<string, ChildProcess>();
   readonly #setupEnds = new Map<string, Promise<number | null>>();
   readonly #standing = new Map<string, StandingFacts>();
+  /** Worktrees a thread took before git made their branch, until it stands (`branchSpare`). */
+  readonly #branching = new Map<string, Promise<void>>();
   /** Bumped when something of git's own moved: facts read across it are not kept. */
   #moves = 0;
   /** The folder of the project each peer shows, for the background fetch. */
@@ -643,11 +668,11 @@ export class GitService {
   async #baseRef(
     folder: string,
     paths: RepoPaths,
-    known?: { branch: string | null },
+    known?: { readonly branch: string | null; readonly info: RepoInfo },
   ): Promise<string | null> {
     const git = await this.git();
     const record = this.#store.find(paths.root);
-    const info = await this.inspect(folder);
+    const info = known?.info ?? (await this.inspect(folder));
     const remote = info.primaryRemote;
     const candidates: string[] = [];
     if (record?.baseRef) candidates.push(record.baseRef);
@@ -1759,6 +1784,25 @@ export class GitService {
     readonly text: string;
     readonly threadId: string;
   }): Promise<string> {
+    const { spare } = params;
+    const key = spare.path.toLowerCase();
+    const made = Promise.withResolvers<void>();
+    // Noted before anything is waited for: the window may ask what comes next there right away.
+    this.#branching.set(key, made.promise);
+    try {
+      return await this.#makeSpareBranch(params);
+    } finally {
+      if (this.#branching.get(key) === made.promise) this.#branching.delete(key);
+      made.resolve();
+    }
+  }
+
+  async #makeSpareBranch(params: {
+    readonly spare: SpareWorktree;
+    readonly operationId: string | null;
+    readonly text: string;
+    readonly threadId: string;
+  }): Promise<string> {
     const git = await this.git();
     const { spare } = params;
     const operationId = params.operationId ?? randomUUID();
@@ -2518,11 +2562,15 @@ export class GitService {
   // ------------------------------------------------------------ the plan
 
   async nextStep(folder: string): Promise<ShipPlan> {
-    const now = Date.now();
     const git = await this.git();
+    const key = folder.toLowerCase();
+    // A thread just made works there and git is still at its branch: read now it would be on
+    // none, and all of it read again a moment later.
+    const branching = this.#branching.get(key);
+    if (branching !== undefined) await withinMs(branching, BRANCH_WAIT_MS);
+    const now = Date.now();
     // A followed folder where only files changed since: its status says the rest, and that read
     // is the one the watcher just made. Asking again while a tool edits costs git nothing more.
-    const key = folder.toLowerCase();
     const known = this.#standing.get(key);
     if (known !== undefined && this.#tracked.has(key) && now - known.at < FACTS_TTL_MS) {
       const status = await this.status(folder);
@@ -2542,11 +2590,17 @@ export class GitService {
       }
       throw error;
     }
-    // The repository and its status are read side by side.
-    const [info, status] = await Promise.all([this.inspect(folder, true), this.status(folder)]);
+    // The repository and its status are read side by side, and in a worktree of the app's, whose
+    // base is known without asking, what its branch has beyond it as well.
+    const cutFrom = this.#store.find(paths.root)?.baseRef ?? null;
+    const [info, status, counted] = await Promise.all([
+      this.inspect(folder, true),
+      this.status(folder),
+      cutFrom === null ? null : this.#beyond(git, paths.root, cutFrom),
+    ]);
     // The hosting lookup runs while git counts commits.
     const lookup = this.#pullRequestOf(info, status);
-    const standing = await this.#readStanding(git, folder, paths, info, status);
+    const standing = await this.#readStanding(git, folder, paths, info, status, counted);
     if (this.#moves === moves) this.#standing.set(key, standing);
     const facts = await this.#facts(standing, status, lookup);
     return decide({ folder, isRepository: true, busy: this.isBusy(paths.root), facts, now });
@@ -2596,28 +2650,54 @@ export class GitService {
     }
   }
 
+  /** What HEAD has beyond `baseRef`, and what no remote has. Null when that base cannot be read. */
+  async #beyond(git: GitRunner, root: string, baseRef: string): Promise<BeyondBase | null> {
+    const count = async (...range: string[]): Promise<number | null> => {
+      const args = ['rev-list', '--count', ...range];
+      const output = await git.run({ cwd: root, args, okCodes: [0, 128, 129] });
+      return output.code === 0 ? Number(output.stdout.toString('utf8').trim()) || 0 : null;
+    };
+    const [aheadOfBase, unpublished] = await Promise.all([
+      count(`${baseRef}..HEAD`),
+      count('HEAD', '--not', '--remotes'),
+    ]);
+    return aheadOfBase === null || unpublished === null
+      ? null
+      : { baseRef, aheadOfBase, unpublished };
+  }
+
+  /** `counted`: what was read beside the status; without it the base is looked for here. */
   async #readStanding(
     git: GitRunner,
     folder: string,
     paths: RepoPaths,
     info: RepoInfo,
     status: GitStatus,
+    counted: BeyondBase | null,
   ): Promise<StandingFacts> {
     const at = Date.now();
+    const { head, branch } = status;
+    // A branch is not compared with itself.
+    const known = head === null || counted?.baseRef === branch ? null : counted;
     const baseRef =
-      status.head === null ? null : await this.#baseRef(folder, paths, { branch: status.branch });
-    const [aheadOfBase, unpublished] = await Promise.all([
-      baseRef === null || status.head === null
-        ? Promise.resolve(null)
-        : git
-            .text(paths.root, ['rev-list', '--count', `${baseRef}..HEAD`])
-            .then((text) => Number(text.trim()) || 0),
-      status.head === null || info.primaryRemote === null
-        ? Promise.resolve(0)
-        : git
-            .text(paths.root, ['rev-list', '--count', 'HEAD', '--not', '--remotes'])
-            .then((text) => Number(text.trim()) || 0),
-    ]);
+      head === null
+        ? null
+        : (known?.baseRef ?? (await this.#baseRef(folder, paths, { branch, info })));
+    const [aheadOfBase, unpublished] =
+      known !== null
+        ? [known.aheadOfBase, info.primaryRemote === null ? 0 : known.unpublished]
+        : await Promise.all([
+            baseRef === null || head === null
+              ? Promise.resolve(null)
+              : git
+                  .text(paths.root, ['rev-list', '--count', `${baseRef}..HEAD`])
+                  .then((text) => Number(text.trim()) || 0),
+            head === null || info.primaryRemote === null
+              ? Promise.resolve(0)
+              : git
+                  .text(paths.root, ['rev-list', '--count', 'HEAD', '--not', '--remotes'])
+                  .then((text) => Number(text.trim()) || 0),
+          ]);
     return {
       at,
       info,

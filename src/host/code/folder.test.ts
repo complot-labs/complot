@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ThreadWorkspace, TurnRecord } from '../../shared/code';
 import type { Contract } from '../../shared/contract';
+import type { ShipPlan } from '../../shared/git';
 import type { WatchNotice } from '../../shared/hosting';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
@@ -177,6 +178,52 @@ const merged = (threadId: string, headSha: string): WatchNotice =>
     event: { kind: 'merged' },
   }) as unknown as WatchNotice;
 
+/** What the window hears of a thread's folder as it is made, and the plan it asks for at once. */
+async function firstLook(client: Client, projectId: string, text: string) {
+  const heard: ThreadWorkspace[] = [];
+  const looked = Promise.withResolvers<ShipPlan>();
+  const off = client.on('code.workspaceChanged', (workspace) => {
+    const first = workspace.folder !== null && !heard.some((before) => before.folder !== null);
+    heard.push(workspace);
+    if (first) {
+      client
+        .call('git.nextStep', { folder: workspace.folder ?? '' })
+        .then(looked.resolve, looked.reject);
+    }
+  });
+  const started = await start(client, projectId, 'worktree', text);
+  const threadId = started.thread.id;
+  const plan = await looked.promise;
+  await settled(client, threadId, 1);
+  off();
+  const mine = heard.filter((workspace) => workspace.threadId === threadId);
+  return { threadId, plan, mine, first: mine.find((workspace) => workspace.folder !== null) };
+}
+
+describe('the first look at a new thread', { timeout: 240_000 }, () => {
+  it('says it is new until its branch stands, and the plan asked for meanwhile is right', async () => {
+    const { client } = await boot();
+    const repo = box.repo('first');
+    const project = await client.call('projects.add', { path: repo, name: null });
+    const clean = await firstLook(client, project.id, 'Read the totals');
+    expect(clean.first).toMatchObject({ state: 'preparing', made: 'clean' });
+    // Not of a folder on no branch: git was still making it when this was asked.
+    expect(clean.plan.reason).not.toBe('detached');
+    expect(clean.plan.facts).toMatchObject({ baseRef: 'main', aheadOfBase: 0 });
+    expect(clean.mine.map(({ branch }) => branch)).toContain(clean.plan.facts.branch);
+    // Ready, a tool may commit there: from then on git says what the branch has.
+    expect(clean.mine.at(-1)?.state).toBe('ready');
+    expect(clean.mine.filter(({ state, made }) => state === 'ready' && made !== undefined)).toEqual(
+      [],
+    );
+
+    // Work in progress in the project's folder comes along: only its status can say it.
+    box.write(repo, 'README.md', 'not committed\n');
+    const carrying = await firstLook(client, project.id, 'Go on from here');
+    expect(carrying.first?.made).toBe('carrying');
+  });
+});
+
 describe('a thread and its folder', { timeout: 240_000 }, () => {
   it('goes on after its pull request was merged: a folder of its own again, never the project’s', async () => {
     const { client } = await boot();
@@ -308,6 +355,8 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
     expect(box.git(repo, 'status', '--porcelain')).toBe('');
 
     rmSync(join(repo, '.git', 'info', 'attributes'));
+    const heard: ThreadWorkspace[] = [];
+    client.on('code.workspaceChanged', (workspace) => heard.push(workspace));
     await client.call('code.resolveWorkspace', { threadId, workspace: 'worktree' });
     const back = await until(async () => {
       const now = await workspaceOf(client, threadId);
@@ -315,6 +364,9 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
     }, 'the worktree');
     expect(back.branch).toBe(branch);
     expect(existsSync(join(back.folder ?? '', 'work.txt'))).toBe(true);
+    // Its branch has commits: it is never said to be a new one.
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.filter(({ made }) => made !== undefined)).toEqual([]);
   });
 
   it('says it does not know what a worktree git cannot read holds', async () => {

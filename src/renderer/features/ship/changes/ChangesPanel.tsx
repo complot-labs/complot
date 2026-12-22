@@ -45,6 +45,7 @@ import {
   type TurnSnapshots,
   turnSnapshots,
 } from '../../code/workbench';
+import { PreparingWorkspace } from '../../dock/parts/Waiting';
 import { useFolder } from '../store';
 import { shipStrings } from '../strings';
 import { type DiffHandle, DiffView } from './DiffView';
@@ -76,6 +77,7 @@ import {
   type Metrics,
   type Row,
 } from './rows';
+import { type ScopeId, scopesOf } from './scopes';
 import { filterFiles, treeOrder } from './tree';
 import { useDiff } from './useDiff';
 
@@ -86,8 +88,6 @@ export interface ChangesPanelProps {
   /** `{ kind: 'changes', scope?, turnId?, path? }`: what to show, when something asked. */
   readonly request: PanelRequest | null;
 }
-
-type ScopeId = 'turn' | 'uncommitted' | 'branch' | 'commits';
 
 interface LogEntry {
   readonly sha: string;
@@ -133,7 +133,16 @@ const signature = (file: DiffFile): string => `${file.status}:${file.added}:${fi
  * coding tool; files and hunks can be staged or discarded where that applies.
  */
 export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
-  if (!context.repository || context.cwd === null) return null;
+  if (!context.repository) return null;
+  if (context.cwd === null) {
+    // The same row at the top, so what comes next comes in its place.
+    return (
+      <div className="ship-changes" data-ship="changes" data-waiting="">
+        <div className="dock-bar ship-tools" />
+        <PreparingWorkspace />
+      </div>
+    );
+  }
   return (
     <Changes
       key={context.cwd}
@@ -245,25 +254,18 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     wasDirty.current = dirty;
   }, [dirty]);
 
-  const hasTurn = turns.length > 0;
-  const hasBranch =
-    facts !== null &&
-    facts.branch !== null &&
-    !facts.onDefault &&
-    facts.baseRef !== null &&
-    facts.head !== null;
-  const hasCommits = facts !== null && facts.head !== null;
-  const branchHasCommits = hasBranch && (facts?.aheadOfBase ?? 0) > 0;
-  const available: ScopeId[] = [];
-  if (hasTurn) available.push('turn');
-  available.push('uncommitted');
-  // A branch with no commit of its own has nothing to compare: the scope does not exist.
-  if (branchHasCommits) available.push('branch');
-  if (hasCommits) available.push('commits');
-  const fallback: ScopeId = branchHasCommits ? 'branch' : 'uncommitted';
-  const scopeId: ScopeId = picked !== null && available.includes(picked) ? picked : fallback;
+  const made = state?.made ?? null;
+  // Work in progress on its way to a new worktree: no file there yet is not "none".
+  const read = status !== null && (made !== 'unread' || status.files.length > 0);
+  const { available, scopeId, hasBranch, ready, readable } = scopesOf({
+    facts,
+    failed: state?.planError != null,
+    made: made !== null,
+    read,
+    hasTurn: turns.length > 0,
+    picked,
+  });
   const turn = turns.find((item) => item.turnId === turnId) ?? turns.at(-1) ?? null;
-  const ready = plan !== null || state?.planError != null;
   // What is undone is not offered again: its way back is. Neither exists while a turn works
   // in the folder: it would write under the agent.
   const undoneBy = turn?.undone ?? null;
@@ -271,14 +273,14 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const canUndo = turn?.after != null && threadState !== 'running' && threadState !== 'waiting';
 
   const diffScope = useMemo<DiffScope | null>(() => {
-    if (!ready) return null;
+    if (!readable) return null;
     if (scopeId === 'turn') {
       return turn === null ? null : { kind: 'snapshots', from: turn.before, to: turn.after };
     }
     if (scopeId === 'branch') return { kind: 'branch', base: null };
     if (scopeId === 'commits') return commit === null ? null : { kind: 'commit', ref: commit.sha };
     return { kind: 'uncommitted' };
-  }, [ready, scopeId, turn, commit]);
+  }, [readable, scopeId, turn, commit]);
   const scopeKey = diffScope === null ? scopeId : JSON.stringify(diffScope);
 
   // What makes the compared trees change: the working tree for the scopes that read it, the
@@ -325,13 +327,12 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
 
   // While the diff is read, the files of the uncommitted scope are already known from the
   // folder's status: the list and the files' heads stand at their places from the first frame.
-  const early = useMemo(
-    () =>
-      data.summary === null && scopeId === 'uncommitted' && status !== null
-        ? status.files.map(asDiffFile)
-        : null,
-    [data.summary, scopeId, status],
-  );
+  // A thread just made has none, which is known before its status is.
+  const early = useMemo(() => {
+    if (data.summary !== null || scopeId !== 'uncommitted') return null;
+    if (status !== null && read) return status.files.map(asDiffFile);
+    return made === 'untouched' ? NO_FILES : null;
+  }, [data.summary, scopeId, status, read, made]);
   const allFiles = data.summary?.files ?? early ?? NO_FILES;
   const files = useMemo(() => treeOrder(filterFiles(allFiles, filter)), [allFiles, filter]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `marks` counts the changes of the store
@@ -761,7 +762,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const picking = scopeId === 'commits' && commit === null;
   const none: Record<ScopeId, string> = {
     turn: s.noChangesTurn,
-    uncommitted: s.noChangesUncommitted,
+    uncommitted: made === 'untouched' ? s.noChangesYet : s.noChangesUncommitted,
     branch: s.noChangesBranch,
     commits: s.noChangesCommit,
   };

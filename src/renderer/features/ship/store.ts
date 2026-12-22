@@ -40,6 +40,13 @@ export interface FolderState {
    * got no answer in time says nothing of the folder: it is not one, and is made again.
    */
   readonly planError: string | null;
+  /**
+   * A worktree that was new when it was first shown here (`ThreadWorkspace.made`): its branch has
+   * nothing of its own yet, known without git, so nothing waits for the plan to be drawn.
+   * `untouched`: and nothing has been seen to change in it. `unread`: work in progress may be on
+   * its way to it. Null: any other folder.
+   */
+  readonly made: 'untouched' | 'unread' | 'changed' | null;
   readonly run: ShipRun | null;
   readonly outcome: ShipOutcome | null;
 }
@@ -58,7 +65,30 @@ export function folderKey(folder: string): string {
 }
 
 function blank(folder: string): FolderState {
-  return { folder, status: null, plan: null, planError: null, run: null, outcome: null };
+  const made = madeNow(folder);
+  return { folder, status: null, plan: null, planError: null, made, run: null, outcome: null };
+}
+
+/** What the thread's own record says of a folder it is being given right now. */
+function madeNow(folder: string): FolderState['made'] {
+  const key = folderKey(folder);
+  for (const workspace of codeData.get().workspaces.values()) {
+    if (workspace.made === undefined || workspace.folder === null) continue;
+    if (folderKey(workspace.folder) !== key) continue;
+    return workspace.made === 'clean' ? 'untouched' : 'unread';
+  }
+  return null;
+}
+
+/** What a read of git adds to that: files, or commits, and it is not untouched any more. */
+function madeAfter(state: FolderState): FolderState['made'] {
+  const { made, status, plan, planError } = state;
+  // The folder went, or cannot be read: made again, it stands on what its thread did before.
+  if (made === null || planError !== null) return null;
+  if (made === 'changed') return made;
+  if ((status?.files.length ?? 0) > 0 || (plan?.facts.aheadOfBase ?? 0) > 0) return 'changed';
+  // A status read while files are still being brought finds none: the plan comes after them.
+  return made === 'unread' && plan === null ? made : 'untouched';
 }
 
 export function folderState(folder: string): FolderState {
@@ -73,7 +103,8 @@ export function folderState(folder: string): FolderState {
 
 function patch(folder: string, change: Partial<FolderState>): void {
   const key = folderKey(folder);
-  states.set(key, { ...folderState(folder), ...change });
+  const next = { ...folderState(folder), ...change };
+  states.set(key, { ...next, made: madeAfter(next) });
   for (const listener of [...(listeners.get(key) ?? [])]) listener();
 }
 

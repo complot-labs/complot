@@ -17,6 +17,8 @@ export const listStrings = defineStrings({
     issuesFailed: 'The issues could not be read',
     noneMatch: 'Nothing matches',
     tryAgain: 'Try again',
+    // While none is chosen.
+    startThreads: 'Start threads',
     start: (count: number) => (count === 1 ? 'Start 1 thread' : `Start ${count} threads`),
     cancel: 'Cancel',
     startFailed: (why: string) => `The threads did not start: ${why}`,
@@ -46,6 +48,7 @@ export const listStrings = defineStrings({
     issuesFailed: 'No se pudieron leer los issues',
     noneMatch: 'Nada coincide',
     tryAgain: 'Reintentar',
+    startThreads: 'Iniciar hilos',
     start: (count: number) => (count === 1 ? 'Iniciar 1 hilo' : `Iniciar ${count} hilos`),
     cancel: 'Cancelar',
     startFailed: (why: string) => `Los hilos no empezaron: ${why}`,

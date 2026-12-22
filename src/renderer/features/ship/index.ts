@@ -55,7 +55,9 @@ export function registerShip(): () => void {
       title: () => currentStrings(shipStrings).changes,
       icon: 'file-diff',
       order: 10,
-      when: (context) => context.repository && context.cwd !== null,
+      // Also while the folder is being made, or rests: a tab that came with the folder would push
+      // the one in front away.
+      when: (context) => context.repository,
       Component: ChangesPanel,
     }),
   );
