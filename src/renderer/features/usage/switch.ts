@@ -121,23 +121,42 @@ export interface RingChange {
 }
 
 /**
- * The ring's answer to a change of its popover: hovering and the keyboard show it, a press goes
- * to Settings and is refused outright. Refused, not merely ignored: a press that is let through
- * is kept by the popover as the way it was opened, and a popover opened by a press never opens
- * on hover after it. One click on the ring left its hover dead until the window was reloaded.
+ * What the last press on the ring asked for: `open` keeps the box while the pointer goes
+ * elsewhere, `shut` keeps it closed under the pointer that closed it, `free` leaves it to the
+ * pointer and the keyboard.
+ */
+export type RingHold = 'free' | 'open' | 'shut';
+
+/**
+ * The ring's answer to a change its popover asks for. Hovering and the keyboard show it. A press
+ * is the ring's own (`pressed`) and is refused here outright, not merely ignored: a press that is
+ * let through is kept by the popover as the way it was opened, and a popover opened by a press
+ * never opens on hover after it. One click on the ring left its hover dead until the window was
+ * reloaded.
  */
 export function ringOpenChange(
   show: () => void,
   hide: () => void,
+  hold: () => RingHold,
 ): (next: boolean, change: RingChange) => void {
   return (next, change) => {
-    if (next && change.reason === 'trigger-press') {
+    const byHover = change.reason === 'trigger-hover';
+    const refused =
+      change.reason === 'trigger-press' ||
+      (byHover && next && hold() === 'shut') ||
+      (byHover && !next && hold() === 'open');
+    if (refused) {
       change.cancel();
       return;
     }
     if (next) show();
     else hide();
   };
+}
+
+/** What a press on the ring makes of its box: opened or kept, and closed by the next one. */
+export function pressed(open: boolean, hold: RingHold): RingHold {
+  return open && hold === 'open' ? 'shut' : 'open';
 }
 
 /** Where the row of marks stands in the box, and where a mark's name opens. */

@@ -3,8 +3,8 @@
  * tool of the chat it sits in, else the most constrained tool. Hovering it, or
  * reaching it with the keyboard, opens that tool's usage, with a row of every
  * tool's mark (the composer's selector's tools, in its order) to look at the
- * others with something to show; a click opens Settings › Accounts at that
- * tool. A tool with nothing to show (no usage reported, or not ready) has no
+ * others with something to show; a press keeps that box open, and the next
+ * one closes it. A tool with nothing to show (no usage reported, or not ready) has no
  * ring; while its figure is being read and another tool has one, the ring
  * says so with dots; while no tool has a figure, there is no ring. The ring reads the
  * account in use; a tool with more than one account shows each one in the popover, its plan and
@@ -33,11 +33,20 @@ import {
 import { useInToolOrder, useInUseLimits } from '../accounts/store';
 import { ToolTab } from '../composer/controls/ToolTab';
 import { clockText, durationText, percentText, valueText } from '../settings/data/usage-model';
-import { openSettings } from '../settings/dialog-store';
 import { clampPercent, type Staleness, staleness, toneOf, windowName } from './model';
 import { refreshUsage, USAGE_PERIOD_MS, useUsage } from './store';
 import { usageStrings } from './strings';
-import { openOn, ringOf, ringOpenChange, rowPlace, toolRow, toolUsage, underName } from './switch';
+import {
+  openOn,
+  pressed,
+  type RingHold,
+  ringOf,
+  ringOpenChange,
+  rowPlace,
+  toolRow,
+  toolUsage,
+  underName,
+} from './switch';
 
 const R = 5.25;
 const LENGTH = 2 * Math.PI * R;
@@ -99,6 +108,8 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   // The figure of each tool's account in use.
   const limits = useInUseLimits(usage.limits);
   const [open, setOpen] = useState(false);
+  /** What the last press on the ring asked for. */
+  const hold = useRef<RingHold>('free');
   const [now, setNow] = useState(() => Date.now());
   // The tool chosen in the row: it lasts while the popover is open and is stored nowhere.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -129,6 +140,11 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
     setOpen(true);
   };
 
+  const hide = (): void => {
+    hold.current = 'free';
+    setOpen(false);
+  };
+
   const choose = (id: string): void => {
     setChosen(id);
     setNow(Date.now());
@@ -137,11 +153,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
   };
 
   return (
-    <Base.Root
-      open={open}
-      // A click goes to Settings; hovering and the keyboard show the popover.
-      onOpenChange={ringOpenChange(show, () => setOpen(false))}
-    >
+    <Base.Root open={open} onOpenChange={ringOpenChange(show, hide, () => hold.current)}>
       <Base.Trigger
         openOnHover
         delay={OPEN_DELAY}
@@ -163,9 +175,14 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
               // back to it on Escape or from Settings does not.
               if (event.key === 'Tab' && !open) show();
             }}
+            onPointerLeave={() => {
+              if (hold.current === 'shut') hold.current = 'free';
+            }}
             onClick={() => {
-              setOpen(false);
-              openSettings('accounts', home);
+              const next = pressed(open, hold.current);
+              if (next === 'shut') setOpen(false);
+              else if (!open) show();
+              hold.current = next;
             }}
           />
         }
@@ -208,7 +225,7 @@ export function UsageIndicator({ providerId, className }: UsageIndicatorProps) {
                     // What the box opens on comes in with the box; a tool chosen after fades in.
                     entering={chosen !== null}
                     onChoose={choose}
-                    onLeave={() => setOpen(false)}
+                    onLeave={hide}
                   />
                 </div>
               );

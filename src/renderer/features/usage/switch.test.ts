@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderLimits, ProviderStatus } from '../../../shared/sessions';
-import { openOn, ringOf, ringOpenChange, rowPlace, toolRow, toolUsage, underName } from './switch';
+import {
+  openOn,
+  pressed,
+  type RingHold,
+  ringOf,
+  ringOpenChange,
+  rowPlace,
+  toolRow,
+  toolUsage,
+  underName,
+} from './switch';
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -232,27 +242,45 @@ describe('the ring’s popover', () => {
 
   it('refuses a press outright, so a click on the ring never leaves its hover dead', () => {
     const seen: string[] = [];
+    let hold: RingHold = 'free';
     const answer = ringOpenChange(
       () => seen.push('show'),
       () => seen.push('hide'),
+      () => hold,
     );
-    // A click goes to Settings: the popover must not count it as the way it opened, or the
+    // The press is the ring's own: the popover must not count it as the way it opened, or the
     // next hover is taken for a click and never opens it.
-    const press = change('trigger-press');
-    answer(true, press);
-    expect(press.canceled).toBe(true);
+    for (const next of [true, false]) {
+      const press = change('trigger-press');
+      answer(next, press);
+      expect(press.canceled).toBe(true);
+    }
     expect(seen).toEqual([]);
 
     const hover = change('trigger-hover');
     answer(true, hover);
     expect(hover.canceled).toBe(false);
-    expect(seen).toEqual(['show']);
-
-    // Closing, by any way, is never refused: a press on an open ring closes it.
-    const closing = change('trigger-press');
-    answer(false, closing);
-    expect(closing.canceled).toBe(false);
+    answer(false, change('trigger-hover'));
     expect(seen).toEqual(['show', 'hide']);
+
+    // Pressed, it stays while the pointer goes elsewhere; Escape and a press outside close it.
+    hold = pressed(true, 'free');
+    expect(hold).toBe('open');
+    const away = change('trigger-hover');
+    answer(false, away);
+    expect(away.canceled).toBe(true);
+    answer(false, change('escape-key'));
+    expect(seen).toEqual(['show', 'hide', 'hide']);
+
+    // Pressed again, it closes, and the pointer that is still on the ring does not open it back.
+    hold = pressed(true, 'open');
+    expect(hold).toBe('shut');
+    const still = change('trigger-hover');
+    answer(true, still);
+    expect(still.canceled).toBe(true);
+    // Closed, a press opens it to stay.
+    expect(pressed(false, 'free')).toBe('open');
+    expect(pressed(false, 'shut')).toBe('open');
   });
 });
 

@@ -15,8 +15,8 @@ const NEW_THREAD = /^(What are we building in .+|Where do we start)\?$/;
  * on the tool of the chat it is in, a click, a rest of the pointer and the
  * arrows each choose another, its box is as tall as what the chosen tool
  * shows (these stand-ins show two windows each, so it keeps its size), the
- * ring speaks for the same tool, and a click on the ring lands on that tool's
- * card. A tool
+ * ring speaks for the same tool, and a press on the ring keeps the box open.
+ * A tool
  * with no figure says its reason in Settings › Accounts only, and the sentence
  * it refused a turn with while that holds.
  */
@@ -169,13 +169,18 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await expect(shown(page)).toHaveAttribute('data-provider', 'demo');
     await leave(page);
 
-    // A click on the ring lands on its own tool's card.
-    const dialog = settings(page);
+    // A press keeps the box while the pointer goes elsewhere, and the next one closes it: the
+    // pointer that is still on the ring does not open it back. Settings is not opened.
     await ring.click();
-    await expect(dialog).toBeVisible();
-    await expect(page.locator('#settings-row-accounts-demo')).toHaveAttribute('data-pulse', '');
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(popover(page)).toBeVisible();
+    await page.mouse.move(4, 400);
+    await page.waitForTimeout(500);
+    await expect(popover(page)).toBeVisible();
+    await expect(settings(page)).toHaveCount(0);
+    await ring.click();
+    await page.waitForTimeout(500);
+    await expect(popover(page)).toHaveCount(0);
+    await leave(page);
 
     // Without a pointer: reached with Tab it opens and keeps the focus; Tab walks into the row,
     // the arrows choose, Escape closes and the focus is back on the ring, which stays closed.
@@ -281,10 +286,10 @@ test('in Code: the ring follows the tool on screen, and a tool with no figure ha
     await page.locator('[data-thread]').first().click();
     await expect(ring).toHaveAttribute('data-provider', 'codex');
 
-    // A click on the ring lands on that tool's card.
+    // A press on the ring opens its box, on that tool.
     await ring.click();
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-    await expect(page.locator('#settings-row-accounts-codex')).toHaveAttribute('data-pulse', '');
+    await expect(popover(page)).toBeVisible();
+    await expect(shown(page)).toHaveAttribute('data-provider', 'codex');
   } finally {
     await app?.close();
     removeDir(dataDir);
