@@ -180,7 +180,7 @@ function WhileSeen({
  * keyboard, or writes somewhere that is still there, keeps it.
  */
 function takeKeys(): () => void {
-  const frame = requestAnimationFrame(() => {
+  const look = (): void => {
     const active = document.activeElement;
     const lost = active === null || active === document.body || !active.checkVisibility();
     const pressed = active?.matches('.shell-titlebar *, .code-views *') === true;
@@ -189,6 +189,10 @@ function takeKeys(): () => void {
       .querySelector('.desk-pane[data-active] > .desk-body')
       ?.querySelector<HTMLElement>('.xterm-helper-textarea, [data-desk-keys]')
       ?.focus({ preventScroll: true });
+  };
+  // Once the view has been drawn: a focus in the frame that shows it can leave it blank.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(look);
   });
   return () => cancelAnimationFrame(frame);
 }
