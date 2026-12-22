@@ -15,6 +15,8 @@ export default defineDomain('desk', {
       rename: notYet,
       seen: () => undefined,
       close: notYet,
+      closed: () => [],
+      reopen: notYet,
       toChat: notYet,
       fromChat: notYet,
       layout: () => null,

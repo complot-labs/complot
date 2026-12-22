@@ -118,6 +118,8 @@ export const DESK_ALL = '*';
 export const DESK_LIMITS = {
   /** Terminals remembered at once. */
   terminals: 60,
+  /** Closed ones kept for a project, to come back. */
+  closed: 5,
   pages: 20,
   /** Leaves of one page. */
   leaves: 12,
@@ -148,6 +150,16 @@ export interface DeskDomain {
      * would be lost; `kept` is the folder that stayed.
      */
     close: { params: { readonly id: string }; result: { readonly kept: string | null } };
+    /**
+     * What was closed last in a project and can come back with its own conversation, latest
+     * first, `DESK_LIMITS.closed` at most. Kept over a restart; all `asleep`.
+     */
+    closed: { params: { readonly projectId: string }; result: readonly DeskTerminal[] };
+    /** A closed one comes back under its own id, and is woken. */
+    reopen: {
+      params: { readonly id: string; readonly cols?: number; readonly rows?: number };
+      result: DeskTerminal;
+    };
     /** Its conversation goes on as a chat thread, with the tool's own resume; the terminal ends. */
     toChat: { params: { readonly id: string }; result: { readonly threadId: string } };
     /** A chat thread's conversation goes on in a terminal, with the tool's own resume. */

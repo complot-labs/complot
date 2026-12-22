@@ -168,6 +168,7 @@ export default defineDomain('notify', {
         if (target.kind === 'agent') {
           return ctx.service('agents').status(target.agentId)?.state === 'waiting';
         }
+        if (target.kind === 'desk') return false;
         const thread = ctx.service('sessions').thread({ id: target.threadId });
         return thread !== null && waitsForPerson(thread);
       } catch {

@@ -14,6 +14,8 @@ export interface DeskLeaf {
   /** The glyph before the name: a tool's mark, a tab's icon. */
   readonly lead: ReactNode;
   readonly title: string;
+  /** Stands in the place of the name while the person writes another one. */
+  readonly field?: ReactNode;
   /** A quiet word after the name: the project, where several are on screen. */
   readonly place?: string;
   /** At the end of the head, always there: the sign of work, "Needs you", what it serves. */

@@ -36,7 +36,9 @@ export type NotifyTarget =
        */
       readonly chiefId?: string | null;
     }
-  | { readonly kind: 'pullRequest'; readonly threadId: string; readonly number: number };
+  | { readonly kind: 'pullRequest'; readonly threadId: string; readonly number: number }
+  /** A terminal of the Terminals view. */
+  | { readonly kind: 'desk'; readonly id: string };
 
 /** A notification as another domain raises it. */
 export interface NotifyRequest {
@@ -91,6 +93,8 @@ export interface Presence {
   readonly agentId: string | null;
   /** The room on screen: its members' answers there are seen as they arrive. */
   readonly roomId?: string | null;
+  /** The terminals of the desk the person sees: on the page on screen, in the view on screen. */
+  readonly deskIds?: readonly string[];
   /** When the person last typed in the window; `null` when not recently. */
   readonly typedAt: number | null;
   /**
@@ -242,6 +246,7 @@ export function parseTarget(value: unknown): NotifyTarget | null | undefined {
   ) {
     return { kind: 'pullRequest', threadId: v.threadId, number: v.number };
   }
+  if (v.kind === 'desk' && isId(v.id)) return { kind: 'desk', id: v.id };
   return undefined;
 }
 
@@ -274,12 +279,15 @@ export function parsePresence(value: unknown): Presence | undefined {
   const activeAt =
     typeof v.activeAt === 'number' && Number.isFinite(v.activeAt) ? v.activeAt : null;
   if (v.activeAt !== undefined && v.activeAt !== null && activeAt === null) return undefined;
+  const deskIds = v.deskIds ?? [];
+  if (!Array.isArray(deskIds) || deskIds.length > 100 || !deskIds.every(isId)) return undefined;
   return {
     focused: v.focused,
     visible: v.visible,
     threadId: v.threadId,
     agentId: v.agentId,
     roomId: (v.roomId as string | null | undefined) ?? null,
+    deskIds,
     typedAt: v.typedAt as number | null,
     activeAt,
   };
@@ -295,5 +303,7 @@ export function targetKey(target: NotifyTarget | null): string {
       return `agent:${target.agentId}`;
     case 'pullRequest':
       return `pr:${target.threadId}:${target.number}`;
+    case 'desk':
+      return `desk:${target.id}`;
   }
 }
