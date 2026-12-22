@@ -139,6 +139,17 @@ describe('RevealBuffer', () => {
     expect(buffer.shown).toBe(200);
   });
 
+  it('shows the whole of a text that became shorter while it waited, though nothing more comes', () => {
+    const buffer = new RevealBuffer();
+    buffer.push(400, 0);
+    for (let now = 0; now <= 100; now += 16) buffer.tick(now);
+    expect(buffer.shown).toBeLessThan(200);
+    buffer.push(200, 110);
+    for (let now = 112; now <= 110 + REVEAL.mostMs + 50; now += 16) buffer.tick(now);
+    expect(buffer.shown).toBe(200);
+    expect(buffer.pending).toBe(false);
+  });
+
   it('rests when there is nothing to show', () => {
     const buffer = new RevealBuffer();
     buffer.push(10, 0);

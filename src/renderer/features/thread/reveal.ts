@@ -11,9 +11,9 @@
  * The spread follows the tool: its usual gap, and how far it strays from it. One that writes
  * evenly every few milliseconds needs next to none and gets `leastMs`; one that hands over a
  * line now and then gets up to `mostMs`, and so does a piece much bigger than its usual ones,
- * which raises the speed softly and never lands at once. A tool that stops leaves nothing behind: its last piece is all there
- * within the same spread, at the speed it had. When the turn ends, or the person stops it, what
- * is left is flushed within `flushMs`.
+ * which raises the speed softly and never lands at once. A tool that stops leaves nothing
+ * behind: its last piece is all there within the same spread, at the speed it had. When the turn
+ * ends, or the person stops it, what is left is flushed within `flushMs`.
  *
  * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx steps it on the
  * window's one pace while text is waiting, sixty-four times a second (`MOTION.textBeat`), and
@@ -126,7 +126,8 @@ export class RevealBuffer {
   push(total: number, now: number): void {
     if (total < this.#total) {
       this.#shown = Math.min(this.#shown, total);
-      this.#arrivals = [];
+      // What is left of it comes now: with no moment of its own it would wait for the next piece.
+      this.#arrivals = total > this.#shown ? [{ at: now, total, worth: 1 }] : [];
     }
     if (total > this.#total) {
       const size = total - this.#total;
