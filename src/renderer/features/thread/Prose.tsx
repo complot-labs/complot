@@ -113,7 +113,7 @@ function useViewMedia(): ((path: string) => void) | undefined {
 
 interface BlockProps {
   readonly block: Block;
-  /** The first paint of a text that was already there: nothing fades in. */
+  /** The first paint of a text that was already there, or a section put away: nothing fades in. */
   readonly instant: boolean;
 }
 
@@ -178,7 +178,9 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
     stream.current ??= new BlockStream();
     return stream.current.update(visible);
   }, [visible, live]);
-  const instant = firstPaint.current;
+  // Nor does anything fade in behind the other section: the browser never ends an animation it
+  // does not draw, and gives the window a frame for it at the display's rate.
+  const instant = firstPaint.current || (root.current !== null && putAway(root.current));
   useEffect(() => {
     firstPaint.current = false;
   }, []);
