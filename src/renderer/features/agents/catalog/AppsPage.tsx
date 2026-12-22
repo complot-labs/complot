@@ -1,15 +1,17 @@
 /**
  * Settings › Apps: the apps the person connected, then every listed service
- * by group, each one mark and one name with its state; pressing one opens its
+ * by group, what most people connect first before the kinds, each one mark and
+ * one name with its state; pressing one opens its
  * page in place of the list, with the way back above it. A service connects
  * through its own server with the person's sign-in, a key they paste, or an
  * app they register with it, or in an agent's browser, signed in by the
  * person. Any other tool server is connected by its address, at the end. A
- * search narrows all of it, finds a service by what it does, and answers a
- * wanted service that is not offered with why, in one line.
+ * search narrows all of it, finds a service by what it does, answers a wanted
+ * service that is not offered with why, in one line, and on request looks in
+ * the public registry of tool servers for what is not listed.
  */
 import { useEffect } from 'react';
-import { catalogApp } from '../../../../shared/app-catalog';
+import { catalogApp, STARTERS } from '../../../../shared/app-catalog';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
@@ -30,9 +32,10 @@ import {
   searchCatalog,
   setAsideFor,
 } from './listing';
+import { FoundPage, MoreConnectors } from './MoreConnectors';
 import { lineOf, serviceOf } from './parts';
 import { appsStrings } from './strings';
-import { appsView, closePage } from './view';
+import { appsView, closePage, leavePage } from './view';
 import { AppRow } from './YourApps';
 
 export {
@@ -59,6 +62,7 @@ export function AppsTools() {
       onChange={(event) => {
         const query = event.target.value;
         appsView.set((before) => ({
+          ...before,
           query,
           show: before.show === 'custom' ? 'all' : before.show,
           open: null,
@@ -68,8 +72,8 @@ export function AppsTools() {
   );
 }
 
-/** How many of a group show before "See all": two rows of the widest grid. */
-const FIRST = 8;
+/** How many of a group show before "See all": three full rows of the page's three columns. */
+const FIRST = 9;
 
 /** The way back from a page or a part of the list. */
 function Back({ label, onBack }: { readonly label: string; readonly onBack: () => void }) {
@@ -85,7 +89,7 @@ function Back({ label, onBack }: { readonly label: string; readonly onBack: () =
 export function AppsPage() {
   // A page lasts while Settings › Apps is open: leaving it (closing Settings, another
   // section, a sign-in on an agent's computer) returns it to its list.
-  useEffect(() => closePage, []);
+  useEffect(() => leavePage, []);
   const s = useStrings(appsStrings);
   const w = useStrings(entryStrings);
   const language = useLanguage();
@@ -104,6 +108,8 @@ export function AppsPage() {
         <Back label={backLabel} onBack={closePage} />
         {entry !== null ? (
           <EntryPage entry={entry} apps={apps.apps} />
+        ) : 'found' in open ? (
+          <FoundPage found={open.found} />
         ) : added !== undefined ? (
           <AddedAppPage app={added} />
         ) : (
@@ -133,15 +139,23 @@ export function AppsPage() {
       `${app.name} ${lineOf(app, s, w)} ${service === null ? '' : (KEYWORDS[language][service] ?? '')}`,
     );
   });
-  // Found by a search, a service shows once: connected, in Your apps; else in its group.
-  const shownMine = new Set(mine.map(serviceOf).filter((id): id is string => id !== null));
+  // A service shows once: connected, in Your apps, where it stands; else in its group.
+  const shownMine = new Set(
+    (state.show === 'all' ? mine : []).map(serviceOf).filter((id): id is string => id !== null),
+  );
+  // The page opens with what most people connect first; those show once, there.
+  const starting = state.show === 'all' && !searching;
+  const starters = (starting ? STARTERS : [])
+    .filter((id) => !shownMine.has(id))
+    .map((id) => catalogApp(id))
+    .filter((entry) => entry !== null);
+  const first = new Set(starters.map((entry) => entry.id));
   const groups = searchCatalog(state.query, w, language)
     .filter((group) => state.show === 'all' || group.kind === state.show)
-    .map((group) =>
-      searching
-        ? { ...group, entries: group.entries.filter((entry) => !shownMine.has(entry.id)) }
-        : group,
-    )
+    .map((group) => ({
+      ...group,
+      entries: group.entries.filter((entry) => !shownMine.has(entry.id) && !first.has(entry.id)),
+    }))
     .filter((group) => group.entries.length > 0);
   const asides = state.show === 'all' ? setAsideFor(state.query) : [];
   const listed = new Set([...shownMine, ...groups.flatMap((g) => g.entries.map((e) => e.id))]);
@@ -150,7 +164,9 @@ export function AppsPage() {
   return (
     <div className="ag-apps" data-show={state.show}>
       {state.show !== 'all' && <Back label={s.allApps} onBack={toAll} />}
-      {nothing && <p className="ag-apps-empty">{s.noMatch(state.query.trim())}</p>}
+      {nothing && !state.registry && (
+        <p className="ag-apps-empty">{s.noMatch(state.query.trim())}</p>
+      )}
       {state.show === 'all' && (apps.phase === 'error' || mine.length > 0) && (
         <section className="ag-apps-group" data-block="mine" aria-label={s.yourApps}>
           <h3 className="ui-settings-label">{s.yourApps}</h3>
@@ -193,6 +209,16 @@ export function AppsPage() {
           )}
         </section>
       )}
+      {starters.length > 0 && (
+        <section className="ag-apps-group" data-block="starters" aria-label={s.toBegin}>
+          <h3 className="ui-settings-label">{s.toBegin}</h3>
+          <ul className="ag-cells">
+            {starters.map((entry) => (
+              <EntryCell key={entry.id} entry={entry} apps={apps.apps} />
+            ))}
+          </ul>
+        </section>
+      )}
       {groups.map((group) => {
         const shown =
           state.show === 'all' && !searching ? group.entries.slice(0, FIRST) : group.entries;
@@ -227,12 +253,15 @@ export function AppsPage() {
           </section>
         );
       })}
+      {state.show === 'all' && searching && <MoreConnectors query={state.query} />}
       {state.show === 'all' && (
         <button
           type="button"
           className="ag-any"
           data-action="add-custom"
-          onClick={() => appsView.set({ query: '', show: 'custom', open: null })}
+          onClick={() =>
+            appsView.set((before) => ({ ...before, query: '', show: 'custom', open: null }))
+          }
         >
           <span className="ag-tile" data-size={28} aria-hidden="true">
             <Icon name="plus" size={14} />

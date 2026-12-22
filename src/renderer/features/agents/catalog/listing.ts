@@ -18,6 +18,7 @@ import {
   type AppKind,
   type CatalogApp,
   catalogApp,
+  needsOwnApp,
   SET_ASIDE,
   type SetAside,
   wayOf,
@@ -33,6 +34,7 @@ const pascal = (id: string): string =>
     .join('');
 
 const GROUP_KEYS: Readonly<Record<AppKind, keyof EntryStrings>> = {
+  notes: 'groupNotes',
   marketing: 'groupMarketing',
   data: 'groupData',
   money: 'groupMoney',
@@ -227,6 +229,8 @@ export function storeWords(entry: CatalogApp, w: EntryStrings) {
 export function wayLine(entry: CatalogApp, w: EntryStrings): string {
   const way = wayOf(entry);
   if (way === 'mail') return w.wayMail(entry.name);
+  if (way === 'feed') return w.wayFeed;
+  if (way === 'open') return w.wayOpen(entry.name);
   if (way === 'browser') return w.wayBrowser;
   if (way === 'store') return w.wayStore(entry.name);
   if (way === 'ownApp') return w.wayOwnApp(entry.name);
@@ -267,12 +271,44 @@ export function ownAppWords(entry: CatalogApp, w: EntryStrings) {
     host = new URL(own?.page ?? '').host;
   } catch {}
   return {
-    steps: [step(1), step(2), step(3)],
+    steps: [step(1), step(2), step(3)].filter((words) => words !== ''),
     link: w.ownOpen(host),
     clientId: idLabel,
     secret: secretLabel,
-    addsAddress: id !== 'google',
+    // Google's Desktop clients take this computer's own; a page that opens filled in has it.
+    addsAddress: id !== 'google' && own?.filled !== true,
   };
+}
+
+/** Where a calendar's private address is, in its service's own words: two steps. */
+export function feedWords(entry: CatalogApp, w: EntryStrings): readonly string[] {
+  const terms = entry.feed?.terms ?? [];
+  const at = (n: number): string => terms[n] ?? '';
+  return entry.id === 'google-calendar'
+    ? [w.feedStep1Google(entry.name, at(0)), w.feedStep2Google(entry.name, at(1))]
+    : [w.feedStep1Outlook(entry.name, at(0), at(1), at(2)), w.feedStep2Outlook(entry.name, at(3))];
+}
+
+/** Why a calendar's address was not taken, and what to do. */
+export function feedFailureWords(
+  failed: AppKeyFailure,
+  detail: string | null,
+  entry: CatalogApp,
+  w: EntryStrings,
+): string {
+  return failed === 'refused' || failed === 'protocol'
+    ? w.feedWrong(entry.name)
+    : keyFailureWords(failed, detail, w);
+}
+
+/** Whether a connected app is a calendar read at its private address. */
+export function isFeed(app: ConnectedApp): boolean {
+  const transport = app.transport;
+  return (
+    transport.kind === 'key' &&
+    transport.service !== null &&
+    catalogApp(transport.service)?.feed !== undefined
+  );
 }
 
 /**
@@ -299,20 +335,16 @@ function stepArgs(id: string, n: number, args: readonly string[]): string[] {
       return pick(0);
     case 'google:3':
       return pick(1, 2, 3);
+    case 'slack:1':
+      return pick(0);
     case 'slack:2':
-      return pick(0, 1);
-    case 'slack:3':
-      return pick(2);
+      return pick(1, 2);
     case 'asana:1':
       return pick(0);
     case 'asana:2':
       return pick(1);
     case 'asana:3':
       return pick(2, 3, 4);
-    case 'box:1':
-      return pick(0, 1, 2, 3);
-    case 'box:3':
-      return pick(4, 5);
     case 'dropbox:1':
       return pick(0, 1, 2);
     case 'dropbox:2':
@@ -378,8 +410,9 @@ export interface CatalogGroup {
 }
 
 /**
- * The listed services by group, in the catalogue's order, keeping those that
- * match the query: each word typed starts a word of the name, of what the
+ * The listed services by group, in the catalogue's order (those that take an
+ * app of the person's own go last in theirs), keeping those that match the
+ * query: each word typed starts a word of the name, of what the
  * service does, or of its group's name. An empty query keeps all; an empty
  * group is left out.
  */
@@ -397,6 +430,8 @@ export function searchCatalog(
       (entry) =>
         entry.kind === kind && matchesWords(words, `${searchText(entry, w, language)} ${label}`),
     );
+    const later = (entry: CatalogApp): number => (needsOwnApp(entry) ? 1 : 0);
+    entries.sort((a, b) => later(a) - later(b));
     if (entries.length > 0) groups.push({ kind, label, entries });
   }
   return groups;
