@@ -233,6 +233,34 @@ describe('a tool that is missing', { timeout: 60_000 }, () => {
     expect(w.now(id).resumes).toBe(false);
   });
 
+  it('is never installed before it was looked for: opening it waits for the look', async () => {
+    const w = world();
+    const mark = join(w.dir, 'installed.txt');
+    w.install = `Set-Content -Path '${mark}' -Value yes`;
+    const look = Promise.withResolvers<void>();
+    w.looked = look.promise;
+    expect(w.desk.tools().find((tool) => tool.id === 'codex')?.installed).toBe(true);
+    const { id } = await w.open('codex');
+    await sleep(1000);
+    expect(w.now(id)).toMatchObject({ state: 'starting', terminalId: null });
+    expect(w.terminal.list()).toEqual([]);
+    look.resolve();
+    await w.until(id, idle);
+    expect(await w.screen(id)).toContain('ready new');
+    expect(existsSync(mark)).toBe(false);
+  });
+
+  it('nor when it could not be looked at', async () => {
+    const w = world();
+    const mark = join(w.dir, 'installed.txt');
+    w.install = `Set-Content -Path '${mark}' -Value yes`;
+    w.unreadable = true;
+    const { id } = await w.open('codex');
+    await w.until(id, (now) => now.state === 'asleep');
+    expect(w.terminal.list()).toEqual([]);
+    expect(existsSync(mark)).toBe(false);
+  });
+
   it('with nothing that installs it here is refused', async () => {
     const w = world();
     await expect(w.open('grok')).rejects.toMatchObject({ code: 'desk.not_installed' });

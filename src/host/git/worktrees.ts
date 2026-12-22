@@ -614,6 +614,8 @@ export async function cleanupWorktree(
     readonly putBack: (aside: string, path: string) => boolean;
     readonly drop: (aside: string) => void;
   },
+  /** Every uncommitted file is one the project folder has too, as it is here (`brought.ts`). */
+  onlyBrought = false,
 ): Promise<CleanupResult> {
   if (policy === 'never') return { removed: false, reason: 'policyOff', branchDeleted: false };
   const record = store.find(path);
@@ -625,7 +627,7 @@ export async function cleanupWorktree(
   }
   const branch = await currentBranch(git, path);
   const risk = await worktreeRisk(git, path, mergedHead);
-  if (risk.uncommitted > 0 || risk.unpushed > 0)
+  if ((risk.uncommitted > 0 && !onlyBrought) || risk.unpushed > 0)
     return { removed: false, reason: 'unsafe', branchDeleted: false };
   const aside = folders.setAside(path);
   if (aside === null) return { removed: false, reason: 'inUse', branchDeleted: false };
