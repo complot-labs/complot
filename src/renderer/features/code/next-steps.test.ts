@@ -68,6 +68,24 @@ describe('the next steps of the new-thread screen', () => {
     ]);
   });
 
+  it('never calls a pull request ready while its thread holds changes it lacks', () => {
+    const steps = nextSteps(
+      data(
+        [thread('newest'), thread('whole'), thread('holds')],
+        [workspace('newest', 9), workspace('whole', 5), workspace('holds', 6, 2)],
+        new Map([
+          ['whole', 'ready'],
+          ['holds', 'ready'],
+        ]),
+      ),
+      'web',
+      [],
+    );
+    expect(steps.filter((step) => step.kind === 'pull')).toEqual([
+      { kind: 'pull', threadId: 'whole', pull: 'ready' },
+    ]);
+  });
+
   it('names all who wait and all that is broken before anything that is only newer', () => {
     const all = data(
       [
