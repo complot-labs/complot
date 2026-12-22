@@ -694,6 +694,10 @@ export class DeskService implements DeskWaits {
       changed: (reading) => {
         if (entry.live !== live) return;
         if (spec !== null) kept.topic = reading.name;
+        // Cursor names a chat from its first message, whether or not its turns are read.
+        if (kept.tool === 'cursor' && reading.name !== null && kept.conversation !== null) {
+          kept.said = true;
+        }
         this.#publish(entry);
       },
       began: () => this.#began(entry, live),
