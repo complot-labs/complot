@@ -12,7 +12,7 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import {
   type LiveStandIns,
@@ -234,7 +234,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
     });
 
     await test.step('an address is watched from the form', async () => {
-      await page.locator('[data-action="new-watch"]').click();
+      await addOnItsOwn(page, 'event');
       const form = page.locator('[data-form="watch"]');
       await expect(form).toHaveAttribute('data-shape', 'address');
       await expect(form.locator('[data-note="kinds"]')).toHaveText(

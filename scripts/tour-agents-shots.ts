@@ -22,7 +22,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { closePanel as closeRoomPanel, fillAgent, panelTab } from './lib/agent-moves.ts';
+import {
+  addOnItsOwn,
+  closePanel as closeRoomPanel,
+  fillAgent,
+  panelTab,
+} from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
@@ -834,7 +839,7 @@ try {
     await opened(page.locator('[data-action="add-folder"]'), 'i10-folder-menu');
     // A routine: its editor, the row it leaves, its menu, a run.
     await details('routines');
-    await page.locator('[data-action="new-routine"]').click();
+    await addOnItsOwn(page, 'time');
     const routine = page.locator('.ag-routine-form');
     await routine.waitFor();
     await routine.locator('input').first().fill('Morning summary');

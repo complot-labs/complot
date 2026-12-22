@@ -14,7 +14,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, panelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandInShop, serveShop, shopSwitch } from './lib/standin-shop.ts';
 
@@ -273,7 +273,7 @@ for (const [theme, language] of pairs) {
     await page
       .locator('[data-section="routines"]')
       .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-    await page.locator('[data-action="new-routine"]').click();
+    await addOnItsOwn(page, 'time');
     const routineForm = page.locator('.ag-routine-form');
     await routineForm
       .locator('input')

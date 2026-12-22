@@ -35,7 +35,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, openRuns, panelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -829,7 +829,7 @@ async function routine(): Promise<void> {
   await openResearch();
   const prompt = 'Say the time.';
   await details('routines');
-  await page.locator('[data-action="new-routine"]').click();
+  await addOnItsOwn(page, 'time');
   const form = page.locator('.ag-routine-form');
   await form.locator('input').first().fill('Clock');
   await form.locator('textarea').fill(prompt);
@@ -1371,7 +1371,7 @@ async function brief(): Promise<void> {
 async function scheduled(): Promise<void> {
   await openResearch();
   await details('routines');
-  await page.locator('[data-action="new-routine"]').click();
+  await addOnItsOwn(page, 'time');
   const form = page.locator('.ag-routine-form');
   const prompt = `Open ${siteUrl} and tell me its title in one short sentence.`;
   await form.locator('input').first().fill('Harbor check');
@@ -1475,7 +1475,7 @@ async function reading(): Promise<void> {
   const confirm = page.getByRole('alertdialog');
   if ((await confirm.count()) > 0) await confirm.getByRole('button').last().click();
   await details('routines');
-  await page.locator('[data-action="new-routine"]').click();
+  await addOnItsOwn(page, 'time');
   const form = page.locator('.ag-routine-form');
   const prompt = `Open ${siteUrl}orders. If the Chairs line says SHIPPED, notify me: The chairs shipped. If it says waiting, do not notify; answer only: Nothing changed.`;
   await form.locator('input').first().fill('Order check');
