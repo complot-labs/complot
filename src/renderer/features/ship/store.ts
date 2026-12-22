@@ -567,6 +567,13 @@ export async function runShip(
     };
     finish(folder, result);
     return result;
+  } finally {
+    // The thread's own count goes with its folder, wherever it was sent from: from a list, or
+    // with another thread on screen by now, nothing else would count it again.
+    const { threadId } = options;
+    if (threadId !== null) {
+      void host.call('code.recountChanges', { threadId }).catch(() => undefined);
+    }
   }
 }
 
