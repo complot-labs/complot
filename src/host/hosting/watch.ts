@@ -167,12 +167,27 @@ export class PullRequestWatcher {
     );
   }
 
-  #nudge(rows: readonly Row[]): void {
+  /**
+   * The app itself just changed it on the service (merged, closed, marked ready): read at once, so
+   * every list says so in the same moment as the button that did it.
+   */
+  changedHere(repo: RepoRef, number: number): void {
+    const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+    this.#nudge(
+      this.#rows(null).filter(
+        (row) => row.number === number && same(row.owner, repo.owner) && same(row.name, repo.name),
+      ),
+      0,
+    );
+  }
+
+  /** `after`: what a push leaves the service to work out before it is asked. */
+  #nudge(rows: readonly Row[], after = 3000): void {
     const now = Date.now();
     for (const row of rows) {
       if (row.state !== 'watching') continue;
       this.#schedule.set(keyOf(row), {
-        nextAt: now + 3000,
+        nextAt: now + after,
         interval: this.#timing.fastMs,
         lastChange: now,
       });

@@ -46,7 +46,7 @@ import { Spinner } from '../../../ui/Spinner';
 import { Splitter } from '../../../ui/Splitter';
 import { BrowserView } from '../../browser/BrowserView';
 import { views } from '../../browser/views';
-import { Composer, type ComposerMessage } from '../../composer';
+import { Composer, type ComposerHandle, type ComposerMessage } from '../../composer';
 import { hostAttachSource } from '../../composer/host-attach';
 import { openSettings } from '../../settings/dialog-store';
 import { isSidebarSheetOpen, shell, useHeaderNames } from '../../shell';
@@ -59,7 +59,7 @@ import { chiefStrings } from '../chief/strings';
 import { agentPaint } from '../colors';
 import { useControls } from '../controls';
 import { useConversation } from '../conversation';
-import { conversationDrafts } from '../drafts';
+import { conversationDrafts, useBegunDraft } from '../drafts';
 import { headerState } from '../header-state';
 import { useCoverUnderOverlays } from '../panel/overlays';
 import { computerPage, nameOf, nameTail, titleOf } from '../panel/pages';
@@ -718,6 +718,8 @@ function StageComposer({
   const thread = shown?.thread ?? null;
   const threadId = thread?.id ?? null;
   const key = draftKeyOf(agent, shown);
+  const composer = useRef<ComposerHandle>(null);
+  useBegunDraft(key, composer);
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
   const reading = useControls(provider?.id ?? null, agent.controls, provider?.state === 'ready');
   const send = useCallback(
@@ -749,6 +751,7 @@ function StageComposer({
   }
   return (
     <Composer
+      ref={composer}
       presentation="pill"
       threadId={key}
       providers={state.providers}

@@ -193,7 +193,7 @@ function Compare({ group }: { readonly group: RunGroup }) {
         <div className="code-head-title">
           <h1 className="code-title">{title}</h1>
           {group.baseRef !== '' && (
-            <span className="code-branch">
+            <span className="code-compare-from">
               <Icon name="git-branch" size={12} />
               <MiddleTruncate text={s.from(group.baseRef)} />
             </span>

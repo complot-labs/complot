@@ -708,6 +708,7 @@ export class HostingService {
         throw error;
       });
     this.#forget(repo);
+    this.#watcher.changedHere(repo, number);
     if (this.#options.settings.deleteBranchOnMerge()) {
       const repoInfo = await this.#repo(repo).catch(() => null);
       if (repoInfo !== null && repoInfo.delete_branch_on_merge !== true) {
@@ -735,6 +736,7 @@ export class HostingService {
       },
     );
     this.#forget(repo);
+    this.#watcher.changedHere(repo, number);
     return this.#summaryOf(repo, updated.data);
   }
 
@@ -748,6 +750,7 @@ export class HostingService {
     }
     this.#forget(repo);
     this.#client.clearCache();
+    this.#watcher.changedHere(repo, number);
     return this.summary(repo, number);
   }
 

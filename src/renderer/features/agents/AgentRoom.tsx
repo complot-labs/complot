@@ -75,7 +75,7 @@ import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useRoomConversation } from './conversation';
-import { conversationDrafts } from './drafts';
+import { conversationDrafts, useBegunDraft } from './drafts';
 import { GoalChips } from './goals/GoalChips';
 import { withoutReadings } from './goals/model';
 import { roomState } from './header-state';
@@ -725,6 +725,7 @@ export function AgentConversationView({
   useAgentTabsKept(agent.id);
   const held = useHolding(agent.id);
   const composer = useRef<ComposerHandle>(null);
+  useBegunDraft(key, composer);
   const [editing, setEditing] = useState<string | null>(null);
   const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const provider = state.providers.find((entry) => entry.id === agent.providerId) ?? null;
@@ -1169,7 +1170,7 @@ export function AgentConversationView({
                 liveTexts={conversation.liveTexts}
                 cwd={agent.workspace}
                 running={running || conversation.sending}
-                sending={conversation.sending}
+                sends={conversation.sends}
                 activity={null}
                 hasOlder={conversation.hasOlder}
                 loadingOlder={conversation.loadingOlder}

@@ -13,12 +13,17 @@ import { useMediaActions } from '../thread/media/actions';
 import { UsageIndicator } from '../usage';
 import { chooseThread, selectAgent, useAgents } from './store';
 
-/** The timeline of an agent's conversation, with the choices of a turn that stopped on a plan limit. */
+/**
+ * The timeline of an agent's conversation, with the choices of a turn that stopped on a plan limit.
+ * Opened, in its room or beside its page, it stands at what was said last, as a group's room does.
+ */
 export function AgentTimeline(props: ComponentProps<typeof Timeline>) {
   const limitActions = useLimitActions(props.threadId, props.items);
   const media = useMediaActions(props.threadId);
   const showReasoning = useSetting('sessions.showReasoning');
-  return <Timeline showReasoning={showReasoning} {...props} {...limitActions} {...media} />;
+  return (
+    <Timeline opensAtEnd showReasoning={showReasoning} {...props} {...limitActions} {...media} />
+  );
 }
 
 /** The plan's use, where Code has it: the tool of the agent on screen, or the most used one with none. */

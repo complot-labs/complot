@@ -36,6 +36,8 @@ export const boardStrings = defineStrings({
 
     answer: 'Answer',
     close: 'Close',
+    /** A turn that failed, sent again: the word its thread uses. */
+    retry: 'Retry',
     tryAgain: 'Try again',
     sendToAgent: 'Send to agent',
     resolveWithAgent: 'Resolve with the agent',
@@ -118,6 +120,7 @@ export const boardStrings = defineStrings({
 
     answer: 'Responder',
     close: 'Cerrar',
+    retry: 'Reintentar',
     tryAgain: 'Reintentar',
     sendToAgent: 'Enviar al agente',
     resolveWithAgent: 'Resolver con el agente',

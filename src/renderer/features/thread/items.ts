@@ -37,6 +37,11 @@ export interface ThreadItems {
   readonly loadingOlder: boolean;
   /** A message drawn as it was sent is on its way to the host (`drawMessage`). */
   readonly sending: boolean;
+  /**
+   * How many messages the person sent here, whatever became of them (drawn at once, handed to the
+   * turn that runs, waiting in the queue): each one takes every view of the conversation to its end.
+   */
+  readonly sends: number;
 }
 
 const PAGE = 200;
@@ -55,6 +60,7 @@ const EMPTY: ThreadItems = {
   hasOlder: false,
   loadingOlder: false,
   sending: false,
+  sends: 0,
 };
 
 interface Entry {
@@ -121,14 +127,15 @@ function read(threadId: string, entry: Entry): void {
     (page) => {
       if (entry.reading !== reading || entries.get(threadId) !== entry) return;
       entry.queue = [];
-      entry.store.set({
+      entry.store.set((state) => ({
+        ...state,
         items: page.items,
         loaded: true,
         error: null,
         hasOlder: page.hasMore,
         loadingOlder: false,
         sending: entry.sent.size > 0,
-      });
+      }));
       // The page holds every text as it is now.
       entry.live.clear();
     },
@@ -317,6 +324,10 @@ export async function sendDrawn<Sent extends { readonly queuedId: string | null 
 ): Promise<Sent> {
   const drawn =
     draw && threadId !== null ? drawMessage(threadId, message.text, message.attachments) : null;
+  // After it is drawn: the end the views go to has the message in it.
+  if (threadId !== null) {
+    entries.get(threadId)?.store.set((state) => ({ ...state, sends: state.sends + 1 }));
+  }
   try {
     const sent = await call(drawn === null ? {} : { drawn: drawn.ids });
     drawn?.settle(sent.queuedId === null);

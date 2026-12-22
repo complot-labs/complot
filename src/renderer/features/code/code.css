@@ -236,9 +236,10 @@
       flex: none;
       color: var(--text-2);
     }
+    /* Cut sideways alone: the label's box is its letters', and their feet stand under it. */
     & > .ui-label {
       min-width: 0;
-      overflow: hidden;
+      overflow-x: clip;
       text-overflow: ellipsis;
     }
   }
