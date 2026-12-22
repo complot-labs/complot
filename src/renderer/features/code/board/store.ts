@@ -12,9 +12,24 @@ import { createStore, useStore } from '../../../lib/store';
 import { continuationsNow, useContinuations } from '../../limits';
 import { groupsStore, useGroups } from '../compare/store';
 import { type CodeData, codeData, useCodeData, view } from '../state';
-import { type Board, boardOf } from './model';
+import { type Board, boardOf, keepLines } from './model';
 
 const works = createStore<ReadonlyMap<string, ThreadWork>>(new Map());
+/** What was said of threads since the last drawing: a hundred read one after another draw a few times. */
+const said = new Map<string, ThreadWork>();
+const SAID_MS = 50;
+
+function hear(work: ThreadWork): void {
+  if (said.size === 0) setTimeout(putSaid, SAID_MS);
+  said.set(work.threadId, work);
+}
+
+function putSaid(): void {
+  if (said.size === 0) return;
+  const news = [...said];
+  said.clear();
+  works.set((previous) => new Map([...previous, ...news]));
+}
 const tasks = createStore<TaskList>({ waiting: [], hold: null });
 
 export function putTasks(list: TaskList): void {
@@ -30,7 +45,8 @@ export function useWork(threadId: string | null): ThreadWork | null {
   return threadId === null ? null : (all.get(threadId) ?? null);
 }
 
-export const workOf = (threadId: string): ThreadWork | null => works.get().get(threadId) ?? null;
+export const workOf = (threadId: string): ThreadWork | null =>
+  said.get(threadId) ?? works.get().get(threadId) ?? null;
 
 let following = false;
 let loads = 0;
@@ -43,17 +59,19 @@ export function followWork(): void {
     const run = ++loads;
     host.call('work.overview').then(
       (list) => {
-        if (run === loads) works.set(new Map(list.map((work) => [work.threadId, work])));
+        if (run !== loads) return;
+        // What was said before the whole list came is in it.
+        said.clear();
+        works.set(new Map(list.map((work) => [work.threadId, work])));
       },
       (error: unknown) => reportError('error', error),
     );
     host.call('work.tasks').then(putTasks, () => undefined);
   };
-  host.on('work.changed', (work) => {
-    works.set((previous) => new Map(previous).set(work.threadId, work));
-  });
+  host.on('work.changed', hear);
   host.on('work.tasksChanged', putTasks);
   host.on('sessions.threadRemoved', ({ id }) => {
+    said.delete(id);
     if (!works.get().has(id)) return;
     works.set((previous) => {
       const next = new Map(previous);
@@ -80,14 +98,17 @@ function boardFor(
   const day = new Date().toDateString();
   const key = [data.threads, data.workspaces, known, groups, continuations, day];
   if (last !== null && key.every((part, index) => part === last?.key[index])) return last.board;
-  const board = boardOf({
-    threads: data.threads,
-    workspaces: data.workspaces,
-    works: known,
-    groups,
-    continuing: new Set(continuations.map((entry) => entry.threadId)),
-    now: Date.now(),
-  });
+  const board = keepLines(
+    last?.board ?? null,
+    boardOf({
+      threads: data.threads,
+      workspaces: data.workspaces,
+      works: known,
+      groups,
+      continuing: new Set(continuations.map((entry) => entry.threadId)),
+      now: Date.now(),
+    }),
+  );
   last = { key, board };
   return board;
 }
@@ -103,6 +124,7 @@ export function useBoard(): Board {
 
 /** The board as it stands now, outside a component. */
 export function boardNow(): Board {
+  putSaid();
   return boardFor(codeData.get(), works.get(), groupsStore.get(), continuationsNow());
 }
 
