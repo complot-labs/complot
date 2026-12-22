@@ -12,9 +12,9 @@ import type { ProviderPick } from '../composer';
 import { ControlSelect, offered } from '../settings/ControlSelect';
 import { rowDomId } from '../settings/RowView';
 import { fail } from './actions';
-import { useControls } from './controls';
+import { useControls, useStartValues } from './controls';
 import { forAgents } from './model';
-import { startTool, startValues } from './new-agent-start';
+import { startTool } from './new-agent-start';
 import { useAgents } from './store';
 import { agentsStrings } from './strings';
 import { ToolControls } from './ToolControls';
@@ -43,8 +43,7 @@ export function NewAgentsCard() {
   const tools = forAgents(providers);
   const tool = startTool(tools, agents, chosen);
   const live = tool?.state === 'ready';
-  const plain = useControls(tool?.id ?? null, {}, live);
-  const values = startValues(tool === null ? undefined : kept[tool.id], plain.controls ?? []);
+  const values = useStartValues(tool?.id ?? null, tool === null ? undefined : kept[tool.id], live);
   const reading = useControls(tool?.id ?? null, values, live);
   const controls = reading.controls ?? [];
   const pick = ({ providerId, modelId }: ProviderPick): void => {

@@ -2,10 +2,11 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { AGENT_COLORS, type Agent, type AgentColor } from '../../../shared/agents';
 import type { PolicyMode } from '../../../shared/browser';
 import { liftedBy } from '../../../shared/levels';
-import type { ProviderStatus, SessionControl } from '../../../shared/sessions';
+import type { SessionControl } from '../../../shared/sessions';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
+import { useSetting } from '../../lib/settings';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
 import { Dialog } from '../../ui/Dialog';
@@ -20,13 +21,14 @@ import { formatSeed, parseSeed } from '../motif/face/recipe';
 import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions';
 import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
-import { chosenOption, useControls } from './controls';
+import { chosenOption, useControls, useStartValues } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
 import { LevelChoice } from './LevelChoice';
 import { kindOf, LOOKS } from './make/kinds';
 import { instructionsFrom, nameFor, roleFrom } from './make/propose';
 import { makeStrings } from './make/strings';
 import { forAgents, reasonOf } from './model';
+import { startTool } from './new-agent-start';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
@@ -60,18 +62,6 @@ function uniqueName(base: string, agents: readonly Agent[]): string {
     const name = `${base} ${n}`;
     if (!taken.has(name.toLowerCase())) return name;
   }
-}
-
-/** The tool a new agent starts on: the one the newest agent uses when it is ready, else the first ready one. */
-function startProvider(
-  providers: readonly ProviderStatus[],
-  agents: readonly Agent[],
-): ProviderStatus | null {
-  const ready = providers.filter((provider) => provider.state === 'ready');
-  const newest = [...agents].sort((a, b) => b.createdAt - a.createdAt)[0];
-  return (
-    ready.find((provider) => provider.id === newest?.providerId) ?? ready[0] ?? providers[0] ?? null
-  );
 }
 
 /** How long the words have to rest before what they propose follows them: it never flickers. */
@@ -142,9 +132,13 @@ function CreateForm({ preset }: FormProps) {
   const toggle = (part: 'face' | 'do' | 'runs') => () =>
     setOpen((now) => (now === part ? null : part));
   const [pickedId, setPickedId] = useState<string | null>(null);
-  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  // What the person changed here; the rest starts from Settings › Agents.
+  const [own, setOwn] = useState<Readonly<Record<string, string>>>({});
+  const newProvider = useSetting('agents.newProvider');
+  const newControls = useSetting('agents.newControls');
+  const newLevel = useSetting('agents.newLevel');
   // How much it may do without asking: chosen here, the same control as in its details.
-  const [level, setLevel] = useState<PolicyMode>(preset.browserMode ?? 'guided');
+  const [level, setLevel] = useState<PolicyMode>(preset.browserMode ?? newLevel);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -152,10 +146,18 @@ function CreateForm({ preset }: FormProps) {
   // still be answering when the dialog opens.
   const provider =
     (pickedId === null ? undefined : providers.find((entry) => entry.id === pickedId)) ??
-    startProvider(providers, agents);
+    startTool(providers, agents, newProvider);
+  const start = useStartValues(
+    provider?.id ?? null,
+    provider === null ? undefined : newControls[provider.id],
+    provider?.state === 'ready',
+    // How much the chief may do is its own template's to say.
+    !chief,
+  );
+  const values = { ...start, ...own };
   const change = (id: string, value: string): void => {
     if (provider !== null) setPickedId(provider.id);
-    setValues((before) => ({ ...before, [id]: value }));
+    setOwn((before) => ({ ...before, [id]: value }));
   };
   const reading = useControls(provider?.id ?? null, values, provider?.state === 'ready');
   const controls: readonly SessionControl[] = reading.controls ?? [];
@@ -164,14 +166,14 @@ function CreateForm({ preset }: FormProps) {
   const pickProvider = (pick: ProviderPick): void => {
     setPickedId(pick.providerId);
     // The model control's id is the new tool's to name: it is read with its controls.
-    setValues({});
+    setOwn({});
     void host
       .call('sessions.controls', { providerId: pick.providerId, values: {} })
       .then((list) => {
         const model = list.find((control) => control.role === 'model');
-        if (model !== undefined && model.value !== pick.modelId) {
-          setValues({ [model.id]: pick.modelId });
-        }
+        if (model === undefined) return;
+        const kept = newControls[pick.providerId]?.[model.id] ?? model.value;
+        if (kept !== pick.modelId) setOwn({ [model.id]: pick.modelId });
       })
       .catch(() => undefined);
   };

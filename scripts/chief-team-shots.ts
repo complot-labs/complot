@@ -594,8 +594,8 @@ for (const [theme, language] of runs) {
       'the chief’s details, Team: New agents, created by itself (the default) or asked first',
       () => page.locator('[data-section="team"]'),
     );
-    await page.evaluate(`window.location.hash = '#/settings/agents'`);
-    await page.locator('#settings-row-agents-new-agents-per-day').waitFor({ timeout: 15_000 });
+    await page.evaluate(`window.location.hash = '#/settings/advanced'`);
+    await page.locator('#settings-row-advanced-new-agents-per-day').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(600);
     await pic(
       '17-setting-ceilings',
