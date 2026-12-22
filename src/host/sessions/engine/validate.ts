@@ -50,7 +50,10 @@ function uuid(value: unknown, name: string): string {
 }
 
 export function optDrawn(value: unknown): DrawnIds | undefined {
-  if (value === undefined || value === null) return undefined;
+  return value === undefined || value === null ? undefined : drawn(value);
+}
+
+export function drawn(value: unknown): DrawnIds {
   const ids = record(value, 'drawn');
   return { itemId: uuid(ids.itemId, 'drawn.itemId'), turnId: uuid(ids.turnId, 'drawn.turnId') };
 }

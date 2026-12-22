@@ -422,7 +422,11 @@ export class CodeService {
     } else {
       cwd = project.path;
     }
-    const first: PendingMessage = { text: params.firstMessage, attachments: params.attachments };
+    const first: PendingMessage = {
+      text: params.firstMessage,
+      attachments: params.attachments,
+      ...(params.drawn === undefined ? {} : { drawn: params.drawn }),
+    };
     const home = params.accountHome;
     if (home !== undefined) this.#o.accounts?.().check(params.providerId, home);
     const thread = await sessions.createThread({
@@ -477,6 +481,7 @@ export class CodeService {
         text: message.text,
         attachments: message.attachments,
         whenBusy: 'auto',
+        ...(message.drawn === undefined ? {} : { drawn: message.drawn }),
       });
     }
     for (const waiting of message.next ?? []) {

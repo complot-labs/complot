@@ -1,4 +1,5 @@
 import type { Logger } from '../../../node/log';
+import { clip, firstLine } from '../../../shared/first-line';
 import {
   type GenerateRequest,
   type GenerateResult,
@@ -135,23 +136,6 @@ export function plainResult(request: GenerateRequest, strings: SessionStrings): 
     default:
       return { title: clip(line, 72), body: '' };
   }
-}
-
-export function firstLine(text: string): string {
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed !== '') return trimmed;
-  }
-  return '';
-}
-
-/** Cuts at a word boundary and marks the cut. */
-export function clip(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
-  const space = cut.lastIndexOf(' ');
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 export function slugify(text: string, max: number): string {

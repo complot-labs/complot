@@ -12,7 +12,7 @@
 import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './code-groups';
 import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
-import type { Attachment, ProviderId, Thread } from './sessions';
+import type { Attachment, DrawnIds, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
 import { controlsByTool } from './tool-values';
 
@@ -56,6 +56,8 @@ export interface WorkspaceFailure {
 export interface PendingMessage {
   readonly text: string;
   readonly attachments: readonly Attachment[];
+  /** The ids the window drew it under as it was sent: it takes them when it goes to the tool. */
+  readonly drawn?: DrawnIds;
   /**
    * Messages written while the copy was being made: they wait behind the
    * first one, in order, as queued messages do. Absent: none.
@@ -184,6 +186,8 @@ export interface StartThreadParams {
   readonly controls: Readonly<Record<string, string>>;
   readonly firstMessage: string;
   readonly attachments: readonly Attachment[];
+  /** The window drew the message as it was sent, under these ids (`sessions.send` says more). */
+  readonly drawn?: DrawnIds;
   /**
    * Which of the tool's accounts the thread uses (Settings → Accounts), when it has more than
    * one: `own` or an added account's id. Absent: the account set for new threads.

@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
+import { clip, namedByMessage } from '../../../shared/first-line';
 import { panelToolOf } from '../../../shared/panel/words';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
@@ -78,7 +79,7 @@ import type {
 } from './service';
 import type { SessionStore, ThreadRecord } from './store';
 import { saysSignedOut, type TurnWait } from './turn-waits';
-import { clip, firstLine, type Writer } from './writer';
+import type { Writer } from './writer';
 
 type Methods = SessionsDomain['methods'];
 type Params<M extends keyof Methods> = Methods[M]['params'];
@@ -1582,7 +1583,7 @@ export class SessionEngine {
       record.titleSource === 'placeholder' &&
       (record.title === '' || !this.#store.hasOtherTurn(threadId, turn.id))
     ) {
-      record.title = clip(firstLine(input.text), 60);
+      record.title = namedByMessage(input.text);
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);

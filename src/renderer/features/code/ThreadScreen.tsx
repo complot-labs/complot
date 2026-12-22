@@ -13,6 +13,7 @@ import {
 } from 'react';
 import type { Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
+import { namedByMessage } from '../../../shared/first-line';
 import { panelCallWords } from '../../../shared/panel/words';
 import type {
   Attachment,
@@ -109,6 +110,7 @@ import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
 import { PULL_NEWS } from './pull-news';
+import { StartingConversation, startedItem } from './StartingConversation';
 import { CodeTimeline } from './services';
 import {
   adopt,
@@ -119,11 +121,12 @@ import {
   screenControls,
   setDraft,
   setView,
+  starting,
   useCodeData,
   type View,
 } from './state';
 import { codeStrings } from './strings';
-import { ThreadHeader } from './ThreadHeader';
+import { StartingHeader, ThreadHeader } from './ThreadHeader';
 import { showTurnChanges } from './TurnChangesDialog';
 import { toolCommandRows, useToolCommands } from './tool-commands';
 import { useTurnTotals } from './turns';
@@ -305,7 +308,10 @@ function Screen({ current }: { readonly current: View }) {
   const thread = threadId === null ? undefined : data.threads.get(threadId);
   const workspace = thread === undefined ? undefined : data.workspaces.get(thread.id);
   const key = thread?.id ?? NEW_DRAFT;
-  const empty = thread === undefined;
+  // From Send until the host made the thread, its first message is drawn in the thread's place.
+  const begun = useStore(starting);
+  const early = current.kind === 'new' && begun?.threadId === null ? begun : null;
+  const empty = thread === undefined && early === null;
   const loaded = useThreadItems(thread?.id ?? null);
 
   // A thread that no longer exists leaves the screen.
@@ -325,7 +331,7 @@ function Screen({ current }: { readonly current: View }) {
     thread === undefined ? (resolved.project?.path ?? null) : folderOf(thread, workspace);
   // One request on several tools: a new thread in a project that is a Git repository.
   const canRunSeveral =
-    thread === undefined && resolved.project !== null && resolved.canWorktree && !resolved.reading;
+    empty && resolved.project !== null && resolved.canWorktree && !resolved.reading;
   const added = useAddedRuns();
   const several = canRunSeveral && added.length > 0;
   // …or one thread for each task of a list. The two do not mix.
@@ -714,19 +720,22 @@ function Screen({ current }: { readonly current: View }) {
   const lastPending = useRef<{ id: string; item: Item } | null>(null);
   const listed = useMemo(() => {
     if (thread === undefined) return NO_ITEMS;
-    if (loaded.items.length > 0 || !loaded.loaded) {
-      if (loaded.items.length > 0) lastPending.current = null;
+    if (loaded.items.length > 0) {
+      lastPending.current = null;
       return loaded.items;
     }
+    // Just made here: its message stays drawn while the conversation is read.
+    const own = begun?.threadId === thread.id ? startedItem(begun) : null;
+    if (!loaded.loaded) return own === null ? NO_ITEMS : [own];
     // The first message waits for the worktree: it is shown where it will be.
     const pending = workspace?.pending ?? null;
     if (pending !== null) {
       lastPending.current = {
         id: thread.id,
         item: {
-          id: `pending:${thread.id}`,
+          id: pending.drawn?.itemId ?? `pending:${thread.id}`,
           seq: 0,
-          turnId: null,
+          turnId: pending.drawn?.turnId ?? null,
           at: workspace?.activeAt ?? thread.createdAt,
           kind: 'user',
           text: pending.text,
@@ -735,8 +744,9 @@ function Screen({ current }: { readonly current: View }) {
       };
     }
     const kept = lastPending.current;
-    return kept !== null && kept.id === thread.id ? [kept.item] : NO_ITEMS;
-  }, [thread, workspace, loaded.items, loaded.loaded]);
+    if (kept !== null && kept.id === thread.id) return [kept.item];
+    return own === null ? NO_ITEMS : [own];
+  }, [thread, workspace, loaded.items, loaded.loaded, begun]);
   // The line that closes a turn counts what changed on disk during it, where that was measured.
   const turnTotals = useTurnTotals(thread?.id ?? null);
   const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);
@@ -1109,6 +1119,11 @@ function Screen({ current }: { readonly current: View }) {
   const panelOpen = usePanelOpen();
   // A begun conversation: the quiet row under its line says where it runs.
   const place = ((): ComposerPlace | undefined => {
+    if (early !== null) {
+      const { project: owner } = resolved;
+      const at = owner === null ? null : { name: owner.name, folder: owner.path };
+      return { project: at, branch: null };
+    }
     if (thread === undefined) return undefined;
     const projectId =
       workspace?.projectId ?? (thread.scope.kind === 'project' ? thread.scope.projectId : null);
@@ -1170,7 +1185,7 @@ function Screen({ current }: { readonly current: View }) {
         }),
     onOpenProviderSettings: () => openSettings('accounts'),
     state: preparing ? 'running' : state,
-    started: thread !== undefined && items.length > 0,
+    started: early !== null || (thread !== undefined && items.length > 0),
     context: thread?.context ?? null,
     ...(files === undefined ? {} : { files }),
     commands,
@@ -1223,6 +1238,7 @@ function Screen({ current }: { readonly current: View }) {
 
   return (
     <div className="code-main" onScrollCapture={onScroll}>
+      {early !== null && <StartingHeader title={namedByMessage(early.text)} />}
       {thread !== undefined && context !== null && (
         <ThreadHeader
           thread={thread}
@@ -1316,6 +1332,17 @@ function Screen({ current }: { readonly current: View }) {
           >
             {/* Files dropped anywhere on the chat go to its composer. */}
             <ChatDrop composer={composer} />
+            {early !== null && (
+              <StartingConversation
+                begun={early}
+                activity={stepWords(
+                  s,
+                  resolved.workspace === 'worktree' && !resolved.reading ? 'worktree' : 'tool',
+                  provider?.name ?? '',
+                  false,
+                )}
+              />
+            )}
             {thread !== undefined && <ThreadFind threadId={thread.id} />}
             {thread !== undefined && timeline !== null && (
               // The list holds an answer's text as of its last change; what was written since
