@@ -176,6 +176,12 @@ export interface Thread {
   readonly state: ThreadState;
   /** The request waiting for the person, when `state` is `waiting`. */
   readonly pendingRequestId: string | null;
+  /**
+   * What the tool was asking when the app closed: its request ended with its process, and the
+   * thread still waits for the person (`waitsForPerson`). Nothing runs: `state` stays `idle`
+   * until they act (`settleLapsed`, or a message). Absent when nothing was left so.
+   */
+  readonly lapsed?: LapsedAsk | null;
   readonly unread: boolean;
   readonly preview: string | null;
   readonly queued: readonly QueuedMessage[];
@@ -183,6 +189,28 @@ export interface Thread {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly archivedAt: number | null;
+}
+
+/** A request the app closed on (`PersonRequest.state` `lapsed`), as the lists say it. */
+export interface LapsedAsk {
+  readonly requestId: string;
+  /** Its item in the conversation: where its card is. */
+  readonly itemId: string;
+  readonly turnId: string;
+  readonly type: PersonRequest['type'];
+  /** What was asked, in the tool's own words. */
+  readonly title: string;
+  /** When it was asked. */
+  readonly at: number;
+}
+
+/**
+ * Whether a thread waits for the person: its tool asks right now, or what it was asking when the
+ * app closed still stands (nothing runs in it then). Every list and count of what needs the
+ * person asks this, never `state` alone.
+ */
+export function waitsForPerson(thread: Pick<Thread, 'state' | 'lapsed'>): boolean {
+  return thread.state === 'waiting' || thread.lapsed != null;
 }
 
 export interface QueuedMessage {
@@ -231,6 +259,11 @@ export type MessageOrigin =
       readonly questionId: string;
       /** The person's answer, as they gave it (the text the tool got wraps it). */
       readonly said?: string | null;
+      /**
+       * Not an answer: they had the tool ask again what it asked before the app was closed, and
+       * nothing was allowed by it (`settleLapsed`).
+       */
+      readonly again?: true;
     }
   | {
       /** A room woke this member: what was said there, and by whom (`agentId: null`, the person). */
@@ -466,7 +499,12 @@ export interface PersonRequest {
   readonly questions: readonly Question[];
   /** The tool's own choices, in its order. */
   readonly choices: readonly RequestChoice[];
-  readonly state: 'pending' | 'answered' | 'cancelled';
+  /**
+   * `pending`: the tool waits for the answer. `lapsed`: it waited when the app closed; its process
+   * is gone, so no answer can reach the request itself, and the person decides how the
+   * conversation goes on (`settleLapsed`). None of its choices is offered then.
+   */
+  readonly state: 'pending' | 'answered' | 'cancelled' | 'lapsed';
   readonly answeredWith: string | null;
   /** With a decline: what the person said to do instead, as they wrote it. */
   readonly note?: string | null;
@@ -475,10 +513,43 @@ export interface PersonRequest {
   /** It moves money: no choice is the one Enter takes; each needs a deliberate press. */
   readonly money?: boolean;
   /**
-   * Cancelled by the tool that asked, while its turn went on: the person never answered it.
-   * The settled line says so, and the tool hears it with the next message.
+   * Cancelled without the person's answer: by the tool that asked, while its turn went on
+   * (`tool`), or by the app closing (`app`). The settled line says so, and the tool hears it with
+   * the next message.
    */
-  readonly leftBy?: 'tool';
+  readonly leftBy?: 'tool' | 'app';
+  /**
+   * The step it asks about, when the tool named it. One the app closed on never ran: its step
+   * reads `denied`, refused by nobody (`deniedBy` absent), and only the ask is drawn.
+   */
+  readonly callItemId?: string;
+  /**
+   * The domain that asked keeps the ask itself and brings it back after a restart (an agent's
+   * own questions and approvals): the request never lapses, so it is not shown twice.
+   */
+  readonly kept?: boolean;
+}
+
+/**
+ * Whether a request still waits for the person, so its card stands: the tool that asked waits
+ * now (`pending`), or it waited when the app closed (`lapsed`: the card offers no choice of it).
+ */
+export function requestStands(request: Pick<PersonRequest, 'state'>): boolean {
+  return request.state === 'pending' || request.state === 'lapsed';
+}
+
+/**
+ * Whether a lapsed request can still be answered, as a message. Only a plain question: a request
+ * with choices permits something (or sets something up) and only the tool that asks may act on
+ * it, and a secret is never written into a conversation.
+ */
+export function takesLateAnswer(request: PersonRequest): boolean {
+  return (
+    request.type === 'question' &&
+    request.questions.length > 0 &&
+    request.choices.length === 0 &&
+    request.questions.every((question) => question.secret !== true)
+  );
 }
 
 export interface Question {
@@ -777,6 +848,23 @@ export interface SessionsDomain {
         readonly via?: 'press' | 'key';
       };
       result: void;
+    };
+    /**
+     * What the person does with a request that lapsed when the app closed. `answer`: only for a
+     * question (never a secret, never one that permits something): it goes on as the next message
+     * of the conversation, saying what it answers. `askAgain`: the tool goes on and asks anew;
+     * nothing is allowed by it. `dismiss`: nothing waits any more, and nothing runs.
+     */
+    settleLapsed: {
+      params: {
+        readonly threadId: string;
+        readonly requestId: string;
+        readonly act: 'answer' | 'askAgain' | 'dismiss';
+        /** With `answer`; no choice can be given (`choiceId` stays `null`). */
+        readonly answer: RequestAnswer | null;
+        readonly via?: 'press' | 'key';
+      };
+      result: { readonly turnId: string | null; readonly queuedId: string | null };
     };
     /** Rewrites a queued message in its place; `text: null` takes it out of the queue. */
     editQueued: {

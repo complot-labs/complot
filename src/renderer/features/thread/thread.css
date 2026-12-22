@@ -1770,6 +1770,12 @@
       display: none;
     }
   }
+  /* What was asked when the app closed: the fact stands after its two ways on, quiet. */
+  .th-request-closed {
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
   /* What an "always" choice will allow, said on the button itself. */
   .th-scope-text {
     margin-inline-start: var(--space-6);

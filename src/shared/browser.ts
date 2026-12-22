@@ -129,7 +129,15 @@ export interface BrowserTab extends EngineTab {
   /** The person holds the page: agent actions on it wait. */
   readonly held: boolean;
   /** An agent asked the person to take over, and why. */
-  readonly request: { readonly reason: string; readonly at: number } | null;
+  readonly request: {
+    readonly reason: string;
+    readonly at: number;
+    /**
+     * It was asked before the app was closed: the page and the ask came back, the agent's turn
+     * did not. Handed back, the agent goes on with a new message.
+     */
+    readonly lapsed?: true;
+  } | null;
   /**
    * The person was asked to sign in on this page, and has not handed it back
    * yet: they sign in themselves, before or after taking it over.

@@ -8,7 +8,7 @@ import type { AgentState, AgentStatus, Routine, RoutineRun } from '../../shared/
 import type { WatchNotice } from '../../shared/hosting';
 import type { Translation } from '../../shared/i18n';
 import type { NotifyRequest } from '../../shared/notify';
-import type { Thread } from '../../shared/sessions';
+import { type Thread, waitsForPerson } from '../../shared/sessions';
 import type { AgentsService } from '../agents/services';
 import type { SessionsEvent, SessionsService, TurnOutcome } from '../sessions/engine/service';
 import type { AttentionBook } from './attention';
@@ -134,7 +134,8 @@ export class Watcher {
     this.#threads.set(thread.id, { state: thread.state, pending: thread.pendingRequestId });
     this.#o.attention.thread(thread.id, {
       label: this.#title(thread),
-      state: thread.state,
+      // What it was asking when the app closed waits as it did: counted, never announced again.
+      state: waitsForPerson(thread) ? 'waiting' : thread.state,
       updatedAt: thread.updatedAt,
     });
   }

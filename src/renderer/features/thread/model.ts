@@ -10,7 +10,12 @@
  * made of changed, so only the row that is streaming re-renders.
  */
 import { LANGUAGES } from '../../../shared/i18n';
-import type { Item, Notice, PersonRequest } from '../../../shared/sessions';
+import {
+  type Item,
+  type Notice,
+  type PersonRequest,
+  requestStands,
+} from '../../../shared/sessions';
 import { threadStrings } from './strings';
 
 export type UserItem = Extract<Item, { kind: 'user' }>;
@@ -224,6 +229,20 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
     }
   }
 
+  // What a turn was asking when the app closed waits as it did then: its card stands where it
+  // stood, and the turn has no end of its own yet. The step it asks about never ran: it is not
+  // drawn above the card, nor after it is settled ("Not answered · Run git status?" is all of it).
+  const lapsed = new Set<string>();
+  const heldBack = new Set<string>(askedId === null ? [] : [askedId]);
+  for (const item of items) {
+    if (item.kind !== 'request') continue;
+    const { state, leftBy, callItemId } = item.request;
+    if (state === 'lapsed' && item.turnId !== null) lapsed.add(item.turnId);
+    if ((state === 'lapsed' || leftBy === 'app') && callItemId !== undefined) {
+      heldBack.add(callItemId);
+    }
+  }
+
   // When each turn's first item came, for the footer of a turn the tool did not time.
   const turnStart = new Map<string, number>();
   // And whether its last step went through: one that failed on the way and was put right did.
@@ -315,13 +334,13 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       case 'tool':
         // A call made by a sub-agent is drawn under its parent, not here.
         if (childrenOf.get(item.tool.parentItemId ?? '')?.includes(item) === true) break;
-        if (item.id === askedId) break;
+        if (heldBack.has(item.id)) break;
         flushNotices();
         if (group.length > 0 && group[0]?.turnId !== item.turnId) flushGroup();
         group.push(item);
         break;
       case 'request':
-        if (item.request.type === 'approval' && item.request.state !== 'pending') {
+        if (item.request.type === 'approval' && !requestStands(item.request)) {
           flushNotices();
           if (group.length > 0 && group[0]?.turnId !== item.turnId) flushGroup();
           group.push(item);
@@ -348,6 +367,10 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
           }
         }
         flushNotices();
+        if (item.turnId !== null && lapsed.has(item.turnId)) {
+          texts = [];
+          break;
+        }
         rows.push({
           kind: 'footer',
           key: `footer:${item.id}`,

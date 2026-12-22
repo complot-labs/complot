@@ -1139,7 +1139,8 @@ describe('session engine: threads, controls and lifecycle', () => {
     const thread = await first.engine.createThread(threadParams());
     await first.engine.send({ threadId: thread.id, text: 'hi', attachments: [], whenBusy: 'auto' });
     await settle();
-    void driver.last.ask().catch(() => undefined);
+    // An ask its own domain keeps; one of the tool's waits on (`lapsed.test.ts`).
+    void driver.last.ask({ kept: true }).catch(() => undefined);
     driver.last.emit({ type: 'text', id: 't', delta: 'Half an ans' });
     await sleep(300); // the streaming text reaches the database; then the host "crashes"
 

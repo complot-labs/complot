@@ -66,6 +66,19 @@ export function attentionItems(src: AttentionSources): AttentionItem[] {
   const requestItems = new Map<string, { itemId: string; at: number; title: string }>();
   for (const agent of agents) {
     for (const thread of src.threads(agent.id)) {
+      // What its tool was asking when the app closed waits for the person as it did.
+      if (thread.lapsed != null) {
+        add({
+          kind: 'approval',
+          agentId: agent.id,
+          threadId: thread.id,
+          itemId: thread.lapsed.itemId,
+          subjectId: thread.lapsed.requestId,
+          since: thread.lapsed.at,
+          text: clip(thread.lapsed.title),
+        });
+        continue;
+      }
       if (thread.state !== 'waiting' || thread.pendingRequestId === null) continue;
       let found: { itemId: string; at: number; title: string } | null = null;
       for (const item of src.items(thread.id)) {

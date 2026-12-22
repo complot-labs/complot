@@ -47,7 +47,13 @@ import { Face } from '../motif/face/Face';
 import { Shimmer } from '../motif/indicator/Shimmer';
 import { isPanelOpen, PanelToggle, shell, useHeaderNames, useWhileVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
-import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
+import {
+  type FileRef,
+  StatusLine,
+  type ThreadActions,
+  ThreadStage,
+  type ThreadSuggestion,
+} from '../thread';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -111,6 +117,7 @@ import {
   refusedCredential,
   siteOf,
   withoutAskedStep,
+  withoutLapsedPage,
   withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
@@ -595,6 +602,7 @@ function TakeOverCard({ agent, tab }: { readonly agent: Agent; readonly tab: Bro
           {site !== name && <span className="ag-takeover-site">{site}</span>}
         </h2>
         <p className="ag-takeover-why">{tab.request?.reason ?? title}</p>
+        {tab.request?.lapsed === true && <p className="th-request-closed">{s.closedMeanwhile}</p>}
       </div>
       <div className="ag-takeover-actions">
         <Button
@@ -775,6 +783,7 @@ export function AgentConversationView({
   );
   const asked = takeOverTab !== null && !takeOverTab.held ? takeOverTab : null;
   const standing = asked !== null;
+  const lapsedPage = asked?.request?.lapsed === true;
   // A running step on a page is said by the pill under the page beside it, and it does not
   // count while the person holds a page (the turn waits on them).
   const pageInSight = beside != null || held;
@@ -804,7 +813,10 @@ export function AgentConversationView({
   const shownItems = useMemo(() => {
     const drawn = withoutAskedStep(
       withoutStandingRequest(
-        withoutSaidTwice(withoutMovedQuestions(withoutReadings(items), questions, threadId)),
+        withoutLapsedPage(
+          withoutSaidTwice(withoutMovedQuestions(withoutReadings(items), questions, threadId)),
+          lapsedPage,
+        ),
         standing,
       ),
     ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
@@ -814,7 +826,7 @@ export function AgentConversationView({
     return foldQuietRuns(
       withAsides(withOwnLines(elsewhere, { isReminder: (id) => reminders.has(id) }), turnLive),
     ).items;
-  }, [items, questions, threadId, standing, pageInSight, turnLive, reminders]);
+  }, [items, questions, threadId, standing, lapsedPage, pageInSight, turnLive, reminders]);
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const named = callWords(tool, s);
@@ -931,6 +943,13 @@ export function AgentConversationView({
     (requestId: string, answer: RequestAnswer, via: 'press' | 'key') => {
       if (threadId === null) return;
       void host.call('sessions.answer', { threadId, requestId, answer, via }).catch(fail);
+    },
+    [threadId],
+  );
+  const onSettleLapsed = useCallback<NonNullable<ThreadActions['onSettleLapsed']>>(
+    (requestId, act, answer, via) => {
+      if (threadId === null) return;
+      host.call('sessions.settleLapsed', { threadId, requestId, act, answer, via }).catch(fail);
     },
     [threadId],
   );
@@ -1172,6 +1191,7 @@ export function AgentConversationView({
                 onOpenLink={openExternal}
                 onOpenFile={onOpenFile}
                 onAnswer={onAnswer}
+                onSettleLapsed={onSettleLapsed}
                 onOpenLevel={onOpenLevel}
                 {...(retryTurn !== null && !agent.paused ? { onRetry } : {})}
                 loadOutput={loadOutput}

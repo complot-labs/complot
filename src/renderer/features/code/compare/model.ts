@@ -5,7 +5,12 @@
  */
 import { isBeingMade, type ThreadWorkspace } from '../../../../shared/code';
 import type { CompareFile, GroupRun, RunGroup } from '../../../../shared/code-groups';
-import type { ProviderLimits, ProviderStatus, Thread } from '../../../../shared/sessions';
+import {
+  type ProviderLimits,
+  type ProviderStatus,
+  type Thread,
+  waitsForPerson,
+} from '../../../../shared/sessions';
 
 export type RunState =
   | 'preparing'
@@ -30,7 +35,7 @@ export function runState(
   if (workspace?.state === 'failed') {
     return workspace.failure?.code === 'code.cancelled' ? 'stopped' : 'failed';
   }
-  if (thread.state === 'waiting') return 'needs';
+  if (waitsForPerson(thread)) return 'needs';
   if (thread.state === 'running') return 'working';
   if (thread.state === 'failed') return 'failed';
   return 'done';

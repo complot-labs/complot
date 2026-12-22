@@ -38,6 +38,14 @@ const data = (
 });
 
 describe('the next steps of the new-thread screen', () => {
+  it('offers what was asked when the app closed as what waits, never as changes to look at', () => {
+    const lapsed = { requestId: 'r', itemId: 'i', turnId: 't', title: 'Run it?', at: 1 };
+    const asked = thread('asked', { lapsed: { ...lapsed, type: 'approval' } });
+    const steps = nextSteps(data([asked], [workspace('asked', 5, 2)]), 'web', []);
+    expect(steps[0]).toEqual({ kind: 'asks', threadId: 'asked' });
+    expect(steps.filter((step) => step.kind === 'changed')).toEqual([]);
+  });
+
   it('puts what waits for the person first, then what can be moved on', () => {
     const steps = nextSteps(
       data(

@@ -81,6 +81,8 @@ export type Step =
       readonly decisions?: boolean;
     }
   | { readonly type: 'question' }
+  /** A plan the person approves before the work starts. */
+  | { readonly type: 'proposal' }
   | { readonly type: 'secret' }
   | { readonly type: 'setup' }
   | { readonly type: 'limit'; readonly reached?: boolean; readonly liftMs?: number }
@@ -631,7 +633,36 @@ const FIRST_ANSWERS: readonly (readonly [string, string])[] = [
   ['Preséntate en una o dos frases', 'Hola. ¿Con qué empiezo?'],
 ];
 
-export function scriptFor(prompt: string): Step[] {
+/** What the app says in front of the person's words, one paragraph each: never read as theirs. */
+const FROM_APP = /^\(From the app: [^\n]*\)\n\n/;
+
+/**
+ * Asked to ask again what it was asking when the app closed: it asks it anew, as a tool does; an
+ * answer or other words of the person go on as any message.
+ */
+function askedAgain(note: string): Step | null {
+  if (!note.includes('not a permission')) return null;
+  const command = /[«¿](?:Run|Ejecutar) ([^?»]+)\?»/.exec(note)?.[1];
+  if (command !== undefined) return { type: 'approval', id: 'approval-again', command };
+  if (note.includes(PROPOSAL_TITLE)) return { type: 'proposal' };
+  return { type: 'question' };
+}
+
+/** The plan the demo tool puts to the person. */
+export const PROPOSAL_TITLE = 'Cache the product pictures';
+export const PROPOSAL = `1. Keep each picture once, under the hash of its contents
+2. Serve the small size in the list and the full one on the product page
+3. Drop what no page has asked for in 30 days
+
+The first visit after a release stays as slow as it is today.`;
+
+export function scriptFor(message: string): Step[] {
+  let prompt = message;
+  for (let note = FROM_APP.exec(prompt); note !== null; note = FROM_APP.exec(prompt)) {
+    const again = askedAgain(note[0]);
+    if (again !== null) return [again];
+    prompt = prompt.slice(note[0].length);
+  }
   // The chief speaks first: a hello written only from the facts it was given.
   const greeting = demoGreeting(prompt);
   if (greeting !== null) return [{ type: 'text', text: greeting }];
@@ -705,6 +736,7 @@ export function scriptFor(prompt: string): Step[] {
     return [{ type: 'approval', id: 'approval-1', command: 'git status' }];
   }
   if (has('question')) return [{ type: 'question' }];
+  if (has('propose')) return [{ type: 'proposal' }];
   if (has('decide')) {
     return [{ type: 'approval', id: 'approval-1', command: 'npm install', decisions: true }];
   }

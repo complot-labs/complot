@@ -1729,7 +1729,13 @@ export class BrowserTools {
       (await this.pilot(tab.id)
         .evaluate<boolean>(PASSWORD_SHOWN)
         .catch(() => false)) === true;
-    const outcome = await this.#o.core.askPerson(tab.id, reason, context.signal, signIn);
+    const outcome = await this.#o.core.askPerson(
+      tab.id,
+      reason,
+      context.signal,
+      signIn,
+      context.grant.threadId ?? null,
+    );
     switch (outcome.kind) {
       case 'handedBack':
         return result(

@@ -86,6 +86,12 @@ export const threadStrings = defineStrings({
     requestCancelled: 'Cancelled',
     // The tool closed its own request while it went on: nobody answered it.
     requestUnanswered: 'Closed by the tool, not answered',
+    /** What was asked when the app closed, once the person let it go or had it asked again. */
+    requestLapsed: 'Not answered',
+    /** On the card of what was asked when the app closed. */
+    closedMeanwhile: 'Complot was closed meanwhile',
+    askAgain: 'Ask again',
+    dismissAsk: 'Dismiss',
     sendAnswer: 'Send answer',
     ownAnswer: 'Something else',
     typeAnswer: 'Type your answer',
@@ -212,6 +218,10 @@ export const threadStrings = defineStrings({
     requestAnswered: 'Respondido',
     requestCancelled: 'Cancelado',
     requestUnanswered: 'Cerrado por la herramienta, sin respuesta',
+    requestLapsed: 'Sin respuesta',
+    closedMeanwhile: 'Complot se cerró mientras tanto',
+    askAgain: 'Volver a preguntar',
+    dismissAsk: 'Descartar',
     sendAnswer: 'Enviar respuesta',
     ownAnswer: 'Otra respuesta',
     typeAnswer: 'Escribir una respuesta',
