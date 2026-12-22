@@ -13,6 +13,8 @@ export const codeHostStrings = defineStrings({
       count === 1
         ? 'One uncommitted file of the project folder was too large to bring into this copy'
         : `${count} uncommitted files of the project folder were too large to bring into this copy`,
+    /** A message written while the copy was made, refused after the first one went. */
+    notSent: (words: string) => `This message was not sent: ${words}`,
   },
   es: {
     folderNotMade: 'No se pudo volver a crear la carpeta de este hilo',
@@ -24,5 +26,6 @@ export const codeHostStrings = defineStrings({
       count === 1
         ? 'Un archivo sin confirmar de la carpeta del proyecto era demasiado grande para traerlo a esta copia'
         : `${count} archivos sin confirmar de la carpeta del proyecto eran demasiado grandes para traerlos a esta copia`,
+    notSent: (words: string) => `Este mensaje no se envió: ${words}`,
   },
 });

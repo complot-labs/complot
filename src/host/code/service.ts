@@ -576,6 +576,9 @@ export class CodeService {
   /**
    * The first message, then the ones written while the copy was made, in their order. `went` is
    * told what is left after each: null once nothing is.
+   *
+   * One refused after another went does not undo it: a turn works in that folder already, and a
+   * failure here would take the folder away. Its words stay in the thread, under what was sent.
    */
   async #sendFirst(
     threadId: string,
@@ -586,7 +589,8 @@ export class CodeService {
     const next = message.next ?? [];
     const after = (sent: number): void =>
       went(sent < next.length ? { text: '', attachments: [], next: next.slice(sent) } : null);
-    if (hasWords(message)) {
+    let working = hasWords(message);
+    if (working) {
       await sessions.send({
         threadId,
         text: message.text,
@@ -601,14 +605,26 @@ export class CodeService {
       // Behind the turn that just began: they wait their turn as queued messages do, under the
       // same id, so one being edited meanwhile is still the one its edit rewrites. With no turn
       // before it (a thread that comes back) it starts one, and is the same item there.
-      await sessions.send({
-        id: waiting.id,
-        drawn: { itemId: waiting.id, turnId: randomUUID() },
-        threadId,
-        text: waiting.text,
-        attachments: waiting.attachments,
-        whenBusy: 'queue',
-      });
+      try {
+        await sessions.send({
+          id: waiting.id,
+          drawn: { itemId: waiting.id, turnId: randomUUID() },
+          threadId,
+          text: waiting.text,
+          attachments: waiting.attachments,
+          whenBusy: 'queue',
+        });
+        working = true;
+      } catch (error) {
+        if (!working || this.#stopped) throw error;
+        this.#o.log.warn('a message that waited was not sent', { error: errorText(error) });
+        sessions.note(threadId, {
+          level: 'warn',
+          code: 'notSent',
+          text: codeHostStrings[this.#o.language()].notSent(waiting.text),
+          resetsAt: null,
+        });
+      }
       after(at + 1);
     }
   }

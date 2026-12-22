@@ -44,13 +44,13 @@ afterEach(async () => {
 });
 
 /** Holds git right before it makes the branch of a thread that has its worktree, or renames it. */
-function hold(step: 'branchSpare' | 'renameWorktreeBranch'): {
+function hold(step: 'folderChanges' | 'branchSpare' | 'renameWorktreeBranch'): {
   readonly reached: Promise<void>;
   readonly release: () => void;
 } {
   const reached = Promise.withResolvers<void>();
   const gate = Promise.withResolvers<void>();
-  const real: (...args: never[]) => Promise<string> = GitService.prototype[step];
+  const real = GitService.prototype[step] as (...args: never[]) => Promise<never>;
   vi.spyOn(GitService.prototype, step).mockImplementation(async function (
     this: GitService,
     ...args: unknown[]
@@ -814,6 +814,32 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     await seen.thread(started.thread.id, (item) => item.state === 'idle' && item.unread);
     const items = await itemsOf(client, started.thread.id);
     expect(items.filter((item) => item.kind === 'user')).toHaveLength(1);
+  });
+
+  it('keeps working on the first message when one written meanwhile is refused, and keeps its words', async () => {
+    const copies = hold('folderChanges');
+    const { client } = await boot();
+    const seen = follow(client);
+    const project = await client.call('projects.add', { path: box.repo('second'), name: null });
+    const { thread } = await start(client, project.id, 'worktree', 'Add a health check');
+    await copies.reached;
+    const later = { threadId: thread.id, text: 'And a test for it', attachments: [] };
+    await client.call('code.sendLater', later);
+    const real = SessionEngine.prototype.send;
+    const send = vi.spyOn(SessionEngine.prototype, 'send');
+    send.mockImplementation(function (this: SessionEngine, params) {
+      if (params.text === later.text) return Promise.reject(new Error('Not now'));
+      return real.call(this, params);
+    });
+    copies.release();
+
+    await seen.thread(thread.id, (item) => item.state === 'idle' && item.unread);
+    const ready = await seen.workspace(thread.id, (item) => item.state === 'ready');
+    expect(existsSync(ready.folder ?? '')).toBe(true);
+    expect(ready.pending).toBeNull();
+    const items = await itemsOf(client, thread.id);
+    expect(items.filter((item) => item.kind === 'user')).toHaveLength(1);
+    expect(JSON.stringify(items.filter((item) => item.kind === 'notice'))).toContain(later.text);
   });
 
   it('is ready once its branch is there, and its tool does not wait for that', async () => {
