@@ -1139,6 +1139,12 @@ export function actOf(node: WorkNode, label: (tool: ToolCall) => string): Act | 
         // Tidying what has ended is work on the team's watches and routines, not a conversation.
         if (own.tool === 'remove_ended') return { kind: 'watches', thing: null };
         return { kind: 'team', thing: null };
+      case 'plan':
+        // The plan is a card of its own, right under this line.
+        return own.tool === 'plan' ? null : { kind: 'plan', thing: null };
+      case 'code':
+        // So is the work it hands to Code.
+        return null;
       default:
         return { kind: 'other', thing: null, label: label(tool) };
     }
