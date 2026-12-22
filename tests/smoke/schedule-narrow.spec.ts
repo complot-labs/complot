@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { fillAgent } from '../../scripts/lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type SeedRoutine, seedRoutines } from '../../scripts/lib/schedule-seed.ts';
 
@@ -83,7 +83,7 @@ test('at 720 × 600 the routine form has its room and Before keeps each sentence
       await page
         .locator('[data-section="routines"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await page.locator('[data-action="new-routine"]').click();
+      await addOnItsOwn(page, 'time');
       const dialog = page.locator('.ag-routine-dialog');
       await expect(dialog).toBeVisible();
       const form = dialog.locator('.ag-routine-form');
