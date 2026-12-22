@@ -134,6 +134,44 @@ describe('what a tool was asking when the app closed', () => {
     });
   });
 
+  it('the step it asked about reads as one that did not run, after a quit and after a crash', async () => {
+    for (const crash of [false, true]) {
+      const { first, driver, id } = await start([]);
+      driver.last.emit({
+        type: 'tool',
+        id: 'call-1',
+        tool: {
+          name: 'Bash',
+          category: 'command',
+          title: 'git push',
+          status: 'running',
+          detail: null,
+          startedAt: 1,
+          endedAt: null,
+          parentItemId: null,
+        },
+      });
+      void driver.last.ask({ title: 'Run git push?', toolId: 'call-1' }).catch(() => undefined);
+      await sleep(10);
+      let from = first;
+      if (crash) {
+        await first.close();
+        from = await makeHarness({ drivers: [new ManualDriver()], dir: first.dir });
+        from.db.exec(`UPDATE sessions_threads SET state = 'waiting', lapsed = NULL;
+          UPDATE sessions_turns SET status = 'running', ended_at = NULL;
+          UPDATE sessions_items SET data = replace(data, '"lapsed"', '"pending"');
+          UPDATE sessions_items SET data = replace(data, '"denied"', '"running"') WHERE kind = 'tool';
+          DELETE FROM sessions_items WHERE kind = 'turnEnd';`);
+      }
+      const { harness, engine } = await reopen(from);
+      const items = engine.items({ threadId: id, beforeSeq: null, limit: 50 }).items;
+      const call = items.find((item) => item.kind === 'tool');
+      expect(call).toMatchObject({ tool: { status: 'denied' } });
+      expect(call?.kind === 'tool' ? call.tool.deniedBy : 'none').toBeUndefined();
+      expect(requestsOf(harness, id)[0]).toMatchObject({ state: 'lapsed', callItemId: call?.id });
+    }
+  });
+
   it('an old approval allows nothing, in any way it can be pressed', async () => {
     const { first, id } = await start([{ title: 'Delete it?' }]);
     const { harness, engine, driver } = await reopen(first);

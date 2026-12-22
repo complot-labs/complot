@@ -200,21 +200,18 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
   }
 
   // What a turn was asking when the app closed waits as it did then: its card stands where it
-  // stood, the step it asks about is not drawn above it, and the turn has no end of its own yet.
+  // stood, and the turn has no end of its own yet. The step it asks about never ran: it is not
+  // drawn above the card, nor after it is settled ("Not answered · Run git status?" is all of it).
   const lapsed = new Set<string>();
   const heldBack = new Set<string>(askedId === null ? [] : [askedId]);
-  items.forEach((item, at) => {
-    if (item.kind !== 'request' || item.request.state !== 'lapsed') return;
-    if (item.turnId !== null) lapsed.add(item.turnId);
-    for (let index = at - 1; index >= 0; index--) {
-      const before = items[index];
-      if (before === undefined || (before.kind === 'text' && !hasText(before))) continue;
-      if (before.kind === 'tool' && before.turnId === item.turnId && wasStopped(before)) {
-        heldBack.add(before.id);
-      }
-      break;
+  for (const item of items) {
+    if (item.kind !== 'request') continue;
+    const { state, leftBy, callItemId } = item.request;
+    if (state === 'lapsed' && item.turnId !== null) lapsed.add(item.turnId);
+    if ((state === 'lapsed' || leftBy === 'app') && callItemId !== undefined) {
+      heldBack.add(callItemId);
     }
-  });
+  }
 
   // When each turn's first item came, for the footer of a turn the tool did not time.
   const turnStart = new Map<string, number>();

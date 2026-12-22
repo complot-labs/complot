@@ -340,8 +340,8 @@ describe('what was asked when the app closed', () => {
   const closed = (state: PersonRequest['state'], leftBy?: 'app'): Item[] => [
     user('u', 't'),
     text('x', 't', 'I check the folder first.'),
-    tool('a', 't', { status: 'failed', endedAt: 1_000_000 }),
-    request('r', 't', { state, ...(leftBy === undefined ? {} : { leftBy }) }),
+    tool('a', 't', { status: 'denied', endedAt: 1_000_000 }),
+    request('r', 't', { state, callItemId: 'a', ...(leftBy === undefined ? {} : { leftBy }) }),
     { ...end('e', 't', 'interrupted'), at: 1_000_010 } as Item,
   ];
 
@@ -350,9 +350,11 @@ describe('what was asked when the app closed', () => {
     expect(rows.map((row) => row.kind)).toEqual(['user', 'text', 'request']);
   });
 
-  it('once settled, reads among the steps and its turn has its end', () => {
+  it('once settled, it alone says what was asked: the step that never ran is not a step', () => {
     const rows = buildRows(closed('cancelled', 'app'), { running: false });
     expect(rows.map((row) => row.kind)).toEqual(['user', 'text', 'work', 'footer']);
+    const work = rows[2];
+    expect(work?.kind === 'work' ? work.nodes.map((node) => node.item.id) : null).toEqual(['r']);
   });
 });
 

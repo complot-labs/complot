@@ -508,6 +508,11 @@ export interface PersonRequest {
    */
   readonly leftBy?: 'tool' | 'app';
   /**
+   * The step it asks about, when the tool named it. One the app closed on never ran: its step
+   * reads `denied`, refused by nobody (`deniedBy` absent), and only the ask is drawn.
+   */
+  readonly callItemId?: string;
+  /**
    * The domain that asked keeps the ask itself and brings it back after a restart (an agent's
    * own questions and approvals): the request never lapses, so it is not shown twice.
    */

@@ -338,6 +338,12 @@ export class SessionEngine {
       let asked: LapsedAsk | null = null;
       for (const turn of this.#store.runningTurns(thread.id)) {
         const items = this.#store.itemsOfTurn(thread.id, turn.id);
+        // What waited for an answer that never came did not run.
+        const unasked = new Set(
+          items.flatMap((item) =>
+            item.kind === 'request' && lapses(item.request) ? [item.request.callItemId] : [],
+          ),
+        );
         for (const item of items) {
           if ((item.kind === 'text' || item.kind === 'reasoning') && item.streaming) {
             log.replace({ ...item, streaming: false });
@@ -347,10 +353,8 @@ export class SessionEngine {
           } else if (item.kind === 'request' && item.request.state === 'pending') {
             log.replace({ ...item, request: { ...item.request, state: 'cancelled' } });
           } else if (item.kind === 'tool' && item.tool.status === 'running') {
-            log.replace({
-              ...item,
-              tool: { ...item.tool, status: 'failed', endedAt: this.#now() },
-            });
+            const status = unasked.has(item.id) ? 'denied' : 'failed';
+            log.replace({ ...item, tool: { ...item.tool, status, endedAt: this.#now() } });
           }
         }
         // The card that still waits says what happened: the turn did not just stop.
@@ -1383,6 +1387,12 @@ export class SessionEngine {
       if (item?.kind !== 'request' || !lapses(item.request)) continue;
       runtime.log.replace(asLapsed(item));
       asked ??= lapsedAsk(item);
+      // The step it asks about waited for an answer that never came: it did not run.
+      const call = runtime.log.get(item.request.callItemId ?? '');
+      if (call?.kind === 'tool' && call.tool.status === 'running') {
+        const tool: ToolCall = { ...call.tool, status: 'denied', endedAt: this.#now() };
+        runtime.log.replace({ ...call, tool });
+      }
       turn.requests.delete(id);
       pending.reject(abortError());
     }
@@ -2420,9 +2430,11 @@ export class SessionEngine {
     signal: AbortSignal,
     source: 'tool' | 'app',
   ): Promise<RequestAnswer> {
+    const callItemId = toolId === undefined ? undefined : turn.tools.get(toolId);
     const stored: PersonRequest = {
       ...shown,
       ...(panel ? { title: this.#o.strings().panelAsk(name, input), detail: null } : {}),
+      ...(callItemId === undefined ? {} : { callItemId }),
       id: crypto.randomUUID(),
       state: 'pending',
       answeredWith: null,
