@@ -176,7 +176,7 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   evernote: same(evernote, 0.72),
   exa: pair(exaLight, exaDark, 0.6),
   expo: same(expo),
-  fastmail: pair(fastmailLight, fastmailDark),
+  fastmail: pair(fastmailLight, fastmailDark, 0.8),
   fathom: same(fathom),
   figma: same(figma, 1.1),
   firecrawl: same(firecrawl, 0.64),

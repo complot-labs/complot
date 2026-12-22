@@ -6,7 +6,8 @@
  * steps of an app password, of a private address or of the person's own app,
  * or a sign-in on an agent's computer); and once connected, where it stands
  * with Test, what to ask an agent with it, the agents that use it, and Remove
- * or Sign out. Nothing floats over the list.
+ * or Sign out. Any other way in is one closed line under the first. Nothing
+ * floats over the list.
  */
 import { type ReactNode, useState } from 'react';
 import type { ConnectedApp } from '../../../../shared/agents';
@@ -14,6 +15,7 @@ import { type CatalogApp, wayOf } from '../../../../shared/app-catalog';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
+import { Collapsible } from '../../../ui/Collapsible';
 import { fail } from '../actions';
 import { showComputer, signInOnComputer, siteOf } from '../sites';
 import { useAgents } from '../store';
@@ -84,6 +86,9 @@ export function EntryPage({
   const connections = connectedAs(entry, apps);
   const held = connections.find((app) => siteOf(app) === null);
   const working = connections.filter((app) => app.signIn?.state === 'connected');
+  // Connected by its own server, a service may still be signed in to on agents' computers.
+  const browserToo = entry.site !== undefined && (way !== 'browser' || held !== undefined);
+  const ownToo = entry.ownApp !== undefined && way !== 'ownApp' && held === undefined;
   return (
     <div className="ag-page" data-page="entry" data-service={entry.id} data-way={way}>
       <PageHead name={entry.name} service={entry.id} line={wayLine(entry, w)} />
@@ -91,13 +96,9 @@ export function EntryPage({
       {held !== undefined ? (
         <Held app={held} entry={entry} />
       ) : way === 'mail' ? (
-        <OrOwnApp entry={entry} back={w.mailUsePassword}>
-          <MailSetup entry={entry} />
-        </OrOwnApp>
+        <MailSetup entry={entry} />
       ) : way === 'feed' ? (
-        <OrOwnApp entry={entry} back={w.feedUse}>
-          <FeedSetup entry={entry} />
-        </OrOwnApp>
+        <FeedSetup entry={entry} />
       ) : way === 'ownApp' ? (
         <OwnAppSetup entry={entry} />
       ) : way === 'store' ? (
@@ -105,15 +106,29 @@ export function EntryPage({
       ) : way === 'browser' ? (
         <>
           {working.length > 0 && <AskWith apps={working} />}
-          <OrOwnApp entry={entry} back={w.useBrowser}>
-            <BrowserWay entry={entry} apps={apps} also={false} />
-          </OrOwnApp>
+          <BrowserWay entry={entry} apps={apps} also={false} />
         </>
       ) : (
         <ServerConnect entry={entry} />
       )}
-      {entry.site !== undefined && way !== 'browser' && (
-        <BrowserWay entry={entry} apps={apps} also />
+      {(ownToo || browserToo) && (
+        <div className="ag-other-ways">
+          {browserToo && (
+            <OtherWay
+              way="browser"
+              title={w.browserToo}
+              // What was begun there is shown without a press: signed in, or why it is not.
+              open={connections.some((app) => siteOf(app) !== null)}
+            >
+              <BrowserWay entry={entry} apps={apps} also />
+            </OtherWay>
+          )}
+          {ownToo && (
+            <OtherWay way="own-app" title={w.byOwnApp} open={false}>
+              <OwnAppSetup entry={entry} />
+            </OtherWay>
+          )}
+        </div>
       )}
     </div>
   );
@@ -131,36 +146,24 @@ export function AddedAppPage({ app }: { readonly app: ConnectedApp }) {
   );
 }
 
-/**
- * The way that asks least first (`children`); an app of the person's own with
- * the service, where it takes one, in its place on request: it is several
- * steps on the service's pages, and gives the agent the service's own tools.
- */
-function OrOwnApp({
-  entry,
-  back,
+/** Another way in, closed under the page's first one until the person opens it. */
+function OtherWay({
+  way,
+  title,
+  open,
   children,
 }: {
-  readonly entry: CatalogApp;
-  /** The words that go back to the first way. */
-  readonly back: string;
+  readonly way: 'browser' | 'own-app';
+  readonly title: string;
+  readonly open: boolean;
   readonly children: ReactNode;
 }) {
-  const w = useStrings(entryStrings);
-  const [own, setOwn] = useState(false);
-  if (entry.ownApp === undefined) return children;
   return (
-    <section className="ag-page-step">
-      {own ? <OwnAppSetup entry={entry} /> : children}
-      <Button
-        size={28}
-        variant="quiet"
-        data-action={own ? 'use-first-way' : 'use-own-app'}
-        onClick={() => setOwn(!own)}
-      >
-        {own ? back : w.byOwnApp}
-      </Button>
-    </section>
+    <div className="ag-other-way" data-other-way={way}>
+      <Collapsible title={title} defaultOpen={open}>
+        {children}
+      </Collapsible>
+    </div>
   );
 }
 
@@ -450,7 +453,6 @@ function BrowserWay({
     free.find((agent) => agent.id === chosen) ?? free.find((agent) => agent.primary) ?? free[0];
   return (
     <section className="ag-page-step" data-way-browser="">
-      {also && <h4 className="ag-page-label">{w.browserAlso}</h4>}
       {/* As the page's first way, the line under its name says this already. */}
       {also && (
         <p className="ag-page-note">

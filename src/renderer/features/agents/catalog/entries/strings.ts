@@ -27,7 +27,6 @@ export const entryStrings = defineStrings({
     wayMail: (app: string) => `${app}’s own mail servers, with an app password`,
     wayFeed: 'Your calendar’s private address, read only',
     wayOpen: (app: string) => `${app}’s own server, with nothing to sign in to`,
-    useBrowser: 'Use an agent’s browser instead',
     byOwnApp: 'With an app of your own',
     browserWhose: 'On whose computer',
 
@@ -44,7 +43,6 @@ export const entryStrings = defineStrings({
     feedHint: 'Whoever has it can read this calendar, so it is kept as a password is',
     feedWrong: (app: string) => `This is not ${app}’s private address`,
     feedNew: 'New address',
-    feedUse: 'Use its private address instead',
     feedChecking: 'Reading the calendar…',
     feedRefusedLine: 'The calendar no longer answers at this address',
 
@@ -67,7 +65,7 @@ export const entryStrings = defineStrings({
     browserWhatMany: (app: string) => `An agent uses ${app} in its own browser, signed in as you`,
     browserNeedsAgent: 'Create an agent first: the sign-in stays on its computer',
     signInOn: (agent: string) => `Sign in on ${agent}’s computer`,
-    browserAlso: 'Or in an agent’s browser',
+    browserToo: 'In an agent’s browser',
 
     // The person's own app: registered once with the service, then signed in to as any other.
     // Each step takes the service's name, then its own words (its menus, fields and labels).
@@ -184,7 +182,6 @@ export const entryStrings = defineStrings({
     mailChecking: 'Signing in…',
     mailRefusedLine: (app: string) => `${app} no longer takes this app password`,
     mailNew: 'New app password',
-    mailUsePassword: 'Use an app password instead',
 
     // The key field.
     useKey: 'Use a key instead',
@@ -380,7 +377,6 @@ export const entryStrings = defineStrings({
       `Los servidores de correo de ${app}, con una contraseña de aplicación`,
     wayFeed: 'La dirección privada del calendario, solo lectura',
     wayOpen: (app: string) => `El servidor de ${app}, sin nada en que iniciar sesión`,
-    useBrowser: 'Usar el navegador de un agente',
     byOwnApp: 'Con una app propia',
     browserWhose: 'En la computadora de quién',
 
@@ -396,7 +392,6 @@ export const entryStrings = defineStrings({
     feedHint: 'Quien la tenga puede leer el calendario: se guarda como una contraseña',
     feedWrong: (app: string) => `Esta no es la dirección privada de ${app}`,
     feedNew: 'Nueva dirección',
-    feedUse: 'Usar su dirección privada',
     feedChecking: 'Leyendo el calendario…',
     feedRefusedLine: 'El calendario ya no responde en esta dirección',
 
@@ -420,7 +415,7 @@ export const entryStrings = defineStrings({
       `Un agente usa ${app} en su propio navegador, con la sesión de la cuenta`,
     browserNeedsAgent: 'Hace falta crear un agente: la sesión queda en su computadora',
     signInOn: (agent: string) => `Iniciar sesión en la computadora de ${agent}`,
-    browserAlso: 'O en el navegador de un agente',
+    browserToo: 'En el navegador de un agente',
 
     ownSteps: 'Una sola vez',
     ownSecretKept:
@@ -540,7 +535,6 @@ export const entryStrings = defineStrings({
     mailChecking: 'Iniciando sesión…',
     mailRefusedLine: (app: string) => `${app} ya no acepta esta contraseña de aplicación`,
     mailNew: 'Nueva contraseña de aplicación',
-    mailUsePassword: 'Usar una contraseña de aplicación',
 
     useKey: 'Usar una clave',
     useSignIn: 'Iniciar sesión con la cuenta',

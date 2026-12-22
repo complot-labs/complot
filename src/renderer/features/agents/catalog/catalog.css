@@ -9,10 +9,10 @@
 @layer properties, theme, base, components, utilities;
 
 @layer components {
-  /* As many columns of about 10 rem as the page holds: four at 1280, two or three at 720. */
+  /* As many columns as the page holds, each wide enough for its longest name whole. */
   .ag-cells {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(11.25rem, 1fr));
     gap: var(--space-2);
     margin: 0;
     padding: 0;
@@ -169,6 +169,16 @@
       flex-direction: column;
       align-items: flex-start;
     }
+  }
+  /* Another way in, under the page's first: one closed line that opens in place. */
+  .ag-other-ways {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .ag-other-way .ui-collapse-panel > * {
+    padding-block: var(--space-8) var(--space-12);
   }
   .ag-page-foot {
     display: flex;

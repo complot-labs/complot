@@ -1000,7 +1000,10 @@ export function needsOwnApp(app: CatalogApp): boolean {
   return wayOf(app) === 'ownApp';
 }
 
-/** What most people connect first, shown before the kinds: mail, calendar, code, notes, chat, files. */
+/**
+ * What most people connect first, shown before the kinds, as many as fill whole rows: mail,
+ * calendar, code, notes, chat and files; then one more of what a day is made of.
+ */
 export const STARTERS: readonly string[] = [
   'gmail',
   'google-calendar',
@@ -1008,6 +1011,10 @@ export const STARTERS: readonly string[] = [
   'notion',
   'slack',
   'google-drive',
+  'whatsapp',
+  'linear',
+  'figma',
+  'trello',
 ];
 
 /** Whether a page's address shows the signed-in state a service describes (`SiteService.signedIn`). */

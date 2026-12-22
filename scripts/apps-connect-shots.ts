@@ -317,7 +317,7 @@ try {
   await settings(page).locator('.ag-apps-back').click();
   await openEntry('slack', 'Slack');
   await shot('slack-before');
-  await card(page).locator('[data-action="use-own-app"]').click();
+  await card(page).locator('[data-other-way="own-app"] .ui-collapse-trigger').click();
   await shot('slack-own-app');
   await settings(page).locator('.ag-apps-back').click();
   await openEntry('hubspot', 'HubSpot');

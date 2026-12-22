@@ -371,14 +371,13 @@ test('a service through the person’s own app: three refusals said in words, th
   const hub = entry('hubspot');
   // The agent's browser first; its own server, through an app registered once, on request.
   await expect(hub).toContainText('In an agent’s browser, signed in as you');
-  await hub.locator('[data-action="use-own-app"]').click();
+  await hub.locator('[data-other-way="own-app"] .ui-collapse-trigger').click();
   await expect(hub.locator('.ag-steps > li')).toHaveCount(3);
   await expect(hub.locator('.ag-address')).toContainText(ownAppRedirect());
   await expect(hub.locator('[data-action="open-developer-page"]')).toHaveAttribute(
     'href',
     /^https:\/\/developers\.hubspot\.com\//,
   );
-  await expect(hub.locator('[data-action="use-first-way"]')).toBeVisible();
   const form = hub.locator('[data-form="own-app"]');
   await expect(form.getByLabel('Client secret', { exact: true })).toHaveAttribute(
     'type',

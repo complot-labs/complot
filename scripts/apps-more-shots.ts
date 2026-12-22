@@ -357,7 +357,7 @@ say(
     // HubSpot, through the person's own app.
     seen = opened().length;
     await openCard(page, 'hubspot');
-    await card(page).locator('[data-action="use-own-app"]').click();
+    await card(page).locator('[data-other-way="own-app"] .ui-collapse-trigger').click();
     await connectOwn(page, CLIENT, SECRET);
     await approve(crm, seen);
     await connected(page).waitFor({ timeout: 15_000 });
@@ -393,6 +393,7 @@ say(
 
     // Gmail, in the agent's browser: signed in by the person on Scout's computer.
     await openCard(page, 'gmail');
+    await card(page).locator('[data-other-way="browser"] .ui-collapse-trigger').click();
     await pickAgent(card(page), 'Scout');
     await card(page).locator('[data-action="sign-in-site"]').click();
     await page.locator(`${pill}[data-held]`).waitFor({ timeout: 15_000 });
