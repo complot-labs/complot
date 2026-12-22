@@ -1,8 +1,8 @@
-import { memo, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type RefObject, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { mediaKindOf, nameOf } from '../../../shared/media';
-import { eachFrame } from '../../lib/frames';
 import { putAway } from '../../lib/on-screen';
+import { every } from '../../lib/pacer';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { ThreadContext, type ThreadContextValue, useThread } from './context';
@@ -10,7 +10,7 @@ import { type Block, BlockStream, normalize, parseBlocks } from './markdown/bloc
 import type { FileRef } from './markdown/paths';
 import { type RenderContext, renderBlock } from './markdown/render';
 import { useOpenInViewer } from './media/viewer-context';
-import { RevealBuffer, snapToWord, WordAges } from './reveal';
+import { RevealBuffer, snapToWord, TextPictures, WordAges } from './reveal';
 
 export interface ProseProps {
   /** Markdown, as the tool wrote it. */
@@ -23,26 +23,38 @@ export interface ProseProps {
   readonly className?: string;
 }
 
+interface Reveal {
+  /** Characters on screen, whole words of them (`snapToWord`). */
+  readonly shown: number;
+  /** The picture's number: the block being written is drawn again with each one. */
+  readonly picture: number;
+  /** The newest words are still coming in. */
+  readonly coming: boolean;
+}
+
 /**
  * How much of `source` is on screen. Text that was there when the component
  * mounted shows at once; what arrives later flows in through the reveal buffer,
- * stepped in every frame of the display while something is waiting, so the text
- * grows in the pictures the display shows anyway. A frame draws only when it
- * shows a word more than the one before; the fade of the newest words is the
- * style sheet's. Nothing steps while the window is hidden: the first frame after
+ * stepped on the window's one pace while something is waiting or the newest
+ * words are still coming in. A beat draws only when there is something new to
+ * see (`TextPictures`), and the working sign's pictures fall on the same
+ * beats. Nothing steps while the window is hidden: the first beat after
  * catches up. In a section put away nothing flows: what comes is there at once.
  */
 function useReveal(
   source: string,
   streaming: boolean,
   root: RefObject<HTMLElement | null>,
-): number {
+): Reveal {
   const everStreamed = useRef(streaming);
   if (streaming) everStreamed.current = true;
   const buffer = useRef<RevealBuffer | null>(null);
-  // Whole words on screen (`snapToWord`), counted in characters.
-  const [shown, setShown] = useState(source.length);
-  const loop = useRef({ stop: undefined as (() => void) | undefined, source });
+  const [view, setView] = useState<Reveal>({ shown: source.length, picture: 0, coming: false });
+  const loop = useRef({
+    stop: undefined as (() => void) | undefined,
+    source,
+    pictures: null as TextPictures | null,
+  });
   loop.current.source = source;
 
   useEffect(() => {
@@ -61,15 +73,25 @@ function useReveal(
     else current.end(now);
 
     const state = loop.current;
+    state.pictures ??= new TextPictures(source.length, MOTION.wordInk);
     const step = (): void => {
       const target = buffer.current;
-      if (target === null) return;
+      if (target === null || state.pictures === null) return;
       const text = state.source;
-      const next = snapToWord(text, Math.min(target.tick(performance.now()), text.length));
-      // Drawn now, in the frame's own task: the words are in the picture this frame makes.
-      flushSync(() => setShown(next));
-      // Nothing waits: the loop rests until more text comes.
-      if (!target.pending) {
+      const at = performance.now();
+      const shown = snapToWord(text, Math.min(target.tick(at), text.length));
+      const { draw, settled } = state.pictures.at(at, shown);
+      const coming = target.pending || !settled;
+      // Drawn now, in the pace's own task, so it shares its picture with every loop due with it.
+      if (draw || !coming) {
+        flushSync(() =>
+          setView((before) =>
+            draw || before.coming ? { shown, picture: before.picture + 1, coming } : before,
+          ),
+        );
+      }
+      // Nothing waits and the newest words are in: the loop rests until more text comes.
+      if (!coming) {
         state.stop?.();
         state.stop = undefined;
       }
@@ -80,10 +102,13 @@ function useReveal(
       state.stop = undefined;
     }
     if (current.pending) {
-      // Text, not decoration: it keeps coming under reduced motion.
-      state.stop ??= eachFrame(step);
-    } else {
-      setShown(snapToWord(source, current.shown));
+      // Text, not decoration: it keeps coming in the background and under reduced motion.
+      state.stop ??= every(MOTION.textBeat, step, { motion: false });
+    } else if (state.stop === undefined) {
+      const shown = snapToWord(source, current.shown);
+      setView((before) =>
+        before.shown === shown && !before.coming ? before : { ...before, shown, coming: false },
+      );
     }
   }, [source, streaming, root]);
 
@@ -95,8 +120,8 @@ function useReveal(
     };
   }, []);
 
-  if (!everStreamed.current) return source.length;
-  return Math.min(shown, source.length);
+  if (!everStreamed.current) return { shown: source.length, picture: 0, coming: false };
+  return view.shown <= source.length ? view : { ...view, shown: source.length };
 }
 
 /** Opens a local picture, clip or sound of an answer in the thread's viewer. */
@@ -113,9 +138,13 @@ function useViewMedia(): ((path: string) => void) | undefined {
 
 interface BlockProps {
   readonly block: Block;
-  /** The first paint of a text that was already there, or a section put away: nothing fades in. */
+  /** The first paint of a text that was already there, or a section put away: nothing comes in. */
   readonly instant: boolean;
+  /** The picture's number, for the block being written; nothing for a finished one. */
+  readonly picture: number;
 }
+
+const PLAIN: readonly number[] = [];
 
 /** A finished block. It renders once and never again. */
 const DoneBlock = memo(function DoneBlock({ block }: { readonly block: Block }) {
@@ -123,7 +152,7 @@ const DoneBlock = memo(function DoneBlock({ block }: { readonly block: Block }) 
   const onViewMedia = useViewMedia();
   const context: RenderContext = {
     live: false,
-    fadeFrom: Number.POSITIVE_INFINITY,
+    inks: PLAIN,
     words: { count: 0 },
     onOpenLink: actions.onOpenLink,
     onOpenFile: actions.onOpenFile,
@@ -133,37 +162,52 @@ const DoneBlock = memo(function DoneBlock({ block }: { readonly block: Block }) 
 });
 
 /**
- * The block that is being written: drawn again whenever more of it shows. Words that came
- * within the last fade are spans the style sheet fades in (`.th-word`); older ones are plain text.
+ * A block that is being written: drawn again whenever more of it shows, its newest words in the
+ * ink of their age (`WordAges`), the older ones as plain text. Finished, it stays the same block
+ * on the page, and its last words settle on their own: at most two more drawings.
  */
 const LiveBlock = memo(function LiveBlock({ block, instant }: BlockProps) {
   const { actions } = useThread();
   const onViewMedia = useViewMedia();
   const ages = useRef<WordAges | null>(null);
-  ages.current ??= new WordAges(MOTION.wordFade);
+  ages.current ??= new WordAges(MOTION.wordInk);
+  const [, settle] = useReducer((drawings: number) => drawings + 1, 0);
   const now = performance.now();
+  const live = block.live || (!instant && !ages.current.settled(now));
   const context: RenderContext = {
-    live: true,
-    fadeFrom: instant ? Number.POSITIVE_INFINITY : ages.current.fadeFrom(now),
+    live,
+    inks: live && !instant ? ages.current.inks(now) : PLAIN,
     words: { count: 0 },
     onOpenLink: actions.onOpenLink,
     onOpenFile: actions.onOpenFile,
     onViewMedia,
   };
   const node = renderBlock(block.token, block.key, context);
-  ages.current.note(instant ? Number.NEGATIVE_INFINITY : now, context.words.count);
+  if (live) ages.current.note(instant ? Number.NEGATIVE_INFINITY : now, context.words.count);
+  useEffect(() => {
+    if (block.live || !live) return;
+    const timer = setTimeout(settle, MOTION.wordInk);
+    return () => clearTimeout(timer);
+  });
   return node;
 });
 
-function BlockView({ block, instant }: BlockProps) {
-  return block.live ? <LiveBlock block={block} instant={instant} /> : <DoneBlock block={block} />;
+/** A block keeps its elements from its first word on: finishing never draws it anew. */
+function BlockView({ block, instant, picture }: BlockProps) {
+  const written = useRef(block.live);
+  if (block.live) written.current = true;
+  return written.current ? (
+    <LiveBlock block={block} instant={instant} picture={picture} />
+  ) : (
+    <DoneBlock block={block} />
+  );
 }
 
 function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   const source = useMemo(() => normalize(text), [text]);
   const root = useRef<HTMLDivElement>(null);
-  const shown = useReveal(source, streaming, root);
-  const live = streaming || shown < source.length;
+  const { shown, picture, coming } = useReveal(source, streaming, root);
+  const live = streaming || coming || shown < source.length;
   const stream = useRef<BlockStream | null>(null);
   const firstPaint = useRef(true);
   // What is on screen. Text that arrives while the reveal has not reached it yet changes nothing
@@ -178,8 +222,7 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
     stream.current ??= new BlockStream();
     return stream.current.update(visible);
   }, [visible, live]);
-  // Nor does anything fade in behind the other section: the browser never ends an animation it
-  // does not draw, and gives the window a frame for it at the display's rate.
+  // Nor does anything come in behind the other section.
   const instant = firstPaint.current || (root.current !== null && putAway(root.current));
   useEffect(() => {
     firstPaint.current = false;
@@ -188,7 +231,12 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   return (
     <div ref={root} className={cx('th-prose', className)} data-live={live ? '' : undefined}>
       {blocks.map((block) => (
-        <BlockView key={block.key} block={block} instant={instant} />
+        <BlockView
+          key={block.key}
+          block={block}
+          instant={block.live && instant}
+          picture={block.live ? picture : 0}
+        />
       ))}
     </div>
   );
@@ -197,7 +245,7 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
 /**
  * The answer: plain, well-set text. Markdown is read block by block; finished
  * blocks render once; only the block that is being written re-renders, and
- * only its newest words carry a fade.
+ * only its newest words stand in a lighter ink.
  */
 export const Prose = memo(function Prose(props: ProseProps) {
   const inherited = useThread();

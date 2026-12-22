@@ -77,13 +77,23 @@ describe('durations the scripts keep', () => {
     expect(MOTION.slide).toBe(token('--dur-slide'));
     expect(MOTION.swap).toBe(token('--dur-swap'));
     expect(MOTION.toastExit).toBe(token('--dur-toast-exit'));
-    expect(MOTION.wordFade).toBe(token('--dur-2'));
   });
 
   it('go to nothing under the keyboard, which `slideMs` and `swapMs` say without reading it', () => {
     const byKey = /:root\[data-input="key"\]\s*\{([^}]*)\}/.exec(tokens)?.[1] ?? '';
     expect(byKey).toContain('--dur-slide: 0ms;');
     expect(byKey).toContain('--dur-swap: 0ms;');
+  });
+});
+
+describe('an answer that is being written', () => {
+  it('animates none of its words: their ink is a plain colour by their age', () => {
+    const text = sheets.map((sheet) => sheet.text).join('\n');
+    const rules = [...text.matchAll(/\.th-word\b[^{]*\{([^}]*)\}/g)].map(([, body = '']) => body);
+    expect(rules.length).toBeGreaterThan(0);
+    // One that runs asks for a picture in every frame of the display, and words come faster than
+    // they finish: while an answer was written, one always ran.
+    for (const body of rules) expect(body).not.toMatch(/animation|transition|opacity/);
   });
 });
 
