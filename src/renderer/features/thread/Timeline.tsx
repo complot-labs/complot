@@ -1089,7 +1089,7 @@ function TimelineView({
   }
 
   return (
-    <div className={cx('th-root', className)}>
+    <div className={cx('th-root', className)} data-away={away ? '' : undefined}>
       <div
         ref={scroller}
         className="th-scroll"
