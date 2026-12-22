@@ -19,7 +19,7 @@ export const shortcuts = {
   ...voiceShortcuts,
   ...agentsShortcuts,
   ...codeShortcuts,
-  // Before the side panel's: where the keys are in the grid, they are the grid's.
+  // Before the side panel's: the two share a few chords, and the grid's answer while the keys are in it.
   ...deskGridShortcuts,
   ...deskShortcuts,
   ...dockShortcuts,
