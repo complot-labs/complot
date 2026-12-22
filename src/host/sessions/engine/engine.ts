@@ -237,6 +237,8 @@ export function isUnattended(origin: MessageOrigin | null | undefined): boolean 
     case 'greeting':
     case 'presence':
     case 'agent':
+    case 'goal':
+    case 'code':
       return true;
     case 'room':
       return origin.agentId !== null;

@@ -21,6 +21,7 @@ import type {
 import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 import { watchEntrances } from './chief/roster';
+import { wireGoals } from './goals/store';
 import { type AgentsState, agentsStore, chooseThread, selectAgent, selectRoom } from './store';
 
 /** What was said in one room, as far as it was read. */
@@ -151,6 +152,7 @@ export function wireTeam(): void {
   });
   // An agent the chief creates comes into the roster with its entrance.
   watchEntrances();
+  wireGoals();
   let was = host.status;
   host.onStatus((next) => {
     if (next === 'connected' && was !== 'connected') {

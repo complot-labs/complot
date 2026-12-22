@@ -68,6 +68,10 @@ function speaker(item: UserItem, words: Words): { who: string; text: string } {
       return { who: words.carryRoom(origin.name ?? words.carryPerson, origin.room), text };
     case 'answer':
       return { who: words.carryAnswer, text };
+    // The app's own: a plan that wakes the chief, work in Code that came back.
+    case 'goal':
+    case 'code':
+      return { who: words.carryAgent('Complot'), text };
     default:
       return { who: words.carryPerson, text };
   }

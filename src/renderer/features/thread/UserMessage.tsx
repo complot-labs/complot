@@ -201,6 +201,8 @@ export function UserAttachments({ attachments }: { readonly attachments: readonl
 export interface UserMessageProps {
   readonly text: string;
   readonly attachments?: readonly Attachment[];
+  /** Who wrote it, when it was not the person (an agent that started the thread). */
+  readonly from?: string | null;
   /** When it was sent. */
   readonly at: number;
   /** "Edit" in the hover line. Without it the control is not there. */
@@ -216,6 +218,7 @@ export interface UserMessageProps {
 export const UserMessage = memo(function UserMessage({
   text,
   attachments = [],
+  from = null,
   at,
   onEdit,
   entering = false,
@@ -254,6 +257,7 @@ export const UserMessage = memo(function UserMessage({
   if (handoff !== null) return <HandoffLine text={text} handoff={handoff} />;
   return (
     <div className="th-user" data-enter={entering ? '' : undefined}>
+      {from !== null && <span className="th-user-from">{s.messageFrom(from)}</span>}
       {attachments.length > 0 && <UserAttachments attachments={attachments} />}
       <div className="th-user-line">
         {checks !== null && <ChecksNote checks={checks} />}

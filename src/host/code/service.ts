@@ -37,7 +37,7 @@ import type { Language } from '../../shared/i18n';
 import { mediaKindOf } from '../../shared/media';
 import { subjectOf } from '../../shared/own-words';
 import { RpcError } from '../../shared/rpc/errors';
-import type { Thread } from '../../shared/sessions';
+import type { MessageOrigin, Thread } from '../../shared/sessions';
 import { parsePorcelainV2 } from '../git/parse';
 import type { RestoreStep } from '../git/snapshots';
 import { isWorktree, type SpareWorktree } from '../git/worktrees';
@@ -77,12 +77,23 @@ export type CodeTurnEvent =
       readonly since: boolean;
     };
 
+/** What a start by another domain says besides what the window's says (never from a renderer). */
+export interface StartedBy {
+  /** The thread's name; `null`: it is named from its first message. */
+  readonly title: string | null;
+  /** The agent that wrote the first message: the thread is marked with it. */
+  readonly origin: MessageOrigin;
+}
+
 /** The code domain as other host domains use it (`ctx.service('code')`). */
 export interface CodeTurns {
   onTurn(listener: (event: CodeTurnEvent) => void): () => void;
   workspace(threadId: string): ThreadWorkspace | null;
+  /** An ordinary thread, as the window starts one; `origin` when an agent asked for it. */
+  startThread(params: StartThreadParams & Partial<StartedBy>): Promise<StartedThread>;
+  /** Where a thread's work stands: its branch and every file it changed so far. */
+  carry(thread: Thread): Promise<CarryContext | null>;
   turns(threadId: string): readonly TurnRecord[];
-  startThread(params: StartThreadParams): Promise<StartedThread>;
   /** The thread's folder changed outside a turn: its count is read again. */
   recountChanges(threadId: string): Promise<void>;
   /**
@@ -388,7 +399,7 @@ export class CodeService {
 
   // -------------------------------------------------------------- starting
 
-  async startThread(params: StartThreadParams): Promise<StartedThread> {
+  async startThread(params: StartThreadParams, by?: StartedBy): Promise<StartedThread> {
     const sessions = this.#o.sessions();
     const projects = this.#o.projects();
     // A project added a moment ago may still be read: its facts decide the folder.
@@ -423,7 +434,11 @@ export class CodeService {
     } else {
       cwd = project.path;
     }
-    const first: PendingMessage = { text: params.firstMessage, attachments: params.attachments };
+    const first: PendingMessage = {
+      text: params.firstMessage,
+      attachments: params.attachments,
+      ...(by === undefined ? {} : { origin: by.origin }),
+    };
     const home = params.accountHome;
     if (home !== undefined) this.#o.accounts?.().check(params.providerId, home);
     const thread = await sessions.createThread({
@@ -431,7 +446,7 @@ export class CodeService {
       cwd,
       providerId: params.providerId,
       controls: params.controls,
-      title: resume?.title ?? null,
+      title: resume?.title ?? by?.title ?? null,
       instructions: null,
       ...(resume === null ? {} : { providerSessionId: resume.sessionId }),
     });
@@ -478,6 +493,7 @@ export class CodeService {
         text: message.text,
         attachments: message.attachments,
         whenBusy: 'auto',
+        ...(message.origin === undefined ? {} : { origin: message.origin }),
       });
     }
     for (const waiting of message.next ?? []) {

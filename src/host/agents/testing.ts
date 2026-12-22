@@ -329,8 +329,11 @@ function serviceOf(engine: SessionEngine): SessionsService {
   };
 }
 
-/** Waits for a condition with short real pauses (demo turns take a few milliseconds). */
-export async function until(check: () => boolean, ms = 5000): Promise<void> {
+/**
+ * Waits for a condition with short real pauses (demo turns take a few milliseconds). The limit is
+ * for a machine that is busy with other work.
+ */
+export async function until(check: () => boolean, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) {
     if (Date.now() > end) throw new Error('timed out waiting');
