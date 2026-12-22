@@ -684,7 +684,9 @@ test('a project is there at once, and a thread in a new worktree starts within a
     const trees = box.git(repo, 'worktree', 'list', '--porcelain').split(/\r?\n\r?\n/);
     expect(trees.filter((block) => block.startsWith('worktree '))).toHaveLength(2);
     expect(trees.some((block) => block.includes('detached'))).toBe(false);
-    await expect(page.locator('[data-control="place-branch"]')).toContainText('explain-the-retry-policy');
+    await expect(page.locator('[data-control="place-branch"]')).toContainText(
+      'explain-the-retry-policy',
+    );
   } finally {
     await app?.close();
     removeDir(dataDir);
