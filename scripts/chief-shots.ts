@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -128,9 +129,7 @@ async function create(
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel(WORDS.name, { exact: true }).fill(name);
-  await form.getByLabel(WORDS.role, { exact: true }).fill(role);
-  await form.getByLabel(WORDS.instructions).fill(`You are ${name}: ${role}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
   await form.locator(`button[data-body="${body}"]`).click();
   await form.locator(`button[data-color="${color}"]`).click();
   await form.locator('[data-action="create"]').click();

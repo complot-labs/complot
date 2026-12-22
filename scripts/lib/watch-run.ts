@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { closePanel, showPanelTab } from './agent-moves.ts';
 
 /** Sign-in pages the app opened in the person's browser (`COMPLOT_TEST_SIGNIN_FILE`). */
 export function opened(file: string): string[] {
@@ -198,26 +199,17 @@ export async function choose(page: Page, name: string): Promise<void> {
 }
 
 export async function detailsOpen(page: Page): Promise<void> {
-  const button = page.locator('[data-control="details"]');
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await showPanelTab(page, 'details');
   await page.locator('.ag-details').waitFor();
 }
 
 export async function detailsClosed(page: Page): Promise<void> {
-  const button = page.locator('[data-control="details"]');
-  if ((await button.count()) > 0 && (await button.getAttribute('aria-pressed')) === 'true') {
-    // In a narrow window the open panel lies over the control: then it is pressed from code.
-    await button
-      .click({ timeout: 3000 })
-      .catch(() => button.evaluate((element) => (element as HTMLElement).click()));
-    await page.locator('.ag-details').waitFor({ state: 'hidden' });
-  }
+  await closePanel(page);
 }
 
 /** The panel shows the agent's computer: its one card. */
 export async function browserOpen(page: Page): Promise<void> {
-  const button = page.locator('[data-control="browser"]');
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await showPanelTab(page, 'browser');
   await page.locator('.ag-browser, .ag-panel .ui-empty').first().waitFor();
 }
 

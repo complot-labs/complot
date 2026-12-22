@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, hostPid, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 import { machineLoad } from './lib/measure.ts';
@@ -507,9 +508,7 @@ async function sceneAgents(): Promise<void> {
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
-    await form.getByLabel('Name').fill('Agent 1');
-    await form.getByLabel('Role').fill('Measured');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Agent 1', role: 'Measured', say: 'Be brief.' });
     await form.getByRole('button', { name: 'Blue', exact: true }).click();
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector('.ag-head-name:text-is("Agent 1")');
@@ -557,16 +556,14 @@ async function sceneComputer(): Promise<void> {
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
-    await form.getByLabel('Name').fill('Agent 1');
-    await form.getByLabel('Role').fill('Measured');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Agent 1', role: 'Measured', say: 'Be brief.' });
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector('.ag-head-name:text-is("Agent 1")');
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
     await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 90_000 });
     await tell(call('tabs', { action: 'new', url: `${site.origin}/long.html` }));
     await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 60_000 });
-    await page.locator('[data-control="browser"]').first().click();
+    await panelTab(page, 'browser');
     const acting = Array.from({ length: 60 }, (_, step) => [
       call('scroll', { direction: step % 2 === 0 ? 'down' : 'up', amount: 600 }),
       call('wait', { ms: 1500 }),

@@ -1,0 +1,87 @@
+/*
+ * What waits for the person, across every agent (docs/design.md §5.10): a list, not a board. The
+ * card paints; a line shows a fill only under the pointer.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .nd-screen {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .nd-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+  .nd-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: calc(var(--column-w) + var(--space-16));
+    margin: 0;
+    margin-inline: max(0px, round(down, (100% - var(--column-w) - var(--space-16)) / 2, 1px)) auto;
+    padding: calc(var(--h-header) + var(--space-16)) 0 var(--space-48);
+    list-style: none;
+  }
+  .nd-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    min-height: calc(var(--h-roster-row) + var(--space-8));
+    padding: var(--space-8) var(--space-12);
+    border-radius: var(--r-lg);
+    transition: background-color var(--dur-2) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .nd-row:hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .nd-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .nd-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-8);
+    min-width: 0;
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+  }
+  .nd-name {
+    flex: none;
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
+  .nd-since {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-meta);
+    font-variant-numeric: tabular-nums;
+  }
+  .nd-ask {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .nd-row > .ui-button {
+    flex: none;
+  }
+}

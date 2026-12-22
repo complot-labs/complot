@@ -27,6 +27,7 @@ import {
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { fillAgent, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, processMemory, ROOT, removeDir } from './lib/app.ts';
 import { machineSample } from './lib/measure.ts';
 import { startKeyStandIn } from './lib/standin-key.ts';
@@ -289,9 +290,7 @@ async function inPage(app: ElectronApplication, path: string, script: string): P
 async function createAgent(page: Page, name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill(role);
-  await form.getByLabel('Instructions').fill(`You are ${name}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}. Be brief.` });
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -692,8 +691,7 @@ for (const [theme, language] of PAIRS) {
       await closeCard(page);
       await closeDialogs(page);
 
-      const details = page.locator('[data-control="details"]');
-      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await showPanelTab(page, 'details');
       await page.locator('.ag-details').waitFor();
       await page
         .locator('.ag-apps-card')

@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
@@ -130,9 +131,7 @@ async function create(
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel(WORDS.name, { exact: true }).fill(name);
-  await form.getByLabel(WORDS.role, { exact: true }).fill(role);
-  await form.getByLabel(WORDS.instructions).fill(`You are ${name}: ${role}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
   await form.getByRole('button', { name: WORDS.colors[color], exact: true }).click();
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
@@ -284,7 +283,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('08-question-answered');
 
     // Details.
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     await page.waitForSelector('[data-section="about"]');
     await shot('10-details-about');
     for (const id of ['model', 'memory', 'routines', 'computer', 'tools', 'danger']) {
@@ -317,7 +316,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByRole('alertdialog').waitFor();
     await shot('13-free-confirm');
     await page.getByRole('alertdialog').getByRole('button').last().click();
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     await shot('14-browser-nothing');
     await sendAndWait(page, `call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
     await page.waitForSelector('.ag-card [data-thumb="shown"]');
@@ -340,7 +339,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('17-handed-back');
 
     // More agents, one in each state.
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     await create(page, 'Scout', 'Researches on the web', 'Blue');
     await create(page, 'Guide', 'Knows the project', 'Green');
     await create(page, 'Clerk', 'Files the paperwork', 'Pink');

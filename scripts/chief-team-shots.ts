@@ -21,6 +21,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -380,7 +381,7 @@ for (const [theme, language] of runs) {
   const cardOf = (id: string): Locator => page.locator(`${card}[data-delegation="${id}"]`);
   const details = async (section: string): Promise<Locator> => {
     if ((await page.locator(`[data-section="${section}"]`).count()) === 0) {
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     }
     const found = page.locator(`[data-section="${section}"]`);
     await found.waitFor();
@@ -389,7 +390,7 @@ for (const [theme, language] of runs) {
   };
   const closeDetails = async (): Promise<void> => {
     if ((await page.locator('[data-section="about"]').count()) > 0) {
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     }
   };
   try {

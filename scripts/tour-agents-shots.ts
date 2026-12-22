@@ -22,6 +22,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { closePanel as closeRoomPanel, fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
@@ -317,9 +318,7 @@ async function create(name: string, role: string, body: string, color: string): 
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel(a.fieldName, { exact: true }).fill(name);
-  await form.getByLabel(a.fieldRole, { exact: true }).fill(role);
-  await form.getByLabel(a.fieldInstructions).fill(`You are ${name}: ${role}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
   await form.locator(`button[data-body="${body}"]`).click();
   await form.locator(`button[data-color="${color}"]`).click();
   await form.locator('[data-action="create"]').click();
@@ -351,7 +350,7 @@ async function rowMenu(name: string, item: string): Promise<void> {
 /** Opens the details panel on one of its sections. */
 async function details(section: string): Promise<void> {
   if ((await page.locator('[data-section="about"]').count()) === 0) {
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     await page.waitForSelector('[data-section="about"]');
   }
   await page
@@ -360,10 +359,7 @@ async function details(section: string): Promise<void> {
 }
 
 async function closePanel(): Promise<void> {
-  for (const control of ['details', 'browser']) {
-    const pressed = page.locator(`[data-control="${control}"][aria-pressed="true"]`);
-    if ((await pressed.count()) > 0) await pressed.click();
-  }
+  await closeRoomPanel(page);
   await page.waitForTimeout(400);
 }
 
@@ -459,8 +455,7 @@ try {
     await opened(head.locator('[data-control="conversations"]'), 'b02-conversations-menu');
     await opened(head.locator('.ui-ring').first(), 'b03-usage', '.usage-popover');
     await tip(head.locator('[data-action="brief-now"]'), 'b04-brief-tip');
-    await tip(head.locator('[data-control="browser"]'), 'b05-browser-tip');
-    await tip(head.locator('[data-control="details"]'), 'b06-details-tip');
+    await opened(head.locator('[data-control="agent-menu"]'), 'b05-agent-menu');
     await tip(head.locator('.ag-face').first(), 'b07-character-tip');
     await opened(page.locator(`${room} .composer-add [data-control="add"]`), 'b08-plus-menu');
     await page.locator(`${room} .composer-editor`).click();
@@ -889,14 +884,14 @@ try {
   // ── The agent's browser ───────────────────────────────────────────────────
   await act('computer', async () => {
     await openAgent('Writer');
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     await page.waitForSelector('.ag-panel .ui-empty');
     await sized('j01-browser-empty');
     await details('computer');
     await page.locator('[data-mode="free"]').click();
     await page.getByRole('alertdialog').waitFor();
     await page.getByRole('alertdialog').getByRole('button').last().click();
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     await sendAndWait(`call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
     await page.waitForSelector('.ag-card [data-thumb="shown"]');
     await sized('j03-browser-page', true);
@@ -905,7 +900,7 @@ try {
     await page.waitForSelector('.ag-card[data-state="asks"]');
     await sized('j04-asks-take-over', true);
     // With the Browser tab closed it stands above the field.
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
     await page.waitForSelector('.ag-takeover');
     await sized('j04-asks-take-over-closed', true);
     await page.locator('.ag-takeover [data-action="take-over"]').click();

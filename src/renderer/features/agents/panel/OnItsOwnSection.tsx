@@ -11,6 +11,7 @@ import { Button } from '../../../ui/Button';
 import { Icon } from '../../../ui/Icon';
 import { Menu, MenuItem } from '../../../ui/Menu';
 import { SettingsCard } from '../../../ui/Settings';
+import { Tooltip } from '../../../ui/Tooltip';
 import { useRoutines, useScheduler } from '../routines';
 import { openSchedule } from '../schedule/store';
 import { scheduleStrings } from '../schedule/strings';
@@ -55,9 +56,6 @@ export function OnItsOwnSection({ agent }: { readonly agent: Agent }) {
   return (
     <SettingsCard label={s.onItsOwn}>
       <div className="ag-detail-block">
-        <p className="ag-detail-note" data-note="on-its-own">
-          {s.onItsOwnLine(agent.name)}
-        </p>
         <RoutineRows agent={agent} />
         {watching && (
           // A notice about a watch scrolls here.
@@ -112,18 +110,21 @@ export function OnItsOwnSection({ agent }: { readonly agent: Agent }) {
               </MenuItem>
             )}
           </Menu>
-          <button
-            type="button"
-            className="ag-link"
-            data-action="to-schedule"
-            onClick={() => openSchedule()}
+          {/* When they run (while the app is open or in the tray) is said where they are seen. */}
+          <Tooltip
+            label={scheduler?.catchUp === true ? s.routineNoteCatchUp : s.routineNote}
+            side="top"
           >
-            {w.onSchedule}
-          </button>
+            <button
+              type="button"
+              className="ag-link"
+              data-action="to-schedule"
+              onClick={() => openSchedule()}
+            >
+              {w.onSchedule}
+            </button>
+          </Tooltip>
         </div>
-        <p className="ag-detail-quiet">
-          {scheduler?.catchUp === true ? s.routineNoteCatchUp : s.routineNote}
-        </p>
         <RoutineDialog
           agent={agent}
           routine={null}

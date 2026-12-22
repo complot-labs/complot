@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
@@ -60,9 +61,11 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
     await test.step('an agent made in the dialog opens its room and says hello', async () => {
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel('Name').fill('Keeper');
-      await form.getByLabel('Role').fill('Remembers things');
-      await form.getByLabel('Instructions').fill('Keep track of what I ask. Be brief.');
+      await fillAgent(form, {
+        name: 'Keeper',
+        role: 'Remembers things',
+        say: 'Keep track of what I ask. Be brief.',
+      });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await expect(row).toHaveCount(1);
@@ -93,16 +96,20 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(retry).toHaveCount(1);
     });
 
-    await test.step('a question puts the agent under Needs you until it is answered', async () => {
+    const waits = page.locator('.ag-roster-top .ag-waiting');
+    await test.step('a question is counted by Needs you until it is answered', async () => {
       await send(page, 'I have a question for you.');
       const request = page.locator('.th-request');
       await expect(request).toBeVisible();
       await expect(row.first()).toHaveAttribute('data-state', 'waiting');
-      await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible();
+      await expect(waits).toHaveText('1');
+      // Said once in the room: the card, no step above it, no badge in the header.
+      await expect(page.locator('.ag-room .th-row-name', { hasText: 'Asking you' })).toHaveCount(0);
+      await expect(page.locator('.ag-head-state')).toHaveCount(0);
       await request.getByText('Blue', { exact: true }).click();
       await request.locator('.th-request-actions button').first().click();
       await idle(page);
-      await expect(page.getByRole('region', { name: 'Needs you' })).toHaveCount(0);
+      await expect(waits).toHaveText('0');
     });
 
     await test.step('a fact it remembers is said in the conversation and can be undone', async () => {
@@ -110,7 +117,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await idle(page);
       const undo = page.locator('[data-action="undo-remember"]');
       await expect(undo).toBeVisible();
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       // The details hold the model control: the head does not draw it a second time.
       await expect(page.locator('.ag-head .composer-model')).toHaveCount(0);
       await section(page, 'memory');
@@ -182,7 +189,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
     });
 
     await test.step('the Browser tab shows the page its browser opened, as a card', async () => {
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await send(page, `call complot-browser.navigate {"url":"${site?.origin}/forms.html"}`);
       await idle(page);
       const card = page.locator('.ag-card');
@@ -248,16 +255,16 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await expect(card).toContainText('Please sign in to this page.');
       await expect(page.locator('.ag-cs')).toHaveCount(0);
       await expect(page.locator('.ag-card[data-state="asks"]')).toHaveCount(1);
-      // Its card beside the conversation shows the page: the request does not picture it again.
-      await expect(card.locator('.ag-takeover-page')).toHaveCount(0);
+      // The site and its one sentence: the page is one press away, never pictured here.
+      await expect(card.locator('.ag-takeover-icon')).toHaveCount(1);
+      await expect(card.locator('.ag-takeover-site')).toHaveText('127.0.0.1');
       // One act, drawn once: the step still asking is not drawn above what stands for it.
       const asking = page.locator('.ag-room .th-row-name', { hasText: 'Asking you' });
       await expect(asking).toHaveCount(0);
       await expect(row.first()).toHaveAttribute('data-state', 'waiting');
       // With the Browser tab closed it stands there too, and taking over opens the page large.
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await expect(card).toContainText('Please sign in to this page.');
-      await expect(card.locator('.ag-takeover-page')).toHaveCount(1);
       await expect(asking).toHaveCount(0);
       await card.locator('[data-action="take-over"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(1);
@@ -277,7 +284,7 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
       await page.locator('[data-action="signed-in-no"]').click();
       await expect(page.locator('.ag-cs-pill[data-held]')).toHaveCount(0);
       await page.locator('[data-action="back-to-chat"]').click();
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await expect(page.locator('.ag-card')).toHaveCount(1);
       await idle(page);
       // What it did is the conversation's steps: nothing under the cards repeats them.
@@ -286,9 +293,8 @@ test('an agent is made, talks, asks, remembers, runs a routine and shares its br
     });
 
     await test.step('a paused agent says so, with Resume, and takes messages again after', async () => {
-      await page.locator('[data-control="details"]').click();
-      await section(page, 'danger');
-      await page.locator('[data-action="pause"]').click();
+      await page.locator('[data-control="agent-menu"]').click();
+      await page.getByRole('menuitem', { name: 'Pause', exact: true }).click();
       await expect(row.first()).toHaveAttribute('data-state', 'paused');
       const paused = page.locator(`${room} .ag-paused`);
       await expect(paused).toBeVisible();

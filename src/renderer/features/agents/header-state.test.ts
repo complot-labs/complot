@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentStatus } from '../../../shared/agents';
-import { headerState } from './header-state';
+import { headerState, roomState } from './header-state';
 import { agentsStrings } from './strings';
 
 const en = agentsStrings.en;
@@ -16,6 +16,36 @@ const status = (state: AgentStatus['state'], more: Partial<AgentStatus> = {}): A
     resetsAt: null,
     ...more,
   }) as unknown as AgentStatus;
+
+describe('the state in the header of a room', () => {
+  it('says nothing the conversation on screen shows', () => {
+    for (const state of ['working', 'waiting', 'failed'] as const) {
+      expect(roomState(status(state, { threadId: 't1' }), 't1', en, 'en')).toBeNull();
+    }
+    // The line in the field's place says a pause.
+    expect(roomState(status('paused'), 't1', en, 'en')).toBeNull();
+    expect(roomState(status('idle'), 't1', en, 'en')).toBeNull();
+  });
+
+  it('says what another of its conversations does or asks, and which one', () => {
+    expect(roomState(status('working', { threadId: 't2' }), 't1', en, 'en')).toEqual({
+      tone: 'busy',
+      words: 'Working',
+      threadId: 't2',
+    });
+    expect(
+      roomState(status('waiting', { threadId: 't2', waitingFor: 'review' }), 't1', en, 'en'),
+    ).toMatchObject({ words: 'Waits for your review', threadId: 't2' });
+  });
+
+  it('says the plan’s limit wherever it was reached', () => {
+    expect(roomState(status('limited', { threadId: 't1' }), 't1', en, 'en')).toEqual({
+      tone: 'warn',
+      words: 'Plan limit reached',
+      threadId: null,
+    });
+  });
+});
 
 describe('the state beside an agent’s name', () => {
   it('says each state in the app’s words and its color', () => {

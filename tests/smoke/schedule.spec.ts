@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, test } from '@playwright/test';
+import { fillAgent } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
 /**
@@ -28,9 +29,7 @@ test('the schedule adds, moves, pauses, runs and opens a routine', async () => {
     await test.step('an agent to schedule for', async () => {
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel('Name').fill('Keeper');
-      await form.getByLabel('Role').fill('Keeps an eye on things');
-      await form.getByLabel('Instructions').fill('Be brief.');
+      await fillAgent(form, { name: 'Keeper', role: 'Keeps an eye on things', say: 'Be brief.' });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await expect(page.locator('.ag-room[data-busy]')).toHaveCount(0, { timeout: 90_000 });

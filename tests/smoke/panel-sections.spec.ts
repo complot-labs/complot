@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
+import { panelTab, showPanelTab } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 
 /**
@@ -150,8 +151,7 @@ test('each section keeps its own side panel, across trips and a restart', async 
       await page.locator('[data-form="create-agent"] [data-action="create"]').click();
       await expect(page.locator('.ag-room')).toBeVisible();
       // A section of its own starts with its panel closed (one shared with Code would be open).
-      const browser = page.locator('.ag-room [data-control="browser"]');
-      if ((await browser.getAttribute('aria-pressed')) !== 'true') await browser.click();
+      await showPanelTab(page, 'browser');
       await expect(grip(page, 'agents')).toHaveCount(1);
       await widen(page, 'agents', 6);
       agentsWidth = await widthOf(page, 'agents');
@@ -168,14 +168,14 @@ test('each section keeps its own side panel, across trips and a restart', async 
     });
 
     await test.step('closed in Agents, it stays closed after Code, where it stays open', async () => {
-      await page.locator('.ag-room [data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await expect(panel(page, 'agents')).toHaveCount(0);
       await show(page, 'Code');
       await expect(panel(page, 'code')).toBeVisible();
       await show(page, 'Agents');
       await expect(panel(page, 'agents')).toHaveCount(0);
       // Open again, at the width it had.
-      await page.locator('.ag-room [data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await expect(panel(page, 'agents')).toBeVisible();
       expect(await widthOf(page, 'agents')).toBe(agentsWidth);
     });

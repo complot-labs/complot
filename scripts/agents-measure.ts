@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -175,9 +176,7 @@ async function create(name: string, color: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel('Name').fill(name);
-  await form.getByLabel('Role').fill('Measured');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, { name: name, role: 'Measured', say: 'Be brief.' });
   await form.getByRole('button', { name: color, exact: true }).click();
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);

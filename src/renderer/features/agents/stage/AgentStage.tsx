@@ -112,7 +112,7 @@ function StageHead({
       {chat !== null && (
         <IconButton
           label={chat ? c.hideChat : c.showChat}
-          icon="messages-square"
+          icon="panel-left"
           pressed={chat}
           className="ag-cs-chat-toggle"
           data-action="toggle-chat"
@@ -125,7 +125,7 @@ function StageHead({
       </div>
       <Button
         size={28}
-        icon="message-square"
+        icon="x"
         className="ag-cs-back"
         data-action="back-to-chat"
         onClick={closeStage}
