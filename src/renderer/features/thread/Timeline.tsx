@@ -27,6 +27,7 @@ import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
 import { Spinner } from '../../ui/Spinner';
 import { Tooltip } from '../../ui/Tooltip';
+import { type Arrivals, createArrivals } from './arrivals';
 import {
   type ThreadActions,
   ThreadContext,
@@ -1065,22 +1066,10 @@ function TimelineView({
   });
   const order = [...mounted].sort((a, b) => a - b);
 
-  // A message the person just sent rises into place; one that was already there does not.
-  // Once: the host's own copy of a message the window drew takes its place without rising again.
-  const sent = useRef<{ seen: number; fresh: Map<string, number>; came: Set<string> } | null>(null);
-  sent.current ??= { seen: items.at(-1)?.seq ?? -1, fresh: new Map(), came: new Set() };
+  const sent = useRef<Arrivals | null>(null);
+  sent.current ??= createArrivals(items, PRESS_MS);
   const arrivals = sent.current;
-  const stamp = performance.now();
-  for (let index = items.length - 1; index >= 0; index--) {
-    const item = items[index] as Item;
-    if (item.seq <= arrivals.seen) break;
-    if ((item.kind === 'user' || item.kind === 'turnEnd') && !arrivals.came.has(item.id)) {
-      arrivals.came.add(item.id);
-      arrivals.fresh.set(item.id, stamp + PRESS_MS);
-    }
-  }
-  arrivals.seen = Math.max(arrivals.seen, items.at(-1)?.seq ?? -1);
-  for (const [id, until] of arrivals.fresh) if (until < stamp) arrivals.fresh.delete(id);
+  arrivals.look(items, performance.now());
 
   const list: ReactNode[] = [];
   let cursor = 0;
@@ -1107,7 +1096,7 @@ function TimelineView({
         attach={attach}
         activity={lively ? activity : null}
         keyboard={row.key === waiting}
-        entering={(row.kind === 'user' || row.kind === 'footer') && arrivals.fresh.has(row.item.id)}
+        entering={(row.kind === 'user' || row.kind === 'footer') && arrivals.entering(row.item.id)}
         latest={row.key === lastFooter && index === count - 1}
         actions={actions}
         render={renderRow}
