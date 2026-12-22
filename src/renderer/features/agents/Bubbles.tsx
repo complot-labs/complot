@@ -117,13 +117,29 @@ function Stamp({ at }: { readonly at: number }) {
   );
 }
 
+/** When an answer was said, and Copy: shown with the pointer on it. */
+function AnswerMeta({ item }: { readonly item: Row<'text'>['item'] }) {
+  return (
+    <span className="ab-meta">
+      <Stamp at={item.at} />
+      {!item.streaming && <CopyButton text={() => item.text} size={24} tooltipSide="top" />}
+    </span>
+  );
+}
+
+/** The end of a turn that went well: what it made stands there, under its last words. */
+const endsHere = (row: TimelineRow | null): boolean =>
+  row?.kind === 'footer' && row.item.turnId !== null && isSilent(row);
+
 function AgentText({
   row,
   place,
+  next,
   content,
 }: {
   readonly row: Row<'text'>;
   readonly place: RowPlace;
+  readonly next: TimelineRow | null;
   readonly content: ReactNode;
 }) {
   // A message that is being written when it appears rises into place; one read from history is just there.
@@ -151,12 +167,9 @@ function AgentText({
       <div className="ab-bubble">
         {greeting === null ? content : <GreetingWords greeting={greeting} item={row.item} />}
       </div>
-      <span className="ab-meta">
-        <Stamp at={row.item.at} />
-        {!row.item.streaming && (
-          <CopyButton text={() => row.item.text} size={24} tooltipSide="top" />
-        )}
-      </span>
+      {/* Under a page they are the last thing of its turn (`TurnEnd`): the room they keep would
+          stand between the words and what the turn made. */}
+      {!(long && endsHere(next)) && <AnswerMeta item={row.item} />}
     </div>
   );
 }
@@ -697,6 +710,38 @@ function TurnMade({ row }: { readonly row: Row<'footer'> }) {
   );
 }
 
+/**
+ * The end of a turn that went well: the jumps of a briefing, what the turn made, and after a page
+ * the time and Copy of its words, under everything the answer brought.
+ */
+function TurnEnd({
+  row,
+  turnId,
+  previous,
+}: {
+  readonly row: Row<'footer'>;
+  readonly turnId: string;
+  readonly previous: TimelineRow | null;
+}) {
+  const answer = previous?.kind === 'text' ? previous.item : null;
+  const greeting = useGreetingOfTurn(answer?.turnId ?? null);
+  if (answer === null || greeting !== null || !readsAsPage(answer.text)) {
+    return (
+      <>
+        <BriefingJumps turnId={turnId} />
+        <TurnMade row={row} />
+      </>
+    );
+  }
+  return (
+    <div className="ab-page-end">
+      <BriefingJumps turnId={turnId} />
+      <TurnMade row={row} />
+      <AnswerMeta item={answer} />
+    </div>
+  );
+}
+
 /** The files a finished turn left in the agent's workspace, less what was drawn already. */
 function TurnFiles({
   turnId,
@@ -981,7 +1026,7 @@ function body(
           return <PersonMessage row={row} place={place} content={content} />;
       }
     case 'text':
-      return <AgentText row={row} place={place} content={content} />;
+      return <AgentText row={row} place={place} next={info.next} content={content} />;
     case 'work':
       // A turn's work reads as one line of what was done; nothing at all when no step says anything.
       if (!showsWork(row, thoughts)) return null;
@@ -1031,12 +1076,7 @@ function body(
     case 'footer':
       if (isSilent(row)) {
         if (row.item.turnId === null) return null;
-        return (
-          <>
-            <BriefingJumps turnId={row.item.turnId} />
-            <TurnMade row={row} />
-          </>
-        );
+        return <TurnEnd row={row} turnId={row.item.turnId} previous={info.previous} />;
       }
       return (
         <div className="ab-row ab-inset">

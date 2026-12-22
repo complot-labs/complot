@@ -254,6 +254,7 @@ function Talk({
   members,
   state,
   attention,
+  sends,
   onReply,
 }: {
   readonly room: Room;
@@ -261,6 +262,8 @@ function Talk({
   readonly members: readonly Agent[];
   readonly state: AgentsState;
   readonly attention: readonly AttentionItem[];
+  /** How many messages the person sent from the field: each one takes the view to the end. */
+  readonly sends: number;
   readonly onReply: (message: RoomMessage) => void;
 }) {
   const s = useStrings(chiefStrings);
@@ -275,14 +278,17 @@ function Talk({
   const last = talk.messages[count - 1]?.id;
   const mine =
     talk.messages[count - 1]?.agentId === null && talk.messages[count - 1]?.kind === 'message';
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new last message is what moves the view
+  const sentBefore = useRef(sends);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new last message, or one on its way, is what moves the view
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    // What the person just said is always brought into view.
-    if (mine) follows.current = true;
+    // What the person just said is always brought into view, from the press on Send: an answer can
+    // come with it, and then it is not the last one.
+    if (mine || sentBefore.current !== sends) follows.current = true;
+    sentBefore.current = sends;
     if (follows.current) element.scrollTop = element.scrollHeight;
-  }, [last]);
+  }, [last, sends]);
   // A message keeps growing after it lands (code is colored, pictures load): stay at the end.
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -364,6 +370,7 @@ export function RoomView({ room }: { readonly room: Room }) {
   // The field row is the same wherever a message is written: a room's has the microphone too.
   const dictation = useDictation({ onText: (text) => composer.current?.insertText(text) });
   const [replyTo, setReplyTo] = useState<RoomMessage | null>(null);
+  const [sends, setSends] = useState(0);
   useEffect(() => openTalk(room.id), [room.id]);
   useRoomOnScreen(room.id);
 
@@ -441,6 +448,7 @@ export function RoomView({ room }: { readonly room: Room }) {
     if (text === '' && message.attachments.length === 0) return;
     const answered = replyTo;
     setReplyTo(null);
+    setSends((count) => count + 1);
     try {
       const { message: posted } = await host.call('agents.postToRoom', {
         roomId: room.id,
@@ -588,6 +596,7 @@ export function RoomView({ room }: { readonly room: Room }) {
               members={members}
               state={state}
               attention={team.attention.items}
+              sends={sends}
               onReply={reply}
             />
           )}

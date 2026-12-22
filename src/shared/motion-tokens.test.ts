@@ -169,7 +169,6 @@ describe('durations the scripts keep', () => {
     expect(MOTION.slide).toBe(token('--dur-slide'));
     expect(MOTION.swap).toBe(token('--dur-swap'));
     expect(MOTION.toastExit).toBe(token('--dur-toast-exit'));
-    expect(MOTION.wordFade).toBe(token('--dur-2'));
   });
 
   it('go to nothing under the keyboard, which `slideMs` and `swapMs` say without reading it', () => {
@@ -265,6 +264,17 @@ describe('the mark of the last input, keyboard or pointer', () => {
     expect(two?.selectors).toEqual(['.a']);
     expect(two?.body).toContain('--x: 1;');
     expect(two?.body).not.toContain('color');
+  });
+});
+
+describe('an answer that is being written', () => {
+  it('animates none of its words: their ink is a plain colour by their age', () => {
+    const text = sheets.map((sheet) => sheet.text).join('\n');
+    const rules = [...text.matchAll(/\.th-word\b[^{]*\{([^}]*)\}/g)].map(([, body = '']) => body);
+    expect(rules.length).toBeGreaterThan(0);
+    // One that runs asks for a picture in every frame of the display, and words come faster than
+    // they finish: while an answer was written, one always ran.
+    for (const body of rules) expect(body).not.toMatch(/animation|transition|opacity/);
   });
 });
 

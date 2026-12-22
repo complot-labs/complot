@@ -1080,7 +1080,8 @@
     margin: 0 0 var(--space-6) var(--space-6);
   }
   @media (hover: hover) and (pointer: fine) {
-    .ab-agent:not(:hover, :focus-within) > .ab-meta > :not([data-copied]) {
+    .ab-agent:not(:hover, :focus-within) > .ab-meta > :not([data-copied]),
+    .ab-page-end:not([data-near], :hover, :focus-within) > .ab-meta > :not([data-copied]) {
       opacity: 0;
     }
   }
@@ -1256,10 +1257,25 @@
     padding-inline-start: var(--ab-gutter);
     padding-top: var(--space-8);
   }
-  /* What a turn made stands where its words do, a picture among them or a clip under them. */
+  /* What a turn made stands where its words do, and as far under them as a picture among them. */
   .ab-made {
     padding-inline-start: calc(var(--ab-gutter) + var(--space-12));
-    padding-top: var(--space-8);
+    padding-top: var(--space-12);
+    & > .md-turn {
+      padding-block: 0;
+    }
+  }
+  .ab-page-end {
+    /* The words of a page keep a bubble's room under them already. */
+    & > .ab-made:first-child {
+      padding-top: var(--space-4);
+    }
+    & > .ab-meta {
+      margin: 0 0 0 calc(var(--ab-gutter) + var(--space-6));
+      &:first-child {
+        margin-top: calc(-1 * var(--space-4));
+      }
+    }
   }
   .ab-with-action {
     display: flex;

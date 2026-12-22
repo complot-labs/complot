@@ -65,10 +65,12 @@ export interface RelativeTimeProps {
   /** The moment: a Date, or milliseconds since the epoch. */
   readonly date: Date | number;
   readonly className?: string;
+  /** False: its tip is not made yet (a line of many nobody came to, `asked.ts`). */
+  readonly tip?: boolean;
 }
 
 /** "2m", "3h", "4d": live, tabular, with the exact time in the tooltip. */
-export function RelativeTime({ date, className }: RelativeTimeProps) {
+export function RelativeTime({ date, className, tip = true }: RelativeTimeProps) {
   const s = useStrings(uiStrings);
   const language = useLanguage();
   const current = useSyncExternalStore(subscribe, () => now);
@@ -88,11 +90,10 @@ export function RelativeTime({ date, className }: RelativeTimeProps) {
               : parts.unit === 'months'
                 ? s.timeMonths(parts.n)
                 : s.timeYears(parts.n);
-  return (
-    <Tooltip label={exact(new Date(then), language)}>
-      <time dateTime={new Date(then).toISOString()} className={cx('ui-time', className)}>
-        {text}
-      </time>
-    </Tooltip>
+  const time = (
+    <time dateTime={new Date(then).toISOString()} className={cx('ui-time', className)}>
+      {text}
+    </time>
   );
+  return tip ? <Tooltip label={exact(new Date(then), language)}>{time}</Tooltip> : time;
 }

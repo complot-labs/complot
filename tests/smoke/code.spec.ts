@@ -594,12 +594,18 @@ test('a thread acts on its own turns: a question, retry, edit with the files put
     await expect(main.getByText('The demo tool failed on purpose')).toHaveCount(2);
     await expect(main.getByText('Carry on in the fork')).toHaveCount(0);
 
-    // With changes that are not committed the empty thread offers to review them, and
-    // taking the offer starts the review in the project folder.
+    // The empty thread offers the next steps in their order: what failed, the last thread, and
+    // last the changes nobody committed, written a moment before the screen opened.
     writeFileSync(join(repo, 'todo.md'), 'left over');
     await page.keyboard.press('Control+n');
+    const steps = main.locator('.th-suggestion');
+    await expect(steps).toHaveCount(3, { timeout: 15_000 });
+    await expect(steps.nth(0)).toContainText('Failed');
+    await expect(steps.nth(1)).toContainText('Last thread');
     const offer = main.getByRole('button', { name: 'Review the changes in ledger' });
+    await expect(steps.nth(2)).toContainText('Review the changes in ledger');
     await expect(offer).toBeVisible();
+    // Taking it starts the review in the project folder.
     await offer.click();
     await expect(threads).toHaveCount(3);
     await expect(main.getByText('That is all.')).toBeVisible({ timeout: 30_000 });

@@ -2294,7 +2294,7 @@ export class CodeService {
 
     if (project.exists && project.git.isRepository) {
       try {
-        const status = await this.#o.git().status(project.path);
+        const status = await this.#o.git().status(project.path, true);
         if (status.totals.files > 0) out.push({ kind: 'review', files: status.totals.files });
       } catch {
         // The folder cannot be read right now.

@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   memo,
   type ReactNode,
+  type SyntheticEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -14,8 +15,10 @@ import type { Language } from '../../../../shared/i18n';
 import { plainLine } from '../../../../shared/plain';
 import type { Project } from '../../../../shared/projects';
 import type { PersonRequest, ProviderLimits } from '../../../../shared/sessions';
+import type { WaitingTask } from '../../../../shared/work';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
+import { useAsked } from '../../../ui/asked';
 import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -156,8 +159,7 @@ export function BoardScreen() {
         />
       ) : (
         <ScrollArea className="board" fade>
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: it only carries the arrow keys from line to line */}
-          <div className="board-grid" onKeyDown={onArrows}>
+          <LineMenu>
             {/* The screen's own title is theirs: they stand right under it, unlabelled. */}
             <section className="board-group" aria-label={s.needsYou}>
               {board.needs.length === 0 ? (
@@ -199,7 +201,7 @@ export function BoardScreen() {
                 </Button>
               ) : undefined,
             )}
-          </div>
+          </LineMenu>
         </ScrollArea>
       )}
       <ConnectDialog
@@ -214,6 +216,48 @@ export function BoardScreen() {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * The lines, with one menu for all of them: it is the menu of the thread whose line was pressed.
+ * One per line cost more to make than the line itself.
+ */
+function LineMenu({ children }: { readonly children: ReactNode }) {
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const data = useCodeData();
+  const thread = threadId === null ? undefined : data.threads.get(threadId);
+  /** What is pressed is known before the menu opens; where no thread stands, none does. */
+  const aim = (event: SyntheticEvent<HTMLDivElement>): void => {
+    const target = event.target as Element;
+    const line = event.currentTarget.contains(target)
+      ? target.closest<HTMLElement>('.board-item[data-thread]')
+      : null;
+    if (line?.dataset.thread === undefined) event.stopPropagation();
+    else setThreadId(line.dataset.thread);
+  };
+  return (
+    <ContextMenu
+      menu={
+        thread !== undefined && (
+          <ThreadMenuItems
+            thread={thread}
+            workspace={data.workspaces.get(thread.id)}
+            together={NONE}
+          />
+        )
+      }
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only carries the arrow keys from line to line, and the menu */}
+      <div
+        className="board-grid"
+        onKeyDown={onArrows}
+        onContextMenuCapture={aim}
+        onTouchStartCapture={aim}
+      >
+        {children}
+      </div>
+    </ContextMenu>
   );
 }
 
@@ -462,78 +506,80 @@ const ThreadLine = memo(function ThreadLine({
   const lifts = atLimit ? Math.max(0, ...fullWindows(usage)) : 0;
   const pull = work?.pull ?? null;
   const counts = workspace?.changes ?? work?.folder ?? null;
+  // Its tips and the menu of its chevron are made as the person comes to it.
+  const asked = useAsked<HTMLDivElement>();
 
   return (
-    <ContextMenu menu={<ThreadMenuItems thread={thread} workspace={workspace} together={NONE} />}>
-      <div
-        className="board-item"
-        data-thread={thread.id}
-        data-stage={stage}
-        data-need={need ?? undefined}
-      >
-        <BoardRow
-          lead={<Lead line={line} />}
-          title={title}
-          // Open under the line, the question is said there and not twice.
-          note={
-            asking && ask !== null
-              ? ''
-              : noteOf(shown, askedWords(ask), atLimit, s, checksWords, ship)
-          }
-          place={project?.name ?? (thread.scope.kind === 'scratch' ? c.noProject : undefined)}
-          counts={counts}
-          time={
-            stage === 'working' && thread.state === 'running' ? (
-              <Elapsed since={line.at} />
+    <div
+      {...asked.line}
+      className="board-item"
+      data-thread={thread.id}
+      data-stage={stage}
+      data-need={need ?? undefined}
+    >
+      <BoardRow
+        lead={<Lead line={line} />}
+        title={title}
+        // Open under the line, the question is said there and not twice.
+        note={
+          asking && ask !== null
+            ? ''
+            : noteOf(shown, askedWords(ask), atLimit, s, checksWords, ship)
+        }
+        place={project?.name ?? (thread.scope.kind === 'scratch' ? c.noProject : undefined)}
+        counts={counts}
+        time={
+          stage === 'working' && thread.state === 'running' ? (
+            <Elapsed since={line.at} />
+          ) : (
+            <RelativeTime date={line.at} tip={asked.made} />
+          )
+        }
+        onOpen={() =>
+          stage === 'pull' && pull !== null ? showPull(thread.id) : openThread(thread.id)
+        }
+        acts={
+          <Acts
+            line={shown}
+            title={title}
+            hosted={project?.git.repo != null}
+            asking={asking}
+            lifts={lifts > Date.now() ? lifts : null}
+            made={asked.made}
+            onAsk={(on) => onAsk(thread.id, on)}
+            onConnect={() => onConnect(thread.id)}
+          />
+        }
+      />
+      {asking && ask !== null && <Quiet threadId={thread.id} />}
+      {asking && ask !== null && (
+        <div className="board-ask">
+          <ThreadScope cwd={workspace?.folder ?? thread.cwd}>
+            {ask.id === lapsed ? (
+              <LapsedCard
+                key={ask.id}
+                request={ask}
+                onAct={(act, answer, via) => {
+                  const settled = { threadId: thread.id, requestId: ask.id, act, answer, via };
+                  host.call('sessions.settleLapsed', settled).then(onAnswered, couldNot);
+                }}
+              />
             ) : (
-              <RelativeTime date={line.at} />
-            )
-          }
-          onOpen={() =>
-            stage === 'pull' && pull !== null ? showPull(thread.id) : openThread(thread.id)
-          }
-          acts={
-            <Acts
-              line={shown}
-              title={title}
-              hosted={project?.git.repo != null}
-              asking={asking}
-              lifts={lifts > Date.now() ? lifts : null}
-              onAsk={(on) => onAsk(thread.id, on)}
-              onConnect={() => onConnect(thread.id)}
-            />
-          }
-        />
-        {asking && ask !== null && <Quiet threadId={thread.id} />}
-        {asking && ask !== null && (
-          <div className="board-ask">
-            <ThreadScope cwd={workspace?.folder ?? thread.cwd}>
-              {ask.id === lapsed ? (
-                <LapsedCard
-                  key={ask.id}
-                  request={ask}
-                  onAct={(act, answer, via) => {
-                    const settled = { threadId: thread.id, requestId: ask.id, act, answer, via };
-                    host.call('sessions.settleLapsed', settled).then(onAnswered, couldNot);
-                  }}
-                />
-              ) : (
-                <RequestCard
-                  key={ask.id}
-                  request={ask}
-                  keyboard={keyboard}
-                  autoFocus={keyboard}
-                  onAnswer={(answer, via) => {
-                    const given = { threadId: thread.id, requestId: ask.id, answer, via };
-                    host.call('sessions.answer', given).then(onAnswered, couldNot);
-                  }}
-                />
-              )}
-            </ThreadScope>
-          </div>
-        )}
-      </div>
-    </ContextMenu>
+              <RequestCard
+                key={ask.id}
+                request={ask}
+                keyboard={keyboard}
+                autoFocus={keyboard}
+                onAnswer={(answer, via) => {
+                  const given = { threadId: thread.id, requestId: ask.id, answer, via };
+                  host.call('sessions.answer', given).then(onAnswered, couldNot);
+                }}
+              />
+            )}
+          </ThreadScope>
+        </div>
+      )}
+    </div>
   );
 });
 
@@ -543,6 +589,8 @@ interface ActsProps {
   /** The project's repository is on the code host the app talks to. */
   readonly hosted: boolean;
   readonly asking: boolean;
+  /** What works behind its buttons is there (`useAsked`). */
+  readonly made: boolean;
   /** When the plan's limit that stopped it resets; null when none did, or nobody knows. */
   readonly lifts: number | null;
   readonly onAsk: (open: boolean) => void;
@@ -583,7 +631,7 @@ const HOME_ICON: Readonly<Record<Home, IconName>> = {
 };
 
 /** The one thing the line needs next, by its name; what else moves it on is behind the chevron. */
-function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProps) {
+function Acts({ line, title, hosted, asking, made, lifts, onAsk, onConnect }: ActsProps) {
   const s = useStrings(boardStrings);
   const limits = useStrings(limitStrings);
   const language = useLanguage();
@@ -613,7 +661,7 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
     case 'failed':
       // At its plan's limit the same message would fail again: it goes on when the limit lifts.
       return lifts === null
-        ? act(s.tryAgain, () => tryAgain(id))
+        ? act(s.retry, () => tryAgain(id))
         : act(limits.continueAt(clockText(lifts, Date.now(), language)), () =>
             continueAt(id, lifts),
           );
@@ -655,6 +703,8 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
               size={28}
               icon="undo"
               label={s.undoMerge}
+              tip={made}
+              data-later="undo"
               onClick={() => undoMerge(merged.id, merged.base)}
             />
           </span>
@@ -686,6 +736,7 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
         <SplitButton
           variant="outline"
           size={28}
+          later={!made}
           menuLabel={s.moreFor(title)}
           menu={rest.map((way) => (
             <MenuItem key={way} icon={HOME_ICON[way]} onSelect={() => void run(way)}>
@@ -714,14 +765,15 @@ function CompareLine({
   const s = useStrings(boardStrings);
   const { group, at } = entry;
   const open = (): void => openGroup(group.id);
+  const asked = useAsked<HTMLDivElement>();
   return (
-    <div className="board-item" data-group={group.id}>
+    <div {...asked.line} className="board-item" data-group={group.id}>
       <BoardRow
         lead={<Icon name="git-compare" size={12} />}
         title={title}
         note={s.compareRuns(group.runs.length)}
         place={project?.name}
-        time={<RelativeTime date={at} />}
+        time={<RelativeTime date={at} tip={asked.made} />}
         onOpen={open}
         acts={
           <Button size={28} variant="outline" onClick={open}>
@@ -785,20 +837,48 @@ function Waiting({ projects }: { readonly projects: ReadonlyMap<string, Project>
       }
     >
       {waiting.map((task, index) => (
-        <div key={task.id} className="board-item" data-task={task.id}>
-          <BoardRow
-            quiet
-            lead={<StateMark state="waiting" />}
-            title={task.title}
-            note={index === 0 && hold === null ? s.startsNext : ''}
-            place={projects.get(task.projectId)?.name}
-            time={null}
-            acts={
-              <IconButton size={28} icon="x" label={s.takeOff} onClick={() => drop([task.id])} />
-            }
-          />
-        </div>
+        <TaskLine
+          key={task.id}
+          task={task}
+          note={index === 0 && hold === null ? s.startsNext : ''}
+          place={projects.get(task.projectId)?.name}
+        />
       ))}
     </Group>
+  );
+}
+
+function TaskLine({
+  task,
+  note,
+  place,
+}: {
+  readonly task: WaitingTask;
+  readonly note: string;
+  readonly place: string | undefined;
+}) {
+  const s = useStrings(boardStrings);
+  const asked = useAsked<HTMLDivElement>();
+  return (
+    <div {...asked.line} className="board-item" data-task={task.id}>
+      <BoardRow
+        quiet
+        lead={<StateMark state="waiting" />}
+        title={task.title}
+        note={note}
+        place={place}
+        time={null}
+        acts={
+          <IconButton
+            size={28}
+            icon="x"
+            label={s.takeOff}
+            tip={asked.made}
+            data-later="drop"
+            onClick={() => drop([task.id])}
+          />
+        }
+      />
+    </div>
   );
 }

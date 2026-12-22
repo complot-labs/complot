@@ -1,5 +1,5 @@
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AGENT_COLORS, type Agent, type AgentColor } from '../../../shared/agents';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import type { Agent } from '../../../shared/agents';
 import type { PolicyMode } from '../../../shared/browser';
 import { liftedBy } from '../../../shared/levels';
 import type { SessionControl } from '../../../shared/sessions';
@@ -16,17 +16,15 @@ import { OpenSideProvider } from '../../ui/open-side';
 import { Textarea } from '../../ui/Textarea';
 import { Tooltip } from '../../ui/Tooltip';
 import type { ProviderPick } from '../composer';
-import { BODY_IDS, type BodyId } from '../motif/face/bodies';
 import { Face } from '../motif/face/Face';
-import { formatSeed, parseSeed } from '../motif/face/recipe';
+import { parseSeed } from '../motif/face/recipe';
 import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions';
 import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { chosenOption, useControls, useStartValues } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
 import { LevelChoice } from './LevelChoice';
-import { kindOf, LOOKS } from './make/kinds';
-import { instructionsFrom, nameFor, roleFrom } from './make/propose';
+import { type Proposal, proposalOf } from './make/propose';
 import { shows } from './make/proposed';
 import { makeStrings } from './make/strings';
 import { useProposed } from './make/useProposed';
@@ -35,39 +33,6 @@ import { startTool } from './new-agent-start';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
-
-/** The kind's own body while no agent has it, else the next one nobody has: told apart by shape. */
-function freeBody(agents: readonly Agent[], own: BodyId): BodyId {
-  const used = new Set(agents.map((agent) => parseSeed(agent.faceSeed).body));
-  const at = BODY_IDS.indexOf(own);
-  return (
-    BODY_IDS.map((_, step) => BODY_IDS[(at + step) % BODY_IDS.length] as BodyId).find(
-      (body) => !used.has(body),
-    ) ?? own
-  );
-}
-
-/** The kind's own color while no agent wears it, else one no agent wears, so a face is told apart. */
-function freeColor(agents: readonly Agent[], own: AgentColor): AgentColor {
-  const order: readonly AgentColor[] = [
-    'blue',
-    'green',
-    'violet',
-    'amber',
-    'pink',
-    'teal',
-    'orange',
-    'indigo',
-    'red',
-    'slate',
-  ];
-  const used = new Set(agents.map((agent) => agent.color));
-  if (!used.has(own)) return own;
-  return (
-    order.find((color) => !used.has(color)) ??
-    (AGENT_COLORS[agents.length % AGENT_COLORS.length] as AgentColor)
-  );
-}
 
 function uniqueName(base: string, agents: readonly Agent[]): string {
   const taken = new Set(agents.map((agent) => agent.name.toLowerCase()));
@@ -125,26 +90,24 @@ function CreateForm({ preset }: FormProps) {
   const [say, setSay] = useState(preset.instructions);
   const settled = useSettled(say);
   const said = say.trim() !== '';
-  const kind = useMemo(() => kindOf(settled), [settled]);
   // Each proposal follows the words until the person changes it by hand.
   const [ownFace, setOwnFace] = useState<FaceChoice | null>(preset.face);
   const [variation] = useState(() => parseSeed(randomSeed()).variation);
-  const face = ownFace ?? {
-    seed: formatSeed(freeBody(agents, LOOKS[kind].body), variation),
-    color: freeColor(agents, LOOKS[kind].color),
-  };
-  // What each field would say for the words as they stand now: what it keeps when it is touched,
-  // and what Create sends for the ones that were not.
-  const nameNow = (): string => nameFor(kindOf(say), agents);
-  const roleNow = (): string => roleFrom(say);
-  const doNow = (): string => (given ? say.trim() : instructionsFrom(say, language));
+  // What Create sent: drawn from the press on, until the room is there. When it could not be made
+  // it stands, to be sent again as it is, until the words change.
+  const [sent, setSent] = useState<Proposal | null>(null);
+  const how = { given, language, variation };
+  const rested = proposalOf(sent, settled, agents, how);
+  // For the words as they stand now: what a field keeps when it is touched, and what Create sends.
+  const now = (): Proposal => proposalOf(sent, say, agents, how);
+  const face = ownFace ?? rested.face;
   const name = useProposed(
-    nameFor(kind, agents),
-    nameNow,
+    rested.name,
+    () => now().name,
     preset.name === '' ? null : uniqueName(preset.name, agents),
   );
-  const role = useProposed(roleFrom(settled), roleNow, preset.role === '' ? null : preset.role);
-  const instructions = useProposed(given ? say : instructionsFrom(settled, language), doNow);
+  const role = useProposed(rested.role, () => now().role, preset.role === '' ? null : preset.role);
+  const instructions = useProposed(rested.instructions, () => now().instructions);
   // One part of it open at a time: its look, its instructions, or its model and permissions.
   const [open, setOpen] = useState<'face' | 'do' | 'runs' | null>(null);
   const toggle = (part: 'face' | 'do' | 'runs') => () =>
@@ -159,6 +122,16 @@ function CreateForm({ preset }: FormProps) {
   const [level, setLevel] = useState<PolicyMode>(preset.browserMode ?? newLevel);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Nothing in the form changes between the press and its answer: what is drawn is what was sent. */
+  const still =
+    <T,>(change: (value: T) => void) =>
+    (value: T): void => {
+      if (!busy) change(value);
+    };
+  const write = (words: string): void => {
+    setSay(words);
+    setSent(null);
+  };
 
   // Until the person chooses, the tool follows what is ready: the tools can
   // still be answering when the dialog opens.
@@ -174,6 +147,7 @@ function CreateForm({ preset }: FormProps) {
   );
   const values = { ...start, ...own };
   const change = (id: string, value: string): void => {
+    if (busy) return;
     if (provider !== null) setPickedId(provider.id);
     setOwn((before) => ({ ...before, [id]: value }));
   };
@@ -182,6 +156,7 @@ function CreateForm({ preset }: FormProps) {
   const usable = provider !== null && provider.state === 'ready';
 
   const pickProvider = (pick: ProviderPick): void => {
+    if (busy) return;
     setPickedId(pick.providerId);
     // The model control's id is the new tool's to name: it is read with its controls.
     setOwn({});
@@ -200,11 +175,15 @@ function CreateForm({ preset }: FormProps) {
     event.preventDefault();
     if (busy || !usable || provider === null || (!chief && !said)) return;
     // Read from the words as they stand now, not as they last rested.
-    const called = shows(name.field, nameNow()).trim();
+    const offer = now();
+    const look = ownFace ?? offer.face;
+    const called = shows(name.field, offer.name).trim();
     if (called === '') {
       setProblem(s.nameMissing);
       return;
     }
+    setSent(offer);
+    setPickedId(provider.id);
     setBusy(true);
     setProblem(null);
     if (chief) {
@@ -218,7 +197,7 @@ function CreateForm({ preset }: FormProps) {
         .then(
           async (agent) => {
             // The template has no face of its own: the one chosen here is given to it.
-            await updateAgent(agent.id, { color: face.color, faceSeed: face.seed });
+            await updateAgent(agent.id, { color: look.color, faceSeed: look.seed });
             selectAgent(agent.id);
             closeCreate();
             void greetAgent(agent.id).catch(fail);
@@ -233,10 +212,10 @@ function CreateForm({ preset }: FormProps) {
     host
       .call('agents.create', {
         name: called,
-        role: shows(role.field, roleNow()).trim(),
-        color: face.color,
-        faceSeed: face.seed,
-        instructions: shows(instructions.field, doNow()).trim(),
+        role: shows(role.field, offer.role).trim(),
+        color: look.color,
+        faceSeed: look.seed,
+        instructions: shows(instructions.field, offer.instructions).trim(),
         providerId: provider.id,
         controls: values,
         browserMode: level,
@@ -291,8 +270,9 @@ function CreateForm({ preset }: FormProps) {
               maxHeight="12rem"
               value={say}
               autoFocus
+              readOnly={busy}
               placeholder={m.whatPlaceholder}
-              onChange={(event) => setSay(event.currentTarget.value)}
+              onChange={(event) => write(event.currentTarget.value)}
               onKeyDown={(event) => {
                 // One question: Enter answers it, as in the message box.
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
@@ -313,7 +293,7 @@ function CreateForm({ preset }: FormProps) {
                   type="button"
                   className="ag-make-example"
                   onClick={() => {
-                    setSay(example);
+                    write(example);
                     document.getElementById(`${ids}say`)?.focus();
                   }}
                 >
@@ -341,6 +321,7 @@ function CreateForm({ preset }: FormProps) {
                 size={28}
                 value={name.value}
                 {...name.props}
+                readOnly={busy}
                 maxLength={60}
                 autoFocus={chief}
                 aria-label={s.fieldName}
@@ -352,6 +333,7 @@ function CreateForm({ preset }: FormProps) {
                   size={28}
                   value={role.value}
                   {...role.props}
+                  readOnly={busy}
                   maxLength={120}
                   aria-label={s.fieldRole}
                   placeholder={s.rolePlaceholder}
@@ -366,7 +348,7 @@ function CreateForm({ preset }: FormProps) {
           </p>
         )}
         {open === 'face' && (chief || said) && (
-          <FaceChooser value={face} onChange={setOwnFace} preview={false} />
+          <FaceChooser value={face} onChange={still(setOwnFace)} preview={false} />
         )}
         <div className="ag-make-more">
           {provider === null ? (
@@ -410,6 +392,7 @@ function CreateForm({ preset }: FormProps) {
             maxHeight="14rem"
             value={instructions.value}
             {...instructions.props}
+            readOnly={busy}
             aria-label={s.fieldInstructions}
           />
         )}
@@ -449,7 +432,7 @@ function CreateForm({ preset }: FormProps) {
                   controls={controls}
                   values={values}
                   level={level}
-                  onPick={setLevel}
+                  onPick={still(setLevel)}
                 />
               </div>
             )}
@@ -470,7 +453,7 @@ function CreateForm({ preset }: FormProps) {
         {chief && (
           <div className="ag-field ch-brief-field">
             <div className="ch-brief-pick">
-              <Checkbox checked={brief} onCheckedChange={setBrief}>
+              <Checkbox checked={brief} onCheckedChange={still(setBrief)}>
                 {c.briefDaily}
               </Checkbox>
               <Input
@@ -478,6 +461,7 @@ function CreateForm({ preset }: FormProps) {
                 type="time"
                 value={briefAt}
                 disabled={!brief}
+                readOnly={busy}
                 aria-label={c.briefDaily}
                 onChange={(event) => setBriefAt(event.currentTarget.value || '09:00')}
               />

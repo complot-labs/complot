@@ -513,7 +513,8 @@ export class WorkService {
 
   async merge(threadId: string): Promise<LocalMerge> {
     const { workspace, folder } = this.#place(threadId);
-    const status = folder === null ? null : await this.#o.git.status(folder);
+    // Read now: a file written a moment ago is part of the work, and goes along.
+    const status = folder === null ? null : await this.#o.git.status(folder, true);
     if ((status?.conflicts ?? 0) > 0) throw new Blocked({ kind: 'unfinished', where: 'thread' });
     const loose = (status?.totals.files ?? 0) > 0;
     // Everything that would stop it is known before anything is committed.

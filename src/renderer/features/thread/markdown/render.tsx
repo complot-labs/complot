@@ -16,10 +16,10 @@ import { asFileRef, type FileRef, splitFileRefs } from './paths';
 import { isFenceOpen } from './repair';
 
 export interface RenderContext {
-  /** The block is still being written: its new words fade in. */
+  /** The block is still being written: its new words come in by their ink. */
   readonly live: boolean;
-  /** Words at or past this index fade in. */
-  readonly fadeFrom: number;
+  /** Where each ink begins (`WordAges.inks`); empty when every word is plain. */
+  readonly inks: readonly number[];
   /** Counts the words of the block as they are drawn. */
   readonly words: { count: number };
   readonly onOpenLink: ((url: string) => void) | undefined;
@@ -30,12 +30,14 @@ export interface RenderContext {
 
 const SPACE = /(\s+)/;
 
-/**
- * A word that is fading in carries this class: the style sheet runs the fade, in the frames
- * the answer is drawn in anyway, and a span kept by its key lives through the drawings that
- * follow, so the fade starts once.
- */
-const FADING = 'th-word';
+/** A word that is coming in says which ink it has: a plain colour by its age (thread.css). */
+const COMING = 'th-word';
+
+/** The ink of a word by its place: 1 has just come, 2 is nearly in; none is plain text. */
+function inkOf(index: number, context: RenderContext): number | undefined {
+  const at = context.inks.findIndex((from) => index >= from);
+  return at === -1 ? undefined : at + 1;
+}
 
 function fileLink(ref: FileRef, text: ReactNode, key: string, context: RenderContext): ReactNode {
   return (
@@ -66,7 +68,7 @@ function withFiles(text: string, key: string, context: RenderContext): ReactNode
   );
 }
 
-/** Text of a block. In a live block each new word is a span that fades in. */
+/** Text of a block. In a live block each new word is a span in its ink. */
 function words(text: string, key: string, context: RenderContext): ReactNode {
   if (!context.live) return withFiles(text, key, context);
   const out: ReactNode[] = [];
@@ -79,7 +81,8 @@ function words(text: string, key: string, context: RenderContext): ReactNode {
     }
     const index = context.words.count++;
     const content = withFiles(piece, `${key}w${index}`, context);
-    if (index < context.fadeFrom && typeof content === 'string') {
+    const ink = inkOf(index, context);
+    if (ink === undefined && typeof content === 'string') {
       plain += piece;
       continue;
     }
@@ -88,7 +91,7 @@ function words(text: string, key: string, context: RenderContext): ReactNode {
       plain = '';
     }
     out.push(
-      <span key={`w${index}`} className={index < context.fadeFrom ? undefined : FADING}>
+      <span key={`w${index}`} className={ink === undefined ? undefined : COMING} data-ink={ink}>
         {content}
       </span>,
     );
@@ -191,10 +194,9 @@ export function renderInline(
         return <del key={id}>{renderInline((token as Tokens.Del).tokens, id, context)}</del>;
       case 'codespan': {
         const text = (token as Tokens.Codespan).text;
-        const index = context.live ? context.words.count++ : -1;
-        const fade = context.live && index >= context.fadeFrom;
+        const ink = context.live ? inkOf(context.words.count++, context) : undefined;
         const code = (
-          <code key={id} className={fade ? FADING : undefined}>
+          <code key={id} className={ink === undefined ? undefined : COMING} data-ink={ink}>
             {text}
           </code>
         );

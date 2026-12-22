@@ -35,6 +35,8 @@ export interface RoomConversation extends Conversation {
   readonly liveTexts: LiveTexts | null;
   /** A message drawn as it was sent is on its way: work is under way. */
   readonly sending: boolean;
+  /** How many messages the person sent here (`ThreadItems.sends`). */
+  readonly sends: number;
 }
 
 function conversationOf(
@@ -82,6 +84,7 @@ export function useRoomConversation(threadId: string | null): RoomConversation {
     ...conversationOf(threadId, state, loadOlder, retry),
     liveTexts: liveTextsOf(threadId),
     sending: state.sending,
+    sends: state.sends,
   };
 }
 

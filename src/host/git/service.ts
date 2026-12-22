@@ -554,15 +554,18 @@ export class GitService {
    * so does whoever asks within a moment of its end when the folder's tree is followed (each
    * change there, or done here, reads it anew: `#invalidate`). One read of git serves every
    * part that asks at once; a folder nobody follows is read for each one who asks after.
+   * `fresh`: for who asks once and is not told of what comes after (a merge about to take the
+   * folder's work): a read that begins now, never one that may have passed a file just written.
    */
-  async status(folder: string): Promise<GitStatus> {
+  async status(folder: string, fresh = false): Promise<GitStatus> {
     const key = folder.toLowerCase();
     const shared = this.#statusReads.get(key);
-    const fresh =
+    const stands =
+      !fresh &&
       shared !== undefined &&
       (shared.done === null ||
         (this.#tracked.has(key) && Date.now() - shared.done < STATUS_SHARED_MS));
-    if (shared !== undefined && fresh) return shared.read;
+    if (shared !== undefined && stands) return shared.read;
     const entry: { done: number | null; read: Promise<GitStatus> } = {
       done: null,
       read: (async () => {

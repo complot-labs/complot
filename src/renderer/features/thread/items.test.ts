@@ -308,6 +308,24 @@ describe('a message drawn as it is sent', () => {
     expect(own('queued', 'And now?')).toHaveLength(0);
   });
 
+  it('is counted for every view of the conversation, drawn at once or not', async () => {
+    await open('counted');
+    expect(stateOf('counted').sends).toBe(0);
+    await sendDrawn('counted', words, true, async () => {
+      // The view goes to an end that has the message in it.
+      expect(stateOf('counted').sends).toBe(1);
+      expect(own('counted', 'And now?')).toHaveLength(1);
+      return { queuedId: null };
+    });
+    // While a turn runs it is handed to it, or waits in the queue: the view goes to the end too.
+    await sendDrawn('counted', words, false, async () => ({ queuedId: 'q1' }));
+    expect(stateOf('counted').sends).toBe(2);
+    // What anybody else says moves nobody.
+    says('counted', user('u9', 9, 'From elsewhere'));
+    nextFrame();
+    expect(stateOf('counted').sends).toBe(2);
+  });
+
   it('is drawn once at a time: the next one waits its turn', async () => {
     await open('two');
     const one = drawMessage('two', 'One', []);

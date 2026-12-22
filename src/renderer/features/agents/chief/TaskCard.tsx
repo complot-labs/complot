@@ -231,7 +231,7 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
       <>
         {agent !== null && (
           <Button size={28} variant="outline" data-action="retry-task" onClick={() => again(null)}>
-            {s.retry}
+            {s.taskRetry}
           </Button>
         )}
         {others.length > 0 && (

@@ -11,11 +11,13 @@ export const MOTION = {
   submenuDelay: 100,
   /** A toast stays this long, then leaves by itself. */
   toastLife: 4000,
+  /** One that offers something to press (Undo): time to read it, decide and get there. */
+  toastLifeAction: 8000,
   /** A failure stays longer, long enough to be read twice; it leaves by itself too. */
   toastLifeError: 10_000,
   /** While other toasts wait their turn, the one on screen stays only this long. */
   toastLifeBusy: 2000,
-  /** The same for a failure: still long enough to be read once. */
+  /** The same for a failure, or for one with something to press: read once, and reached. */
   toastLifeErrorBusy: 4000,
   /** --dur-toast-exit: a toast is removed after its fade. */
   toastExit: 200,
@@ -29,8 +31,13 @@ export const MOTION = {
   slide: 200,
   /** --dur-swap: a change of section; the one that leaves is put away after it. */
   swap: 180,
-  /** --dur-2: a word of streaming text has finished fading in after this long. */
-  wordFade: 150,
+  /**
+   * An answer being written grows on this beat of the window's pace, thirty-two pictures a second
+   * at most: a quarter of the working sign's, so every fourth one is the sign's own picture.
+   */
+  textBeat: 31.25,
+  /** A word of it stands two beats in each of the two lighter inks it comes in with. */
+  wordInk: 62.5,
   /** Words that change by themselves (the step under way) stand at least this long. */
   calmWords: 420,
   /** One frame of a stepped spinner: 12 frames at 10 fps. */

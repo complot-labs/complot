@@ -74,23 +74,26 @@ interface Live {
 export interface ToastQueueOptions {
   /** How long a toast stays when nothing waits behind it. */
   readonly life?: number;
+  /** The same for one that offers something to press. */
+  readonly actionLife?: number;
   /** The same for a failure. */
   readonly errorLife?: number;
   /** How long a toast stays while others wait behind it. */
   readonly busyLife?: number;
-  /** The same for a failure. */
+  /** The same for a failure, or for one that offers something to press. */
   readonly busyErrorLife?: number;
   readonly exit?: number;
 }
 
 /**
  * One toast is on screen at a time; the rest wait their turn, in the order they came. A toast
- * stays `life` ms of unpaused time (a failure `errorLife`), or only `busyLife` (`busyErrorLife`)
- * while others wait behind it, then fades for `exit` ms and the next takes its place. Closing
+ * stays `life` ms of unpaused time (one with something to press `actionLife`, a failure
+ * `errorLife`), or only `busyLife` (the other two `busyErrorLife`) while others wait behind it, then fades for `exit` ms and the next takes its place. Closing
  * the one on screen brings the next after the fade alone.
  */
 export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
   const life = options.life ?? MOTION.toastLife;
+  const actionLife = options.actionLife ?? MOTION.toastLifeAction;
   const errorLife = options.errorLife ?? MOTION.toastLifeError;
   const busyLife = options.busyLife ?? MOTION.toastLifeBusy;
   const busyErrorLife = options.busyErrorLife ?? MOTION.toastLifeErrorBusy;
@@ -112,6 +115,7 @@ export function createToastQueue(options: ToastQueueOptions = {}): ToastQueue {
   const lifeOf = (entry: ToastEntry): number => {
     const busy = waiting.length > 0;
     if (entry.tone === 'error') return busy ? busyErrorLife : errorLife;
+    if (entry.action !== undefined) return busy ? busyErrorLife : actionLife;
     return busy ? busyLife : life;
   };
 

@@ -50,6 +50,7 @@ import {
   nextPinned,
   type RowLayout,
   type RowRange,
+  startsAt,
   visibleRange,
 } from './pinning';
 import { RequestCard, SettledRequest } from './RequestCard';
@@ -82,8 +83,13 @@ export interface TimelineProps extends ThreadActions {
   readonly liveTexts?: LiveTexts | null;
   /** A turn is running. */
   readonly running: boolean;
-  /** A message the person just sent is on its way: the view goes to it, wherever it was. */
-  readonly sending?: boolean;
+  /** How many messages the person sent here: with each one the view goes to its end, wherever it was. */
+  readonly sends?: number;
+  /**
+   * The view opens at the end each time, as an agent's conversation does. Off (the default), it
+   * opens where the thread was left.
+   */
+  readonly opensAtEnd?: boolean;
   /** What the tool says it is doing right now, in its own words. */
   readonly activity?: string | null;
   /** Whether the text of the tool's thinking can be opened. */
@@ -456,7 +462,8 @@ function TimelineView({
   threadId,
   items,
   running,
-  sending = false,
+  sends = 0,
+  opensAtEnd = false,
   liveTexts,
   activity = null,
   showReasoning = true,
@@ -566,8 +573,8 @@ function TimelineView({
   const layout = layoutNow();
 
   const [range, setRange] = useState<RowWindow>(() => {
-    const saved = memory.anchor;
-    const at = saved === null || memory.pinned ? undefined : indexOf.get(saved.key);
+    const saved = startsAt(memory, opensAtEnd);
+    const at = saved === null ? undefined : indexOf.get(saved.key);
     const first = rows[0]?.key ?? null;
     if (saved !== null && at !== undefined) {
       const top = (layout.tops[at] as number) - saved.offset;
@@ -749,8 +756,8 @@ function TimelineView({
     const view = scroller.current;
     if (view === null) return;
     const current = state.current;
-    const saved = memory.anchor;
-    const at = saved === null || memory.pinned ? undefined : indexOf.get(saved.key);
+    const saved = startsAt(memory, opensAtEnd);
+    const at = saved === null ? undefined : indexOf.get(saved.key);
     if (saved !== null && at !== undefined) {
       const base = origin.current?.offsetTop ?? 0;
       current.pinned = false;
@@ -947,13 +954,18 @@ function TimelineView({
     if (view === null) return;
     state.current.pinned = true;
     state.current.yieldUntil = 0;
+    // Under something else (the room, behind its agent's computer) it goes there as it shows.
+    if (!drawn(view)) return;
     moveTo(view.scrollHeight);
     settle();
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the message is drawn
+  const sentBefore = useRef(sends);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once a message, as it is drawn
   useLayoutEffect(() => {
-    if (sending) jump();
-  }, [sending]);
+    if (sentBefore.current === sends) return;
+    sentBefore.current = sends;
+    jump();
+  }, [sends]);
 
   /** A tick of the map was pressed: its message comes to the top of the view. */
   const goTo = (key: string): void => {

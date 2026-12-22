@@ -33,7 +33,7 @@ vi.mock('../code/state', () => ({
 vi.mock('../code/workbench', () => ({ activeThread: { get: () => null } }));
 vi.mock('../shell/visible', () => ({ useSectionVisible: () => true }));
 
-const { AGAIN_MS, folderState, refresh, watchFolder } = await import('./store');
+const { AGAIN_MS, folderState, refresh, runShip, watchFolder } = await import('./store');
 
 const late = (): Promise<never> =>
   Promise.reject(new RpcError('timeout', 'This is taking too long. Try again.'));
@@ -200,5 +200,30 @@ describe('a worktree the app is making', () => {
   it('is no other folder: one made again for a thread that worked before, one nobody knows', () => {
     expect(folderState(being({ made: undefined })).made).toBeNull();
     expect(folderState(`C:/work/made-${++folders}`).made).toBeNull();
+  });
+});
+
+describe('a commit and push', () => {
+  const facts = { root: null, branch: 'work', pullRequest: null };
+  const next = { action: 'nothing', facts, folder: 'C:/work/sent' };
+  const step = { action: 'commitPush', newBranch: false, facts } as unknown as Parameters<
+    typeof runShip
+  >[1];
+
+  it('counts its thread again when it ends, on screen or not, and also when it failed', async () => {
+    state.answers.clear();
+    state.answers.set('git.nextStep', () => Promise.resolve(next));
+    for (const ship of [
+      () => Promise.resolve({ operationId: 'x', ok: true, error: null, next }),
+      () => Promise.reject(new RpcError('git.failed', 'No')),
+    ]) {
+      state.calls.length = 0;
+      state.answers.set('git.ship', ship);
+      await runShip('C:/work/sent', step, { threadId: 't1' });
+      expect(asked('code.recountChanges')).toBe(1);
+      expect(state.calls.indexOf('code.recountChanges')).toBeGreaterThan(
+        state.calls.indexOf('git.ship'),
+      );
+    }
   });
 });
