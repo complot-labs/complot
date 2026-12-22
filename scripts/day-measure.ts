@@ -318,22 +318,20 @@ async function film(folder: string, body: () => Promise<Seen>): Promise<void> {
   say(`  film: ${pictures.length} pictures in ${folder}`);
 }
 
-/** How long a hand rests on a thing before it presses, and how long the press lasts. */
+/** How long a hand rests on a thing before it presses it. */
 const REACH_MS = 140;
-const HOLD_MS = 70;
 
 /**
- * Presses the middle of something as a hand does: the pointer gets there first, the button is
- * down for a moment. What answers the press itself is seen sooner than what waits for its end.
+ * Presses the middle of something: the pointer gets there first, as a hand does. The button comes
+ * up at once: a hand holds it for about 80 ms more, which whatever waits for the release adds and
+ * whatever answers the press does not. (Held from here, a busy computer holds it far longer.)
  */
 async function press(target: Locator, button: 'left' | 'right' = 'left'): Promise<void> {
   const box = await target.first().boundingBox({ timeout: 10_000 });
   if (box === null) throw new Error('nothing to press');
   await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 24), { steps: 3 });
   await pause(REACH_MS);
-  await page.mouse.down({ button });
-  await pause(HOLD_MS);
-  await page.mouse.up({ button });
+  await Promise.all([page.mouse.down({ button }), page.mouse.up({ button })]);
 }
 
 const key = (combo: string): Promise<void> => page.keyboard.press(combo);
