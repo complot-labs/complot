@@ -269,6 +269,11 @@
     white-space: nowrap;
     pointer-events: none;
     will-change: transform;
+    & > .ui-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   /* ── The pages ────────────────────────────────────────────────────────── */
