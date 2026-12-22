@@ -146,6 +146,19 @@ export default defineDomain('goals', {
       return found;
     };
 
+    /** The same, for one that was added a moment ago: whether it is under git is still being read. */
+    const findProject = async (named: string): Promise<Project> => {
+      try {
+        return projectNamed(named);
+      } catch {
+        for (const id of [...known.keys()]) {
+          await projects.whenDetected(id).catch(() => undefined);
+        }
+        for (const project of await projects.list()) known.set(project.id, project);
+        return projectNamed(named);
+      }
+    };
+
     // ------------------------------------------------------- access to Code
 
     const mayUseCode = (agent: Agent): boolean => access.get(agent.id).on ?? agent.primary;
@@ -355,10 +368,10 @@ export default defineDomain('goals', {
       project,
       changed: (goal) => {
         ctx.emit('changed', goal);
-        const was = states.get(goal.id) ?? 'running';
-        states.set(goal.id, goal.state);
         // Its threads are the person's once it is over, and the chief's again when it goes on.
-        if ((was === 'running') !== (goal.state === 'running')) moreHanded();
+        if (states.get(goal.id) === goal.state) return;
+        states.set(goal.id, goal.state);
+        moreHanded();
       },
       removed: (id) => {
         states.delete(id);
@@ -467,7 +480,7 @@ export default defineDomain('goals', {
           if (asks === null || !mayUseCode(asks)) {
             throw new GoalError('The person has not let you work in Code');
           }
-          const found = projectNamed(named ?? '');
+          const found = await findProject(named ?? '');
           return { kind: 'code', projectId: found.id, name: found.name };
         }
         const others = agents.list().filter((agent) => agent.id !== agentId);
@@ -499,7 +512,7 @@ export default defineDomain('goals', {
           throw new ToolError('The person has not let you work in Code');
         }
         if (input.task === '') throw new ToolError('Say what to do');
-        const found = projectNamed(input.project);
+        const found = await findProject(input.project);
         if (workStore.startedSince(agent.id, Date.now() - 3_600_000) >= CODE_PER_HOUR) {
           throw new ToolError(
             `You started ${CODE_PER_HOUR} threads in the last hour; wait for them before starting more`,
