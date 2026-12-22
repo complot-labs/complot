@@ -4,7 +4,8 @@
  * a question or an approval is answered on its own card, which is where the act leads: nothing
  * is allowed from this list.
  */
-import type { AttentionItem, AttentionKind } from '../../../../shared/agents';
+import { memo } from 'react';
+import type { Agent, AgentStatus, AttentionItem, AttentionKind } from '../../../../shared/agents';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -50,6 +51,41 @@ function act(item: AttentionItem): void {
   openAt(item.agentId, item.threadId, item.itemId);
 }
 
+/** One thing that waits. An agent at work says something many times a second: only its rows draw. */
+const NeedRow = memo(function NeedRow({
+  item,
+  agent,
+  status,
+}: {
+  readonly item: AttentionItem;
+  readonly agent: Agent;
+  readonly status: AgentStatus | undefined;
+}) {
+  const s = useStrings(agentsStrings);
+  // A tool's own question is answered, as its row says: only a permission is reviewed.
+  const question =
+    item.kind === 'approval' &&
+    status?.waitingFor === 'answer' &&
+    status.threadId === item.threadId;
+  return (
+    <li className="nd-row" data-kind={item.kind}>
+      <AgentFace agent={agent} status={status} size={32} hint={false} />
+      <span className="nd-text">
+        <span className="nd-line">
+          <span className="nd-name">{agent.name}</span>
+          <span className="nd-since">
+            <RelativeTime date={item.since} />
+          </span>
+        </span>
+        <p className="nd-ask">{plainLine(item.text)}</p>
+      </span>
+      <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
+        {question ? s.verbAnswer : s[ACTS[item.kind]]}
+      </Button>
+    </li>
+  );
+});
+
 export function NeedsScreen() {
   const s = useStrings(agentsStrings);
   const state = useAgents();
@@ -68,28 +104,13 @@ export function NeedsScreen() {
             {items.map((item) => {
               const agent = agentOf(state, item.agentId);
               if (agent === null) return null;
-              const status = state.statuses[agent.id];
-              // A tool's own question is answered, as its row says: only a permission is reviewed.
-              const question =
-                item.kind === 'approval' &&
-                status?.waitingFor === 'answer' &&
-                status.threadId === item.threadId;
               return (
-                <li key={item.key} className="nd-row" data-kind={item.kind}>
-                  <AgentFace agent={agent} status={status} size={32} hint={false} />
-                  <span className="nd-text">
-                    <span className="nd-line">
-                      <span className="nd-name">{agent.name}</span>
-                      <span className="nd-since">
-                        <RelativeTime date={item.since} />
-                      </span>
-                    </span>
-                    <p className="nd-ask">{plainLine(item.text)}</p>
-                  </span>
-                  <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
-                    {question ? s.verbAnswer : s[ACTS[item.kind]]}
-                  </Button>
-                </li>
+                <NeedRow
+                  key={item.key}
+                  item={item}
+                  agent={agent}
+                  status={state.statuses[agent.id]}
+                />
               );
             })}
           </ul>

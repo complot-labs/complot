@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { isBeingMade, type Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
+import { namedByMessage } from '../../../shared/first-line';
 import { panelCallWords } from '../../../shared/panel/words';
 import type {
   Attachment,
@@ -24,6 +25,7 @@ import type {
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
+import { useSameList, useSteadyProps } from '../../lib/steady';
 import { useStore } from '../../lib/store';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
@@ -100,7 +102,7 @@ import { folderMoves, headName, useFolderHead } from './folder-head';
 import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
-import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
+import { currentItems, liveTextsOf, loadOlder, sendDrawn, useThreadItems } from './items';
 import { useBehind } from './list/base';
 import { ListRow } from './list/ListRow';
 import { readDraft, showIssues, startList, useListOffer } from './list/store';
@@ -108,7 +110,9 @@ import { listStrings } from './list/strings';
 import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
+import { firstMessage, itemsShown } from './prep';
 import { PULL_NEWS } from './pull-news';
+import { StartingConversation } from './StartingConversation';
 import { CodeTimeline } from './services';
 import {
   adopt,
@@ -119,11 +123,12 @@ import {
   screenControls,
   setDraft,
   setView,
+  starting,
   useCodeData,
   type View,
 } from './state';
 import { codeStrings } from './strings';
-import { ThreadHeader } from './ThreadHeader';
+import { StartingHeader, ThreadHeader } from './ThreadHeader';
 import { showTurnChanges } from './TurnChangesDialog';
 import { toolCommandRows, useToolCommands } from './tool-commands';
 import { useTurnTotals } from './turns';
@@ -164,7 +169,10 @@ interface DictatingComposerProps extends Omit<ComposerProps, 'ref' | 'microphone
  * feature's: it is absent while dictation is off. Levels arrive many times a
  * second while recording, so only this part draws again then.
  */
-function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
+const DictatingComposer = memo(function DictatingComposer({
+  handle,
+  ...props
+}: DictatingComposerProps) {
   const dictation = useDictation({ onText: (text) => handle.current?.insertText(text) });
   return (
     <Composer
@@ -174,7 +182,7 @@ function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
       recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
     />
   );
-}
+});
 
 type Words = (typeof codeStrings)['en'];
 
@@ -302,7 +310,10 @@ function Screen({ current }: { readonly current: View }) {
   const thread = threadId === null ? undefined : data.threads.get(threadId);
   const workspace = thread === undefined ? undefined : data.workspaces.get(thread.id);
   const key = thread?.id ?? NEW_DRAFT;
-  const empty = thread === undefined;
+  // From Send until the host made the thread, its first message is drawn in the thread's place.
+  const begun = useStore(starting);
+  const early = current.kind === 'new' && begun?.threadId === null ? begun : null;
+  const empty = thread === undefined && early === null;
   const loaded = useThreadItems(thread?.id ?? null);
 
   // A thread that no longer exists leaves the screen.
@@ -322,7 +333,7 @@ function Screen({ current }: { readonly current: View }) {
     thread === undefined ? (resolved.project?.path ?? null) : folderOf(thread, workspace);
   // One request on several tools: a new thread in a project that is a Git repository.
   const canRunSeveral =
-    thread === undefined && resolved.project !== null && resolved.canWorktree && !resolved.reading;
+    empty && resolved.project !== null && resolved.canWorktree && !resolved.reading;
   const added = useAddedRuns();
   const several = canRunSeveral && added.length > 0;
   // …or one thread for each task of a list. The two do not mix.
@@ -474,7 +485,17 @@ function Screen({ current }: { readonly current: View }) {
       return;
     }
     if (undecided) throw new Error(s.chooseWorkspaceFirst);
-    await sendToThread(thread.id, message.text, message.attachments, message.whenBusy);
+    // At rest, the message is in the conversation and work is under way in the next frame: the
+    // person never looks at an emptied box while the host gets to it.
+    await sendDrawn(thread.id, message, !busy && thread.queued.length === 0, (ids) =>
+      host.call('sessions.send', {
+        threadId: thread.id,
+        text: message.text,
+        attachments: [...message.attachments],
+        whenBusy: message.whenBusy,
+        ...ids,
+      }),
+    );
   };
 
   const onStop = async (): Promise<void> => {
@@ -532,6 +553,7 @@ function Screen({ current }: { readonly current: View }) {
     provider.capabilities.includes('resume')
       ? provider.id
       : null;
+  const threadHere = thread?.id ?? null;
   const commands = useMemo<readonly ComposerCommand[]>(() => {
     // The tool's own commands first, as it reported them; then the app's. A new thread that
     // has not started offers no New thread: it is one already.
@@ -551,8 +573,8 @@ function Screen({ current }: { readonly current: View }) {
           }),
       });
     }
-    if (thread !== undefined) {
-      const id = thread.id;
+    if (threadHere !== null) {
+      const id = threadHere;
       list.push({
         id: 'code.new',
         name: 'new',
@@ -581,15 +603,17 @@ function Screen({ current }: { readonly current: View }) {
       });
     }
     return list;
-  }, [thread, canFork, s, toolCommands, earlierTool, earlierProject, earlierFolder]);
+  }, [threadHere, canFork, s, toolCommands, earlierTool, earlierProject, earlierFolder]);
 
-  const recall = useMemo(
-    () =>
-      loaded.items
-        .filter((item) => item.kind === 'user')
-        .map((item) => item.text)
-        .reverse(),
-    [loaded.items],
+  const recall = useSameList(
+    useMemo(
+      () =>
+        loaded.items
+          .filter((item) => item.kind === 'user')
+          .map((item) => item.text)
+          .reverse(),
+      [loaded.items],
+    ),
   );
 
   // ---------------------------------------------------------------- seam
@@ -687,32 +711,22 @@ function Screen({ current }: { readonly current: View }) {
 
   // ------------------------------------------------------- the timeline
 
-  const lastPending = useRef<{ id: string; item: Item } | null>(null);
+  const lastFirst = useRef<{ id: string; item: Item } | null>(null);
   const listed = useMemo(() => {
     if (thread === undefined) return NO_ITEMS;
-    if (loaded.items.length > 0 || !loaded.loaded) {
-      if (loaded.items.length > 0) lastPending.current = null;
-      return loaded.items;
-    }
-    // The first message waits for the worktree: it is shown where it will be.
-    const pending = workspace?.pending ?? null;
-    if (pending !== null) {
-      lastPending.current = {
-        id: thread.id,
-        item: {
-          id: `pending:${thread.id}`,
-          seq: 0,
-          turnId: null,
-          at: workspace?.activeAt ?? thread.createdAt,
-          kind: 'user',
-          text: pending.text,
-          attachments: pending.attachments,
-        },
-      };
-    }
-    const kept = lastPending.current;
-    return kept !== null && kept.id === thread.id ? [kept.item] : NO_ITEMS;
-  }, [thread, workspace, loaded.items, loaded.loaded]);
+    // The first message, while the conversation does not have it: it waits for the worktree, or
+    // the thread was just made here and is still read. It is shown where it will be.
+    const first = firstMessage(thread, workspace, begun);
+    if (loaded.items.length > 0) lastFirst.current = null;
+    else if (first !== null) lastFirst.current = { id: thread.id, item: first };
+    const kept = lastFirst.current;
+    return itemsShown(loaded.items, kept !== null && kept.id === thread.id ? kept.item : null);
+  }, [thread, workspace, loaded.items, begun]);
+  // Its conversation has it: what was kept to draw it before is let go.
+  const has = begun !== null && begun.threadId === thread?.id && loaded.items.length > 0;
+  useEffect(() => {
+    if (has) starting.set(null);
+  }, [has]);
   // The line that closes a turn counts what changed on disk during it, where that was measured.
   const turnTotals = useTurnTotals(thread?.id ?? null);
   const items = useMemo(() => withMeasuredChanges(listed, turnTotals), [listed, turnTotals]);
@@ -1088,6 +1102,11 @@ function Screen({ current }: { readonly current: View }) {
   const panelOpen = usePanelOpen();
   // A begun conversation: the quiet row under its line says where it runs.
   const place = ((): ComposerPlace | undefined => {
+    if (early !== null) {
+      const { project: owner } = resolved;
+      const at = owner === null ? null : { name: owner.name, folder: owner.path };
+      return { project: at, branch: null };
+    }
     if (thread === undefined) return undefined;
     const projectId =
       workspace?.projectId ?? (thread.scope.kind === 'project' ? thread.scope.projectId : null);
@@ -1114,8 +1133,97 @@ function Screen({ current }: { readonly current: View }) {
     if (event.key === 'Enter') background.current = empty && (event.ctrlKey || event.metaKey);
   };
 
+  // The box under the conversation. The screen is drawn each time the thread says something (it
+  // began, it named itself, it ended); the box only when something it shows is another.
+  const box = useSteadyProps<DictatingComposerProps>({
+    handle: composer,
+    threadId: key,
+    providers: data.providers,
+    providerId: provider?.id ?? null,
+    controls,
+    onControlChange,
+    canSwitchProvider: empty,
+    onProviderChange: ({ providerId, modelId }) => {
+      loadControls(providerId).then((list) => {
+        const model = list.find((control) => control.role === 'model');
+        choices.set((now) => ({
+          ...now,
+          providerId,
+          controls: {
+            ...lastControls[providerId],
+            ...(model === undefined ? {} : { [model.id]: modelId }),
+          },
+        }));
+      }, report);
+    },
+    loadControls,
+    ...(thread === undefined
+      ? {}
+      : {
+          // Another tool's model: the same thread goes on there, in place. While a
+          // turn runs, it finishes first and the thread's line says so.
+          onHandOff: ({ providerId, modelId }: ProviderPick) => {
+            void moveThread(thread.id, providerId, modelId);
+          },
+        }),
+    onOpenProviderSettings: () => openSettings('accounts'),
+    state: preparing ? 'running' : state,
+    started: early !== null || (thread !== undefined && items.length > 0),
+    context: thread?.context ?? null,
+    ...(files === undefined ? {} : { files }),
+    commands,
+    attach: hostAttachSource,
+    recall,
+    initialDraft: draftOf(key),
+    ...(carriedFrom === undefined ? {} : { carriedFrom }),
+    onDraftChange: (draft, owner) => {
+      setDraft(owner, draft);
+      // An edit left empty still has something to give back, and nothing to send.
+      if (owner === key) setHasText(draft !== null && draft.text !== '');
+      if (owner === key && empty) readDraft(draft);
+    },
+    onSend,
+    onStop,
+    ...(strip === undefined ? {} : { contextStrip: strip }),
+    ...(place === undefined ? {} : { place }),
+    ...(canRunSeveral
+      ? {
+          runs: {
+            add:
+              !listOn && added.length < MAX_RUNS - 1
+                ? {
+                    label: runWords.addRun,
+                    tools: runTools,
+                    onAdd: ({ providerId, modelId }: ProviderPick) => {
+                      startingValues(providerId, modelId).then(
+                        (values) => addRun(providerId, values),
+                        report,
+                      );
+                    },
+                  }
+                : undefined,
+            row: (
+              <>
+                {!several && <ListRow />}
+                <RunsRow
+                  runs={added}
+                  tools={runTools}
+                  providers={data.providers}
+                  onError={report}
+                />
+              </>
+            ),
+          },
+        }
+      : {}),
+    autoFocus: true,
+  });
+
   return (
     <div className="code-main" onScrollCapture={onScroll}>
+      {early !== null && (
+        <StartingHeader title={namedByMessage(early.text, early.attachments, language)} />
+      )}
       {thread !== undefined && context !== null && (
         <ThreadHeader
           thread={thread}
@@ -1126,7 +1234,8 @@ function Screen({ current }: { readonly current: View }) {
         />
       )}
       <SidePanelFrame
-        disabled={!hasPanel}
+        // While its thread is being made an open panel has its place already: it fills after.
+        disabled={!hasPanel && (PanelHost === null || early === null)}
         filled={filled}
         panel={PanelHost !== null && context !== null ? <PanelHost context={context} /> : null}
       >
@@ -1208,94 +1317,21 @@ function Screen({ current }: { readonly current: View }) {
                 </>
               )
             }
-            composer={
-              <DictatingComposer
-                handle={composer}
-                threadId={key}
-                providers={data.providers}
-                providerId={provider?.id ?? null}
-                controls={controls}
-                onControlChange={onControlChange}
-                canSwitchProvider={empty}
-                onProviderChange={({ providerId, modelId }) => {
-                  loadControls(providerId).then((list) => {
-                    const model = list.find((control) => control.role === 'model');
-                    choices.set((now) => ({
-                      ...now,
-                      providerId,
-                      controls: {
-                        ...lastControls[providerId],
-                        ...(model === undefined ? {} : { [model.id]: modelId }),
-                      },
-                    }));
-                  }, report);
-                }}
-                loadControls={loadControls}
-                {...(thread === undefined
-                  ? {}
-                  : {
-                      // Another tool's model: the same thread goes on there, in place. While a
-                      // turn runs, it finishes first and the thread's line says so.
-                      onHandOff: ({ providerId, modelId }: ProviderPick) => {
-                        void moveThread(thread.id, providerId, modelId);
-                      },
-                    })}
-                onOpenProviderSettings={() => openSettings('accounts')}
-                state={preparing ? 'running' : state}
-                started={thread !== undefined && items.length > 0}
-                context={thread?.context ?? null}
-                {...(files === undefined ? {} : { files })}
-                commands={commands}
-                attach={hostAttachSource}
-                recall={recall}
-                initialDraft={draftOf(key)}
-                {...(carriedFrom === undefined ? {} : { carriedFrom })}
-                onDraftChange={(draft, owner) => {
-                  setDraft(owner, draft);
-                  // An edit left empty still has something to give back, and nothing to send.
-                  if (owner === key) setHasText(draft !== null && draft.text !== '');
-                  if (owner === key && empty) readDraft(draft);
-                }}
-                onSend={onSend}
-                onStop={onStop}
-                {...(strip === undefined ? {} : { contextStrip: strip })}
-                {...(place === undefined ? {} : { place })}
-                {...(canRunSeveral
-                  ? {
-                      runs: {
-                        add:
-                          !listOn && added.length < MAX_RUNS - 1
-                            ? {
-                                label: runWords.addRun,
-                                tools: runTools,
-                                onAdd: ({ providerId, modelId }: ProviderPick) => {
-                                  startingValues(providerId, modelId).then(
-                                    (values) => addRun(providerId, values),
-                                    report,
-                                  );
-                                },
-                              }
-                            : undefined,
-                        row: (
-                          <>
-                            {!several && <ListRow />}
-                            <RunsRow
-                              runs={added}
-                              tools={runTools}
-                              providers={data.providers}
-                              onError={report}
-                            />
-                          </>
-                        ),
-                      },
-                    }
-                  : {})}
-                autoFocus
-              />
-            }
+            composer={<DictatingComposer {...box} />}
           >
             {/* Files dropped anywhere on the chat go to its composer. */}
             <ChatDrop composer={composer} />
+            {early !== null && (
+              <StartingConversation
+                begun={early}
+                activity={stepWords(
+                  s,
+                  resolved.workspace === 'worktree' && !resolved.reading ? 'worktree' : 'tool',
+                  provider?.name ?? '',
+                  false,
+                )}
+              />
+            )}
             {thread !== undefined && <ThreadFind threadId={thread.id} />}
             {thread !== undefined && timeline !== null && (
               // The list holds an answer's text as of its last change; what was written since
@@ -1311,7 +1347,7 @@ function Screen({ current }: { readonly current: View }) {
                     key={thread.id}
                     threadId={thread.id}
                     items={items}
-                    running={busy}
+                    running={busy || loaded.sending}
                     activity={making}
                     cwd={workspace?.folder ?? thread.cwd}
                     hasOlder={loaded.hasOlder}

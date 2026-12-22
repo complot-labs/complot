@@ -206,6 +206,19 @@ describe('item changes where text that only grows stays out of the list', () => 
     ).toEqual(['u1', 't2', 't3']);
   });
 
+  it('moves a message drawn as it was sent behind what the host put before it', () => {
+    // The window guessed the place after the last item; a line of the host's took that place.
+    const items = [user('u1', 1, 'Hello'), user('mine', 2, 'And now?')];
+    const ops: ItemOp[] = [
+      { op: 'add', item: text('line', 2, 'Goes on with another tool') },
+      { op: 'add', item: user('mine', 3, 'And now?') },
+      { op: 'add', item: text('t1', 4, 'Now this') },
+    ];
+    const ids = ['u1', 'line', 'mine', 't1'];
+    expect(mergeItemOps(items, ops, createLiveTexts()).map((item) => item.id)).toEqual(ids);
+    expect(applyItemOps(items, ops).map((item) => item.id)).toEqual(ids);
+  });
+
   it('changes the list once when the reader says the grown words read as another row', () => {
     const items = [user('u1', 1, 'Hello'), text('t1', 2, 'Short')];
     const live = createLiveTexts();

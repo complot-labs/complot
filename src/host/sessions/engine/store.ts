@@ -403,6 +403,10 @@ export class SessionStore {
 
   // --------------------------------------------------------------- turns
 
+  hasTurn(id: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM sessions_turns WHERE id = ?').get(id) !== undefined;
+  }
+
   insertTurn(turn: TurnRecord): void {
     this.#db
       .prepare(

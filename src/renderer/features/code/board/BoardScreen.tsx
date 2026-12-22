@@ -1,5 +1,13 @@
 import './board.css';
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { isBeingMade } from '../../../../shared/code';
 import { blockedReason, type PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
@@ -93,6 +101,9 @@ export function BoardScreen() {
   const projectOf = (line: Line): Project | undefined =>
     projects.get(projectIdOf(line.thread, line.workspace) ?? '');
 
+  // One function for every line and every drawing, so a line draws for what is its own.
+  const onAsk = useCallback((threadId: string, on: boolean) => setChosen(on ? threadId : null), []);
+  const onAnswered = useCallback(() => setChosen(undefined), []);
   const line = (entry: Line): ReactNode => (
     <ThreadLine
       key={entry.thread.id}
@@ -102,9 +113,9 @@ export function BoardScreen() {
       asking={entry.need === 'ask' && open === entry.thread.id}
       // Keys answer only the question the person opened themselves.
       keyboard={chosen === entry.thread.id}
-      onAsk={(on) => setChosen(on ? entry.thread.id : null)}
-      onAnswered={() => setChosen(undefined)}
-      onConnect={() => setConnecting(entry.thread.id)}
+      onAsk={onAsk}
+      onAnswered={onAnswered}
+      onConnect={setConnecting}
     />
   );
   useEffect(() => boardAim.set(false), []);
@@ -415,12 +426,12 @@ interface ThreadLineProps {
   /** Its question is open under it. */
   readonly asking: boolean;
   readonly keyboard: boolean;
-  readonly onAsk: (open: boolean) => void;
+  readonly onAsk: (threadId: string, open: boolean) => void;
   readonly onAnswered: () => void;
-  readonly onConnect: () => void;
+  readonly onConnect: (threadId: string) => void;
 }
 
-function ThreadLine({
+const ThreadLine = memo(function ThreadLine({
   line,
   title,
   project,
@@ -488,8 +499,8 @@ function ThreadLine({
               hosted={project?.git.repo != null}
               asking={asking}
               lifts={lifts > Date.now() ? lifts : null}
-              onAsk={onAsk}
-              onConnect={onConnect}
+              onAsk={(on) => onAsk(thread.id, on)}
+              onConnect={() => onConnect(thread.id)}
             />
           }
         />
@@ -524,7 +535,7 @@ function ThreadLine({
       </div>
     </ContextMenu>
   );
-}
+});
 
 interface ActsProps {
   readonly line: Line;

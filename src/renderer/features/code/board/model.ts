@@ -285,6 +285,39 @@ export function boardOf(input: BoardInput): Board {
   };
 }
 
+/** Every part of the line as it was; its step is made anew each time, so it goes by what it says. */
+const sameLine = (old: Line, line: Line): boolean =>
+  (Object.keys(line) as (keyof Line)[]).every(
+    (part) =>
+      Object.is(old[part], line[part]) ||
+      (part === 'step' && JSON.stringify(old.step) === JSON.stringify(line.step)),
+  );
+
+/**
+ * The new board made of the lines there were, wherever one says what it said: a line is drawn
+ * again when something of its own changed, not when another thread spoke.
+ */
+export function keepLines(before: Board | null, board: Board): Board {
+  if (before === null) return board;
+  const known = new Map<string, Line>();
+  for (const list of [before.needs, before.ready, before.pull, before.working, before.merged]) {
+    for (const line of list) known.set(line.thread.id, line);
+  }
+  const keep = (lines: readonly Line[]): readonly Line[] =>
+    lines.map((line) => {
+      const old = known.get(line.thread.id);
+      return old !== undefined && sameLine(old, line) ? old : line;
+    });
+  return {
+    ...board,
+    needs: keep(board.needs),
+    ready: keep(board.ready),
+    pull: keep(board.pull),
+    working: keep(board.working),
+    merged: keep(board.merged),
+  };
+}
+
 // ---------------------------------------------------------------------- next
 
 /** Where the person was in the order of what waits, so a skipped one is not met again at once. */

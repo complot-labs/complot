@@ -123,6 +123,7 @@ export default defineDomain('code', {
           controls: v.stringMap(p.controls ?? {}, 'controls'),
           firstMessage: text,
           attachments: v.attachments(p.attachments ?? []),
+          ...(p.drawn === undefined || p.drawn === null ? {} : { drawn: v.drawn(p.drawn) }),
           ...(p.accountHome === undefined || p.accountHome === null
             ? {}
             : { accountHome: idSegment(p.accountHome, 'accountHome') }),
