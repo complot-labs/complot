@@ -10,9 +10,10 @@
 
 @layer components {
   /*
-   * While the cards show, the conversation (its messages, the box and its row, "Jump to latest",
-   * the ticks) is centred in the room left of them. It moves there in one calm motion when the
-   * cards come or go; when the area itself changes size (the side panel, the window) it takes its
+   * Beside the cards, the conversation (its messages, the box and its row, "Jump to latest", the
+   * ticks) is centred in the room left of them. It moves there in one calm motion, and only when
+   * the person does something (`useBeside`): cards that come or go by themselves in the middle of
+   * a turn move nothing, they have their margin either way. When the area itself changes size (the side panel, the window) it takes its
    * place at once, with the layout, instead of gliding after it. What moves is what carries the
    * transition: a length animated on the stage restyled every message in it on every frame. And
    * all of it moves by `translate` or `transform`, which run together away from the page's own
@@ -39,7 +40,7 @@
     }
   }
   /* Half the room of the cards, to the left: the empty room at both sides is even. */
-  .code-stage:has(> .env-float) .th-stage:not([data-empty]) {
+  .code-stage[data-env-beside] .th-stage:not([data-empty]) {
     & :is(.th-col, .th-map),
     & > .th-dock:not([data-travel]) {
       translate: calc((264px + var(--scrollbar) + var(--space-12) + var(--space-16)) / -2) 0;

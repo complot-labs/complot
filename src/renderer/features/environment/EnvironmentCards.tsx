@@ -141,6 +141,25 @@ export function useEnvironmentShown(): boolean {
 }
 
 /**
+ * Whether the conversation stands in the middle of the room left of the cards, instead of in the
+ * middle of its area. The margin holds the cards either way, so nothing makes it move when they
+ * come or go by themselves, in the middle of what is being read: it takes its place when the
+ * person does something that moves the view anyway (opens the thread, sends a message) or asks
+ * for it (the switch, the side panel), and keeps it until the next time.
+ */
+function useBeside(threadId: string, place: boolean, shown: boolean): boolean {
+  const { items, loaded } = useThreadItems(threadId);
+  const sent = useMemo(() => items.findLast((item) => item.kind === 'user')?.id ?? null, [items]);
+  const moment = `${threadId} ${place} ${sent ?? ''}`;
+  const kept = useRef({ moment: '', settled: false, beside: false });
+  if (kept.current.moment !== moment || !kept.current.settled) {
+    // Until its conversation is read, what the thread has to say is still coming.
+    kept.current = { moment, settled: loaded, beside: shown };
+  }
+  return kept.current.beside;
+}
+
+/**
  * The thread's environment as a short column of separate floating cards over the right margin
  * of the conversation: what it changed, who works in it, what it keeps running. Where it runs is
  * under the message box and how much it changed beside the Git button: neither is said again.
@@ -152,6 +171,13 @@ export function EnvironmentCards({ context }: { readonly context: ThreadContext 
   const place = useEnvironmentShown();
   const shown = useSomethingToSay(context) && place;
   const anchor = useRef<HTMLSpanElement>(null);
+  const beside = useBeside(context.threadId, place, shown);
+  useLayoutEffect(() => {
+    const stage = anchor.current?.parentElement;
+    if (stage == null) return;
+    stage.toggleAttribute('data-env-beside', beside);
+    return () => stage.removeAttribute('data-env-beside');
+  }, [beside]);
   useLayoutEffect(() => {
     const stage = anchor.current?.parentElement;
     if (stage == null) return;
