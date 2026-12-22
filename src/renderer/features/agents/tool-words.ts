@@ -601,8 +601,7 @@ export function withoutAskedStep(items: readonly Item[]): readonly Item[] {
       hidden.add(at);
       return;
     }
-    if (item.kind !== 'request') return;
-    if (item.request.type !== 'approval' || item.request.state !== 'pending') return;
+    if (item.kind !== 'request' || item.request.state !== 'pending') return;
     for (let before = at - 1; before >= 0; before--) {
       const earlier = items[before];
       if (earlier?.kind === 'request') break;

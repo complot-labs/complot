@@ -15,6 +15,7 @@ import { ScrollArea } from '../../../ui/ScrollArea';
 import { isPanelOpen, shell, useHeaderNames } from '../../shell';
 import { AgentFace } from '../AgentFace';
 import { fail } from '../actions';
+import { tryAgainFrom } from '../again';
 import { openStage } from '../stage/stage';
 import { agentOf, focusDetails, selectAgent, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
@@ -29,6 +30,7 @@ const ACTS = {
   proposal: 'verbReview',
   routinePaused: 'needsOpen',
   signedOut: 'needsOpen',
+  failed: 'needsAgain',
 } as const satisfies Record<AttentionKind, keyof AgentsStrings>;
 
 function act(item: AttentionItem): void {
@@ -48,7 +50,30 @@ function act(item: AttentionItem): void {
     if (!isPanelOpen()) shell.togglePanel();
     return;
   }
+  if (item.kind === 'failed' && item.threadId !== null) {
+    const { agentId, threadId } = item;
+    // Where there is nothing to repeat, its room says what happened.
+    void tryAgainFrom(agentId, threadId)
+      .then((tried) => {
+        if (!tried) see(item);
+      })
+      .catch(fail);
+    return;
+  }
+  see(item);
+}
+
+/** The place where it is: the conversation at that card, or at the turn that failed. */
+function see(item: AttentionItem): void {
   openAt(item.agentId, item.threadId, item.itemId);
+}
+
+/** Its own words: that a page is asked for is what its act says. */
+function wordsOf(item: AttentionItem): string {
+  const said = plainLine(item.text);
+  if (item.kind !== 'takeOver') return said;
+  const at = said.indexOf(': ');
+  return at < 0 ? said : said.slice(at + 2);
 }
 
 /** One thing that waits. An agent at work says something many times a second: only its rows draw. */
@@ -70,15 +95,16 @@ const NeedRow = memo(function NeedRow({
   return (
     <li className="nd-row" data-kind={item.kind}>
       <AgentFace agent={agent} status={status} size={32} hint={false} />
-      <span className="nd-text">
+      {/* The words lead to where it is; the act answers it. */}
+      <button type="button" className="nd-text" onClick={() => see(item)}>
         <span className="nd-line">
           <span className="nd-name">{agent.name}</span>
           <span className="nd-since">
             <RelativeTime date={item.since} />
           </span>
         </span>
-        <p className="nd-ask">{plainLine(item.text)}</p>
-      </span>
+        <span className="nd-ask">{wordsOf(item)}</span>
+      </button>
       <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
         {question ? s.verbAnswer : s[ACTS[item.kind]]}
       </Button>

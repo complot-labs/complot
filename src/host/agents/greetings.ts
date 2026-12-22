@@ -1775,7 +1775,10 @@ export function presenceSources(h: SourceHost) {
         chiefThreadId: chief.mainThreadId,
         agents: agents.map((agent) => ({ id: agent.id, name: agent.name })),
         states,
-        attention: h.attention(),
+        // A failed turn is no ask: the greeting has its own facts for what failed.
+        attention: h
+          .attention()
+          .flatMap(({ kind, ...item }) => (kind === 'failed' ? [] : [{ ...item, kind }])),
         threads: all,
         projects: known.map((project) => ({ id: project.id, name: project.name })),
         failedRuns: failedRuns(h.db, now - FAILED_WITHIN),

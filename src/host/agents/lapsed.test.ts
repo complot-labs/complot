@@ -220,3 +220,25 @@ describe('an agent that was asking when the app closed', () => {
     expect(passed).toContain(threadId);
   }, 45_000);
 });
+
+describe('an agent whose turn had failed when the app closed', () => {
+  it('is still failed, says why, and is counted among what waits', async () => {
+    const first = await makeCore({ clock: new FakeClock(START) });
+    const agent = await first.core.create(draft('Scout'));
+    await first.say(agent.id, 'fail on purpose');
+    await until(() => first.core.status.get(agent.id)?.state === 'failed');
+    const why = first.core.status.get(agent.id)?.error;
+    expect(why).toBeTruthy();
+    const said = first.core.attention().items;
+    expect(said).toMatchObject([{ kind: 'failed', agentId: agent.id }]);
+
+    const second = await reopen(first);
+    expect(second.core.status.get(agent.id)).toMatchObject({ state: 'failed', error: why });
+    // The same thing, in the same place: what the person saw before the app closed.
+    expect(second.core.attention().items).toEqual(said);
+    // A turn that goes well ends it.
+    await second.say(agent.id, 'hello');
+    await until(() => second.core.status.get(agent.id)?.state !== 'failed');
+    expect(second.core.attention().items).toEqual([]);
+  }, 45_000);
+});

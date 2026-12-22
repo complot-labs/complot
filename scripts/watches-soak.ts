@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { addOnItsOwn } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 import { machineLoad, round } from './lib/measure.ts';
 import { leagueTools, scoreSwitch, serveLive } from './lib/standin-live.ts';
@@ -355,7 +356,7 @@ async function addWatches(p: Page): Promise<void> {
   await idle(p);
   await detailsOpen(p);
   await section(p, 'watches');
-  await p.locator('[data-action="new-watch"]').click();
+  await addOnItsOwn(p, 'event');
   const form = p.locator('[data-form="watch"]');
   const which = form.getByRole('button', { name: 'App', exact: true });
   if ((await which.count()) > 0) {

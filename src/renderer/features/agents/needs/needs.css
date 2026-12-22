@@ -50,6 +50,13 @@
     flex-direction: column;
     gap: 1px;
     min-width: 0;
+    border-radius: var(--r-sm);
+    text-align: start;
+    cursor: default;
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
   }
   .nd-line {
     display: flex;
@@ -72,7 +79,6 @@
   }
   .nd-ask {
     display: -webkit-box;
-    margin: 0;
     overflow: hidden;
     color: var(--text-2);
     font-size: var(--type-ui);
@@ -80,6 +86,10 @@
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    /* What failed is said in the ink every failure has, as on its row. */
+    [data-kind="failed"] & {
+      color: var(--bad);
+    }
   }
   .nd-row > .ui-button {
     flex: none;

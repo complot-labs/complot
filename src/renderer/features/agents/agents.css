@@ -316,6 +316,18 @@
       outline-offset: var(--focus-off);
     }
   }
+  /* The ready teams stand in the middle as everything here does, each one thing to press. */
+  .ag-first .gl-teams {
+    gap: var(--space-8);
+    max-width: 560px;
+  }
+  .ag-first .gl-team {
+    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    background: var(--fill-1);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
   .ag-start-text {
     display: flex;
     flex-direction: column;
@@ -591,7 +603,8 @@
   /* What the agent is told, in the panel and in the form: room for a few lines before it scrolls. */
   .ag-section > .ui-textarea,
   .ag-make-more + .ui-textarea {
-    min-height: calc(var(--type-ui-line) * 4 + var(--space-12));
+    min-height: calc(var(--type-ui-line) * 4 + 2 * var(--space-12));
+    padding: var(--space-12) var(--space-16);
   }
   .ag-make-runs {
     display: flex;
@@ -767,7 +780,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: center;
     gap: var(--space-8);
     width: 100%;
     max-width: 560px;
@@ -1045,7 +1058,10 @@
       padding-inline-end: 0;
       background: none;
     }
-    & .ab-bubble > .th-prose > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote) {
+    &
+      .ab-bubble
+      > .th-prose
+      > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote):not(:has(img, video)) {
       max-width: calc(640px - 2 * var(--space-12));
     }
     & > .ab-meta {
@@ -1162,12 +1178,23 @@
         max-width: none;
       }
     }
+    /* It stays beside its name while both fit; the time follows it wherever it stands. */
+    .ab-work .th-row:has(> .th-row-target),
+    .ab-aside-body .th-row:has(> .th-row-target) {
+      position: relative;
+      padding-inline-start: calc(var(--icon) + var(--space-6));
+      & > .th-row-lead {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: var(--th-row-h);
+      }
+    }
     .ab-work .th-row > .th-row-target,
     .ab-aside-body .th-row > .th-row-target {
-      order: 1;
-      flex: 1 0 100%;
+      flex: 0 1 auto;
+      max-width: calc(100% - var(--space-48));
       margin-inline-start: 0;
-      padding-inline-start: calc(var(--icon) + var(--space-6));
       white-space: nowrap;
       & > i {
         display: none;
@@ -1225,6 +1252,11 @@
   /* Notices, requests, footers: the timeline's own rows, in line with the bubbles. */
   .ab-inset {
     padding-inline-start: var(--ab-gutter);
+    padding-top: var(--space-8);
+  }
+  /* What a turn made stands where its words do, a picture among them or a clip under them. */
+  .ab-made {
+    padding-inline-start: calc(var(--ab-gutter) + var(--space-12));
     padding-top: var(--space-8);
   }
   .ab-with-action {
@@ -1566,8 +1598,23 @@
     padding-inline: var(--space-4);
   }
   /* A turn that failed: why, in the explaining ink (it is read to act on: Retry). */
-  .ab-failure .th-footer-part {
-    color: var(--text-2);
+  /* How a turn ended badly, as in Code: its mark on the glyphs' edge, its word in the state's ink. */
+  .ab-failure {
+    margin-inline-start: var(--space-12);
+    & .th-footer-retry {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-4);
+      margin-inline-start: var(--space-6);
+      border-radius: var(--r-xs);
+      color: var(--text);
+      font-weight: var(--weight-medium);
+      cursor: default;
+      &:focus-visible {
+        outline: var(--focus-w) solid var(--focus);
+        outline-offset: var(--focus-off);
+      }
+    }
   }
   /* What ended and why, then Start again and when, which keep the first line's end. */
   .ab-ended-main {

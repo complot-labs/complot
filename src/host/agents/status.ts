@@ -77,10 +77,21 @@ export interface StatusSources {
   /** The app's words, in the person's language now. */
   words(): AbilityWords;
   /**
-   * Whether a conversation's failed turn (`null`: not known since the start) was a task the
-   * chief of staff handed out: the chief's card holds that failure, not the agent's state.
+   * Whether a conversation's failed turn (`null`: not known) was a task of the chief of staff's
+   * that is no longer this agent's to answer for: its plan follows it, or it was handed on.
    */
   chiefsFailure?(agentId: string, threadId: string, turnId: string | null): boolean;
+  /** The failed turn a conversation ends in, read from what is kept: known again after a restart. */
+  lastFailure?(threadId: string): TurnFailure | null;
+}
+
+/** The failed turn a conversation ends in. */
+export interface TurnFailure {
+  readonly turnId: string | null;
+  /** The end of that turn in the conversation. */
+  readonly itemId: string;
+  readonly at: number;
+  readonly error: string | null;
 }
 
 interface Activity {
@@ -100,9 +111,8 @@ export class StatusTracker {
   readonly #emit: (status: AgentStatus) => void;
   readonly #last = new Map<string, string>();
   readonly #activity = new Map<string, Activity>();
-  readonly #errors = new Map<string, string>();
-  /** The turn a conversation last failed in, while it is the last turn. */
-  readonly #failedTurns = new Map<string, string>();
+  /** The turn a conversation last failed in, while it is the last turn; `null`: none is kept. */
+  readonly #failures = new Map<string, TurnFailure | null>();
   /** The conversations whose tool asks the person a question right now, by the request's item. */
   readonly #asks = new Map<string, string>();
 
@@ -152,16 +162,14 @@ export class StatusTracker {
       } else if (item.kind === 'turnEnd') {
         this.#activity.delete(threadId);
         this.#asks.delete(threadId);
-        if (item.summary.status === 'failed' && item.summary.error !== null) {
-          this.#errors.set(threadId, item.summary.error);
-        } else {
-          this.#errors.delete(threadId);
-        }
-        if (item.summary.status === 'failed' && item.turnId !== null) {
-          this.#failedTurns.set(threadId, item.turnId);
-        } else {
-          this.#failedTurns.delete(threadId);
-        }
+        if (item.summary.status === 'failed') {
+          this.#failures.set(threadId, {
+            turnId: item.turnId,
+            itemId: item.id,
+            at: item.at,
+            error: item.summary.error,
+          });
+        } else this.#failures.delete(threadId);
         changed = true;
       }
     }
@@ -170,14 +178,22 @@ export class StatusTracker {
 
   forgetThread(threadId: string): void {
     this.#activity.delete(threadId);
-    this.#errors.delete(threadId);
-    this.#failedTurns.delete(threadId);
+    this.#failures.delete(threadId);
     this.#asks.delete(threadId);
+  }
+
+  /** The failed turn a conversation ends in, while it is its last. */
+  failureOf(threadId: string): TurnFailure | null {
+    const known = this.#failures.get(threadId);
+    if (known !== undefined) return known;
+    const kept = this.#sources.lastFailure?.(threadId) ?? null;
+    this.#failures.set(threadId, kept);
+    return kept;
   }
 
   /** What the conversation's last failed turn said, while it is the last turn. */
   errorOf(threadId: string): string | null {
-    return this.#errors.get(threadId) ?? null;
+    return this.#failures.get(threadId)?.error ?? null;
   }
 
   forget(agentId: string): void {
@@ -215,7 +231,7 @@ export class StatusTracker {
       threads.find(
         (t) =>
           t.state === 'failed' &&
-          s.chiefsFailure?.(agentId, t.id, this.#failedTurns.get(t.id) ?? null) !== true,
+          s.chiefsFailure?.(agentId, t.id, this.failureOf(t.id)?.turnId ?? null) !== true,
       ) ?? null;
     const unread = threads.find((t) => t.unread) ?? null;
     const base: AgentStatus = {
@@ -241,7 +257,7 @@ export class StatusTracker {
         : {
             failed: true,
             threadId: failedThread.id,
-            error: this.#errors.get(failedThread.id) ?? null,
+            error: this.failureOf(failedThread.id)?.error ?? null,
           };
     if (agent.paused) return { ...base, ...failure, state: 'paused' };
     if (question !== null) {

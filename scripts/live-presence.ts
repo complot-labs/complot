@@ -31,7 +31,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { openRuns, panelTab } from './lib/agent-moves.ts';
+import { addOnItsOwn, openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -694,7 +694,7 @@ try {
   await page
     .locator('[data-section="routines"]')
     .evaluate((e) => e.scrollIntoView({ block: 'start' }));
-  await page.locator('[data-action="new-routine"]').click();
+  await addOnItsOwn(page, 'time');
   const routineForm = page.locator('.ag-routine-form');
   await routineForm.locator('input').first().fill('Nightly export');
   await routineForm.locator('textarea').fill('Check the nightly export and fail if it is missing.');

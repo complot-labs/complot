@@ -489,6 +489,35 @@ describe('agents', () => {
     expect(routines()).toBe('Desactivado para este agente');
   });
 
+  it('says the chief’s job in the new language, unless the person wrote another', async () => {
+    const { core, settings } = await setup();
+    const chief = await core.createPrimary({ providerId: 'demo', controls: {}, name: null });
+    expect(chief.role).toBe('Leads the team');
+    settings.language = 'es';
+    core.languageChanged();
+    expect(core.require(chief.id).role).toBe('Dirige al equipo');
+    expect(core.require(chief.id).instructions).not.toBe(chief.instructions);
+    // What a person wrote is theirs, whatever the language.
+    await core.update(chief.id, {
+      name: null,
+      role: 'Runs my week',
+      color: null,
+      faceSeed: null,
+      instructions: null,
+      providerId: null,
+      controls: null,
+      browserMode: null,
+      tools: null,
+      folders: null,
+      pinned: null,
+    });
+    const told = core.require(chief.id).instructions;
+    settings.language = 'en';
+    core.languageChanged();
+    expect(core.require(chief.id).role).toBe('Runs my week');
+    expect(core.require(chief.id).instructions).not.toBe(told);
+  });
+
   it('keeps connected-app secrets sealed and grants apps per agent', async () => {
     const { core, harness } = await setup();
     const agent = await core.create(draft('Planner'));

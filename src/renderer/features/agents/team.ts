@@ -62,7 +62,15 @@ export interface TeamState {
 
 const NOTHING_WAITS: AttentionList = {
   items: [],
-  counts: { question: 0, approval: 0, takeOver: 0, proposal: 0, routinePaused: 0, signedOut: 0 },
+  counts: {
+    question: 0,
+    approval: 0,
+    takeOver: 0,
+    proposal: 0,
+    routinePaused: 0,
+    signedOut: 0,
+    failed: 0,
+  },
 };
 
 export const teamStore = createStore<TeamState>({

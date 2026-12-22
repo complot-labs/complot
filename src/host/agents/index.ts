@@ -851,12 +851,13 @@ export default defineDomain('agents', {
           const zone = strOrNull(p.timeZone, 'timeZone', 64);
           const probe = core.previewProbe(obj(p.schedule, 'schedule'), zone);
           const now = Date.now();
+          const routineId = strOrNull(p.routineId ?? null, 'routineId', 128);
           return {
             times: upcoming(
               probe.schedule,
               probe.timeZone,
               now,
-              now,
+              core.anchorOf(routineId, probe) ?? now,
               int(p.count ?? 5, 'count', 1, 50),
             ),
             timeZone: probe.timeZone,

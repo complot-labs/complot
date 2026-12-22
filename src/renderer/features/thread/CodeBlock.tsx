@@ -77,12 +77,18 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
   const language = languageOf(info);
   const named = languageLabel(language);
   const [wrap, setWrap] = useState(false);
+  // Where it starts wrapped, that is how it is here and says nothing at rest.
+  const [starts, setStarts] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // In a bubble there is no room to scroll sideways and a long line was cut at the bubble's
   // edge: there, code starts wrapped. The toggle still turns it off.
   const block = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (block.current?.closest('.ab-bubble, .th-user-bubble') != null) setWrap(true);
+    const bubble = block.current?.closest('.ab-bubble, .th-user-bubble') ?? null;
+    // An answer that reads as a page has the column (`data-long`): its code scrolls, as in Code.
+    if (bubble === null || bubble.closest('[data-long]') !== null) return;
+    setWrap(true);
+    setStarts(true);
   }, []);
   const [lines, setLines] = useState<HighlightLines | null>(() =>
     open ? null : (highlighted(language, code) ?? null),
@@ -127,6 +133,7 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
             icon="wrap-text"
             size={24}
             pressed={wrap}
+            data-changed={wrap !== starts ? '' : undefined}
             tooltipSide="top"
             onClick={() => setWrap((value) => !value)}
           />
