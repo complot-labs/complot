@@ -3,6 +3,9 @@ import type { Project } from '../../../../shared/projects';
 import type { Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { MenuItem, MenuSeparator } from '../../../ui/Menu';
+import { fromChat } from '../../desk/actions';
+import { canGoToTerminal } from '../../desk/from-chat';
+import { deskStrings } from '../../desk/strings';
 import {
   archiveThreads,
   copyBranch,
@@ -29,6 +32,7 @@ export interface ThreadMenuProps {
 /** What can be done with a thread, for its context menu and its overflow menu alike. */
 export function ThreadMenuItems({ thread, workspace, together }: ThreadMenuProps) {
   const s = useStrings(codeStrings);
+  const d = useStrings(deskStrings);
   if (together.length > 1) {
     return (
       <>
@@ -63,6 +67,11 @@ export function ThreadMenuItems({ thread, workspace, together }: ThreadMenuProps
       >
         {thread.unread ? s.markRead : s.markUnread}
       </MenuItem>
+      {canGoToTerminal(thread, workspace) && (
+        <MenuItem icon="square-terminal" onSelect={() => void fromChat(thread.id)}>
+          {d.continueInTerminal}
+        </MenuItem>
+      )}
       {(branch !== null || folder !== null) && <MenuSeparator />}
       {branch !== null && (
         <MenuItem icon="git-branch" onSelect={() => copyBranch(branch)}>

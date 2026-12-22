@@ -1,5 +1,7 @@
 import { agentsShortcuts } from '../features/agents/shortcuts';
 import { codeShortcuts } from '../features/code/shortcuts';
+import { deskGridShortcuts } from '../features/desk/grid/shortcuts';
+import { deskShortcuts } from '../features/desk/shortcuts';
 import { dockShortcuts } from '../features/dock/shortcuts';
 import { settingsShortcuts } from '../features/settings/shortcuts';
 import { shellShortcuts } from '../features/shell/shortcuts';
@@ -17,6 +19,9 @@ export const shortcuts = {
   ...voiceShortcuts,
   ...agentsShortcuts,
   ...codeShortcuts,
+  // Before the side panel's: where the keys are in the grid, they are the grid's.
+  ...deskGridShortcuts,
+  ...deskShortcuts,
   ...dockShortcuts,
   ...shipShortcuts,
 } satisfies Record<string, ShortcutDefinition>;
