@@ -562,11 +562,15 @@ export const agentsStrings = defineStrings({
     // Settings section
     // Settings › Agents: a card per thing, a few words per row, the unit beside the number.
     // The sentence that says exactly what a row does is its tooltip.
+    settingsNew: 'New agents',
+    settingsNewLast: 'Last one used',
+    settingsNotices: 'Notices',
+    settingsSpeaksTip: 'When the chief of staff greets you by itself. Each greeting is one turn.',
     settingsRoutines: 'Routines',
     settingsCatchUp: 'Catch up missed runs',
     settingsCatchUpTip:
       'A run missed while the app was closed or the computer slept happens once, late',
-    settingsMemory: 'Memory',
+    settingsMemory: 'What agents remember',
     settingsBudget: 'Per session',
     settingsBudgetUnit: 'characters',
     settingsBudgetTip: 'How much of what an agent remembers a session starts with',
@@ -1150,11 +1154,15 @@ export const agentsStrings = defineStrings({
     folderRemove: 'Quitar la carpeta',
     folderChoose: 'Elegir una carpeta',
 
+    settingsNew: 'Agentes nuevos',
+    settingsNewLast: 'El último usado',
+    settingsNotices: 'Avisos',
+    settingsSpeaksTip: 'Cuándo saluda por su cuenta el jefe de gabinete. Cada saludo es un turno.',
     settingsRoutines: 'Rutinas',
     settingsCatchUp: 'Recuperar ejecuciones perdidas',
     settingsCatchUpTip:
       'Una ejecución perdida con la aplicación cerrada o el equipo en reposo ocurre una vez, tarde',
-    settingsMemory: 'Memoria',
+    settingsMemory: 'Lo que recuerdan los agentes',
     settingsBudget: 'Por sesión',
     settingsBudgetUnit: 'caracteres',
     settingsBudgetTip: 'Cuánto de lo que recuerda un agente recibe una sesión al empezar',
@@ -1172,7 +1180,7 @@ export const agentsStrings = defineStrings({
     settingsTasksAtOnce: 'Encargos por agente',
     settingsTasksUnit: 'a la vez',
     settingsTasksTip: 'Encargos que el jefe de gabinete puede tener abiertos con un mismo agente',
-    settingsCheckIns: 'Avisos',
+    settingsCheckIns: 'Recordatorios',
     settingsCheckInsTip: 'El jefe de gabinete avisa cuando algo lleva tiempo esperando respuesta',
     settingsCheckInMinutes: 'Avisar tras',
     settingsCheckInTip: 'Cuánto espera algo antes de que el jefe de gabinete avise',
