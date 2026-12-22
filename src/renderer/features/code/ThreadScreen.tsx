@@ -809,6 +809,7 @@ function Screen({ current }: { readonly current: View }) {
                 },
               }
             : {}),
+          onOpenPullRequest: () => void panel.open({ kind: 'pull-request' }),
           onNoticeAction: (_itemId: string, action: { readonly command: string }) => {
             if (panel.open({ kind: 'terminal', command: action.command })) return;
             void copyText(action.command).then((copied) => {

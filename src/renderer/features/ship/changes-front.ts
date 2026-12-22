@@ -21,3 +21,22 @@ export function showChangesInFront(threadId: string): () => void {
 export function useChangesInFront(threadId: string): boolean {
   return useStore(front).includes(threadId);
 }
+
+/**
+ * The same for a thread's Pull request tab: while it is in front its card holds the next step,
+ * and the header's git control is only the way to its menu. One view, one filled button.
+ */
+const pullFront = createStore<readonly string[]>([]);
+
+export function showPullInFront(threadId: string): () => void {
+  pullFront.set((list) => [...list, threadId]);
+  return () =>
+    pullFront.set((list) => {
+      const at = list.indexOf(threadId);
+      return at < 0 ? list : [...list.slice(0, at), ...list.slice(at + 1)];
+    });
+}
+
+export function usePullInFront(threadId: string): boolean {
+  return useStore(pullFront).includes(threadId);
+}

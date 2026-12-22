@@ -26,6 +26,11 @@ export type TabMark = 'busy' | 'dirty' | 'ok' | 'bad' | 'new' | null;
 /** How a tab looks in the strip. */
 export interface TabLook {
   readonly title: string;
+  /**
+   * The title is the name of what the tab holds now (a page, a file) and changes with it. Such
+   * tabs share one width, so a name that changes moves none of the tabs after it.
+   */
+  readonly named?: boolean;
   readonly icon: IconName;
   /** A picture instead of the icon (a page's own icon). */
   readonly leading?: ReactNode;
