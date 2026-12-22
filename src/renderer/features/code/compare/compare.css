@@ -48,6 +48,22 @@
     flex: 1;
     min-height: 0;
   }
+  /* What scrolls dissolves into the surface before it reaches the message box, as a thread does. */
+  .code-compare-view {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: auto var(--scrollbar) 0;
+      height: calc(var(--th-dock-h, 0px) + var(--space-32));
+      background: linear-gradient(to bottom, transparent, var(--bg-surface) var(--space-32));
+      pointer-events: none;
+    }
+  }
   .code-compare-body {
     display: flex;
     flex-direction: column;
@@ -55,7 +71,8 @@
     width: 100%;
     max-width: calc(var(--space-48) * 24);
     margin-inline: auto;
-    padding: calc(var(--h-header) + var(--space-16)) var(--space-24) var(--space-32);
+    padding: calc(var(--h-header) + var(--space-16)) var(--space-24)
+      calc(var(--th-dock-h, 0px) + var(--space-32));
   }
   .code-compare-cards {
     display: grid;
@@ -285,15 +302,6 @@
     padding-inline-end: var(--space-12);
     color: var(--text);
     white-space: pre;
-  }
-  .code-compare-all {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-  }
-  .code-compare-all-field {
-    flex: 1;
-    min-width: 0;
   }
   @container card (width < 720px) {
     .code-compare-pair {

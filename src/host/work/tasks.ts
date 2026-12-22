@@ -32,6 +32,7 @@ interface Row {
   thread_id: string | null;
   created_at: number;
   started_at: number | null;
+  issue: string | null;
 }
 
 export class TaskStore {
@@ -44,8 +45,8 @@ export class TaskStore {
   add(row: Row): void {
     this.#db
       .prepare(
-        `INSERT INTO work_tasks (id, project_id, provider_id, title, text, controls, base_ref, thread_id, created_at, started_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO work_tasks (id, project_id, provider_id, title, text, controls, base_ref, thread_id, created_at, started_at, issue)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.id,
@@ -58,6 +59,7 @@ export class TaskStore {
         row.thread_id,
         row.created_at,
         row.started_at,
+        row.issue,
       );
   }
 
@@ -78,6 +80,20 @@ export class TaskStore {
     this.#db
       .prepare('UPDATE work_tasks SET thread_id = ?, started_at = ? WHERE id = ?')
       .run(threadId, at, id);
+    this.#db
+      .prepare(
+        `INSERT OR REPLACE INTO work_issues (thread_id, issue)
+         SELECT thread_id, issue FROM work_tasks WHERE id = ? AND issue IS NOT NULL`,
+      )
+      .run(id);
+  }
+
+  /** The threads that were started for an issue, with it as `owner/name#number`. */
+  issues(): { thread_id: string; issue: string }[] {
+    return this.#db.prepare('SELECT thread_id, issue FROM work_issues').all() as unknown as {
+      thread_id: string;
+      issue: string;
+    }[];
   }
 
   remove(id: string): void {
@@ -89,6 +105,19 @@ export class TaskStore {
       .prepare('DELETE FROM work_tasks WHERE project_id = ? AND thread_id IS NULL')
       .run(projectId);
   }
+}
+
+/** The issue of `repo` (`owner/name`) that one of these threads was started for, or null. */
+export function issueFor(
+  kept: readonly { readonly thread_id: string; readonly issue: string }[],
+  repo: string,
+  isIts: (threadId: string) => boolean,
+): number | null {
+  const name = `${repo}#`.toLowerCase();
+  const found = kept.find(
+    (entry) => entry.issue.toLowerCase().startsWith(name) && isIts(entry.thread_id),
+  );
+  return found === undefined ? null : Number(found.issue.slice(name.length)) || null;
 }
 
 export interface TaskQueueOptions {
@@ -143,7 +172,8 @@ export class TaskQueue {
     return { waiting: waiting.map(toTask), hold: this.#holdOf(waiting) };
   }
 
-  add(params: StartListParams): TaskList {
+  /** `repo`: the repository its issues are of, as `owner/name`. */
+  add(params: StartListParams, repo: string | null = null): TaskList {
     const at = this.#now();
     for (const task of params.tasks) {
       this.#o.store.add({
@@ -157,6 +187,7 @@ export class TaskQueue {
         thread_id: null,
         created_at: at,
         started_at: null,
+        issue: repo === null || task.issue === undefined ? null : `${repo}#${task.issue}`,
       });
     }
     // A new list is the person's word to go on.

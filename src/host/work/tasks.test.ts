@@ -9,7 +9,7 @@ import { silent } from '../git/testing/sandbox';
 import { type Database, openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import { workMigrations } from './migrations';
-import { limitOf, TaskQueue, TaskStore } from './tasks';
+import { issueFor, limitOf, TaskQueue, TaskStore } from './tasks';
 
 const closes: (() => void)[] = [];
 afterEach(() => {
@@ -97,6 +97,23 @@ describe('a list of tasks', () => {
     await w.end('thread-1', { state: 'idle', preview: 'Done' });
     expect(w.started).toHaveLength(4);
     expect(w.told.at(-1)).toEqual({ waiting: [], hold: null });
+  });
+
+  it('remembers the issue each thread was started for, once the task itself is gone', async () => {
+    const db = database();
+    const w = world(db, 1);
+    const [first, second] = list(2).tasks;
+    w.queue.add({ ...list(2), tasks: [{ ...first, issue: 7 }, second] as never }, 'Acme/Shop');
+    await w.settle();
+    await w.end('thread-1', { state: 'idle', preview: 'Done' });
+    expect(w.started).toHaveLength(2);
+    const kept = new TaskStore(db).issues();
+    // The second is no issue, and a task that waits has no thread to speak for.
+    expect(kept).toEqual([{ thread_id: 'thread-1', issue: 'Acme/Shop#7' }]);
+    const of = (repo: string, thread: string) => issueFor(kept, repo, (id) => id === thread);
+    expect(of('acme/shop', 'thread-1')).toBe(7);
+    expect(of('acme/shop-two', 'thread-1')).toBeNull();
+    expect(of('acme/shop', 'thread-2')).toBeNull();
   });
 
   it('keeps what waits, and what is going, across a start of the app', async () => {

@@ -5,7 +5,7 @@ import { isBad } from '../../shared/checks';
 import type { ThreadWorkspace } from '../../shared/code';
 import { wordsOf } from '../../shared/find';
 import type { ChangeTotals } from '../../shared/git';
-import type { PullRequestSummary } from '../../shared/hosting';
+import type { PullRequestSummary, RepoRef } from '../../shared/hosting';
 import type { Project } from '../../shared/projects';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Item, PersonRequest, Thread } from '../../shared/sessions';
@@ -27,7 +27,7 @@ import { asState, forwardBase, readBase } from './base';
 import { type BranchFacts, homeNames, leftUnfinished, readBranches } from './facts';
 import { findInThread, findWords, likePattern } from './find';
 import { applyMerge, Blocked, findBase, type Prepared, prepareMerge, undoMerge } from './merge';
-import { TaskQueue, TaskStore } from './tasks';
+import { issueFor, TaskQueue, TaskStore } from './tasks';
 
 type Events = WorkDomain['events'];
 
@@ -126,6 +126,7 @@ export class WorkStore {
   removeThread(threadId: string): void {
     this.#db.prepare('DELETE FROM work_pulls WHERE thread_id = ?').run(threadId);
     this.#db.prepare('DELETE FROM work_merges WHERE thread_id = ?').run(threadId);
+    this.#db.prepare('DELETE FROM work_issues WHERE thread_id = ?').run(threadId);
   }
 }
 
@@ -140,7 +141,7 @@ export interface WorkServiceOptions {
   readonly projects: Pick<HostServices['projects'], 'get' | 'whenDetected'>;
   readonly hosting: Pick<
     HostServices['hosting'],
-    'links' | 'summary' | 'openIssues' | 'isConnected'
+    'links' | 'summary' | 'openIssues' | 'isConnected' | 'setIssueSource'
   >;
   readonly checks: HostServices['checks'];
   readonly now?: () => number;
@@ -167,6 +168,7 @@ export class WorkService {
   readonly #o: WorkServiceOptions;
   readonly #store: WorkStore;
   readonly #now: () => number;
+  readonly #taskStore: TaskStore;
   readonly #tasks: TaskQueue;
   readonly #pulls: Map<string, PullRequestSummary>;
   readonly #merges: Map<string, MergeRow>;
@@ -186,8 +188,9 @@ export class WorkService {
     this.#store = new WorkStore(options.db);
     this.#pulls = this.#store.pulls();
     this.#merges = this.#store.merges();
+    this.#taskStore = new TaskStore(options.db);
     this.#tasks = new TaskQueue({
-      store: new TaskStore(options.db),
+      store: this.#taskStore,
       log: options.log,
       emit: (list) => {
         if (!this.#stopped) options.emit('tasksChanged', list);
@@ -208,6 +211,7 @@ export class WorkService {
       if (event.type === 'threadRemoved') this.#forget(event.threadId);
       if (event.type !== 'itemsChanged' && event.type !== 'commandsChanged') this.#tasks.pump();
     });
+    this.#o.hosting.setIssueSource((repo, branch) => this.issueOf(repo, branch));
     this.#tasks.pump();
     return off;
   }
@@ -657,7 +661,20 @@ export class WorkService {
       (await this.#baseBranch(project, params.baseRef)) ??
       (await this.#o.git.folderHead(project.path))?.head ??
       null;
-    return this.#tasks.add({ ...params, baseRef });
+    const { repo } = project.git;
+    return this.#tasks.add(
+      { ...params, baseRef },
+      repo === null ? null : `${repo.owner}/${repo.name}`,
+    );
+  }
+
+  /** The issue that a pull request from this branch closes: the one its thread was started for. */
+  issueOf(repo: RepoRef, branch: string): number | null {
+    return issueFor(
+      this.#taskStore.issues(),
+      `${repo.owner}/${repo.name}`,
+      (threadId) => this.#o.code.workspace(threadId)?.branch === branch,
+    );
   }
 
   tasks(): TaskList {

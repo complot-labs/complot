@@ -90,6 +90,9 @@ export default defineDomain('work', {
             return {
               text: str(task.text, 'task.text', v.MAX_TEXT),
               title: str(task.title, 'task.title', 300),
+              ...(Number.isSafeInteger(task.issue) && Number(task.issue) > 0
+                ? { issue: Number(task.issue) }
+                : {}),
             };
           }),
         });

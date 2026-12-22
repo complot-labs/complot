@@ -4,7 +4,7 @@
  * of a project in the sidebar, and which two runs a file is shown for.
  */
 import type { ThreadWorkspace } from '../../../../shared/code';
-import type { CompareFile, GroupRun, RunGroup } from '../../../../shared/code-groups';
+import type { CompareFile, GroupRun, RunGroup, RunResult } from '../../../../shared/code-groups';
 import type { ProviderLimits, ProviderStatus, Thread } from '../../../../shared/sessions';
 
 export type RunState =
@@ -65,6 +65,12 @@ export function answerLines(text: string, count = ANSWER_LINES): string | null {
 /** A run that is still at work: its time keeps counting. */
 export const isBusy = (state: RunState): boolean =>
   state === 'preparing' || state === 'working' || state === 'needs';
+
+/** What there is of a run to keep: nothing before its first change or its first answer. */
+export function canKeep(state: RunState, result: RunResult | undefined): boolean {
+  if (state === 'preparing' || state === 'archived' || state === 'gone') return false;
+  return result !== undefined && (result.totals.files > 0 || result.answer !== null);
+}
 
 /** The group's name: a run's written title once it has one, else the request's first line. */
 export function groupTitle(

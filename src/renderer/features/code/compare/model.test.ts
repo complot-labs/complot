@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadWorkspace } from '../../../../shared/code';
-import type { CompareFile, RunGroup } from '../../../../shared/code-groups';
+import type { CompareFile, RunGroup, RunResult } from '../../../../shared/code-groups';
 import type { ProviderStatus, Thread } from '../../../../shared/sessions';
-import { answerLines, groupTitle, pairFor, runnableTools, runState, sidebarEntries } from './model';
+import {
+  answerLines,
+  canKeep,
+  groupTitle,
+  pairFor,
+  runnableTools,
+  runState,
+  sidebarEntries,
+} from './model';
 
 const group: RunGroup = {
   id: 'g',
@@ -35,6 +43,22 @@ const thread = (id: string, patch: Partial<Thread> = {}): Thread =>
     archivedAt: null,
     ...patch,
   }) as Thread;
+
+describe('keeping a run', () => {
+  const result = (files: number, answer: string | null): RunResult =>
+    ({ totals: { files, added: files, removed: 0 }, answer }) as unknown as RunResult;
+
+  it('is offered once there is something to keep, and never while its copy is made', () => {
+    expect(canKeep('working', undefined)).toBe(false);
+    expect(canKeep('working', result(0, null))).toBe(false);
+    expect(canKeep('done', result(0, null))).toBe(false);
+    expect(canKeep('working', result(1, null))).toBe(true);
+    expect(canKeep('failed', result(2, null))).toBe(true);
+    expect(canKeep('done', result(0, 'It works already.'))).toBe(true);
+    expect(canKeep('preparing', result(1, 'x'))).toBe(false);
+    expect(canKeep('archived', result(1, 'x'))).toBe(false);
+  });
+});
 
 describe('a run’s state', () => {
   it('reads the thread and its worktree', () => {

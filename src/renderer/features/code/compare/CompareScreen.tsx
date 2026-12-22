@@ -1,5 +1,5 @@
 import './compare.css';
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TurnChecks } from '../../../../shared/checks';
 import type { ThreadWorkspace } from '../../../../shared/code';
 import {
@@ -16,14 +16,20 @@ import { useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
 import { EmptyState } from '../../../ui/EmptyState';
 import { Icon } from '../../../ui/Icon';
-import { Input } from '../../../ui/Input';
 import { MiddleTruncate } from '../../../ui/Row';
 import { ScrollArea } from '../../../ui/ScrollArea';
 import { Select } from '../../../ui/Select';
 import { Spinner } from '../../../ui/Spinner';
 import { toast } from '../../../ui/Toast';
+import { Composer } from '../../composer/Composer';
+import { hostAttachSource } from '../../composer/host-attach';
+import type { ComposerHandle, ComposerMessage } from '../../composer/types';
 import { useHeaderNames, useSectionVisible } from '../../shell';
+import { ThreadStage } from '../../thread';
 import { formatDuration } from '../../thread/format';
+import { MicButton } from '../../voice/MicButton';
+import { RecorderStrip } from '../../voice/RecorderStrip';
+import { useDictation } from '../../voice/useDictation';
 import { openThread } from '../actions';
 import { checksLine } from '../checks/model';
 import { checksStrings } from '../checks/strings';
@@ -31,7 +37,15 @@ import { useCodeData } from '../state';
 import { codeStrings } from '../strings';
 import { RunGlyph } from './GroupBlock';
 import { KeepDialog } from './KeepDialog';
-import { answerLines, groupTitle, isBusy, pairFor, type RunState, runState } from './model';
+import {
+  answerLines,
+  canKeep,
+  groupTitle,
+  isBusy,
+  pairFor,
+  type RunState,
+  runState,
+} from './model';
 import { useRunModelNames } from './names';
 import { useGroups } from './store';
 import { compareStrings } from './strings';
@@ -152,6 +166,12 @@ function Compare({ group }: { readonly group: RunGroup }) {
     return () => window.clearInterval(timer);
   }, [anyBusy, visible]);
 
+  /** The runs a message to all of them reaches. */
+  const open = group.runs.flatMap((run, index) => {
+    const state = states[index];
+    return run.threadId === null || state === 'archived' || state === 'gone' ? [] : [run.threadId];
+  });
+
   // ------------------------------------------------------------ files
   const union = useMemo(() => unionOfFiles(results ?? []), [results]);
   const [chosenPath, setChosenPath] = useState<string | null>(null);
@@ -175,99 +195,104 @@ function Compare({ group }: { readonly group: RunGroup }) {
           )}
         </div>
       </header>
-      <ScrollArea className="code-compare" label={title}>
-        <div className="code-compare-body">
-          <div className="code-compare-cards" data-count={group.runs.length}>
-            {group.runs.map((run, index) => (
-              <RunCard
-                key={run.id}
-                run={run}
-                state={states[index] ?? 'gone'}
-                result={results?.find((entry) => entry.runId === run.id)}
-                model={models.get(run.id) ?? null}
-                checks={run.threadId === null ? null : (checks.get(run.threadId) ?? null)}
-                providers={data.providers}
-                now={now}
-                onKeep={() => setKeeping(run.id)}
-              />
-            ))}
-          </div>
-          <section className="code-compare-changes" aria-label={s.changes}>
-            <h2 className="code-compare-label">{s.changes}</h2>
-            {union.length === 0 ? (
-              <EmptyState size="sm" line={results === null ? s.loading : s.noChanges} />
-            ) : (
-              <>
-                <ul className="code-compare-files">
-                  {union.map((entry) => (
-                    <li key={entry.path}>
-                      <button
-                        type="button"
-                        className="code-compare-file"
-                        data-selected={entry.path === file?.path ? '' : undefined}
-                        onClick={() => setChosenPath(entry.path)}
-                      >
-                        <MiddleTruncate text={entry.path} words />
-                        <span className="code-compare-marks">
-                          {started.map((run) => (
-                            <span
-                              key={run.id}
-                              className="code-compare-mark"
-                              data-touched={entry.byRun[run.id] === undefined ? undefined : ''}
-                            >
-                              <ProviderMark
-                                id={run.providerId}
-                                size={14}
-                                label={
-                                  entry.byRun[run.id] === undefined
-                                    ? `${nameOf(run.id)} · ${s.notInRun}`
-                                    : nameOf(run.id)
-                                }
-                              />
-                            </span>
-                          ))}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {file !== null && pair !== null && (
-                  <div className="code-compare-pair">
-                    {([0, 1] as const).map((side) => {
-                      const runId = pair[side];
-                      return (
-                        <DiffColumn
-                          key={side === 0 ? 'left' : 'right'}
-                          path={file.path}
-                          runId={runId}
-                          runIds={runIds}
-                          other={pair[side === 0 ? 1 : 0]}
-                          nameOf={nameOf}
-                          folder={folderOfRun(group, runId, data.workspaces)}
-                          baseCommit={group.baseCommit}
-                          touched={file.byRun[runId] !== undefined}
-                          stamp={results}
-                          onPick={(next) =>
-                            setPicked(side === 0 ? [next, pair[1]] : [pair[0], next])
-                          }
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
+      <ThreadStage
+        empty={false}
+        composer={
           <MessageAll
-            threadIds={group.runs.flatMap((run, index) => {
-              const state = states[index];
-              return run.threadId === null || state === 'archived' || state === 'gone'
-                ? []
-                : [run.threadId];
-            })}
+            groupId={group.id}
+            providerId={started[0]?.providerId ?? null}
+            threadIds={open}
           />
+        }
+      >
+        <div className="code-compare-view">
+          <ScrollArea className="code-compare" label={title}>
+            <div className="code-compare-body">
+              <div className="code-compare-cards" data-count={group.runs.length}>
+                {group.runs.map((run, index) => (
+                  <RunCard
+                    key={run.id}
+                    run={run}
+                    state={states[index] ?? 'gone'}
+                    result={results?.find((entry) => entry.runId === run.id)}
+                    model={models.get(run.id) ?? null}
+                    checks={run.threadId === null ? null : (checks.get(run.threadId) ?? null)}
+                    providers={data.providers}
+                    now={now}
+                    onKeep={() => setKeeping(run.id)}
+                  />
+                ))}
+              </div>
+              <section className="code-compare-changes" aria-label={s.changes}>
+                <h2 className="code-compare-label">{s.changes}</h2>
+                {union.length === 0 ? (
+                  <EmptyState size="sm" line={results === null ? s.loading : s.noChanges} />
+                ) : (
+                  <>
+                    <ul className="code-compare-files">
+                      {union.map((entry) => (
+                        <li key={entry.path}>
+                          <button
+                            type="button"
+                            className="code-compare-file"
+                            data-selected={entry.path === file?.path ? '' : undefined}
+                            onClick={() => setChosenPath(entry.path)}
+                          >
+                            <MiddleTruncate text={entry.path} words />
+                            <span className="code-compare-marks">
+                              {started.map((run) => (
+                                <span
+                                  key={run.id}
+                                  className="code-compare-mark"
+                                  data-touched={entry.byRun[run.id] === undefined ? undefined : ''}
+                                >
+                                  <ProviderMark
+                                    id={run.providerId}
+                                    size={14}
+                                    label={
+                                      entry.byRun[run.id] === undefined
+                                        ? `${nameOf(run.id)} · ${s.notInRun}`
+                                        : nameOf(run.id)
+                                    }
+                                  />
+                                </span>
+                              ))}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {file !== null && pair !== null && (
+                      <div className="code-compare-pair">
+                        {([0, 1] as const).map((side) => {
+                          const runId = pair[side];
+                          return (
+                            <DiffColumn
+                              key={side === 0 ? 'left' : 'right'}
+                              path={file.path}
+                              runId={runId}
+                              runIds={runIds}
+                              other={pair[side === 0 ? 1 : 0]}
+                              nameOf={nameOf}
+                              folder={folderOfRun(group, runId, data.workspaces)}
+                              baseCommit={group.baseCommit}
+                              touched={file.byRun[runId] !== undefined}
+                              stamp={results}
+                              onPick={(next) =>
+                                setPicked(side === 0 ? [next, pair[1]] : [pair[0], next])
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            </div>
+          </ScrollArea>
         </div>
-      </ScrollArea>
+      </ThreadStage>
       <KeepDialog group={group} runId={keeping} nameOf={nameOf} onClose={closeKeep} />
     </div>
   );
@@ -388,7 +413,8 @@ function RunCard({
         {totals !== null &&
           state !== 'preparing' &&
           (totals.files === 0 ? (
-            <span>{s.nothingChanged}</span>
+            // While it works nothing is known of it, and a run with no answer says both at once.
+            !isBusy(state) && answer !== null && <span>{s.nothingChanged}</span>
           ) : (
             <>
               <span>{s.filesChanged(totals.files)}</span>
@@ -413,7 +439,13 @@ function RunCard({
         </p>
       ) : (
         <p className="code-run-card-answer" data-tone={answer === null ? 'quiet' : undefined}>
-          {answer ?? s.noAnswer}
+          {answer ??
+            // At work its state has said it; at rest without a word is news.
+            (isBusy(state) || result === undefined
+              ? ''
+              : totals?.files === 0
+                ? s.cameToNothing
+                : s.noAnswer)}
         </p>
       )}
       {run.threadId !== null && (
@@ -421,7 +453,7 @@ function RunCard({
           <Button size={28} variant="quiet" onClick={() => openThread(run.threadId as string)}>
             {s.open}
           </Button>
-          {state !== 'archived' && state !== 'gone' && (
+          {canKeep(state, result) && (
             <Button size={28} variant="outline" data-action="keep" onClick={onKeep}>
               {s.keep}
             </Button>
@@ -465,61 +497,61 @@ function ChecksFact({ checks }: { readonly checks: TurnChecks | null }) {
 }
 
 /**
- * One message to every run still in the group, each in its own thread: a run
- * at work takes it after its turn. A message written in one run's thread
- * goes to that run only.
+ * One message to every run still in the group, each in its own thread, from the message box every
+ * conversation has, at the foot: a run at work takes it after its turn. A message written in one
+ * run's thread goes to that run only.
  */
-function MessageAll({ threadIds }: { readonly threadIds: readonly string[] }) {
+function MessageAll({
+  groupId,
+  providerId,
+  threadIds,
+}: {
+  readonly groupId: string;
+  readonly providerId: string | null;
+  readonly threadIds: readonly string[];
+}) {
   const s = useStrings(compareStrings);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { providers } = useCodeData();
+  const box = useRef<ComposerHandle>(null);
+  const dictation = useDictation({ onText: (text) => box.current?.insertText(text) });
   if (threadIds.length === 0) return null;
-  const send = (event: FormEvent): void => {
-    event.preventDefault();
-    const message = text.trim();
-    if (message === '' || busy) return;
-    setBusy(true);
-    Promise.allSettled(
+  const send = async ({ text, attachments }: ComposerMessage): Promise<void> => {
+    const settled = await Promise.allSettled(
       threadIds.map((threadId) =>
-        host.call('sessions.send', { threadId, text: message, attachments: [], whenBusy: 'queue' }),
+        host.call('sessions.send', {
+          threadId,
+          text,
+          attachments: [...attachments],
+          whenBusy: 'queue',
+        }),
       ),
-    ).then((settled) => {
-      setBusy(false);
-      const sent = settled.filter((entry) => entry.status === 'fulfilled').length;
-      if (sent > 0) setText('');
-      const failed = settled.find((entry) => entry.status === 'rejected');
-      toast(
-        failed === undefined
-          ? { text: s.sentToAll(sent) }
-          : {
-              text: s.sendFailed(
-                failed.reason instanceof Error ? failed.reason.message : String(failed.reason),
-              ),
-              tone: 'error',
-            },
-      );
-    });
+    );
+    const failed = settled.find((entry) => entry.status === 'rejected');
+    if (failed === undefined) {
+      toast({ text: s.sentToAll(settled.length), tone: 'ok' });
+      return;
+    }
+    const why = failed.reason instanceof Error ? failed.reason.message : String(failed.reason);
+    toast({ text: s.sendFailed(why), tone: 'error' });
+    // Nobody has it: the box takes the words back.
+    if (settled.every((entry) => entry.status === 'rejected')) throw failed.reason;
   };
   return (
-    <form className="code-compare-all" onSubmit={send}>
-      <Input
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        placeholder={s.messageAll}
-        aria-label={s.messageAll}
-        size={32}
-        fieldClassName="code-compare-all-field"
-      />
-      <Button
-        type="submit"
-        size={32}
-        variant="primary"
-        loading={busy}
-        disabled={text.trim() === ''}
-      >
-        {s.send}
-      </Button>
-    </form>
+    <Composer
+      ref={box}
+      presentation="pill"
+      threadId={`group:${groupId}`}
+      providers={providers}
+      providerId={providerId}
+      controls={[]}
+      onControlChange={() => undefined}
+      attach={hostAttachSource}
+      sendsAtOnce
+      onSend={send}
+      placeholder={s.messageAll(threadIds.length)}
+      microphone={<MicButton dictation={dictation} />}
+      recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
+    />
   );
 }
 
