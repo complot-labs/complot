@@ -50,7 +50,7 @@ describe('the side panel’s page tools in words', () => {
       'Escribir en el dispositivo',
     );
     expect(panelAskTitle('complot-panel_read', '{"tabId":"device-2"}', 'en')).toBe(
-      'Read the device',
+      'Read the device 2',
     );
     expect(panelAskTitle('complot-panel_press', '{"key":"Back","tabId":"device"}', 'en')).toBe(
       'Press a key on the device Back',

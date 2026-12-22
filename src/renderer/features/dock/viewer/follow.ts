@@ -3,6 +3,7 @@ import { host } from '../../../lib/host';
 import { getSetting, hostSettings } from '../../../lib/settings';
 import { activeThread, panel } from '../../code/workbench';
 import { frontTab } from '../actions';
+import { keysOf } from '../keys';
 import { documents } from './documents';
 
 /**
@@ -90,7 +91,7 @@ export function followAgent(): () => void {
       offItems = host.on('sessions.itemsChanged', ({ threadId, ops }) => {
         const context = activeThread.get();
         if (context === null || context.threadId !== threadId) return;
-        if (getSetting('workspace.section') !== 'code' || !getSetting('workspace.panelOpen')) {
+        if (getSetting('workspace.section') !== 'code' || !getSetting(keysOf(context).open)) {
           return;
         }
         for (const { path, line } of followTargets(ops, seen, Date.now())) {

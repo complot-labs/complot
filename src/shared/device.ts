@@ -179,6 +179,21 @@ export const PHONES: readonly PhoneModel[] = [
 
 export const DEFAULT_PHONE = 'iphone-18-pro';
 
+/** The most phones a project draws beside each other. */
+export const MOST_PHONES = 2;
+
+/** The phone a second one starts as: of the other family. */
+export function secondPhone(first: unknown): string {
+  const other = phoneById(first).platform === 'ios' ? 'android' : 'ios';
+  return (PHONES.find((phone) => phone.platform === other) as PhoneModel).id;
+}
+
+/** The phones a project draws, read from outside: one or two of the list; null for anything else. */
+export function parsePhones(value: unknown): readonly string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MOST_PHONES) return null;
+  return value.every((id) => PHONES.some((phone) => phone.id === id)) ? (value as string[]) : null;
+}
+
 /** A model by its id; the default one for an id that is not in the list. */
 export function phoneById(id: unknown): PhoneModel {
   return (
@@ -393,12 +408,18 @@ export interface DeviceDomain {
       params: { readonly project: string; readonly state: 'opened' | 'closed' };
       result: void;
     };
-    /** The phone a project draws, as the person last picked it there; null before any pick. */
-    phone: { params: { readonly project: string }; result: string | null };
-    setPhone: { params: { readonly project: string; readonly model: string }; result: void };
+    /**
+     * The phones a project draws, one or two beside each other, as the person last picked them
+     * there; null before any pick.
+     */
+    phones: { params: { readonly project: string }; result: readonly string[] | null };
+    setPhones: {
+      params: { readonly project: string; readonly models: readonly string[] };
+      result: void;
+    };
   };
   events: {
-    /** A Code thread's agent turned a Device tab's drawn phone. */
+    /** A Code thread's agent turned a Device tab's drawn phones. */
     agentRotate: { readonly threadId: string; readonly dockTabId: string };
   };
 }

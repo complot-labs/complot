@@ -12,6 +12,7 @@ import {
 } from '../../dock/actions';
 import { readState } from '../../dock/browser/address';
 import { forgetPage, liveUrl } from '../../dock/browser/pages';
+import { keysOf } from '../../dock/keys';
 import { addTab, type KindInfo } from '../../dock/model';
 import { changeLayout, getLayout, giveIntent, loadLayout } from '../../dock/store';
 import { activeThread, type ThreadContext } from '../workbench';
@@ -61,7 +62,10 @@ const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditabl
  */
 export function typingInPanel(doc: Document, frontIsLivePage: boolean): boolean {
   const active = doc.activeElement;
-  if (active?.closest('.shell-panel') != null && active.matches(EDITABLE)) return true;
+  const inPanel =
+    active !== null &&
+    (active.closest('.shell-panel') ?? active.closest('[data-dock-panel]')) !== null;
+  if (inPanel && active.matches(EDITABLE)) return true;
   return frontIsLivePage && !doc.hasFocus();
 }
 
@@ -191,12 +195,18 @@ function onScreen(threadId: string): ThreadContext | null {
 }
 
 /** Brings the tab to the front: the panel opens; a thread not on screen finds it so. */
-function bringForward(threadId: string, tab: DockTab, byItself: boolean): void {
+export function bringForward(threadId: string, tab: DockTab, byItself: boolean): void {
   const context = onScreen(threadId);
   setMarked(threadId, false);
+  // One that stands among the terminals is where the person put it: it comes forward when asked.
+  if (tab.out === true) {
+    giveIntent(threadId, tab.id, 'show');
+    if (!byItself && context !== null) showTab(context, tab.id, null);
+    return;
+  }
   if (context !== null) {
-    if (byItself && !getSetting('workspace.panelOpen')) changeLayout(threadId, openedByItself);
-    openPanel();
+    if (byItself && !getSetting(keysOf(context).open)) changeLayout(threadId, openedByItself);
+    openPanel(context);
     showTab(context, tab.id, 'show');
     return;
   }
@@ -259,15 +269,20 @@ export async function applyChange(change: PreviewChange): Promise<void> {
 /** The person asked for the preview (the turn footer's "Preview"): it comes back and to the front. */
 export async function revealPreview(threadId: string): Promise<void> {
   const preview = previewOf(threadId) ?? (await loadPreview(threadId));
-  if (preview.target === null) return;
+  if (preview.target !== null) await showTarget(threadId, preview.target);
+}
+
+/** The person asked for this one: its tab comes back, holds it, and comes to the front. */
+export async function showTarget(threadId: string, target: PreviewTarget): Promise<void> {
+  const preview = previewOf(threadId) ?? (await loadPreview(threadId));
   if (preview.closed) setClosed(threadId, false);
-  const tab = await hold(threadId, preview.target, false);
-  bringForward(threadId, tab, false);
+  noteTarget(threadId, target, null);
+  bringForward(threadId, await hold(threadId, target, false), false);
 }
 
 /** Whether the preview tab is in front of the panel the person sees now. */
 export function previewInFront(context: ThreadContext): boolean {
-  if (!getSetting('workspace.panelOpen')) return false;
+  if (!getSetting(keysOf(context).open)) return false;
   const layout = currentLayout(context);
   const front = frontTab(context);
   return layout !== undefined && front !== null && previewTabIn(layout)?.id === front.id;

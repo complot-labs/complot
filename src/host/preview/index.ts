@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { deskPanelId } from '../../shared/desk';
 import { serverWords } from '../../shared/expo';
 import {
   addressesIn,
@@ -11,6 +12,7 @@ import {
   readOwnServer,
   readWebProject,
 } from '../../shared/preview';
+import { atWork } from '../../shared/terminal';
 import { defineDomain } from '../kernel/domain';
 import type { Migration } from '../kernel/migrations';
 import * as v from '../sessions/engine/validate';
@@ -51,6 +53,11 @@ export const previewMigrations: readonly Migration[] = [
     `,
   },
 ];
+
+const DESK = deskPanelId('');
+/** The project whose own panel this is, kept beside its terminals; null for a thread's. */
+const projectOfPanel = (threadId: string): string | null =>
+  threadId.startsWith(DESK) ? threadId.slice(DESK.length) : null;
 
 /** How long one look at a server waits for its answer. */
 const PROBE_MS = 1500;
@@ -96,6 +103,7 @@ export default defineDomain('preview', {
   setup(ctx) {
     const sessions = ctx.service('sessions');
     const terminal = ctx.service('terminal');
+    const projects = ctx.service('projects');
     const pages = new PageServers();
     const failed = new Set<string>();
     let stopped = false;
@@ -203,15 +211,26 @@ export default defineDomain('preview', {
     });
 
     const threadIdOf = (params: unknown): string => v.id(v.record(params).threadId, 'threadId');
+    /** Where a panel works: a Code thread's folder, or the project's beside its terminals. */
+    const folderOf = async (threadId: string): Promise<string | null> => {
+      const projectId = projectOfPanel(threadId);
+      if (projectId !== null) {
+        const project = await projects.get(projectId).catch(() => null);
+        return project?.path ?? null;
+      }
+      const thread = sessions.thread({ id: threadId });
+      return thread === null || thread.scope.kind === 'agent' ? null : thread.cwd;
+    };
 
     return {
       offers: async (params): Promise<PreviewOffers> => {
         const threadId = threadIdOf(params);
-        const thread = sessions.thread({ id: threadId });
-        if (thread === null || thread.scope.kind === 'agent') return { running: [], start: null };
+        const cwd = await folderOf(threadId);
+        if (cwd === null) return { running: [], start: null };
         const { target } = load(threadId);
+        const owner = projectOfPanel(threadId) === null ? threadId : null;
         const known = [
-          ...terminalAddresses(terminal.list(), threadId, thread.cwd),
+          ...terminalAddresses(terminal.list(), owner, cwd),
           ...(target?.kind === 'server' ? [target.url] : []),
         ];
         const byOrigin = new Map(known.map((url) => [originOf(url) ?? url, url]));
@@ -219,7 +238,7 @@ export default defineDomain('preview', {
         const answers = await Promise.all(urls.map((url) => look(url)));
         const running = urls.filter((_, index) => answers[index] === 'page');
         if (running.length > 0) return { running, start: null };
-        const files = await readFolder(thread.cwd);
+        const files = await readFolder(cwd);
         // The person asks and presses: a script named like a start is offered whatever it runs.
         const project = files === null ? null : (readWebProject(files) ?? readOwnServer(files));
         return {
@@ -260,10 +279,9 @@ export default defineDomain('preview', {
         const sessionId =
           typeof p.sessionId === 'string' && p.sessionId !== '' ? p.sessionId : null;
         // Only a terminal of this thread: another's server is never shown here.
+        const own = terminal.list(projectOfPanel(threadId) === null ? threadId : undefined);
         const session =
-          sessionId === null
-            ? null
-            : (terminal.list(threadId).find((info) => info.id === sessionId) ?? null);
+          sessionId === null ? null : (own.find((info) => info.id === sessionId) ?? null);
         if (session === null) return { state: 'stopped', url: null, words: [] };
         const printed = addressesIn([...session.urls].reverse().join('\n')).map((i) => i.url);
         const answers = await Promise.all(printed.map((url) => look(url)));
@@ -282,12 +300,8 @@ export default defineDomain('preview', {
           if (keyOf(state.target) !== keyOf(target)) save({ ...state, target });
           return { state: 'running', url, words: [] };
         }
-        // A command runs now, or a task's command has not started yet: the server is on its way.
-        const working =
-          session.status === 'running' &&
-          (session.command !== null || (session.kind === 'task' && session.lastCommand === null));
         return {
-          state: working ? 'starting' : 'stopped',
+          state: atWork(session) ? 'starting' : 'stopped',
           url: null,
           words: serverWords(terminal.recentLines(session.id)),
         };

@@ -6,6 +6,7 @@ import { commandPalette } from '../../ui/palette-store';
 import { followPreview } from '../code/preview/follow';
 import {
   activeThread,
+  isDesk,
   type PanelTabKind,
   panel,
   registerPanelHost,
@@ -97,7 +98,11 @@ const TerminalBridge = (props: SeamProps) => <Bridge kindId="terminal" {...props
 const BrowserBridge = (props: SeamProps) => <Bridge kindId="browser" {...props} />;
 const DeviceBridge = (props: SeamProps) => <Bridge kindId="device" {...props} />;
 
-const hasThread = (): boolean => activeThread.get() !== null;
+const hasPanel = (): boolean => activeThread.get() !== null;
+const hasTerminal = (): boolean => {
+  const context = activeThread.get();
+  return context !== null && !isDesk(context);
+};
 
 /**
  * Everything the side panel of the Code section registers, in one call:
@@ -138,7 +143,7 @@ export function registerDock(): () => void {
         group,
         icon: 'folder-tree',
         shortcut: 'dock.showFiles',
-        when: hasThread,
+        when: hasPanel,
         run: () => showKind('files'),
       },
       {
@@ -147,7 +152,7 @@ export function registerDock(): () => void {
         group,
         icon: 'terminal',
         shortcut: 'dock.showTerminal',
-        when: hasThread,
+        when: hasTerminal,
         run: () => showKind('terminal'),
       },
       {
@@ -156,7 +161,7 @@ export function registerDock(): () => void {
         group,
         icon: 'globe',
         shortcut: 'dock.showBrowser',
-        when: hasThread,
+        when: hasPanel,
         run: () => showKind('browser'),
       },
     ),

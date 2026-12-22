@@ -16,7 +16,7 @@ export type SignedInTest = (profile: ProfileId, url: string) => boolean;
  * (`dock`) lists it: a page of its browser, or its Device tab.
  */
 export interface PanelPage {
-  /** A page: the browser tab that draws it. The Device tab: `device` (`device-2` for a second). */
+  /** A page: the browser tab that draws it. A phone of the Device tab: `device`, `device-2`. */
   readonly tabId: string;
   readonly kind: 'page' | 'device';
   /** The tab the side panel shows now. */
@@ -25,7 +25,7 @@ export interface PanelPage {
   readonly device?: PanelDevice;
 }
 
-/** A Device tab, as its side panel keeps it: the drawn phone, its page, its dev server. */
+/** A phone of a Device tab, as its side panel keeps it: the model, its page, its dev server. */
 export interface PanelDevice {
   /** The tab in the panel's layout. */
   readonly dockTabId: string;
@@ -36,6 +36,8 @@ export interface PanelDevice {
   readonly pageTabId: string | null;
   /** The terminal the tab started the dev server in. */
   readonly sessionId: string | null;
+  /** Another phone is drawn beside it: a turn turns both. */
+  readonly two?: boolean;
 }
 
 /**

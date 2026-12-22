@@ -8,6 +8,8 @@ import {
   dropIndex,
   EMPTY_LAYOUT,
   type KindInfo,
+  moveIn,
+  moveOut,
   moveTab,
   nextId,
   reconcile,
@@ -165,5 +167,40 @@ describe('the tabs of a thread', () => {
       { left: 40, width: 100 },
     ];
     expect(dropIndex(swapped, 1, 121)).toBe(1);
+  });
+});
+
+describe('a tab among the terminals', () => {
+  const start = () => activate(reconcile(EMPTY_LAYOUT, kinds), 'terminal');
+
+  it('leaves the strip with all it holds, and its neighbour comes to the front', () => {
+    const before = rememberInTab(start(), 'terminal', { page: 'p1' });
+    const away = moveOut(before, 'terminal', kinds);
+    expect(visibleTabs(away, kinds).map((tab) => tab.id)).not.toContain('terminal');
+    expect(away.tabs.find((tab) => tab.id === 'terminal')?.state).toEqual({ page: 'p1' });
+    expect(activeTab(away, kinds)?.id).toBe(away.activeId);
+    expect(away.activeId).not.toBe('terminal');
+    // Its home is not made again, another cannot come to the front in its place, and it stays away.
+    expect(reconcile(away, kinds)).toBe(away);
+    expect(activate(away, 'terminal')).toBe(away);
+    expect(moveOut(away, 'terminal', kinds)).toBe(away);
+  });
+
+  it('comes back last of the strip and in front, as it was', () => {
+    const away = moveOut(rememberInTab(start(), 'files', { a: 1 }), 'files', kinds);
+    const back = moveIn(away, 'files');
+    expect(back.tabs.at(-1)).toEqual({ id: 'files', kind: 'files', state: { a: 1 } });
+    expect(back.activeId).toBe('files');
+    expect(moveIn(back, 'files')).toBe(back);
+  });
+
+  it('leaves an empty panel when it was the only one, and closes from where it stands', () => {
+    const files = kinds.filter((kind) => kind.id === 'files');
+    const away = moveOut(reconcile(EMPTY_LAYOUT, files), 'files', files);
+    expect(away.activeId).toBeNull();
+    expect(activeTab(away, files)).toBeNull();
+    const closed = closeTab(away, 'files', files);
+    expect(closed.tabs).toEqual([]);
+    expect(closed.closed).toEqual(['files']);
   });
 });

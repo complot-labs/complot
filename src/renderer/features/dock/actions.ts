@@ -1,8 +1,18 @@
+import { deskPanelId } from '../../../shared/desk';
 import type { DockLayout, DockTab } from '../../../shared/dock';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { getSetting, setSetting } from '../../lib/settings';
-import { activeThread, type PanelRequest, panel, type ThreadContext } from '../code/workbench';
+import {
+  activeThread,
+  isDesk,
+  type PanelRequest,
+  panel,
+  type ThreadContext,
+} from '../code/workbench';
+import type { DeskLanding } from '../desk/grid/props';
+import { deskDoor, tabLeaf } from './door';
+import { keysOf } from './keys';
 import { type DockKind, findKind, kindInfos, listKinds, type Route } from './kinds';
 import {
   activate,
@@ -10,6 +20,8 @@ import {
   addTab,
   closeTab as closeInLayout,
   EMPTY_LAYOUT,
+  moveIn,
+  moveOut,
   moveTab,
   reconcile,
   rememberInTab,
@@ -42,8 +54,10 @@ function edit(context: ThreadContext, change: (layout: DockLayout) => DockLayout
   changeLayout(context.threadId, (raw) => change(reconcile(raw, kindInfos(listKinds(), context))));
 }
 
-export function openPanel(): void {
-  if (!getSetting('workspace.panelOpen')) void setSetting('workspace.panelOpen', true);
+/** Opens the panel on screen (whose it is, where the one who asks knows). */
+export function openPanel(context: ThreadContext | null = activeThread.get()): void {
+  const { open } = keysOf(context);
+  if (!getSetting(open)) void setSetting(open, true);
 }
 
 /** Its layout with the panel open because the app opened it; as it was when it is open already. */
@@ -58,14 +72,72 @@ function chosen(layout: DockLayout, open: boolean): DockLayout {
   return { ...rest, open };
 }
 
-/** Brings a tab to the front. */
+/** The leaf a tab of a project's panel has among the terminals; null in a thread's panel. */
+const leafOf = (context: ThreadContext, tabId: string): string | null =>
+  isDesk(context) && context.projectId !== null ? tabLeaf(context.projectId, tabId) : null;
+
+const isOut = (context: ThreadContext, tabId: string): boolean =>
+  currentLayout(context)?.tabs.find((tab) => tab.id === tabId)?.out === true;
+
+/** Brings a tab to the front: of the panel, or among the terminals when it stands there. */
 export function showTab(
   context: ThreadContext,
   tabId: string,
   intent: Intent | null = 'ask',
 ): void {
   if (intent !== null) giveIntent(context.threadId, tabId, intent);
+  if (isOut(context, tabId)) {
+    const leaf = leafOf(context, tabId);
+    if (leaf !== null && deskDoor()?.show(leaf) === true) return;
+    // No screen has it: it comes back to the panel.
+    edit(context, (layout) => moveIn(layout, tabId));
+    return;
+  }
   edit(context, (layout) => activate(layout, tabId));
+}
+
+/**
+ * A tab goes from its project's panel to stand among the terminals: where it was let go, else
+ * where there is room. What it holds (a page, a tree) goes with it as it is. False when it cannot.
+ */
+export function moveTabToGrid(
+  context: ThreadContext,
+  tabId: string,
+  at: DeskLanding | null = null,
+): boolean {
+  const door = deskDoor();
+  const leaf = leafOf(context, tabId);
+  const layout = currentLayout(context);
+  const tab = layout?.tabs.find((item) => item.id === tabId);
+  if (door === null || leaf === null || tab === undefined || tab.out === true) return false;
+  // Away from the panel first: a leaf whose tab is in the panel has no place there.
+  edit(context, (now) => moveOut(now, tabId, kindInfos(listKinds(), context)));
+  if (door.put(leaf, at)) return true;
+  edit(context, () => layout as DockLayout);
+  return false;
+}
+
+/** A tab comes back from among the terminals to its project's panel, which opens on it. */
+export function moveTabToPanel(context: ThreadContext, tabId: string): void {
+  const leaf = leafOf(context, tabId);
+  if (leaf !== null) deskDoor()?.take(leaf);
+  edit(context, (layout) => moveIn(layout, tabId));
+  if (activeThread.get()?.threadId === context.threadId) openPanel(context);
+  // Another project's: it is found open when that project is the one on screen.
+  else changeLayout(context.threadId, (layout) => chosen(layout, true));
+}
+
+/**
+ * Once the screens of a project have loaded (`leaves`: all that stands on them): a tab that is
+ * away from the panel and stands on none of them comes back to it, quietly.
+ */
+export async function settleTabs(projectId: string, leaves: ReadonlySet<string>): Promise<void> {
+  const panelId = deskPanelId(projectId);
+  const layout = await loadLayout(panelId);
+  for (const tab of layout.tabs) {
+    if (tab.out !== true || leaves.has(tabLeaf(projectId, tab.id))) continue;
+    changeLayout(panelId, (now) => ({ ...moveIn(now, tab.id), activeId: now.activeId }));
+  }
 }
 
 /** Opens a tab of a kind (or shows the one it has, for a kind with one tab) and brings it to the front. */
@@ -81,6 +153,11 @@ export function openTab(
   if (info === undefined || !info.applies || layout === undefined) return null;
   const added = addTab(layout, info, state, options.after);
   const intent = options.intent === undefined ? 'ask' : options.intent;
+  if (added.tab.out === true) {
+    // The one it has stands among the terminals.
+    showTab(context, added.tab.id, intent);
+    return added.tab;
+  }
   if (intent !== null) giveIntent(context.threadId, added.tab.id, intent);
   edit(context, () => added.layout);
   return added.tab;
@@ -102,6 +179,8 @@ export async function closeTabs(context: ThreadContext, tabIds: readonly string[
       reportError('error', error);
       return;
     }
+    const leaf = tab.out === true ? leafOf(context, tabId) : null;
+    if (leaf !== null) deskDoor()?.take(leaf);
     edit(context, (layout) => closeInLayout(layout, tabId, kindInfos(listKinds(), context)));
     dropRequest(context.threadId, tabId);
     try {
@@ -194,7 +273,9 @@ export function canAnswer(request: PanelRequest, context: ThreadContext): boolea
 export async function answerRequest(request: PanelRequest, context: ThreadContext): Promise<void> {
   const kind = kindFor(request, context);
   if (kind === undefined) return;
-  openPanel();
+  // A project's tab may stand among the terminals: which one answers is known first there.
+  const thread = !isDesk(context);
+  if (thread) openPanel(context);
   await loadLayout(context.threadId);
   const layout = currentLayout(context);
   if (layout === undefined) return;
@@ -211,10 +292,11 @@ export async function answerRequest(request: PanelRequest, context: ThreadContex
     if (tab === null) return;
     tabId = tab.id;
   }
+  if (!thread && !isOut(context, tabId)) openPanel(context);
   deliverRequest(context.threadId, tabId, request);
 }
 
-/** Shows a kind for the thread on screen: the shortcut and palette entry of Files, Terminal and Browser. */
+/** Shows a kind for what is on screen: the shortcut and palette entry of Files, Terminal and Browser. */
 export function showKind(kindId: string): void {
   const context = activeThread.get();
   if (context === null) return;
@@ -224,24 +306,25 @@ export function showKind(kindId: string): void {
 // -------------------------------------------------- open and width per thread
 
 /**
- * A thread remembers whether its panel was open and how wide. The shell keeps
- * one open state and one width; this applies a thread's own when it comes on
- * screen and records what the person changes while it is there. A thread seen
- * for the first time takes the panel as the person has it, and remembers that:
- * one that opened by itself in the thread before (a preview) stays with that one.
+ * A thread remembers whether its panel was open and how wide, and so does a
+ * project beside its terminals. The shell keeps one open state and one width
+ * for each of the two; this applies a thread's own when it comes on screen and
+ * records what the person changes while it is there. A thread seen for the
+ * first time takes the panel as the person has it, and remembers that: one that
+ * opened by itself in the thread before (a preview) stays with that one.
  */
 export function followThreads(): () => void {
-  let current: string | null = activeThread.get()?.threadId ?? null;
+  let current: ThreadContext | null = activeThread.get();
 
-  const apply = (threadId: string): void => {
+  const apply = (context: ThreadContext): void => {
+    const { threadId } = context;
+    const keys = keysOf(context);
     void loadLayout(threadId).then((layout) => {
-      if (current !== threadId || getSetting('workspace.section') !== 'code') return;
-      const open = layout.open ?? getSetting('workspace.panelOpen');
-      const width = layout.width ?? getSetting('workspace.panelWidth');
-      if (open !== getSetting('workspace.panelOpen')) void setSetting('workspace.panelOpen', open);
-      if (width !== getSetting('workspace.panelWidth')) {
-        void setSetting('workspace.panelWidth', width);
-      }
+      if (current?.threadId !== threadId || getSetting('workspace.section') !== 'code') return;
+      const open = layout.open ?? getSetting(keys.open);
+      const width = layout.width ?? getSetting(keys.width);
+      if (open !== getSetting(keys.open)) void setSetting(keys.open, open);
+      if (width !== getSetting(keys.width)) void setSetting(keys.width, width);
       // Seen for the first time, it takes the panel as it is and keeps it: closing
       // the panel in another thread later must not close it here.
       if (layout.open === null || layout.width === null) {
@@ -255,28 +338,29 @@ export function followThreads(): () => void {
   };
 
   const offThread = activeThread.subscribe(() => {
-    const next = activeThread.get()?.threadId ?? null;
-    if (next === current) return;
-    const left = current === null ? undefined : getLayout(current);
+    const next = activeThread.get();
+    if (next?.threadId === current?.threadId) return;
+    const left = current === null ? undefined : getLayout(current.threadId);
+    const { open } = keysOf(current);
     current = next;
-    if (left?.byItself === true && getSetting('workspace.panelOpen')) {
-      void setSetting('workspace.panelOpen', false);
-    }
+    if (left?.byItself === true && getSetting(open)) void setSetting(open, false);
     if (next !== null) apply(next);
   });
 
   const offSettings = host.on('settings.changed', (change) => {
-    const threadId = current;
-    if (threadId === null) return;
+    if (current === null) return;
+    const { threadId } = current;
     if (change.key === 'workspace.section') {
-      if (change.value === 'code') apply(threadId);
+      if (change.value === 'code') apply(current);
       return;
     }
     if (getSetting('workspace.section') !== 'code') return;
-    if (change.key === 'workspace.panelOpen') {
-      const open = change.value;
+    // A change of the other view's panel, left a moment ago, is not this one's.
+    const keys = keysOf(current);
+    if (change.key === keys.open) {
+      const open = change.value === true;
       changeLayout(threadId, (layout) => chosen(layout, open));
-    } else if (change.key === 'workspace.panelWidth') {
+    } else if (change.key === keys.width && typeof change.value === 'number') {
       const width = change.value;
       changeLayout(threadId, (layout) => (layout.width === width ? layout : { ...layout, width }));
     }

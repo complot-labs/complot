@@ -442,16 +442,19 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
         .then((found) => found ?? host.call('files.resolve', { base: folder, path: file.path }))
         .then((found) => {
           if (found === null) return;
-          panel.open({
-            kind: 'file',
-            path: found.entry.path,
-            ...(file.line === null ? {} : { line: file.line }),
-            ...(file.column === null ? {} : { column: file.column }),
-          });
+          panel.open(
+            {
+              kind: 'file',
+              path: found.entry.path,
+              ...(file.line === null ? {} : { line: file.line }),
+              ...(file.column === null ? {} : { column: file.column }),
+            },
+            context,
+          );
         })
         .catch(() => undefined);
     },
-    [path, folder],
+    [path, folder, context],
   );
 
   // ------------------------------------------------------------------- keys

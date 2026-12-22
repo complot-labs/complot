@@ -82,9 +82,12 @@ export function panelCallWords(
   if (tool === null) return null;
   const w: Words = panelWords[language];
   const fields = fieldsOf(input);
-  // The Device tab is named by its tab id: the same tools, the device's words.
-  if (typeof fields.tabId === 'string' && /^device(-\d+)?$/.test(fields.tabId)) {
-    return deviceWords(tool, fields, w);
+  // The Device tab is named by its tab id: the same tools, the device's words, and which of its
+  // phones when it is not the first.
+  const phone = typeof fields.tabId === 'string' ? /^device(?:-(\d+))?$/.exec(fields.tabId) : null;
+  if (phone !== null) {
+    const said = deviceWords(tool, fields, w);
+    return phone[1] === undefined ? said : { ...said, name: `${said.name} ${phone[1]}` };
   }
   switch (tool) {
     case 'navigate': {

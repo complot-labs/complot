@@ -177,3 +177,19 @@ export const SHELL_MARK_OSC = 6973;
  * wrapping heuristics are needed.
  */
 export const PTY_PROFILE = { backend: 'conpty', buildNumber: 22621 } as const;
+
+/** How long a terminal opened with a command may take to begin it (its shell starts first). */
+const BEGINS_MS = 15_000;
+
+/**
+ * A command runs in it now, or the one it was opened with has not begun yet. Asked of a terminal
+ * that was opened to run something: a server on its way is not a server that stopped.
+ */
+export function atWork(
+  info: Pick<TerminalInfo, 'status' | 'command' | 'lastCommand' | 'kind' | 'createdAt'>,
+  now = Date.now(),
+): boolean {
+  if (info.status !== 'running') return false;
+  if (info.command !== null) return true;
+  return info.lastCommand === null && (info.kind === 'task' || now - info.createdAt < BEGINS_MS);
+}
