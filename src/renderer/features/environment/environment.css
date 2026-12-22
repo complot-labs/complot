@@ -64,7 +64,9 @@
     max-width: calc(100% - var(--scrollbar) - var(--space-24));
     /* Clear of the message box at the bottom: the column stops above it. */
     max-height: calc(100% - var(--th-head-h, 0px) - 168px);
-    overflow: hidden;
+    /* Cut below, but past the cards' own edge: the line round a card is drawn outside it. */
+    overflow: clip;
+    overflow-clip-margin: var(--space-8);
     pointer-events: none;
   }
 

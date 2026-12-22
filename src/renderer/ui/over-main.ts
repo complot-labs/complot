@@ -25,13 +25,19 @@ function mainSides(): Sides {
 /**
  * Where a dialog stands: over the middle of what the main area shows, not of the window. With the
  * sidebar docked the two are half a sidebar apart, and a panel's edges cut across the greeting and
- * the box its question came from. Read once as it opens, and kept while it leaves.
+ * the box its question came from. And a little above it, at the eye's own middle: on a new thread
+ * it then covers the greeting whole instead of cutting the mark in two. Read once as it opens, and
+ * kept while it leaves.
  */
 export function useOverMain(open: boolean, workspace = false): CSSProperties | undefined {
   const place = useRef({ open: false, sides: WHOLE });
   if (open && !place.current.open) place.current.sides = workspace ? WHOLE : mainSides();
   place.current.open = open;
+  if (workspace) return undefined;
   const { left, right } = place.current.sides;
-  if (left === 0 && right === 0) return undefined;
-  return { '--main-left': `${left}px`, '--main-right': `${right}px` } as CSSProperties;
+  return {
+    '--main-left': `${left}px`,
+    '--main-right': `${right}px`,
+    '--question-lift': 'var(--question-rise)',
+  } as CSSProperties;
 }

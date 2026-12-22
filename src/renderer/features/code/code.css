@@ -66,7 +66,7 @@
     }
   }
   @media (hover: hover) and (pointer: fine) {
-    .code-waits:is(:hover, :focus-within) > .ui-row-trail:not(.ui-row-reveal) {
+    .code-waits:is(:hover, :has(:focus-visible)) > .ui-row-trail:not(.ui-row-reveal) {
       visibility: hidden;
     }
   }
@@ -147,6 +147,27 @@
       bottom: calc(-1 * var(--space-2));
     }
   }
+  /*
+   * A state's word is what the person came closer to read: it stays under the pointer. The actions
+   * come over the end of the title instead, which thins out under them, so nothing shifts: they are
+   * in the row between the two, and give back the room they take.
+   */
+  .code-row[data-word] > .ui-row {
+    & > .ui-row-reveal {
+      position: static;
+      order: 1;
+      margin-inline-start: calc(-1 * (var(--h-control-xs) + var(--space-8)));
+    }
+    & > .ui-row-trail:not(.ui-row-reveal) {
+      order: 2;
+    }
+    &:is(:hover, :has(:focus-visible), :has([data-popup-open])) .ui-row-title {
+      mask-image: linear-gradient(to left, transparent var(--space-24), black var(--space-40));
+      /* The title's box is trimmed to its letters: the mask must not cut the descenders. */
+      mask-clip: no-clip;
+    }
+  }
+
   /* A pull request's glyph and its word: one tone for both, so the eye joins the two ends of the row. */
   .code-mark {
     display: inline-flex;
@@ -187,8 +208,8 @@
     min-width: 0;
   }
   @media (hover: hover) and (pointer: fine) {
-    :is(.code-row, .code-project-head)
-      > .ui-row:is(:hover, :focus-within)
+    :is(.code-row:not([data-word]), .code-project-head)
+      > .ui-row:is(:hover, :has(:focus-visible), :has([data-popup-open]))
       > .ui-row-trail:not(.ui-row-reveal) {
       visibility: hidden;
     }
@@ -200,13 +221,6 @@
     &[data-tone="warn"] {
       color: var(--warn);
     }
-  }
-  .code-row-place {
-    max-width: calc(var(--space-48) * 2);
-    overflow: hidden;
-    color: var(--text-3);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .code-counts {
     display: inline-flex;

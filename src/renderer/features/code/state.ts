@@ -4,6 +4,7 @@
  * stays the source of truth.
  */
 import type { ThreadWorkspace } from '../../../shared/code';
+import { checksSettleIn } from '../../../shared/hosting';
 import type { Project } from '../../../shared/projects';
 import type { ProviderStatus, SessionControl, Thread } from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
@@ -421,6 +422,8 @@ async function load(): Promise<void> {
 }
 
 let following = false;
+/** The pull requests looked at again once their checks had time to start. */
+const settling = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Starts mirroring the host. Safe to call more than once. */
 export function followHost(): void {
@@ -473,9 +476,29 @@ export function followHost(): void {
     drafts.delete(threadId);
   });
   host.on('hosting.pullRequestChanged', ({ threadId, pullRequest }) => {
-    patch({
-      pullRequests: withEntry(codeData.get().pullRequests, threadId, pullRequestGlyph(pullRequest)),
-    });
+    const show = (): void => {
+      patch({
+        pullRequests: withEntry(
+          codeData.get().pullRequests,
+          threadId,
+          pullRequestGlyph(pullRequest),
+        ),
+      });
+    };
+    show();
+    // Pushed a moment ago: whether it has checks at all is known only once they had time to start.
+    clearTimeout(settling.get(threadId));
+    settling.delete(threadId);
+    const wait = checksSettleIn(pullRequest, Date.now());
+    if (wait > 0) {
+      settling.set(
+        threadId,
+        setTimeout(() => {
+          settling.delete(threadId);
+          if (codeData.get().threads.has(threadId)) show();
+        }, wait + 50),
+      );
+    }
   });
   host.onStatus((status) => {
     if (status === 'connected') void load();

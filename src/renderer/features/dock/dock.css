@@ -65,8 +65,10 @@
     /* Brought into view, it stops clear of the fade. */
     scroll-margin-inline: var(--dock-fade);
     /*
-     * A page's or a file's own name changes in place (another page, the next file of the tree):
-     * these tabs share one width, so the tabs after them stay where they are.
+     * A page's own name changes in place as it is browsed: these tabs share one width, so the tabs
+     * after them stay where they are. A file's tab is as wide as its name, like every other: one
+     * width for all of them cut "README.md" with half the strip free and left a hole after
+     * "total.ts".
      */
     &[data-named] {
       width: var(--dock-tab-named);

@@ -21,7 +21,7 @@ import { useSessions } from '../dock/terminal/sessions';
 import { usePanelOpen } from '../shell';
 import { Counts } from '../ship/Counts';
 import { useFolder } from '../ship/store';
-import { type Subagent, subagentsOf } from '../thread/subagent-model';
+import { hasSubagents, type Subagent, subagentsOf } from '../thread/subagent-model';
 import {
   AGENTS_SHOWN,
   FILES_SHOWN,
@@ -57,6 +57,26 @@ function measureFit(stage: HTMLElement): boolean {
 const Flat = createContext(false);
 
 /**
+ * Whether the Environment has anything to say of this thread: files it changed, sub-agents, shells
+ * that run. Where it has not, there is no column, no switch and no place kept for them. What the
+ * sidebar knows of its changes answers until the folder is read, so the column does not come late.
+ */
+function useSomethingToSay(context: ThreadContext): boolean {
+  const { threadId, repository, cwd } = context;
+  const status = useFolder(repository ? cwd : null)?.status ?? null;
+  const known = useCodeData().workspaces.get(threadId)?.changes?.files ?? 0;
+  const { items } = useThreadItems(threadId);
+  const { sessions } = useSessions();
+  const agents = useMemo(() => hasSubagents(items), [items]);
+  const shells = useMemo(
+    () => threadTerminals(sessions, threadId).length > 0,
+    [sessions, threadId],
+  );
+  const changed = repository && (status === null ? known > 0 : status.files.length > 0);
+  return changed || agents || shells;
+}
+
+/**
  * The switch in the thread's header. While the margin holds the cards it shows and hides them,
  * remembered. While it does not (a narrow window), it shows the same cards in a popover under
  * it, which closes on a press outside. While the side panel is open the Environment is off: the
@@ -64,6 +84,10 @@ const Flat = createContext(false);
  * panel brings back what the person had chosen.
  */
 export function EnvironmentToggle({ context }: { readonly context: ThreadContext }) {
+  return useSomethingToSay(context) ? <Switch context={context} /> : null;
+}
+
+function Switch({ context }: { readonly context: ThreadContext }) {
   const s = useStrings(environmentStrings);
   const on = useSetting('code.environment');
   const wide = useStore(fits);
@@ -105,7 +129,10 @@ export function EnvironmentToggle({ context }: { readonly context: ThreadContext
   );
 }
 
-/** Whether the cards stand beside the conversation now: what they say is not said again near it. */
+/**
+ * Whether the cards have their place beside the conversation now: what they say (its sub-agents
+ * among it) is not said again near it.
+ */
 export function useEnvironmentShown(): boolean {
   const chosen = useSetting('code.environment');
   const panelOpen = usePanelOpen();
@@ -122,7 +149,8 @@ export function useEnvironmentShown(): boolean {
  * does not exist, and an account's name or address never shows here. Everything is read live.
  */
 export function EnvironmentCards({ context }: { readonly context: ThreadContext }) {
-  const shown = useEnvironmentShown();
+  const place = useEnvironmentShown();
+  const shown = useSomethingToSay(context) && place;
   const anchor = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const stage = anchor.current?.parentElement;
@@ -267,8 +295,9 @@ function WorkingCard({
   const s = useStrings(environmentStrings);
   const items = useThreadItems(thread.id).items;
   const agents = useMemo(() => subagentsOf(items).slice(-AGENTS_SHOWN), [items]);
-  if (provider === undefined && agents.length === 0) return null;
-  // Its model is in the message box. Beside its sub-agents, the tool says how it stands as they do.
+  // Alone, the tool is what the message box says already. Beside its sub-agents it says how it
+  // stands, as they do.
+  if (agents.length === 0) return null;
   const working = thread.state === 'running';
   return (
     <Card label={s.working}>
@@ -276,7 +305,7 @@ function WorkingCard({
         <Row
           leading={<ProviderMark id={provider.id} />}
           title={provider.name}
-          trailing={agents.length > 0 && working ? <Value>{s.agentRunning}</Value> : undefined}
+          trailing={working ? <Value>{s.agentRunning}</Value> : undefined}
         />
       )}
       {agents.map((agent) => (
