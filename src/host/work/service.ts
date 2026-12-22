@@ -8,7 +8,7 @@ import type { ChangeTotals } from '../../shared/git';
 import type { PullRequestSummary } from '../../shared/hosting';
 import type { Project } from '../../shared/projects';
 import { RpcError } from '../../shared/rpc/errors';
-import type { Item, PersonRequest, Thread } from '../../shared/sessions';
+import { type Item, type PersonRequest, requestStands, type Thread } from '../../shared/sessions';
 import type {
   BaseState,
   FoundItem,
@@ -412,12 +412,14 @@ export class WorkService {
 
   ask(threadId: string): PersonRequest | null {
     const thread = this.#codeThread(threadId);
-    if (thread === null || thread.pendingRequestId === null) return null;
+    // What it was asking when the app closed waits as well, on a card of its own.
+    const requestId = thread?.pendingRequestId ?? thread?.lapsed?.requestId ?? null;
+    if (thread === null || requestId === null) return null;
     const { items } = this.#o.sessions.items({ threadId, beforeSeq: null, limit: ASK_WITHIN });
     for (let at = items.length - 1; at >= 0; at--) {
       const item = items[at] as Item;
-      if (item.kind === 'request' && item.request.id === thread.pendingRequestId) {
-        return item.request.state === 'pending' ? item.request : null;
+      if (item.kind === 'request' && item.request.id === requestId) {
+        return requestStands(item.request) ? item.request : null;
       }
     }
     return null;

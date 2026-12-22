@@ -11,6 +11,8 @@ import type {
 import { RpcError } from '../../shared/rpc/errors';
 import { ToolError } from '../tools/types';
 import type { EngineClient } from './engine-link';
+import type { KeptAsk } from './kept-asks';
+import type { LapsedPage } from './service';
 import { type SiteRules, twinOrigins } from './sites';
 
 type Events = BrowserDomain['events'];
@@ -24,7 +26,9 @@ const DRIVE_LINGER_MS = 8000;
 
 interface Hold {
   held: boolean;
-  request: { reason: string; at: number } | null;
+  request: { reason: string; at: number; lapsed?: true } | null;
+  /** The ask came back after the app was closed, until the person settles it: no call waits. */
+  lapsed: KeptAsk | null;
   /** The person was asked to sign in on it (by an agent or by Connect) and has not handed it back. */
   signIn: boolean;
   /** Resolved when the person hands the page back (with their note) or declines a request. */
@@ -49,6 +53,14 @@ export interface CoreOptions {
     readonly toRestore: (open: ReadonlySet<string>) => readonly KeptTab[];
     readonly started: () => void;
   };
+  /** What agents ask the person to take over, kept until they answer (`kept-asks.ts`). */
+  readonly asks?: {
+    readonly list: () => readonly KeptAsk[];
+    readonly add: (ask: KeptAsk) => void;
+    readonly remove: (tabId: string) => void;
+  };
+  /** The person settled an ask that came back after the app was closed. */
+  readonly lapsedSettled?: (page: LapsedPage) => void;
 }
 
 /** How long a list of the tabs waits for the engine to be reached (and its kept tabs back). */
@@ -78,6 +90,8 @@ export class BrowserCore {
   #first: Promise<void> = Promise.resolve();
   #synced = true;
   #restored = false;
+  /** The app closes: what ends from now on was not the person's doing. */
+  #stopped = false;
 
   constructor(options: CoreOptions) {
     this.#o = options;
@@ -234,8 +248,11 @@ export class BrowserCore {
     hold.held = false;
     hold.request = null;
     hold.signIn = false;
+    this.#o.asks?.remove(tabId);
     if (wasHeld) this.#settle(hold, { kind: 'handedBack', note });
-    return this.#changed(tabId);
+    const view = this.#changed(tabId);
+    this.#settleLapsed(hold, 'handedBack', note);
+    return view;
   }
 
   dismissRequest(tabId: string): BrowserTab {
@@ -244,10 +261,35 @@ export class BrowserCore {
       hold.request = null;
       if (!hold.held) {
         hold.signIn = false;
+        this.#o.asks?.remove(tabId);
         this.#settle(hold, { kind: 'dismissed' });
       }
     }
-    return this.#changed(tabId);
+    const view = this.#changed(tabId);
+    if (!hold.held) this.#settleLapsed(hold, 'dismissed', null);
+    return view;
+  }
+
+  /** When a conversation asked for a page before the app was closed, while the ask stands. */
+  lapsedPageOf(threadId: string): number | null {
+    for (const hold of this.#holds.values()) {
+      if (hold.lapsed?.threadId === threadId) return hold.lapsed.at;
+    }
+    // Asked while the app starts, before the pages are back: what is kept says it.
+    if (this.#synced) return null;
+    return this.#o.asks?.list().find((ask) => ask.threadId === threadId)?.at ?? null;
+  }
+
+  /** The conversation went on by another way: its lapsed asks go, except on a page in the person's hands. */
+  passLapsedPages(threadId: string): void {
+    for (const [tabId, hold] of this.#holds) {
+      if (hold.lapsed?.threadId !== threadId || hold.held) continue;
+      hold.lapsed = null;
+      hold.request = null;
+      hold.signIn = false;
+      this.#o.asks?.remove(tabId);
+      this.#changed(tabId);
+    }
   }
 
   /**
@@ -270,19 +312,32 @@ export class BrowserCore {
     reason: string,
     signal: AbortSignal,
     signIn = false,
+    threadId: string | null = null,
   ): Promise<HandBack> {
     const hold = this.#hold(tabId);
-    hold.request = { reason, at: Date.now() };
+    const at = Date.now();
+    hold.request = { reason, at };
     hold.signIn = signIn;
+    // Asked anew: the ask that came back after the app was closed is this one now.
+    hold.lapsed = null;
+    if (threadId !== null) {
+      const { profile } = this.require(tabId);
+      this.#o.asks?.add({ tabId, profile, threadId, reason, signIn, at });
+    }
     this.#changed(tabId);
     try {
       const outcome = await this.#wait(hold, Number.POSITIVE_INFINITY, signal);
       return outcome === 'timeout' ? { kind: 'dismissed' } : outcome;
     } finally {
-      if (hold.request?.reason === reason && signal.aborted) {
-        hold.request = null;
-        hold.signIn = false;
-        this.#changed(tabId);
+      // The turn that asked was stopped, or its tool gave up on the call. The app closing ends
+      // them too, and then the ask stays kept: it comes back with the page.
+      if (signal.aborted && !this.#stopped) {
+        this.#o.asks?.remove(tabId);
+        if (hold.request?.reason === reason) {
+          hold.request = null;
+          hold.signIn = false;
+          this.#changed(tabId);
+        }
       }
     }
   }
@@ -353,6 +408,7 @@ export class BrowserCore {
   }
 
   stop(): void {
+    this.#stopped = true;
     for (const timer of this.#agentTimers.values()) clearTimeout(timer);
     for (const timer of this.#driveTimers.values()) clearTimeout(timer);
     for (const hold of this.#holds.values()) this.#settle(hold, { kind: 'closed' });
@@ -374,6 +430,7 @@ export class BrowserCore {
         if (!seen.has(tabId)) this.#closed(tabId, tab.profile);
       }
       await this.#restore(engine, seen);
+      this.#restoreAsks();
       for (const profile of this.#o.sites.profiles()) {
         const rules = this.#o.sites.list(profile);
         await engine.call('engine.rules', {
@@ -457,7 +514,11 @@ export class BrowserCore {
     if (!this.#tabs.delete(tabId)) return;
     const hold = this.#holds.get(tabId);
     this.#holds.delete(tabId);
-    if (hold !== undefined) this.#settle(hold, { kind: 'closed' });
+    if (!this.#stopped) this.#o.asks?.remove(tabId);
+    if (hold !== undefined) {
+      this.#settle(hold, { kind: 'closed' });
+      this.#settleLapsed(hold, 'closed', null);
+    }
     this.#agents.delete(tabId);
     if (this.#front.get(profile) === tabId) this.#front.delete(profile);
     clearTimeout(this.#agentTimers.get(tabId));
@@ -473,10 +534,43 @@ export class BrowserCore {
     this.require(tabId);
     let hold = this.#holds.get(tabId);
     if (hold === undefined) {
-      hold = { held: false, request: null, signIn: false, waiters: new Set() };
+      hold = { held: false, request: null, lapsed: null, signIn: false, waiters: new Set() };
       this.#holds.set(tabId, hold);
     }
     return hold;
+  }
+
+  /**
+   * The asks a previous run left, back on their pages. One on a page that did not come back goes:
+   * there is nothing to take over. Nothing runs by it: the agent hears of it only when the person
+   * hands the page back.
+   */
+  #restoreAsks(): void {
+    for (const ask of this.#o.asks?.list() ?? []) {
+      const tab = this.#tabs.get(ask.tabId);
+      if (tab === undefined || tab.profile !== ask.profile) {
+        this.#o.asks?.remove(ask.tabId);
+        const { tabId, profile, threadId, reason } = ask;
+        const outcome = 'closed';
+        this.#o.lapsedSettled?.({ tabId, profile, threadId, reason, outcome, note: null });
+        continue;
+      }
+      const hold = this.#hold(ask.tabId);
+      if (hold.request !== null || hold.held || hold.waiters.size > 0) continue;
+      hold.request = { reason: ask.reason, at: ask.at, lapsed: true };
+      hold.signIn = ask.signIn;
+      hold.lapsed = ask;
+      this.#changed(ask.tabId);
+    }
+  }
+
+  /** The person settled an ask no call waits for: whoever goes on with it hears how. */
+  #settleLapsed(hold: Hold, outcome: LapsedPage['outcome'], note: string | null): void {
+    const ask = hold.lapsed;
+    if (ask === null || this.#stopped) return;
+    hold.lapsed = null;
+    const { tabId, profile, threadId, reason } = ask;
+    this.#o.lapsedSettled?.({ tabId, profile, threadId, reason, outcome, note });
   }
 
   #settle(hold: Hold, outcome: HandBack): void {

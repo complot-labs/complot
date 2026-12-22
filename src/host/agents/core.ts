@@ -80,9 +80,10 @@ import type {
   Thread,
 } from '../../shared/sessions';
 import { argumentLines, withoutFinalPeriod } from '../../shared/wording';
-import type { BrowserService } from '../browser/service';
+import type { BrowserService, LapsedPage } from '../browser/service';
 import type { HandOut, TeamPort } from '../goals/team';
 import type { Database } from '../kernel/database';
+import { isUnattended } from '../sessions/engine/engine';
 import type {
   SendRefusal,
   SessionContribution,
@@ -125,6 +126,7 @@ import {
   briefingForModel,
   failureForModel,
   messageForModel,
+  pageBackForModel,
   replyFailedForModel,
   replyForModel,
   roomForModel,
@@ -591,7 +593,7 @@ export class AgentsCore {
               this.routines
                 .runs(record.id, 10)
                 .find((run) => run.startedAt !== null && run.outcome !== 'running') ?? null,
-            waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
+            waiting: (threadId, since) => this.#waitsIn(threadId, since),
           }),
         waits: (record) => this.#waitOf(record.agentId),
         onMissed: (missed) => this.#runsMissed(missed),
@@ -644,6 +646,7 @@ export class AgentsCore {
       propose: (chief, threadId, members) => this.#propose(chief, threadId, 'agent', members),
       note: (threadId, notice, replace) => this.#note(threadId, notice, replace ?? null),
       threads: (agentId) => this.#threads(agentId, false),
+      lapsedPage: (threadId) => this.#browser()?.lapsedPageOf?.(threadId) ?? null,
       lastFailure: (agentId) => this.#lastFailure(agentId, this.#threads(agentId, false)),
       sendTask: (delegation, text, said) => this.#sendTask(delegation, text, said),
       endTask: (id, outcome) => this.#delegationEnded(id, outcome),
@@ -661,7 +664,7 @@ export class AgentsCore {
         read: (watch, app, signal) => this.watchReaders.read(watch, app, signal),
         wake: (watch, news) => this.watchDuties.wake(watch, news),
         waits: (agentId) => this.#waitOf(agentId),
-        waiting: (threadId, since) => this.questions.waitingIn(threadId, since) !== null,
+        waiting: (threadId, since) => this.#waitsIn(threadId, since),
         failure: (error) => watchFailure(error),
         onLook: (look) => {
           this.#o.emit('watchLook', look);
@@ -761,6 +764,13 @@ export class AgentsCore {
     const sessions = this.#o.sessions;
     this.#offs.push(sessions.subscribe((event) => this.#onSessions(event)));
     this.#offs.push(sessions.addTurnNote?.((thread) => this.turnNote(thread)) ?? (() => {}));
+    // Acted on in a member's conversation for a room: what it says next is said there.
+    const offCarrier = sessions.addLapsedCarrier?.((threadId, { text, origin }) => {
+      const agentId = this.#agentOfThread(threadId);
+      const agent = agentId === null ? null : this.store.get(agentId);
+      return agent !== null && this.#roomAnswer(agent, threadId, text, origin);
+    });
+    if (offCarrier !== undefined) this.#offs.push(offCarrier);
     // A paused agent refuses every message, whichever way it comes in.
     this.#offs.push(sessions.addSendGuard((thread) => this.#refusal(thread)));
     const browser = this.#browser();
@@ -770,6 +780,8 @@ export class AgentsCore {
           if (event.profile.startsWith('agent:')) this.status.update(event.profile.slice(6));
         }),
       );
+      const offPages = browser.onLapsedPage?.((page) => this.#lapsedPage(page));
+      if (offPages !== undefined) this.#offs.push(offPages);
       // A host that stopped without closing them left watch pages behind: they go.
       this.watchReaders.sweep();
     }
@@ -2117,6 +2129,8 @@ export class AgentsCore {
     for (const thread of this.#threads(agentId, false)) {
       if (!runs.has(thread.id) || thread.id === last || asked.has(thread.id)) continue;
       if (thread.state === 'running' || thread.state === 'waiting') continue;
+      // Nor one that was asking when the app closed.
+      if (this.#waitsIn(thread.id, 0)) continue;
       await this.#archive(thread.id, true).catch((error: unknown) =>
         this.#o.log.warn('a run was not put away', { error }),
       );
@@ -3605,6 +3619,44 @@ export class AgentsCore {
     return true;
   }
 
+  /** Something asked in this conversation since `since` still waits for the person. */
+  #waitsIn(threadId: string, since: number): boolean {
+    if (this.questions.waitingIn(threadId, since) !== null) return true;
+    // Asked before the app was closed: by its tool, or a page to take over.
+    const lapsed = this.#o.sessions.thread({ id: threadId })?.lapsed?.at ?? null;
+    const page = this.#browser()?.lapsedPageOf?.(threadId) ?? null;
+    return (lapsed !== null && lapsed >= since) || (page !== null && page >= since);
+  }
+
+  /**
+   * The person settled a page asked for before the app was closed. Handed back, the agent hears
+   * it as its next message and goes on; let go or closed, nothing runs.
+   */
+  #lapsedPage(page: LapsedPage): void {
+    if (this.#stopped) return;
+    if (page.outcome !== 'handedBack') {
+      this.lead.lapsedGone(page.threadId);
+      return;
+    }
+    const agentId = this.#agentOfThread(page.threadId);
+    const agent = agentId === null ? null : this.store.get(agentId);
+    if (agent === null || agent.paused) return;
+    const note = clean(page.note ?? '', MESSAGE_LIMIT, 'The note', false);
+    const origin: MessageOrigin = {
+      kind: 'answer',
+      questionId: page.tabId,
+      said: note === '' ? this.#words().pageHandedBack : note,
+      again: true,
+    };
+    const text = pageBackForModel(page.reason, note);
+    if (this.#roomAnswer(agent, page.threadId, text, origin)) return;
+    void this.#o.sessions
+      .send({ threadId: page.threadId, text, attachments: [], whenBusy: 'queue', origin })
+      .catch((error: unknown) => {
+        if (!this.#stopped) this.#o.log.warn('a page handed back was not told', { error });
+      });
+  }
+
   /**
    * One member answers in its own conversation for the room; the answer is posted with its
    * author. `input`: other words than the room's prompt (the person's answer to its question).
@@ -3798,7 +3850,8 @@ export class AgentsCore {
     if (room === null || agent === null) return;
     for (const op of ops) {
       if (op.op === 'append' || op.item.kind !== 'request') continue;
-      if (this.#roomRequests.has(op.item.id)) continue;
+      // Told when it is asked, never again for how it ended (one from before the app was closed).
+      if (op.item.request.state !== 'pending' || this.#roomRequests.has(op.item.id)) continue;
       this.#roomRequests.add(op.item.id);
       this.#roomNotice(
         room,
@@ -4649,6 +4702,30 @@ export class AgentsCore {
     } catch {}
   }
 
+  /** What it was asking when the app closed waits no more (it was paused or removed). */
+  async #letGo(threadId: string): Promise<void> {
+    const { sessions } = this.#o;
+    this.#browser()?.passLapsedPages?.(threadId);
+    for (;;) {
+      const lapsed = sessions.thread({ id: threadId })?.lapsed ?? null;
+      if (lapsed === null || sessions.settleLapsed === undefined) return;
+      const { requestId } = lapsed;
+      try {
+        await sessions.settleLapsed({ threadId, requestId, act: 'dismiss', answer: null });
+      } catch {
+        return;
+      }
+    }
+  }
+
+  /** The person moved the conversation on: a page asked for before the app was closed goes. */
+  #personWrote(threadId: string, ops: readonly ItemOp[]): void {
+    const wrote = ops.some(
+      (op) => op.op === 'add' && op.item.kind === 'user' && !isUnattended(op.item.origin),
+    );
+    if (wrote) this.#browser()?.passLapsedPages?.(threadId);
+  }
+
   /** Stops what an agent is doing: running turns, its tool grants, its questions. */
   async #stopAgent(agent: Agent): Promise<void> {
     for (const thread of this.#threads(agent.id, false)) {
@@ -4656,6 +4733,7 @@ export class AgentsCore {
       if (thread.state === 'running' || thread.state === 'waiting') {
         await this.#o.sessions.interrupt({ threadId: thread.id }).catch(() => undefined);
       }
+      await this.#letGo(thread.id);
       // The next session (after a resume) is granted afresh.
       this.#restart(thread.id);
     }
@@ -5522,6 +5600,9 @@ export class AgentsCore {
         this.#threadAgent.set(event.thread.id, scope.agentId);
         if (this.#readThroughChief(event.thread)) return;
         if (this.#saidNothingOnNews(event.thread)) return;
+        if (event.thread.state === 'idle' && event.thread.lapsed == null) {
+          this.lead.lapsedGone(event.thread.id);
+        }
         this.status.update(scope.agentId);
         return;
       }
@@ -5550,6 +5631,7 @@ export class AgentsCore {
           this.#writtenPast(agentId, event.threadId, event.ops);
           this.#delegationsStarted(event.threadId, event.ops);
           this.lead.itemsChanged(event.threadId, event.ops);
+          this.#personWrote(event.threadId, event.ops);
           this.#roomRequestNotices(event.threadId, event.ops);
         }
         return;

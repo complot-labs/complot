@@ -6,7 +6,7 @@
  * and taken away; nothing here animates.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { Item } from '../../../../shared/sessions';
+import { type Item, requestStands } from '../../../../shared/sessions';
 import { clearJump, type Jump, teamStore } from '../team';
 
 /** How long the row it landed on stays marked. */
@@ -28,7 +28,7 @@ function targetOf(jump: Jump, items: readonly Item[]): string | null {
     );
     if (card !== undefined) return card.id;
     const waiting = items.findLast(
-      (item) => item.kind === 'request' && item.request.state === 'pending',
+      (item) => item.kind === 'request' && requestStands(item.request),
     );
     return waiting?.id ?? items.at(-1)?.id ?? null;
   }

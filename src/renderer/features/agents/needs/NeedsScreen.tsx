@@ -62,6 +62,11 @@ const NeedRow = memo(function NeedRow({
   readonly status: AgentStatus | undefined;
 }) {
   const s = useStrings(agentsStrings);
+  // A tool's own question is answered, as its row says: only a permission is reviewed.
+  const question =
+    item.kind === 'approval' &&
+    status?.waitingFor === 'answer' &&
+    status.threadId === item.threadId;
   return (
     <li className="nd-row" data-kind={item.kind}>
       <AgentFace agent={agent} status={status} size={32} hint={false} />
@@ -75,7 +80,7 @@ const NeedRow = memo(function NeedRow({
         <p className="nd-ask">{plainLine(item.text)}</p>
       </span>
       <Button size={28} variant="outline" data-action="act" onClick={() => act(item)}>
-        {s[ACTS[item.kind]]}
+        {question ? s.verbAnswer : s[ACTS[item.kind]]}
       </Button>
     </li>
   );

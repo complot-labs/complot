@@ -43,7 +43,7 @@ import { threadStrings } from './strings';
 import { WorkRow } from './Work';
 
 /** The three cards are one set: each in a badge, and only the one that asks to allow is warm. */
-const GLYPH: Readonly<Record<PersonRequest['type'], IconName>> = {
+export const GLYPH: Readonly<Record<PersonRequest['type'], IconName>> = {
   approval: 'ask-waits',
   question: 'circle-help',
   plan: 'list-checks',
@@ -151,7 +151,7 @@ function isEditable(element: Element): boolean {
   );
 }
 
-function RequestDetail({ request }: { readonly request: PersonRequest }) {
+export function RequestDetail({ request }: { readonly request: PersonRequest }) {
   const { detail } = request;
   if (detail === null) return null;
   if (detail.type === 'command') {
@@ -205,7 +205,7 @@ interface QuestionFieldProps {
   readonly onFocus: (questionId: string) => void;
 }
 
-function QuestionField({
+export function QuestionField({
   question,
   draft,
   disabled,

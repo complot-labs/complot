@@ -14,6 +14,7 @@ import {
   refusedCredential,
   siteOf,
   withoutAskedStep,
+  withoutLapsedPage,
   withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
@@ -578,6 +579,24 @@ describe('a request to take over a page, standing', () => {
     // Another tool of the browser, or a question to the person, is not that request.
     const other = [step('complot-browser.navigate'), step('complot-person.ask')];
     expect(withoutStandingRequest(other, true)).toBe(other);
+  });
+
+  it('asked for before the app was closed, its card stands alone: no step cut short, no "Stopped"', () => {
+    const at = (turnId: string, item: object) => ({ turnId, ...item }) as never;
+    const said = at('t1', { id: 'x', kind: 'text' });
+    const asked = at('t1', {
+      id: 'a',
+      kind: 'tool',
+      tool: { name: 'complot-browser.ask_person', status: 'failed' },
+    });
+    const stopped = at('t1', { id: 'n', kind: 'notice', notice: { code: 'interrupted' } });
+    const end = at('t1', { id: 'e', kind: 'turnEnd' });
+    const items = [said, asked, stopped, end];
+    expect(withoutLapsedPage(items, true)).toEqual([said]);
+    expect(withoutLapsedPage(items, false)).toBe(items);
+    // The conversation went on: the record of that turn stays whole.
+    const later = [...items, at('t2', { id: 'u', kind: 'user' })];
+    expect(withoutLapsedPage(later, true)).toBe(later);
   });
 });
 

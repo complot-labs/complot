@@ -15,7 +15,7 @@ import { isBad, type TurnChecks } from '../../shared/checks';
 import type { StartedThread, StartThreadParams, ThreadWorkspace } from '../../shared/code';
 import type { CodeResult, TaskHold } from '../../shared/goals';
 import type { PullRequestLink, PullRequestSummary, RepoRef } from '../../shared/hosting';
-import type { MessageOrigin, Thread } from '../../shared/sessions';
+import { type MessageOrigin, type Thread, waitsForPerson } from '../../shared/sessions';
 import type { SchedulerClock } from '../agents/scheduler';
 import type { CodeTurnEvent } from '../code/service';
 import type {
@@ -100,6 +100,8 @@ export interface StartWork {
 export class CodeWorks {
   readonly #h: CodeWorksHost;
   readonly #timers = new Map<string, unknown>();
+  /** Works whose thread was asking the person when the app closed: they go on by their press. */
+  readonly #asked = new Set<string>();
   #off: (() => void) | null = null;
   #stopped = false;
 
@@ -120,7 +122,9 @@ export class CodeWorks {
         this.#finish(work, 'stopped', {});
       } else if (work.state === 'limited') {
         this.#at(work.id, (work.until ?? 0) - this.#h.clock.now(), () => void this.#goOn(work.id));
-      } else if (thread.state === 'waiting' || thread.state === 'running') {
+      } else if (waitsForPerson(thread) || thread.state === 'running') {
+        // What it was asking when the app closed waits for the person: nothing is sent to it.
+        if (thread.lapsed != null) this.#asked.add(work.id);
         this.#h.moved(work);
       } else {
         // Its turn went with the app: the thread goes on where it stopped.
@@ -251,6 +255,10 @@ export class CodeWorks {
         ? { kind: 'signIn', name: work.projectName }
         : { kind: 'limit', name: work.projectName, until: work.until };
     }
+    if (thread?.lapsed != null) {
+      const verb = thread.lapsed.type === 'question' ? 'answer' : 'review';
+      return { kind: 'person', verb, questionId: null, text: thread.lapsed.title };
+    }
     if (thread?.state !== 'waiting' || thread.pendingRequestId === null) return null;
     const { items } = this.#h.sessions.items({ threadId: thread.id, beforeSeq: null, limit: 80 });
     for (const item of items) {
@@ -345,6 +353,13 @@ export class CodeWorks {
       if (event.thread.scope.kind === 'agent') return;
       const work = this.#following(event.thread.id);
       if (work === null) return;
+      // Asked again or answered, its next turn carries it on; let go, it is over.
+      if (event.thread.lapsed == null && this.#asked.delete(work.id)) {
+        if (event.thread.state === 'idle') {
+          this.#finish(work, 'stopped', {});
+          return;
+        }
+      }
       // It works again (its checks' failures went back, or the person wrote in it).
       if (event.thread.state === 'running' && work.state === 'checking') {
         this.#clear(work.id);

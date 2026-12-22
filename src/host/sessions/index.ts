@@ -172,6 +172,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     sendQueued: (params) => engine.sendQueued(params),
     interrupt: (params) => engine.interrupt(params),
     answer: (params) => engine.answer(params),
+    settleLapsed: (params) => engine.settleLapsed(params),
     editQueued: (params) => engine.editQueued(params),
     limits: () => engine.limits(),
     generate: (request) => engine.generate(request),
@@ -194,6 +195,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
     moveThread: (params) => engine.moveThread(params),
     addCarrySource: (source) => engine.addCarrySource(source),
     addBeforeMessage: (before) => engine.addBeforeMessage(before),
+    addLapsedCarrier: (carrier) => engine.addLapsedCarrier(carrier),
     addTurnMedia: (threadId, turnId, paths) => engine.addTurnMedia(threadId, turnId, paths),
     setOrigin: (threadId, itemId, origin) => engine.setOrigin(threadId, itemId, origin),
     quiet: (providerId) => engine.quiet(providerId),
@@ -289,6 +291,16 @@ function handlers(engine: SessionEngine): Handlers {
         answer: v.answer(p.answer),
         // A renderer says only which of its own ways it was: the rest are the host's.
         via: p.via === undefined ? 'interface' : v.oneOf(p.via, 'via', ['press', 'key'] as const),
+      });
+    },
+    settleLapsed: (raw) => {
+      const p = v.record(raw);
+      return engine.settleLapsed({
+        threadId: v.id(p.threadId, 'threadId'),
+        requestId: v.id(p.requestId, 'requestId'),
+        act: v.oneOf(p.act, 'act', ['answer', 'askAgain', 'dismiss'] as const),
+        answer: p.answer === null || p.answer === undefined ? null : v.answer(p.answer),
+        ...(p.via === undefined ? {} : { via: v.oneOf(p.via, 'via', ['press', 'key'] as const) }),
       });
     },
     editQueued: (raw) => {

@@ -4,7 +4,7 @@ import type { TurnChecks } from '../../shared/checks';
 import type { CodeResult } from '../../shared/goals';
 import type { Thread, ThreadState } from '../../shared/sessions';
 import { FakeClock, flush } from '../agents/testing';
-import { openDatabase } from '../kernel/database';
+import { type Database, openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
 import type { SessionsEvent, TurnOutcome } from '../sessions/engine/service';
 import { silent } from '../sessions/engine/testing';
@@ -15,12 +15,17 @@ import { type CodeWork, CodeWorkStore, goalsMigrations } from './store';
 
 const START = Date.parse('2026-12-21T09:00:00Z');
 
-function world(options: { checks?: boolean } = {}) {
-  const db = openDatabase(':memory:');
-  runMigrations(db, [{ domain: 'goals', migrations: goalsMigrations }], silent);
+/** `from`: what an earlier run of the app left (its database, its threads). */
+function world(
+  options: { checks?: boolean; from?: { db: Database; threads: Map<string, Thread> } } = {},
+) {
+  const db = options.from?.db ?? openDatabase(':memory:');
+  if (options.from === undefined) {
+    runMigrations(db, [{ domain: 'goals', migrations: goalsMigrations }], silent);
+  }
   const clock = new FakeClock(START);
   const store = new CodeWorkStore(db);
-  const threads = new Map<string, Thread>();
+  const threads = options.from?.threads ?? new Map<string, Thread>();
   const sent: { threadId: string; text: string; origin: unknown }[] = [];
   const back: string[] = [];
   const over: { work: CodeWork; code: CodeResult | null }[] = [];
@@ -154,6 +159,7 @@ function world(options: { checks?: boolean } = {}) {
     begin,
     clock,
     closed,
+    db,
     finding,
     over,
     run,
@@ -161,12 +167,50 @@ function world(options: { checks?: boolean } = {}) {
     started,
     state,
     store,
+    threads,
     turnEnds,
     works,
   };
 }
 
 describe('work handed to Code', () => {
+  it('that was asking when the app closed waits for the person: nothing is sent, his press goes on', async () => {
+    const asked = { requestId: 'r', itemId: 'i', turnId: 't', title: 'Run git push?', at: START };
+    /** The app closes on what the thread's tool asks, and opens again on the same data. */
+    const reopened = async () => {
+      const first = world();
+      const work = await first.begin();
+      const id = work.threadId as string;
+      first.works.stop();
+      first.state(id, 'idle', { lapsed: { ...asked, type: 'approval' } });
+      return { id, work, w: world({ from: first }) };
+    };
+    const { id, work, w } = await reopened();
+    await flush();
+    expect(w.sent).toEqual([]);
+    const open = w.store.get(work.id) as CodeWork;
+    expect(open.state).toBe('working');
+    expect(w.works.holdOf(open)).toEqual({
+      kind: 'person',
+      verb: 'review',
+      questionId: null,
+      text: 'Run git push?',
+    });
+    // Asked again: the turn that starts is the work's.
+    w.state(id, 'running', { lapsed: null });
+    w.turnEnds(id, 'next');
+    w.closed(id, 'next', 0);
+    await flush();
+    expect(w.over[0]?.work.state).toBe('answered');
+
+    // Let go: it is over, and nothing ran.
+    const other = await reopened();
+    other.w.state(other.id, 'idle', { lapsed: null });
+    await flush();
+    expect(other.w.over[0]?.work.state).toBe('stopped');
+    expect(other.w.sent).toEqual([]);
+  });
+
   it('is a thread in a worktree of its own, marked with who started it', async () => {
     const w = world();
     const work = await w.begin();

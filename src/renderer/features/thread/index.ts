@@ -16,6 +16,7 @@ export {
   type ThreadStageProps,
   type ThreadSuggestion,
 } from './EmptyThread';
+export { LapsedCard, type LapsedCardProps } from './LapsedCard';
 export {
   createLiveTexts,
   LiveTextContext,

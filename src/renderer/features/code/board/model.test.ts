@@ -93,6 +93,15 @@ const changes = { files: 2, added: 5, removed: 1 };
 const failing = { turnId: 't', state: 'done', failed: ['lint'], sentAt: null } as const;
 
 describe('everything in progress', () => {
+  it('counts what was asked when the app closed as an ask, before anything it left behind', () => {
+    const lapsed = { requestId: 'r', itemId: 'i', turnId: 't', title: 'Run it?', at: 1 };
+    const all = board({
+      asked: { thread: { lapsed: { ...lapsed, type: 'approval' } }, workspace: { changes } },
+    });
+    expect(all.needs.map((line) => line.need)).toEqual(['ask']);
+    expect(all.ready).toEqual([]);
+  });
+
   it('puts each thread where its next step is, and leaves out one with nothing to do', () => {
     const all = board({
       asks: { thread: { state: 'waiting' } },

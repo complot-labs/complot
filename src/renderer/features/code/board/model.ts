@@ -6,7 +6,7 @@
 import type { ThreadWorkspace } from '../../../../shared/code';
 import type { RunGroup } from '../../../../shared/code-groups';
 import type { PullRequestSummary } from '../../../../shared/hosting';
-import type { Thread } from '../../../../shared/sessions';
+import { type Thread, waitsForPerson } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
 import { type NextStep, nextOfSummary } from '../../ship/pr/next';
 import { activityOf, attentionOf } from '../derive';
@@ -133,7 +133,7 @@ export function needOf(
 ): Need | null {
   const attention = attentionOf(thread, workspace);
   if (thread.archivedAt !== null || attention === 'working') return null;
-  if (thread.state === 'waiting') return 'ask';
+  if (waitsForPerson(thread)) return 'ask';
   if (workspace?.state === 'failed') return 'folder';
   if (thread.state === 'failed') return continuing ? null : 'failed';
   if (work === undefined) return null;

@@ -358,6 +358,28 @@ describe('buildRows', () => {
   });
 });
 
+describe('what was asked when the app closed', () => {
+  const closed = (state: PersonRequest['state'], leftBy?: 'app'): Item[] => [
+    user('u', 't'),
+    text('x', 't', 'I check the folder first.'),
+    tool('a', 't', { status: 'denied', endedAt: 1_000_000 }),
+    request('r', 't', { state, callItemId: 'a', ...(leftBy === undefined ? {} : { leftBy }) }),
+    { ...end('e', 't', 'interrupted'), at: 1_000_010 } as Item,
+  ];
+
+  it('stands as its card, without the step it asks about nor an end under it', () => {
+    const rows = buildRows(closed('lapsed'), { running: false });
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'text', 'request']);
+  });
+
+  it('once settled, it alone says what was asked: the step that never ran is not a step', () => {
+    const rows = buildRows(closed('cancelled', 'app'), { running: false });
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'text', 'work', 'footer']);
+    const work = rows[2];
+    expect(work?.kind === 'work' ? work.nodes.map((node) => node.item.id) : null).toEqual(['r']);
+  });
+});
+
 describe('shareRows', () => {
   it('keeps every row but the one that changed', () => {
     const streaming = text('x', 't2', 'First', true);

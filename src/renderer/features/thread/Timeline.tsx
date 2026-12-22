@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Item } from '../../../shared/sessions';
+import { type Item, requestStands } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { putAway } from '../../lib/on-screen';
 import { MOTION } from '../../styles/motion';
@@ -34,6 +34,7 @@ import {
   useStableActions,
 } from './context';
 import { registerTimeline } from './finding';
+import { LapsedCard } from './LapsedCard';
 import { LiveTextContext, type LiveTexts, useItemText } from './live';
 import { unshownMedia } from './media/derive';
 import { TurnMedia } from './media/Parts';
@@ -191,7 +192,7 @@ function estimate(row: TimelineRow): number {
     case 'work':
       return row.live ? row.nodes.length * 24 : 24;
     case 'request':
-      return row.item.request.state === 'pending' ? 168 : 24;
+      return requestStands(row.item.request) ? 168 : 24;
     default:
       return 24;
   }
@@ -204,7 +205,7 @@ function isSettled(row: TimelineRow): boolean {
     case 'work':
       return !row.live;
     case 'request':
-      return row.item.request.state !== 'pending';
+      return !requestStands(row.item.request);
     case 'working':
       return false;
     default:
@@ -270,6 +271,17 @@ const RowView = memo(function RowView({
     case 'request': {
       const answer = actions.onAnswer;
       const { request } = row.item;
+      if (request.state === 'lapsed') {
+        const settle = actions.onSettleLapsed;
+        return (
+          <LapsedCard
+            request={request}
+            {...(settle === undefined
+              ? {}
+              : { onAct: (act, value, via) => settle(request.id, act, value, via) })}
+          />
+        );
+      }
       if (request.state !== 'pending') return <SettledRequest item={row.item} />;
       return (
         <RequestCard
@@ -1019,9 +1031,10 @@ function TimelineView({
   let waiting: string | null = null;
   let lastFooter: string | null = null;
   rows.forEach((row, index) => {
-    if (row.kind === 'request' && row.item.request.state === 'pending') {
+    if (row.kind === 'request' && requestStands(row.item.request)) {
       mounted.add(index);
-      waiting = row.key;
+      // What the app closed on takes no key of the page.
+      if (row.item.request.state === 'pending') waiting = row.key;
     } else if (row.kind === 'footer') {
       lastFooter = row.key;
     }
