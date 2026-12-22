@@ -39,7 +39,6 @@
     --th-indent: calc(var(--icon) + var(--space-6));
     --th-row-h: var(--h-control-xs);
     --th-well-max: calc(var(--type-code-line) * 16 + var(--space-16));
-    --th-dock-dur: calc(var(--dur-4) * 0.8);
 
     /* Code colors: mixes of the state tokens with the ink, so they follow any theme. */
     --syn-comment: var(--text-3);
@@ -61,10 +60,6 @@
     .th-dock {
       --th-gutter: var(--space-16);
     }
-  }
-  :root[data-motion="reduce"] :is(.th-root, .th-stage),
-  :root[data-input="key"] :is(.th-root, .th-stage) {
-    --th-dock-dur: 0ms;
   }
 
   /* ── The timeline: one scroller, one centered column ──────────────────── */
@@ -2034,7 +2029,7 @@
     & > :is([data-state="done"], [data-state="partly"]) {
       color: inherit;
     }
-    & > [data-state="done"][data-landing] {
+    & > .ui-state[data-state="done"][data-landing] {
       animation:
         ui-tile-fade var(--dur-2) var(--ease-out),
         ui-state-lands var(--dur-grow) var(--spring-snap),
@@ -2382,7 +2377,7 @@
     padding: 0 var(--th-gutter) var(--space-12);
     pointer-events: none;
     /* A new thread's wider pill narrows to the column on its way down (the composer's own size follows it). */
-    transition: max-width var(--th-dock-dur) var(--ease-move);
+    transition: max-width var(--dur-dock) var(--ease-move);
   }
   .th-dock-pill,
   .th-furniture > *,
@@ -2440,8 +2435,8 @@
   }
   .th-dock[data-travel] {
     transition:
-      transform var(--th-dock-dur) var(--ease-move),
-      max-width var(--th-dock-dur) var(--ease-move);
+      transform var(--dur-dock) var(--ease-move),
+      max-width var(--dur-dock) var(--ease-move);
     will-change: transform;
   }
   /* What floats above the pill: chips of the material, from the left, wrapping when they must. */
