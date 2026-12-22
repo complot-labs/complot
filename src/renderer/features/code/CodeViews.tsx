@@ -79,7 +79,6 @@ function Views({ chat, terminals }: { readonly chat: ReactNode; readonly termina
   const shown = useRef<HTMLDivElement>(null);
   const launched = useRef<CodeViewId | null>(view);
   // Shown again, a conversation's rows are drawn in its first frame, as behind a section (thread.css).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another view is another element
   useLayoutEffect(() => {
     const element = shown.current;
     if (element === null || launched.current === view) return;
