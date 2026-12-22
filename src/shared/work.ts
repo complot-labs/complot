@@ -46,6 +46,8 @@ export interface ThreadWork {
   readonly head: string | null;
   /** Commits its branch has and the base lacks; null while nobody has read it. */
   readonly ahead: number | null;
+  /** Commits its own branch on the remote lacks; null when nobody knows (it follows none). */
+  readonly unpushed: number | null;
   /** A merge, a rebase or the like was left half done in its worktree. */
   readonly unfinished: boolean;
   /** Its pull request, as last seen. */

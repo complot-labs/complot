@@ -2,6 +2,7 @@ import { Counts } from './Counts';
 import './ship.css';
 import { useEffect, useRef, useState } from 'react';
 import type { CommitMessage, ShipPlan } from '../../../shared/git';
+import { checksSettleIn } from '../../../shared/hosting';
 import { RpcError } from '../../../shared/rpc/errors';
 import type { DefaultBranchChoice } from '../../../shared/ship';
 import { host } from '../../lib/host';
@@ -26,12 +27,14 @@ import {
 import { mergeHome } from '../code/board/home';
 import { useWork } from '../code/board/store';
 import { boardStrings } from '../code/board/strings';
+import { useCodeData } from '../code/state';
 import { messageTarget, panel, type ThreadContext, usePanelHost } from '../code/workbench';
 import { openSettings } from '../settings/dialog-store';
+import { usePanelOpen } from '../shell';
 import { Archive } from './Archive';
 import { CommitDialog } from './CommitDialog';
 import { ConnectDialog } from './ConnectDialog';
-import { useChangesInFront } from './changes-front';
+import { useChangesInFront, usePullInFront } from './changes-front';
 import { DefaultBranchDialog, NewBranchDialog } from './dialogs';
 import {
   type Choice,
@@ -48,6 +51,8 @@ import {
   resolveWords,
   withAction,
 } from './labels';
+import { dropPendingMerge, mergeWhenPassed, usePendingMerge } from './pr/merge';
+import { hostFailure } from './pr/model';
 import { setPrimary } from './primary';
 import {
   cancelRun,
@@ -152,6 +157,12 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const pr = useThreadPullRequest(threadId);
   // The panel's Changes tab draws the counts of the scope it shows; the header's stay out then.
   const countedInPanel = useChangesInFront(threadId);
+  const pullInFront = usePullInFront(threadId);
+  // While the agent works there is no news to act on yet: the button waits without its fill.
+  const threadState = useCodeData().threads.get(threadId)?.state;
+  const working = threadState === 'running' || threadState === 'waiting';
+  const panelOpen = usePanelOpen();
+  const pendingMerge = usePendingMerge(threadId);
   // Without a side panel the counts are only counts: there is nowhere to open them.
   const hasPanel = usePanelHost() !== null;
   const [dialog, setDialog] = useState<DialogKind>(null);
@@ -186,6 +197,14 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     if (found !== null && found.state === 'open' && pr.known) linkThread(threadId, found);
   }, [found, pr.known, threadId]);
 
+  // Just opened or pushed to, its checks are not known yet: read again once they had time to start.
+  const wait = found === null ? 0 : checksSettleIn(found, Date.now());
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => void refresh(folder), wait + 200);
+    return () => clearTimeout(timer);
+  }, [wait, folder]);
+
   // A failure opens what failed, once; the result leaves by itself.
   const outcomeId = outcome?.result.operationId ?? null;
   const failed = outcome !== null && !outcome.result.ok;
@@ -197,6 +216,21 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     const timer = setTimeout(() => tick((n) => n + 1), OUTCOME_MS + 50);
     return () => clearTimeout(timer);
   }, [outcomeId, failed]);
+
+  // A pull request just opened takes the front of a panel that is open: it is what came of the press.
+  const opened =
+    outcome?.result.ok === true &&
+    outcome.result.steps.some((step) => step.phase === 'opening' && step.state === 'done')
+      ? outcomeId
+      : null;
+  const openedAt = outcome?.at ?? 0;
+  const shownFor = useRef(opened);
+  useEffect(() => {
+    if (opened === null || shownFor.current === opened || pr.link === null) return;
+    shownFor.current = opened;
+    // Only as it happens: coming back to a thread that opened one earlier moves nothing.
+    if (panelOpen && Date.now() - openedAt < OUTCOME_MS) panel.open({ kind: 'pull-request' });
+  }, [opened, openedAt, pr.link, panelOpen]);
 
   const start = (
     next: ShipPlan,
@@ -309,6 +343,15 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     });
   };
 
+  /** Merges it when its checks pass: read in full first, for how the repository lets it be merged. */
+  const mergeLater = (): void => {
+    if (found === null) return;
+    host
+      .call('hosting.pullRequest', { repo: found.repo, number: found.number })
+      .then((detail) => mergeWhenPassed(threadId, detail, s))
+      .catch((error: unknown) => toast({ text: hostFailure(error, s), tone: 'error' }));
+  };
+
   const askSync = (): void => {
     if (plan === null) return;
     target?.send(s.syncRequest(plan.facts.branch ?? '', plan.facts.upstream ?? ''));
@@ -374,6 +417,12 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           ? s.cancelled
           : null;
 
+  const laterPossible =
+    plan.reason === 'checksPending' &&
+    plan.facts.pullRequest?.checks.state === 'pending' &&
+    plan.facts.pullRequest.reviewDecision !== 'reviewRequired' &&
+    pendingMerge === null;
+
   const items = (
     <>
       {menu.agent !== null && target !== null && (
@@ -412,9 +461,19 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           {b.mergeInto(home)}
         </MenuItem>
       )}
-      {menu.view && (
+      {menu.view && !pullInFront && (
         <MenuItem icon="git-pull-request" onSelect={() => showPullRequest(pr.summary?.url)}>
           {s.view}
+        </MenuItem>
+      )}
+      {laterPossible && !pullInFront && (
+        <MenuItem icon="git-merge" onSelect={mergeLater}>
+          {s.mergeWhenPassed}
+        </MenuItem>
+      )}
+      {pendingMerge !== null && !pullInFront && (
+        <MenuItem icon="x" onSelect={() => void dropPendingMerge(threadId)}>
+          {s.keepOpen}
         </MenuItem>
       )}
       {menu.askSync && target !== null && (
@@ -453,12 +512,25 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     menu.pull ||
     menu.open !== null ||
     home !== null ||
-    menu.view ||
+    ((menu.view || laterPossible || pendingMerge !== null) && !pullInFront) ||
     (menu.askSync && target !== null) ||
     menu.newBranch ||
     menu.discardAll;
 
   const fix = failure?.fix ?? null;
+
+  // With the pull request in front its card has this very step: what is left here is its menu.
+  const pullNumber = plan.facts.pullRequest?.number ?? 0;
+  const held: QuietState | null =
+    pullInFront && (view.action === 'view' || view.action === 'merge')
+      ? {
+          text: `#${pullNumber}`,
+          why: s.pullNumber(pullNumber),
+          tone: 'neutral',
+          icon: 'git-pull-request',
+        }
+      : null;
+  const quiet = held ?? view.quiet;
 
   const chipText =
     totals.added + totals.removed === 0 ? (
@@ -658,31 +730,34 @@ function Action({ threadId, folder, projectId }: ActionProps) {
         >
           {b.mergeInto(home)}
         </SplitButton>
-      ) : view.action !== null ? (
+      ) : view.action !== null && held === null ? (
         <SplitButton
-          variant={view.action === 'view' ? 'outline' : 'primary'}
+          variant={view.action === 'view' || working || pullInFront ? 'outline' : 'primary'}
           size={28}
           icon={view.icon ?? undefined}
           menuLabel={s.moreActions}
           menu={items}
-          tip={view.tip ?? undefined}
+          tip={
+            view.tip ??
+            (pendingMerge !== null && view.action === 'view' ? s.nextWaiting : undefined)
+          }
           data-ship="action"
           data-action={view.action}
           onClick={press}
         >
           {view.label}
         </SplitButton>
-      ) : view.quiet !== null ? (
+      ) : quiet !== null ? (
         <>
           {hasItems ? (
-            <Menu align="end" trigger={<QuietControl quiet={view.quiet} data-ship="more" />}>
+            <Menu align="end" trigger={<QuietControl quiet={quiet} data-ship="more" />}>
               {items}
             </Menu>
           ) : (
-            <Tooltip label={view.quiet.why}>
-              <span className="ship-quiet" data-tone={view.quiet.tone} data-ship="quiet">
-                {view.quiet.icon !== null && <Icon name={view.quiet.icon} size={14} />}
-                {view.quiet.text}
+            <Tooltip label={quiet.why}>
+              <span className="ship-quiet" data-tone={quiet.tone} data-ship="quiet">
+                {quiet.icon !== null && <Icon name={quiet.icon} size={14} />}
+                {quiet.text}
               </span>
             </Tooltip>
           )}

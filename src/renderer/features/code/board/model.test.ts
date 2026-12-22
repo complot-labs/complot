@@ -4,7 +4,7 @@ import type { RunGroup } from '../../../../shared/code-groups';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import type { Thread } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
-import { type Board, boardOf, cursorOf, mergeable, nextNeed, waysHome } from './model';
+import { type Board, boardOf, cursorOf, nextNeed, waysHome } from './model';
 
 const NOW = new Date(2026, 5, 10, 15, 0).getTime();
 const HOUR = 60 * 60_000;
@@ -68,6 +68,7 @@ function board(
       base: 'main',
       head: 'head',
       ahead: 0,
+      unpushed: null,
       unfinished: false,
       pull: null,
       checks: null,
@@ -206,18 +207,29 @@ describe('everything in progress', () => {
     expect(waysHome(homeless as Board['ready'][number], false)).toEqual([]);
   });
 
-  it('merges a pull request only when nothing known stands against it', () => {
-    expect(mergeable(pull())).toBe(true);
-    for (const change of [
-      { draft: true },
-      { mergeable: null },
-      { mergeableState: 'blocked' },
-      { reviewDecision: 'reviewRequired' },
-      { checks: { state: 'pending', total: 1, passed: 0, failed: 0, pending: 1 } },
-      { state: 'merged' },
-    ] as Partial<PullRequestSummary>[]) {
-      expect(mergeable(pull(change))).toBe(false);
-    }
+  it('takes a pull request’s next step from the rules of its card', () => {
+    const checks = (state: 'pending' | 'failed' | 'none'): Partial<PullRequestSummary> => ({
+      checks: { state, total: 2, passed: 0, failed: state === 'failed' ? 2 : 0, pending: 0 },
+    });
+    const stepOf = (change: Partial<PullRequestSummary>, work: Partial<ThreadWork> = {}) => {
+      const all = board({ a: { work: { pull: pull(change), ...work } } });
+      const [line] = [...all.needs, ...all.ready, ...all.pull];
+      return [line?.stage, line?.step?.kind];
+    };
+    expect(stepOf({})).toEqual(['pull', 'merge']);
+    expect(stepOf({ draft: true })).toEqual(['pull', 'ready']);
+    expect(stepOf({ mergeableState: 'behind' })).toEqual(['pull', 'update']);
+    expect(stepOf(checks('pending'))).toEqual(['pull', 'whenPassed']);
+    expect(stepOf({ mergeable: null })).toEqual(['pull', 'settling']);
+    expect(stepOf({ mergeableState: 'blocked', reviewDecision: 'reviewRequired' })).toEqual([
+      'pull',
+      'elsewhere',
+    ]);
+    expect(stepOf(checks('failed'))).toEqual(['needs', 'fix']);
+    expect(stepOf(checks('failed'), { head: 'newer' })).toEqual(['ready', 'ship']);
+    // Updated on the code host: the thread is behind its own pull request, with nothing to push.
+    expect(stepOf({ headSha: 'updated' }, { unpushed: 0 })).toEqual(['pull', 'merge']);
+    expect(stepOf({ headSha: 'updated' }, { unpushed: 1 })).toEqual(['ready', 'ship']);
   });
 });
 

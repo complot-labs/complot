@@ -3,7 +3,6 @@ import type {
   CheckState,
   ChecksSummary,
   MergeMethod,
-  PullRequestDetail,
   PullRequestSummary,
   RepoRef,
   Review,
@@ -290,18 +289,4 @@ export function allowedMethods(repo: GhRepo): MergeMethod[] {
   if (repo.allow_merge_commit !== false) methods.push('merge');
   if (repo.allow_rebase_merge !== false) methods.push('rebase');
   return methods;
-}
-
-export function blockedReason(summary: PullRequestSummary): PullRequestDetail['blockedReason'] {
-  if (summary.state !== 'open') return 'closed';
-  if (summary.draft) return 'draft';
-  if (summary.mergeable === false || summary.mergeableState === 'dirty') return 'conflicts';
-  if (summary.checks.state === 'failed') return 'checksFailed';
-  if (summary.reviewDecision === 'changesRequested') return 'changesRequested';
-  if (summary.checks.state === 'pending') return 'checksPending';
-  if (summary.mergeable === null) return 'unknown';
-  if (summary.mergeableState === 'blocked') {
-    return summary.reviewDecision === 'reviewRequired' ? 'reviewRequired' : 'blocked';
-  }
-  return null;
 }

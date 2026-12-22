@@ -107,6 +107,55 @@ describe('hosting connection', { timeout: 20_000 }, () => {
       source: 'git',
     });
   });
+
+  it('connects with what the computer is signed in with, git first, passing over a refused one', async () => {
+    fake.addToken(OTHER, 'gh-person');
+    const test = harness();
+    await expect(test.service.connect('computer', null)).rejects.toMatchObject({
+      code: 'hosting.source_unavailable',
+      data: { browser: false },
+    });
+    test.sources.git = 'expired-token';
+    await expect(test.service.connect('computer', null)).rejects.toMatchObject({
+      code: 'hosting.auth_failed',
+    });
+    test.sources.gh = OTHER;
+    expect(await test.service.connect('computer', null)).toMatchObject({
+      source: 'gh',
+      login: 'gh-person',
+    });
+    test.sources.git = TOKEN;
+    expect(await test.service.connect('computer', null)).toMatchObject({
+      source: 'git',
+      login: 'pat',
+    });
+  });
+
+  it('signs in in the browser when nothing here is, and keeps it only once GitHub took it', async () => {
+    const test = harness();
+    test.sources.browser = null;
+    test.sources.git = 'expired-token';
+    await expect(test.service.connect('computer', null)).rejects.toMatchObject({
+      code: 'hosting.source_unavailable',
+      data: { browser: true },
+    });
+    await expect(test.service.connect('browser', null)).rejects.toMatchObject({
+      code: 'hosting.source_unavailable',
+    });
+    // The one Git holds was refused a moment ago: it must not come back in place of the page.
+    expect(test.signIns).toEqual({ refused: ['expired-token'], kept: [] });
+
+    test.sources.browser = 'refused-too';
+    await expect(test.service.connect('browser', null)).rejects.toMatchObject({
+      code: 'hosting.auth_failed',
+    });
+    expect(test.signIns.kept).toEqual([]);
+
+    test.sources.browser = TOKEN;
+    expect(await test.service.connect('browser', null)).toMatchObject({ source: 'git' });
+    expect(test.signIns.kept).toEqual([TOKEN]);
+    expect(test.service.connection()).toMatchObject({ state: 'connected' });
+  });
 });
 
 describe('pull requests', { timeout: 20_000 }, () => {
@@ -259,6 +308,20 @@ describe('open issues', { timeout: 20_000 }, () => {
       author: 'someone',
       url: expect.stringContaining('/issues/'),
     });
+  });
+});
+
+describe('asking a reviewer to look again', { timeout: 20_000 }, () => {
+  it('names them on the pull request, and nobody else', async () => {
+    const { service } = await connected();
+    fake.addPull('acme', 'widgets', 'feature', SHA);
+    fake.addReview('acme', 'widgets', 1, 'ines', 'CHANGES_REQUESTED', 'Two things.');
+    expect((await service.pullRequest(repo, 1)).requestedReviewers).toEqual([]);
+    await service.requestReview(repo, 1, ['ines']);
+    const asked = await service.pullRequest(repo, 1);
+    expect(asked.requestedReviewers).toEqual(['ines']);
+    // Asked again is not approved: what she said stands until she says otherwise.
+    expect(asked.blockedReason).toBe('changesRequested');
   });
 });
 

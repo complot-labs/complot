@@ -228,6 +228,7 @@ export class WorkService {
       base: facts?.base ?? null,
       head: facts?.head ?? null,
       ahead: facts?.ahead ?? null,
+      unpushed: facts?.unpushed ?? null,
       unfinished: facts?.unfinished ?? false,
       pull: this.#pulls.get(threadId) ?? null,
       checks:
@@ -541,8 +542,8 @@ export class WorkService {
 
   /** Where a thread's branch stands, known from what was just done to it. */
   #stands(threadId: string, base: string, head: string, ahead: number): void {
-    const unfinished = this.#facts.get(threadId)?.unfinished ?? false;
-    this.#facts.set(threadId, { threadId, base, head, ahead, unfinished });
+    const { unfinished = false, unpushed = null } = this.#facts.get(threadId) ?? {};
+    this.#facts.set(threadId, { threadId, base, head, ahead, unpushed, unfinished });
   }
 
   async undoMerge(id: string): Promise<void> {

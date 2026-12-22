@@ -392,7 +392,9 @@ fake.addIssue('acme', 'storefront', { title: 'Remember the last size a person ch
 const { boardStrings } = await import('../src/renderer/features/code/board/strings.ts');
 const { codeStrings } = await import('../src/renderer/features/code/strings.ts');
 const { listStrings } = await import('../src/renderer/features/code/list/strings.ts');
+const { shipStrings } = await import('../src/renderer/features/ship/strings.ts');
 const b = boardStrings[LANGUAGE];
+const ship = shipStrings[LANGUAGE];
 const c = codeStrings[LANGUAGE];
 const l = listStrings[LANGUAGE];
 
@@ -502,7 +504,9 @@ try {
     await page.waitForSelector('#ship-token', { state: 'detached', timeout: 20_000 });
     await page.waitForTimeout(1500);
     await shot('opening-its-pull-request', 100);
-    await row('Search by brand').getByText(b.pullChecksFailed).waitFor({ timeout: 60_000 });
+    await page
+      .locator('.board-item[data-need="pullChecks"]', { hasText: 'Search by brand' })
+      .waitFor({ timeout: 60_000 });
     await page.waitForTimeout(5000);
     // Three threads that work or ask, started where they are started from every day.
     await sendIn('api-gateway', 'approve the new limits and say what changed');
@@ -520,9 +524,11 @@ try {
       .first()
       .click();
     await shot('the-next-question-opens', 1200);
-    await row('Search by brand').getByRole('button', { name: b.sendToAgent, exact: true }).click();
+    await row('Search by brand')
+      .getByRole('button', { name: ship.fixWithAgent, exact: true })
+      .click();
     await shot('checks-sent-to-the-agent', 2500);
-    await row('Discounts per line').getByRole('button', { name: b.mergePull, exact: true }).click();
+    await row('Discounts per line').getByRole('button', { name: ship.merge, exact: true }).click();
     await shot('merge-asks');
     await page.getByRole('alertdialog').getByRole('button').last().click();
     await page.waitForTimeout(6000);

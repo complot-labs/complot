@@ -19,16 +19,20 @@ import { useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
 import {
   Button,
+  ChevronControl,
   confirm,
   copyText,
   EmptyState,
   IconButton,
+  type IconName,
+  Menu,
+  MenuCheckItem,
   MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
   RelativeTime,
   SearchField,
-  Segmented,
-  type SegmentedOption,
   Skeleton,
   toast,
 } from '../../../ui';
@@ -91,9 +95,27 @@ interface LogEntry {
   readonly at: number;
 }
 
-/** Under this width the file list is behind a button instead of beside the diff. */
-const WIDE = 720;
-const TREE = 248;
+/** Under this width the file list takes the diff's place instead of standing beside it. */
+const WIDE = 620;
+const TREE = 224;
+/**
+ * From this many files the list of them stands beside the diff by itself: with fewer, the files'
+ * own heads are the list, and the code has the room. The person's own choice comes first.
+ */
+const TREE_FROM = 8;
+/** Under this much room across, long lines wrap unless the person said otherwise. */
+const WRAP_UNDER = 640;
+/** Under this width the row at the top keeps the counts and leaves the words out. */
+const ROOMY = 460;
+
+const SCOPE_ICONS: Readonly<Record<ScopeId, IconName>> = {
+  turn: 'history',
+  uncommitted: 'file-diff',
+  branch: 'git-branch',
+  commits: 'git-commit',
+};
+/** Whether the person showed or put away the list of files, per thread, while the app runs. */
+const treeChoice = new Map<string, boolean>();
 /** The diff area needs this much for two columns to be worth it. */
 const SPLIT_MIN = 620;
 
@@ -139,6 +161,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const facts = plan?.facts ?? null;
   const wantSplit = useSetting('ship.diffSplit');
   const ignoreWhitespace = useSetting('ship.diffIgnoreWhitespace');
+  const wantWrap = useSetting('ship.diffWrap');
 
   const root = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -369,8 +392,15 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   // ----------------------------------------------------------------- layout
 
   const wide = width >= WIDE;
-  const canSplit = (wide ? width - TREE : width) >= SPLIT_MIN;
+  const [listed, setListed] = useState<boolean | undefined>(() => treeChoice.get(threadId));
+  const beside = wide && (listed ?? allFiles.length >= TREE_FROM);
+  const canSplit = (beside ? width - TREE : width) >= SPLIT_MIN;
   const layout: Layout = wantSplit && canSplit ? 'split' : 'unified';
+  // The diff says how much room its lines have; until it has, what is left of the panel.
+  const [room, setRoom] = useState(0);
+  const across = room > 0 ? room : beside ? width - TREE : width;
+  const side = layout === 'split' ? across / 2 : across;
+  const wraps = wantWrap === 'auto' ? side < WRAP_UNDER : wantWrap === 'on';
   const metrics = useMemo<Metrics>(
     () => ({ line: cell.line, file: 36, hunk: 28, note: 40, space: 12, kept: 32 }),
     [cell.line],
@@ -402,8 +432,9 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       hunkActions: (path) => scopeId === 'uncommitted' && !untracked.has(path),
       // An old commit is not the local work a note asks to change.
       notes: (path) => (scopeId === 'commits' ? NO_NOTES : (notesByFile.get(path) ?? NO_NOTES)),
+      wrap: wraps && side > 0 ? { room: side, char: cell.char } : null,
     });
-  }, [models, layout, metrics, scopeId, untrackedKey, notesByFile]);
+  }, [models, layout, metrics, scopeId, untrackedKey, notesByFile, wraps, side, cell.char]);
 
   // A file asked for by name: opened if it was folded, then brought to the top.
   useEffect(() => {
@@ -710,10 +741,6 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     branch: s.scopeBranch,
     commits: s.scopeCommits,
   };
-  const options: SegmentedOption<ScopeId>[] = available.map((value) => ({
-    value,
-    label: labels[value],
-  }));
   const totals = data.summary?.totals ?? (early === null ? null : (status?.totals ?? null));
   const picking = scopeId === 'commits' && commit === null;
   const none: Record<ScopeId, string> = {
@@ -786,7 +813,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   } else {
     main = (
       <>
-        {wide && fileList}
+        {beside && fileList}
         <DiffView
           handle={handle}
           model={model}
@@ -815,6 +842,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           onEditNote={onEditNote}
           onRemoveNote={onRemoveNote}
           onTopFile={setTopFile}
+          onRoom={setRoom}
         />
       </>
     );
@@ -837,120 +865,170 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       <span ref={probe} className="ship-probe" aria-hidden>
         0000000000
       </span>
-      {ready && options.length > 1 && (
-        <div className="ship-bar">
-          <Segmented
-            label={s.scopeLabel}
-            value={scopeId}
-            onValueChange={(value) => {
-              setPicked(value);
-              setCommit(null);
-              setShowFiles(false);
-            }}
-            options={options}
-            block
-          />
-        </div>
-      )}
-      {scopeId === 'commits' && commit !== null && (
-        <div className="ship-bar ship-bar-commit">
-          <Button variant="quiet" size={28} icon="arrow-left" onClick={() => setCommit(null)}>
-            {s.backToCommits}
-          </Button>
-          <span className="ship-commit-subject" title={commit.subject}>
-            {commit.subject}
-          </span>
-          <span className="ship-sha">{commit.sha.slice(0, 7)}</span>
-        </div>
-      )}
-      {showTools && (
-        <div className="ship-bar ship-tools">
-          {!wide && (
-            <Button
-              variant="quiet"
+      {/* One row: what is compared, what it counts, and the tools of the view. */}
+      <div className="dock-bar ship-tools" data-ship="changes-head">
+        {scopeId === 'commits' && commit !== null ? (
+          <>
+            <IconButton
+              label={s.backToCommits}
+              icon="arrow-left"
               size={28}
-              icon="list-tree"
-              className="ship-files-toggle"
-              aria-pressed={showFiles}
-              data-ship="files-toggle"
-              onClick={() => setShowFiles((shown) => !shown)}
+              data-ship="commits-back"
+              onClick={() => setCommit(null)}
+            />
+            <span className="ship-commit-subject" title={commit.subject}>
+              {commit.subject}
+            </span>
+            {width >= ROOMY && <span className="ship-sha">{commit.sha.slice(0, 7)}</span>}
+          </>
+        ) : ready && available.length > 1 ? (
+          <Menu
+            trigger={
+              <ChevronControl
+                aria-label={`${s.scopeLabel}: ${labels[scopeId]}`}
+                label={labels[scopeId]}
+                className="ship-scope"
+                data-ship="scope"
+              />
+            }
+          >
+            <MenuRadioGroup
+              value={scopeId}
+              onValueChange={(value: ScopeId) => {
+                setPicked(value);
+                setCommit(null);
+                setShowFiles(false);
+              }}
             >
-              {s.filesChip(allFiles.length)}
-            </Button>
-          )}
-          {wide && <span className="ship-totals">{s.filesChip(allFiles.length)}</span>}
-          {totals !== null && <Counts added={totals.added} removed={totals.removed} />}
-          {viewed.size > 0 && (
-            <span className="ship-totals">{s.viewedCount(viewed.size, allFiles.length)}</span>
-          )}
-          <span className="ship-grow" />
-          {scopeId === 'turn' && undoneBy !== null && (
-            <>
-              <span className="ship-totals" data-ship="turn-undone">
-                {s.turnUndoneTag}
+              {available.map((value) => (
+                <MenuRadioItem key={value} value={value} icon={SCOPE_ICONS[value]}>
+                  {labels[value]}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </Menu>
+        ) : (
+          ready && <span className="ship-scope-only">{labels[scopeId]}</span>
+        )}
+        {showTools && (
+          <>
+            {width >= ROOMY && (
+              <span className="ship-totals" data-ship="files-count">
+                {s.filesChip(allFiles.length)}
               </span>
-              {canUndo && (
+            )}
+            {totals !== null && <Counts added={totals.added} removed={totals.removed} />}
+            {viewed.size > 0 && width >= ROOMY && (
+              <span className="ship-totals">{s.viewedCount(viewed.size, allFiles.length)}</span>
+            )}
+          </>
+        )}
+        <span className="ship-grow" />
+        {showTools && (
+          <>
+            {scopeId === 'turn' && undoneBy !== null && (
+              <>
+                <span className="ship-totals" data-ship="turn-undone">
+                  {s.turnUndoneTag}
+                </span>
+                {canUndo && (
+                  <Button
+                    variant="quiet"
+                    size={28}
+                    icon="redo"
+                    data-ship="redo-turn"
+                    onClick={() => void redoChanges(threadId, undoneBy)}
+                  >
+                    {s.redo}
+                  </Button>
+                )}
+              </>
+            )}
+            {scopeId === 'turn' &&
+              undoneBy === null &&
+              canUndo &&
+              (wide ? (
+                // With room, the one action of this scope says what it does.
                 <Button
                   variant="quiet"
                   size={28}
-                  icon="redo"
-                  data-ship="redo-turn"
-                  onClick={() => void redoChanges(threadId, undoneBy)}
+                  icon="undo"
+                  data-ship="undo-turn"
+                  onClick={() => void undoTurn()}
                 >
-                  {s.redo}
+                  {s.undoTurnShort}
                 </Button>
-              )}
-            </>
-          )}
-          {scopeId === 'turn' &&
-            undoneBy === null &&
-            canUndo &&
-            (wide ? (
-              // With room, the one action of this scope says what it does.
-              <Button
-                variant="quiet"
-                size={28}
-                icon="undo"
-                data-ship="undo-turn"
-                onClick={() => void undoTurn()}
-              >
-                {s.undoTurnShort}
-              </Button>
-            ) : (
-              <IconButton
-                label={s.undoTurn}
-                icon="undo"
-                size={28}
-                data-ship="undo-turn"
-                onClick={() => void undoTurn()}
-              />
-            ))}
-          <IconButton
-            label={s.findInDiff}
-            icon="search"
-            keys="Ctrl+F"
-            size={28}
-            pressed={find.open}
-            onClick={() => (find.open ? closeFind() : openFind())}
-          />
-          <IconButton
-            label={s.ignoreWhitespace}
-            icon="eraser"
-            size={28}
-            pressed={ignoreWhitespace}
-            onClick={() => void setSetting('ship.diffIgnoreWhitespace', !ignoreWhitespace)}
-          />
-          {canSplit && (
+              ) : (
+                <IconButton
+                  label={s.undoTurn}
+                  icon="undo"
+                  size={28}
+                  data-ship="undo-turn"
+                  onClick={() => void undoTurn()}
+                />
+              ))}
             <IconButton
-              label={wantSplit ? s.unified : s.split}
-              icon={wantSplit ? 'rows' : 'columns'}
+              label={s.showFiles}
+              icon="list-tree"
               size={28}
-              data-ship="layout"
-              onClick={() => void setSetting('ship.diffSplit', !wantSplit)}
+              pressed={wide ? beside : showFiles}
+              data-ship="files-toggle"
+              onClick={() => {
+                if (!wide) {
+                  setShowFiles((shown) => !shown);
+                  return;
+                }
+                treeChoice.set(threadId, !beside);
+                setListed(!beside);
+              }}
             />
-          )}
-        </div>
-      )}
+            <IconButton
+              label={s.findInDiff}
+              icon="search"
+              keys="Ctrl+F"
+              size={28}
+              pressed={find.open}
+              onClick={() => (find.open ? closeFind() : openFind())}
+            />
+            <Menu
+              align="end"
+              trigger={
+                <IconButton
+                  label={s.viewOptions}
+                  icon="ellipsis"
+                  size={28}
+                  data-ship="view-options"
+                />
+              }
+            >
+              <MenuCheckItem
+                icon="wrap-text"
+                checked={wraps}
+                onCheckedChange={(on) => void setSetting('ship.diffWrap', on ? 'on' : 'off')}
+              >
+                {s.wrapLines}
+              </MenuCheckItem>
+              {canSplit && (
+                <MenuCheckItem
+                  icon="columns"
+                  checked={wantSplit}
+                  data-ship="layout"
+                  onCheckedChange={(on) => void setSetting('ship.diffSplit', on)}
+                >
+                  {s.split}
+                </MenuCheckItem>
+              )}
+              <MenuCheckItem
+                icon="eraser"
+                checked={ignoreWhitespace}
+                onCheckedChange={(on) => void setSetting('ship.diffIgnoreWhitespace', on)}
+              >
+                {s.ignoreWhitespace}
+              </MenuCheckItem>
+            </Menu>
+          </>
+        )}
+      </div>
       {showTools && find.open && (
         <div className="ship-bar ship-find-bar" data-ship="find">
           <SearchField

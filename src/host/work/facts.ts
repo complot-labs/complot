@@ -21,10 +21,21 @@ export interface BranchFacts {
   readonly base: string | null;
   readonly head: string | null;
   readonly ahead: number | null;
+  /** Commits its own branch on the remote lacks; null when it follows none by its name. */
+  readonly unpushed: number | null;
 }
 
 interface Ref {
   readonly commit: string;
+  readonly unpushed: number | null;
+}
+
+/** From `%(upstream)` and `%(upstream:track)`: a branch that follows another name says nothing. */
+function unpushedOf(ref: string, upstream: string, track: string): number | null {
+  const name = ref.slice('refs/heads/'.length);
+  if (!ref.startsWith('refs/heads/') || !upstream.endsWith(`/${name}`)) return null;
+  if (track === 'gone') return null;
+  return Number(/ahead (\d+)/.exec(track)?.[1] ?? 0);
 }
 
 async function refsNamed(
@@ -36,14 +47,18 @@ async function refsNamed(
   if (names.length === 0) return found;
   const text = await git.text(
     root,
-    ['for-each-ref', '--format=%(refname)%00%(objectname)', ...names],
+    [
+      'for-each-ref',
+      '--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track,nobracket)',
+      ...names,
+    ],
     {
       noOptionalLocks: true,
     },
   );
   for (const line of text.split(/\r?\n/)) {
-    const [ref = '', commit = ''] = line.split('\0');
-    if (ref !== '') found.set(ref, { commit });
+    const [ref = '', commit = '', upstream = '', track = ''] = line.split('\0');
+    if (ref !== '') found.set(ref, { commit, unpushed: unpushedOf(ref, upstream, track) });
   }
   return found;
 }
@@ -107,6 +122,7 @@ export async function readBranches(
       against:
         here !== null ? `refs/heads/${here}` : remote !== null ? `refs/remotes/${remote}` : null,
       head: refs.get(`refs/heads/${branch}`)?.commit ?? null,
+      unpushed: refs.get(`refs/heads/${branch}`)?.unpushed ?? null,
     };
   });
   const byBase = new Map<string, string[]>();
@@ -118,11 +134,12 @@ export async function readBranches(
   for (const [base, branches] of byBase) {
     counts.set(base, await aheadOf(git, root, base, branches));
   }
-  return plans.map(({ threadId, branch, base, against, head }) => ({
+  return plans.map(({ threadId, branch, base, against, head, unpushed }) => ({
     threadId,
     base,
     head,
     ahead: against === null ? null : (counts.get(against)?.get(branch) ?? null),
+    unpushed,
   }));
 }
 

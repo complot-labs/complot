@@ -126,7 +126,18 @@
     color: var(--text-3);
   }
 
-  /* The end of a row: the git sign, which gives way to the menu glyph under the pointer. */
+  /* A name and, right after it, what git says of it. */
+  .df-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .df-name-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The end of a row: its menu glyph, under the pointer. */
   .df-end {
     position: relative;
     display: inline-grid;
@@ -136,25 +147,25 @@
     height: var(--h-control-xs);
   }
   .df-mark {
-    grid-area: 1 / 1;
+    flex: none;
     /* A changed file warns of nothing: color is for what was added, removed or is in conflict. */
     color: var(--text-2);
-    font-size: var(--type-micro);
-    font-weight: var(--weight-medium);
-    line-height: var(--type-micro-line);
-    font-variant-numeric: tabular-nums;
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-semibold);
+    line-height: var(--type-meta-line);
 
-    [data-mark="added"] > .df-end > &,
-    [data-mark="untracked"] > .df-end > & {
+    [data-mark="added"] &,
+    [data-mark="untracked"] & {
       color: var(--ok);
     }
-    [data-mark="deleted"] > .df-end > &,
-    [data-mark="conflicted"] > .df-end > & {
+    [data-mark="deleted"] &,
+    [data-mark="conflicted"] & {
       color: var(--bad);
     }
   }
   .df-dot {
-    grid-area: 1 / 1;
+    flex: none;
     width: var(--space-6);
     height: var(--space-6);
     border-radius: var(--r-full);
@@ -168,16 +179,9 @@
       opacity: 1;
     }
   }
-  .df-end:has(.df-more:is(:focus-visible, [data-popup-open], [aria-expanded="true"]))
-    > :is(.df-mark, .df-dot) {
-    opacity: 0;
-  }
   @media (hover: hover) and (pointer: fine) {
     .df-row:hover .df-more {
       opacity: 1;
-    }
-    .df-row:hover .df-end:has(.df-more) > :is(.df-mark, .df-dot) {
-      opacity: 0;
     }
   }
 

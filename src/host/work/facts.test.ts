@@ -57,6 +57,35 @@ describe('where many worktrees stand', { timeout: 120_000 }, () => {
     expect(facts[2]?.head).toBeNull();
   });
 
+  it('says what a branch has that its own on the remote lacks, and nothing for one without', async () => {
+    const bare = box.bare('acme', 'pushed');
+    const root = box.repo('pushed');
+    box.git(root, 'remote', 'add', 'origin', bare);
+    box.git(root, 'push', '--quiet', '-u', 'origin', 'main');
+    for (const name of ['level', 'more', 'less', 'alone']) box.git(root, 'branch', name);
+    box.git(root, 'branch', '--quiet', '--set-upstream-to=origin/main', 'alone');
+    for (const name of ['more', 'less']) {
+      const tree = join(box.dir, `pushed-${name}`);
+      box.git(root, 'worktree', 'add', '--quiet', tree, name);
+      if (name === 'less') commit(tree, 'there.txt');
+      box.git(tree, 'push', '--quiet', '-u', 'origin', name);
+      // One goes on here; the other's pull request went on there, as an update of its branch does.
+      if (name === 'more') commit(tree, 'here.txt');
+      else box.git(tree, 'reset', '--quiet', '--hard', 'HEAD~1');
+    }
+    box.git(root, 'push', '--quiet', '-u', 'origin', 'level');
+    const facts = await readBranches(
+      git,
+      root,
+      ['level', 'more', 'less', 'alone'].map((branch) => ({
+        threadId: branch,
+        branch,
+        bases: ['main'],
+      })),
+    );
+    expect(facts.map(({ unpushed }) => unpushed)).toEqual([0, 1, 0, null]);
+  });
+
   it('sees a merge left half done, in a worktree and in the project’s folder', () => {
     const root = box.repo('halves');
     const tree = join(box.dir, 'halves-tree');

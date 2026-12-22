@@ -3,15 +3,18 @@
  * Each act is the same one its own screen has, reached without opening it: the git action's plan
  * is read when it is pressed, the pull request's merge asks as its panel does.
  */
-import type { CheckRun, PullRequestSummary, RepoRef } from '../../../../shared/hosting';
+import type { PullRequestSummary } from '../../../../shared/hosting';
 import { host } from '../../../lib/host';
 import { currentStrings } from '../../../lib/i18n';
 import { getSetting } from '../../../lib/settings';
-import { confirm } from '../../../ui/ConfirmDialog';
 import { toast } from '../../../ui/Toast';
 import { shell } from '../../shell';
 import { failureOf, outcomeText } from '../../ship/labels';
+import { workMessage } from '../../ship/pr/hand';
+import { askMerge, mergeWhenPassed } from '../../ship/pr/merge';
 import { hostFailure } from '../../ship/pr/model';
+import { type NextStep, nextOf } from '../../ship/pr/next';
+import { noteSent, sentOf } from '../../ship/pr/sent';
 import { runShip, setThreadSummary } from '../../ship/store';
 import { shipStrings } from '../../ship/strings';
 import { openThread } from '../actions';
@@ -68,61 +71,6 @@ export async function finishMerge(threadId: string): Promise<void> {
     await send(threadId, words().finishRequest);
   } catch (error) {
     failed(words().couldNot(messageOf(error)), threadId);
-  }
-}
-
-/** Checks of one pull request whose log goes to the agent; the rest are named. */
-const LOGS = 2;
-const LOG_TAIL = 5000;
-
-async function failingText(repo: RepoRef, number: number, runs: readonly CheckRun[]) {
-  const s = shipWords();
-  const parts: string[] = [];
-  for (const [at, run] of runs.entries()) {
-    let text = s.fixRequest(run.name, number, run.url ?? '');
-    if (at < LOGS) {
-      const log = await host.call('hosting.checkLog', { repo, checkId: run.id }).catch(() => null);
-      const tail = log?.text.trim().slice(-LOG_TAIL) ?? '';
-      if (tail !== '') text += `\n\n${s.fixLog}\n\n\`\`\`\n${tail}\n\`\`\``;
-    }
-    parts.push(text);
-  }
-  return parts.join('\n\n');
-}
-
-/** What the code host reports of a pull request goes to its thread's agent. */
-export async function sendPull(line: Line, pull: PullRequestSummary): Promise<void> {
-  const threadId = line.thread.id;
-  const s = shipWords();
-  try {
-    if (line.need === 'pullConflicts') {
-      await send(threadId, s.resolveRequest(pull.number, pull.baseBranch));
-      return;
-    }
-    const detail = await host.call('hosting.pullRequest', {
-      repo: pull.repo,
-      number: pull.number,
-    });
-    if (line.need === 'pullChecks') {
-      const runs = detail.checkRuns.filter((run) => run.state === 'failed');
-      if (runs.length > 0) await send(threadId, await failingText(pull.repo, pull.number, runs));
-      return;
-    }
-    const review = detail.reviews.findLast((entry) => entry.state === 'changesRequested');
-    const parts: string[] = [];
-    if (review !== undefined && review.body.trim() !== '') {
-      parts.push(s.reviewRequest(review.author ?? s.someone, review.body.trim()));
-    }
-    for (const thread of detail.threads.filter((entry) => !entry.outdated).slice(0, 20)) {
-      const first = thread.comments[0];
-      if (first === undefined) continue;
-      const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
-      parts.push(s.commentRequest(first.author ?? s.someone, where, first.body.trim()));
-    }
-    if (parts.length === 0) showPull(threadId);
-    else await send(threadId, parts.join('\n\n'));
-  } catch (error) {
-    failed(hostFailure(error, s), threadId);
   }
 }
 
@@ -196,31 +144,71 @@ export async function shipThread(threadId: string, connect: () => void): Promise
   }
 }
 
-/** Merges a pull request, after the same question its own panel asks. */
-export async function mergePull(threadId: string, pull: PullRequestSummary): Promise<void> {
+/**
+ * Takes a pull request's next step from its line, as the card of its own tab does it. The line
+ * knows only its summary, so it is read whole first, with the same rules: when that makes it
+ * another step than the one pressed (a remark nobody answered, a check that began), nothing is
+ * done and the card opens, which says it all.
+ */
+export async function movePull(
+  threadId: string,
+  pull: PullRequestSummary,
+  pressed: NextStep['kind'],
+): Promise<void> {
   const s = shipWords();
-  const method = getSetting('hosting.mergeMethod');
-  const word =
-    method === 'merge' ? s.methodMerge : method === 'rebase' ? s.methodRebase : s.methodSquash;
-  const yes = await confirm({
-    title: s.mergeTitle(pull.number),
-    body: s.mergeBody(
-      word,
-      pull.baseBranch,
-      pull.headBranch,
-      getSetting('hosting.deleteBranchOnMerge'),
-    ),
-    confirmLabel: s.merge,
-  });
-  if (!yes) return;
+  const { repo, number } = pull;
+  const key = `${threadId}#${number}`;
   try {
-    const merged = await host.call(
-      'hosting.mergePullRequest',
-      { repo: pull.repo, number: pull.number, method: null, expectedHead: pull.headSha },
-      { timeoutMs: 60_000 },
-    );
-    setThreadSummary(threadId, merged);
-    toast({ text: s.didMerge(pull.number), tone: 'ok' });
+    const [detail, connection] = await Promise.all([
+      host.call('hosting.pullRequest', { repo, number }),
+      host.call('hosting.connection'),
+    ]);
+    const step = nextOf({
+      detail,
+      self: connection.state === 'connected' ? connection.account.login : null,
+      busy: false,
+      sent: sentOf(key),
+      woken: null,
+      plan: null,
+      waiting: false,
+      agent: true,
+      now: Date.now(),
+    });
+    if (step.kind !== pressed || (step.kind === 'merge' && step.work !== null)) {
+      setThreadSummary(threadId, detail);
+      showPull(threadId);
+      return;
+    }
+    switch (step.kind) {
+      case 'fix':
+        await send(threadId, await workMessage(detail, step.work, s));
+        noteSent(key, detail.headSha, step.work);
+        return;
+      case 'ready':
+        setThreadSummary(threadId, await host.call('hosting.markReady', { repo, number }));
+        break;
+      case 'update':
+        await host.call('hosting.updateBranch', { repo, number, expectedHead: detail.headSha });
+        toast({ text: s.branchUpdated, tone: 'ok' });
+        break;
+      case 'whenPassed':
+        return await mergeWhenPassed(threadId, detail, s);
+      case 'merge': {
+        const method = await askMerge(detail, s, false);
+        if (method === null) return;
+        const merged = await host.call(
+          'hosting.mergePullRequest',
+          { repo, number, method, expectedHead: detail.headSha },
+          { timeoutMs: 60_000 },
+        );
+        setThreadSummary(threadId, merged);
+        toast({ text: s.didMerge(number), tone: 'ok' });
+        break;
+      }
+      default:
+        showPull(threadId);
+        return;
+    }
   } catch (error) {
     failed(hostFailure(error, s), threadId);
   }

@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { PullRequestSummary } from '../../../../shared/hosting';
+import { blockedReason, type PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
 import { plainLine } from '../../../../shared/plain';
 import type { Project } from '../../../../shared/projects';
@@ -33,6 +33,10 @@ import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { clockText } from '../../settings/data/usage-model';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { ConnectDialog } from '../../ship/ConnectDialog';
+import { usePendingMerge } from '../../ship/pr/merge';
+import { blockedWord } from '../../ship/pr/model';
+import { fixLabel, type NextStep } from '../../ship/pr/next';
+import { type ShipWords, shipStrings } from '../../ship/strings';
 import { RequestCard, ThreadScope } from '../../thread';
 import { Elapsed } from '../../thread/Work';
 import { useUsage } from '../../usage';
@@ -47,16 +51,15 @@ import { codeStrings } from '../strings';
 import {
   finishMerge,
   makeFolderAgain,
-  mergePull,
+  movePull,
   reviewThread,
   sendChecks,
-  sendPull,
   shipThread,
   showPull,
   tryAgain,
 } from './actions';
 import { mergeHome, undoMerge } from './home';
-import { type GroupLine, type Home, type Line, markOf, mergeable, waysHome } from './model';
+import { type GroupLine, type Home, type Line, markOf, waysHome } from './model';
 import { boardAim, putTasks, useAsk, useBoard, useFreshWork, useTasks } from './store';
 import { boardStrings } from './strings';
 
@@ -312,13 +315,46 @@ function Lead({ line }: { readonly line: Line }) {
   return <Icon name={glyph} size={14} />;
 }
 
-function pullState(pull: PullRequestSummary, s: Words): string {
-  if (pull.draft) return s.pullDraft;
-  if (pull.checks.state === 'pending') return s.pullChecking;
-  if (pull.reviewDecision === 'reviewRequired') return s.pullWaitsReview;
-  if (mergeable(pull)) return s.pullReady;
-  // The code host is still working out whether it can be merged.
-  return pull.mergeable === null ? s.pullOpen : s.pullBlocked;
+/** Where a pull request stands, in the words of its own card. */
+function pullWords(step: NextStep, pull: PullRequestSummary, s: ShipWords): string {
+  switch (step.kind) {
+    case 'fix':
+      return step.work.conflicts
+        ? s.nextConflicts(pull.baseBranch)
+        : step.work.checks.length > 0
+          ? s.nextChecksFailed(step.work.checks.length)
+          : s.blockedChangesRequested;
+    case 'ready':
+      return s.blockedDraft;
+    case 'update':
+      return s.nextBehind(pull.baseBranch);
+    case 'whenPassed':
+      return s.nextChecksRunning;
+    case 'waiting':
+      return s.nextWaiting;
+    case 'merge':
+      return s.nextReady;
+    default:
+      return blockedWord(blockedReason(pull) ?? 'blocked', s);
+  }
+}
+
+/** What presses it on; null when the next step is someone else's. */
+function pullAct(step: NextStep, s: ShipWords): string | null {
+  switch (step.kind) {
+    case 'fix':
+      return fixLabel(step.work, false, s);
+    case 'ready':
+      return s.readyForReview;
+    case 'update':
+      return s.updateBranch;
+    case 'whenPassed':
+      return s.mergeWhenPassed;
+    case 'merge':
+      return s.merge;
+    default:
+      return null;
+  }
 }
 
 type ChecksStrings = (typeof checksStrings)['en'];
@@ -340,8 +376,9 @@ function noteOf(
   atLimit: boolean,
   s: Words,
   c: ChecksStrings,
+  ship: ShipWords,
 ): string {
-  const { thread, work, workspace, need, stage } = line;
+  const { thread, work, workspace, need, stage, step } = line;
   const pull = work?.pull ?? null;
   const base = pull?.baseBranch ?? work?.base ?? '';
   switch (need) {
@@ -355,20 +392,16 @@ function noteOf(
       return s.halfMerged;
     case 'checks':
       return failedWords(work?.checks?.failed ?? [], c);
-    case 'pullConflicts':
-      return s.pull(pull?.number ?? 0, s.pullConflicts(base));
-    case 'pullChecks':
-      return s.pull(pull?.number ?? 0, s.pullChecksFailed);
-    case 'pullReview':
-      return s.pull(pull?.number ?? 0, s.pullReview);
-    case null:
+    default:
       break;
+  }
+  if (pull !== null && step !== null && step.kind !== 'ship') {
+    return s.pull(pull.number, pullWords(step, pull, ship));
   }
   if (stage === 'merged') {
     if (pull?.state === 'merged') return s.pull(pull.number, s.mergedInto(pull.baseBranch));
     return s.mergedInto(work?.merged?.base ?? base);
   }
-  if (stage === 'pull' && pull !== null) return s.pull(pull.number, pullState(pull, s));
   if (stage === 'working' && workspace?.state === 'preparing') return s.preparing;
   if (stage === 'working' && thread.state !== 'running') return s.goesOnAtReset;
   const said = plainLine(thread.preview ?? '');
@@ -407,6 +440,10 @@ function ThreadLine({
   const c = useStrings(codeStrings);
   const { thread, workspace, work, need, stage } = line;
   const checksWords = useStrings(checksStrings);
+  const ship = useStrings(shipStrings);
+  // Told already to go in once its checks pass: nothing more to press here.
+  const later = usePendingMerge(line.step?.kind === 'whenPassed' ? thread.id : null);
+  const shown: Line = later === null ? line : { ...line, step: { kind: 'waiting' } };
   const ask = useAsk(thread.id, need === 'ask' ? thread.pendingRequestId : null);
   const { limits } = useUsage();
   const usage = limits?.find((entry) => entry.providerId === thread.providerId);
@@ -428,7 +465,9 @@ function ThreadLine({
           title={title}
           // Open under the line, the question is said there and not twice.
           note={
-            asking && ask !== null ? '' : noteOf(line, askedWords(ask), atLimit, s, checksWords)
+            asking && ask !== null
+              ? ''
+              : noteOf(shown, askedWords(ask), atLimit, s, checksWords, ship)
           }
           place={project?.name ?? (thread.scope.kind === 'scratch' ? c.noProject : undefined)}
           counts={counts}
@@ -444,7 +483,7 @@ function ThreadLine({
           }
           acts={
             <Acts
-              line={line}
+              line={shown}
               title={title}
               hosted={project?.git.repo != null}
               asking={asking}
@@ -515,7 +554,8 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
   const s = useStrings(boardStrings);
   const limits = useStrings(limitStrings);
   const language = useLanguage();
-  const { thread, work, need, stage } = line;
+  const ship = useStrings(shipStrings);
+  const { thread, work, need, stage, step } = line;
   const id = thread.id;
   const pull = work?.pull ?? null;
   const act = (label: string, run: () => unknown): ReactNode => (
@@ -549,17 +589,13 @@ function Acts({ line, title, hosted, asking, lifts, onAsk, onConnect }: ActsProp
       return act(s.resolveWithAgent, () => finishMerge(id));
     case 'checks':
       return act(s.sendToAgent, () => sendChecks(id, work?.checks?.turnId ?? ''));
-    case 'pullConflicts':
-      return pull === null ? null : act(s.resolveWithAgent, () => sendPull(line, pull));
-    case 'pullChecks':
-    case 'pullReview':
-      return pull === null ? null : act(s.sendToAgent, () => sendPull(line, pull));
-    case null:
+    default:
       break;
   }
-  if (stage === 'pull' && pull !== null) {
-    return mergeable(pull) ? (
-      act(s.mergePull, () => mergePull(id, pull))
+  if (pull !== null && step !== null && step.kind !== 'ship') {
+    const label = pullAct(step, ship);
+    return label !== null ? (
+      act(label, () => movePull(id, pull, step.kind))
     ) : (
       <Button size={28} onClick={() => showPull(id)}>
         {s.view}

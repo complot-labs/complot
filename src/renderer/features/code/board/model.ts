@@ -8,6 +8,7 @@ import type { RunGroup } from '../../../../shared/code-groups';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import type { Thread } from '../../../../shared/sessions';
 import type { ThreadWork } from '../../../../shared/work';
+import { type NextStep, nextOfSummary } from '../../ship/pr/next';
 import { activityOf, attentionOf } from '../derive';
 
 /** Why a thread waits for the person. */
@@ -34,6 +35,8 @@ export interface Line {
   readonly work: ThreadWork | undefined;
   readonly stage: Stage;
   readonly need: Need | null;
+  /** Of one with an open pull request: its next step, by the rules of the pull request's own card. */
+  readonly step: NextStep | null;
   /** What its place in the list goes by: when it began to wait, when it was last worked in. */
   readonly at: number;
 }
@@ -73,7 +76,24 @@ function aheadOfPull(
   pull: PullRequestSummary,
 ): boolean {
   if ((workspace?.changes ?? null) !== null) return true;
-  return work != null && work.head !== null && work.head !== pull.headSha;
+  if (work == null || work.head === null) return false;
+  // Another commit there can also mean the pull request went on and the thread is behind it.
+  return work.unpushed === null ? work.head !== pull.headSha : work.unpushed > 0;
+}
+
+/** The next step of the thread's open pull request; null when it has none. */
+function stepOf(
+  workspace: ThreadWorkspace | undefined,
+  work: ThreadWork | undefined,
+): NextStep | null {
+  const pull = openPull(work);
+  if (pull === null) return null;
+  const loose = (workspace?.changes ?? null) !== null;
+  return nextOfSummary(pull, {
+    plan: aheadOfPull(workspace, work, pull) ? { action: loose ? 'commitPush' : 'push' } : null,
+    // A merge that waits for the checks is no other place in the list: the line itself says it.
+    waiting: false,
+  });
 }
 
 /** Whether the thread has work of its own that is nowhere else. */
@@ -125,13 +145,10 @@ export function needOf(
     checks.failed.length > 0 &&
     checks.sentAt === null;
   if (failing && mergedAt(workspace, work) === null && hasWork(workspace, work)) return 'checks';
-  const pull = openPull(work);
-  // What was done since is not on the code host yet: sending it comes first.
-  if (pull === null || aheadOfPull(workspace, work, pull)) return null;
-  if (pull.mergeable === false || pull.mergeableState === 'dirty') return 'pullConflicts';
-  if (pull.checks.state === 'failed') return 'pullChecks';
-  if (pull.reviewDecision === 'changesRequested') return 'pullReview';
-  return null;
+  const step = stepOf(workspace, work);
+  if (step?.kind !== 'fix') return null;
+  if (step.work.conflicts) return 'pullConflicts';
+  return step.work.checks.length > 0 ? 'pullChecks' : 'pullReview';
 }
 
 const startOfDay = (now: number): number => new Date(now).setHours(0, 0, 0, 0);
@@ -152,10 +169,9 @@ function stageOf(
     return { stage: 'working', need: null };
   }
   if (merged !== null) return today ? { stage: 'merged', need: null } : null;
-  const pull = openPull(work);
-  if (pull !== null) {
-    return { stage: aheadOfPull(workspace, work, pull) ? 'ready' : 'pull', need: null };
-  }
+  const step = stepOf(workspace, work);
+  // What was done since is not on the code host yet: sending it comes first.
+  if (step !== null) return { stage: step.kind === 'ship' ? 'ready' : 'pull', need: null };
   return hasWork(workspace, work) ? { stage: 'ready', need: null } : null;
 }
 
@@ -226,7 +242,8 @@ export function boardOf(input: BoardInput): Board {
         : need === 'ask' || need === 'failed'
           ? thread.updatedAt
           : activityOf(thread, workspace);
-    const line: Line = { thread, workspace, work, stage, need, at };
+    const step = stepOf(workspace, work);
+    const line: Line = { thread, workspace, work, stage, need, step, at };
     if (stage === 'needs') needs.push(line);
     else if (stage === 'ready') ready.push(line);
     else if (stage === 'pull') pull.push(line);
@@ -301,19 +318,4 @@ export function waysHome(line: Line, hosted: boolean): readonly Home[] {
   if (hosted) ways.push('open');
   if (work?.base != null) ways.push('merge');
   return ways;
-}
-
-/** Whether a pull request can be merged now, by what is known of it. */
-export function mergeable(pull: PullRequestSummary): boolean {
-  return (
-    pull.state === 'open' &&
-    !pull.draft &&
-    pull.mergeable === true &&
-    pull.checks.state !== 'failed' &&
-    pull.checks.state !== 'pending' &&
-    pull.reviewDecision !== 'changesRequested' &&
-    pull.reviewDecision !== 'reviewRequired' &&
-    pull.mergeableState !== 'blocked' &&
-    pull.mergeableState !== 'dirty'
-  );
 }

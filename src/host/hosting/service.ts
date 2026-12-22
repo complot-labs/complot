@@ -1,17 +1,19 @@
 import type { Logger } from '../../node/log';
 import type { RepoInfo } from '../../shared/git';
-import type {
-  CredentialSource,
-  CredentialSourceInfo,
-  HostingAccount,
-  HostingConnection,
-  HostingDomain,
-  MergeMethod,
-  PullRequestDetail,
-  PullRequestLink,
-  PullRequestSummary,
-  RepoRef,
-  ReviewComment,
+import {
+  blockedReason,
+  type ConnectWith,
+  type CredentialSource,
+  type CredentialSourceInfo,
+  type HostingAccount,
+  type HostingConnection,
+  type HostingDomain,
+  type MergeMethod,
+  type PullRequestDetail,
+  type PullRequestLink,
+  type PullRequestSummary,
+  type RepoRef,
+  type ReviewComment,
 } from '../../shared/hosting';
 import { RpcError } from '../../shared/rpc/errors';
 import type { Issue } from '../../shared/work';
@@ -21,7 +23,6 @@ import type { CredentialSources } from './credentials';
 import { GitHubClient } from './github';
 import {
   allowedMethods,
-  blockedReason,
   checkFromRun,
   checkFromStatus,
   type GhCheckRun,
@@ -134,6 +135,9 @@ export class HostingService {
   readonly #client: GitHubClient;
   readonly #watcher: PullRequestWatcher;
   #token: { value: string; at: number } | null = null;
+  /** What Git held when the person asked for this computer's sign-in and GitHub answered 401. */
+  #refused: string | null = null;
+  #signingIn: AbortController | null = null;
   readonly #memo = new Map<string, { at: number; value: Promise<PullRequestSummary | null> }>();
   readonly #repos = new Map<string, { at: number; value: GhRepo }>();
   readonly #listeners = new Set<(event: HostingEvent) => void>();
@@ -191,6 +195,7 @@ export class HostingService {
   }
 
   shutdown(): void {
+    this.cancelConnect();
     this.#watcher.stop();
   }
 
@@ -291,7 +296,9 @@ export class HostingService {
     return value;
   }
 
-  async connect(source: CredentialSource, pasted: string | null): Promise<HostingAccount> {
+  async connect(source: ConnectWith, pasted: string | null): Promise<HostingAccount> {
+    if (source === 'computer') return this.#connectComputer();
+    if (source === 'browser') return this.#connectBrowser();
     let token: string | null;
     if (source === 'token') {
       token = pasted?.trim() ?? null;
@@ -326,7 +333,69 @@ export class HostingService {
         );
       }
     }
-    const value = token;
+    return this.#accept(source, token);
+  }
+
+  /**
+   * With what this computer is signed in with already: Git's own sign-in, then the `gh` CLI's.
+   * One GitHub refuses is passed over for the next.
+   */
+  async #connectComputer(): Promise<HostingAccount> {
+    const sources = await this.#options.credentials.sources();
+    this.#refused = null;
+    let refused: RpcError | null = null;
+    for (const source of ['git', 'gh'] as const) {
+      if (sources.find((item) => item.source === source)?.available !== true) continue;
+      const token = await this.#options.credentials.read(source);
+      if (token === null) continue;
+      try {
+        return await this.#accept(source, token);
+      } catch (error) {
+        // Only a refusal says something of this sign-in; no network says it of none.
+        if (!(error instanceof RpcError) || error.code !== 'hosting.auth_failed') throw error;
+        refused = error;
+        if (source === 'git') this.#refused = token;
+      }
+    }
+    const browser = sources.some((item) => item.browser);
+    if (refused !== null && !browser) throw refused;
+    throw new RpcError('hosting.source_unavailable', 'Nothing here is signed in to GitHub', {
+      browser,
+    });
+  }
+
+  /** The person signs in in the browser; what comes back goes where Git keeps its sign-ins. */
+  async #connectBrowser(): Promise<HostingAccount> {
+    this.cancelConnect();
+    const stop = new AbortController();
+    this.#signingIn = stop;
+    try {
+      const signed = await this.#options.credentials.signIn(stop.signal, this.#refused);
+      if (stop.signal.aborted) throw new RpcError('hosting.cancelled', 'The sign-in was stopped');
+      if (signed === null) {
+        throw new RpcError(
+          'hosting.source_unavailable',
+          'The sign-in in the browser was not finished',
+          { browser: true },
+        );
+      }
+      const account = await this.#accept('git', signed.token);
+      this.#refused = null;
+      await signed.keep();
+      return account;
+    } finally {
+      if (this.#signingIn === stop) this.#signingIn = null;
+    }
+  }
+
+  /** Stops waiting for the sign-in in the browser, if one is on. */
+  cancelConnect(): void {
+    this.#signingIn?.abort();
+    this.#signingIn = null;
+  }
+
+  /** Asks GitHub whose the token is, and connects as them. Throws when it is refused. */
+  async #accept(source: CredentialSource, value: string): Promise<HostingAccount> {
     const probe = new GitHubClient({
       apiUrl: this.#options.apiUrl,
       token: async () => value,
@@ -512,6 +581,7 @@ export class HostingService {
       threads: reviewThreads(reviewComments.data ?? []),
       comments: (comments.data ?? []).map(mapComment),
       allowedMergeMethods: allowedMethods(repoInfo),
+      requestedReviewers: (pull.requested_reviewers ?? []).map((user) => user.login),
       blockedReason: blockedReason(summary),
     };
   }
@@ -679,6 +749,17 @@ export class HostingService {
       'PUT',
       `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/update-branch`,
       expectedHead === null ? {} : { expected_head_sha: expectedHead },
+    );
+    this.#forget(repo);
+    this.#client.clearCache();
+  }
+
+  /** Asks people for a review; one who already gave a review is asked to look again. */
+  async requestReview(repo: RepoRef, number: number, reviewers: readonly string[]): Promise<void> {
+    await this.#client.request(
+      'POST',
+      `/repos/${enc(repo.owner)}/${enc(repo.name)}/pulls/${number}/requested_reviewers`,
+      { reviewers },
     );
     this.#forget(repo);
     this.#client.clearCache();

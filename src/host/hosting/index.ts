@@ -42,10 +42,17 @@ export default defineDomain('hosting', {
       sources: () => service.sources(),
       connect: (params) => {
         const p = record(params);
-        const source = oneOf(p.source, 'source', ['gh', 'git', 'token'] as const);
+        const source = oneOf(p.source, 'source', [
+          'computer',
+          'browser',
+          'gh',
+          'git',
+          'token',
+        ] as const);
         const token = p.token === null || p.token === undefined ? null : str(p.token, 'token', 512);
         return service.connect(source, token);
       },
+      cancelConnect: () => service.cancelConnect(),
       disconnect: () => service.disconnect(),
       repository: (params) => service.repository(folderPath(record(params).folder)),
       pullRequestForBranch: (params) => {
@@ -111,6 +118,15 @@ export default defineDomain('hosting', {
             ? null
             : str(p.expectedHead, 'expectedHead', 128);
         return service.updateBranch(repo(p.repo), number(p.number), expected);
+      },
+      requestReview: (params) => {
+        const p = record(params);
+        const reviewers = Array.isArray(p.reviewers) ? p.reviewers.slice(0, 15) : [];
+        const names = reviewers.map((name) => str(name, 'reviewers', 100));
+        if (names.length === 0 || !names.every((name) => NAME.test(name))) {
+          throw new RpcError('invalid_params', 'reviewers must be names of accounts');
+        }
+        return service.requestReview(repo(p.repo), number(p.number), names);
       },
       comment: (params) => {
         const p = record(params);
