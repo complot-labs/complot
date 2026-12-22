@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, openRuns, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -181,6 +182,7 @@ async function idle(timeout = 300_000): Promise<void> {
 async function look(): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   await control.click();
@@ -199,9 +201,8 @@ async function watch(): Promise<void> {
   // The agent, on the model asked for.
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name').fill('Scout');
-  await form.getByLabel('Role').fill('Looks things up');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, { name: 'Scout', role: 'Looks things up', say: 'Be brief.' });
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   await control.click();
@@ -230,8 +231,7 @@ async function watch(): Promise<void> {
   await page.keyboard.insertText(task);
   await page.keyboard.press('Enter');
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 30_000 });
-  const browser = page.locator('[data-control="browser"]');
-  if ((await browser.getAttribute('aria-pressed')) !== 'true') await browser.click();
+  await showPanelTab(page, 'browser');
   await page.locator('.ag-card').waitFor({ timeout: 120_000 });
   // While it works: its computer large, the conversation beside the page, a message from there.
   await page.locator('.ag-card').click();

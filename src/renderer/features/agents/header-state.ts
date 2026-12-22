@@ -16,6 +16,30 @@ export interface HeaderState {
   readonly words: string;
 }
 
+export interface RoomState extends HeaderState {
+  /** The conversation it is about, when that is not the one on screen. */
+  readonly threadId: string | null;
+}
+
+/**
+ * What the header of a room says beside the name: only what the room does not. What the agent
+ * does, asks or failed at in the conversation on screen is said there, and a pause by the line
+ * that stands in the field's place. What is left is another conversation of its own (a routine,
+ * a room), and the plan's limit, which holds for all of them.
+ */
+export function roomState(
+  status: AgentStatus | undefined,
+  shownThreadId: string | null,
+  s: AgentsStrings,
+  language: Language,
+): RoomState | null {
+  if (status === undefined || status.state === 'paused') return null;
+  const elsewhere = status.threadId !== null && status.threadId !== shownThreadId;
+  if (status.state !== 'limited' && !elsewhere) return null;
+  const state = headerState(status, s, language);
+  return state === null ? null : { ...state, threadId: elsewhere ? status.threadId : null };
+}
+
 export function headerState(
   status: AgentStatus | undefined,
   s: AgentsStrings,

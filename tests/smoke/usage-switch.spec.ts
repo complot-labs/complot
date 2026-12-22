@@ -316,25 +316,23 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
       timeout: 30_000,
     });
 
-    // On OpenCode's card: its reason and the sentence, with when it was seen; no usage block.
+    // On OpenCode's card: the sentence it refused with and when it was seen; no usage block, and
+    // no line saying that it reports none.
     await openAccounts(page);
     // The figures are in: the demo tool's card has its windows.
     await expect(card(page, 'demo').locator('.settings-usages')).toHaveCount(1, {
       timeout: 30_000,
     });
     const opencode = card(page, 'opencode');
-    await expect(opencode.locator('[data-usage-reason]')).toHaveText(
-      'OpenCode does not report its usage',
-    );
+    await expect(opencode.locator('[data-usage-reason]')).toHaveCount(0);
     await expect(opencode.locator('[data-usage-refusal]')).toContainText(
       'OpenCode said: Free usage limit reached.',
     );
     await expect(opencode.locator('[data-usage-refusal] .usage-none-seen')).toHaveText(/^Seen \S/);
     await expect(opencode.locator('.settings-usages')).toHaveCount(0);
-    // Cursor: its reason, nothing else. Signed-out Grok: no usage words at all.
-    await expect(card(page, 'cursor').locator('[data-usage-reason]')).toHaveCount(1);
+    // Cursor, which reports none either, and signed-out Grok: no usage words at all.
     await expect(
-      card(page, 'cursor').locator('[data-usage-refusal], .settings-usages'),
+      card(page, 'cursor').locator('[data-usage-reason], [data-usage-refusal], .settings-usages'),
     ).toHaveCount(0);
     await expect(
       card(page, 'grok').locator('[data-usage-reason], [data-usage-refusal]'),
@@ -353,8 +351,9 @@ test('a tool with no figure: its reason and its refusal are said on its card in 
       timeout: 30_000,
     });
     await openAccounts(page);
-    await expect(card(page, 'opencode').locator('[data-usage-reason]')).toHaveCount(1);
-    await expect(card(page, 'opencode').locator('[data-usage-refusal]')).toHaveCount(0);
+    await expect(
+      card(page, 'opencode').locator('[data-usage-reason], [data-usage-refusal]'),
+    ).toHaveCount(0);
   } finally {
     await app?.close();
     removeDir(dataDir);

@@ -24,6 +24,7 @@ import {
   type TimelineRowInfo,
   WorkRow,
 } from '../thread';
+import { useThread } from '../thread/context';
 import { useItemText } from '../thread/live';
 import { fail, messageOf } from './actions';
 import { AgentAside, RunFace, runMarks } from './aside';
@@ -47,6 +48,7 @@ import { clock, dayLabel, whenWords } from './format';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
+import { readsAsPage } from './page';
 import { DraftCard, NudgeCard } from './presence/Cards';
 import { GreetingBody, MoodFace } from './presence/Greeting';
 import { useGreetingOfTurn } from './presence/store';
@@ -124,10 +126,13 @@ function AgentText({
   const [arriving] = useState(row.item.streaming);
   // The chief speaking first: its face in the mood of the moment, and what it named one click away.
   const greeting = useGreetingOfTurn(row.item.turnId);
+  // Its words as they stand now: a line is a bubble, a page is read as a page.
+  const long = readsAsPage(useItemText(row.item)) && greeting === null;
   return (
     <div
       className="ab-row ab-agent"
       {...runMarks(place)}
+      data-long={long ? '' : undefined}
       data-enter={arriving ? '' : undefined}
       data-greeting={greeting === null ? undefined : greeting.kind}
     >
@@ -882,7 +887,13 @@ function noticeBody(
   }
 }
 
-function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNode {
+function body(
+  row: TimelineRow,
+  place: RowPlace,
+  info: TimelineRowInfo,
+  /** Settings shows what a tool thinks. */
+  thoughts: boolean,
+): ReactNode {
   const { content } = info;
   switch (row.kind) {
     case 'user':
@@ -907,7 +918,7 @@ function body(row: TimelineRow, place: RowPlace, info: TimelineRowInfo): ReactNo
       return <AgentText row={row} place={place} content={content} />;
     case 'work':
       // A turn's work reads as one line of what was done; nothing at all when no step says anything.
-      if (!showsWork(row)) return null;
+      if (!showsWork(row, thoughts)) return null;
       return <TurnWork row={row} place={place} />;
     case 'notice':
       return noticeBody(row.item, place, content, info.previous);
@@ -1017,6 +1028,7 @@ const isMarker = (row: TimelineRow): boolean =>
 
 function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: TimelineRowInfo }) {
   const place = placeRow(row, info.previous, info.next);
+  const { showReasoning } = useThread();
   // A line that says its own time is not under a separator that says it again: the day, once.
   const marker = isMarker(row);
   return (
@@ -1027,7 +1039,7 @@ function BubbleRow({ row, info }: { readonly row: TimelineRow; readonly info: Ti
         !(marker && place.separator === 'time') && (
           <Separator at={place.at} kind={place.separator} dayOnly={marker} />
         )}
-      {body(row, place, info)}
+      {body(row, place, info, showReasoning)}
     </>
   );
 }

@@ -340,9 +340,8 @@ const appearanceRows: readonly RowSpec[] = [
 const liveCards: readonly CardSpec[] = [
   { id: 'list', page: 'shortcuts', component: 'shortcuts.list' },
   { id: 'tools', page: 'accounts', component: 'accounts.tools' },
-  { id: 'defaults', page: 'models', component: 'models.defaults' },
+  { id: 'tools', page: 'models', component: 'models.tools' },
   { id: 'writer', page: 'models', label: t('cardWriter') },
-  { id: 'executables', page: 'models', component: 'models.executables' },
   {
     id: 'project',
     page: 'code',
@@ -525,6 +524,8 @@ const browserRows: readonly RowSpec[] = [
     card: 'tabs',
     label: t('tabMemory'),
     control: { kind: 'custom', component: 'browser.memory' },
+    // With no tab awake there is no figure, and no row.
+    visible: (context) => context.has('tab-memory'),
     keywords: { en: ['ram', 'cpu'], es: ['ram', 'cpu'] },
   },
   {
@@ -549,7 +550,8 @@ const systemCards: readonly CardSpec[] = [
   { id: 'sites', page: 'privacy', label: t('cardSites'), component: 'privacy.sites' },
   { id: 'data', page: 'privacy', label: t('cardData') },
   { id: 'tools', page: 'advanced', label: t('cardSessions') },
-  { id: 'reset', page: 'advanced' },
+  // After what the features add to the page: everything before it can be put back by it.
+  { id: 'reset', page: 'advanced', last: true },
   // The page opens with the app's mark beside its name, right above the version.
   { id: 'identity', page: 'about', component: 'about.identity' },
   { id: 'app', page: 'about' },

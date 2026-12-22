@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 
@@ -90,9 +91,7 @@ async function create(
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel('Name').fill(name);
-  await form.getByLabel('Role').fill(role);
-  await form.getByLabel('Instructions').fill(`You are ${name}: ${role}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
   await form.locator(`button[data-body="${body}"]`).click();
   await form.locator(`button[data-color="${color}"]`).click();
   await form.locator('[data-action="create"]').click();
@@ -216,7 +215,7 @@ for (const theme of ['dark', 'light'] as const) {
       await page.locator('.th-request').getByText('Blue', { exact: true }).click();
       await page.locator('.th-request-actions button').first().click();
       await idle(page);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await page.waitForSelector('[data-section="about"]');
       await away();
       await shot('app-details');
@@ -227,7 +226,7 @@ for (const theme of ['dark', 'light'] as const) {
       await page.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').waitFor();
       await page.getByRole('alertdialog').getByRole('button').last().click();
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await sendAndWait(page, `call complot-browser.navigate {"url":"${site.origin}/forms.html"}`);
       await sendAndWait(page, 'Use your tools on this.');
       await away();

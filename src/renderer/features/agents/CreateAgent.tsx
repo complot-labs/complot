@@ -1,28 +1,40 @@
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AGENT_COLORS, type Agent, type AgentColor } from '../../../shared/agents';
 import type { PolicyMode } from '../../../shared/browser';
-import type { ProviderStatus, SessionControl } from '../../../shared/sessions';
+import { liftedBy } from '../../../shared/levels';
+import type { SessionControl } from '../../../shared/sessions';
+import { ProviderMark } from '../../assets/marks/ProviderMark';
 import { host } from '../../lib/host';
-import { useStrings } from '../../lib/i18n';
+import { useLanguage, useStrings } from '../../lib/i18n';
+import { useSetting } from '../../lib/settings';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
 import { Dialog } from '../../ui/Dialog';
+import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { OpenSideProvider } from '../../ui/open-side';
 import { Textarea } from '../../ui/Textarea';
+import { Tooltip } from '../../ui/Tooltip';
 import type { ProviderPick } from '../composer';
+import { Face } from '../motif/face/Face';
+import { formatSeed, parseSeed } from '../motif/face/recipe';
 import { fail, greetAgent, importAgent, messageOf, updateAgent } from './actions';
 import { chiefStrings } from './chief/strings';
-import { useControls } from './controls';
+import { agentColor } from './colors';
+import { chosenOption, useControls, useStartValues } from './controls';
 import { type FaceChoice, FaceChooser, randomSeed } from './FaceChooser';
 import { LevelChoice } from './LevelChoice';
+import { kindOf, LOOKS } from './make/kinds';
+import { instructionsFrom, nameFor, roleFrom } from './make/propose';
+import { makeStrings } from './make/strings';
 import { forAgents, reasonOf } from './model';
+import { startTool } from './new-agent-start';
 import { type CreatePreset, closeCreate, selectAgent, useAgents } from './store';
-import { agentsStrings } from './strings';
+import { type AgentsStrings, agentsStrings } from './strings';
 import { RiskNotes, ToolControls } from './ToolControls';
 
-/** A color no agent wears yet, so a new face is told apart at a glance. */
-function freeColor(agents: readonly Agent[]): AgentColor {
+/** The kind's own color while no agent wears it, else one no agent wears, so a face is told apart. */
+function freeColor(agents: readonly Agent[], own: AgentColor): AgentColor {
   const order: readonly AgentColor[] = [
     'blue',
     'green',
@@ -36,6 +48,7 @@ function freeColor(agents: readonly Agent[]): AgentColor {
     'slate',
   ];
   const used = new Set(agents.map((agent) => agent.color));
+  if (!used.has(own)) return own;
   return (
     order.find((color) => !used.has(color)) ??
     (AGENT_COLORS[agents.length % AGENT_COLORS.length] as AgentColor)
@@ -51,25 +64,38 @@ function uniqueName(base: string, agents: readonly Agent[]): string {
   }
 }
 
-/** The tool a new agent starts on: the one the newest agent uses when it is ready, else the first ready one. */
-function startProvider(
-  providers: readonly ProviderStatus[],
-  agents: readonly Agent[],
-): ProviderStatus | null {
-  const ready = providers.filter((provider) => provider.state === 'ready');
-  const newest = [...agents].sort((a, b) => b.createdAt - a.createdAt)[0];
-  return (
-    ready.find((provider) => provider.id === newest?.providerId) ?? ready[0] ?? providers[0] ?? null
-  );
+/** How long the words have to rest before what they propose follows them: it never flickers. */
+const SETTLE_MS = 320;
+
+function useSettled(value: string): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
 }
+
+const LEVEL_WORDS = {
+  ask: 'modeAsk',
+  guided: 'modeGuided',
+  free: 'modeFree',
+} as const satisfies Record<PolicyMode, keyof AgentsStrings>;
 
 interface FormProps {
   readonly preset: CreatePreset;
 }
 
+/**
+ * Making an agent is one question, "What should it do?": from the answer the app proposes who it
+ * is and how it works, in plain code, and each proposal is a field the person can change. The
+ * model and what it may do without asking are one line, in the tool's own words, that opens.
+ */
 function CreateForm({ preset }: FormProps) {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
+  const m = useStrings(makeStrings);
+  const language = useLanguage();
   const { agents, providers: tools, phase } = useAgents();
   // A tool that cannot take an agent's instructions or the app's tools is not offered here.
   const providers = forAgents(tools);
@@ -80,19 +106,39 @@ function CreateForm({ preset }: FormProps) {
   const chief = preset.chief === true;
   const [brief, setBrief] = useState(false);
   const [briefAt, setBriefAt] = useState('09:00');
-  const [face, setFace] = useState<FaceChoice>(
-    () => preset.face ?? { seed: randomSeed(), color: freeColor(agents) },
+  // What it should do: a preset brings its own instructions, which then go as they are.
+  const given = preset.instructions !== '';
+  const [say, setSay] = useState(preset.instructions);
+  const settled = useSettled(say);
+  const said = say.trim() !== '';
+  const kind = useMemo(() => kindOf(settled), [settled]);
+  // Each proposal follows the words until the person changes it by hand.
+  const [ownFace, setOwnFace] = useState<FaceChoice | null>(preset.face);
+  const [ownName, setOwnName] = useState<string | null>(
+    preset.name === '' ? null : uniqueName(preset.name, agents),
   );
-  const blank = preset.name === '' && preset.instructions === '';
-  const [name, setName] = useState(() =>
-    uniqueName(preset.name === '' ? s.defaultName : preset.name, agents),
-  );
-  const [role, setRole] = useState(blank ? s.defaultRole : preset.role);
-  const [instructions, setInstructions] = useState(preset.instructions);
+  const [ownRole, setOwnRole] = useState<string | null>(preset.role === '' ? null : preset.role);
+  const [ownDo, setOwnDo] = useState<string | null>(null);
+  const [variation] = useState(() => parseSeed(randomSeed()).variation);
+  const face = ownFace ?? {
+    seed: formatSeed(LOOKS[kind].body, variation),
+    color: freeColor(agents, LOOKS[kind].color),
+  };
+  const name = ownName ?? nameFor(kind, agents);
+  const role = ownRole ?? roleFrom(settled);
+  const instructions = ownDo ?? (given ? say : instructionsFrom(settled, language));
+  // One part of it open at a time: its look, its instructions, or its model and permissions.
+  const [open, setOpen] = useState<'face' | 'do' | 'runs' | null>(null);
+  const toggle = (part: 'face' | 'do' | 'runs') => () =>
+    setOpen((now) => (now === part ? null : part));
   const [pickedId, setPickedId] = useState<string | null>(null);
-  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  // What the person changed here; the rest starts from Settings › Agents.
+  const [own, setOwn] = useState<Readonly<Record<string, string>>>({});
+  const newProvider = useSetting('agents.newProvider');
+  const newControls = useSetting('agents.newControls');
+  const newLevel = useSetting('agents.newLevel');
   // How much it may do without asking: chosen here, the same control as in its details.
-  const [level, setLevel] = useState<PolicyMode>(preset.browserMode ?? 'guided');
+  const [level, setLevel] = useState<PolicyMode>(preset.browserMode ?? newLevel);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -100,10 +146,18 @@ function CreateForm({ preset }: FormProps) {
   // still be answering when the dialog opens.
   const provider =
     (pickedId === null ? undefined : providers.find((entry) => entry.id === pickedId)) ??
-    startProvider(providers, agents);
+    startTool(providers, agents, newProvider);
+  const start = useStartValues(
+    provider?.id ?? null,
+    provider === null ? undefined : newControls[provider.id],
+    provider?.state === 'ready',
+    // How much the chief may do is its own template's to say.
+    !chief,
+  );
+  const values = { ...start, ...own };
   const change = (id: string, value: string): void => {
     if (provider !== null) setPickedId(provider.id);
-    setValues((before) => ({ ...before, [id]: value }));
+    setOwn((before) => ({ ...before, [id]: value }));
   };
   const reading = useControls(provider?.id ?? null, values, provider?.state === 'ready');
   const controls: readonly SessionControl[] = reading.controls ?? [];
@@ -112,23 +166,25 @@ function CreateForm({ preset }: FormProps) {
   const pickProvider = (pick: ProviderPick): void => {
     setPickedId(pick.providerId);
     // The model control's id is the new tool's to name: it is read with its controls.
-    setValues({});
+    setOwn({});
     void host
       .call('sessions.controls', { providerId: pick.providerId, values: {} })
       .then((list) => {
         const model = list.find((control) => control.role === 'model');
-        if (model !== undefined && model.value !== pick.modelId) {
-          setValues({ [model.id]: pick.modelId });
-        }
+        if (model === undefined) return;
+        const kept = newControls[pick.providerId]?.[model.id] ?? model.value;
+        if (kept !== pick.modelId) setOwn({ [model.id]: pick.modelId });
       })
       .catch(() => undefined);
   };
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (busy || !usable || provider === null) return;
-    const given = name.trim();
-    if (given === '') {
+    if (busy || !usable || provider === null || (!chief && !said)) return;
+    // Read from the words as they stand now, not as they last rested.
+    const asked = say.trim();
+    const called = (ownName ?? nameFor(kindOf(asked), agents)).trim();
+    if (called === '') {
       setProblem(s.nameMissing);
       return;
     }
@@ -139,7 +195,7 @@ function CreateForm({ preset }: FormProps) {
         .call('agents.createPrimary', {
           providerId: provider.id,
           controls: values,
-          name: given,
+          name: called,
           briefing: brief ? { time: briefAt, timeZone: null } : null,
         })
         .then(
@@ -159,11 +215,11 @@ function CreateForm({ preset }: FormProps) {
     }
     host
       .call('agents.create', {
-        name: given,
-        role: role.trim(),
+        name: called,
+        role: (ownRole ?? roleFrom(asked)).trim(),
         color: face.color,
         faceSeed: face.seed,
-        instructions: instructions.trim(),
+        instructions: (ownDo ?? (given ? asked : instructionsFrom(asked, language))).trim(),
         providerId: provider.id,
         controls: values,
         browserMode: level,
@@ -184,67 +240,164 @@ function CreateForm({ preset }: FormProps) {
       );
   };
 
+  // The line of what it runs on: the model, then each access of the tool in the tool's own words,
+  // then the app's level. A mode that asks nothing is the level, so it is said once.
+  const lifted = liftedBy(controls, values) !== null;
+  const model = controls.find((control) => control.role === 'model');
+  const runs = [
+    ...(model === undefined ? [] : [chosenOption(model)?.label ?? '']),
+    ...(chief
+      ? []
+      : [
+          ...controls
+            .filter((control) => control.role === 'access')
+            .map((control) => chosenOption(control)?.label ?? ''),
+          s[LEVEL_WORDS[lifted ? 'free' : level]],
+        ]),
+  ].filter((word) => word !== '');
+  const risky =
+    !chief &&
+    (lifted ||
+      level === 'free' ||
+      controls.some((control) => (chosenOption(control)?.risk ?? 'none') !== 'none'));
+
   return (
     <form className="ag-form" data-form="create-agent" onSubmit={submit} noValidate>
       {/* The fields scroll inside the dialog; its foot, with Create, stays in sight. */}
       <div className="ag-form-fields">
-        <FaceChooser value={face} onChange={setFace} />
-        <div className="ag-form-pair">
-          <div className="ag-field">
-            <label htmlFor={`${ids}name`}>{s.fieldName}</label>
-            <Input
-              id={`${ids}name`}
-              size={32}
-              value={name}
-              maxLength={60}
-              autoFocus
-              invalid={problem === s.nameMissing}
-              {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
-              onChange={(event) => setName(event.currentTarget.value)}
-            />
-            {/* What is wrong with a field is said at the field: beside its label, not inside
-              it (the field keeps its name), and the field is described by it. */}
-            {problem === s.nameMissing && (
-              <span className="ag-form-problem" role="alert" id={`${ids}name-problem`}>
-                {problem}
-              </span>
-            )}
-          </div>
-          {!chief && (
-            <label className="ag-field" htmlFor={`${ids}role`}>
-              <span>{s.fieldRole}</span>
-              <Input
-                id={`${ids}role`}
-                size={32}
-                value={role}
-                maxLength={120}
-                placeholder={s.rolePlaceholder}
-                onChange={(event) => setRole(event.currentTarget.value)}
-              />
-            </label>
-          )}
-        </div>
         {!chief && (
-          <label className="ag-field" htmlFor={`${ids}do`}>
-            <span>{s.fieldInstructions}</span>
+          <label className="ag-make-ask" htmlFor={`${ids}say`}>
+            <span>{m.whatDo}</span>
             <Textarea
-              id={`${ids}do`}
-              rows={4}
+              id={`${ids}say`}
+              rows={3}
               maxHeight="12rem"
-              value={instructions}
-              placeholder={s.instructionsPlaceholder}
-              onChange={(event) => setInstructions(event.currentTarget.value)}
+              value={say}
+              autoFocus
+              placeholder={m.whatPlaceholder}
+              onChange={(event) => setSay(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                // One question: Enter answers it, as in the message box.
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
+                  return;
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }}
             />
           </label>
         )}
-        <div className="ag-field">
-          <span>{s.fieldModel}</span>
+        {/* Before a word is written, four things people hand over; then who the words call for, in
+            the same room: nothing under it moves. */}
+        {!chief && !said ? (
+          <ul className="ag-make-examples" aria-label={m.examples}>
+            {[m.example1, m.example2, m.example3, m.example4].map((example) => (
+              <li key={example}>
+                <button
+                  type="button"
+                  className="ag-make-example"
+                  onClick={() => {
+                    setSay(example);
+                    document.getElementById(`${ids}say`)?.focus();
+                  }}
+                >
+                  {example}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="ag-make-who">
+            <Tooltip label={m.changeFace} side="top">
+              <button
+                type="button"
+                className="ag-make-face"
+                aria-label={m.changeFace}
+                aria-expanded={open === 'face'}
+                data-action="change-face"
+                onClick={toggle('face')}
+              >
+                <Face seed={face.seed} color={agentColor(face.color)} size={56} />
+              </button>
+            </Tooltip>
+            <div className="ag-make-names">
+              <Input
+                size={28}
+                value={name}
+                maxLength={60}
+                autoFocus={chief}
+                aria-label={s.fieldName}
+                invalid={problem === s.nameMissing}
+                {...(problem === s.nameMissing ? { 'aria-describedby': `${ids}name-problem` } : {})}
+                onChange={(event) => setOwnName(event.currentTarget.value)}
+              />
+              {!chief && (
+                <Input
+                  size={28}
+                  value={role}
+                  maxLength={120}
+                  aria-label={s.fieldRole}
+                  placeholder={s.rolePlaceholder}
+                  onChange={(event) => setOwnRole(event.currentTarget.value)}
+                />
+              )}
+            </div>
+          </div>
+        )}
+        {problem === s.nameMissing && (
+          <p className="ag-form-problem" role="alert" id={`${ids}name-problem`}>
+            {problem}
+          </p>
+        )}
+        {open === 'face' && (chief || said) && (
+          <FaceChooser value={face} onChange={setOwnFace} preview={false} />
+        )}
+        <div className="ag-make-more">
           {provider === null ? (
             <p className="ag-form-reason" role="status">
               {phase === 'loading' ? s.toolsLoading : s.noTool}
             </p>
           ) : (
-            // Its menus open downward: up, the picker covered the field's own label.
+            <button
+              type="button"
+              className="ag-make-line"
+              data-control="runs-on"
+              data-risky={risky ? '' : undefined}
+              aria-expanded={open === 'runs'}
+              aria-label={`${m.runsOn}: ${runs.join(', ')}`}
+              onClick={toggle('runs')}
+            >
+              <ProviderMark id={provider.id} size={14} />
+              <span className="ag-make-line-words">
+                {runs.length === 0 ? provider.name : runs.join(' · ')}
+              </span>
+              <Icon name="chevron-down" size={12} />
+            </button>
+          )}
+          {!chief && said && (
+            <button
+              type="button"
+              className="ag-make-line"
+              data-control="instructions"
+              aria-expanded={open === 'do'}
+              onClick={toggle('do')}
+            >
+              <span className="ag-make-line-words">{m.howItWorks}</span>
+              <Icon name="chevron-down" size={12} />
+            </button>
+          )}
+        </div>
+        {open === 'do' && !chief && said && (
+          <Textarea
+            rows={5}
+            maxHeight="14rem"
+            value={instructions}
+            aria-label={s.fieldInstructions}
+            onChange={(event) => setOwnDo(event.currentTarget.value)}
+          />
+        )}
+        {open === 'runs' && provider !== null && (
+          <div className="ag-make-runs">
+            {/* Its menus open downward: up, the picker covered the field above. */}
             <div className="ag-form-controls" ref={controlsField}>
               <OpenSideProvider value="bottom">
                 <ToolControls
@@ -269,32 +422,33 @@ function CreateForm({ preset }: FormProps) {
                 )}
               </OpenSideProvider>
             </div>
-          )}
-          {provider !== null && !usable && (
-            <p className="ag-form-reason" role="status">
-              {reasonOf(provider) ?? reading.error ?? s.toolNotReady(provider.name)}
-            </p>
-          )}
-          {usable && reading.error !== null && (
-            <p className="ag-form-reason" role="status">
-              {reading.error}
-            </p>
-          )}
-          {!chief && <RiskNotes controls={controls} />}
-        </div>
-        {!chief && usable && (
-          <div className="ag-field" data-field="permission">
-            <span>{s.permission}</span>
-            <LevelChoice
-              name={`${ids}level`}
-              tool={provider?.name ?? ''}
-              controls={controls}
-              values={values}
-              level={level}
-              onPick={setLevel}
-            />
+            {!chief && usable && (
+              <div className="ag-field" data-field="permission">
+                <span>{s.permission}</span>
+                <LevelChoice
+                  name={`${ids}level`}
+                  tool={provider.name}
+                  controls={controls}
+                  values={values}
+                  level={level}
+                  onPick={setLevel}
+                />
+              </div>
+            )}
           </div>
         )}
+        {/* What a value takes the limits off, and why the tool cannot be used, are never folded away. */}
+        {provider !== null && !usable && (
+          <p className="ag-form-reason" role="status">
+            {reasonOf(provider) ?? reading.error ?? s.toolNotReady(provider.name)}
+          </p>
+        )}
+        {usable && reading.error !== null && (
+          <p className="ag-form-reason" role="status">
+            {reading.error}
+          </p>
+        )}
+        {!chief && <RiskNotes controls={controls} />}
         {chief && (
           <div className="ag-field ch-brief-field">
             <div className="ch-brief-pick">
@@ -331,7 +485,14 @@ function CreateForm({ preset }: FormProps) {
           {s.cancel}
         </Button>
         {usable && (
-          <Button type="submit" variant="primary" size={36} loading={busy} data-action="create">
+          <Button
+            type="submit"
+            variant="primary"
+            size={36}
+            loading={busy}
+            disabled={!chief && !said}
+            data-action="create"
+          >
             {chief ? c.createChiefAction : s.createAction}
           </Button>
         )}
@@ -340,7 +501,7 @@ function CreateForm({ preset }: FormProps) {
   );
 }
 
-/** A new agent in one small form: its face, what it is for, and the model it runs on. */
+/** A new agent from one sentence: what it should do. */
 export function CreateAgentDialog() {
   const s = useStrings(agentsStrings);
   const c = useStrings(chiefStrings);
@@ -357,7 +518,6 @@ export function CreateAgentDialog() {
         if (!open) closeCreate();
       }}
       title={last?.preset.chief === true ? c.createChiefTitle : s.createTitle}
-      description={last?.preset.chief === true ? c.createChiefLine : s.createLine}
       size="md"
       className="ag-create"
     >

@@ -15,14 +15,7 @@ const sheet = readFileSync(join(renderer, 'features', 'agents', 'agents.css'), '
 const kit = readFileSync(join(renderer, 'styles', 'ui', 'lists.css'), 'utf8');
 
 /** The boxes that stand in a settings card next to the kit's rows. */
-const BOXES = [
-  '.ag-detail-block',
-  '.ag-folder',
-  '.ag-danger',
-  '.ag-apps-note',
-  '.ag-app',
-  '.ag-app-add',
-];
+const BOXES = ['.ag-detail-block', '.ag-folder', '.ag-apps-note', '.ag-app', '.ag-app-add'];
 
 /** The left padding a rule gives, as written (`padding` in one to four parts). */
 function leftPadding(css: string, selector: string): string | null {

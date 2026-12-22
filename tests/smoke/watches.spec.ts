@@ -12,6 +12,7 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import {
   type LiveStandIns,
@@ -134,14 +135,11 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
     await test.step('with no watch, the section says to ask the agent', async () => {
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel('Name').fill('Scout');
-      await form.getByLabel('Role').fill('Follows the scores');
-      await form.getByLabel('Instructions').fill('Be brief.');
+      await fillAgent(form, { name: 'Scout', role: 'Follows the scores', say: 'Be brief.' });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Scout');
       await idle(page);
-      const details = page.locator('[data-control="details"]');
-      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await showPanelTab(page, 'details');
       await page
         .locator('[data-section="watches"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
@@ -354,8 +352,7 @@ test('a watch looks on its own and wakes the agent only when what it watches cha
       await page.locator('.ag-cs-pill [data-action="signed-in-yes"]').click();
       const back = page.locator('[data-action="back-to-chat"]');
       if (await back.isVisible()) await back.click();
-      const details = page.locator('[data-control="details"]');
-      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await showPanelTab(page, 'details');
       await pageRow.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       // Handed back signed in, it starts again by itself: nothing to turn on.
       await expect(pageRow).toHaveAttribute('data-state', 'on', { timeout: 15_000 });

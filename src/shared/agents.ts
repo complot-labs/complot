@@ -19,7 +19,8 @@ import type { PolicyMode } from './browser';
 import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { Ending, Life } from './routine-life';
 import type { Attachment, PersonRequest, ProviderId, Thread } from './sessions';
-import { choice, flag, integer } from './setting';
+import { choice, flag, integer, text } from './setting';
+import { controlsByTool } from './tool-values';
 import type {
   AddressPart,
   WatchKind,
@@ -1940,6 +1941,12 @@ export interface AgentsDomain {
 // ----------------------------------------------------------------- settings
 
 export const agentsSettings = {
+  /** The tool an agent the person makes starts with; empty: the one of the last agent made. */
+  newProvider: text('', 64),
+  /** What the person chose for new agents in each tool's controls; a tool with none uses its own. */
+  newControls: controlsByTool,
+  /** How much a new agent does without asking. The level that asks nothing is given to one agent. */
+  newLevel: choice(['ask', 'guided'], 'guided'),
   /** After the app was closed or the computer slept: run each missed routine once, late. */
   catchUpMissed: flag(false),
   /** How long a chain of agents messaging agents may get. */

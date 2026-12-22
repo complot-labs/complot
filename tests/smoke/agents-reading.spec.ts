@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import {
   askedFiveTimes,
@@ -26,9 +27,7 @@ async function idle(page: Page): Promise<void> {
 async function makeAgent(page: Page, name: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill('Watches orders');
-  await form.getByLabel('Instructions').fill(`You are ${name}. Be brief.`);
+  await fillAgent(form, { name: name, role: 'Watches orders', say: `You are ${name}. Be brief.` });
   await form.locator('[data-action="create"]').click();
   await expect(page.locator('.ag-head-name')).toHaveText(name);
   await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
@@ -111,7 +110,7 @@ test('a routine run is one line, and its instruction is behind it', async () => 
     await makeAgent(page, 'Wren');
 
     await test.step('run now, the routine leaves one line and not its instruction', async () => {
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await page
         .locator('[data-section="routines"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));

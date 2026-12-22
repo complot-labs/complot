@@ -105,6 +105,15 @@ describe('layerPlace', () => {
     );
   });
 
+  it('is as tall as its words, up to the height the page gives it', () => {
+    expect(layerPlace(page, false, 'end', null, 141.2)).toMatchObject({
+      y: 800 - LAYER.margin - 142,
+      height: 142,
+    });
+    expect(layerPlace(page, false, 'end', null, 900)?.height).toBe(360);
+    expect(layerPlace(page, false, 'end', null, 10)?.height).toBe(LAYER.leastOpen);
+  });
+
   it('folds to its pill, at the size its document drew it', () => {
     const at = layerPlace(page, true, 'end', { width: 150.4, height: 36 });
     expect(at).toEqual({

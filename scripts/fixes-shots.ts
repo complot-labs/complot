@@ -19,6 +19,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { serveTestSite } from './lib/browser-site.ts';
 import { quitDockApp } from './lib/dock-app.ts';
@@ -51,8 +52,6 @@ const OUT = resolve(values.out);
 if (!values['no-build']) buildApp();
 mkdirSync(join(ROOT, '.tmp'), { recursive: true });
 
-const { agentsStrings } = await import('../src/renderer/features/agents/strings.ts');
-const a = agentsStrings[LANGUAGE];
 // The terminal tab's find button (its strings file reaches into the renderer's components).
 const t = { find: LANGUAGE === 'es' ? 'Buscar en la terminal' : 'Find in terminal' };
 
@@ -138,9 +137,7 @@ async function agentsActs(): Promise<void> {
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
-    await form.getByLabel(a.fieldName, { exact: true }).fill(name);
-    await form.getByLabel(a.fieldRole, { exact: true }).fill(role);
-    await form.getByLabel(a.fieldInstructions).fill(`You are ${name}: ${role}. Be brief.`);
+    await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
     await form.locator(`button[data-body="${body}"]`).click();
     await form.locator(`button[data-color="${color}"]`).click();
     await form.locator('[data-action="create"]').click();
@@ -208,10 +205,10 @@ async function agentsActs(): Promise<void> {
     if (ACTS.has('takeover')) {
       const shot = shooter(page, 'takeover');
       await openAgent('Writer');
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await page.waitForSelector('.ag-panel .ui-empty');
       if ((await page.locator('[data-section="about"]').count()) === 0) {
-        await page.locator('[data-control="details"]').click();
+        await panelTab(page, 'details');
         await page.waitForSelector('[data-section="about"]');
       }
       await page
@@ -220,7 +217,7 @@ async function agentsActs(): Promise<void> {
       await page.locator('[data-mode="free"]').click();
       await page.getByRole('alertdialog').waitFor();
       await page.getByRole('alertdialog').getByRole('button').last().click();
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await sendAndWait(call('complot-browser.navigate', { url: `${site.origin}/forms.html` }));
       await page.waitForSelector('.ag-card');
       await send(
@@ -232,7 +229,7 @@ async function agentsActs(): Promise<void> {
       await latest();
       await shot('computer-open');
       // The Browser tab closed: the request stands as a card in the dock.
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await page.waitForSelector('.ag-takeover');
       await resize(app, 720, 600);
       await away(720, 600);

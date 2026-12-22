@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
+import { fillAgent, showPanelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type MailSite, startMailSite } from '../../scripts/lib/standin-site.ts';
 
@@ -100,9 +101,7 @@ async function cookies(app: ElectronApplication, agentId: string): Promise<numbe
 async function createAgent(page: Page, name: string): Promise<string> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Role', { exact: true }).fill('Reads the inbox');
-  await form.getByLabel('Instructions').fill('Be brief.');
+  await fillAgent(form, { name: name, role: 'Reads the inbox', say: 'Be brief.' });
   await form.locator('[data-action="create"]').click();
   await expect(page.locator('.ag-head-name')).toHaveText(name);
   await idle(page);
@@ -228,7 +227,10 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
         ].join('\n'),
       );
       const card = page.locator('.ag-takeover[data-sign-in]');
-      await expect(card).toContainText('Scout needs you to sign in to Gmail', { timeout: 30_000 });
+      await expect(card).toHaveAttribute('aria-label', 'Scout needs you to sign in to Gmail', {
+        timeout: 30_000,
+      });
+      await expect(card).toContainText('Gmail');
       await expect(card).toContainText('The inbox wants a sign-in');
       // The refused password is drawn as a refusal, never as a failed step.
       await expect(page.locator(room)).toContainText('Stopped from typing a password');
@@ -287,8 +289,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
     await test.step('a watch reads the feed in the agent’s browser, wakes with what is new, idles free', async () => {
       await page.locator('.ag-row', { hasText: 'Research' }).click();
       await expect(page.locator('.ag-head-name')).toHaveText('Research');
-      const details = page.locator('[data-control="details"]');
-      if ((await details.getAttribute('aria-pressed')) !== 'true') await details.click();
+      await showPanelTab(page, 'details');
       await page
         .locator('[data-section="watches"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
