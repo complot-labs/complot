@@ -1646,7 +1646,7 @@ export class CodeService {
     if (this.#inUse(folder)) return folder;
     for (const wait of [...(this.#o.removalWaits ?? LEAVING_WAITS), null]) {
       const result = await this.#alone(folder, () =>
-        this.#whenFree(null, () => this.#o.git().cleanupWorktree(folder, null)),
+        this.#whenFree(null, () => this.#o.git().cleanupWorktree(folder, null, true)),
       );
       if (result.removed || result.reason === 'missing') return null;
       // What just left the folder still holds it for a moment.

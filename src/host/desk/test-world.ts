@@ -61,7 +61,12 @@ export class World {
   /** The terminals the person sees. */
   look: string[] = [];
   readonly installed = new Set<DeskToolId>(['claude', 'codex']);
+  /** The line that stands in for the maker's: never a real one. */
   install: string | null = null;
+  /** The tools were looked at in this run: until then nothing is known of them. */
+  looked: Promise<void> | null = null;
+  /** Looking at the tools failed. */
+  unreadable = false;
   readonly #db: Database;
   readonly #last = new Map<string, DeskTerminal>();
   readonly #gone = new Set<(id: string) => void>();
@@ -92,7 +97,12 @@ export class World {
       },
       emit: () => undefined,
     });
-    const statuses = () => TOOLS.map((id) => provider(id, this.installed.has(id as DeskToolId)));
+    const statuses = (): ProviderStatus[] =>
+      TOOLS.map((id) => {
+        const known = provider(id, this.installed.has(id as DeskToolId));
+        if (this.unreadable) return { ...known, state: 'error', path: null };
+        return this.looked === null ? known : { ...known, state: 'checking', path: null };
+      });
     const project = {
       id: 'p',
       path: this.folder,
@@ -122,7 +132,11 @@ export class World {
       }),
       terminal: this.terminal,
       sessions: {
-        providers: async () => statuses(),
+        providers: async () => {
+          await this.looked;
+          this.looked = null;
+          return statuses();
+        },
         knownProviders: statuses,
         refreshProviders: async () => statuses(),
         thread: ({ id }) => {
@@ -199,8 +213,8 @@ export class World {
       },
       helps: new Helps(this.dir),
       homeEnv: () => ({ USERPROFILE: home }),
-      programOf: (tool) =>
-        this.installed.has(tool)
+      programOf: (tool, path) =>
+        path !== null && this.installed.has(tool)
           ? { file: process.execPath, before: [STAND_IN, tool], env: { USERPROFILE: home } }
           : null,
       installLine: () => this.install,

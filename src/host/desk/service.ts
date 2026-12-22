@@ -169,6 +169,8 @@ const SERVE_LOOKS_MS = [300, 1500, 4000, 10_000, 25_000] as const;
 const CHECK_SERVES_MS = 5000;
 /** A command shorter than this never names its shell. */
 const COMMAND_NAME_MS = 1500;
+/** A close answers after this, while its copy is still being removed. */
+const DROP_ANSWER_MS = 8000;
 const MAX_NAME = 200;
 const MAX_BODY = 160;
 /** How long a tool not looked at yet in this run is waited for. */
@@ -281,10 +283,9 @@ export class DeskService implements DeskWaits {
         installed:
           spec.provider === null
             ? this.#program(id, null) !== null
-            : status !== null &&
-              status.state !== 'notInstalled' &&
-              // Not looked at yet, on the very first start: it is asked when it is opened.
-              (status.path !== null || status.state === 'checking'),
+            : // Only one that was looked for and not found is missing: one not looked at yet, or
+              // that could not be, is asked again when it is opened, never installed over.
+              status?.state !== 'notInstalled',
         install: this.#installLine(spec),
       };
     });
@@ -320,7 +321,10 @@ export class DeskService implements DeskWaits {
     return known.find((status) => status.id === spec.provider) ?? null;
   }
 
-  /** The installed program of a tool, once it has been looked for; null when there is none. */
+  /**
+   * The installed program of a tool, once it has been looked for; null only when it was looked for
+   * and is not there. One that could not be looked at is an error: nothing is installed on a doubt.
+   */
   async #installed(spec: DeskToolSpec): Promise<ToolProgram | null> {
     let status = this.#provider(spec);
     if (spec.provider !== null && (status === null || status.state === 'checking')) {
@@ -334,8 +338,12 @@ export class DeskService implements DeskWaits {
       clearTimeout(timer);
       status = this.#provider(spec);
     }
-    const path = status === null || status.state === 'notInstalled' ? null : status.path;
-    return this.#program(spec.id, path);
+    if (spec.provider !== null && status?.state === 'notInstalled') return null;
+    const program = this.#program(spec.id, status?.path ?? null);
+    if (program === null && spec.provider !== null) {
+      throw new Error(`${spec.name} could not be looked at`);
+    }
+    return program;
   }
 
   /** Reads what each installed tool accepts, ahead of the first terminal, one after another. */
@@ -595,7 +603,7 @@ export class DeskService implements DeskWaits {
       }
       this.#takeCopy(kept, copy);
     } else if (!isFolder(kept.cwd)) {
-      if (!kept.ownCopy) throw new Error('its folder is gone');
+      if (kept.branch === null && !kept.ownCopy) throw new Error('its folder is gone');
       // The copy went when nothing in it would be lost: the same one is made again, in its place.
       const copy = await this.#o.code.remakeCopy({
         projectId: kept.projectId,
@@ -607,12 +615,13 @@ export class DeskService implements DeskWaits {
       });
       // A tool finds its conversation by the folder: in another one there is none to go on with.
       if (!samePath(copy.folder, kept.cwd)) this.#forget(entry);
-      this.#takeCopy(kept, copy);
+      this.#takeCopy(kept, copy, kept.ownCopy);
     }
     still();
     const session = {
       cwd: kept.cwd,
-      owner: `desk:${kept.projectId}`,
+      // Not the project's side panel (`deskPanelId`), which has terminals of its own.
+      owner: `terminals:${kept.projectId}`,
       ...(how.cols === undefined ? {} : { cols: how.cols }),
       ...(how.rows === undefined ? {} : { rows: how.rows }),
     };
@@ -659,11 +668,12 @@ export class DeskService implements DeskWaits {
     this.#show(entry, live, info.id, info.pid);
   }
 
-  #takeCopy(kept: Kept, copy: ProjectCopy): void {
+  /** `own`: it goes with the terminal; a thread's that was made again stays the thread's. */
+  #takeCopy(kept: Kept, copy: ProjectCopy, own = true): void {
     kept.cwd = copy.folder;
     kept.branch = copy.branch;
     kept.baseRef = copy.baseRef;
-    kept.ownCopy = true;
+    kept.ownCopy = own;
     // Written down at once: a crash right after still finds it.
     this.#o.store.save(kept);
   }
@@ -948,6 +958,7 @@ export class DeskService implements DeskWaits {
         return;
       case 'status':
         reader.status(signal.status);
+        if (entry.kept.tool === 'claude') void this.#readClaude(entry, live);
         return;
       case 'resume':
         this.#onResume(entry, live, signal.argv);
@@ -1193,13 +1204,21 @@ export class DeskService implements DeskWaits {
   /** Its own copy goes when nothing in it would be lost: the folder that stayed. */
   async #dropCopy(kept: Kept): Promise<string | null> {
     if (!kept.ownCopy || !isFolder(kept.cwd)) return null;
+    const dropped = this.#o.code.dropCopy(kept.cwd);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A folder something still holds is tried for a while; the window is not kept that long.
+    const enough = new Promise<null>((resolve) => {
+      timer = setTimeout(resolve, DROP_ANSWER_MS, null);
+    });
     try {
-      return await this.#o.code.dropCopy(kept.cwd);
+      return await Promise.race([dropped, enough]);
     } catch (error) {
       this.#o.log.warn('the copy of a closed terminal was not removed', {
         error: errorText(error),
       });
       return kept.cwd;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -1221,8 +1240,9 @@ export class DeskService implements DeskWaits {
     return closedOf(kept, projectId).flatMap((closed) => {
       const entry = this.#entries.get(closed.id);
       if (entry === undefined || !this.#resumes(entry)) return [];
-      // Its own copy is made again where it was; another's folder that is gone is not.
-      return closed.ownCopy || isFolder(closed.cwd) ? [this.#view(entry)] : [];
+      // A copy is made again where it was; the project's own folder that is gone is not.
+      const there = closed.ownCopy || closed.branch !== null || isFolder(closed.cwd);
+      return there ? [this.#view(entry)] : [];
     });
   }
 
