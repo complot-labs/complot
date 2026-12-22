@@ -38,8 +38,7 @@
     touch-action: none;
   }
   .grid-dev-term {
-    position: absolute;
-    inset: 0;
+    height: 100%;
   }
   .grid-dev-card {
     display: flex;
