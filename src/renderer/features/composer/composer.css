@@ -21,8 +21,6 @@
     max-width: var(--column-w);
     min-width: 0;
     container: composer / inline-size;
-    /* How the pill answers: softly after the pointer, at once after a key. */
-    --pill-in: var(--dur-1);
     /*
      * The pill's one left edge: where the glyph of its first control stands. Whatever has a line
      * to itself (the text, the tiles, the reason of a refusal) starts there, and so does the
@@ -90,7 +88,6 @@
     }
     &:has(> .composer-editor:focus)::before {
       opacity: 1;
-      transition-duration: var(--pill-in);
     }
   }
   @media (hover: hover) and (pointer: fine) {
@@ -98,6 +95,10 @@
       opacity: 1;
       transition-duration: var(--dur-0);
     }
+  }
+  /* The pill answers softly after the pointer, at once after a key. */
+  :root[data-input="key"] .composer-card:has(> .composer-editor:focus)::before {
+    transition-duration: var(--dur-0);
   }
   /* The window is behind another: there is no caret in it, so its edge rests. */
   :root[data-active="false"] .composer-card:not([data-drop]):has(> .composer-editor:focus)::before {
@@ -453,10 +454,10 @@
       padding: var(--pill-text-top, var(--space-16)) var(--pill-edge) var(--space-4);
       /* A new thread's bigger size (below) settles over the travel down, on its curve. */
       transition:
-        min-height var(--th-dock-dur) var(--ease-move),
-        font-size var(--th-dock-dur) var(--ease-move),
-        line-height var(--th-dock-dur) var(--ease-move),
-        padding var(--th-dock-dur) var(--ease-move);
+        min-height var(--dur-dock) var(--ease-move),
+        font-size var(--dur-dock) var(--ease-move),
+        line-height var(--dur-dock) var(--ease-move),
+        padding var(--dur-dock) var(--ease-move);
       &[data-empty]::before {
         inset-inline: var(--pill-edge);
       }
@@ -591,6 +592,7 @@
       scale var(--dur-1) var(--ease-out);
 
     &:not(:disabled) > :is(svg, .composer-send-face[data-face="send"][data-on="true"]) {
+      --move: inherit;
       animation: composer-send-wake var(--dur-1) var(--ease-out);
     }
     & > * {
@@ -1014,10 +1016,5 @@
     & > .composer-row > .composer-right {
       grid-row: 2;
     }
-  }
-
-  /* The pill's pace after a key. It closes the sheet: every plainer rule for the composer stands before it. */
-  :root[data-input="key"] .composer {
-    --pill-in: var(--dur-0);
   }
 }

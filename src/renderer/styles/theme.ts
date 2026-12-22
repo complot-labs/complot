@@ -186,72 +186,18 @@ function skipTransitions(): void {
 
 let installed = false;
 
-/** A key that writes in a field: nothing opens, moves or closes because of it. */
-function writes(event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.altKey || event.metaKey) return false;
-  // These two open a list over the composer, which then appears at once.
-  if (event.key === '/' || event.key === '@') return false;
-  if (event.key.length > 1 && event.key !== 'Backspace' && event.key !== 'Shift') return false;
-  const target = event.target;
-  return (
-    target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea'))
-  );
-}
-
-/** After a key, a pointer that only drifts is not yet the person's hand going back to it. */
-const DRIFT_MS = 300;
-/** Made ready within this long, whether the window rests or not: a hand on its way takes longer. */
-const AHEAD_MS = 60;
-
 /**
- * Whether the keyboard or the pointer asked last (`data-input`). The mark sets the durations of
- * every movement, on the root: a change of it restyles every element of the window. So it is
- * made ready while nothing waits for it — a moment after the first letters written, or as the
- * pointer begins to move — and a press or a command only makes the change itself when it came
- * with no warning.
+ * Whether the keyboard or the pointer asked last (`data-input`), told before anything answers.
+ * It decides whether what opens now moves. The change reaches only what moves ("What moves" in
+ * tokens.css), so it is made in the press itself.
  */
 function trackInput(): void {
-  let last: 'key' | 'pointer' = 'pointer';
-  let keyAt = Number.NEGATIVE_INFINITY;
-  let ahead: number | undefined;
-  const now = (): void => {
-    if (ahead !== undefined) window.cancelIdleCallback(ahead);
-    ahead = undefined;
+  const tell = (last: 'key' | 'pointer'): void => {
     if (root.dataset.input !== last) root.dataset.input = last;
   };
-  const soon = (): void => {
-    if (root.dataset.input === last || ahead !== undefined) return;
-    ahead = window.requestIdleCallback(now, { timeout: AHEAD_MS });
-  };
-  now();
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      last = 'key';
-      keyAt = event.timeStamp;
-      if (writes(event)) soon();
-      else now();
-    },
-    { capture: true },
-  );
-  window.addEventListener(
-    'pointerdown',
-    () => {
-      last = 'pointer';
-      now();
-    },
-    { capture: true },
-  );
-  window.addEventListener(
-    'pointermove',
-    (event) => {
-      if (last === 'pointer' || event.timeStamp - keyAt < DRIFT_MS) return;
-      if (event.movementX === 0 && event.movementY === 0) return;
-      last = 'pointer';
-      soon();
-    },
-    { capture: true, passive: true },
-  );
+  tell('pointer');
+  window.addEventListener('keydown', () => tell('key'), { capture: true });
+  window.addEventListener('pointerdown', () => tell('pointer'), { capture: true });
 }
 
 /** Tracks what CSS cannot see: the last input device and whether the window is active. */

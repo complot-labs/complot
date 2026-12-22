@@ -307,21 +307,10 @@
   --spring-soft-dur: 578ms;
 
   /*
-   * Semantic motion. Components use these, never the raw scale, so the two
-   * global rules hold everywhere: nothing moves when the keyboard triggered
-   * it, and reduced motion removes movement but keeps short fades.
+   * Semantic motion. Components use these, never the raw scale. How far and how long things
+   * travel (`--move`, `--dur-slide`…) is each one's own: see "What moves" at the end.
    */
-  --move: 1; /* multiplies every distance and scale delta */
-  --dur-open: var(--dur-2); /* menu, popover open: the fade */
-  --dur-grow: var(--spring-snap-dur); /* …and the growth from the trigger, on the snap spring */
-  --dur-exit: var(--dur-1); /* menu, popover close */
   --dur-tip: 120ms; /* tooltip fade; main-area crossfade */
-  --dur-dialog: var(--dur-3);
-  --dur-dialog-exit: var(--dur-2);
-  --dur-slide: var(--dur-3); /* sidebar, panels, thumbs: things that travel */
-  --dur-shift: var(--dur-2); /* small parts that move: a switch thumb, a chevron */
-  --dur-swap: 180ms; /* section switch: sidebar content */
-  --dur-swap-main: 120ms; /* section switch: the main area crossfades */
   --dur-toast: var(--dur-4);
   --dur-toast-exit: var(--dur-3);
   --dur-key-exit: 80ms; /* a keyboard-opened surface closing */
@@ -808,25 +797,8 @@
   --veil-filter: blur(var(--veil-blur));
 }
 
-/* Nothing moves when the keyboard triggered it: surfaces appear at once and leave with a short fade. */
-:root[data-input="key"] {
-  --move: 0;
-  --dur-open: 0ms;
-  --dur-grow: 0ms;
-  --dur-exit: var(--dur-key-exit);
-  --dur-slide: 0ms;
-  --dur-shift: 0ms;
-  --dur-swap: 0ms;
-  --dur-swap-main: 0ms;
-  --dur-dialog: 0ms;
-  --dur-dialog-exit: var(--dur-key-exit);
-}
-
-/* Reduced motion removes movement and scaling, keeps short fades, and freezes loops on their rest frame. */
+/* Reduced motion freezes loops on their rest frame. */
 :root[data-motion="reduce"] {
-  --move: 0;
-  --dur-slide: 0ms;
-  --dur-shift: 0ms;
   --loop-state: paused;
 }
 
@@ -841,4 +813,142 @@
   --glass-filter: none;
   --frost-filter: none;
   --veil-filter: none;
+}
+
+/*
+ * What moves: how far and how long. Two rules hold everywhere: nothing moves when the keyboard
+ * triggered it, and reduced motion removes movement but keeps short fades.
+ *
+ * These are not inherited, unlike every other token. The mark of the last input changes with the
+ * first shortcut after a press, and a value written on the root then restyled every element of
+ * the window, thousands, in the very press that opened something. Now each thing that moves is
+ * named here once, and a change of the mark reaches those and nothing under them. A new user of
+ * one of these tokens joins the list: a test says so (`motion-tokens.test.ts`).
+ */
+@property --move {
+  /* Multiplies every distance and scale delta. */
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --dur-open {
+  /* Menu, popover open: the fade. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 150ms;
+}
+@property --dur-grow {
+  /* …and the growth from the trigger, on the snap spring. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 405ms;
+}
+@property --dur-exit {
+  /* Menu, popover close. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 100ms;
+}
+@property --dur-dialog {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 200ms;
+}
+@property --dur-dialog-exit {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 150ms;
+}
+@property --dur-slide {
+  /* Sidebar, panels, thumbs: things that travel. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 200ms;
+}
+@property --dur-shift {
+  /* Small parts that move: a switch thumb, a chevron. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 150ms;
+}
+@property --dur-swap {
+  /* Section switch: sidebar content. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 180ms;
+}
+@property --dur-swap-main {
+  /* Section switch: the main area crossfades. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 120ms;
+}
+@property --dur-dock {
+  /* The message box travelling down on the first message, and settling at its size. */
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 240ms;
+}
+
+:is(
+  .ab-aside-body,
+  .ab-bubble,
+  .ab-gutter,
+  .ab-marker-chevron,
+  .ab-marker-chip,
+  .ab-work-body,
+  .ag-make-line > .ui-icon,
+  .ag-starts,
+  .ag-takeover,
+  .code-mark,
+  .composer-drop-pill,
+  .composer-editor,
+  .composer-send,
+  .composer-send-face,
+  .effort-runner,
+  .gl-details,
+  .ly-pointer,
+  .shell-main,
+  .shell-scrim,
+  .shell-sidebar-content,
+  .th-agents-chip,
+  .th-chevron,
+  .th-col,
+  .th-dock,
+  .th-greeting-mark,
+  .th-jump,
+  .th-map,
+  .th-panel,
+  .th-status-word > .ui-icon,
+  .th-tasks,
+  .th-user,
+  .ui-backdrop,
+  .ui-btn,
+  .ui-collapse-panel,
+  .ui-collapse-trigger > .ui-icon,
+  .ui-dialog,
+  .ui-menu,
+  .ui-popover,
+  .ui-seg-thumb,
+  .ui-state,
+  .ui-switch-thumb,
+  .ui-tile,
+  .ui-tile-remove,
+  .ui-toast
+) {
+  :root:is([data-input="key"], [data-motion="reduce"]) & {
+    --move: 0;
+    --dur-slide: 0ms;
+    --dur-shift: 0ms;
+    --dur-dock: 0ms;
+  }
+  :root[data-input="key"] & {
+    --dur-open: 0ms;
+    --dur-grow: 0ms;
+    --dur-exit: var(--dur-key-exit);
+    --dur-swap: 0ms;
+    --dur-swap-main: 0ms;
+    --dur-dialog: 0ms;
+    --dur-dialog-exit: var(--dur-key-exit);
+  }
 }
