@@ -29,7 +29,7 @@ import {
 } from '../../shared/watch-kinds';
 import { type OsBridge, parentPortBridge } from '../git/os-bridge';
 import { defineDomain } from '../kernel/domain';
-import { attachments as attachmentsOf } from '../sessions/engine/validate';
+import { attachments as attachmentsOf, optDrawn } from '../sessions/engine/validate';
 import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
 import { connectMail, type MailTarget } from './app-mail';
 import { connectStore, type StoreGiven, type StoreTarget } from './app-stores';
@@ -753,6 +753,7 @@ export default defineDomain('agents', {
             oneOf(p.whenBusy ?? 'auto', ['auto', 'queue', 'steer'] as const, 'whenBusy'),
             // Checked as a Code thread's are: the same pictures and files, the same limits.
             attachmentsOf(p.attachments ?? []),
+            optDrawn(p.drawn),
           ),
         );
       },

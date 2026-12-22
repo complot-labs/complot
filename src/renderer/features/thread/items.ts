@@ -9,11 +9,15 @@
  * What is on screen is kept while it is: a store in use is never let go, so a section that
  * comes back draws its conversation in its first frame.
  */
-import { useEffect } from 'react';
-import type { Item, ItemOp } from '../../../shared/sessions';
+import { useContext, useEffect } from 'react';
+import type { Attachment, DrawnIds, Item, ItemOp } from '../../../shared/sessions';
+import type { Section } from '../../../shared/workspace';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
+import { onSetting } from '../../lib/settings';
 import { createStore, type Store, useStore } from '../../lib/store';
+import { SectionContext } from '../shell/section-context';
+import { sectionVisible } from '../shell/visible';
 import { applyItemOps, type KeepsRow, mergeItemOps } from './item-ops';
 import {
   createLiveTexts,
@@ -31,13 +35,18 @@ export interface ThreadItems {
   readonly error: string | null;
   readonly hasOlder: boolean;
   readonly loadingOlder: boolean;
+  /** A message drawn as it was sent is on its way to the host (`drawMessage`). */
+  readonly sending: boolean;
 }
 
 const PAGE = 200;
 /** Conversations whose items stay in memory after they leave the screen. */
 const KEPT = 8;
-/** While the window is hidden no frame comes: changes are applied this often instead. */
-const HIDDEN_FLUSH_MS = 250;
+/**
+ * Nobody sees it (the window is hidden, or every part that draws the conversation is in a section
+ * put away): changes are applied this often, and at once when it shows again.
+ */
+const UNSEEN_FLUSH_MS = 250;
 
 const EMPTY: ThreadItems = {
   items: [],
@@ -45,6 +54,7 @@ const EMPTY: ThreadItems = {
   error: null,
   hasOlder: false,
   loadingOlder: false,
+  sending: false,
 };
 
 interface Entry {
@@ -56,10 +66,15 @@ interface Entry {
   scheduled: boolean;
   /** Counts readings, so a late answer of an earlier one is dropped. */
   reading: number;
-  /** Parts on screen that draw it: while any does, it is not let go. */
-  users: number;
+  /**
+   * The parts that draw it, by the section they are in (`null`: over the sections). While any
+   * does, it is not let go.
+   */
+  readonly users: Map<Section | null, number>;
   /** How its reader tells an answer from words that read as another row (see `KeepsRow`). */
   keeps: KeepsRow | undefined;
+  /** Messages drawn here that the host has not answered for yet, by item id. */
+  readonly sent: Set<string>;
 }
 
 const entries = new Map<string, Entry>();
@@ -80,11 +95,21 @@ function flush(threadId: string): void {
   });
 }
 
+/** Whether a change to it shows: not when every part that draws it is in a section put away. */
+function seen(entry: Entry): boolean {
+  if (document.visibilityState !== 'visible') return false;
+  if (entry.users.size === 0) return true;
+  for (const section of entry.users.keys()) {
+    if (section === null || sectionVisible(section)) return true;
+  }
+  return false;
+}
+
 function schedule(threadId: string, entry: Entry): void {
   if (entry.scheduled) return;
   entry.scheduled = true;
-  if (document.visibilityState === 'visible') requestAnimationFrame(() => flush(threadId));
-  else setTimeout(() => flush(threadId), HIDDEN_FLUSH_MS);
+  if (seen(entry)) requestAnimationFrame(() => flush(threadId));
+  else setTimeout(() => flush(threadId), UNSEEN_FLUSH_MS);
 }
 
 function read(threadId: string, entry: Entry): void {
@@ -102,6 +127,7 @@ function read(threadId: string, entry: Entry): void {
         error: null,
         hasOlder: page.hasMore,
         loadingOlder: false,
+        sending: entry.sent.size > 0,
       });
       // The page holds every text as it is now.
       entry.live.clear();
@@ -123,8 +149,9 @@ function entryOf(threadId: string): Entry {
       queue: [],
       scheduled: false,
       reading: 0,
-      users: 0,
+      users: new Map(),
       keeps: undefined,
+      sent: new Set(),
     };
     entries.set(threadId, entry);
     read(threadId, entry);
@@ -144,7 +171,7 @@ function trim(keep: string): void {
   if (entries.size <= KEPT) return;
   for (const [threadId, entry] of [...entries]) {
     if (entries.size <= KEPT) return;
-    if (threadId !== keep && entry.users === 0) entries.delete(threadId);
+    if (threadId !== keep && entry.users.size === 0) entries.delete(threadId);
   }
 }
 
@@ -161,6 +188,10 @@ function follow(): void {
   });
   host.on('sessions.threadRemoved', ({ id }) => {
     entries.delete(id);
+  });
+  // A section that comes back has everything its conversation said meanwhile in its first frame.
+  onSetting('workspace.section', () => {
+    for (const [threadId, entry] of entries) if (seen(entry)) flush(threadId);
   });
   // A host that came back may have lost or gained items while we could not hear it.
   let connected = host.status === 'connected';
@@ -183,15 +214,18 @@ export function useThreadItems(threadId: string | null, keeps?: KeepsRow): Threa
   const entry = threadId === null ? null : entryOf(threadId);
   if (entry !== null && keeps !== undefined) entry.keeps = keeps;
   if (threadId !== null) trim(threadId);
+  const section = useContext(SectionContext);
   useEffect(() => {
     if (threadId === null) return;
-    const used = entries.get(threadId);
-    if (used === undefined) return;
-    used.users++;
+    const users = entries.get(threadId)?.users;
+    if (users === undefined) return;
+    users.set(section, (users.get(section) ?? 0) + 1);
     return () => {
-      used.users--;
+      const left = (users.get(section) ?? 1) - 1;
+      if (left > 0) users.set(section, left);
+      else users.delete(section);
     };
-  }, [threadId]);
+  }, [threadId, section]);
   return useStore(entry === null ? NO_THREAD : entry.store);
 }
 
@@ -214,6 +248,83 @@ export function prefetchThreadItems(threadId: string): void {
   if (entries.has(threadId)) return;
   entryOf(threadId);
   trim(threadId);
+}
+
+/** A message drawn as it was sent, before the host has it. */
+export interface DrawnMessage {
+  /** What it goes to the host with, so what the host makes of it is the same item and turn. */
+  readonly ids: DrawnIds;
+  /** The host answered: `kept` when the message is in the conversation. Otherwise it leaves the screen. */
+  settle(kept: boolean): void;
+}
+
+/**
+ * Draws a message in its conversation the moment it is sent, and says that it is on its way
+ * (`sending`), so the person sees their words where they belong and that work began in the next
+ * frame, whatever the host is busy with. The host's own item replaces it in place: the same id,
+ * the same row. `null` when the conversation is not here to draw in, or one is on its way already
+ * (the next waits in the queue).
+ */
+export function drawMessage(
+  threadId: string,
+  text: string,
+  attachments: readonly Attachment[],
+): DrawnMessage | null {
+  const entry = entries.get(threadId);
+  if (entry === undefined || !entry.store.get().loaded || entry.sent.size > 0) return null;
+  const ids: DrawnIds = { itemId: crypto.randomUUID(), turnId: crypto.randomUUID() };
+  const { itemId, turnId } = ids;
+  entry.sent.add(itemId);
+  entry.store.set((state) => ({
+    ...state,
+    sending: true,
+    items: [
+      ...state.items,
+      {
+        id: itemId,
+        seq: (state.items.at(-1)?.seq ?? 0) + 1,
+        turnId,
+        at: Date.now(),
+        kind: 'user',
+        text,
+        attachments: [...attachments],
+      } satisfies Extract<Item, { kind: 'user' }>,
+    ],
+  }));
+  return {
+    ids,
+    settle: (kept) => {
+      entry.sent.delete(itemId);
+      entry.store.set((state) => ({
+        ...state,
+        sending: entry.sent.size > 0,
+        items: kept ? state.items : state.items.filter((item) => item.id !== itemId),
+      }));
+    },
+  };
+}
+
+/**
+ * Sends a message, drawn in its conversation meanwhile when that is at rest (`draw`). Refused, or
+ * waiting in the queue instead, it leaves the conversation; accepted, the host's own item is the
+ * one drawn. `call` puts what it is given beside the call's own parameters.
+ */
+export async function sendDrawn<Sent extends { readonly queuedId: string | null }>(
+  threadId: string | null,
+  message: { readonly text: string; readonly attachments: readonly Attachment[] },
+  draw: boolean,
+  call: (ids: { readonly drawn?: DrawnIds }) => Promise<Sent>,
+): Promise<Sent> {
+  const drawn =
+    draw && threadId !== null ? drawMessage(threadId, message.text, message.attachments) : null;
+  try {
+    const sent = await call(drawn === null ? {} : { drawn: drawn.ids });
+    drawn?.settle(sent.queuedId === null);
+    return sent;
+  } catch (error) {
+    drawn?.settle(false);
+    throw error;
+  }
 }
 
 /** Whether a conversation's newest page is here: it can be drawn whole in its first frame. */

@@ -43,6 +43,19 @@ export async function fillAgent(
   if (agent.role !== undefined) await form.getByLabel(/^(Role|Rol)$/).fill(agent.role);
 }
 
+/** In its details, something it does on its own: at a time (a routine) or when something happens (a watch). */
+export async function addOnItsOwn(page: Page, when: 'time' | 'event'): Promise<void> {
+  await page.locator('[data-action="add-on-its-own"]').click();
+  await page
+    .getByRole('menuitem', {
+      name:
+        when === 'time'
+          ? /^(At a time|A una hora)$/
+          : /^(When something happens|Cuando pase algo)$/,
+    })
+    .click();
+}
+
 /** The panel closed, whatever it showed. */
 export async function closePanel(page: Page): Promise<void> {
   const panel = page.locator('.ag-room .shell-panel');
@@ -55,17 +68,4 @@ export async function openRuns(form: Locator): Promise<void> {
   const line = form.locator('[data-control="runs-on"]');
   await line.waitFor({ timeout: 120_000 });
   if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
-}
-
-/** The form of something it does on its own, from Add in its details: at a time, or when something happens. */
-export async function addOnItsOwn(page: Page, what: 'time' | 'event'): Promise<void> {
-  await page.locator('[data-action="add-on-its-own"]').click();
-  await page
-    .getByRole('menuitem', {
-      name:
-        what === 'time'
-          ? /^(At a time|A una hora)$/
-          : /^(When something happens|Cuando pase algo)$/,
-    })
-    .click();
 }

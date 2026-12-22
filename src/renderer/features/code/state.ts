@@ -6,7 +6,13 @@
 import type { ThreadWorkspace } from '../../../shared/code';
 import { checksSettleIn } from '../../../shared/hosting';
 import type { Project } from '../../../shared/projects';
-import type { ProviderStatus, SessionControl, Thread } from '../../../shared/sessions';
+import type {
+  Attachment,
+  DrawnIds,
+  ProviderStatus,
+  SessionControl,
+  Thread,
+} from '../../../shared/sessions';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { markLaunch } from '../../lib/launch';
@@ -138,6 +144,21 @@ export function setView(threadId: string | null, from?: string): void {
     void setSetting('code.lastThread', threadId ?? '');
   }
 }
+
+/**
+ * The first message of a thread, from the Send that starts it until the thread's own conversation
+ * is here: the screen draws it in the next frame, where it will stay, while the host makes the
+ * thread. `threadId`: the thread it became, once there is one.
+ */
+export interface Starting {
+  readonly ids: DrawnIds;
+  readonly text: string;
+  readonly attachments: readonly Attachment[];
+  readonly at: number;
+  readonly threadId: string | null;
+}
+
+export const starting = createStore<Starting | null>(null);
 
 // --------------------------------------------------- the thread to start
 

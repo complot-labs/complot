@@ -18,7 +18,7 @@
 import type { PolicyMode } from './browser';
 import type { Greeting, Nudge, ReplyDraft } from './presence';
 import type { Ending, Life } from './routine-life';
-import type { Attachment, PersonRequest, ProviderId, Thread } from './sessions';
+import type { Attachment, DrawnIds, PersonRequest, ProviderId, Thread } from './sessions';
 import { choice, flag, integer, text } from './setting';
 import { controlsByTool } from './tool-values';
 import type {
@@ -1486,6 +1486,8 @@ export interface AgentsDomain {
          * tool gets them its own way. Absent: none.
          */
         readonly attachments?: readonly Attachment[];
+        /** The window drew it as it was sent (`sessions.send` says what these ids are for). */
+        readonly drawn?: DrawnIds;
       };
       result: {
         readonly threadId: string;

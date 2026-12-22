@@ -6,7 +6,7 @@ import { isBeingMade, type ThreadWorkspace } from '../../shared/code';
 import type { Contract } from '../../shared/contract';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
-import type { Item, Thread } from '../../shared/sessions';
+import type { DrawnIds, Item, Thread } from '../../shared/sessions';
 import { GitService } from '../git/service';
 import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
 import { type Kernel, startKernel } from '../kernel/kernel';
@@ -187,6 +187,7 @@ const start = (
   workspace: 'root' | 'worktree' | 'default',
   firstMessage: string,
   baseRef: string | null = null,
+  drawn?: DrawnIds,
 ) =>
   client.call('code.startThread', {
     projectId,
@@ -196,6 +197,7 @@ const start = (
     controls: {},
     firstMessage,
     attachments: [],
+    ...(drawn === undefined ? {} : { drawn }),
   });
 
 const PNG = Buffer.from(
@@ -452,8 +454,9 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     const project = await client.call('projects.add', { path: repo, name: null });
 
     // Two threads at once: each gets a worktree and a branch of its own.
+    const drawn = { itemId: crypto.randomUUID(), turnId: crypto.randomUUID() };
     const [one, two] = await Promise.all([
-      start(client, project.id, 'worktree', 'Add a health check'),
+      start(client, project.id, 'worktree', 'Add a health check', null, drawn),
       start(client, project.id, 'worktree', 'Rename the config loader'),
     ]);
     expect(one.workspace).toMatchObject({ kind: 'worktree', state: 'preparing', folder: null });
@@ -476,7 +479,13 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     const thread = await seen.thread(one.thread.id, (item) => item.state === 'idle' && item.unread);
     expect(thread.cwd).toBe(folder);
     const items = await itemsOf(client, one.thread.id);
-    expect(items[0]).toMatchObject({ kind: 'user', text: 'Add a health check' });
+    // The very item the window drew when it was sent, kept through the making of the copy.
+    expect(items[0]).toMatchObject({
+      kind: 'user',
+      text: 'Add a health check',
+      id: drawn.itemId,
+      turnId: drawn.turnId,
+    });
     expect(items.at(-1)?.kind).toBe('turnEnd');
 
     expect(await client.call('code.suggestions', { projectId: project.id })).toContainEqual({

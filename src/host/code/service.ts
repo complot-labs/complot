@@ -449,6 +449,7 @@ export class CodeService {
     const first: PendingMessage = {
       text: params.firstMessage,
       attachments: params.attachments,
+      ...(params.drawn === undefined ? {} : { drawn: params.drawn }),
       ...(by === undefined ? {} : { origin: by.origin }),
     };
     const home = params.accountHome;
@@ -505,6 +506,7 @@ export class CodeService {
         text: message.text,
         attachments: message.attachments,
         whenBusy: 'auto',
+        ...(message.drawn === undefined ? {} : { drawn: message.drawn }),
         ...(message.origin === undefined ? {} : { origin: message.origin }),
       });
     }
