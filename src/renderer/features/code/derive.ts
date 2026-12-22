@@ -6,9 +6,7 @@ import type { ThreadWorkspace } from '../../../shared/code';
 import { blockedReason, checksSettleIn, type PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
-
 import { type Thread, waitsForPerson } from '../../../shared/sessions';
-
 import type { CodeData, PullRequestGlyph, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
