@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { mediaKindOf, nameOf } from '../../../shared/media';
 import { eachFrame } from '../../lib/frames';
+import { putAway } from '../../lib/on-screen';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { ThreadContext, type ThreadContextValue, useThread } from './context';
@@ -29,9 +30,13 @@ export interface ProseProps {
  * grows in the pictures the display shows anyway. A frame draws only when it
  * shows a word more than the one before; the fade of the newest words is the
  * style sheet's. Nothing steps while the window is hidden: the first frame after
- * catches up.
+ * catches up. In a section put away nothing flows: what comes is there at once.
  */
-function useReveal(source: string, streaming: boolean): number {
+function useReveal(
+  source: string,
+  streaming: boolean,
+  root: RefObject<HTMLElement | null>,
+): number {
   const everStreamed = useRef(streaming);
   if (streaming) everStreamed.current = true;
   const buffer = useRef<RevealBuffer | null>(null);
@@ -69,13 +74,18 @@ function useReveal(source: string, streaming: boolean): number {
         state.stop = undefined;
       }
     };
+    if (current.pending && root.current !== null && putAway(root.current)) {
+      current.showAll();
+      state.stop?.();
+      state.stop = undefined;
+    }
     if (current.pending) {
       // Text, not decoration: it keeps coming under reduced motion.
       state.stop ??= eachFrame(step);
     } else {
       setShown(snapToWord(source, current.shown));
     }
-  }, [source, streaming]);
+  }, [source, streaming, root]);
 
   useEffect(() => {
     const state = loop.current;
@@ -151,7 +161,8 @@ function BlockView({ block, instant }: BlockProps) {
 
 function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   const source = useMemo(() => normalize(text), [text]);
-  const shown = useReveal(source, streaming);
+  const root = useRef<HTMLDivElement>(null);
+  const shown = useReveal(source, streaming, root);
   const live = streaming || shown < source.length;
   const stream = useRef<BlockStream | null>(null);
   const firstPaint = useRef(true);
@@ -173,7 +184,7 @@ function ProseBlocks({ text, streaming = false, className }: ProseProps) {
   }, []);
 
   return (
-    <div className={cx('th-prose', className)} data-live={live ? '' : undefined}>
+    <div ref={root} className={cx('th-prose', className)} data-live={live ? '' : undefined}>
       {blocks.map((block) => (
         <BlockView key={block.key} block={block} instant={instant} />
       ))}

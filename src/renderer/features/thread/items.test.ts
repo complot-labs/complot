@@ -19,8 +19,22 @@ vi.mock('react', async (original) => {
   return {
     ...react,
     useSyncExternalStore: <T>(_subscribe: unknown, read: () => T): T => read(),
+    // Nothing stays mounted either: a part that is to count as on screen says so (`keep`).
+    useEffect: (run: () => unknown) => {
+      if (page.keep) run();
+    },
   };
 });
+/** The section on screen, whether parts drawn now stay, and who hears a change of section. */
+const page = vi.hoisted(() => ({ section: 'code', keep: false, changed: () => undefined as void }));
+vi.mock('../shell/visible', () => ({ sectionVisible: (of: string) => of === page.section }));
+vi.mock('../../lib/settings', async (original) => ({
+  ...(await original<typeof import('../../lib/settings')>()),
+  onSetting: (_key: string, listener: () => void) => {
+    page.changed = listener;
+    return () => undefined;
+  },
+}));
 vi.mock('../../lib/bridge', () => ({ bridge: {} }));
 vi.mock('../../lib/errors', () => ({ reportError: () => undefined }));
 vi.mock('../../lib/host', () => ({
@@ -139,6 +153,40 @@ describe('an answer that grows', () => {
     const after = state().items;
     expect(after).not.toBe(list);
     expect(after.map((item) => item.id)).toEqual(['u1', 't1', 'u2']);
+  });
+});
+
+describe('an answer that grows in a section put away', () => {
+  it('is not drawn frame by frame, and is whole in the first frame of the section', async () => {
+    const { SectionContext } = await import('../shell/section-context');
+    pages.set('away', [user('u1', 1, 'Hello'), answer('t1', 2, 'Hi')]);
+    prefetchThreadItems('away');
+    await settle();
+    page.keep = true;
+    renderToStaticMarkup(
+      createElement(
+        SectionContext,
+        { value: 'code' },
+        createElement(FirstFrame, { threadId: 'away' }),
+      ),
+    );
+    page.keep = false;
+    const grow = (text: string): void =>
+      heard.changed?.({ threadId: 'away', ops: [{ op: 'append', id: 't1', text }] });
+    grow(' there');
+    expect(frames).toHaveLength(1);
+    nextFrame();
+    expect(liveTextsOf('away')?.read('t1')).toBe('Hi there');
+
+    page.section = 'agents';
+    page.changed();
+    grow(', and');
+    expect(frames).toHaveLength(0);
+    expect(liveTextsOf('away')?.read('t1')).toBe('Hi there');
+
+    page.section = 'code';
+    page.changed();
+    expect(liveTextsOf('away')?.read('t1')).toBe('Hi there, and');
   });
 });
 

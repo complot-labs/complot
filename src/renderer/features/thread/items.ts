@@ -9,11 +9,15 @@
  * What is on screen is kept while it is: a store in use is never let go, so a section that
  * comes back draws its conversation in its first frame.
  */
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import type { Attachment, DrawnIds, Item, ItemOp } from '../../../shared/sessions';
+import type { Section } from '../../../shared/workspace';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
+import { onSetting } from '../../lib/settings';
 import { createStore, type Store, useStore } from '../../lib/store';
+import { SectionContext } from '../shell/section-context';
+import { sectionVisible } from '../shell/visible';
 import { applyItemOps, type KeepsRow, mergeItemOps } from './item-ops';
 import {
   createLiveTexts,
@@ -38,8 +42,11 @@ export interface ThreadItems {
 const PAGE = 200;
 /** Conversations whose items stay in memory after they leave the screen. */
 const KEPT = 8;
-/** While the window is hidden no frame comes: changes are applied this often instead. */
-const HIDDEN_FLUSH_MS = 250;
+/**
+ * Nobody sees it (the window is hidden, or every part that draws the conversation is in a section
+ * put away): changes are applied this often, and at once when it shows again.
+ */
+const UNSEEN_FLUSH_MS = 250;
 
 const EMPTY: ThreadItems = {
   items: [],
@@ -59,8 +66,11 @@ interface Entry {
   scheduled: boolean;
   /** Counts readings, so a late answer of an earlier one is dropped. */
   reading: number;
-  /** Parts on screen that draw it: while any does, it is not let go. */
-  users: number;
+  /**
+   * The parts that draw it, by the section they are in (`null`: over the sections). While any
+   * does, it is not let go.
+   */
+  readonly users: Map<Section | null, number>;
   /** How its reader tells an answer from words that read as another row (see `KeepsRow`). */
   keeps: KeepsRow | undefined;
   /** Messages drawn here that the host has not answered for yet, by item id. */
@@ -85,11 +95,21 @@ function flush(threadId: string): void {
   });
 }
 
+/** Whether a change to it shows: not when every part that draws it is in a section put away. */
+function seen(entry: Entry): boolean {
+  if (document.visibilityState !== 'visible') return false;
+  if (entry.users.size === 0) return true;
+  for (const section of entry.users.keys()) {
+    if (section === null || sectionVisible(section)) return true;
+  }
+  return false;
+}
+
 function schedule(threadId: string, entry: Entry): void {
   if (entry.scheduled) return;
   entry.scheduled = true;
-  if (document.visibilityState === 'visible') requestAnimationFrame(() => flush(threadId));
-  else setTimeout(() => flush(threadId), HIDDEN_FLUSH_MS);
+  if (seen(entry)) requestAnimationFrame(() => flush(threadId));
+  else setTimeout(() => flush(threadId), UNSEEN_FLUSH_MS);
 }
 
 function read(threadId: string, entry: Entry): void {
@@ -129,7 +149,7 @@ function entryOf(threadId: string): Entry {
       queue: [],
       scheduled: false,
       reading: 0,
-      users: 0,
+      users: new Map(),
       keeps: undefined,
       sent: new Set(),
     };
@@ -151,7 +171,7 @@ function trim(keep: string): void {
   if (entries.size <= KEPT) return;
   for (const [threadId, entry] of [...entries]) {
     if (entries.size <= KEPT) return;
-    if (threadId !== keep && entry.users === 0) entries.delete(threadId);
+    if (threadId !== keep && entry.users.size === 0) entries.delete(threadId);
   }
 }
 
@@ -168,6 +188,10 @@ function follow(): void {
   });
   host.on('sessions.threadRemoved', ({ id }) => {
     entries.delete(id);
+  });
+  // A section that comes back has everything its conversation said meanwhile in its first frame.
+  onSetting('workspace.section', () => {
+    for (const [threadId, entry] of entries) if (seen(entry)) flush(threadId);
   });
   // A host that came back may have lost or gained items while we could not hear it.
   let connected = host.status === 'connected';
@@ -190,15 +214,18 @@ export function useThreadItems(threadId: string | null, keeps?: KeepsRow): Threa
   const entry = threadId === null ? null : entryOf(threadId);
   if (entry !== null && keeps !== undefined) entry.keeps = keeps;
   if (threadId !== null) trim(threadId);
+  const section = useContext(SectionContext);
   useEffect(() => {
     if (threadId === null) return;
-    const used = entries.get(threadId);
-    if (used === undefined) return;
-    used.users++;
+    const users = entries.get(threadId)?.users;
+    if (users === undefined) return;
+    users.set(section, (users.get(section) ?? 0) + 1);
     return () => {
-      used.users--;
+      const left = (users.get(section) ?? 1) - 1;
+      if (left > 0) users.set(section, left);
+      else users.delete(section);
     };
-  }, [threadId]);
+  }, [threadId, section]);
   return useStore(entry === null ? NO_THREAD : entry.store);
 }
 
