@@ -432,7 +432,10 @@ try {
   await settle(900);
 
   // ── A thread of Code, marked with who started it ────────────────────────
-  await mark(3, 'toCheck', 90_000).catch(() => mark(3, 'done'));
+  // A check runs below normal priority: on a busy machine it takes as long as it takes.
+  await page.waitForSelector(`${row(3)}:is([data-mark="toCheck"], [data-mark="done"])`, {
+    timeout: 330_000,
+  });
   await page.locator(`${row(3)} .gl-row-hit`).click();
   await away();
   await shot('code-facts', plan);
@@ -469,7 +472,7 @@ try {
   await page.locator(`${plan} [data-action="send-word"]`).click();
 
   // ── The end: one word ───────────────────────────────────────────────────
-  await page.waitForSelector(`${plan}[data-state="done"]`, { timeout: 180_000 });
+  await page.waitForSelector(`${plan}[data-state="done"]`, { timeout: 330_000 });
   await idle();
   await page.evaluate(() => {
     const view = document.querySelector('.ag-room .th-scroll');
