@@ -253,6 +253,8 @@ export type WatchEvent =
   | { readonly kind: 'changesRequested'; readonly reviewer: string | null; readonly body: string }
   | { readonly kind: 'approved'; readonly reviewer: string | null }
   | { readonly kind: 'conflicts' }
+  /** It merges cleanly again. */
+  | { readonly kind: 'conflictsGone' }
   | { readonly kind: 'merged' }
   | { readonly kind: 'closed' };
 

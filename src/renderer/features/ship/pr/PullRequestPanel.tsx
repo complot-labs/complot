@@ -280,7 +280,7 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
           self,
           busy: running,
           sent,
-          woken: watch?.lastWake?.headSha ?? null,
+          woken: watch?.lastWake ?? null,
           plan,
           waiting: pending !== null && pending.number === number,
           agent: target !== null,
@@ -443,7 +443,7 @@ function View({ threadId, owner, name, number, folder, summary, active }: ViewPr
               onKeepOpen={() => dropPendingMerge(threadId)}
               foot={
                 open && target !== null && watch !== null ? (
-                  <AutoFix watch={watch} words={s} onMode={setMode} />
+                  <AutoFix detail={detail} watch={watch} words={s} onMode={setMode} />
                 ) : undefined
               }
             />
@@ -632,7 +632,7 @@ function Checks({ detail, words: s, onFix }: ChecksProps) {
             <li className="ship-check" data-state="passed">
               <button type="button" className="ship-more" onClick={() => setAll(true)}>
                 <Icon name="chevron-right" size={12} />
-                {s.moreChecks(calm.length)}
+                {(shown.length > 0 ? s.moreChecks : s.checksCount)(calm.length)}
               </button>
             </li>
           )}
@@ -732,7 +732,7 @@ function Conversation({
                   <ThreadBlock
                     thread={entry.thread}
                     words={s}
-                    canWrite={canWrite}
+                    canWrite={canWrite && open}
                     onSend={open ? onSend : null}
                     onReply={onReply}
                   />

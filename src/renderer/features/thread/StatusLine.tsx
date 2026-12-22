@@ -1,9 +1,11 @@
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { readAppMessage } from '../../../shared/app-message/message';
 import type { QueuedMessage, ThreadState } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
+import { appMessageLine } from './app-message';
 import { useSeconds } from './clock';
 import { formatElapsed } from './format';
 import { threadStrings } from './strings';
@@ -41,10 +43,14 @@ interface QueuedRowProps {
 
 function QueuedRow({ message, onEdit, onRemove, onSendNow }: QueuedRowProps) {
   const s = useStrings(threadStrings);
+  const sent = useMemo(() => readAppMessage(message.text), [message.text]);
+  const line = sent === null ? null : appMessageLine(sent, s);
   return (
     <li className="th-queued">
       <Icon name="corner-down-left" size={14} />
-      <span className="th-queued-text">{message.text}</span>
+      <span className="th-queued-text">
+        {line === null ? message.text : [line.name, line.holds ?? []].flat().join(' · ')}
+      </span>
       <span className="th-queued-tools">
         {onSendNow !== undefined && (
           // Said in words: a bare arrow on a row of a list reads as "move up".

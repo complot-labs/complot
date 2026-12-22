@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decide } from '../../../host/git/plan';
+import { appMessageStrings } from '../../../shared/app-message/message';
 import type { ShipFacts, ShipPlan, ShipResult } from '../../../shared/git';
 import type { PullRequestSummary, RepoRef } from '../../../shared/hosting';
 import {
@@ -426,11 +427,12 @@ describe('the actions behind the chevron', () => {
   });
 
   it('tells the agent what is in progress, by git’s own name', () => {
-    const words = (overrides: Partial<ShipFacts>) => resolveWords(facts(overrides), s);
+    const words = (overrides: Partial<ShipFacts>) =>
+      resolveWords(facts(overrides), appMessageStrings.en);
     expect(words({ conflicts: 1, operation: 'rebase' })).toContain('finish the rebase');
     expect(words({ conflicts: 1, operation: 'cherryPick' })).toContain('a cherry-pick in progress');
-    expect(words({ conflicts: 1 })).toBe(s.resolveHere(null));
-    expect(words({ operation: 'merge' })).toBe(s.finishHere('merge'));
+    expect(words({ conflicts: 1 })).toBe(appMessageStrings.en.resolve);
+    expect(words({ operation: 'merge' })).toBe(appMessageStrings.en.finish('merge'));
   });
 
   it('does not offer a pull request from the default branch', () => {

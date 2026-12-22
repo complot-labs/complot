@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { DiffHunk, DiffLine } from '../../../../shared/git';
+import type { DiffFile, DiffHunk, DiffLine } from '../../../../shared/git';
 import {
   Badge,
   Button,
@@ -87,6 +87,8 @@ export interface DiffViewProps {
   /** Paths whose every change is staged. */
   readonly staged: ReadonlySet<string>;
   readonly fileMenu: (file: FileModel) => ReactNode;
+  /** A changed picture, for the row that shows it. */
+  readonly filePicture: (file: DiffFile) => ReactNode;
   /** Null when no action applies to hunks here. */
   readonly hunkMenu: ((row: Extract<Row, { kind: 'hunk' }>) => ReactNode) | null;
   readonly onToggleFile: (path: string) => void;
@@ -696,6 +698,7 @@ export function DiffView({
   viewed,
   staged,
   fileMenu,
+  filePicture,
   hunkMenu,
   onToggleFile,
   onViewed,
@@ -891,7 +894,7 @@ export function DiffView({
   /** A file with no lines to pick: the note is on the file. */
   const isFileNotice = (index: number): boolean => {
     const row = rows[index];
-    return row?.kind === 'note' && row.note === 'binary';
+    return row?.kind === 'note' && (row.note === 'binary' || row.note === 'picture');
   };
   /** Where the arrows stop: lines, kept notes, and a file that can only be noted whole. */
   const isStop = (index: number): boolean =>
@@ -1365,12 +1368,14 @@ export function DiffView({
             key={row.key}
             className="ship-row ship-notice"
             data-row={index}
+            data-note={row.note}
             data-cursor={cursor === index ? '' : undefined}
-            style={{ top }}
+            style={{ top, height: tall }}
           >
+            {row.note === 'picture' && file !== undefined && filePicture(file.file)}
             {row.note === 'loading' && <Spinner size={14} />}
             {row.note === 'binary' && s.binaryFile}
-            {row.note === 'binary' && canNote && (
+            {(row.note === 'binary' || row.note === 'picture') && canNote && (
               <Button
                 variant="quiet"
                 size={24}

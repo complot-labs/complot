@@ -49,6 +49,7 @@ import { useFolder } from '../store';
 import { shipStrings } from '../strings';
 import { type DiffHandle, DiffView } from './DiffView';
 import { FileList } from './FileList';
+import { FilePicture } from './FilePicture';
 import { NotesBar } from './NotesBar';
 import {
   type LineNote,
@@ -295,7 +296,8 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     if (!active || scopeId !== 'commits') return;
     let live = true;
     host
-      .call('git.log', { folder, ref: null, onlyBranch: branchHasCommits, limit: 100 })
+      // A branch of its own lists its own: none yet is said, never the project's history.
+      .call('git.log', { folder, ref: null, onlyBranch: hasBranch, limit: 100 })
       .then((list) => {
         if (live) setCommits(list);
       })
@@ -305,7 +307,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     return () => {
       live = false;
     };
-  }, [active, scopeId, folder, branchHasCommits, head]);
+  }, [active, scopeId, folder, hasBranch, head]);
 
   // ------------------------------------------------------------------ files
 
@@ -402,7 +404,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const side = layout === 'split' ? across / 2 : across;
   const wraps = wantWrap === 'auto' ? side < WRAP_UNDER : wantWrap === 'on';
   const metrics = useMemo<Metrics>(
-    () => ({ line: cell.line, file: 36, hunk: 28, note: 40, space: 12, kept: 32 }),
+    () => ({ line: cell.line, file: 36, hunk: 28, note: 40, picture: 200, space: 12, kept: 32 }),
     [cell.line],
   );
   // A new file is one hunk and the file's own actions are the ones that apply: its hunk
@@ -742,6 +744,20 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
     commits: s.scopeCommits,
   };
   const totals = data.summary?.totals ?? (early === null ? null : (status?.totals ?? null));
+  // Until the sides compared are known there is nothing to read a picture from.
+  const compared = data.summary;
+  const filePicture = (file: DiffFile): ReactNode =>
+    compared === null ? null : (
+      <FilePicture
+        folder={folder}
+        file={file}
+        from={compared.from}
+        to={compared.to}
+        stamp={stamp}
+        words={s}
+      />
+    );
+
   const picking = scopeId === 'commits' && commit === null;
   const none: Record<ScopeId, string> = {
     turn: s.noChangesTurn,
@@ -775,7 +791,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       commits === null ? (
         <Loading />
       ) : commits.length === 0 ? (
-        <EmptyState icon="git-commit" line={s.noCommits} />
+        <EmptyState icon="git-commit" line={s.noChangesBranch} />
       ) : (
         <ul className="ship-commits" data-ship="commits">
           {commits.map((entry) => (
@@ -828,6 +844,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           viewed={viewed}
           staged={staged}
           fileMenu={fileMenu}
+          filePicture={filePicture}
           hunkMenu={hunkMenu}
           onToggleFile={onToggleFile}
           onViewed={onViewed}

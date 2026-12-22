@@ -10,7 +10,8 @@ import { Dialog } from '../../../ui/Dialog';
 import { SearchField } from '../../../ui/SearchField';
 import { Spinner } from '../../../ui/Spinner';
 import { toast } from '../../../ui/Toast';
-import { hostFailure } from '../../ship/pr/model';
+import { ConnectDialog } from '../../ship/ConnectDialog';
+import { hostFailure, signedOut } from '../../ship/pr/model';
 import { shipStrings } from '../../ship/strings';
 import { Together } from './ListRow';
 import { closeIssues, type IssuesAsked, startIssues, useIssuesAsked } from './store';
@@ -24,7 +25,8 @@ export function IssuesDialog() {
 
 type Reading =
   | { readonly kind: 'reading' }
-  | { readonly kind: 'failed'; readonly why: string }
+  /** `connect`: nobody is signed in to GitHub here, which is what there is to do about it. */
+  | { readonly kind: 'failed'; readonly why: string; readonly connect: boolean }
   | { readonly kind: 'read'; readonly issues: readonly Issue[] };
 
 /** Above this many, there is a field to find one. */
@@ -35,6 +37,8 @@ function Issues({ asked }: { readonly asked: IssuesAsked }) {
   const ship = useStrings(shipStrings);
   const [reading, setReading] = useState<Reading>({ kind: 'reading' });
   const [round, setRound] = useState(0);
+  const [connecting, setConnecting] = useState(false);
+  const readAgain = (): void => setRound((n) => n + 1);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [query, setQuery] = useState('');
 
@@ -47,7 +51,9 @@ function Issues({ asked }: { readonly asked: IssuesAsked }) {
         if (live) setReading({ kind: 'read', issues });
       },
       (error: unknown) => {
-        if (live) setReading({ kind: 'failed', why: hostFailure(error, ship) });
+        if (live) {
+          setReading({ kind: 'failed', why: hostFailure(error, ship), connect: signedOut(error) });
+        }
       },
     );
     return () => {
@@ -98,9 +104,20 @@ function Issues({ asked }: { readonly asked: IssuesAsked }) {
             {s.cancel}
           </Button>
           {reading.kind === 'failed' ? (
-            <Button size={36} variant="primary" onClick={() => setRound((n) => n + 1)}>
-              {s.tryAgain}
-            </Button>
+            reading.connect ? (
+              <Button
+                size={36}
+                variant="primary"
+                data-issues="connect"
+                onClick={() => setConnecting(true)}
+              >
+                {ship.connectGithub}
+              </Button>
+            ) : (
+              <Button size={36} variant="primary" onClick={readAgain}>
+                {s.tryAgain}
+              </Button>
+            )
           ) : (
             <Button
               size={36}
@@ -138,6 +155,7 @@ function Issues({ asked }: { readonly asked: IssuesAsked }) {
       {reading.kind === 'read' && shown.length === 0 && (
         <p className="code-earlier-none">{issues.length === 0 ? s.noIssues : s.noneMatch}</p>
       )}
+      <ConnectDialog open={connecting} onOpenChange={setConnecting} onConnected={readAgain} />
       {shown.length > 0 && (
         <ul className="code-issues">
           {shown.map((issue) => {

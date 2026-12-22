@@ -64,7 +64,7 @@ import {
   unstagePaths,
   writeIdentity,
 } from './commit';
-import { type DiffContext, diffSummary, fileContent, fileDiff } from './diff';
+import { type DiffContext, diffSummary, fileContent, fileDiff, pictureAt } from './diff';
 import { locateGit } from './locate';
 import type { OsBridge } from './os-bridge';
 import { parseRawNumstat } from './parse';
@@ -589,6 +589,16 @@ export class GitService {
     const { git, paths } = await this.#context(folder);
     if (ref?.startsWith('refs/complot/')) await this.#snapshotRefs(paths.root);
     return fileContent(git, paths.root, ref, path, force);
+  }
+
+  async picture(
+    folder: string,
+    ref: string | null,
+    path: string,
+  ): Promise<{ dataUrl: string } | null> {
+    const { git, paths } = await this.#context(folder);
+    if (ref?.startsWith('refs/complot/')) await this.#snapshotRefs(paths.root);
+    return pictureAt(git, paths.root, ref, path);
   }
 
   async log(

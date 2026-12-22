@@ -1,3 +1,4 @@
+import type { AppMessageWords } from '../../../shared/app-message/message';
 import type {
   AbortableOperation,
   GitOperation,
@@ -299,13 +300,13 @@ export function operationWord(operation: AbortableOperation): string {
 }
 
 /** What the agent is asked for the conflicts, or the unfinished operation, of the thread's folder. */
-export function resolveWords(facts: ShipPlan['facts'], s: ShipWords): string {
+export function resolveWords(facts: ShipPlan['facts'], words: AppMessageWords): string {
   const word =
     facts.operation === null || facts.operation === 'bisect'
       ? null
       : operationWord(facts.operation);
-  if (facts.conflicts > 0) return s.resolveHere(word);
-  return s.finishHere(word ?? '');
+  if (facts.conflicts > 0) return word === null ? words.resolve : words.resolveIn(word);
+  return word === null ? words.finishLeft : words.finish(word);
 }
 
 export type FailureFix = 'pull' | 'connect' | 'settings' | 'viewPullRequest' | null;

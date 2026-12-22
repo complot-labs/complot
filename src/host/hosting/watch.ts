@@ -257,7 +257,7 @@ export class PullRequestWatcher {
     if (this.#stopped) return false;
 
     const before = parseLast(row.last);
-    const after = lastSeen(detail);
+    const after = lastSeen(detail, before);
     const events = before === null ? [] : diffEvents(before, after, detail, this.#options.self());
     this.#options.db
       .prepare(
@@ -337,7 +337,7 @@ function parseLast(text: string | null): LastSeen | null {
   }
 }
 
-export function lastSeen(detail: PullRequestDetail): LastSeen {
+export function lastSeen(detail: PullRequestDetail, before: LastSeen | null = null): LastSeen {
   const commentIds = [
     ...detail.comments.map((c) => c.id),
     ...detail.threads.flatMap((t) => t.comments.map((c) => c.id)),
@@ -352,7 +352,12 @@ export function lastSeen(detail: PullRequestDetail): LastSeen {
       .map((run) => run.id),
     reviewIds: detail.reviews.map((review) => review.id),
     maxCommentId: commentIds.length === 0 ? 0 : Math.max(...commentIds),
-    conflicts: detail.mergeable === false || detail.mergeableState === 'dirty',
+    // While the service works it out (after every push) what was known still stands: a conflict
+    // that was never gone does not end and begin again.
+    conflicts:
+      detail.mergeable === false ||
+      detail.mergeableState === 'dirty' ||
+      (detail.mergeable === null && detail.state === 'open' && before?.conflicts === true),
     summary: JSON.stringify([
       detail.state,
       detail.title,
@@ -413,5 +418,6 @@ export function diffEvents(
   }
 
   if (after.conflicts && !before.conflicts) events.push({ kind: 'conflicts' });
+  if (before.conflicts && !after.conflicts) events.push({ kind: 'conflictsGone' });
   return events;
 }

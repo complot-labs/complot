@@ -390,6 +390,13 @@ describe('watching linked pull requests', { timeout: 30_000 }, () => {
 
     fake.updatePull('acme', 'widgets', 1, { mergeable: false, mergeable_state: 'dirty' });
     await expect.poll(kinds, { timeout: 5000 }).toContain('conflicts');
+    // While the service works it out again nothing is known to have ended.
+    fake.updatePull('acme', 'widgets', 1, { mergeable: null, mergeable_state: 'unknown' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(kinds()).not.toContain('conflictsGone');
+    fake.updatePull('acme', 'widgets', 1, { mergeable: true, mergeable_state: 'clean' });
+    await expect.poll(kinds, { timeout: 5000 }).toContain('conflictsGone');
+    expect(kinds().filter((kind) => kind === 'conflicts')).toHaveLength(1);
 
     fake.updatePull('acme', 'widgets', 1, {
       state: 'closed',

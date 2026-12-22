@@ -1,8 +1,9 @@
 import { defineStrings } from '../../shared/i18n';
 
 /**
- * Words the ship domain writes into a thread: notices about its pull request,
- * the message that wakes the coding tool, and the questions its tools ask.
+ * Words the ship domain writes into a thread: notices about its pull request
+ * and the questions its tools ask. What wakes the coding tool is written with
+ * `shared/app-message`.
  * Picked in the language set at the moment they are written.
  */
 export const shipStrings = defineStrings({
@@ -18,6 +19,10 @@ export const shipStrings = defineStrings({
     someone: 'A reviewer',
     conflicts: (number: number, base: string) =>
       `Pull request #${number} has conflicts with ${base}`,
+    // The same notice, once what it said is over.
+    conflictsGone: (number: number, base: string) =>
+      `Pull request #${number} had conflicts with ${base}, resolved since`,
+    checksPassNow: (number: number) => `Checks failed on pull request #${number} and pass now`,
     newComments: (number: number, count: number) =>
       count === 1
         ? `1 new comment on pull request #${number}`
@@ -31,13 +36,6 @@ export const shipStrings = defineStrings({
       `Pull request #${number} was not merged: it has new commits`,
     notMergedRefused: (number: number) =>
       `Pull request #${number} was not merged: GitHub refused it`,
-
-    wakeChecks: (number: number, url: string) =>
-      `Checks failed on pull request #${number} (${url}). Fix what fails, commit and push to the same branch.`,
-    wakeCheck: (name: string) => `Failed: ${name}`,
-    wakeReview: (number: number, url: string, reviewer: string) =>
-      `${reviewer} requested changes on pull request #${number} (${url}). Make the changes, commit and push to the same branch.`,
-    wakeReviewBody: 'The review says:',
 
     askOpen: (branch: string) => `Open a pull request for ${branch}?`,
     askReply: (number: number) => `Reply to a review comment on pull request #${number}?`,
@@ -57,6 +55,10 @@ export const shipStrings = defineStrings({
     someone: 'Un revisor',
     conflicts: (number: number, base: string) =>
       `El pull request #${number} tiene conflictos con ${base}`,
+    conflictsGone: (number: number, base: string) =>
+      `El pull request #${number} tuvo conflictos con ${base}, ya resueltos`,
+    checksPassNow: (number: number) =>
+      `Las verificaciones del pull request #${number} fallaron y ya pasan`,
     newComments: (number: number, count: number) =>
       count === 1
         ? `1 comentario nuevo en el pull request #${number}`
@@ -70,13 +72,6 @@ export const shipStrings = defineStrings({
       `El pull request #${number} no se fusionó: tiene commits nuevos`,
     notMergedRefused: (number: number) =>
       `El pull request #${number} no se fusionó: GitHub lo rechazó`,
-
-    wakeChecks: (number: number, url: string) =>
-      `Fallaron las verificaciones del pull request #${number} (${url}). Arregla lo que falla, haz commit y push a la misma rama.`,
-    wakeCheck: (name: string) => `Falló: ${name}`,
-    wakeReview: (number: number, url: string, reviewer: string) =>
-      `${reviewer} pidió cambios en el pull request #${number} (${url}). Haz los cambios, commit y push a la misma rama.`,
-    wakeReviewBody: 'La revisión dice:',
 
     askOpen: (branch: string) => `¿Abrir un pull request para ${branch}?`,
     askReply: (number: number) =>

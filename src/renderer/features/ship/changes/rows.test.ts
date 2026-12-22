@@ -17,7 +17,15 @@ import {
 } from './rows';
 import { filterFiles, nameOf, treeOrder, treeRows } from './tree';
 
-const METRICS: Metrics = { line: 19, file: 36, hunk: 28, note: 40, space: 12, kept: 32 };
+const METRICS: Metrics = {
+  line: 19,
+  file: 36,
+  hunk: 28,
+  note: 40,
+  picture: 200,
+  space: 12,
+  kept: 32,
+};
 
 const ctx = (n: number, o: number, text: string): DiffLine => ({
   kind: 'context',
@@ -185,6 +193,12 @@ describe('rows of the diff', () => {
     expect(note(model('a.ts', null, { state: 'deferred' }))).toBe('deferred');
     expect(note(model('a.ts', null, { state: 'failed' }))).toBe('failed');
     expect(note(model('a.bin', null, { file: file('a.bin', { binary: true }) }))).toBe('binary');
+    // A picture is seen; what only its own app opens is one line.
+    const picture = model('a.png', null, { file: file('a.png', { binary: true }) });
+    expect(note(picture)).toBe('picture');
+    const { offsets } = buildRows([picture], 'unified', METRICS);
+    expect(offsets.at(-1)).toBe(METRICS.file + METRICS.picture);
+    expect(note(model('a.pdf', null, { file: file('a.pdf', { binary: true }) }))).toBe('binary');
     expect(note(model('a.ts', []))).toBe('empty');
     const large = model('a.ts', []);
     expect(note({ ...large, diff: { ...(large.diff as FileDiff), tooLarge: true } })).toBe('large');

@@ -68,6 +68,13 @@ describe('numstat', () => {
     ]);
   });
 
+  it('counts no lines in a document git takes for text', () => {
+    expect(parseNumstat('32\t0\tout/report.pdf\x002\t0\tdata.csv\0')).toEqual([
+      { path: 'out/report.pdf', oldPath: null, added: null, removed: null, binary: true },
+      { path: 'data.csv', oldPath: null, added: 2, removed: 0, binary: false },
+    ]);
+  });
+
   it('reads raw and numstat together', () => {
     const output = [
       `:100644 100644 ${H} ${I} M`,

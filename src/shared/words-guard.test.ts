@@ -145,6 +145,8 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     // After a count on the pull request's card: "All 4 checks passed · approved by ines".
     'approvedBy',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
+  // After what was sent: "Sent from pull request #7 · conflicts with main · test".
+  'renderer/features/thread/strings.ts:sentConflicts',
   // After a path: "src/app.ts from src/main.ts".
   'renderer/features/ship/strings.ts:renamedFrom',
   // A piece of one line after a percentage: "62 % · resets 3:45 pm".
@@ -222,14 +224,18 @@ const PROSE: ReadonlySet<string> = new Set<string>([
   'host/agents/strings.ts:briefingInstruction',
   // Messages the shipping lane writes to the agent for the person.
   ...[
-    'syncRequest',
     // Everything open on a pull request, as one message.
-    'workIntro',
-    'workConflicts',
-    'workEnd',
-    'resolveHere',
-    'finishHere',
-  ].map((key) => `renderer/features/ship/strings.ts:${key}`),
+    'intro',
+    'conflicts',
+    'end',
+    // The thread's own folder: conflicts, an operation left half done, a branch that diverged.
+    'resolve',
+    'resolveIn',
+    'finish',
+    'finishLeft',
+    'sync',
+    'mergeBase',
+  ].map((key) => `shared/app-message/strings.ts:${key}`),
 ]);
 
 /**
@@ -261,21 +267,24 @@ const SENT: ReadonlySet<string> = new Set<string>([
   'host/agents/strings.ts:chiefInstructions',
   'host/agents/strings.ts:briefingInstruction',
   'host/agents/strings.ts:greeting',
-  'host/ship/strings.ts:wakeReview',
   'host/limits/strings.ts:briefNothing',
   'host/limits/strings.ts:briefWait',
   'host/limits/strings.ts:carryIntro',
   'host/limits/strings.ts:carryYou',
   ...['reviewPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
-    'syncRequest',
     // Everything open on a pull request, as one message.
-    'workIntro',
-    'workConflicts',
-    'workEnd',
-    'resolveHere',
-    'finishHere',
-  ].map((key) => `renderer/features/ship/strings.ts:${key}`),
+    'intro',
+    'conflicts',
+    'end',
+    // The thread's own folder: conflicts, an operation left half done, a branch that diverged.
+    'resolve',
+    'resolveIn',
+    'finish',
+    'finishLeft',
+    'sync',
+    'mergeBase',
+  ].map((key) => `shared/app-message/strings.ts:${key}`),
   ...['firstMessage', 'startNotesDo', 'startProjectDo', 'startResearchDo'].map(
     (key) => `renderer/features/agents/strings.ts:${key}`,
   ),

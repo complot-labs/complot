@@ -40,6 +40,12 @@ describe('what was noted of a pull request', () => {
     });
   });
 
+  it('says nothing of a conflict that is gone', () => {
+    const items = [notice('conflictsGone'), notice('checksPassNow'), notice('newComments')];
+    expect(pullSaid(items)).toMatchObject({ facts: ['newComments'], over: null });
+    expect(pullSaid(items.slice(0, 2))).toMatchObject({ facts: [], over: null });
+  });
+
   it('leaves other notices alone', () => {
     const other = notice('x');
     expect(isPullNotice(other)).toBe(true);

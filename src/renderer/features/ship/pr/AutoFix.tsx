@@ -1,10 +1,13 @@
 import { useEffect, useId, useState } from 'react';
+import type { PullRequestDetail } from '../../../../shared/hosting';
 import type { ThreadWatch, WatchMode } from '../../../../shared/ship';
 import { setSetting, useSetting } from '../../../lib/settings';
 import { Button, RelativeTime, Switch, Tooltip } from '../../../ui';
 import type { ShipWords } from '../strings';
+import { wakeSaid } from './next';
 
 export interface AutoFixProps {
+  readonly detail: PullRequestDetail;
   readonly watch: ThreadWatch;
   readonly words: ShipWords;
   /** Null: the thread follows the setting again. */
@@ -15,10 +18,10 @@ export interface AutoFixProps {
  * The foot of the pull request's card: whether what fails goes to the agent by
  * itself. It starts turns on its own, so it is off until the person turns it
  * on, keeps the limit of times in a row, and says when it last woke the agent
- * and what for. The first pull request a person opens asks; after that it is a
+ * and what for, until that passed. The first pull request a person opens asks; after that it is a
  * switch. The setting is what new pull requests start with.
  */
-export function AutoFix({ watch, words: s, onMode }: AutoFixProps) {
+export function AutoFix({ detail, watch, words: s, onMode }: AutoFixProps) {
   const id = useId();
   const byDefault = useSetting('ship.watch');
   const offered = useSetting('ship.autofixOffered');
@@ -38,9 +41,9 @@ export function AutoFix({ watch, words: s, onMode }: AutoFixProps) {
   };
 
   const { lastWake } = watch;
-  const spent = on && watch.wakes >= watch.limit;
+  const says = wakeSaid(detail, watch);
   const said =
-    lastWake === null
+    lastWake === null || says === null
       ? null
       : lastWake.what === ''
         ? s.woke
@@ -56,7 +59,7 @@ export function AutoFix({ watch, words: s, onMode }: AutoFixProps) {
             {s.autoFix}
           </span>
         </Tooltip>
-        {spent ? (
+        {says === 'limit' ? (
           <span className="ship-auto-said" data-tone="warn" data-ship="auto-fix-spent">
             {s.watchLimit(watch.limit)}
           </span>

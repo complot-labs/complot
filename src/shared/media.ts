@@ -111,7 +111,6 @@ export function nameOf(path: string): string {
   return path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1) || path;
 }
 
-/** What a file is by its extension; `null` for text (and anything else read as a diff). */
 /** Files of the file kind that are plain text: a code view can show them. */
 const PLAIN = new Set(['.csv', '.tsv']);
 
@@ -120,6 +119,16 @@ export function isPlainFile(path: string): boolean {
   return PLAIN.has(extensionOf(path));
 }
 
+/**
+ * A document or an archive only its own app opens. Git calls some of them text (a small PDF): their
+ * lines say nothing to anyone, so they are counted and shown as one file.
+ */
+export function isOpaqueFile(path: string): boolean {
+  const ext = extensionOf(path);
+  return FILE.has(ext) && !PLAIN.has(ext);
+}
+
+/** What a file is by its extension; `null` for text (and anything else read as a diff). */
 export function mediaKindOf(path: string): MediaKind | null {
   const ext = extensionOf(path);
   if (ext in IMAGE) return 'image';

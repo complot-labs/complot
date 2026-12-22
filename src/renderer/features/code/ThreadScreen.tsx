@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { readAppMessage } from '../../../shared/app-message/message';
 import { isBeingMade, type Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
 import { namedByMessage } from '../../../shared/first-line';
@@ -609,8 +610,9 @@ function Screen({ current }: { readonly current: View }) {
     useMemo(
       () =>
         loaded.items
-          .filter((item) => item.kind === 'user')
-          .map((item) => item.text)
+          // The person's own words come back into the box, never a message the app wrote.
+          .filter((item) => item.kind === 'user' && readAppMessage(item.text) === null)
+          .map((item) => (item.kind === 'user' ? item.text : ''))
           .reverse(),
       [loaded.items],
     ),

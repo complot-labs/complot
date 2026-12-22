@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FileChange } from '../../shared/git';
 import { gitService, type Sandbox, sandbox } from './testing/sandbox';
@@ -271,6 +273,33 @@ describe('diffs', { timeout: 30_000 }, () => {
     });
     expect(loaded.tooLarge).toBe(false);
     expect(loaded.added).toBe(60_000);
+  });
+
+  it('gives both sides of a changed picture, and one line for a document', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    const was = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1]);
+    const now = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 2]);
+    writeFileSync(join(root, 'cover.png'), was);
+    box.git(root, 'add', '.');
+    box.git(root, 'commit', '-m', 'Add the cover');
+    writeFileSync(join(root, 'cover.png'), now);
+    box.write(root, 'report.pdf', '%PDF-1.4\n1 0 obj\n');
+
+    const summary = await service.diff(root, { kind: 'uncommitted' });
+    expect(summary.files).toMatchObject([
+      { path: 'cover.png', status: 'modified', binary: true },
+      { path: 'report.pdf', status: 'added', binary: true, added: null },
+    ]);
+    expect(summary.totals).toMatchObject({ files: 2, added: 0 });
+    const url = (bytes: Buffer) => ({
+      dataUrl: `data:image/png;base64,${bytes.toString('base64')}`,
+    });
+    expect(await service.picture(root, summary.from, 'cover.png')).toEqual(url(was));
+    expect(await service.picture(root, null, 'cover.png')).toEqual(url(now));
+    expect(await service.picture(root, 'HEAD', 'gone.png')).toBeNull();
+    expect(await service.picture(root, null, 'gone.png')).toBeNull();
+    expect(await service.picture(root, null, 'report.pdf')).toBeNull();
   });
 
   it('reads file content at a ref and in the working tree', async () => {

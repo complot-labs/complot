@@ -1,4 +1,4 @@
-import { open, stat } from 'node:fs/promises';
+import { lstat, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   DiffFile,
@@ -8,6 +8,7 @@ import type {
   FileDiff,
   FileStatus,
 } from '../../shared/git';
+import { mediaKindOf, mediaMime } from '../../shared/media';
 import { RpcError } from '../../shared/rpc/errors';
 import { parsePatch, parseRawNumstat } from './parse';
 import type { RepoPaths } from './repo';
@@ -20,6 +21,8 @@ export const PATCH_SOFT_CAP = 1024 * 1024;
 const PATCH_HARD_CAP = 32 * 1024 * 1024;
 const CONTENT_SOFT_CAP = 2 * 1024 * 1024;
 const CONTENT_HARD_CAP = 32 * 1024 * 1024;
+/** A picture larger than this is not drawn among the changes: it is a line. */
+const PICTURE_CAP = 10 * 1024 * 1024;
 
 const DIFF_FLAGS = [
   '--no-ext-diff',
@@ -336,6 +339,35 @@ export async function fileContent(
     return { path, ref, exists: true, binary: false, tooLarge: true, bytes: size, text: null };
   const output = await git.run({ cwd: root, args: ['cat-file', 'blob', spec], maxBytes: cap + 1 });
   return decoded(path, ref, output.stdout);
+}
+
+/** A picture at a ref (`null`: the working tree) as a `data:` URL; `null` when it cannot be drawn. */
+export async function pictureAt(
+  git: GitRunner,
+  root: string,
+  ref: string | null,
+  path: string,
+): Promise<{ dataUrl: string } | null> {
+  const mime = mediaKindOf(path) === 'image' ? mediaMime(path) : null;
+  if (mime === null) return null;
+  const drawn = (bytes: Buffer) => ({ dataUrl: `data:${mime};base64,${bytes.toString('base64')}` });
+  if (ref === null) {
+    const file = join(root, path);
+    // A link is not followed: it may lead out of the folder.
+    const info = await lstat(file).catch(() => null);
+    if (info === null || !info.isFile() || info.size > PICTURE_CAP) return null;
+    const bytes = await readFile(file).catch(() => null);
+    return bytes === null ? null : drawn(bytes);
+  }
+  const output = await git.run({
+    cwd: root,
+    args: ['cat-file', 'blob', `${ref}:${path}`],
+    okCodes: [0, 128],
+    maxBytes: PICTURE_CAP + 1,
+  });
+  return output.code !== 0 || output.truncated || output.stdout.length > PICTURE_CAP
+    ? null
+    : drawn(output.stdout);
 }
 
 function missing(path: string, ref: string | null): FileContent {
