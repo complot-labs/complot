@@ -128,9 +128,10 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   ].map((key) => `renderer/features/agents/schedule/strings.ts:${key}`),
   // After a routine's name: "Missed “Mail” at 9:00 am", "Missed “Mail” on December 20 at 9:00 am".
   'host/agents/strings.ts:missedAt',
-  // The unit after the chief's ceilings in Settings: "[5] a day", "[12] agents".
+  // The unit after the chief's ceilings in Settings: "[5] a day", "[12] agents", "[4] tasks".
   'renderer/features/agents/chief/strings.ts:settingsPerDayUnit',
   'renderer/features/agents/chief/strings.ts:settingsTeamSizeUnit',
+  'renderer/features/agents/goals/strings.ts:settingsAtOnceUnit',
   // After the version: "0.4.1 · development build".
   'renderer/features/settings/pages/strings.ts:development',
   // After a name: "Connected as ada through the gh command line", "Ada approved".
