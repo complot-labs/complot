@@ -41,6 +41,8 @@ export interface ReaderEvents {
 export const NEEDS_HOLD_MS = 500;
 /** A sign of work in a title is work once it has turned this long: some flash it while they load. */
 export const WORK_HOLD_MS = 150;
+/** A shell is at work once its command has run this long: most are over before. */
+export const COMMAND_HOLD_MS = 300;
 /** A title without its sign of work this long is a turn that ended. */
 export const IDLE_HOLD_MS = 700;
 /** A name gone this long is a conversation left (a program that is leaving clears it too). */
@@ -51,8 +53,10 @@ export const SETTLE_MS = 10_000;
 export const NAMING_MS = 20_000;
 /** Work shorter than this is an answer the person was watching. */
 export const MIN_WORK_MS = 1200;
-/** A program that has drawn and says nothing of itself is up after this. */
+/** A program that has written something and says nothing of itself is up after this. */
 export const STARTED_MS = 4000;
+/** One that writes nothing at all is taken for up after this: it can be typed into. */
+export const SILENT_MS = 30_000;
 
 export class Reader {
   readonly #tool: DeskToolSpec | null;
@@ -80,7 +84,7 @@ export class Reader {
     this.#name = name;
     this.#on = on;
     if (tool === null) this.#state = 'idle';
-    else this.#after('started', STARTED_MS, () => this.#become('idle'));
+    else this.#after('started', SILENT_MS, () => this.#become('idle'));
   }
 
   get reading(): Reading {
@@ -96,6 +100,12 @@ export class Reader {
     this.#stopped = true;
     for (const timer of this.#timers.values()) clearTimeout(timer);
     this.#timers.clear();
+  }
+
+  /** It wrote its first words. */
+  up(): void {
+    if (this.#stopped || this.#state !== 'starting') return;
+    this.#after('started', STARTED_MS, () => this.#become('idle'));
   }
 
   /** The person pressed Enter in it. */
@@ -192,8 +202,12 @@ export class Reader {
   /** A command of a shell began or ended. */
   command(running: boolean): void {
     if (this.#stopped || this.#tool !== null) return;
-    if (!running) this.#reports = false;
-    if (!this.#reports) this.#become(running ? 'working' : 'idle', false);
+    if (!running) {
+      this.#reports = false;
+      this.#become('idle', false);
+    } else if (!this.#reports && this.#state !== 'working' && !this.#timers.has('work')) {
+      this.#after('work', COMMAND_HOLD_MS, () => this.#become('working'));
+    }
   }
 
   #become(state: 'working' | 'needs' | 'idle', endsTurn = true): void {

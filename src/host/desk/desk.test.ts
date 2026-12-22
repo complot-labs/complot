@@ -196,8 +196,19 @@ describe('a shell', { timeout: 60_000 }, () => {
     await w.until(id, (now) => now.title === 'node serve.mjs');
     w.type(id, '');
     const after = await w.until(id, (now) => now.serves === null);
-    expect(after.title).toBe('Windows PowerShell');
+    expect(after.title).toBe('PowerShell');
     expect(w.told).toEqual([]);
+  });
+
+  it('is at rest again when its command is stopped with Ctrl+C', async () => {
+    const w = world();
+    const { id } = await w.open(null, { command: 'ping -n 600 127.0.0.1' });
+    await w.until(id, (now) => now.state === 'working');
+    expect(w.busy.count).toBe(1);
+    w.terminal.write(w.now(id).terminalId ?? '', '\u0003');
+    await w.until(id, (now) => now.state === 'idle');
+    expect(w.busy.count).toBe(0);
+    expect(w.now(id).title).toBe('PowerShell');
   });
 });
 

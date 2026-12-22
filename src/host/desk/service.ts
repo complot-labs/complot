@@ -136,8 +136,10 @@ interface Live {
   /** The Expo server said it waits. */
   metro: boolean;
   serveTimers: ReturnType<typeof setTimeout>[];
-  /** Counts looks for a server: one that ends after what it looked for has stopped says nothing. */
-  serveLook: number;
+  /** Counts the ends of what was served: a look that began before one says nothing after it. */
+  serveEnds: number;
+  /** A look is on its way: reading who holds a port takes seconds on a busy computer. */
+  looking: boolean;
   /** The addresses last looked at. */
   servePrinted: string;
   checkedAt: number;
@@ -461,7 +463,7 @@ export class DeskService implements DeskWaits {
     if (live.cleared !== null) clearTimeout(live.cleared);
     if (live.commandTimer !== null) clearTimeout(live.commandTimer);
     for (const timer of live.serveTimers.splice(0)) clearTimeout(timer);
-    live.serveLook++;
+    live.serveEnds++;
   }
 
   #get(id: string): Entry {
@@ -562,7 +564,8 @@ export class DeskService implements DeskWaits {
       serves: null,
       metro: false,
       serveTimers: [],
-      serveLook: 0,
+      serveEnds: 0,
+      looking: false,
       servePrinted: '',
       checkedAt: 0,
       command: null,
@@ -956,6 +959,9 @@ export class DeskService implements DeskWaits {
         live.enteredAt = this.#now();
         reader.entered();
         return;
+      case 'up':
+        reader.up();
+        return;
       case 'title':
         reader.title(signal.title);
         if (entry.kept.tool === 'claude') void this.#readClaude(entry, live);
@@ -1108,7 +1114,8 @@ export class DeskService implements DeskWaits {
 
   async #look(entry: Entry, live: Live): Promise<void> {
     if (entry.live !== live || live.serves !== null || live.terminalId === null) return;
-    const look = ++live.serveLook;
+    if (live.looking) return;
+    const ends = live.serveEnds;
     let shown: { readonly urls: readonly string[]; readonly currentCwd: string | null };
     try {
       shown = this.#o.terminal.get(live.terminalId);
@@ -1116,13 +1123,15 @@ export class DeskService implements DeskWaits {
       return;
     }
     const folder = shown.currentCwd ?? entry.kept.cwd;
+    live.looking = true;
     const found = await lookForServer({
       pid: live.pid,
       folder,
       urls: shown.urls,
       metro: live.metro,
     }).catch(() => null);
-    if (found === null || entry.live !== live || live.serveLook !== look) return;
+    live.looking = false;
+    if (found === null || entry.live !== live || live.serveEnds !== ends) return;
     for (const timer of live.serveTimers.splice(0)) clearTimeout(timer);
     live.serves = found;
     live.checkedAt = this.#now();
@@ -1144,7 +1153,7 @@ export class DeskService implements DeskWaits {
 
   #stopServing(live: Live): void {
     for (const timer of live.serveTimers.splice(0)) clearTimeout(timer);
-    live.serveLook++;
+    live.serveEnds++;
     live.serves = null;
     live.metro = false;
     live.servePrinted = '';
@@ -1420,13 +1429,12 @@ function entryOf(kept: Kept): Entry {
   return { kept, live: null, lastSession: null, said: '' };
 }
 
-/** A shell's name as its maker writes it, from its id. */
+/** A shell's name, from its id; both PowerShells are one to whoever opens a terminal. */
 function shellLabel(shellId: string): string {
   switch (shellId) {
     case 'pwsh':
-      return 'PowerShell';
     case 'powershell':
-      return 'Windows PowerShell';
+      return 'PowerShell';
     case 'cmd':
       return 'Command Prompt';
     case 'gitbash':
