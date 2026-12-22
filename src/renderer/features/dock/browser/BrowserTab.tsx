@@ -33,7 +33,7 @@ import { views } from '../../browser/views';
 import { startServer } from '../../code/preview/start';
 import { previewOf, setClosed } from '../../code/preview/store';
 import { previewStrings } from '../../code/preview/strings';
-import { messageTarget } from '../../code/workbench';
+import { isDesk, messageTarget } from '../../code/workbench';
 import { currentLayout, openTab } from '../actions';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
@@ -348,7 +348,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
       const target = messageTarget(threadId);
       if (target === null) throw new Error('no message on screen');
       target.add({ kind: 'image', path: stored.path, name: stored.name });
-      toast(s.added);
+      toast(isDesk(context) ? d.addedToTerminal : s.added);
     } catch {
       toast({ text: failure, tone: 'error' });
     } finally {
@@ -427,6 +427,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
     </MenuRadioGroup>
   );
   const canCapture = live !== null && messageTarget(threadId) !== null;
+  const addScreenshot = isDesk(context) ? s.addScreenshotToTerminal : s.addScreenshot;
 
   // The keys of a browser, while the focus is in this tab (a page keeps the keys typed into it).
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -505,7 +506,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
         )}
         {canCapture && !narrow && (
           <IconButton
-            label={s.addScreenshot}
+            label={addScreenshot}
             icon="camera"
             tooltipSide="top"
             pressed={capturing}
@@ -526,7 +527,7 @@ export default function BrowserTab({ tab, context, request, remember }: DockTabP
                 </MenuSub>
                 {canCapture && (
                   <MenuItem icon="camera" onSelect={() => setCapturing(true)}>
-                    {s.addScreenshot}
+                    {addScreenshot}
                   </MenuItem>
                 )}
                 <MenuSeparator />

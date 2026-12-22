@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react';
 import { host } from '../../../lib/host';
-import { useStrings } from '../../../lib/i18n';
+import { currentStrings, useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
 import { useWindowVisibility } from '../../../lib/visibility';
 import { Button } from '../../../ui/Button';
@@ -22,11 +22,18 @@ import { IconButton } from '../../../ui/IconButton';
 import { toast } from '../../../ui/Toast';
 import { copyTitle } from '../../code/place';
 import { useCopyName } from '../../code/use-place';
-import { messageTarget, type PanelRequest, panel, type ThreadContext } from '../../code/workbench';
+import {
+  isDesk,
+  messageTarget,
+  type PanelRequest,
+  panel,
+  type ThreadContext,
+} from '../../code/workbench';
 import { showInViewer } from '../../thread';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
 import { Loading, PreparingWorkspace } from '../parts/Waiting';
+import { dockStrings } from '../strings';
 import { EntryMenu, RootMenu, type TreeActions } from './EntryMenu';
 import { type FilesSession, sessionFor, setFilesSource } from './session';
 import { filesStrings } from './strings';
@@ -462,6 +469,7 @@ function FilesTree({
       messageTarget(threadId)?.add({ kind: 'file', path: entry.path, name: entry.name });
     },
     canMention: () => messageTarget(threadId) !== null,
+    mentionWords: () => (isDesk(context) ? currentStrings(dockStrings).addToTerminal : s.mention),
   };
   // Rows are handed the same handlers on every render, so a row that did not change is not drawn again.
   const latest = useRef({ doing, commitRename, cancelName });
@@ -478,6 +486,7 @@ function FilesTree({
       create: (folder, kind) => latest.current.doing.create(folder, kind),
       mention: (entry) => latest.current.doing.mention(entry),
       canMention: () => latest.current.doing.canMention(),
+      mentionWords: () => latest.current.doing.mentionWords(),
     }),
     [],
   );

@@ -40,6 +40,8 @@ import { report } from '../../code/actions';
 import { useCodeData } from '../../code/state';
 import { planUndo, redoChanges, sayUndone, undoTurn } from '../../code/undo';
 import {
+  isDesk,
+  messageTarget,
   type PanelRequest,
   type ThreadContext,
   type TurnSnapshots,
@@ -148,6 +150,7 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
       key={context.cwd}
       threadId={context.threadId}
       folder={context.cwd}
+      desk={isDesk(context)}
       active={active}
       request={request}
     />
@@ -157,11 +160,13 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
 interface ChangesProps {
   readonly threadId: string;
   readonly folder: string;
+  /** Of a project beside its terminals: there is no thread to send to. */
+  readonly desk: boolean;
   readonly active: boolean;
   readonly request: PanelRequest | null;
 }
 
-function Changes({ threadId, folder, active, request }: ChangesProps) {
+function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
   const s = useStrings(shipStrings);
   // The counts are drawn here, under their scope: the header's step aside meanwhile.
   useEffect(() => (active ? showChangesInFront(threadId) : undefined), [active, threadId]);
@@ -653,7 +658,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   const [canAdd, setCanAdd] = useState(() => canAddToMessage(threadId));
   const checkTarget = (): void => setCanAdd(canAddToMessage(threadId));
   // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again whenever the tab comes to the front
-  useEffect(checkTarget, [threadId, active]);
+  useEffect(checkTarget, [threadId, active, notes.length]);
 
   const noteScope = (): NoteScope =>
     scopeId === 'turn' && turn !== null
@@ -1098,12 +1103,12 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           words={s}
           sending={sending}
           canAdd={canAdd}
+          {...(desk ? { addWords: messageTarget(threadId)?.words?.().add } : { onSend: sendNow })}
           onShow={showNote}
           onRemove={onRemoveNote}
           onAddToMessage={() => {
             if (!addNotesToMessage(threadId, notes)) checkTarget();
           }}
-          onSend={sendNow}
         />
       )}
     </div>

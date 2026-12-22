@@ -48,6 +48,8 @@ export interface PhonesProps {
   readonly onModel: (at: number, id: string) => void;
   /** Takes one of the two away. */
   readonly onRemove: (at: number) => void;
+  /** The phone at this place is on screen: it needs its page. */
+  readonly onSeen: (at: number) => void;
 }
 
 /** One phone, or two: each under its own name, both whole in the room there is (`stand.ts`). */
@@ -59,10 +61,12 @@ export function Phones({
   appearance,
   onModel,
   onRemove,
+  onSeen,
 }: PhonesProps) {
   const s = useStrings(deviceStrings);
   const area = useRef<HTMLDivElement>(null);
-  const { room, steady } = useRoom(area);
+  const moving = useArriving(useMoving());
+  const { room, steady } = useRoom(area, moving);
   const [chosen, setChosen] = useState(0);
   const front = Math.min(chosen, phones.length - 1);
   const first = phones[0]?.model;
@@ -72,6 +76,14 @@ export function Phones({
     return room === null ? null : standOf(models, orientation, room, front);
   }, [first, second, orientation, room, front]);
   const alone = stand?.way === 'one';
+
+  const both = phones.length > 1;
+  const settled = stand !== null;
+  useEffect(() => {
+    if (!settled) return;
+    onSeen(front);
+    if (both && !alone) onSeen(1 - front);
+  }, [settled, both, alone, front, onSeen]);
 
   // Where one is shown at a time, the one the thread's agent works on comes in front.
   const hidden = alone ? (phones[1 - front]?.pageId ?? null) : null;
@@ -119,7 +131,7 @@ export function Phones({
                 )}
               </Menu>
               {alone && other !== undefined && (
-                <Button size={24} onClick={() => setChosen(1 - front)}>
+                <Button size={24} className="dv-other" onClick={() => setChosen(1 - front)}>
                   {other.name}
                 </Button>
               )}
@@ -127,7 +139,7 @@ export function Phones({
             {phone.pageId === null || stand === null ? (
               <>
                 <div className="dv-room" />
-                <p className="dv-note" />
+                <p className="dv-said" />
               </>
             ) : (
               <Phone
@@ -139,6 +151,7 @@ export function Phones({
                 appearance={appearance}
                 scale={stand.scale}
                 steady={steady}
+                moving={moving}
               />
             )}
           </div>
@@ -148,13 +161,37 @@ export function Phones({
   );
 }
 
-/** The room the phones may take, what stands around each of them, and whether it keeps its size. */
-function useRoom(area: RefObject<HTMLElement | null>): {
-  readonly room: Room | null;
-  readonly steady: boolean;
-} {
+/**
+ * A movement is over once the size it ended in has been read too: two pictures later. Until then
+ * a phone is still its picture, or its page would be seen for a moment at the size it had.
+ */
+function useArriving(moving: boolean): boolean {
+  const [arrived, setArrived] = useState(!moving);
+  useEffect(() => {
+    if (moving) {
+      setArrived(false);
+      return;
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setArrived(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [moving]);
+  return moving || !arrived;
+}
+
+/**
+ * The room the phones may take, what stands around each of them, and whether it keeps its size:
+ * at once at the end of a movement, which has only one.
+ */
+function useRoom(
+  area: RefObject<HTMLElement | null>,
+  moving: boolean,
+): { readonly room: Room | null; readonly steady: boolean } {
   const [room, setRoom] = useState<Room | null>(null);
   const [steady, setSteady] = useState(false);
+  const moved = useRef(moving);
+  moved.current = moving;
   useLayoutEffect(() => {
     const element = area.current;
     if (element === null) return;
@@ -177,9 +214,9 @@ function useRoom(area: RefObject<HTMLElement | null>): {
       if (key === last || width <= 0 || height <= 0) return;
       last = key;
       setRoom(next);
-      setSteady(false);
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setSteady(true), SETTLE_MS);
+      setSteady(moved.current);
+      if (!moved.current) timer = window.setTimeout(() => setSteady(true), SETTLE_MS);
     };
     const observer = new ResizeObserver(read);
     observer.observe(element);
@@ -235,6 +272,7 @@ function Phone({
   appearance,
   scale,
   steady,
+  moving,
 }: {
   readonly pageId: string;
   readonly threadId: string;
@@ -244,10 +282,11 @@ function Phone({
   readonly appearance: DeviceSpec['appearance'];
   readonly scale: number;
   readonly steady: boolean;
+  /** Its tab is on its way to another place, or has just arrived. */
+  readonly moving: boolean;
 }) {
   const s = useStrings(deviceStrings);
   const box = useRef<HTMLDivElement>(null);
-  const moving = useMoving();
   const page = useBrowserTab(pageId);
   const pageUrl = page?.url ?? null;
   const wanted: DeviceSpec = { model: model.id, orientation, appearance, scale };
@@ -347,8 +386,9 @@ function Phone({
           <div
             className="dv-screen"
             style={{
-              width: Math.round(frame.width * drawn.scale),
-              height: Math.round(frame.height * drawn.scale),
+              // Whole pixels, never one more than the page draws: its edge would show under it.
+              width: Math.floor(frame.width * drawn.scale),
+              height: Math.floor(frame.height * drawn.scale),
               borderRadius: radius,
             }}
           >
@@ -371,7 +411,7 @@ function Phone({
           </div>
         </div>
       </div>
-      <p className="dv-note">{note}</p>
+      <p className="dv-said">{note}</p>
     </>
   );
 }

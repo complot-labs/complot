@@ -18,16 +18,35 @@ const POLL_MS: Readonly<Record<ServerStatus['state'], number>> = {
   stopped: 4000,
 };
 
+interface Said {
+  readonly status: ServerStatus;
+  readonly sessionId: string | null;
+}
+
+/**
+ * The last word of each folder's server, for a moment: a tab that comes back on screen, or goes
+ * to stand somewhere else, draws its phones from its first frame and asks again behind them.
+ */
+const lastSaid = new Map<string, Said & { readonly at: number }>();
+const STILL_SO_MS = 10_000;
+
+function saidOf(cwd: string, sessionId: string | null): Said | null {
+  const said = lastSaid.get(cwd);
+  return said !== undefined &&
+    said.status.state === 'running' &&
+    said.sessionId === sessionId &&
+    Date.now() - said.at < STILL_SO_MS
+    ? { status: said.status, sessionId }
+    : null;
+}
+
 function useServer(
   cwd: string,
   sessionId: string | null,
   active: boolean,
   afterPoll: () => void,
 ): readonly [ServerStatus | undefined, string | null, () => void] {
-  const [answer, setAnswer] = useState<{
-    readonly status: ServerStatus;
-    readonly sessionId: string | null;
-  } | null>(null);
+  const [answer, setAnswer] = useState<Said | null>(() => saidOf(cwd, sessionId));
   const [nudge, setNudge] = useState(0);
   const after = useRef(afterPoll);
   after.current = afterPoll;
@@ -42,6 +61,7 @@ function useServer(
       try {
         const next = await host.call('device.status', { cwd, sessionId });
         if (!live) return;
+        lastSaid.set(cwd, { status: next, sessionId, at: Date.now() });
         setAnswer((previous) =>
           previous !== null &&
           previous.sessionId === sessionId &&

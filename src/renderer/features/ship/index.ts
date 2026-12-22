@@ -7,7 +7,7 @@ import './ship.css';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { commandPalette } from '../../ui';
-import { activeThread, registerHeaderItem, registerPanelTab } from '../code/workbench';
+import { activeThread, isDesk, registerHeaderItem, registerPanelTab } from '../code/workbench';
 import { ChangesPanel } from './changes/ChangesPanel';
 import { watchThreadNotes } from './changes/notes-store';
 import { GitAction } from './GitAction';
@@ -71,7 +71,7 @@ export function registerShip(): () => void {
       title: () => currentStrings(shipStrings).pullRequest,
       icon: 'git-pull-request',
       order: 20,
-      when: (context) => threadPullRequest(context.threadId).link !== null,
+      when: (context) => !isDesk(context) && threadPullRequest(context.threadId).link !== null,
       Component: PullRequestPanel,
     });
   let offTab = pullRequestTab();
@@ -100,7 +100,7 @@ export function registerShip(): () => void {
   let told = 0;
   const onInput = (event: Event): void => {
     const thread = activeThread.get();
-    if (thread === null) return;
+    if (thread === null || isDesk(thread)) return;
     const target = event.target;
     if (
       !(target instanceof HTMLTextAreaElement) &&

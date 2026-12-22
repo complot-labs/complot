@@ -6,10 +6,12 @@ import { useWindowVisibility } from '../../lib/visibility';
 import { Button } from '../../ui/Button';
 import { failureOf, failureWords } from './failure';
 import { browserViewStrings } from './strings';
-import { useBrowserTab, useViewsCovered, views } from './views';
+import { keepStill, lastStill, onPagesMoved, useBrowserTab, useViewsCovered, views } from './views';
 
 /** How long placement keeps following the box after something starts moving. */
 const FOLLOW_MS = 450;
+/** The token of a picture shown without a cover to answer for. */
+const NO_COVER = -1;
 
 export interface BrowserViewProps {
   readonly tabId: string;
@@ -33,8 +35,9 @@ export interface BrowserViewProps {
   readonly frozen?: boolean;
   /**
    * The box is on its way to another place (its tab moves among the terminals): the page is drawn
-   * as its still image, which moves and is cut with the box, and what is left of the page itself
-   * follows it at the size it had. It takes its new size once, when it has arrived.
+   * as its still image, which moves and is cut with the box, and until that is painted the page
+   * itself follows it at the size it had. It takes its new size once, when it has arrived. A page
+   * that comes on screen on the way is only its last picture until then.
    */
   readonly moving?: boolean;
   /**
@@ -89,7 +92,10 @@ export function BrowserView({
   useEffect(() => {
     return views.onStill(tabId, (message) => {
       if (message.dataUrl === null) setStill(null);
-      else if (message.dataUrl !== '') setStill({ token: message.token, dataUrl: message.dataUrl });
+      else if (message.dataUrl !== '') {
+        setStill({ token: message.token, dataUrl: message.dataUrl });
+        keepStill(tabId, message.dataUrl);
+      }
     });
   }, [tabId]);
 
@@ -99,6 +105,11 @@ export function BrowserView({
     if (element === null || !live) {
       views.send({ type: 'place', tabId, rect: null, covered: false, ...rest });
       setStill(null);
+      return;
+    }
+    if (moving && given.current === null) {
+      const dataUrl = lastStill(tabId);
+      if (dataUrl !== null) setStill({ token: NO_COVER, dataUrl });
       return;
     }
     let last = '';
@@ -161,6 +172,7 @@ export function BrowserView({
     const events = ['transitionrun', 'transitionend', 'animationstart', 'animationend', 'scroll'];
     for (const name of events) document.addEventListener(name, moved, true);
     window.addEventListener('resize', follow);
+    const offMoved = onPagesMoved(follow);
     // The first placement (and every change of cover) goes out at once.
     send();
     if (moving) follow();
@@ -170,6 +182,7 @@ export function BrowserView({
       intersection.disconnect();
       for (const name of events) document.removeEventListener(name, moved, true);
       window.removeEventListener('resize', follow);
+      offMoved();
     };
   }, [tabId, live, isCovered, readOnly, frozen, moving, agentSize, foot, radius]);
 

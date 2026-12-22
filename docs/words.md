@@ -235,6 +235,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Update (a tool, the app) | Actualizar | |
 | 0.178.0 available (a tool's new version, in the sidebar's Updates); Update {tool} (its row's own glyph); Update all (the group's label, with more than one) | 0.178.0 disponible; Actualizar {tool}; Actualizar todo | Nueva versión: 0.178.0 |
 | Press | Presionar | Pulsar |
+| Add a phone (the Device tab), Remove | Agregar un teléfono, Quitar | Añadir un dispositivo |
+| Move beside the terminals, Move to the side panel (a tab of a project's panel) | Mover junto a las terminales, Mover al panel lateral | Desacoplar, Acoplar |
+| Add to the terminal (a file, lines, a screenshot, beside a project's terminals) | Agregar a la terminal | Enviar al terminal |
 | the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
 | Getting voice ready (its first download, on the microphone's strip) | Preparando la voz | Descargando el modelo |
 | Sounds (Settings › Voice: the microphone's cues when it starts and stops listening) | Sonidos | Efectos de sonido |

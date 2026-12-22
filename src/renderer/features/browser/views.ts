@@ -143,6 +143,41 @@ export function useViewsCovered(): boolean {
   return useStore(covers) > 0;
 }
 
+// ------------------------------------------------------------------ moves
+
+const movers = new Set<() => void>();
+
+/**
+ * What holds a page was moved by a script, which nothing in the document tells of: every page
+ * looks where its box is now, and keeps looking for a moment.
+ */
+export function pagesMoved(): void {
+  for (const look of [...movers]) look();
+}
+
+export function onPagesMoved(look: () => void): () => void {
+  movers.add(look);
+  return () => movers.delete(look);
+}
+
+// ----------------------------------------------------------------- stills
+
+/** Pictures kept at once: the pages of a screen or two. */
+const KEPT_STILLS = 6;
+const stills = new Map<string, string>();
+
+/** The last picture of a page, kept so that one brought in by a movement is not an empty box. */
+export function keepStill(tabId: string, dataUrl: string): void {
+  stills.delete(tabId);
+  stills.set(tabId, dataUrl);
+  for (const oldest of stills.keys()) {
+    if (stills.size <= KEPT_STILLS) break;
+    stills.delete(oldest);
+  }
+}
+
+export const lastStill = (tabId: string): string | null => stills.get(tabId) ?? null;
+
 // ------------------------------------------------------------------- tabs
 
 const tabs = createStore<ReadonlyMap<string, BrowserTab>>(new Map());
@@ -155,6 +190,7 @@ function wireTabs(): void {
     tabs.set((previous) => new Map(previous).set(tab.id, tab));
   });
   host.on('browser.tabClosed', ({ tabId }) => {
+    stills.delete(tabId);
     tabs.set((previous) => {
       if (!previous.has(tabId)) return previous;
       const next = new Map(previous);

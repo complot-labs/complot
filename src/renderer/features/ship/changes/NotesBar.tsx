@@ -9,10 +9,13 @@ export interface NotesBarProps {
   readonly sending: boolean;
   /** The thread's message is on screen to take the notes as chips. */
   readonly canAdd: boolean;
+  /** What taking them is called, when it is not a message (a project's terminal). */
+  readonly addWords?: string | undefined;
   readonly onShow: (note: LineNote) => void;
   readonly onRemove: (id: string) => void;
   readonly onAddToMessage: () => void;
-  readonly onSend: () => void;
+  /** Absent where there is no thread to send them to. */
+  readonly onSend?: (() => void) | undefined;
 }
 
 /** Where a note points, short: the file's name and its lines. */
@@ -33,6 +36,7 @@ export function NotesBar({
   words: s,
   sending,
   canAdd,
+  addWords,
   onShow,
   onRemove,
   onAddToMessage,
@@ -91,19 +95,21 @@ export function NotesBar({
       <span className="ship-grow" />
       {canAdd && (
         <Button variant="outline" size={28} data-ship="notes-add" onClick={onAddToMessage}>
-          {s.notesToMessage}
+          {addWords ?? s.notesToMessage}
         </Button>
       )}
-      <Button
-        variant="primary"
-        size={28}
-        icon="arrow-up"
-        loading={sending}
-        data-ship="notes-send"
-        onClick={onSend}
-      >
-        {s.notesSend}
-      </Button>
+      {onSend !== undefined && (
+        <Button
+          variant="primary"
+          size={28}
+          icon="arrow-up"
+          loading={sending}
+          data-ship="notes-send"
+          onClick={onSend}
+        >
+          {s.notesSend}
+        </Button>
+      )}
     </div>
   );
 }

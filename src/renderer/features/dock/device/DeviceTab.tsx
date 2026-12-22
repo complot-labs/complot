@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { phoneById, secondPhone } from '../../../../shared/device';
 import type { ExpoProject } from '../../../../shared/expo';
 import { reportError } from '../../../lib/errors';
@@ -121,7 +121,17 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   // Drawn once the project's phones are known: one that changed after it showed would jump.
   const on = running && project.web && picked !== undefined;
   const page = useDevicePage(state.tabId, 'tabId', on, remember);
-  const secondPage = useDevicePage(state.secondTabId, 'secondTabId', on && two, remember);
+  // The second's own page is made the first time that phone is seen.
+  const [secondSeen, setSecondSeen] = useState(false);
+  const secondPage = useDevicePage(
+    state.secondTabId,
+    'secondTabId',
+    on && two && secondSeen,
+    remember,
+  );
+  const seen = useCallback((at: number) => {
+    if (at === 1) setSecondSeen(true);
+  }, []);
   // The second was taken away, here or in another thread of the project: its page goes with it.
   const left = on && !two ? state.secondTabId : null;
   useEffect(() => {
@@ -180,6 +190,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
         appearance={state.appearance}
         onModel={(at, id) => pick(models.map((one, index) => (index === at ? id : one)))}
         onRemove={remove}
+        onSeen={seen}
       />
     );
   } else if (running && !project.web) {

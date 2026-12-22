@@ -391,7 +391,7 @@ try {
   if (outcome === 'phone') await phoneSteps();
   async function phoneSteps(): Promise<void> {
     if (real) {
-      const building = page.locator('.dv-note', { hasText: 'Building the app' });
+      const building = page.locator('.dv-said', { hasText: 'Building the app' });
       const seen = await building
         .waitFor({ timeout: 8000 })
         .then(() => true)
@@ -409,7 +409,10 @@ try {
     await shot(app, page, '05-iphone-landscape');
     await rotate(page);
 
-    await bar(page).getByRole('button', { name: 'iPhone 18 Pro', exact: true }).click();
+    await page
+      .locator('.dv-head')
+      .getByRole('button', { name: 'iPhone 18 Pro', exact: true })
+      .click();
     await page.getByRole('menuitemradio', { name: 'Pixel 10', exact: true }).click();
     await page.waitForTimeout(real ? 2500 : 1200);
     await report(app, 'Pixel 10 portrait');

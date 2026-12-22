@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import { host } from '../../../lib/host';
-import { useLanguage, useStrings } from '../../../lib/i18n';
+import { currentStrings, useLanguage, useStrings } from '../../../lib/i18n';
 import { setSetting, useSetting } from '../../../lib/settings';
 import { Button } from '../../../ui/Button';
 import { confirm } from '../../../ui/ConfirmDialog';
@@ -22,13 +22,14 @@ import { MiddleTruncate } from '../../../ui/Row';
 import { Textarea } from '../../../ui/Textarea';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
-import { messageTarget, panel } from '../../code/workbench';
+import { isDesk, messageTarget, panel } from '../../code/workbench';
 import { Prose, ThreadScope } from '../../thread';
 import { closeTab } from '../actions';
 import { useIntent } from '../hooks';
 import type { DockTabProps } from '../kinds';
 import { FindBar } from '../parts/FindBar';
 import { Loading } from '../parts/Waiting';
+import { dockStrings } from '../strings';
 import { CodeView, type CodeViewHandle, type LineSelection } from './CodeView';
 import { describeError, documents, useDocument } from './documents';
 import { EditView, type EditViewHandle } from './EditView';
@@ -855,6 +856,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
           from={Math.min(selection.anchor, selection.head)}
           to={Math.max(selection.anchor, selection.head)}
           canAdd={canAdd}
+          addWords={isDesk(context) ? currentStrings(dockStrings).addToTerminal : s.addToMessage}
           onAdd={addToMessage}
           onOpen={openInEditor}
           onClear={() => {
@@ -960,13 +962,15 @@ interface PickStripProps {
   readonly to: number;
   /** A message is being written in this thread: lines can be added to it. */
   readonly canAdd: boolean;
+  /** What adding them is called. */
+  readonly addWords: string;
   readonly onAdd: (note: string | null) => void;
   readonly onOpen: () => void;
   readonly onClear: () => void;
 }
 
 /** What can be done with the picked lines: a quiet row under the text, there only while lines are picked. */
-function PickStrip({ from, to, canAdd, onAdd, onOpen, onClear }: PickStripProps) {
+function PickStrip({ from, to, canAdd, addWords, onAdd, onOpen, onClear }: PickStripProps) {
   const s = useStrings(viewerStrings);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -984,7 +988,7 @@ function PickStrip({ from, to, canAdd, onAdd, onOpen, onClear }: PickStripProps)
       <span className="dv-pick-label">{s.lines(from, to)}</span>
       {canAdd && (
         <Button size={24} icon="plus" onClick={() => onAdd(null)}>
-          {s.addToMessage}
+          {addWords}
         </Button>
       )}
       {canAdd && (

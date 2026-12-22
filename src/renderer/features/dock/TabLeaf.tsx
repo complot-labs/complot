@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { DockTab } from '../../../shared/dock';
 import { useStrings } from '../../lib/i18n';
 import { createStore, useStore } from '../../lib/store';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { MenuItem } from '../../ui/Menu';
+import { coverBrowserViews, pagesMoved } from '../browser/views';
 import { useCodeData } from '../code/state';
 import type { ThreadContext } from '../code/workbench';
 import type { DeskLeaf } from '../desk/grid/props';
@@ -39,6 +48,7 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
   const layouts = useLayouts();
   const { projects, ready } = useCodeData();
   const named = useStore(names);
+  useEffect(coverWhileLifting, []);
   return useCallback(
     (leaf) => {
       const parts = readTabLeaf(leaf);
@@ -72,6 +82,34 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
     },
     [s, kinds, layouts, projects, ready, named],
   );
+}
+
+/**
+ * While something is carried over the terminals, every page on screen gives way to its picture,
+ * the ones of the panel too: what is carried and where it would land are drawn over them. The
+ * grid says so on its own element.
+ */
+function coverWhileLifting(): () => void {
+  let uncover: (() => void) | null = null;
+  const read = (): void => {
+    const lifting = document.querySelector('.desk-grid[data-lifting]') !== null;
+    if (lifting) uncover ??= coverBrowserViews();
+    else {
+      uncover?.();
+      uncover = null;
+    }
+  };
+  const watch = new MutationObserver(read);
+  watch.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-lifting'],
+  });
+  read();
+  return () => {
+    watch.disconnect();
+    uncover?.();
+  };
 }
 
 type LeadProps = {
@@ -125,13 +163,40 @@ export function DockTabBody({ context, tabId, shown, settled }: DockTabBodyProps
     () => kindInfos(kinds, context).some((info) => info.id === kind?.seam.id && info.applies),
     [kinds, context, kind],
   );
+  const root = useRef<HTMLDivElement>(null);
+  const travels = useTravels(root);
   return (
-    <div className="dock-body" data-out="" data-tab={tabId}>
-      {shown && tab !== undefined && kind !== undefined && applies && (
-        <Moving value={!settled}>
+    <div ref={root} className="dock-body" data-out="" data-tab={tabId}>
+      {shown && travels !== null && tab !== undefined && kind !== undefined && applies && (
+        <Moving value={!settled || travels}>
           <TabBody tab={tab} kind={kind} context={context} />
         </Moving>
       )}
     </div>
   );
+}
+
+/**
+ * Whether the place this stands in is on its way, null until that is read (before the first
+ * picture). A place that only changes where it stands stays settled, and its movement is a
+ * script's: the page inside would be left behind. The place says so on its own element.
+ */
+function useTravels(root: RefObject<HTMLElement | null>): boolean | null {
+  const [travels, setTravels] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const place = root.current?.closest<HTMLElement>('[data-leaf]') ?? null;
+    if (place === null) {
+      setTravels(false);
+      return;
+    }
+    const read = (): void => {
+      setTravels(place.dataset.moving !== undefined);
+      pagesMoved();
+    };
+    const watch = new MutationObserver(read);
+    watch.observe(place, { attributes: true, attributeFilter: ['data-moving', 'style'] });
+    read();
+    return () => watch.disconnect();
+  }, [root]);
+  return travels;
 }
