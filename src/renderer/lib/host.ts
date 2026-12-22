@@ -3,11 +3,11 @@ import type { Contract } from '../../shared/contract';
 import { type ConnectionStatus, RpcClient } from '../../shared/rpc/client';
 import { bridge } from './bridge';
 import { reportError } from './errors';
-import { hostStrings } from './host-strings';
 import { markLaunch } from './launch';
 import { fromDomPort } from './port-transport';
 import { getSetting } from './settings';
 import { createStore, useStore } from './store';
+import { hostStrings } from './strings';
 
 /**
  * The renderer's connection to the host. Use `host.call('domain.method', params)`

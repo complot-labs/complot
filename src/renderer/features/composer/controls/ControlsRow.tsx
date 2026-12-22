@@ -27,7 +27,7 @@ import {
   valueLabel,
   whyNot,
 } from './model';
-import type { ControlScope } from './parts';
+import { ContextWord, type ControlScope } from './parts';
 
 export interface ControlsRowProps {
   readonly scope: ControlScope;
