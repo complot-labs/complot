@@ -112,6 +112,7 @@ import {
   refusedCredential,
   siteOf,
   withoutAskedStep,
+  withoutLapsedPage,
   withoutRunningPageSteps,
   withoutSaidTwice,
   withoutStandingRequest,
@@ -703,6 +704,7 @@ export function AgentConversationView({
   );
   const asked = takeOverTab !== null && !takeOverTab.held ? takeOverTab : null;
   const standing = asked !== null;
+  const lapsedPage = asked?.request?.lapsed === true;
   // A running step on a page is said by the pill under the page beside it, and it does not
   // count while the person holds a page (the turn waits on them).
   const pageInSight = beside != null || held;
@@ -732,7 +734,10 @@ export function AgentConversationView({
   const shownItems = useMemo(() => {
     const drawn = withoutAskedStep(
       withoutStandingRequest(
-        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        withoutLapsedPage(
+          withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+          lapsedPage,
+        ),
         standing,
       ),
     ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
@@ -742,7 +747,7 @@ export function AgentConversationView({
     return foldQuietRuns(
       withAsides(withOwnLines(elsewhere, { isReminder: (id) => reminders.has(id) }), turnLive),
     ).items;
-  }, [items, questions, threadId, standing, pageInSight, turnLive, reminders]);
+  }, [items, questions, threadId, standing, lapsedPage, pageInSight, turnLive, reminders]);
   const toolWords = useCallback(
     (tool: ToolCall) => {
       const named = callWords(tool, s);

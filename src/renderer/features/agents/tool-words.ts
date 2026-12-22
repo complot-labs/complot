@@ -634,12 +634,35 @@ export function refusedCredential(call: CallLike): boolean {
  */
 export function withoutStandingRequest(items: readonly Item[], standing: boolean): readonly Item[] {
   if (!standing) return items;
-  const asking = (item: Item): boolean => {
-    if (item.kind !== 'tool' || item.tool.status !== 'running') return false;
-    const own = ownCall(item.tool.name);
-    return own !== null && own.toolset === 'browser' && own.tool === 'ask_person';
-  };
+  const asking = (item: Item): boolean =>
+    asksPerson(item) && item.kind === 'tool' && item.tool.status === 'running';
   return items.some(asking) ? items.filter((item) => !asking(item)) : items;
+}
+
+/** The step with which the agent asks the person to take over a page. */
+function asksPerson(item: Item): boolean {
+  if (item.kind !== 'tool') return false;
+  const own = ownCall(item.tool.name);
+  return own !== null && own.toolset === 'browser' && own.tool === 'ask_person';
+}
+
+/**
+ * The same for a page asked for before the app was closed: its turn ended with the app and the
+ * ask came back, so neither the step cut short nor "Stopped" under it is drawn while its card
+ * stands. The last turn alone: what came after it moved the conversation on.
+ */
+export function withoutLapsedPage(items: readonly Item[], lapsed: boolean): readonly Item[] {
+  if (!lapsed) return items;
+  const step = items.findLast(asksPerson);
+  const last = items.findLast((item) => item.turnId !== null)?.turnId ?? null;
+  if (step === undefined || last === null || step.turnId !== last) return items;
+  return items.filter(
+    (item) =>
+      item.turnId !== last ||
+      (item !== step &&
+        item.kind !== 'turnEnd' &&
+        !(item.kind === 'notice' && item.notice.code === 'interrupted')),
+  );
 }
 
 /** Words without the mark that leads to a target ("Asked you:" → "Asked you"). */
