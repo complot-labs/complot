@@ -19,6 +19,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { startStandIn } from './lib/standin-mail.ts';
 
@@ -227,9 +228,7 @@ const approve = async (seen: number): Promise<void> => {
 async function createAgent(name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await form.locator('input').first().fill(name);
-  await form.locator('input').nth(1).fill(role);
-  await form.locator('textarea').first().fill(`You are ${name}. Be brief.`);
+  await fillAgent(form, { name, role, say: `${role}. Be brief.` });
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector('.ag-room[data-busy]', { timeout: 10_000 }).catch(() => undefined);
