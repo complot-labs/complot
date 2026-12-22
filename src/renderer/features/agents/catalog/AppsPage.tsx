@@ -158,10 +158,11 @@ export function AppsPage() {
   const first = new Set(starters.map((entry) => entry.id));
   const groups = searchCatalog(state.query, w, language)
     .filter((group) => state.show === 'all' || group.kind === state.show)
-    .map((group) => ({
-      ...group,
-      entries: group.entries.filter((entry) => !shownMine.has(entry.id) && !first.has(entry.id)),
-    }))
+    .map((group) => {
+      const all = group.entries.filter((entry) => !shownMine.has(entry.id));
+      // The count is what "See all" shows, whatever the width puts first on the page.
+      return { ...group, total: all.length, entries: all.filter((entry) => !first.has(entry.id)) };
+    })
     .filter((group) => group.entries.length > 0);
   const asides = state.show === 'all' ? setAsideFor(state.query) : [];
   const listed = new Set([...shownMine, ...groups.flatMap((g) => g.entries.map((e) => e.id))]);
@@ -238,9 +239,9 @@ export function AppsPage() {
             <div className="ag-kind-head">
               <h3 className="ui-settings-label">
                 {group.label}
-                <span className="ag-kind-count">{group.entries.length}</span>
+                <span className="ag-kind-count">{group.total}</span>
               </h3>
-              {state.show === 'all' && !searching && group.entries.length > few && (
+              {state.show === 'all' && !searching && group.total > shown.length && (
                 <Button
                   size={24}
                   variant="quiet"

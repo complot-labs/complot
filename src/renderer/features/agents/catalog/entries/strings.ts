@@ -107,9 +107,6 @@ export const entryStrings = defineStrings({
     // A wanted service that is not offered: why, then what works instead.
     asideSalesforce: (app: string) =>
       `${app}’s server needs an app your admin sets up, with paid credits`,
-    asideZoom: (app: string) => `${app}’s pages do not say its server can return to this computer`,
-    asideXero: (app: string) =>
-      `An app of your own reaches only ${app}’s demo company unless its developer plan is paid`,
     asideBox: (app: string) =>
       `Only the administrator of a company’s ${app} account can let another app in`,
     asideInstagram: (app: string, maker: string) =>
@@ -455,10 +452,6 @@ export const entryStrings = defineStrings({
 
     asideSalesforce: (app: string) =>
       `El servidor de ${app} necesita una app que configura quien administra la cuenta, con créditos pagos`,
-    asideZoom: (app: string) =>
-      `Las páginas de ${app} no dicen que su servidor pueda volver a este equipo`,
-    asideXero: (app: string) =>
-      `Una app propia solo llega a la empresa de demostración de ${app} si su plan de desarrollo no es pago`,
     asideBox: (app: string) =>
       `Solo quien administra la cuenta de ${app} de una empresa puede dejar entrar a otra app`,
     asideInstagram: (app: string, maker: string) =>

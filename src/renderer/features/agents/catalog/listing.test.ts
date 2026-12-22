@@ -175,9 +175,11 @@ describe('the catalogue', () => {
         expect(line.endsWith('.'), aside.id).toBe(true);
       }
       for (const id of aside.instead) expect(catalogApp(id), id).not.toBeNull();
-      // Not offered means not listed under the same name.
+      // Not offered means not listed under the same name, in any way: a search never says that
+      // a service is not offered above the service itself.
       expect(
-        APP_CATALOG.some((entry) => entry.name === aside.name && entry.ownApp !== undefined),
+        APP_CATALOG.some((entry) => entry.name === aside.name || entry.id === aside.id),
+        aside.id,
       ).toBe(false);
     }
   });
