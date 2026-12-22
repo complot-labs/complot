@@ -105,6 +105,12 @@ export const threadStrings = defineStrings({
     retry: 'Retry',
 
     notices: (count: number) => (count === 1 ? '1 notice' : `${count} notices`),
+    pullNumber: (number: string) => `Pull request #${number}`,
+    pullChecksFailed: 'checks failed',
+    pullConflicts: 'conflicts',
+    pullChangesRequested: 'changes requested',
+    pullNotMerged: 'not merged',
+    pullComments: 'new comments',
     resets: (time: string) => `resets ${time}`,
     youRunIt: (command: string) => `You run it in a terminal: ${command}`,
 
@@ -222,6 +228,12 @@ export const threadStrings = defineStrings({
     retry: 'Reintentar',
 
     notices: (count: number) => (count === 1 ? '1 aviso' : `${count} avisos`),
+    pullNumber: (number: string) => `Pull request #${number}`,
+    pullChecksFailed: 'fallaron verificaciones',
+    pullConflicts: 'hay conflictos',
+    pullChangesRequested: 'se pidieron cambios',
+    pullNotMerged: 'no se fusionó',
+    pullComments: 'comentarios nuevos',
     resets: (time: string) => `se restablece ${aLaHora(time)}`,
     youRunIt: (command: string) => `Se ejecuta a mano en una terminal: ${command}`,
 

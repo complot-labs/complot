@@ -71,7 +71,8 @@
     color: var(--text-3);
   }
   .ship-warnline,
-  .ship-badline {
+  .ship-badline,
+  .ship-waitline {
     display: flex;
     align-items: flex-start;
     gap: var(--space-6);
@@ -89,7 +90,10 @@
   .ship-badline {
     color: var(--bad);
   }
-  .ui-dialog-body > .ship-badline {
+  .ship-waitline {
+    color: var(--text-2);
+  }
+  .ship-account + .ship-badline {
     margin-top: var(--space-12);
   }
   .ship-loading {
@@ -247,30 +251,12 @@
     flex: none;
     color: var(--ok);
   }
-  .ship-sources {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .ship-source {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-    padding-block: var(--space-12);
-    & + & {
-      border-top: var(--hair) solid var(--line);
-    }
-    &:first-child {
-      padding-top: 0;
-    }
-    &:last-child {
-      padding-bottom: 0;
-    }
-    &[data-off] {
-      color: var(--text-3);
-    }
+  /* The other way in stands at the start of the actions, away from the one that leads. */
+  .ui-dialog-actions > .ship-other-way {
+    margin-inline: calc(-1 * var(--space-12)) auto;
+    --btn-px: var(--space-12);
+    color: var(--text-2);
+    font-weight: var(--weight-regular);
   }
   .ship-source-text {
     display: flex;
@@ -286,27 +272,18 @@
   }
   .ship-token {
     display: flex;
-    flex: 1;
     flex-direction: column;
     gap: var(--space-8);
     min-width: 0;
   }
-  .ship-token-row {
-    display: flex;
-    gap: var(--space-8);
-  }
   .ship-token-field {
-    flex: 1;
-    min-width: 0;
+    width: 100%;
   }
   .ship-token-help {
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-    & code {
-      color: var(--text);
-      font-family: var(--font-mono);
-    }
+    text-wrap: pretty;
     & a {
       color: var(--link);
       text-decoration: var(--link-decoration, underline);
@@ -424,27 +401,30 @@
     /* The same air over and under every bar: the first one stands under the tab strip's hairline. */
     padding: var(--space-4) var(--space-8);
   }
-  /* The head row of the other tabs of the panel: a quiet title, glyphs 2 px apart. */
+  /* The head row of every tab of the panel: what is shown and what it counts, glyphs 2 px apart. */
   .ship-tools {
-    gap: var(--space-2);
     & > .ship-counts,
     & > .ship-totals {
       margin-inline: var(--space-4);
     }
+    & > .ship-commit-subject {
+      margin-inline: var(--space-4);
+    }
   }
-  /* The row's title is also what opens the file list: it reads as the title, not as an action. */
-  .ui-btn.ship-files-toggle {
-    color: var(--text-2);
-    font-weight: var(--weight-regular);
+  .ui-chev.ship-scope,
+  .ship-scope-only {
+    flex: none;
+    font-weight: var(--weight-medium);
+  }
+  .ship-scope-only {
+    padding-inline: var(--space-6);
+    color: var(--text);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
   }
   /* 4 px over and under the field: the ring is drawn inside it, or it would fuse with the hairlines. */
   .ship-find-bar > .ui-input:has(> input:focus-visible) {
     outline-offset: calc(-1 * var(--focus-w));
-  }
-  .ship-bar-commit {
-    & > .ship-commit-subject {
-      flex: 1;
-    }
   }
   .ship-find-field {
     flex: 1;
@@ -455,7 +435,9 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
-    border-top: var(--hair) solid var(--line);
+  }
+  .ship-find-bar {
+    border-bottom: var(--hair) solid var(--line);
   }
 
   /* The file list: a tree beside the diff when there is room, in its place when not. */
@@ -470,7 +452,7 @@
   }
   .ship-changes[data-wide] .ship-files {
     flex: none;
-    width: 248px;
+    width: 224px;
     border-right: var(--hair) solid var(--line);
   }
   .ship-files-filter {
@@ -682,6 +664,21 @@
     display: inline-block;
     padding-inline-end: var(--space-24);
     translate: calc(-1 * var(--ship-sx)) 0;
+  }
+  /*
+   * One line on screen of a line that wraps. Inline blocks and not blocks: what is copied is the
+   * line as the file has it, with no break where the panel cut it.
+   */
+  .ship-code[data-cut] {
+    white-space: normal;
+  }
+  .ship-code-cut {
+    display: inline-block;
+    width: 100%;
+    height: var(--ship-line-h);
+    overflow: hidden;
+    vertical-align: top;
+    white-space: pre;
   }
   :is(.ship-line, .ship-half)[data-kind="add"] {
     background: var(--diff-add-bg);
@@ -1056,7 +1053,7 @@
     flex: none;
     flex-direction: column;
     gap: var(--space-8);
-    padding: var(--space-4) var(--space-12) var(--space-12);
+    padding: var(--space-12) var(--space-12) var(--space-12);
   }
   .ship-pr-title {
     display: flex;
@@ -1117,67 +1114,129 @@
   .ship-pr-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-20);
+    gap: var(--space-24);
     padding: 0 var(--space-12) var(--space-24);
   }
-  /* The one thing that moves it forward. */
-  .ship-pr-next {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-12);
-    padding: var(--space-12);
+  /*
+   * Where it stands, and the one button that moves it on: a glyph, a line and what it counts,
+   * the button at the end. Under 420 px of panel the button takes a line of its own.
+   */
+  .ship-next {
     border-radius: var(--r-lg);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
+    background: var(--fill-1);
   }
-  .ship-pr-state {
+  .ship-next-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+    min-height: calc(var(--h-control) + 2 * var(--space-12));
+    padding: var(--space-12);
+  }
+  /* Under the step, whether what fails is fixed without asking: its words on the title's column. */
+  .ship-auto {
     display: flex;
     align-items: center;
-    gap: var(--space-6);
-    margin: 0;
+    gap: var(--space-12);
+    min-height: var(--h-control-lg);
+    margin-inline-start: calc(var(--space-12) + var(--space-20) + var(--space-8));
+    padding: var(--space-6) var(--space-12) var(--space-6) 0;
+    border-top: var(--hair) solid var(--line);
+  }
+  .ship-auto-text {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-8);
+    min-width: 0;
+  }
+  .ship-auto-name {
+    color: var(--text);
+  }
+  .ship-auto-said {
+    display: inline-flex;
+    gap: var(--space-4);
+    min-width: 0;
     color: var(--text-2);
-    &[data-tone="ok"] {
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    &[data-tone="warn"] {
+      color: var(--warn);
+      white-space: normal;
+    }
+  }
+  .ship-auto-what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ship-auto-acts {
+    display: flex;
+    flex: none;
+    gap: var(--space-4);
+  }
+  .ship-next-glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-20);
+    height: var(--space-20);
+    color: var(--text-2);
+    [data-tone="ok"] > .ship-next-main > & {
       color: var(--ok);
     }
-    &[data-tone="bad"] {
+    [data-tone="bad"] > .ship-next-main > & {
       color: var(--bad);
     }
-    & > svg {
-      flex: none;
+    [data-tone="warn"] > .ship-next-main > & {
+      color: var(--warn);
+    }
+    [data-tone="busy"] > .ship-next-main > & {
+      color: var(--busy);
     }
   }
-  .ship-pr-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    /* Its one action can stop existing (a thread already archived). */
-    &:empty {
-      display: none;
-    }
+  .ship-next-text {
+    flex: 1 1 0;
+    min-width: calc(var(--space-48) * 3);
+    margin-inline-start: calc(-1 * var(--space-4));
   }
-  .ship-pr-callout {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-4);
-    padding-bottom: var(--space-12);
-    border-bottom: var(--hair) solid var(--line);
-    & > p {
-      margin: 0;
-      color: var(--text-2);
-    }
-    & > .ui-btn {
-      margin-top: var(--space-6);
-    }
+  .ship-next-title,
+  .ship-next-detail {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .ship-pr-callout > .ship-pr-callout-title {
-    display: flex;
-    align-items: center;
-    gap: var(--space-6);
+  .ship-next-title {
     color: var(--text);
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
   }
-  .ship-pr-callout[data-tone="warn"] > .ship-pr-callout-title > svg {
-    color: var(--warn);
+  .ship-next-detail {
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    font-variant-numeric: tabular-nums;
+  }
+  .ship-next-acts {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    margin-inline-start: auto;
+  }
+  @container dock (width < 420px) {
+    .ship-next-text {
+      flex-basis: calc(100% - var(--space-48));
+    }
+    .ship-next-acts {
+      flex: 1 1 100%;
+      & > .ui-btn {
+        flex: 1;
+      }
+    }
   }
   .ship-pr-section {
     display: flex;
@@ -1214,7 +1273,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    min-height: var(--h-item);
+    /* The end glyphs stand in the column of the head's glyphs above. */
+    min-height: var(--h-row);
     color: var(--text-3);
     & > :is(svg, .ui-spinner) {
       flex: none;
@@ -1240,11 +1300,34 @@
   .ship-check-state {
     flex: none;
     font-size: var(--type-meta);
+    [data-state="failed"] > & {
+      color: var(--bad);
+    }
+  }
+  /* The checks that passed, folded: a quiet line that opens the rest of the list. */
+  .ship-more {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-control-xs);
+    padding-inline-end: var(--space-8);
+    border-radius: var(--r-full);
+    color: var(--text-2);
+    cursor: default;
+    & > svg {
+      width: var(--icon-sm);
+      color: var(--text-3);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ship-more:hover {
+      color: var(--text);
+    }
   }
   .ship-talk {
     display: flex;
     flex-direction: column;
-    gap: var(--space-16);
+    gap: var(--space-12);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1252,18 +1335,18 @@
   .ship-talk-item {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-2);
     min-width: 0;
     &[data-kind="thread"] {
       padding-inline-start: var(--space-12);
-      box-shadow: inset 2px 0 0 var(--line-strong);
+      box-shadow: inset var(--hair) 0 0 var(--line-strong);
     }
   }
   .ship-said-by {
     display: flex;
     align-items: center;
     gap: var(--space-6);
-    margin: 0;
+    min-height: var(--h-control-xs);
     color: var(--text-3);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
@@ -1283,12 +1366,19 @@
       color: var(--bad);
     }
   }
+  /* What can be done with what was said, at the end of its first line. */
+  .ship-said-acts {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
   .ship-thread-where {
     display: flex;
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
-    margin: 0;
+    min-height: var(--h-control-xs);
     color: var(--text-2);
     font-family: var(--font-mono);
     font-size: var(--type-meta);
@@ -1316,17 +1406,15 @@
     min-width: 0;
     user-select: text;
   }
-  .ship-talk-actions {
-    display: flex;
-    gap: var(--space-2);
-    margin-inline-start: calc(-1 * var(--space-8));
+  .ship-pr-section > .ship-write {
+    margin-top: var(--space-8);
   }
   .ship-write {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
   }
-  .ship-write-actions {
+  .ship-write-actions:not([hidden]) {
     display: flex;
     justify-content: flex-end;
     gap: var(--space-6);

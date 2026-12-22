@@ -180,11 +180,12 @@ describe('an app signed in with its own account', () => {
 
   it('renews an ended token by itself, and says a lapsed sign-in once', async () => {
     const server = await stand();
-    const notified: string[] = [];
+    const notified: unknown[] = [];
     const { core, signIn, stateOf, say, items, events } = await setup({
       notify: {
         notify: async (request) => {
-          notified.push((request as { body: string }).body);
+          const { body, agentId, threadId } = request as unknown as Record<string, unknown>;
+          notified.push({ body, agentId, threadId });
           return true;
         },
       },
@@ -208,8 +209,20 @@ describe('an app signed in with its own account', () => {
     await say(agent.id, 'call app-mail.list_mail {}');
     expect(stateOf(app.id)).toBe('lapsed');
     const said = results(items(await threadId())).at(-1) ?? '';
-    expect(said).toContain('The sign-in to Mail lapsed');
-    expect(notified).toEqual(['The sign-in to Mail lapsed. Reconnect it in Settings.']);
+    expect(said).toContain('Mail stopped letting the app in');
+    // Where it stopped, one card to renew it, however many calls met the lapse.
+    const cards = async () =>
+      items(await threadId()).filter(
+        (item) => item.kind === 'notice' && item.notice.subject?.kind === 'app',
+      );
+    expect(await cards()).toMatchObject([
+      { notice: { code: 'appLapsed', subject: { kind: 'app', id: app.id } } },
+    ]);
+    // One notice, which leads to the conversation where the card is.
+    await until(() => notified.length > 0);
+    expect(notified).toEqual([
+      { body: 'Mail needs its sign-in again', agentId: agent.id, threadId: await threadId() },
+    ]);
     expect(
       events.filter(
         (e) =>
@@ -218,12 +231,28 @@ describe('an app signed in with its own account', () => {
       ).length,
     ).toBeGreaterThan(0);
 
-    // Reconnect: a new sign-in, and the app works again.
+    // Reconnect: a new sign-in, the card says so, and the agent hears it and goes on by itself.
     core.reconnectApp(app.id);
     await signIn(server);
     await until(() => stateOf(app.id) === 'connected');
+    const thread = await threadId();
+    const back = () =>
+      items(thread).filter((item) => item.kind === 'user' && item.origin?.kind === 'answer');
+    await until(() => back().length > 0);
+    expect(back()).toMatchObject([
+      {
+        text: expect.stringContaining('Mail works again'),
+        origin: { said: 'Mail is connected again' },
+      },
+    ]);
+    expect(await cards()).toMatchObject([{ notice: { code: 'appRenewed' } }]);
     await say(agent.id, 'call app-mail.list_mail {}');
-    expect(results(items(await threadId())).at(-1)).toContain('Invoice March');
+    await until(() => results(items(thread)).at(-1)?.includes('Invoice March') === true);
+    // Told once: another sign-in with nothing waiting says nothing.
+    core.reconnectApp(app.id);
+    await signIn(server);
+    await until(() => stateOf(app.id) === 'connected');
+    expect(back()).toHaveLength(1);
   });
 
   it('says why a sign-in did not finish', async () => {

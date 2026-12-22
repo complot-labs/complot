@@ -34,6 +34,7 @@ import { checkedAddress, connectWithKey, type KeyTarget } from './app-keys';
 import { connectMail, type MailTarget } from './app-mail';
 import { connectStore, type StoreGiven, type StoreTarget } from './app-stores';
 import { AppError, grantTarget, toolAppsListing } from './apps';
+import { ConnectorRegistry, connectFound } from './connectors';
 import { AgentsCore, AgentsError } from './core';
 import { DraftError, repliesToolset } from './drafts';
 import { agentsMigrations } from './migrations';
@@ -56,6 +57,21 @@ import { parseWatchLife } from './watch-life';
 import { watchesToolset } from './watch-tools';
 
 type Obj = Record<string, unknown>;
+
+/** A change of an agent that changes nothing yet. */
+const NO_CHANGE: AgentPatch = {
+  name: null,
+  role: null,
+  color: null,
+  faceSeed: null,
+  instructions: null,
+  providerId: null,
+  controls: null,
+  browserMode: null,
+  tools: null,
+  folders: null,
+  pinned: null,
+};
 
 function obj(value: unknown, what = 'params'): Obj {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -331,6 +347,20 @@ function serviceAddress(service: string): string {
 }
 
 /**
+ * Where the public registry of connectors is. Test hook: a `registry` entry
+ * in `COMPLOT_TEST_APP_ADDRESSES` points it at a stand-in on this computer.
+ */
+function registryAddress(): { readonly address?: string } {
+  const raw = process.env.COMPLOT_TEST_APP_ADDRESSES;
+  if (raw === undefined || raw === '') return {};
+  try {
+    const override = (JSON.parse(raw) as Record<string, unknown>).registry;
+    if (typeof override === 'string') return { address: override };
+  } catch {}
+  return {};
+}
+
+/**
  * Where a store's own address is reached. Test hook: a `shopify` entry in
  * `COMPLOT_TEST_APP_ADDRESSES` points every store at a stand-in, under
  * `/store/<domain>`. Otherwise the store's own https address.
@@ -373,6 +403,18 @@ function keyServiceAddress(service: string): string {
   const address = serviceAddress(service);
   const listed = catalogApp(service);
   return listed !== null && address === listed.url ? (listed.key?.url ?? address) : address;
+}
+
+/** Where a scripted run's calendar is (the `calendar` entry of the same test hook); null in the app. */
+function standInCalendar(): string | null {
+  const raw = process.env.COMPLOT_TEST_APP_ADDRESSES;
+  if (raw === undefined || raw === '') return null;
+  try {
+    const override = (JSON.parse(raw) as Record<string, unknown>).calendar;
+    return typeof override === 'string' ? override : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Whom a pasted key is for: a listed service, an address, or an app connected so before. */
@@ -633,6 +675,7 @@ export default defineDomain('agents', {
     });
 
     const appsChanged = () => ctx.emit('appsChanged', core.apps.list());
+    const registry = new ConnectorRegistry({ now: Date.now, ...registryAddress() });
 
     return {
       taskAgain: (params) => {
@@ -930,9 +973,38 @@ export default defineDomain('agents', {
               accounts: core.accounts,
               now: Date.now,
               address: keyServiceAddress,
+              calendar: standInCalendar(),
             },
             keyTargetOf(p),
             str(p.key, 'key', 4000),
+            AbortSignal.timeout(30_000),
+          );
+          appsChanged();
+          return result;
+        });
+      },
+      findConnectors: (params) => {
+        const words = str(obj(params).words, 'words', 200);
+        return guard(async () => {
+          try {
+            return {
+              found: await registry.find(words, AbortSignal.timeout(20_000)),
+              failed: false,
+            };
+          } catch (error) {
+            ctx.log.warn('the connector registry was not read', { error });
+            return { found: [], failed: true };
+          }
+        });
+      },
+      connectFound: (params) => {
+        const p = obj(params);
+        return guard(async () => {
+          const result = await connectFound(
+            { registry, apps: core.apps, accounts: core.accounts, now: Date.now },
+            str(p.id, 'id', 300),
+            p.key === null || p.key === undefined ? null : str(p.key, 'key', 4000),
+            p.confirmed === true,
             AbortSignal.timeout(30_000),
           );
           appsChanged();
@@ -1095,10 +1167,15 @@ export default defineDomain('agents', {
       },
       grantApp: (params) => {
         const p = obj(params);
-        return guard(() => {
+        return guard(async () => {
           const grant = grantOf(p.grant);
-          if (grant.kind === 'agent') core.require(grant.agentId);
-          const app = core.apps.grant(id(p.id), grant, bool(p.granted, 'granted'), Date.now());
+          const granted = bool(p.granted, 'granted');
+          const agent = grant.kind === 'agent' ? core.require(grant.agentId) : null;
+          const app = core.apps.grant(id(p.id), grant, granted, Date.now());
+          // An app switched on for an agent that used none before: from now on it uses its apps.
+          if (granted && agent !== null && !agent.tools.apps) {
+            await core.update(agent.id, { ...NO_CHANGE, tools: { apps: true } });
+          }
           core.appGrantChanged(grantTarget(grant));
           appsChanged();
           return app;

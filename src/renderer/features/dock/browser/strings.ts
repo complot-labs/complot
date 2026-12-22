@@ -4,6 +4,8 @@ import { defineStrings } from '../../../../shared/i18n';
 export const browserTabStrings = defineStrings({
   en: {
     newPage: 'New page',
+    thisProject: 'This project',
+    startProject: (name: string) => `Start ${name}`,
     back: 'Back',
     forward: 'Forward',
     reload: 'Reload',
@@ -42,6 +44,8 @@ export const browserTabStrings = defineStrings({
   },
   es: {
     newPage: 'Nueva página',
+    thisProject: 'Este proyecto',
+    startProject: (name: string) => `Iniciar ${name}`,
     back: 'Atrás',
     forward: 'Adelante',
     reload: 'Recargar',

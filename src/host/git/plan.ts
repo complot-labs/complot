@@ -1,5 +1,5 @@
 import type { ShipAction, ShipFacts, ShipPlan, ShipReason } from '../../shared/git';
-import type { PullRequestSummary } from '../../shared/hosting';
+import { checksSettleIn, type PullRequestSummary } from '../../shared/hosting';
 
 /**
  * The one action to offer next, decided from facts alone (no I/O, so every
@@ -30,7 +30,7 @@ import type { PullRequestSummary } from '../../shared/hosting';
  * |19 | behind the upstream                                      | pull            | behind                  |
  * |20 | ahead of the upstream                                    | push / pushOpen | ahead, aheadPullRequestOpen |
  * |21 | no upstream (or it is gone) and commits no remote has    | push / pushOpen | unpublished             |
- * |22 | open pull request, ready to merge                        | merge           | readyToMerge            |
+ * |22 | open pull request, ready to merge, its checks read       | merge           | readyToMerge            |
  * |23 | open pull request, not ready                             | view            | draft, checksFailed, checksPending, changesRequested, notMergeable |
  * |24 | hosted, not default, published, commits the base lacks   | open            | readyToOpen             |
  * |25 | otherwise                                                | nothing         | upToDate                |
@@ -109,7 +109,10 @@ export function decide(input: PlanInput): ShipPlan {
 
   if (prOpen && pr !== null) {
     const blocker = mergeBlocker(pr);
-    return blocker === null ? plan('merge', 'readyToMerge') : plan('view', blocker);
+    if (blocker !== null) return plan('view', blocker);
+    // Just opened or pushed to: its checks have not started yet, and nobody knows it is ready.
+    if (checksSettleIn(pr, input.now) > 0) return plan('view', 'checksPending');
+    return plan('merge', 'readyToMerge');
   }
   if (canOpen && tracking && (facts.aheadOfBase ?? 0) > 0) return plan('open', 'readyToOpen');
   return plan('nothing', 'upToDate');
@@ -131,7 +134,13 @@ export function mergeBlocker(
   if (pr.mergeable === false || pr.mergeableState === 'dirty') return 'notMergeable';
   if (pr.checks.state === 'pending') return 'checksPending';
   if (pr.mergeable === null) return 'checksPending';
-  if (pr.mergeableState === 'blocked' || pr.reviewDecision === 'reviewRequired')
+  if (
+    pr.mergeableState === 'blocked' ||
+    // The base wants the branch brought up to date first: the service refuses the merge.
+    pr.mergeableState === 'behind' ||
+    pr.reviewDecision === 'reviewRequired'
+  ) {
     return 'notMergeable';
+  }
   return null;
 }

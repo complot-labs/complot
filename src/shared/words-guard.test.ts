@@ -62,6 +62,14 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   'host/limits/strings.ts:unknownTool',
   // A notice's second part: "The usage limit was reached · resets 3:45 pm".
   'renderer/features/thread/strings.ts:resets',
+  // What was noted of a pull request, after its number: "Pull request #7 · checks failed".
+  ...[
+    'pullChecksFailed',
+    'pullConflicts',
+    'pullChangesRequested',
+    'pullNotMerged',
+    'pullComments',
+  ].map((key) => `renderer/features/thread/strings.ts:${key}`),
   // A routine's second line: "Every weekday at 9:00 · next tomorrow at 9:00".
   ...[
     'routineRunning',
@@ -134,6 +142,8 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
     'reviewChanges',
     'reviewCommented',
     'reviewDismissed',
+    // After a count on the pull request's card: "All 4 checks passed · approved by ines".
+    'approvedBy',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
   // After a path: "src/app.ts from src/main.ts".
   'renderer/features/ship/strings.ts:renamedFrom',
@@ -213,11 +223,10 @@ const PROSE: ReadonlySet<string> = new Set<string>([
   // Messages the shipping lane writes to the agent for the person.
   ...[
     'syncRequest',
-    'fixRequest',
-    'commentRequest',
-    'reviewRequest',
-    'commentOnPr',
-    'resolveRequest',
+    // Everything open on a pull request, as one message.
+    'workIntro',
+    'workConflicts',
+    'workEnd',
     'resolveHere',
     'finishHere',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
@@ -239,11 +248,10 @@ const SENT: ReadonlySet<string> = new Set<string>([
   ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
     'syncRequest',
-    'fixRequest',
-    'commentRequest',
-    'reviewRequest',
-    'commentOnPr',
-    'resolveRequest',
+    // Everything open on a pull request, as one message.
+    'workIntro',
+    'workConflicts',
+    'workEnd',
     'resolveHere',
     'finishHere',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),

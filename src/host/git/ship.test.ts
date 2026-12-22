@@ -271,7 +271,8 @@ describe('ship', { timeout: 90_000 }, () => {
     expect(pull.base.ref).toBe('main');
     expect(result.pullRequest).toMatchObject({ number: 1, state: 'open' });
     expect(hosting.service.links('thread-9')).toMatchObject([{ number: 1, state: 'watching' }]);
-    expect(result.next).toMatchObject({ action: 'merge', reason: 'readyToMerge' });
+    // Its checks have not had time to start: nobody knows yet that it can be merged.
+    expect(result.next).toMatchObject({ action: 'view', reason: 'checksPending' });
     expect(asked.map((request) => request.purpose)).toEqual([
       'commitMessage',
       'branchName',
@@ -300,8 +301,13 @@ describe('ship', { timeout: 90_000 }, () => {
     ]);
     expect(events.filter((item) => item.event === 'shipFinished')).toHaveLength(1);
 
+    // They ran and passed: the pull request read again (as the watch does) makes it the next step.
+    fake.addCheckRun('acme', 'ship', pull.head.sha, { name: 'build' });
+    await hosting.service.pullRequest({ host: 'github', owner: 'acme', name: 'ship' }, 1);
+    const ready = await service.nextStep(root);
+    expect(ready).toMatchObject({ action: 'merge', reason: 'readyToMerge' });
     // Merge through the same flow, then nothing is left to do.
-    const merged = await service.ship(root, result.next, options());
+    const merged = await service.ship(root, ready, options());
     expect(merged).toMatchObject({ ok: true, pullRequest: { state: 'merged' } });
     expect(merged.next).toMatchObject({ action: 'nothing', reason: 'merged' });
     expect(fake.deletedBranches).toContain('readme-rewrite');
