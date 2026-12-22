@@ -7,6 +7,7 @@ export {
   liveTextsOf,
   loadOlder,
   prefetchThreadItems,
+  sendDrawn,
   type ThreadItems,
   threadItemsLoaded,
   useThreadItems,

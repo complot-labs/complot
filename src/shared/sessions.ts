@@ -197,6 +197,12 @@ export interface Thread {
   readonly archivedAt: number | null;
 }
 
+/** The ids (UUIDs) of a message a window drew before the host had it. */
+export interface DrawnIds {
+  readonly itemId: string;
+  readonly turnId: string;
+}
+
 /** A request the app closed on (`PersonRequest.state` `lapsed`), as the lists say it. */
 export interface LapsedAsk {
   readonly requestId: string;
@@ -836,6 +842,12 @@ export interface SessionsDomain {
         readonly text: string;
         readonly attachments: readonly Attachment[];
         readonly whenBusy: 'auto' | 'queue' | 'steer';
+        /**
+         * The window drew the message as it was sent, under these ids of its own making: the
+         * item, and the turn it starts, are made under them, so what is on screen is the very
+         * same thing and nothing is drawn a second time.
+         */
+        readonly drawn?: DrawnIds;
       };
       result: { readonly turnId: string | null; readonly queuedId: string | null };
     };

@@ -12,7 +12,7 @@
 import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './code-groups';
 import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
-import type { Attachment, MessageOrigin, ProviderId, Thread } from './sessions';
+import type { Attachment, DrawnIds, MessageOrigin, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
 import { controlsByTool } from './tool-values';
 
@@ -56,6 +56,8 @@ export interface WorkspaceFailure {
 export interface PendingMessage {
   readonly text: string;
   readonly attachments: readonly Attachment[];
+  /** The ids the window drew it under as it was sent: it takes them when it goes to the tool. */
+  readonly drawn?: DrawnIds;
   /** An agent wrote it, not the person. Absent: the person. */
   readonly origin?: MessageOrigin;
   /**
@@ -201,6 +203,8 @@ export interface StartThreadParams {
   readonly controls: Readonly<Record<string, string>>;
   readonly firstMessage: string;
   readonly attachments: readonly Attachment[];
+  /** The window drew the message as it was sent, under these ids (`sessions.send` says more). */
+  readonly drawn?: DrawnIds;
   /**
    * Which of the tool's accounts the thread uses (Settings → Accounts), when it has more than
    * one: `own` or an added account's id. Absent: the account set for new threads.

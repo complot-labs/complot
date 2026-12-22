@@ -33,6 +33,8 @@ export interface RoomConversation extends Conversation {
    * same one while an answer grows, and only the row that shows it draws.
    */
   readonly liveTexts: LiveTexts | null;
+  /** A message drawn as it was sent is on its way: work is under way. */
+  readonly sending: boolean;
 }
 
 function conversationOf(
@@ -76,7 +78,11 @@ function useActions(threadId: string | null): { loadOlder: () => void; retry: ()
 export function useRoomConversation(threadId: string | null): RoomConversation {
   const state = useThreadItems(threadId, keepsReading);
   const { loadOlder, retry } = useActions(threadId);
-  return { ...conversationOf(threadId, state, loadOlder, retry), liveTexts: liveTextsOf(threadId) };
+  return {
+    ...conversationOf(threadId, state, loadOlder, retry),
+    liveTexts: liveTextsOf(threadId),
+    sending: state.sending,
+  };
 }
 
 /** The conversation with every text as it stands now, drawn again as an answer grows. */
