@@ -1245,7 +1245,8 @@ function Screen({ current }: { readonly current: View }) {
         />
       )}
       <SidePanelFrame
-        disabled={!hasPanel}
+        // While its thread is being made an open panel has its place already: it fills after.
+        disabled={!hasPanel && (PanelHost === null || early === null)}
         filled={filled}
         panel={PanelHost !== null && context !== null ? <PanelHost context={context} /> : null}
       >
@@ -1370,7 +1371,7 @@ function Screen({ current }: { readonly current: View }) {
               </LiveTextContext.Provider>
             )}
           </ThreadStage>
-          {context !== null && <EnvironmentCards context={context} />}
+          {(context !== null || early !== null) && <EnvironmentCards context={context} />}
         </div>
       </SidePanelFrame>
     </div>

@@ -120,8 +120,10 @@ export function useEnvironmentShown(): boolean {
  * They float: the conversation is not pushed or narrowed, and they are drawn only while the
  * margin holds them (the header's switch shows them otherwise). A card with nothing real to show
  * does not exist, and an account's name or address never shows here. Everything is read live.
+ * Without a `context` (the thread is being made) only their room is kept: the conversation is
+ * where it will stay from its first frame.
  */
-export function EnvironmentCards({ context }: { readonly context: ThreadContext }) {
+export function EnvironmentCards({ context }: { readonly context: ThreadContext | null }) {
   const shown = useEnvironmentShown();
   const anchor = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -155,7 +157,7 @@ export function EnvironmentCards({ context }: { readonly context: ThreadContext 
       <span ref={anchor} hidden />
       {shown && (
         <div className="env-float">
-          <EnvironmentStack context={context} />
+          {context !== null && <EnvironmentStack context={context} />}
         </div>
       )}
     </>
