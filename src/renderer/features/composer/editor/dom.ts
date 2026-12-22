@@ -237,6 +237,9 @@ export function writeSel(root: HTMLElement, sel: Sel): void {
 
 /** Keeps the caret in view when the editor scrolls inside its own height. */
 export function revealCaret(root: HTMLElement, doc: Doc, offset: number): void {
+  // An emptied box has nothing to scroll. Asking its height has the browser style and lay out the
+  // window on the spot, in the very press that sends a message.
+  if (doc.text === '') return;
   if (root.scrollHeight <= root.clientHeight) return;
   if (offset >= doc.text.length) {
     root.scrollTop = root.scrollHeight;

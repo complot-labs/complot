@@ -36,8 +36,10 @@ test('a conversation is drawn again after a trip to the other section', async ()
       await expect(page.locator('.ch-tile[data-chief]')).toHaveCount(1);
       await idle(page);
       const scroller = page.locator(`${room} .th-scroll`);
-      const tall = (): Promise<boolean> =>
-        scroller.evaluate((view) => view.scrollHeight > view.clientHeight * 2);
+      // A new chief's room has no conversation until the first message.
+      const tall = async (): Promise<boolean> =>
+        (await scroller.count()) > 0 &&
+        (await scroller.evaluate((view) => view.scrollHeight > view.clientHeight * 2));
       for (let message = 1; message <= 8 && !(await tall()); message++) {
         await page.locator(`${room} .composer-editor`).click();
         await page.keyboard.insertText(`Hello ${message}`);

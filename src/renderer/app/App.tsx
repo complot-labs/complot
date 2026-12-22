@@ -5,6 +5,7 @@ import { SettingsDialog } from '../features/settings/SettingsDialog';
 import { ErrorBoundary } from '../features/shell/ErrorBoundary';
 import {
   afterFirstPicture,
+  drawFirstPicture,
   firstPictureHeld,
   onFirstPictureFree,
 } from '../features/shell/first-picture';
@@ -56,11 +57,13 @@ export function App() {
       stop();
       clearTimeout(limit);
       cancelAnimationFrame(frame);
+      drawFirstPicture();
       markLaunch('whole');
       setTimeout(() => bridge.window.ready(launchMarks()), 0);
     };
     // A frame after the last part of the first picture has drawn: the screen the person left.
     const look = (): void => {
+      if (!firstPictureHeld()) drawFirstPicture();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (!firstPictureHeld()) tell();

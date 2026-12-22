@@ -45,6 +45,11 @@ export function firstPictureHeld(): boolean {
   return holds > 0;
 }
 
+/** Everything the first picture waited for is here: from now on the page is drawn (`base.css`). */
+export function drawFirstPicture(): void {
+  document.documentElement.removeAttribute('data-launching');
+}
+
 /** Called each time the last part that held the first picture lets go. */
 export function onFirstPictureFree(listener: () => void): () => void {
   released.add(listener);
