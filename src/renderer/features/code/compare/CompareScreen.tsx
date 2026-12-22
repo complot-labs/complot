@@ -23,7 +23,7 @@ import { Spinner } from '../../../ui/Spinner';
 import { toast } from '../../../ui/Toast';
 import { Composer } from '../../composer/Composer';
 import { hostAttachSource } from '../../composer/host-attach';
-import type { ComposerHandle, ComposerMessage } from '../../composer/types';
+import type { ComposerDraft, ComposerHandle, ComposerMessage } from '../../composer/types';
 import { useHeaderNames, useSectionVisible } from '../../shell';
 import { ThreadStage } from '../../thread';
 import { formatDuration } from '../../thread/format';
@@ -172,6 +172,11 @@ function Compare({ group }: { readonly group: RunGroup }) {
     return run.threadId === null || state === 'archived' || state === 'gone' ? [] : [run.threadId];
   });
 
+  // The box takes files as this tool does: one that can take a message, when there is one.
+  const isReady = (id: string): boolean =>
+    data.providers.some((provider) => provider.id === id && provider.state === 'ready');
+  const writer = (started.find((run) => isReady(run.providerId)) ?? started[0])?.providerId ?? null;
+
   // ------------------------------------------------------------ files
   const union = useMemo(() => unionOfFiles(results ?? []), [results]);
   const [chosenPath, setChosenPath] = useState<string | null>(null);
@@ -197,13 +202,7 @@ function Compare({ group }: { readonly group: RunGroup }) {
       </header>
       <ThreadStage
         empty={false}
-        composer={
-          <MessageAll
-            groupId={group.id}
-            providerId={started[0]?.providerId ?? null}
-            threadIds={open}
-          />
-        }
+        composer={<MessageAll groupId={group.id} providerId={writer} threadIds={open} />}
       >
         <div className="code-compare-view">
           <ScrollArea className="code-compare" label={title}>
@@ -496,6 +495,9 @@ function ChecksFact({ checks }: { readonly checks: TurnChecks | null }) {
   }
 }
 
+/** What was typed to all the runs of a group and not sent: still there on the way back from one. */
+const drafts = new Map<string, ComposerDraft>();
+
 /**
  * One message to every run still in the group, each in its own thread, from the message box every
  * conversation has, at the foot: a run at work takes it after its turn. A message written in one
@@ -546,6 +548,11 @@ function MessageAll({
       controls={[]}
       onControlChange={() => undefined}
       attach={hostAttachSource}
+      initialDraft={drafts.get(groupId)}
+      onDraftChange={(draft) => {
+        if (draft === null) drafts.delete(groupId);
+        else drafts.set(groupId, draft);
+      }}
       sendsAtOnce
       onSend={send}
       placeholder={s.messageAll(threadIds.length)}

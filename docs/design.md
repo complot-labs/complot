@@ -430,6 +430,8 @@ The screen behind **Needs you** in the sidebar (Alt+0): every thread that is not
 
 **Several threads from one list.** What is written on the new-thread screen as a list (marks, or a few plain lines) brings one quiet offer under the box, "Start 4 threads, one per task"; taken, the row says how many start and how many work at a time, and Send starts them. The project's open issues, ticked in a dialog, are the same list. **Behind.** When the branch a new thread starts from is behind its copy on the remote, the strip says how far and one press brings it up to date; with commits of its own it only says so.
 
+**Comparing** one request on several tools. A card per run says each fact once: its state and time, what it changed once it rests (at work nobody knows), the start of its answer; at rest with neither, one line says so. **Keep this one** is there from the run's first change or answer, never before. The message to all of them is written in the box every conversation has, at the foot ("Message all 3").
+
 **Finding** (Ctrl+F in a conversation): the find row of the side panel's tabs, floating over the conversation's top right corner on the thick material. Every match is marked as in a file, the one the keys are on in the tone whole; Enter goes on, Shift+Enter back, older messages are read on the way, Escape gives the caret back to the message box.
 
 ## 6. Responsive rules
