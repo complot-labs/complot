@@ -3,9 +3,10 @@
  * docs/assets.md). Bundled with the app: drawing one asks nothing of the
  * network. `light` is drawn on the light theme and `dark` on the dark one; a
  * service with one file for both backgrounds gives the same file twice.
- * `fit` is how much of the tile the file's box takes, set by eye: an app icon
- * with its own background fills the tile and is cut by its corners, a bare
- * mark sits inside it. A service missing here serves no usable mark of its
+ * `fit` is how much of the tile the file's box takes, set by eye so that every
+ * tile reads as the same rounded square with its mark at one size: an app icon
+ * with its own square background fills the tile and is cut by its corners, a
+ * round or a bare mark sits inside it. A service missing here serves no usable mark of its
  * own and gets its letters on a neutral tile.
  */
 import airtable from '../../../assets/apps/airtable.png';
@@ -155,12 +156,12 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   asana: same(asana, 0.7),
   atlassian: pair(atlassianLight, atlassianDark, 0.64),
   attio: pair(attioLight, attioDark, 0.6),
-  basecamp: same(basecamp, 0.8),
-  beehiiv: same(beehiiv, 0.8),
+  basecamp: same(basecamp, 0.72),
+  beehiiv: same(beehiiv, 0.72),
   brevo: same(brevo),
   buffer: same(buffer),
   calcom: same(calcom),
-  calendly: same(calendly),
+  calendly: same(calendly, 0.76),
   clerk: same(clerk, 0.7),
   clickup: same(clickup, 0.64),
   close: same(close, 0.72),
@@ -172,7 +173,7 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   datadog: pair(datadogLight, datadogDark, 0.72),
   discord: same(discord, 0.72),
   dropbox: same(dropbox),
-  evernote: same(evernote, 0.8),
+  evernote: same(evernote, 0.72),
   exa: pair(exaLight, exaDark, 0.6),
   expo: same(expo),
   fastmail: pair(fastmailLight, fastmailDark),
@@ -181,8 +182,8 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   firecrawl: same(firecrawl, 0.64),
   fireflies: same(fireflies),
   framer: same(framer),
-  freshdesk: same(freshdesk, 0.86),
-  gamma: same(gamma, 0.9),
+  freshdesk: same(freshdesk, 0.76),
+  gamma: same(gamma, 0.76),
   github: pair(githubLight, githubDark, 0.64),
   gitlab: same(gitlab, 0.8),
   gmail: same(gmail, 0.72),
@@ -203,9 +204,9 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   klaviyo: same(klaviyo),
   linear: same(linear),
   mailchimp: same(mailchimp),
-  make: same(make, 0.9),
+  make: same(make, 0.72),
   mercadolibre: same(mercadolibre),
-  mercadopago: same(mercadopago, 0.9),
+  mercadopago: same(mercadopago, 0.8),
   mercury: same(mercury),
   'meta-ads': same(metaAds, 0.72),
   metricool: same(metricool),
@@ -223,9 +224,9 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   pipedrive: same(pipedrive),
   planetscale: pair(planetscaleLight, planetscaleDark, 0.6),
   posthog: same(posthog),
-  postman: same(postman, 0.86),
+  postman: same(postman, 0.76),
   prisma: same(prisma),
-  quickbooks: same(quickbooks, 0.86),
+  quickbooks: same(quickbooks, 0.76),
   railway: same(railway),
   razorpay: same(razorpay, 0.7),
   readwise: same(readwise),
@@ -247,14 +248,14 @@ export const APP_LOGOS: Readonly<Record<string, AppLogo>> = {
   ticktick: same(ticktick),
   tiendanube: pair(tiendanubeLight, tiendanubeDark, 0.64),
   todoist: same(todoist),
-  trello: same(trello, 0.86),
+  trello: same(trello),
   typeform: same(typeform),
   vercel: pair(vercelLight, vercelDark, 0.56),
   webflow: same(webflow),
   whatsapp: same(whatsapp, 0.72),
-  windsor: same(windsor, 0.9),
+  windsor: same(windsor, 0.76),
   wix: same(wix),
-  wordpress: same(wordpress, 0.9),
+  wordpress: same(wordpress, 0.76),
   x: same(x),
   xero: same(xero),
   zapier: same(zapier),
