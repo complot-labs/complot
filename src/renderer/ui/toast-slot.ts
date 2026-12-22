@@ -1,20 +1,32 @@
 /**
- * Where the one toast stands: the box the window's title bar leaves free in its middle,
- * between the section switch and whatever stands at the other end at that moment (the gear,
- * what a section puts there, the caption buttons). The title bar names that box; this keeps
- * two lengths on the toast's layer in step with it, its distance from each side of the window
+ * Where the one toast stands: what the window's title bar leaves free in its middle, between the
+ * section switch and whatever stands at the other end at that moment (the gear, what a section
+ * puts there, the caption buttons). The title bar names those two, never the title's own box: that
+ * one lies over the whole strip so the title stays centred on the window. This keeps two lengths
+ * on the toast's layer in step with them, its distance from each side of the window
  * (`.ui-toasts` reads them). So a toast is never wider than what is free: it shrinks, and its
  * line is cut, before it reaches either end.
  *
  * On the layer itself, never on the root: the bar's middle changes with every section, thread
  * and name shown in it, and a length on the root restyles every element of the window.
  *
- * Measured again whenever the box or one of its two neighbours changes size, and when the
- * window does. Until a title bar names a box the layer keeps its own fixed clearance.
+ * Measured again whenever one of the two changes size, and when the window does. Until a title
+ * bar names them the layer keeps its own fixed clearance.
  */
 interface Clear {
   readonly left: number;
   readonly right: number;
+}
+
+/** The bar's own gap between what stands in it (`--space-8`). */
+const GAP = 8;
+
+/** What is kept clear at each side of a window this wide, given where the free middle begins and ends. */
+export function clearSides(start: number, end: number, width: number): Clear {
+  return {
+    left: Math.max(0, Math.ceil(start + GAP)),
+    right: Math.max(0, Math.ceil(width - end + GAP)),
+  };
 }
 
 let layer: HTMLElement | null = null;
@@ -40,22 +52,21 @@ export function toastLayer(element: HTMLElement): () => void {
   };
 }
 
-export function watchToastSlot(slot: HTMLElement): () => void {
+/** `start` is the last thing at the bar's beginning, `end` the box of what stands at its other end. */
+export function watchToastSlot(start: HTMLElement, end: HTMLElement): () => void {
   const measure = (): void => {
-    const box = slot.getBoundingClientRect();
-    const next: Clear = {
-      left: Math.max(0, Math.ceil(box.left)),
-      right: Math.max(0, Math.ceil(document.documentElement.clientWidth - box.right)),
-    };
+    const next = clearSides(
+      start.getBoundingClientRect().right,
+      end.getBoundingClientRect().left,
+      document.documentElement.clientWidth,
+    );
     if (clear !== null && clear.left === next.left && clear.right === next.right) return;
     clear = next;
     place();
   };
   const observer = new ResizeObserver(measure);
-  observer.observe(slot);
-  for (const side of [slot.previousElementSibling, slot.nextElementSibling]) {
-    if (side !== null) observer.observe(side);
-  }
+  observer.observe(start);
+  observer.observe(end);
   window.addEventListener('resize', measure);
   measure();
   return () => {

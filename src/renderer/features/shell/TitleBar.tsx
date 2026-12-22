@@ -23,7 +23,7 @@ import { shellStrings } from './strings';
  * centered in what is left · what is present in every section · the
  * section's tools · the caption buttons.
  *
- * The breadcrumb's box is also where the one toast stands (`ui/toast-slot.ts`): what is
+ * The one toast stands between the section switch and the tools (`ui/toast-slot.ts`): what is
  * free of the bar at that moment, a gap away from what stands at either end.
  */
 export function TitleBar() {
@@ -35,12 +35,16 @@ export function TitleBar() {
   const { breadcrumb: Breadcrumb, titleTools: TitleTools } = useSectionSlots(section);
   // Settings lives at the foot of the sidebar; it moves up here whenever that foot is not on screen.
   const sidebarShown = mounted && (narrow ? sheetOpen : !collapsed && !yielded);
-  const crumbs = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => (crumbs.current === null ? undefined : watchToastSlot(crumbs.current)), []);
+  const tools = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const end = tools.current;
+    const start = end?.previousElementSibling;
+    return end !== null && start instanceof HTMLElement ? watchToastSlot(start, end) : undefined;
+  }, []);
   return (
     <header className="shell-titlebar app-drag caption-safe">
       {/* First in the bar: its drag region covers the whole strip, and a later box wins (shell.css). */}
-      <div className="shell-crumbs" ref={crumbs}>
+      <div className="shell-crumbs">
         {mounted && Breadcrumb !== undefined && (
           <SectionContext value={section}>
             <Breadcrumb />
@@ -56,7 +60,7 @@ export function TitleBar() {
         onClick={toggleSidebar}
       />
       <SectionSwitch />
-      <div className="shell-tools">
+      <div className="shell-tools" ref={tools}>
         {status === 'disconnected' && (
           <span role="status" className="shell-status">
             {s.reconnecting}

@@ -6,6 +6,7 @@
  */
 export { Anchored, type AnchoredProps } from './Anchored';
 export { Avatar, type AvatarProps } from './Avatar';
+export { type Asked, useAsked } from './asked';
 export { Badge, type BadgeProps, Chip, type ChipProps, type Tone } from './Badge';
 export { Breadcrumb, type BreadcrumbProps } from './Breadcrumb';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
