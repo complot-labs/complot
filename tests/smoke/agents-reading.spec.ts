@@ -224,17 +224,20 @@ test('twelve quiet runs are one block, and five asks are one row', async () => {
       expect(brought).toBe(true);
       await page.waitForTimeout(500);
       await expect(jump).not.toHaveAttribute('data-hidden', '');
-      // What the person can read: every line, down to where the thread is covered (the band
-      // the chip brings while it shows, else the dock). The last of it ends above the chip.
+      // What the person can read: every line, down to where the thread ends (before the chip,
+      // when it stands over the box; at the dock, when it stands beside it). None of it is under
+      // the chip.
       const read = await page.evaluate((root) => {
         const area = document.querySelector(`${root} .th-scroll`);
         const button = document.querySelector(`${root} .th-jump`);
         const dock = document.querySelector(`${root} .th-dock`);
         if (area === null || button === null || dock === null) return null;
-        const band = document.querySelector(`${root} .th-jump-band`);
+        const own = area.closest('.th-root');
+        const veil = own === null ? null : getComputedStyle(own, '::before');
+        // It thins out over 32 px and is gone from there down.
         const covered =
-          band !== null && getComputedStyle(band).opacity === '1'
-            ? band.getBoundingClientRect().top
+          own !== null && veil !== null && veil.content !== 'none' && veil.opacity === '1'
+            ? own.getBoundingClientRect().bottom - Number.parseFloat(veil.height) + 32
             : dock.getBoundingClientRect().top;
         const box = button.getBoundingClientRect();
         const view = area.getBoundingClientRect();

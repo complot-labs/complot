@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Suggestion } from '../../../shared/code';
+import { isBeingMade, type Suggestion } from '../../../shared/code';
 import { MAX_RUNS } from '../../../shared/code-groups';
 import { namedByMessage } from '../../../shared/first-line';
 import { panelCallWords } from '../../../shared/panel/words';
@@ -353,7 +353,7 @@ function Screen({ current }: { readonly current: View }) {
         ? folder
         : null,
   );
-  const preparing = workspace?.state === 'preparing';
+  const preparing = workspace !== undefined && isBeingMade(workspace);
   const undecided = workspace?.state === 'failed';
 
   // ------------------------------------------------------------ controls
@@ -1274,7 +1274,7 @@ function Screen({ current }: { readonly current: View }) {
             status={
               thread !== undefined && (
                 <>
-                  {workspace !== undefined && workspace.state !== 'ready' ? (
+                  {workspace !== undefined && (preparing || undecided) ? (
                     <PrepStatus
                       workspace={workspace}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}

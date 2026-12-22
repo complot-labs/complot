@@ -57,6 +57,19 @@ const steps = (log: StartLog | null): readonly WorkspaceStep[] =>
   (log?.steps ?? []).map((entry) => entry.step);
 
 describe('the steps of a start', () => {
+  it('hands over when the tool has the message, before git is done with the branch', () => {
+    const handed = { folder: 'C:/w', step: null, pending: null } as const;
+    const log = logAfter([{ step: 'worktree' }, handed, { ...handed, state: 'ready' }]);
+    expect(steps(log)).toEqual(['worktree']);
+    // Counted from the hand-over: being ready a moment later does not start the clock again.
+    expect(log?.readyAt).toBe(2001);
+    expect(startLines(log, workspace(handed), true, 1000).at(-1)).toMatchObject({
+      step: 'tool',
+      state: 'running',
+    });
+    expect(waitingMessages(workspace(handed))).toEqual([]);
+  });
+
   it('keeps every step in the order it was reported, once', () => {
     const log = logAfter([
       { step: 'worktree' },
