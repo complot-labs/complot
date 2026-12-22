@@ -39,6 +39,8 @@ test.afterAll(async () => {
 const specimen = (id: string): Locator => page.locator(`[data-specimen="${id}"]`);
 const editor = (id: string): Locator => specimen(id).locator('.composer-editor');
 const chips = (id: string): Locator => editor(id).locator('[data-chip]');
+/** What is attached: a tile each, in the row over the text. */
+const tiles = (id: string): Locator => specimen(id).locator('.composer-attached .ui-tile');
 const control = (id: string, name: string): Locator =>
   specimen(id).locator(`[data-control="${name}"]`);
 const triggerMenu = (): Locator => page.locator('.composer-trigger');
@@ -318,7 +320,7 @@ test('/ lists the commands of the app and of the tool, filters, and runs or inse
   await empty('live');
 });
 
-test('a long paste folds into a chip and opens back; a pasted picture is a thumbnail', async () => {
+test('a long paste folds into a chip and opens back; a picture and a file are tiles over the text', async () => {
   const long = Array.from({ length: 120 }, (_, index) => `line ${index} ${'x'.repeat(72)}`).join(
     NEWLINE,
   );
@@ -335,11 +337,18 @@ test('a long paste folds into a chip and opens back; a pasted picture is a thumb
 
   await empty('tool-claude');
   await givePicture('tool-claude', 'paste', 'image.png');
-  await expect(chips('tool-claude')).toHaveCount(1);
-  await expect(chips('tool-claude').locator('img')).toHaveCount(1);
-  await expect(chips('tool-claude')).toHaveAttribute('data-kind', 'image');
+  await expect(tiles('tool-claude')).toHaveCount(1);
+  await expect(tiles('tool-claude').locator('img')).toHaveCount(1);
+  await expect(tiles('tool-claude')).toHaveAttribute('data-kind', 'picture');
+  // The text is not touched, and the tile's own cross takes the picture out.
+  expect(await read('tool-claude')).toBe('');
+  await tiles('tool-claude').hover();
+  await tiles('tool-claude')
+    .getByRole('button', { name: /^Remove / })
+    .click();
+  await expect(tiles('tool-claude')).toHaveCount(0);
 
-  // A dropped file is a chip with its name; where it is on disk is in the message.
+  // A dropped file is a tile with its name; the message that is sent opens with it.
   await empty('live');
   await page.getByRole('button', { name: 'Clear log' }).click();
   await page.evaluate(`(() => {
@@ -349,13 +358,15 @@ test('a long paste folds into a chip and opens back; a pasted picture is a thumb
       new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
     );
   })()`);
-  await expect(chips('live')).toHaveCount(1);
-  await expect(chips('live')).toHaveAttribute('data-kind', 'file');
-  expect(await read('live')).toBe('[notes.txt] ');
+  await expect(tiles('live')).toHaveCount(1);
+  await expect(tiles('live')).toHaveAttribute('data-kind', 'file');
+  await expect(tiles('live')).toContainText('notes.txt');
+  expect(await read('live')).toBe('');
   await expect(editor('live')).toBeFocused();
   await page.keyboard.type('is the list');
   await page.keyboard.press('Enter');
   await expect(log().filter({ hasText: 'send (auto): notes.txt is the list' })).toHaveCount(1);
+  await expect(tiles('live')).toHaveCount(0);
   await empty('tool-claude');
 });
 
@@ -365,7 +376,7 @@ test('a tool that takes no pictures does not offer them and says why on a drop',
   await expect(specimen('tool-grok').locator('.composer-note')).toContainText(
     'Grok cannot take images',
   );
-  await expect(chips('tool-grok')).toHaveCount(0);
+  await expect(tiles('tool-grok')).toHaveCount(0);
 
   // Pictures and videos have their own button in the row, for every tool; `+` keeps any file.
   await expect(control('tool-grok', 'attach')).toBeVisible();

@@ -84,7 +84,11 @@ export interface ThreadWorkspace {
   readonly folder: string | null;
   /** Whether the folder is inside a git repository. Git controls do not exist when it is not. */
   readonly repository: boolean;
-  /** The worktree's branch. Null in the project folder: its branch is whatever is checked out there. */
+  /**
+   * The worktree's branch: there in git from the moment the thread is `ready`, before that the
+   * name it is about to have. Null in the project folder: its branch is whatever is checked out
+   * there.
+   */
   readonly branch: string | null;
   /** What the worktree's branch started from, e.g. `origin/main`. */
   readonly baseRef: string | null;
@@ -102,6 +106,17 @@ export interface ThreadWorkspace {
    * ended. Lists order by this; renaming or reading a thread does not move it.
    */
   readonly activeAt: number;
+}
+
+/**
+ * Whether the thread's copy is still being made, so that its message waits. A thread whose tool
+ * has the message is past that, also while git is at the branch: it is `ready` once that is there.
+ */
+export function isBeingMade(
+  workspace: Pick<ThreadWorkspace, 'state' | 'folder' | 'pending' | 'step'>,
+): boolean {
+  const { state, folder, pending, step } = workspace;
+  return state === 'preparing' && (folder === null || pending !== null || step !== null);
 }
 
 /** The two git snapshots around one turn. */

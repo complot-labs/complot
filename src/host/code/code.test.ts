@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { ThreadWorkspace } from '../../shared/code';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { isBeingMade, type ThreadWorkspace } from '../../shared/code';
 import type { Contract } from '../../shared/contract';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import type { Item, Thread } from '../../shared/sessions';
+import { GitService } from '../git/service';
 import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
 import { type Kernel, startKernel } from '../kernel/kernel';
 import { setDriverLoadersForTests } from '../sessions';
@@ -38,7 +39,27 @@ afterAll(() => {
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
   setDriverLoadersForTests(null);
+  vi.restoreAllMocks();
 });
+
+/** Holds git right before it makes the branch of a thread that has its worktree, or renames it. */
+function hold(step: 'branchSpare' | 'renameWorktreeBranch'): {
+  readonly reached: Promise<void>;
+  readonly release: () => void;
+} {
+  const reached = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const real: (...args: never[]) => Promise<string> = GitService.prototype[step];
+  vi.spyOn(GitService.prototype, step).mockImplementation(async function (
+    this: GitService,
+    ...args: unknown[]
+  ) {
+    reached.resolve();
+    await gate.promise;
+    return real.apply(this, args as never[]);
+  });
+  return { reached: reached.promise, release: gate.resolve };
+}
 
 type Client = RpcClient<Contract>;
 
@@ -646,6 +667,88 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     expect(after?.pending?.text).toBe('Survive a restart');
   });
 
+  it('is ready once its branch is there, and its tool does not wait for that', async () => {
+    const branches = hold('branchSpare');
+    const { client } = await boot();
+    const seen = follow(client);
+    const project = await client.call('projects.add', { path: box.repo('held'), name: null });
+    const { thread } = await start(client, project.id, 'worktree', 'Please approve a health check');
+    await branches.reached;
+
+    // Git has not made the branch: the tool has the message all the same and asks its question.
+    await seen.thread(thread.id, (item) => item.state === 'waiting');
+    const during = await seen.workspace(thread.id, (item) => item.pending === null);
+    const folder = during.folder ?? '';
+    expect(box.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+    expect(during.state).toBe('preparing');
+    expect(isBeingMade(during)).toBe(false);
+    // What is written now waits behind the turn, not behind the branch.
+    await client.call('code.sendLater', {
+      threadId: thread.id,
+      text: 'And a test for it',
+      attachments: [],
+    });
+    const queued = await seen.thread(thread.id, (item) => item.queued.length === 1);
+    expect(queued.queued[0]?.text).toBe('And a test for it');
+    // Stop is for the turn: the copy the tool works in stays.
+    await client.call('code.stopPreparation', { threadId: thread.id, startNow: false });
+    await seen.thread(thread.id, (item) => item.state === 'idle');
+    expect(seen.workspaces.get(thread.id)?.state).toBe('preparing');
+    expect(existsSync(folder)).toBe(true);
+
+    branches.release();
+    await seen.workspace(thread.id, (item) => item.state === 'ready');
+    expect(box.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).not.toBe('HEAD');
+    // Whoever hears a ready thread's branch finds the folder on it.
+    const named = await seen.workspace(
+      thread.id,
+      (item) => item.state === 'ready' && item.branch?.startsWith('demo-') === true,
+    );
+    expect(box.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(named.branch);
+  });
+
+  it('counts what a turn changed when it ended before the branch had its name', async () => {
+    const naming = hold('renameWorktreeBranch');
+    const { client } = await boot();
+    const seen = follow(client);
+    const project = await client.call('projects.add', { path: box.repo('quick'), name: null });
+    const { thread } = await start(client, project.id, 'worktree', 'Please approve a draft');
+    await seen.thread(thread.id, (item) => item.state === 'waiting');
+    const folder = seen.workspaces.get(thread.id)?.folder ?? '';
+    // Git took the turn's first picture of the folder; then the tool leaves a file in it.
+    await seen.until(async () => {
+      const turns = await client.call('code.turns', { threadId: thread.id });
+      return turns.length === 1 ? turns : undefined;
+    }, 'the opening snapshot');
+    writeFileSync(join(folder, 'draft.txt'), 'a draft\n');
+    await client.call('sessions.interrupt', { threadId: thread.id });
+    const counted = await seen.workspace(thread.id, (item) => item.changes !== null);
+    expect(counted.changes?.files).toBe(1);
+    naming.release();
+    await seen.workspace(thread.id, (item) => item.state === 'ready');
+  });
+
+  it('goes on after a restart that came before its branch was there', async () => {
+    const branches = hold('branchSpare');
+    const first = await boot();
+    const seen = follow(first.client);
+    const project = await first.client.call('projects.add', { path: box.repo('cut'), name: null });
+    const { thread } = await start(first.client, project.id, 'worktree', 'Add a health check');
+    await branches.reached;
+    await seen.thread(thread.id, (item) => item.state === 'idle' && item.unread);
+    const stopping = first.kernel.stop();
+    branches.release();
+    await stopping;
+
+    const again = await boot(first.dataDir);
+    const after = (await again.client.call('code.workspaces')).find(
+      (workspace) => workspace.threadId === thread.id,
+    );
+    // Nothing failed and nothing is said of a branch nobody saw being made.
+    expect(after).toMatchObject({ state: 'ready', failure: null, branch: null });
+    expect(existsSync(after?.folder ?? '')).toBe(true);
+  });
+
   it('starts a thread in the worktree made ahead, and lets it go when the choice changes or the project goes', async () => {
     const { client } = await boot();
     const seen = follow(client);
@@ -672,7 +775,8 @@ describe('code over RPC', { timeout: 120_000 }, () => {
     expect(started.workspace).toMatchObject({ kind: 'worktree', state: 'preparing' });
     const ready = await seen.workspace(started.thread.id, (item) => item.state === 'ready');
     expect(ready.folder).toBe(spare);
-    expect(box.git(spare ?? '', 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(ready.branch);
+    // On a branch, whichever of its two names it has by now.
+    expect(box.git(spare ?? '', 'rev-parse', '--abbrev-ref', 'HEAD')).not.toBe('HEAD');
     const thread = await seen.thread(
       started.thread.id,
       (item) => item.state === 'idle' && item.unread,
