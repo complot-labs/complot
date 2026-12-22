@@ -449,11 +449,10 @@ function ThreadLine({
   // What it was asking when the app closed is asked again or answered here too, on its own card.
   const lapsed = thread.lapsed?.requestId ?? null;
   const ask = useAsk(thread.id, need === 'ask' ? (thread.pendingRequestId ?? lapsed) : null);
-  const couldNot = (error: unknown): void =>
-    toast({
-      text: s.couldNot(error instanceof Error ? error.message : String(error)),
-      tone: 'error',
-    });
+  const couldNot = (error: unknown): void => {
+    const text = s.couldNot(error instanceof Error ? error.message : String(error));
+    toast({ text, tone: 'error' });
+  };
   const { limits } = useUsage();
   const usage = limits?.find((entry) => entry.providerId === thread.providerId);
   const atLimit = usage?.state === 'reached' || usage?.refusal != null;
