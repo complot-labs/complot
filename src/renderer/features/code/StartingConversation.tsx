@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import type { Item } from '../../../shared/sessions';
+import { useSetting } from '../../lib/settings';
 import { Timeline, type TimelineRow, type TimelineRowInfo, WorkingRow } from '../thread';
 import { imageSource } from './images';
 import type { Starting } from './state';
@@ -28,6 +29,7 @@ export interface StartingConversationProps {
  * says work began. The thread's own conversation takes its place, with the same item in it.
  */
 export function StartingConversation({ begun, activity }: StartingConversationProps) {
+  const everyStep = useSetting('sessions.showSteps');
   const items = useMemo(() => [startedItem(begun)], [begun]);
   const renderRow = useCallback(
     (row: TimelineRow, info: TimelineRowInfo) =>
@@ -47,6 +49,7 @@ export function StartingConversation({ begun, activity }: StartingConversationPr
       threadId={begun.ids.itemId}
       items={items}
       running
+      foldSteps={!everyStep}
       renderRow={renderRow}
       imageSrc={(path) => imageSource(null, path)}
     />

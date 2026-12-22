@@ -57,9 +57,9 @@ export interface ModelControlProps {
    * ready tool, and picking another tool's model hands the conversation over.
    */
   readonly onHandOff?: ((pick: ProviderPick) => void) | undefined;
-  /** The pill: the picker opens clear of it, against its end. */
+  /** The pill: the picker opens clear of it, its end in line with the control's. */
   readonly anchor?: RefObject<Element | null>;
-  /** The anchor's edge the picker lines up with, when not its end. */
+  /** The control's edge the picker lines up with, when not its end. */
   readonly align?: 'start' | 'end';
   /** The type of the chip: the message box's row reads it in the type of names; a foot in `meta`. */
   readonly text?: 'ui' | 'meta';
@@ -139,7 +139,7 @@ export function ModelControl(props: ModelControlProps) {
     <Popover
       side={side}
       align={props.align ?? (props.anchor === undefined ? 'start' : 'end')}
-      {...(props.anchor === undefined ? {} : { anchor: props.anchor })}
+      {...(props.anchor === undefined ? {} : { clearOf: props.anchor })}
       // It stays in the page it belongs to (the main area), under the window's strip.
       boundary={props.anchor?.current?.closest('main') ?? null}
       open={open}
@@ -157,7 +157,7 @@ export function ModelControl(props: ModelControlProps) {
             tipOff={open}
             aria-label={props.adding.label}
             data-control="add-run"
-            icon="git-compare"
+            icon="layers"
             chevron={false}
           />
         ) : (
@@ -415,7 +415,10 @@ function ModelPicker({
         >
           {/* Beside the rail, the list says whose models it holds: no mark reads as one row's. */}
           {browsingName !== null && (
-            <div className="ui-menu-label composer-picker-tool">{browsingName}</div>
+            <div className="ui-menu-label composer-picker-tool">
+              {/* The same list for one more run of the request: its first line says so. */}
+              {adding === undefined ? browsingName : s.alsoRunOn(browsingName)}
+            </div>
           )}
           {modelNote !== null && model !== null && (
             <div className="ui-menu-label">{s.withNote(model.label, modelNote)}</div>

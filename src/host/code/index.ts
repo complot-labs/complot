@@ -76,8 +76,12 @@ export default defineDomain('code', {
     ctx.provide('code', {
       onTurn: (listener) => service.onTurn(listener),
       workspace: (id) => service.workspace(id),
+      startThread: ({ title, origin, ...params }) =>
+        origin === undefined
+          ? service.startThread(params)
+          : service.startThread(params, { title: title ?? null, origin }),
+      carry: (thread) => service.carry(thread),
       turns: (id) => service.turns(id),
-      startThread: (params) => service.startThread(params),
       recountChanges: (id) => service.recountChanges(id),
       leaveWorktree: (id, mergedHead) => service.leaveWorktree(id, mergedHead),
     });

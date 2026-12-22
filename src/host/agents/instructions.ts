@@ -25,6 +25,8 @@ export interface InstructionInput {
     readonly sites?: readonly { readonly name: string; readonly url: string }[];
     /** How the agent may spend money in its browser (`browser` only); absent: no buying tool. */
     readonly spending?: SpendingRule;
+    /** It may start threads in the person's projects (`host/goals`). */
+    readonly code?: boolean;
     /** Its level asks nothing (`shared/levels.ts`): nothing of the app waits for an Allow. */
     readonly asksNothing?: boolean;
   };
@@ -49,6 +51,8 @@ export interface TeamInput {
   readonly tools: boolean;
   /** How it gets a new agent: it creates it itself, or the person is asked first (default). */
   readonly creates?: 'itself' | 'ask';
+  /** It can hand the app a plan of several tasks (`host/goals`). */
+  readonly plans?: boolean;
 }
 
 /** The first line of an agent's instructions, short: what it is for. */
@@ -84,6 +88,11 @@ function teamSection(team: TeamInput): string[] {
     const server = appServerName('agents');
     rules.push(
       `- Your team tools are in ${server}. assign returns at once: the answer arrives later as your next message, naming the delegation, so never poll for it. Messages say what your agents do when that changed.`,
+      ...(team.plans === true
+        ? [
+            `- Two or more tasks for one goal, or any change to a project's code, are a plan (${appServerName('plan')}): call plan once with all of it. The app runs it and the person sees it; you check, decide and have the last word.`,
+          ]
+        : []),
       // Recorded with a real model: told only the line above, a chief asked to have
       // something remembered sent it with send_message, and no delegation existed.
       '- Anything you want an agent to do, however small (look something up, make something, remember something), is a task: hand it over with assign. Use send_message only to pass on news or a question that needs no work.',
@@ -91,7 +100,6 @@ function teamSection(team: TeamInput): string[] {
       // the person's verb for the tool's and sent a message.
       '- “Ask <agent> to …” or “have <agent> …” from the person is a task for that agent: assign it, never send_message.',
       '- To ask an agent for more on a task it answered (one more detail, a correction), call assign again with follow_up: true.',
-      '- read_agent reads what an agent did, when you need more than its answer.',
       '- When you brief, tidy with remove_ended what clearly has no use any more (the person said stop, the event is over, a one-time thing is done), and say in one line what you removed.',
       '- When an agent on your task waits on the person: answer_question gives a plain answer they already told you. Approvals are never yours to give (opening a site, sending, deleting, spending): tell the person what it waits for.',
       itself
@@ -241,6 +249,11 @@ export function composeInstructions(input: InstructionInput): string {
       leads
         ? `- Other agents (${appServerName('agents')}): list_agents shows who else works here. Anything you want one of them to do goes through assign. Send only what they need.`
         : `- Other agents (${appServerName('agents')}): list_agents shows who else works here; send_message (to, text) asks one of them for something. Send only what they need.`,
+    );
+  }
+  if (tools.code === true) {
+    how.push(
+      `- Code (${appServerName('code')}): a change to a project of the person's is a thread of Code (work_in_code), one per piece of work.`,
     );
   }
   if (tools.apps.length > 0) {

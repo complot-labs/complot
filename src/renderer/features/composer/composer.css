@@ -23,6 +23,13 @@
     container: composer / inline-size;
     /* How the pill answers: softly after the pointer, at once after a key. */
     --pill-in: var(--dur-1);
+    /*
+     * The pill's one left edge: where the glyph of its first control stands. Whatever has a line
+     * to itself (the text, the tiles, the reason of a refusal) starts there, and so does the
+     * strip under the pill, so the eye runs down one line. It is also the tiles' distance from
+     * the top, which leaves their corner concentric with the pill's.
+     */
+    --pill-edge: calc(var(--pill-inset) + (var(--h-control-sm) - var(--icon)) / 2);
   }
 
   /*
@@ -286,107 +293,34 @@
   /*
    * ── What the message attaches: a row of its own above the text (Attached.tsx) ──
    * It starts at the text's left edge (each shape below gives it the editor's own inset) and
-   * wraps with one gap. A picture, or a clip's frame, is a square tile of 64 px cut to cover it,
-   * with the kit's small radius: the size it keeps once sent (the thread's `.th-thumb`). Any
-   * other file is the compact chip of the text, centred on the tiles' height.
+   * wraps with one gap. The tiles are the kit's (styles/ui/tile.css), the size and shape they
+   * keep once sent. Their corner is the pill's less the air between them, so the two agree.
    */
   .composer-attached {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-6);
+    gap: var(--space-8);
     min-width: 0;
-    padding: var(--space-12) var(--space-6) 0;
+    padding: var(--pill-edge) var(--pill-edge) 0;
   }
-  /* A message taken up again: said on a line of its own over what it attaches, with the way out. */
+  /*
+   * A message taken up again (editing.ts): the pill says so on its first line, from its own left
+   * edge, and the cross that lets it go stands over Send, which is the other way to end it.
+   */
   .composer-editing {
     display: flex;
     flex: 0 0 100%;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-6);
+    height: var(--h-control-xs);
+    margin-top: calc(-1 * var(--space-6));
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     user-select: none;
-  }
-  .composer-tile {
-    position: relative;
-    flex: none;
-    width: calc(var(--space-32) * 2);
-    height: calc(var(--space-32) * 2);
-  }
-  .composer-tile-face {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    border-radius: var(--r-sm);
-    background: var(--fill-1);
-    cursor: zoom-in;
-    & > img {
-      display: block;
-      grid-area: 1 / 1;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    /* Its edge over the picture: a dark picture on the dark pill still has a shape. */
-    &::after {
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      box-shadow: inset 0 0 0 var(--hair) var(--line);
-      content: "";
-      pointer-events: none;
-    }
-    .composer-tile[data-clip] > & {
-      cursor: default;
-    }
-  }
-  /* A clip's frame: the mark that says it plays. */
-  .composer-tile-play {
-    display: grid;
-    grid-area: 1 / 1;
-    place-items: center;
-    width: var(--h-control-xs);
-    height: var(--h-control-xs);
-    border-radius: var(--r-full);
-    background: color-mix(in srgb, var(--bg-raised) 80%, transparent);
-    color: var(--text);
-  }
-  /* The cross on the top right corner: under the pointer, or while the tile has the keyboard's focus. */
-  .composer-tile-remove {
-    position: absolute;
-    top: var(--space-4);
-    right: var(--space-4);
-    display: grid;
-    place-items: center;
-    width: var(--icon-lg);
-    height: var(--icon-lg);
-    border-radius: var(--r-full);
-    background: color-mix(in srgb, var(--bg-raised) 80%, transparent);
-    color: var(--text);
-    opacity: 0;
-    cursor: default;
-    /* Drawn at 20 px, taken at 24. */
-    &::before {
-      position: absolute;
-      inset: calc(-1 * var(--space-2));
-      border-radius: inherit;
-      content: "";
-    }
-    .composer-tile:has(:focus-visible) > & {
-      opacity: 1;
-    }
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .composer-tile-remove:hover {
-      background: var(--bg-raised);
-    }
-    .composer-tile:hover > .composer-tile-remove {
-      opacity: 1;
+    & > .ui-btn {
+      margin-inline: auto
+        calc(var(--pill-inset) + (var(--h-control-sm) - var(--h-control-xs)) / 2 - var(--pill-edge));
     }
   }
 
@@ -410,8 +344,9 @@
    * The whole chat takes them: the conversation and the composer, under the header. One veil
    * covers that region while they are over it. It is material: it cuts in and out at once, and
    * what is behind it is blurred and dimmed through one filter on this one element; nothing
-   * under it changes its own opacity, so the window's backdrop never shows through the words. A
-   * thin line of the accent runs round the region, concentric with its corners, and one pill in
+   * under it changes its own opacity, so the window's backdrop never shows through the words. The
+   * blur is light: what is behind stays a shape the person knows, a step back. A thin line of the
+   * accent runs round the region, concentric with its corners, and one pill in
    * the accent says what a drop does; only the pill arrives. The veil is also what the drop
    * lands on, so nothing under it (the floating Environment) takes the drag away from the chat.
    */
@@ -423,7 +358,7 @@
     display: grid;
     place-items: center;
     contain: strict;
-    background: color-mix(in srgb, var(--bg-surface) var(--glass-tint), transparent);
+    background: color-mix(in srgb, var(--bg-surface) var(--drop-veil-tint), transparent);
     /* The line, a card's gap inside the region: its radius is the card's less that gap. */
     &::before {
       position: absolute;
@@ -518,7 +453,7 @@
 
     & .composer-editor {
       grid-area: text;
-      padding: var(--space-16) var(--space-16) var(--space-4);
+      padding: var(--pill-text-top, var(--space-16)) var(--pill-edge) var(--space-4);
       /* A new thread's bigger size (below) settles over the travel down, on its curve. */
       transition:
         min-height var(--th-dock-dur) var(--ease-move),
@@ -526,12 +461,12 @@
         line-height var(--th-dock-dur) var(--ease-move),
         padding var(--th-dock-dur) var(--ease-move);
       &[data-empty]::before {
-        inset-inline: var(--space-16);
+        inset-inline: var(--pill-edge);
       }
     }
     & .composer-note {
       grid-area: note;
-      padding-inline: var(--space-16);
+      padding-inline: var(--pill-edge);
     }
     & .composer-add {
       grid-area: add;
@@ -561,12 +496,17 @@
   }
   .th-stage[data-empty] .composer[data-presentation="card"] .composer-editor {
     --composer-big-line: round(calc(var(--type-prose-line) * 12 / 11), 2px);
-    min-height: calc(var(--composer-big-line) * 2 + var(--space-20) + var(--space-8));
-    padding: var(--space-20) var(--space-20) var(--space-8);
+    min-height: calc(
+      var(--composer-big-line) *
+      var(--pill-rest-lines, 2) +
+      var(--pill-text-top, var(--space-20)) +
+      var(--space-8)
+    );
+    padding: var(--pill-text-top, var(--space-20)) var(--pill-edge) var(--space-8);
     font-size: round(calc(var(--type-prose) * 8 / 7), 0.5px);
     line-height: var(--composer-big-line);
     &[data-empty]::before {
-      inset-inline: var(--space-20);
+      inset-inline: var(--pill-edge);
     }
   }
   /* The model reads first in the row: its name in the medium weight, its effort in the second ink. */
@@ -633,7 +573,9 @@
    * ── Send: a 28 px accent circle ────────────────────────────────────────
    * Awake when there is something to send: the accent, lit from above like the pill it sits
    * in, and its arrow rises into place as it wakes. Asleep otherwise: the quiet fill and a quiet
-   * arrow. Nothing glows around it. One button through both, so the change is seen.
+   * arrow. Nothing glows around it. While a turn runs it is Stop, in the quiet fill with the
+   * square in the first ink: the accent says "go", and is back the moment there is something to
+   * send. One button through all of it, so the change is seen.
    */
   .composer-send {
     position: relative;
@@ -651,8 +593,16 @@
       color var(--dur-1) var(--ease-out),
       scale var(--dur-1) var(--ease-out);
 
-    &:not(:disabled) > svg {
+    &:not(:disabled) > :is(svg, .composer-send-face[data-face="send"][data-on="true"]) {
       animation: composer-send-wake var(--dur-1) var(--ease-out);
+    }
+    & > * {
+      grid-area: 1 / 1;
+    }
+    /* Stop is a step away from asleep: a fuller fill, and the square at full strength. */
+    &[data-kind="stop"] {
+      background: var(--fill-3);
+      color: var(--text);
     }
     &:active {
       scale: calc(1 - 0.03 * var(--move));
@@ -670,6 +620,42 @@
     }
     & > .ui-spinner {
       color: inherit;
+    }
+  }
+  /*
+   * The signs of the button, one over the other: the one that is on is in its place, the others
+   * are out of it, each on the side it goes to. The arrow leaves upward, as the message does; the
+   * square grows from the middle.
+   */
+  .composer-send-face {
+    display: grid;
+    place-items: center;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      translate var(--dur-2) var(--ease-out),
+      scale var(--dur-2) var(--ease-out);
+    &[data-on="false"] {
+      opacity: 0;
+    }
+    &[data-face="send"][data-on="false"] {
+      translate: 0 calc(-1 * var(--space-6) * var(--move));
+    }
+    &[data-face="stop"][data-on="false"] {
+      scale: calc(1 - 0.5 * var(--move));
+    }
+    /*
+     * A send that takes a moment (most take none that is seen): the arrow holds, then gives way
+     * to the sign of work.
+     */
+    &[data-face="send"][data-sending] {
+      opacity: 0;
+      transition-delay: calc(var(--dur-4) * 1.3);
+    }
+    &[data-face="sending"] {
+      transition: opacity var(--dur-1) var(--ease-out) calc(var(--dur-4) * 1.3);
+      @starting-style {
+        opacity: 0;
+      }
     }
   }
   @keyframes composer-send-wake {
@@ -705,6 +691,9 @@
       background-color: color-mix(in srgb, var(--accent) 88%, var(--on-accent));
       transition-duration: var(--dur-0), var(--dur-0), var(--dur-1);
     }
+    .composer-send[data-kind="stop"]:hover {
+      background: color-mix(in srgb, var(--text) 18%, transparent);
+    }
     .composer-send-split > .composer-send:hover {
       background: color-mix(in srgb, var(--on-accent) 10%, transparent);
     }
@@ -725,10 +714,11 @@
 
   /*
    * ── The @ and / menus: they belong to the editor, which keeps the focus ──
-   * They open over the thread (a picture, a playing clip): the pill's dense body, so nothing
+   * They, and the menus of the pill's own controls, open over the thread (a picture, a playing
+   * clip) or over the strip and the suggestions of a new one: the pill's dense body, so nothing
    * behind them shows through their rows. The list ends on a whole row (TriggerMenu).
    */
-  .ui-glass.ui-menu.composer-trigger {
+  .ui-glass:is(.composer-trigger, .composer-add-menu, .composer-foot-menu, .composer-picker) {
     --glass-paint: var(--glass-body-dialog);
   }
   .ui-menu.composer-trigger {
@@ -992,20 +982,15 @@
 
   /*
    * ── Where the row of what is attached stands, in each shape ────────────
-   * Above the text, from the text's own left edge. In the card it is a row of its own over the
-   * text; on the line it sits over the text and what follows it, the add column staying at the
-   * last line; in the bare pill it takes the text's column and what follows it, and the field
-   * row moves down one.
+   * Over everything else, from the pill's own left edge, its first tile set into the corner. The
+   * text under it needs less air above than it has alone.
    */
   .composer[data-presentation="card"] .composer-attached {
     grid-area: row;
-    padding: var(--space-16) var(--space-16) 0;
   }
-  .composer[data-presentation="card"][data-shape="line"] .composer-attached {
-    padding: var(--space-12) var(--space-6) 0;
-  }
-  .th-stage[data-empty] .composer[data-presentation="card"] .composer-attached {
-    padding: var(--space-20) var(--space-20) 0;
+  .composer-card[data-attached] {
+    --pill-text-top: var(--space-12);
+    --pill-rest-lines: 1;
   }
   .composer[data-presentation="card"]:not([data-shape]) > .composer-card[data-attached] {
     grid-template-rows: auto auto auto auto;
@@ -1018,14 +1003,14 @@
   .composer[data-presentation="card"][data-shape="line"] > .composer-card[data-attached] {
     grid-template-rows: auto auto auto;
     grid-template-areas:
-      ". row row row"
+      "row row row row"
       "add text foot end"
       "note note note note";
   }
   .composer[data-presentation="pill"] > .composer-card[data-attached] {
     & > .composer-attached {
       grid-row: 1;
-      grid-column: 2 / -1;
+      grid-column: 1 / -1;
     }
     & > .composer-editor,
     & > .composer-row > .composer-add,

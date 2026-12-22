@@ -12,7 +12,7 @@
 import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './code-groups';
 import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
-import type { Attachment, DrawnIds, ProviderId, Thread } from './sessions';
+import type { Attachment, DrawnIds, MessageOrigin, ProviderId, Thread } from './sessions';
 import { flag, type SettingSpec, text } from './setting';
 import { controlsByTool } from './tool-values';
 
@@ -58,6 +58,8 @@ export interface PendingMessage {
   readonly attachments: readonly Attachment[];
   /** The ids the window drew it under as it was sent: it takes them when it goes to the tool. */
   readonly drawn?: DrawnIds;
+  /** An agent wrote it, not the person. Absent: the person. */
+  readonly origin?: MessageOrigin;
   /**
    * Messages written while the copy was being made: they wait behind the
    * first one, in order, as queued messages do. Absent: none.

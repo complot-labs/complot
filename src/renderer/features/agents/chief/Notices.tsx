@@ -43,6 +43,8 @@ export const TEAM_NOTICES: readonly string[] = [
   'briefing',
   'checkIn',
   'agentMade',
+  'goal',
+  'codeWork',
   'draft',
   'nudge',
 ];

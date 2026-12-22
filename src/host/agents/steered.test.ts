@@ -213,3 +213,33 @@ describe('what a turn goes on with', () => {
     expect(await steered.level('t', 'free')).toBe('guided');
   });
 });
+
+describe('what goes on with work already asked for', () => {
+  const said = (turnId: string, origin: MessageOrigin | null): ItemOp =>
+    ({ op: 'add', item: { kind: 'user', turnId, origin } }) as unknown as ItemOp;
+
+  it('a plan wakes the chief at the level it was asked at, the strictest when that is lost', async () => {
+    const turns = new SteeredTurns({ levelOf: async () => 'ask', items: () => [] });
+    turns.made('plan-1', 'guided');
+    turns.itemsChanged('main', [said('t1', { kind: 'goal', goalId: 'plan-1', step: 'check' })]);
+    expect(await turns.level('main', 'free')).toBe('guided');
+    turns.itemsChanged('main', [said('t2', { kind: 'goal', goalId: 'plan-2', step: 'end' })]);
+    expect(await turns.level('main', 'free')).toBe('ask');
+    turns.itemsChanged('main', [said('t3', null)]);
+    expect(await turns.level('main', 'free')).toBe('free');
+  });
+
+  it('what Code sends back keeps the level of the turn that started it', async () => {
+    const turns = new SteeredTurns({ levelOf: async () => 'ask', items: () => [] });
+    const asked: MessageOrigin = {
+      kind: 'agent',
+      agentId: 'a',
+      name: 'A',
+      about: { kind: 'message', id: 'm', direction: 'message' },
+    };
+    turns.made('m', 'guided');
+    turns.itemsChanged('main', [said('t1', asked)]);
+    turns.itemsChanged('main', [said('t2', { kind: 'code', workId: 'w', said: 'Done' })]);
+    expect(await turns.level('main', 'free')).toBe('guided');
+  });
+});

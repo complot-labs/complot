@@ -30,12 +30,15 @@ import { MOTION } from '../../styles/motion';
 import { Button } from '../../ui/Button';
 import { cx } from '../../ui/cx';
 import { toast } from '../../ui/Toast';
+import { keepTile } from '../../ui/tile-memory';
 import { ComposerSignIn, SignInOr } from '../accounts';
 import { ImageViewer } from '../thread/ProseImage';
 import { Attached } from './Attached';
 import {
   baseName,
+  clipLength,
   type Incoming,
+  type IncomingKind,
   kindOf,
   LIMITS,
   MEDIA_ACCEPT,
@@ -44,6 +47,7 @@ import {
   pictureOf,
   planAttachments,
   type RefusalReason,
+  tileOf,
 } from './attachments';
 import { notReadyWords } from './blocked';
 import { ChipBody } from './Chip';
@@ -95,6 +99,7 @@ import { composerStrings } from './strings';
 import { itemCount, rowId, type TriggerItems, TriggerMenu } from './TriggerMenu';
 import { makeClipPreview, makeThumbnail } from './thumbnail';
 import type {
+  Arrival,
   AttachSource,
   ComposerChip,
   ComposerCommand,
@@ -349,6 +354,9 @@ export function Composer(props: ComposerProps) {
     attachedNow.current = next;
     setAttachedState(next);
   }, []);
+  /** What was just handed over and is still being read (`Attached`), and which of it was taken back. */
+  const [arrivals, setArrivals] = useState<readonly Arrival[]>([]);
+  const takenBack = useRef(new Set<string>());
   /** A message taken up again: what the box gives back after it, and what its send rewrites. */
   const [edit, setEditState] = useState<DraftEdit | null>(null);
   const editNow = useRef<DraftEdit | null>(null);
@@ -642,7 +650,13 @@ export function Composer(props: ComposerProps) {
   const removeAttached = useCallback(
     (id: string): void => {
       const next = attachedNow.current.filter((chip) => chip.id !== id);
-      if (next.length === attachedNow.current.length) return;
+      if (next.length === attachedNow.current.length) {
+        // Still being read: its tile goes now, and what is read of it is let go when it comes.
+        takenBack.current.add(id);
+        setArrivals((now) => now.filter((entry) => entry.id !== id));
+        core.current?.focus();
+        return;
+      }
       changeAttached(next);
       const url = wholes.current.get(id);
       if (url !== undefined) URL.revokeObjectURL(url);
@@ -676,57 +690,76 @@ export function Composer(props: ComposerProps) {
       refuse(reason, name);
     }
     if (plan.accepted.length === 0) return;
-    setStoring((n) => n + plan.accepted.length);
-    const chips: ComposerChip[] = [];
-    try {
-      for (const { item, kind } of plan.accepted) {
-        if (kind !== 'image') {
-          const path = item.path ?? '';
-          const id = newChipId();
-          // A picture too large to go as one goes as its path, and its chip still shows it.
-          const picture =
-            kind === 'file' && kindOf(item) === 'image' ? await makeThumbnail(item.file) : null;
-          if (picture !== null) wholes.current.set(id, URL.createObjectURL(item.file));
-          chips.push({
-            kind: 'file',
-            id,
-            path,
-            name: baseName(path) || item.name,
-            folder: kind === 'folder',
-            // A clip: a frame of it and its length on the chip; it is sent as its path.
-            ...(kind === 'video' ? { clip: await makeClipPreview(item.file) } : {}),
-            ...(picture === null ? {} : { thumb: picture }),
-          });
-          continue;
-        }
-        const name = pastedImageName(item.type, item.name);
-        try {
-          // A picture that cannot be read is not attached (nor kept): one short line says so.
-          const shown = await makeThumbnail(item.file);
-          if (shown === null) {
-            say(s.imageUnreadable(name));
-            continue;
-          }
-          const stored =
-            item.path === null
-              ? await source.storeImage(item.file, name)
-              : { path: item.path, name };
-          const id = newChipId();
-          wholes.current.set(id, URL.createObjectURL(item.file));
-          chips.push({ kind: 'image', id, path: stored.path, name: stored.name, thumb: shown });
-        } catch (error) {
-          say(s.imageFailed(name, messageOf(error)));
-        }
+    // Every one has its tile at once, a picture straight from its file; then each is read, one
+    // after another, and becomes a chip of the message in the place it already has.
+    const coming = plan.accepted.map(({ item, kind }) => {
+      const id = newChipId();
+      const picture = kindOf(item) === 'image';
+      if (picture) wholes.current.set(id, URL.createObjectURL(item.file));
+      const arrival: Arrival = {
+        id,
+        owner,
+        name: kind === 'image' ? pastedImageName(item.type, item.name) : item.name,
+        kind: picture ? 'picture' : kind === 'video' ? 'clip' : kind === 'folder' ? kind : 'file',
+        src: picture ? (wholes.current.get(id) ?? null) : null,
+      };
+      return { item, kind, id, arrival };
+    });
+    setStoring((n) => n + coming.length);
+    setArrivals((now) => [...now, ...coming.map(({ arrival }) => arrival)]);
+    for (const { item, kind, id, arrival } of coming) {
+      let chip: ComposerChip | null = null;
+      try {
+        chip = await chipOf(id, item, kind, arrival.name, source);
+      } catch (error) {
+        say(s.imageFailed(arrival.name, messageOf(error)));
       }
-    } finally {
-      setStoring((n) => n - plan.accepted.length);
+      // Taken back while it was read, or the person went to another thread: it is no one's.
+      const wanted = !takenBack.current.delete(id) && thread.current === owner;
+      if (chip !== null && wanted) {
+        // Kept for the sent message: its tile is this one, there as soon as the message is.
+        const src = tileOf(chip);
+        const seconds = chip.kind === 'file' ? (chip.clip?.seconds ?? null) : null;
+        if (src !== null && (chip.kind === 'image' || chip.kind === 'file')) {
+          keepTile(chip.path, { src, length: seconds === null ? null : clipLength(seconds) });
+        }
+        changeAttached([...attachedNow.current, chip]);
+      } else release(id);
+      setArrivals((now) => now.filter((entry) => entry.id !== id));
+      setStoring((n) => n - 1);
     }
-    // The person moved to another thread while a picture was stored: it is not that thread's to receive.
-    if (thread.current === owner && chips.length > 0) {
-      changeAttached([...attachedNow.current, ...chips]);
-      return;
+  };
+
+  /** What one accepted file becomes; `null`, and one short line, for a picture that cannot be read. */
+  const chipOf = async (
+    id: string,
+    item: Incoming & { readonly file: File },
+    kind: IncomingKind,
+    name: string,
+    source: AttachSource,
+  ): Promise<ComposerChip | null> => {
+    // A picture too large to go as one goes as its path, and its chip still shows it.
+    const thumb = kindOf(item) === 'image' ? await makeThumbnail(item.file) : null;
+    if (kind === 'image') {
+      if (thumb === null) {
+        say(s.imageUnreadable(name));
+        return null;
+      }
+      const stored =
+        item.path === null ? await source.storeImage(item.file, name) : { path: item.path, name };
+      return { kind: 'image', id, path: stored.path, name: stored.name, thumb };
     }
-    for (const chip of chips) release(chip.id);
+    const path = item.path ?? '';
+    return {
+      kind: 'file',
+      id,
+      path,
+      name: baseName(path) || name,
+      folder: kind === 'folder',
+      // A clip: a frame of it and its length on the chip; it is sent as its path.
+      ...(kind === 'video' ? { clip: await makeClipPreview(item.file) } : {}),
+      ...(thumb === null ? {} : { thumb }),
+    };
   };
   const attachNow = useRef(attachAll);
   attachNow.current = attachAll;
@@ -1177,6 +1210,8 @@ export function Composer(props: ComposerProps) {
   const access = line ? splitControls(controls).access : [];
   const inPill = line ? controls.filter((control) => control.role !== 'access') : controls;
 
+  const arriving = arrivals.filter((entry) => entry.owner === threadId);
+
   return (
     <div
       ref={whole}
@@ -1190,13 +1225,14 @@ export function Composer(props: ComposerProps) {
         ref={card}
         className="composer-card ui-glass"
         data-drop={dropping ? '' : undefined}
-        data-attached={attached.length > 0 || edit !== null ? '' : undefined}
+        data-attached={attached.length > 0 || arriving.length > 0 || edit !== null ? '' : undefined}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
         <Attached
           chips={attached}
+          arriving={arriving}
           onRemove={removeAttached}
           onView={viewChip}
           onStopEditing={edit === null ? undefined : dropEdit}
@@ -1237,7 +1273,7 @@ export function Composer(props: ComposerProps) {
           onAttach={images ? () => openPicker(imageInput) : undefined}
           plus={{
             editor: editorRoot,
-            anchor: whole,
+            anchor: card,
             onAttachFiles: hasAttach ? () => openPicker(fileInput) : undefined,
             onMention: props.files === undefined ? undefined : whenBack(() => addText('@')),
             onCommands:
@@ -1256,7 +1292,13 @@ export function Composer(props: ComposerProps) {
                 {microphone}
                 <SendButton
                   kind={kind}
-                  working={sending || storing > 0}
+                  stoppable={
+                    (state === 'running' || state === 'waiting') &&
+                    can(provider, 'interrupt') &&
+                    props.onStop !== undefined
+                  }
+                  working={sending}
+                  held={storing > 0}
                   onSend={submit}
                   onStop={stop}
                 />
@@ -1267,7 +1309,7 @@ export function Composer(props: ComposerProps) {
       </div>
       <TriggerMenu
         id={menuId}
-        anchor={whole}
+        anchor={card}
         items={items}
         providerId={scope.provider.id}
         active={activeRow}

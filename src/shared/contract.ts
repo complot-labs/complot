@@ -31,6 +31,7 @@ export type Contract = {
   checks: import('./checks').ChecksDomain;
   preview: import('./preview').PreviewDomain;
   work: import('./work').WorkDomain;
+  goals: import('./goals').GoalsDomain;
 };
 
 export type DomainName = keyof Contract;

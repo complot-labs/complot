@@ -6,7 +6,9 @@
  * may itself be stricter than the sender's own.
  *
  * What only comes back (a reply, a task's answer, the person's late answer to an ask) asks for
- * nothing new: its turn goes on with the work before it, at that work's level.
+ * nothing new: its turn goes on with the work before it, at that work's level. So does what a
+ * thread of Code made for the agent. A plan that wakes the chief works at the level the plan was
+ * asked at (`host/goals`), however long ago that was.
  */
 import type { PolicyMode } from '../../shared/browser';
 import type { Item, ItemOp, MessageOrigin } from '../../shared/sessions';
@@ -29,6 +31,8 @@ function requestOf(origin: MessageOrigin | null): AgentRequest | null {
       ? null
       : { agentId: origin.agentId, id: origin.messageId ?? origin.agentId };
   }
+  // Kept with the plan and said again before each wake; without it, the strictest.
+  if (origin?.kind === 'goal') return { agentId: '', id: origin.goalId };
   if (origin?.kind !== 'agent') return null;
   const about = origin.about ?? null;
   if (about !== null && about.direction !== 'message' && about.direction !== 'task') return null;
@@ -37,7 +41,11 @@ function requestOf(origin: MessageOrigin | null): AgentRequest | null {
 
 /** A message that brings something back: its turn goes on with the work before it. */
 function goesOn(origin: MessageOrigin | null): boolean {
-  return origin?.kind === 'answer' || (origin?.kind === 'agent' && requestOf(origin) === null);
+  return (
+    origin?.kind === 'answer' ||
+    origin?.kind === 'code' ||
+    (origin?.kind === 'agent' && requestOf(origin) === null)
+  );
 }
 
 export class SteeredTurns {

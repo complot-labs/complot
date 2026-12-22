@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, AttentionItem, Room, RoomMessage } from '../../../../shared/agents';
+import { ownWords } from '../../../../shared/own-words';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Button } from '../../../ui/Button';
@@ -180,6 +181,8 @@ function MessageRow({
   const marks = { 'data-start': starts ? '' : undefined, 'data-end': ends ? '' : undefined };
 
   if (message.agentId === null) {
+    // The names that open the message are for the tools: the tiles above say them.
+    const words = ownWords(message.text, message.attachments);
     return (
       <div className="ab-row ab-person" data-message={message.id} {...marks}>
         {quoted !== undefined && <Quote message={quoted} state={state} />}
@@ -188,10 +191,10 @@ function MessageRow({
             <UserAttachments attachments={message.attachments} />
           )}
           <div className="th-user-line">
-            {message.text !== '' && (
+            {words !== '' && (
               <div className="th-user-bubble">
                 <div className="th-user-text">
-                  {partsOf(message.text, members).map((part, index) =>
+                  {partsOf(words, members).map((part, index) =>
                     part.mention === null ? (
                       // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text never reorder
                       <span key={index}>{part.text}</span>

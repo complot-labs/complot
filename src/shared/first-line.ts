@@ -1,4 +1,7 @@
 /** The first words of a message, as they name a thread until its title is written. */
+import type { Language } from './i18n';
+import { subjectOf } from './own-words';
+import type { Attachment } from './sessions';
 
 export function firstLine(text: string): string {
   for (const line of text.split(/\r?\n/)) {
@@ -18,6 +21,10 @@ export function clip(text: string, max: number): string {
 }
 
 /** What a thread is called from its first message on. */
-export function namedByMessage(text: string): string {
-  return clip(firstLine(text), 60);
+export function namedByMessage(
+  text: string,
+  attachments: readonly Attachment[] | undefined,
+  language: Language,
+): string {
+  return clip(firstLine(subjectOf(text, attachments, language)), 60);
 }

@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../../../node/log';
 import { clip, namedByMessage } from '../../../shared/first-line';
+import { isNameless } from '../../../shared/own-words';
 import { panelToolOf } from '../../../shared/panel/words';
 import { RpcError } from '../../../shared/rpc/errors';
 import type {
@@ -238,6 +239,8 @@ export function isUnattended(origin: MessageOrigin | null | undefined): boolean 
     case 'greeting':
     case 'presence':
     case 'agent':
+    case 'goal':
+    case 'code':
       return true;
     case 'room':
       return origin.agentId !== null;
@@ -1578,12 +1581,16 @@ export class SessionEngine {
     record.state = 'running';
     record.pendingRequestId = null;
     record.updatedAt = now;
-    // The first message names a thread until its title is written; a fork's first one too.
+    // The first message names a thread until its title is written; a fork's first one too. One of
+    // pictures alone gives it a stand-in, which the first words that follow replace.
     if (
       record.titleSource === 'placeholder' &&
-      (record.title === '' || !this.#store.hasOtherTurn(threadId, turn.id))
+      (record.title === '' ||
+        isNameless(record.title) ||
+        !this.#store.hasOtherTurn(threadId, turn.id))
     ) {
-      record.title = namedByMessage(input.text);
+      const language = this.#o.setting('general.language') === 'es' ? 'es' : 'en';
+      record.title = namedByMessage(input.text, input.attachments, language);
     }
     this.#store.saveThread(record);
     this.#emitThread(threadId, record);

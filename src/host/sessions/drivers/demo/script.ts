@@ -129,6 +129,11 @@ export function saidAfterCall(
     // The task's card names the agent and the task: handing it on adds no sentence.
     case 'assign':
       return '';
+    // The plan is drawn where it was made, and says what changed in it.
+    case 'plan':
+    case 'change_plan':
+    case 'work_in_code':
+      return '';
     // The new agent's card names it, its role and its way in: making it adds no sentence.
     case 'create_agent':
       return '';
@@ -189,14 +194,41 @@ export function saidAfterCall(
 
 /** A `say` line: what the demo answers, word for word (a picture's run says what it found). */
 const SAY = /^\s*say\s+(.+?)\s*$/;
+/** `wait 4000 ms`, `write src/a.ts 30 lines`, `fail with <words>`: a turn of a plan, played whole. */
+const WAIT = /^\s*wait\s+(\d+)\s+ms\s*$/;
+const WRITE = /^\s*write\s+(\S+)\s+(\d+)\s+lines\s*$/;
+const FAIL = /^\s*fail\s+with\s+(.+?)\s*$/;
 
-/** The `call` and `say` lines of a prompt, as steps. */
+/** The `call`, `say`, `wait`, `write` and `fail` lines of a prompt, as steps; `\n` in `say` is a line break. */
 export function callSteps(prompt: string): Step[] {
   const steps: Step[] = [];
   for (const line of prompt.split(/\r?\n/)) {
     const said = SAY.exec(line);
     if (said !== null) {
-      steps.push({ type: 'text', text: said[1] ?? '' });
+      steps.push({ type: 'text', text: (said[1] ?? '').replaceAll('\\n', '\n') });
+      continue;
+    }
+    const wait = WAIT.exec(line);
+    if (wait !== null) {
+      steps.push({ type: 'pause', ms: Number(wait[1]) });
+      continue;
+    }
+    const failed = FAIL.exec(line);
+    if (failed !== null) {
+      steps.push({ type: 'fail', error: failed[1] ?? '' });
+      continue;
+    }
+    const wrote = WRITE.exec(line);
+    if (wrote !== null) {
+      const lines = Array.from(
+        { length: Number(wrote[2]) },
+        (_, at) => `export const line${at + 1} = ${at + 1};`,
+      );
+      steps.push(
+        make(`write-${steps.length + 1}`, wrote[1] ?? '', () =>
+          Buffer.from(`${lines.join('\n')}\n`),
+        ),
+      );
       continue;
     }
     const match = CALL.exec(line);

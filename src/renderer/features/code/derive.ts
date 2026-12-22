@@ -4,6 +4,7 @@
  */
 import type { ThreadWorkspace } from '../../../shared/code';
 import type { PullRequestSummary } from '../../../shared/hosting';
+import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
 import type { Thread } from '../../../shared/sessions';
 import type { CodeData, PullRequestGlyph, View } from './state';
@@ -55,8 +56,11 @@ export function titleOf(
 ): string {
   const title = thread.title.trim();
   if (title !== '') return title;
-  const pending = (workspace?.pending?.text ?? '').trim().split('\n')[0]?.trim() ?? '';
-  return pending === '' ? placeholder : pending.slice(0, TITLE_MAX);
+  // Its words, never the names of what it attaches: of pictures alone it is not named here.
+  const message = workspace?.pending ?? null;
+  const words = message === null ? '' : ownWords(message.text, message.attachments);
+  const line = words.trim().split('\n')[0]?.trim() ?? '';
+  return line === '' ? placeholder : line.slice(0, TITLE_MAX);
 }
 
 export function projectIdOf(thread: Thread, workspace: ThreadWorkspace | undefined): string | null {

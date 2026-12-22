@@ -48,7 +48,7 @@ import {
 import { parseDraft } from '../composer/editor/draft';
 import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued, stillWaits } from '../composer/host-queue';
-import { EnvironmentCards } from '../environment';
+import { EnvironmentCards, useEnvironmentShown } from '../environment';
 import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } from '../limits';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
@@ -70,6 +70,7 @@ import {
   SubagentsChip,
   ThreadStage,
   type ThreadSuggestion,
+  WaitingChip,
 } from '../thread';
 import { useMediaActions } from '../thread/media/actions';
 import { resetSaid, UsageWarning, useUsage } from '../usage';
@@ -753,6 +754,7 @@ function Screen({ current }: { readonly current: View }) {
 
   // From Send until the tool answers, the row under the first message lists the start's steps.
   const startRows = useStartRows(thread, workspace, items, busy);
+  const environmentShown = useEnvironmentShown();
   // A folder that was gone is made again inside the turn: its working line says so meanwhile.
   const making =
     workspace?.state === 'ready' && workspace.step !== null
@@ -761,14 +763,6 @@ function Screen({ current }: { readonly current: View }) {
 
   // The reset a notice of the last turn writes: the usage chip beside the pill does not repeat it.
   const said = useMemo(() => resetSaid(items), [items]);
-
-  const since = useMemo(() => {
-    for (let at = items.length - 1; at >= 0; at--) {
-      const item = items[at];
-      if (item?.kind === 'user') return item.at;
-    }
-    return null;
-  }, [items]);
 
   const lastTurnId = useMemo(() => {
     for (let at = items.length - 1; at >= 0; at--) {
@@ -1238,7 +1232,9 @@ function Screen({ current }: { readonly current: View }) {
 
   return (
     <div className="code-main" onScrollCapture={onScroll}>
-      {early !== null && <StartingHeader title={namedByMessage(early.text)} />}
+      {early !== null && (
+        <StartingHeader title={namedByMessage(early.text, early.attachments, language)} />
+      )}
       {thread !== undefined && context !== null && (
         <ThreadHeader
           thread={thread}
@@ -1291,20 +1287,14 @@ function Screen({ current }: { readonly current: View }) {
                   {workspace !== undefined && workspace.state !== 'ready' ? (
                     <PrepStatus
                       workspace={workspace}
-                      stop={hasText}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                     />
                   ) : (
+                    // Only what waits in the queue: what the turn does and for how long is the
+                    // thread's own last line, and Stop is the pill's.
                     <StatusLine
-                      state={state}
-                      since={since}
+                      state="idle"
                       queued={thread.queued}
-                      // Stop is said once: the pill's own button stops the turn while the field
-                      // is empty, so the word stands here only when that button sends a message
-                      // (or the tool gives the pill no Stop at all).
-                      {...(hasText || provider?.capabilities.includes('interrupt') !== true
-                        ? { onStop: () => void onStop().catch(report) }
-                        : {})}
                       {...(canEdit ? { onEditQueued: editQueued } : {})}
                       onRemoveQueued={(queuedId) => {
                         host
@@ -1322,7 +1312,16 @@ function Screen({ current }: { readonly current: View }) {
                       }}
                     />
                   )}
-                  <SubagentsChip key="subagents" items={items} running={busy} onOpen={openAgent} />
+                  <WaitingChip key="waiting" stage={stage} waiting={state === 'waiting'} />
+                  {/* While the Environment names them beside the thread, they are said there. */}
+                  {!environmentShown && (
+                    <SubagentsChip
+                      key="subagents"
+                      items={items}
+                      running={busy}
+                      onOpen={openAgent}
+                    />
+                  )}
                   <LimitChips threadId={thread.id} providerId={provider?.id ?? null} said={said} />
                   <NextChip key="next" answered={answeredIn === thread.id} />
                 </>

@@ -669,6 +669,12 @@ const memberSchema: ObjectSchema = {
   additionalProperties: false,
 };
 
+/** The same, named bare: what a role is was said once (`create_agent`, `propose_agent`). */
+const memberAgain: ObjectSchema = {
+  ...memberSchema,
+  properties: { ...memberFields, role: { type: 'string', maxLength: 120 } },
+};
+
 function memberOf(raw: unknown): AgentProposalInput {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Input;
   return {
@@ -748,7 +754,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         ...tool<AgentsToolOptions>('send_message', MESSAGE_DESCRIPTION, messageSchema, sendMessage),
         describeFor: (options: AgentsToolOptions) =>
           options.chief
-            ? 'Pass another agent news, or ask it a question it can answer from what it knows, and wait for its reply. A message hands over no work: anything you want an agent to do, however small, is a task for assign.'
+            ? 'Pass another agent news, or ask it what it knows, and wait for its reply. It hands over no work: that is assign.'
             : MESSAGE_DESCRIPTION,
       },
       {
@@ -794,7 +800,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
         // The chief's agent exists at once; when it asks first, it proposes instead (below).
         describeFor: (options: AgentsToolOptions) =>
           options.chief
-            ? 'Create a new agent when the person asks for one or a kind of work has no owner. It exists at once, so you can assign it work in the same turn. It never gets more access than you. Never two for the same role: check list_agents first.'
+            ? 'Create an agent when the person asks for one or a kind of work has no owner. It exists at once: assign it work in the same turn. Never more access than you, never two for one role.'
             : CREATE_DESCRIPTION,
         available: (options: AgentsToolOptions) => !options.chief || options.creates === 'itself',
       },
@@ -816,29 +822,24 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'team_status',
-        'Every agent you lead: its state now, what it does, when it was last active, open questions, last failure.',
+        'Every agent you lead: its state, what it does, when it was last active, open questions, last failure.',
         noInput,
         (_input, context) => host.teamStatus(caller(context).agentId),
         { readOnlyHint: true },
       ),
       teamTool(
         'assign',
-        'Hand work to the agent that owns that kind of work: anything it is to do, however small (look something up, make something, remember something): this, not send_message. Returns at once with a delegation id; the answer arrives later as your next message naming it, so do not wait or poll. Never the same task to two agents.',
+        'Hand one task to the agent whose kind of work it is, however small: this, not send_message. The answer arrives as your next message: do not wait or poll. Several tasks for one goal: plan.',
         {
           type: 'object',
           properties: {
             agent: { type: 'string', maxLength: 80 },
-            task: {
-              type: 'string',
-              description: 'Everything the agent needs to do it, in one message.',
-              maxLength: 8000,
-            },
+            task: { type: 'string', maxLength: 8000 },
             // Live, 2026-12-14, a free model through one coding tool: asked to "ask it for one
             // more detail", it set follow_up on its first try. The person's words met these.
             follow_up: {
               type: 'boolean',
-              description:
-                'true to ask for more on the task you last gave it (one more detail, a correction): it goes on in the same conversation.',
+              description: 'More on the task you last gave it (one more detail, a correction).',
             },
           },
           required: ['agent', 'task'],
@@ -857,17 +858,12 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'read_agent',
-        'Read what an agent you lead did: what it was asked, its steps, its answers, open questions, its last failure. Newest first, a few turns a page.',
+        'What an agent you lead was asked and did, newest first, a few turns a page.',
         {
           type: 'object',
           properties: {
             agent: { type: 'string', maxLength: 80 },
-            page: {
-              type: 'integer',
-              minimum: 1,
-              maximum: 50,
-              description: 'Default 1.',
-            },
+            page: { type: 'integer', minimum: 1, maximum: 50 },
           },
           required: ['agent'],
           additionalProperties: false,
@@ -882,7 +878,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'answer_question',
-        'Answer for the person a plain question an agent on your task waits on, when they already told you the answer. Never an approval (opening a site, sending, deleting, spending): those are theirs alone.',
+        'Answer for the person a plain question an agent on your task waits on, when they told you the answer. Never an approval.',
         {
           type: 'object',
           properties: {
@@ -897,7 +893,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'remove_ended',
-        'Tidy the watches and routines that ended. With no ids it lists them, with how and why each ended; with ids it removes those. Remove only what clearly has no use any more; leave what you cannot judge.',
+        'Tidy watches and routines that ended: with no ids it lists them, with how and why; with ids it removes those.',
         {
           type: 'object',
           properties: {
@@ -926,13 +922,13 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       teamTool(
         'team_digest',
-        'The facts for a briefing, asking no one: what each agent did since a time and everything that waits for the person.',
+        'The facts for a briefing: what each agent did since a time, and what waits for the person.',
         {
           type: 'object',
           properties: {
             since: {
               type: 'string',
-              description: 'ISO time. Default: the last briefing, or a day ago.',
+              description: 'ISO time',
               maxLength: 40,
             },
           },
@@ -944,7 +940,7 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       // When the chief asks first, it offers and the person decides; otherwise it creates each.
       tool<AgentsToolOptions>(
         'propose_agent',
-        'Propose one new specialist when a kind of work keeps coming with no owner: a card the person accepts or dismisses.',
+        'Propose a specialist, as a card, when a kind of work keeps coming with no owner.',
         memberSchema,
         (input, context) => {
           const { agentId, threadId } = caller(context);
@@ -955,11 +951,11 @@ export function agentsToolset(host: AgentToolHost): ToolsetDefinition<AgentsTool
       ),
       tool<AgentsToolOptions>(
         'propose_team',
-        'Propose a team of two to five agents when the person asks for one: a card where they pick who to create.',
+        'Propose a team of two to five agents, as a card where the person picks who to create.',
         {
           type: 'object',
           properties: {
-            members: { type: 'array', items: memberSchema, maxItems: 5 },
+            members: { type: 'array', items: memberAgain, maxItems: 5 },
           },
           required: ['members'],
           additionalProperties: false,

@@ -20,15 +20,18 @@ export interface StateMarkProps {
   /** What it says to someone who does not see it; omit it when the words are beside it. */
   readonly label?: string;
   readonly size?: 12 | 14 | 16;
+  /** It takes the place of the sign of work now, in front of the person: it opens to its size once. */
+  readonly landing?: boolean;
   readonly className?: string;
 }
 
 /** A state as its glyph in its own color: the shape alone says which it is. */
-export function StateMark({ state, label, size = 12, className }: StateMarkProps) {
+export function StateMark({ state, label, size = 12, landing = false, className }: StateMarkProps) {
   return (
     <span
       className={cx('ui-state', className)}
       data-state={state}
+      data-landing={landing ? '' : undefined}
       {...(label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label })}
     >
       <Icon name={MARKS[state]} size={size} />

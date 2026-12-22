@@ -118,6 +118,8 @@ export class ChecksService {
     null;
   /** How each turn ended, from the engine, until its closing snapshot is measured. */
   readonly #ends = new Map<string, string>();
+  /** Turns whose checks are being found, until they are written down or there are none. */
+  readonly #finding = new Map<string, Promise<void>>();
   /** Bumped when a thread's turn starts: work planned before it is dropped. */
   readonly #generation = new Map<string, number>();
   /** Failures sent by themselves since the person's last message, per thread. */
@@ -159,6 +161,11 @@ export class ChecksService {
 
   turns(threadId: string): readonly TurnChecks[] {
     return this.#store.ofThread(threadId).map(asView);
+  }
+
+  /** Once it is known which checks this turn has: after it, `turns` holds them, or it has none. */
+  found(turnId: string): Promise<void> {
+    return this.#finding.get(turnId) ?? Promise.resolve();
   }
 
   /** The checks of the thread's latest turn that has any. */
@@ -339,10 +346,13 @@ export class ChecksService {
     // A turn the person stopped is not checked: the next message is on its way.
     if (ended === 'cancelled' || ended === 'interrupted') return;
     if (event.files === null || event.files === 0) return;
-    void this.#afterTurn(event).catch((error: unknown) => {
-      if (!this.#stopped)
-        this.#o.log.warn('checks: a turn could not be checked', { error: String(error) });
-    });
+    const finding = this.#afterTurn(event)
+      .catch((error: unknown) => {
+        if (!this.#stopped)
+          this.#o.log.warn('checks: a turn could not be checked', { error: String(error) });
+      })
+      .finally(() => this.#finding.delete(event.turnId));
+    this.#finding.set(event.turnId, finding);
   }
 
   async #afterTurn(event: Extract<CodeTurnEvent, { type: 'closed' }>): Promise<void> {

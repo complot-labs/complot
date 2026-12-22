@@ -8,6 +8,7 @@ import device from './device';
 import dock from './dock';
 import files from './files';
 import git from './git';
+import goals from './goals';
 import hosting from './hosting';
 import type { HostDomain } from './kernel/domain';
 import limits from './limits';
@@ -66,4 +67,5 @@ export const hostDomains: { readonly [D in DomainName]: HostDomain<D> } = {
   checks,
   preview,
   work,
+  goals,
 };
