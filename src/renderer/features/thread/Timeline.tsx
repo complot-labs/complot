@@ -39,6 +39,7 @@ import { unshownMedia } from './media/derive';
 import { TurnMedia } from './media/Parts';
 import { MediaViewerProvider } from './media/viewer-context';
 import { buildRows, gapBefore, shareRows, type TextItem, type TimelineRow } from './model';
+import { WorkingIndicator } from './motif';
 import { NoticeGroup, NoticeLine } from './Notice';
 import { Prose } from './Prose';
 import {
@@ -235,11 +236,15 @@ const RowView = memo(function RowView({
 }: RowViewProps) {
   switch (row.kind) {
     case 'user': {
-      const edit = actions.onEditMessage;
       const { item } = row;
+      // An agent wrote it: its own words, under its name (the tool got them with more around).
+      const agent = item.origin?.kind === 'agent' ? item.origin : null;
+      const edit =
+        agent === null && item.origin?.kind !== 'code' ? actions.onEditMessage : undefined;
       return (
         <UserMessage
-          text={item.text}
+          text={agent?.said ?? item.text}
+          from={agent?.name ?? (item.origin?.kind === 'code' ? 'Complot' : null)}
           attachments={item.attachments}
           at={item.at}
           entering={entering}
@@ -259,6 +264,7 @@ const RowView = memo(function RowView({
           tail={row.tail}
           activity={activity}
           groupKey={row.key}
+          since={row.since}
         />
       );
     case 'request': {
@@ -297,6 +303,7 @@ const RowView = memo(function RowView({
           turnId={row.item.turnId}
           reason={row.reason}
           latest={latest}
+          landing={entering}
           {...(texts.length === 0
             ? {}
             : { answer: () => texts.map((text) => text.text.trim()).join('\n\n') })}
@@ -311,7 +318,7 @@ const RowView = memo(function RowView({
       );
     }
     case 'working':
-      return <WorkingRow since={row.since} activity={activity} />;
+      return <WorkingRow since={row.since} activity={activity} writing={row.writing} />;
   }
 });
 
@@ -1029,7 +1036,9 @@ function TimelineView({
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index] as Item;
     if (item.seq <= arrivals.seen) break;
-    if (item.kind === 'user') arrivals.fresh.set(item.id, stamp + PRESS_MS);
+    if (item.kind === 'user' || item.kind === 'turnEnd') {
+      arrivals.fresh.set(item.id, stamp + PRESS_MS);
+    }
   }
   arrivals.seen = Math.max(arrivals.seen, items.at(-1)?.seq ?? -1);
   for (const [id, until] of arrivals.fresh) if (until < stamp) arrivals.fresh.delete(id);
@@ -1059,7 +1068,7 @@ function TimelineView({
         attach={attach}
         activity={lively ? activity : null}
         keyboard={row.key === waiting}
-        entering={row.kind === 'user' && arrivals.fresh.has(row.item.id)}
+        entering={(row.kind === 'user' || row.kind === 'footer') && arrivals.fresh.has(row.item.id)}
         latest={row.key === lastFooter && index === count - 1}
         actions={actions}
         render={renderRow}
@@ -1123,7 +1132,8 @@ function TimelineView({
         aria-hidden={!away}
         onClick={jump}
       >
-        <Icon name="arrow-down" size={14} />
+        {/* Away from the end of a turn that runs, it carries the sign the end is showing. */}
+        {away && running ? <WorkingIndicator size={12} /> : <Icon name="arrow-down" size={14} />}
         {s.jumpToLatest}
       </button>
     </div>

@@ -47,6 +47,8 @@ export type TimelineRow =
       readonly durationMs: number;
       /** The running turn's newest row: nothing came after these steps yet. */
       readonly tail: boolean;
+      /** When the running turn began, on the row that is its newest: its clock counts from here. */
+      readonly since: number | null;
     }
   | { readonly kind: 'request'; readonly key: string; readonly item: RequestItem }
   | { readonly kind: 'notice'; readonly key: string; readonly item: NoticeItem }
@@ -63,10 +65,16 @@ export type TimelineRow =
       readonly since: number | null;
     }
   | {
-      /** The turn runs and nothing on screen shows it: one line with the working indicator. */
+      /**
+       * The turn runs and no row above says so: one line with the sign of work and the turn's
+       * clock. Folded, a turn that writes its answer has it too, under the words that arrive: it
+       * is the line its footer takes the place of.
+       */
       readonly kind: 'working';
       readonly key: string;
       readonly since: number;
+      /** The answer is being written right above. */
+      readonly writing: boolean;
     };
 
 export type RowKind = TimelineRow['kind'];
@@ -79,6 +87,12 @@ export interface BuildOptions {
    * separate working row is added under it.
    */
   readonly foldWork?: boolean;
+}
+
+/** When a turn's first item came: the person's message, which every clock of it counts from. */
+function startOfTurn(items: readonly Item[], turnId: string): number {
+  for (const item of items) if (item.turnId === turnId) return item.at;
+  return Date.now();
 }
 
 /** A notice the person has to act on: it never folds and it carries a state color. */
@@ -226,6 +240,7 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
       activeId: activeId !== null && nodes.some(within) ? activeId : null,
       durationMs: Math.max(0, end - startOf(first)),
       tail: false,
+      since: null,
     });
     group = [];
   };
@@ -330,24 +345,16 @@ export function buildRows(items: readonly Item[], options: BuildOptions): Timeli
   let tailWork = false;
   const last = rows.at(-1);
   if (liveTurn !== null && last?.kind === 'work' && last.live) {
-    rows[rows.length - 1] = { ...last, tail: true };
+    rows[rows.length - 1] = { ...last, tail: true, since: startOfTurn(items, liveTurn) };
     tailWork = true;
   }
 
   if (liveTurn !== null && activeId === null && !(tailWork && options.foldWork === true)) {
-    const shows =
-      tail !== undefined &&
-      ((tail.kind === 'text' && tail.streaming) ||
-        (tail.kind === 'request' && tail.request.state === 'pending'));
-    if (!shows) {
-      let since = Date.now();
-      for (const item of items) {
-        if (item.turnId === liveTurn) {
-          since = item.at;
-          break;
-        }
-      }
-      rows.push({ kind: 'working', key: `working:${liveTurn}`, since });
+    const writing = tail?.kind === 'text' && tail.streaming;
+    const waits = tail?.kind === 'request' && tail.request.state === 'pending';
+    if (!waits && (!writing || options.foldWork === true)) {
+      const since = startOfTurn(items, liveTurn);
+      rows.push({ kind: 'working', key: `working:${liveTurn}`, since, writing });
     }
   }
   return rows;
@@ -377,6 +384,7 @@ function sameRow(a: TimelineRow, b: TimelineRow): boolean {
       return (
         a.live === other.live &&
         a.tail === other.tail &&
+        a.since === other.since &&
         a.activeId === other.activeId &&
         a.durationMs === other.durationMs &&
         sameNodes(a.nodes, other.nodes)
@@ -393,8 +401,10 @@ function sameRow(a: TimelineRow, b: TimelineRow): boolean {
         sameList(a.texts, other.texts)
       );
     }
-    case 'working':
-      return a.since === (b as Extract<TimelineRow, { kind: 'working' }>).since;
+    case 'working': {
+      const other = b as Extract<TimelineRow, { kind: 'working' }>;
+      return a.since === other.since && a.writing === other.writing;
+    }
     default:
       return a.item === (b as typeof a).item;
   }
@@ -427,7 +437,8 @@ export function gapBefore(previous: RowKind | null, kind: RowKind): 0 | 4 | 8 | 
   if (previous === null) return 0;
   if (kind === 'user') return 32;
   if (previous === 'user') return 16;
-  if (kind === 'footer') return 8;
+  // The line of a running turn under its answer is the one its footer takes the place of.
+  if (kind === 'footer' || (kind === 'working' && previous === 'text')) return 8;
   if (kind === 'notice' || kind === 'notices') return previous === 'notice' ? 4 : 12;
   if (previous === 'notice' || previous === 'notices') return 12;
   if (kind === 'work' && previous === 'work') return 4;

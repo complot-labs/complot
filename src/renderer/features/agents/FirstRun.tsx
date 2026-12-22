@@ -8,6 +8,7 @@ import { Face } from '../motif/face/Face';
 import { chiefPreset } from './chief/preset';
 import { chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
+import { ReadyTeams, useReadyTeams, useStartingPoint } from './goals/ReadyTeams';
 import { BLANK_PRESET, type CreatePreset, openCreate } from './store';
 import { type AgentsStrings, agentsStrings } from './strings';
 
@@ -111,7 +112,10 @@ export function FirstRun() {
   const c = useStrings(chiefStrings);
   const lead = useMemo(() => chiefPreset(c), [c]);
   const [facts, setFacts] = useState<Facts | null>(null);
+  const teams = useReadyTeams();
+  const point = useStartingPoint();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the starting point moves
   useEffect(() => {
     let live = true;
     void Promise.all([
@@ -126,7 +130,7 @@ export function FirstRun() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [point]);
 
   const starts = useMemo(() => (facts === null ? [] : startsFrom(facts, s)), [facts, s]);
 
@@ -148,6 +152,12 @@ export function FirstRun() {
             {c.meetCreate}
           </Button>
         </div>
+        {teams.length > 0 && (
+          <>
+            <p className="ch-meet-or">{c.meetOrTeam}</p>
+            <ReadyTeams teams={teams} />
+          </>
+        )}
         <p className="ch-meet-or">{c.meetOr}</p>
         <ul className="ag-starts" data-ready={facts === null ? undefined : ''}>
           {starts.map((start) => (

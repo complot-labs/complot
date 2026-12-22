@@ -139,7 +139,14 @@
     /* The middle, on a whole pixel: in a room of an odd width `auto` puts every line between two. */
     margin-inline: max(0px, round(down, calc((100% - var(--th-col-w)) / 2), 1px)) auto;
     padding: calc(var(--th-head-h, 0px) + var(--space-24)) var(--th-gutter)
-      calc(var(--th-dock-h, 0px) + var(--space-24));
+      calc(max(var(--th-dock-h, 0px), var(--th-chips-h)) + var(--space-12));
+  }
+  /*
+   * The thread always ends above the place of the chips, there or not: a chip that comes or goes
+   * (a queue, a plan, "Waiting for you") moves no line of what is being read.
+   */
+  .th-root {
+    --th-chips-h: calc(var(--th-pill-h, 0px) + var(--space-8) + var(--h-control-sm));
   }
   /*
    * Where the thread goes under the dock it dissolves into the surface. With the glass on it
@@ -732,6 +739,15 @@
       animation: th-rise var(--dur-3) var(--ease-out) both;
     }
   }
+  /* Who wrote it, when it was not the person. */
+  .th-user-from {
+    padding-inline: var(--space-12);
+    padding-bottom: var(--space-2);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    user-select: none;
+  }
   @keyframes th-rise {
     from {
       opacity: 0;
@@ -743,9 +759,9 @@
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: flex-end;
-    gap: var(--space-6);
+    gap: var(--space-8);
     max-width: 80%;
-    margin-bottom: var(--space-6);
+    margin-bottom: var(--space-8);
   }
   /* The message and, on its left, what can be done with it. */
   .th-user-line {
@@ -820,29 +836,6 @@
   @media (hover: hover) and (pointer: fine) {
     .th-user:not(:hover, :focus-within) .th-user-meta > :is(time, .ui-btn):not([data-copied]) {
       opacity: 0;
-    }
-  }
-  /* A picture the person sent: the composer's tile, the same size and shape before and after. */
-  .th-thumb {
-    display: block;
-    width: calc(var(--space-32) * 2);
-    height: calc(var(--space-32) * 2);
-    overflow: hidden;
-    border-radius: var(--r-sm);
-    box-shadow: inset 0 0 0 var(--hair) var(--line);
-    background: var(--fill-1);
-    color: var(--text-3);
-    cursor: zoom-in;
-    & > img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    & > span {
-      display: grid;
-      place-items: center;
-      width: 100%;
-      height: 100%;
     }
   }
   .th-selection {
@@ -957,6 +950,34 @@
       flex: none;
       color: var(--text-4);
       font-style: normal;
+    }
+    /* The sign of what is under way is lit in the first ink; what is said beside it is quieter. */
+    & > .th-row-lead > .motif-ind {
+      color: var(--text);
+    }
+  }
+  /*
+   * The step under way, after the count (Work.tsx): the one thing on the line that changes, so it
+   * is one piece. New words come in over the fade, in place; nothing before them moves. The name
+   * reads in the first ink, as what is happening now; what it is about keeps the second.
+   */
+  .th-now {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    animation: th-word var(--dur-2) var(--ease-out);
+    & > .th-row-name {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: none;
+      color: var(--text);
+    }
+    /* What it is about gives way long before what it is. */
+    & > .th-row-target,
+    & > .th-row-text {
+      flex-shrink: 1000;
     }
   }
   @media (hover: hover) and (pointer: fine) {
@@ -1635,17 +1656,17 @@
     }
   }
   /*
-   * What the card asks, as a mark in a badge, centred on the title's first line: the head grows
-   * by nothing. One set for the three cards; only the one that asks to allow is warm.
+   * What the card asks, as a mark in a glyph's slot, level with the title's first line: it stands
+   * on the card's own left edge, over the first button and the numbers of the choices, and the
+   * title starts where the choices' words do. One set for the three cards; only the one that asks
+   * to allow is warm.
    */
   .th-request-mark {
     display: grid;
     flex: none;
     place-items: center;
-    width: var(--h-badge);
-    height: var(--h-badge);
-    margin-block: calc((var(--type-ui-line) - var(--h-badge)) / 2);
-    border-radius: var(--r-badge);
+    width: var(--icon);
+    height: var(--type-ui-line);
     color: var(--text-2);
     /* Every card's mark is the same bare glyph; only the one that asks to allow is warm. */
     .th-request[data-type="approval"] & {
@@ -1659,6 +1680,9 @@
     border-radius: var(--r-md);
     background: var(--bg-inset);
     box-shadow: inset 0 0 0 var(--hair) var(--line);
+  }
+  .th-request-actions:empty {
+    display: none;
   }
   .th-request-actions {
     display: flex;
@@ -1772,8 +1796,9 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    width: var(--h-keycap);
-    height: var(--h-keycap);
+    width: var(--icon);
+    height: var(--icon);
+    margin-block: calc((var(--type-ui-line) - var(--icon)) / 2);
     border-radius: var(--r-full);
     color: var(--text-3);
     font-size: var(--type-meta);
@@ -1938,6 +1963,34 @@
     &[data-tone="bad"] :is([data-status], [data-reason]) {
       color: var(--bad);
     }
+    /* What went wrong stands on its own line above, with the mark: the facts line up under it. */
+    &[data-told] {
+      padding-inline-start: var(--th-indent);
+    }
+  }
+  /*
+   * How a turn ended, at the head of its last line, in the slot where the sign of its work stood,
+   * so a thread reads down one edge. A turn that ended well asks for nothing: its mark is in the
+   * quiet ink of the line, and only the one that ended just now is in its own color as it lands.
+   */
+  .th-ended {
+    height: var(--h-control-xs);
+    margin-inline-end: var(--space-2);
+    & > [data-state="done"] {
+      color: inherit;
+    }
+    & > [data-state="done"][data-landing] {
+      animation:
+        ui-tile-fade var(--dur-2) var(--ease-out),
+        ui-state-lands var(--dur-grow) var(--spring-snap),
+        th-ended-well calc(var(--dur-4) * 5) var(--ease-out);
+    }
+  }
+  @keyframes th-ended-well {
+    from,
+    60% {
+      color: var(--ok);
+    }
   }
   .th-footer-text {
     /*
@@ -2019,12 +2072,10 @@
     color: var(--text);
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
-    & > .ui-icon {
-      flex: none;
-      margin-block: calc((var(--type-ui-line) - var(--icon-sm)) / 2);
-      color: var(--text-2);
+    & > .th-ended {
+      height: var(--type-ui-line);
+      margin-inline-end: 0;
     }
-    &[data-tone="bad"] > .ui-icon,
     &[data-tone="bad"] [data-status] {
       color: var(--bad);
     }
@@ -2100,9 +2151,16 @@
       color: var(--warn);
     }
   }
-  .th-status-time {
+  .th-status-time,
+  .th-clock {
     flex: none;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* The turn's clock at the head of its line, in the type its footer will say the time in. */
+  .th-clock {
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
   }
   /* When what waits goes: quiet, and the first to give way on a narrow line. */
   .th-status-when {
@@ -2188,6 +2246,22 @@
     .th-queued:not(:hover, :focus-within) .th-queued-tools {
       opacity: 0;
     }
+  }
+
+  /* "Waiting for you", while the card that waits is out of sight: the way back to it. */
+  .th-waiting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    height: var(--h-control-sm);
+    padding-inline: var(--space-8) var(--space-12);
+    border-radius: inherit;
+    color: var(--warn);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    cursor: default;
   }
 
   /* ── The stage: the thread, the dock over its end, and the composer that travels ── */
@@ -2529,17 +2603,5 @@
   .th-greeting,
   .th-suggestions {
     animation: th-word var(--dur-3) var(--ease-out) both;
-  }
-  /*
-   * While a menu of the pill is open it opens downward, over the suggestions: the first one
-   * was covered and a stump of it showed beside the menu. They step back for as long as the
-   * menu is open and come back the way they first came.
-   */
-  .th-dock:has(> .th-dock-pill :is([aria-expanded="true"], .composer-editor[aria-controls]))
-    > .th-suggestions {
-    animation: none;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--dur-2) var(--ease-out);
   }
 }

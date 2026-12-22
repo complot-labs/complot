@@ -20,6 +20,7 @@ import { Splitter } from '../../../ui/Splitter';
 import { Stepper } from '../../../ui/Stepper';
 import { Switch } from '../../../ui/Switch';
 import { Tab, TabList, TabPanel, Tabs } from '../../../ui/Tabs';
+import { FileTile, PictureTile } from '../../../ui/Tile';
 import { Grid, Page, Plate, Section, Specimen } from '../parts';
 
 const NOW = Date.now();
@@ -43,6 +44,16 @@ function SkeletonRows() {
       ))}
     </div>
   );
+}
+
+const none = (): void => undefined;
+
+/** A picture made here: a shape of one color, on another or on nothing. */
+function picture(width: number, height: number, shape: string, ground?: string): string {
+  const round = Math.min(width, height) / 4;
+  const back = ground === undefined ? '' : `<rect width="100%" height="100%" fill="${ground}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${back}<rect x="${width * 0.2}" y="${height * 0.2}" width="${width * 0.6}" height="${height * 0.6}" rx="${round}" fill="${shape}"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 export function Lists() {
@@ -319,6 +330,45 @@ export function Lists() {
             </SettingsRow>
           </SettingsCard>
         </div>
+      </Section>
+
+      <Section title="Tiles">
+        <Plate>
+          <Specimen label="A wide one, a tall one, an icon, a dark logo, a light logo, a dark picture, a clip, one on its way">
+            <PictureTile
+              label="Wide"
+              src={picture(320, 160, 'royalblue', 'whitesmoke')}
+              onPress={none}
+            />
+            <PictureTile
+              label="Tall"
+              src={picture(120, 260, 'mediumseagreen', 'black')}
+              onPress={none}
+            />
+            <PictureTile label="Icon" src={picture(32, 32, 'tomato')} onPress={none} />
+            <PictureTile label="Dark logo" src={picture(240, 120, 'black')} onPress={none} />
+            <PictureTile label="Light logo" src={picture(240, 120, 'whitesmoke')} onPress={none} />
+            <PictureTile label="Dark" src={picture(240, 160, 'dimgray', 'black')} onPress={none} />
+            <PictureTile
+              label="Clip"
+              src={picture(320, 180, 'sandybrown', 'steelblue')}
+              clip
+              length="0:07"
+            />
+            <PictureTile label="On its way" src={null} />
+          </Specimen>
+          <Specimen label="Any other file, and one that can be taken out">
+            <FileTile label="Invoice" name="Invoice March 2026.pdf" kind="PDF" icon="file-text" />
+            <FileTile
+              label="Test"
+              name="checkout.test.ts"
+              kind="TS"
+              icon="file"
+              onRemove={none}
+              removeLabel="Remove"
+            />
+          </Specimen>
+        </Plate>
       </Section>
 
       <Section title="Tabs, collapsible, scroll area, splitter">

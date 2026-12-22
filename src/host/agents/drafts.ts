@@ -586,7 +586,7 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
       {
         name: 'prepare_reply',
         description:
-          'Prepare a reply to a mail as a card the person reads, may change and sends with one press; you never send it yourself. It may state only what the mail, the person’s own words or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work), do not guess and do not write it as if you knew: ask the person one question first, and prepare it after their answer.',
+          'Prepare a reply to a mail as a card the person may change and sends with one press; you never send it. It states only what the mail, the person or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work), do not guess and do not write it as if you knew: ask the person one question first, and prepare it after their answer.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -604,18 +604,18 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
             about: {
               type: 'string',
               maxLength: 200,
-              description: 'Who wrote and about what, in a few words.',
+              description: 'Who wrote and about what.',
             },
             reply_to: {
               type: 'string',
               maxLength: 300,
-              description: 'The id of the mail, as the app gave it.',
+              description: 'The mail’s id in the app.',
             },
             source: {
               type: 'string',
               maxLength: 120,
               description:
-                'Where a fact it states comes from: “answer” (the person’s), or what you read, with who and when (“Ledger’s report of Dec 12”). Leave out when it states none.',
+                'Where a fact it states comes from: “answer” (the person’s), or what you read, with who and when.',
             },
           },
           required: ['app', 'to', 'subject', 'body'],

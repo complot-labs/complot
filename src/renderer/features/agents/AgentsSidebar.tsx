@@ -26,6 +26,8 @@ import { activityWords } from './activity';
 import { ChiefTile } from './chief/ChiefTile';
 import { useWorkingForLine } from './chief/roster';
 import { clock } from './format';
+import { openTeams } from './goals/ReadyTeams';
+import { goalStrings } from './goals/strings';
 import {
   lastActivity,
   latestConversation,
@@ -343,6 +345,7 @@ function RosterSkeleton() {
  */
 export function AgentsSidebar() {
   const s = useStrings(agentsStrings);
+  const g = useStrings(goalStrings);
   const state = useAgents();
   const [query, setQuery] = useState('');
   const [finding, setFinding] = useState(false);
@@ -469,6 +472,8 @@ export function AgentsSidebar() {
               actions={<Keycap shortcut="agents.new" />}
               onClick={() => openCreate()}
             />
+            {/* Before the first agent the teams stand on the page itself. */}
+            {state.agents.length > 0 && <Row icon="users" title={g.newTeam} onClick={openTeams} />}
             {/* Search has something to find from the third agent on. */}
             {state.agents.length > 2 && (
               <Row icon="search" title={s.searchAgents} onClick={() => setFinding(true)} />

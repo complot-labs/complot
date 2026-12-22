@@ -5,10 +5,12 @@ import {
   type ReactNode,
   type RefObject,
   useContext,
+  useRef,
   useState,
 } from 'react';
 import { useStrings } from '../lib/i18n';
 import type { ShortcutId } from '../registries/shortcuts';
+import { GLYPH_OFFSET, useClearAnchor } from './clear-anchor';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
 import { Keycap } from './Keycap';
@@ -23,6 +25,8 @@ export interface MenuProps {
   readonly align?: Align;
   /** What the menu is placed against, when its trigger sits inside a surface the menu must clear. */
   readonly anchor?: RefObject<Element | null>;
+  /** The box its trigger sits in, which the menu clears while it stays in line with the trigger. */
+  readonly clearOf?: RefObject<Element | null>;
   /** A filter row on top. Use it when the menu has more than ten items. */
   readonly filter?: boolean;
   /** Names the filter field, e.g. "Filter models". */
@@ -45,6 +49,7 @@ export function Menu({
   side = 'bottom',
   align = 'start',
   anchor,
+  clearOf,
   filter = false,
   filterLabel,
   open,
@@ -52,6 +57,8 @@ export function Menu({
   finalFocus,
   className,
 }: MenuProps) {
+  const pressed = useRef<HTMLButtonElement>(null);
+  const clear = useClearAnchor(pressed, clearOf);
   const root = (
     <Base.Root
       {...(open === undefined ? {} : { open })}
@@ -59,7 +66,7 @@ export function Menu({
         ? {}
         : { onOpenChange: (next: boolean) => onOpenChange(next) })}
     >
-      <Base.Trigger render={trigger} />
+      <Base.Trigger ref={pressed} render={trigger} />
       <Base.Portal>
         <Base.Positioner
           className="ui-positioner"
@@ -67,7 +74,11 @@ export function Menu({
           align={align}
           sideOffset={6}
           collisionPadding={8}
-          {...(anchor === undefined ? {} : { anchor })}
+          {...(clear !== undefined
+            ? { anchor: clear, alignOffset: align === 'start' ? GLYPH_OFFSET : 0 }
+            : anchor === undefined
+              ? {}
+              : { anchor })}
         >
           <Base.Popup
             className={cx('ui-menu ui-glass', className)}

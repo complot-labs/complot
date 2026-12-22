@@ -29,6 +29,17 @@
       color: var(--ok);
     }
   }
+  /* What was nine dots and a light is one mark now: it opens to its size once, and rests. */
+  :is(.ui-state, .code-mark)[data-landing] {
+    animation:
+      ui-tile-fade var(--dur-2) var(--ease-out),
+      ui-state-lands var(--dur-grow) var(--spring-snap);
+  }
+  @keyframes ui-state-lands {
+    from {
+      scale: calc(1 - 0.6 * var(--move));
+    }
+  }
 
   /* ── Button: a capsule; a glyph alone is a circle ─────────────────────── */
   .ui-btn {

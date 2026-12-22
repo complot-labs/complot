@@ -1,5 +1,6 @@
 import { Popover as Base } from '@base-ui/react/popover';
-import type { ReactElement, ReactNode, RefObject } from 'react';
+import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react';
+import { GLYPH_OFFSET, useClearAnchor } from './clear-anchor';
 import { cx } from './cx';
 import type { Align, Side } from './Tooltip';
 
@@ -13,6 +14,8 @@ export interface PopoverProps {
   readonly align?: Align;
   /** What the popover is placed against, when its trigger sits inside a surface it must clear. */
   readonly anchor?: RefObject<Element | null>;
+  /** The box its trigger sits in, which it clears while it stays in line with the trigger. */
+  readonly clearOf?: RefObject<Element | null>;
   /** The surface it stays inside (a side panel), instead of the window. */
   readonly boundary?: Element | null;
   readonly open?: boolean;
@@ -31,12 +34,15 @@ export function Popover({
   side = 'bottom',
   align = 'start',
   anchor,
+  clearOf,
   boundary,
   open,
   onOpenChange,
   initialFocus,
   className,
 }: PopoverProps) {
+  const pressed = useRef<HTMLButtonElement>(null);
+  const clear = useClearAnchor(pressed, clearOf);
   return (
     <Base.Root
       {...(open === undefined ? {} : { open })}
@@ -44,7 +50,7 @@ export function Popover({
         ? {}
         : { onOpenChange: (next: boolean) => onOpenChange(next) })}
     >
-      <Base.Trigger render={trigger} />
+      <Base.Trigger ref={pressed} render={trigger} />
       <Base.Portal>
         <Base.Positioner
           className="ui-positioner"
@@ -52,7 +58,11 @@ export function Popover({
           align={align}
           sideOffset={6}
           collisionPadding={8}
-          {...(anchor === undefined ? {} : { anchor })}
+          {...(clear !== undefined
+            ? { anchor: clear, alignOffset: align === 'start' ? GLYPH_OFFSET : 0 }
+            : anchor === undefined
+              ? {}
+              : { anchor })}
           {...(boundary == null ? {} : { collisionBoundary: boundary })}
         >
           <Base.Popup

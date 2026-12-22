@@ -45,6 +45,8 @@ import { type ChiefStrings, chiefStrings } from './chief/strings';
 import { agentColor } from './colors';
 import { Folded } from './Folded';
 import { clock, dayLabel, whenWords } from './format';
+import { CodeWorkCard } from './goals/CodeWorkCard';
+import { GoalCard } from './goals/GoalCard';
 import { MessageLine } from './MessageLine';
 import { useMemories } from './memory';
 import { isSilent, placeRow, type RowPlace, TIME_GAP_MS } from './model';
@@ -861,6 +863,18 @@ function noticeBody(
           <MadeCard item={item} fallback={content} />
         </AgentAside>
       );
+    case 'goal':
+      return (
+        <AgentAside place={place}>
+          <GoalCard item={item} fallback={content} />
+        </AgentAside>
+      );
+    case 'codeWork':
+      return (
+        <AgentAside place={place}>
+          <CodeWorkCard item={item} fallback={content} />
+        </AgentAside>
+      );
     case 'draft':
       return (
         <AgentAside place={place}>
@@ -903,6 +917,11 @@ function body(
           return <HelloMarker at={row.item.at} />;
         // The app asking the chief to greet: the greeting itself is all that shows.
         case 'presence':
+          return null;
+        // The app waking the chief to read its plan, or an agent with what Code made: the plan
+        // and the work's own card say it, and the agent's words follow.
+        case 'goal':
+        case 'code':
           return null;
         case 'routine':
           return <RoutineMarker row={row} place={place} />;

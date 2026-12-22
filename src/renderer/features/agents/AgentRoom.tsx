@@ -34,7 +34,6 @@ import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu';
 import {
   ChatDrop,
   Composer,
-  type ComposerDraft,
   type ComposerHandle,
   type ComposerMessage,
   type FileHit,
@@ -45,6 +44,7 @@ import { hostAttachSource } from '../composer/host-attach';
 import { editableMessage, rewriteQueued } from '../composer/host-queue';
 import { ContinuingLine } from '../limits';
 import { Face } from '../motif/face/Face';
+import { Shimmer } from '../motif/indicator/Shimmer';
 import { isPanelOpen, PanelToggle, shell, useHeaderNames, useWhileVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
@@ -66,6 +66,9 @@ import { chiefStrings } from './chief/strings';
 import { agentColor, agentPaint } from './colors';
 import { loadControls, useControls } from './controls';
 import { useRoomConversation } from './conversation';
+import { conversationDrafts } from './drafts';
+import { GoalChips } from './goals/GoalChips';
+import { withoutReadings } from './goals/model';
 import { roomState } from './header-state';
 import { arrivalWords, helloOf, isArrival } from './make/hello';
 import { kindOf, LOOKS } from './make/kinds';
@@ -536,7 +539,13 @@ export function ActivityLine({
               : 'working'
         }
       />
-      <span className="ag-activity-words">{last.current}</span>
+      <span key={last.current} className="ag-activity-words">
+        {state === 'working' && status?.activityKind === 'thinking' ? (
+          <Shimmer>{last.current}</Shimmer>
+        ) : (
+          last.current
+        )}
+      </span>
     </div>
   );
 }
@@ -645,9 +654,6 @@ function Arrival({
 }
 
 // ------------------------------------------------------------- conversation
-
-/** Drafts of every conversation field, by `draftKey`: the large view's fields keep theirs here too. */
-export const conversationDrafts = new Map<string, ComposerDraft>();
 
 /**
  * Three things to hand over first, each sent as it reads: from a folder or an app it was given,
@@ -798,7 +804,7 @@ export function AgentConversationView({
   const shownItems = useMemo(() => {
     const drawn = withoutAskedStep(
       withoutStandingRequest(
-        withoutSaidTwice(withoutMovedQuestions(items, questions, threadId)),
+        withoutSaidTwice(withoutMovedQuestions(withoutReadings(items), questions, threadId)),
         standing,
       ),
     ).filter((item) => item.kind !== 'notice' || item.notice.code !== 'queueHeld');
@@ -1062,6 +1068,7 @@ export function AgentConversationView({
                   onGo={() => cardIn(anchor.current)?.scrollIntoView({ block: 'center' })}
                 />
                 {threadId !== null && <ContinuingLine threadId={threadId} />}
+                <GoalChips threadId={threadId} />
                 {queueLine && threadId !== null && (
                   <StatusLine
                     state="idle"
