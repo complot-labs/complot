@@ -1090,7 +1090,15 @@ export function Composer(props: ComposerProps) {
         editor.redo();
         break;
       case 'blur':
-        editor.root.blur();
+        // A message taken up to be edited and left as it was is let go, and what the box held
+        // comes back. One already changed stays: those words are let go by its cross alone.
+        if (
+          editNow.current !== null &&
+          taken.current !== null &&
+          sameDoc(taken.current, joinAttached(attachedNow.current, editor.state.doc))
+        ) {
+          dropEdit();
+        } else editor.root.blur();
         break;
     }
   };
