@@ -90,6 +90,17 @@ const defaultBranch: SettingSpec<Readonly<Record<string, DefaultBranchChoice>>> 
   },
 };
 
+/** Projects by id. */
+const projectIds: SettingSpec<readonly string[]> = {
+  default: [],
+  parse: (value) =>
+    Array.isArray(value) &&
+    value.length <= 2000 &&
+    value.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 128)
+      ? (value as readonly string[])
+      : undefined,
+};
+
 export const shipSettings = {
   /** What a thread does when its pull request needs attention, unless the thread says otherwise. */
   watch: choice(WATCH_MODES, 'notify'),
@@ -103,6 +114,8 @@ export const shipSettings = {
   pullRequestTools: flag(true),
   /** The answer given to "commit on the default branch?", per project. */
   defaultBranch,
+  /** Where installing the dependencies in every new copy was offered: it is asked once per project. */
+  installOffered: projectIds,
   /** Two columns in the diff viewer when the panel is wide enough. */
   diffSplit: flag(false),
   /** Long lines wrap: `auto` where the room is narrow (under 640 px), or always, or never. */

@@ -63,7 +63,7 @@ function toWorkspace(row: WorkspaceRow): ThreadWorkspace {
     failure: parse<WorkspaceFailure>(row.failure),
     pending: parse<PendingMessage>(row.pending),
     pinned: row.pinned === 1,
-    changes: parse<ChangeTotals>(row.changes),
+    changes: parse<NonNullable<ThreadWorkspace['changes']>>(row.changes),
     activeAt: row.active_at,
   };
 }

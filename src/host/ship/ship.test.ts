@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Notice, SessionControl, Thread } from '../../shared/sessions';
 import type { WatchAction } from '../../shared/ship';
@@ -257,7 +259,28 @@ describe('pull request tools', { timeout: 60_000 }, () => {
     const dirty = await w.call('open', { title: 'x', body: '' });
     expect(dirty.isError).toBe(true);
     expect(dirty.text).toContain('uncommitted');
-    expect(w.answer.asked).toEqual([]);
+    expect(dirty.text).not.toContain('install');
+    // Its copy has none of the project's packages: a hook that needs them would refuse that commit.
+    w.box.write(w.root, 'package.json', '{"devDependencies":{"typescript":"5.0.0"}}\n');
+    w.box.write(w.root, 'yarn.lock', '\n');
+    const lacking = await w.call('open', { title: 'x', body: '' });
+    expect(lacking.text).toContain('dependencies are not installed');
+    expect(lacking.text).toContain(`\`yarn install\` in ${w.root}`);
+    // The same for a push its hook refused.
+    w.box.git(w.root, 'add', '--all');
+    w.box.git(w.root, 'commit', '--quiet', '-m', 'Work');
+    writeFileSync(
+      join(w.root, '.git', 'hooks', 'pre-push'),
+      '#!/bin/sh\necho "tsc is not recognized" >&2\nexit 1\n',
+    );
+    const refused = await w.call('open', { title: 'x', body: '' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('A git hook stopped the push');
+    expect(refused.text).toContain('`yarn install`');
+    mkdirSync(join(w.root, 'node_modules'));
+    const own = await w.call('open', { title: 'x', body: '' });
+    expect(own.text).toContain('tsc is not recognized');
+    expect(own.text).not.toContain('yarn install');
 
     const off = await world({ connect: false });
     commitOnBranch(off);

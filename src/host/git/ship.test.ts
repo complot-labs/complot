@@ -374,6 +374,28 @@ describe('ship', { timeout: 90_000 }, () => {
     expect(result.next).toMatchObject({ action: 'commitPushOpen', reason: 'changes' });
   });
 
+  it('says a push its own hook refused, and what the hook lacked', async () => {
+    const { box, root, bare, git } = await world('push-hooked');
+    writeFileSync(
+      join(root, '.git', 'hooks', 'pre-push'),
+      '#!/bin/sh\necho "vitest is not recognized" >&2\nexit 1\n',
+    );
+    box.git(root, 'switch', '--quiet', '-c', 'work');
+    box.write(root, 'package.json', '{"devDependencies":{"vitest":"4.0.0"}}\n');
+    box.git(root, 'add', '--all');
+    box.git(root, 'commit', '--quiet', '-m', 'Work');
+    const result = await git.service.ship(root, await git.service.nextStep(root), options());
+    expect(result).toMatchObject({
+      ok: false,
+      pushed: false,
+      error: {
+        code: 'git.hook_failed',
+        data: { what: 'push', install: { folder: root, command: 'npm install' } },
+      },
+    });
+    expect(() => box.git(bare, 'rev-parse', '--verify', 'refs/heads/work')).toThrow();
+  });
+
   it('pushes but cannot open while disconnected, and names the missing connection', async () => {
     const { box, root, bare, git } = await world('offline', { connect: false });
     box.git(root, 'switch', '--quiet', '-c', 'work');

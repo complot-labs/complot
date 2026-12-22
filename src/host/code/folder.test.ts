@@ -221,6 +221,15 @@ describe('the first look at a new thread', { timeout: 240_000 }, () => {
     box.write(repo, 'README.md', 'not committed\n');
     const carrying = await firstLook(client, project.id, 'Go on from here');
     expect(carrying.first?.made).toBe('carrying');
+    // The thread changed nothing: what it came with is not its work, to the lists either.
+    const { threadId } = carrying;
+    const changes = async () => (await workspaceOf(client, threadId)).changes;
+    const counted = await until(async () => (await changes()) ?? undefined, 'the count');
+    expect(counted).toMatchObject({ files: 1, brought: true });
+    const { folder } = await workspaceOf(client, threadId);
+    box.write(folder ?? '', 'more.txt', 'its own\n');
+    await client.call('code.recountChanges', { threadId });
+    expect(await changes()).toEqual({ files: 2, added: 2, removed: 3 });
   });
 });
 

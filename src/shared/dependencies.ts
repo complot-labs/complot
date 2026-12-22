@@ -88,6 +88,27 @@ export function readDependencies(files: DependencyFiles): Dependencies | null {
   };
 }
 
+/** What a refused hook lacked: the folder it ran in lists packages and has none installed. */
+export interface MissingInstall {
+  /** Where the packages go: the top of the repository, where git runs its hooks. */
+  readonly folder: string;
+  /** The package manager's own install, as typed in a terminal. */
+  readonly command: string;
+}
+
+/** The install a folder waits for; null when it lists no packages, or has them. */
+export function missingInstall(folder: string, found: Dependencies | null): MissingInstall | null {
+  return found?.missing === true ? { folder, command: found.command } : null;
+}
+
+/** The same as an error's `data.install` says it. */
+export function installOf(data: unknown): MissingInstall | null {
+  const said = record(record(data)?.install);
+  return typeof said?.folder === 'string' && typeof said.command === 'string'
+    ? { folder: said.folder, command: said.command }
+    : null;
+}
+
 /** What the terminal says of the command an install was started with. */
 export interface InstallRun {
   /** The shell itself is still there. */
@@ -124,4 +145,13 @@ export function afterInstall(outcome: InstallOutcome): 'start' | 'offerAgain' | 
   if (outcome === 'done') return 'start';
   if (outcome === 'failed') return 'offerAgain';
   return 'wait';
+}
+
+/**
+ * Whether its command ended an install, and not someone who closed or stopped its terminal over
+ * it: half the packages are there then, and nothing goes on by itself. A shell that ends takes its
+ * command along with no exit code.
+ */
+export function endedByItself(run: InstallRun | null): boolean {
+  return run !== null && (run.running || (run.ended?.exitCode ?? null) !== null);
 }

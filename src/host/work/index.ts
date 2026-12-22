@@ -1,6 +1,6 @@
 import { RpcError } from '../../shared/rpc/errors';
 import { MAX_TASKS } from '../../shared/work';
-import { idSegment, record, refName, str, strArray } from '../git/validate';
+import { idSegment, record, refName, str, strArray, treePaths } from '../git/validate';
 import { defineDomain } from '../kernel/domain';
 import * as v from '../sessions/engine/validate';
 import { workMigrations } from './migrations';
@@ -75,7 +75,13 @@ export default defineDomain('work', {
           ),
         ),
       ask: (params) => service.ask(threadId(params)),
-      merge: (params) => service.merge(threadId(params)),
+      merge: (params) => {
+        const { paths } = record(params);
+        return service.merge(
+          threadId(params),
+          paths === null || paths === undefined ? null : treePaths(paths),
+        );
+      },
       undoMerge: (params) => service.undoMerge(idSegment(record(params).id, 'id')),
       base: (params) => service.base(projectId(params), baseRef(params)),
       updateBase: (params) => service.updateBase(projectId(params), baseRef(params)),

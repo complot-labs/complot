@@ -52,6 +52,7 @@ import {
   listEnvironmentFiles,
   readFolder,
 } from './bring';
+import { onlyBrought } from './brought';
 import {
   backupFiles,
   commit,
@@ -1566,15 +1567,28 @@ export class GitService {
     const read = changes ?? (await this.folderChanges(folder, signal));
     if (read === null || read.head !== head || read.paths.length === 0) return none;
     onStart?.();
-    const brought = await bringPaths(read.root, worktree, read.paths, signal).finally(() =>
-      // The worktree's files moved: its status is read anew by the next one who asks.
-      this.#statusReads.clear(),
+    const { files, ...brought } = await bringPaths(read.root, worktree, read.paths, signal).finally(
+      () =>
+        // The worktree's files moved: its status is read anew by the next one who asks.
+        this.#statusReads.clear(),
     );
+    this.#store.setBrought(worktree, { root: read.root, files });
     this.#log.info('uncommitted work brought', {
       ...brought,
       ms: Math.round(performance.now() - started),
     });
     return brought;
+  }
+
+  /**
+   * Whether every uncommitted change in a thread's copy is work that came with it from the project
+   * folder, as it came, and the folder still has it (`brought.ts`). False when nobody knows.
+   */
+  async hasOnlyBrought(status: GitStatus): Promise<boolean> {
+    if (status.files.length === 0) return false;
+    const brought = this.#store.brought(status.root);
+    if (brought === null) return false;
+    return onlyBrought(await this.git(), status, brought).catch(() => false);
   }
 
   /** The spare's record, when no thread has it yet and its folder is there. */
@@ -2718,7 +2732,11 @@ export class GitService {
     lookup: Promise<{ readonly pullRequest: PullRequestSummary | null; readonly known: boolean }>,
   ): Promise<ShipFacts> {
     const { info, paths, baseRef, aheadOfBase, unpublished } = standing;
-    const { pullRequest, known } = await lookup;
+    const [{ pullRequest, known }, brought] = await Promise.all([
+      lookup,
+      // With a commit of its own the thread has work, whatever else lies there.
+      aheadOfBase === 0 ? this.hasOnlyBrought(status) : false,
+    ]);
     return {
       root: paths.root,
       branch: status.branch,
@@ -2731,6 +2749,7 @@ export class GitService {
       behind: status.behind,
       remote: info.primaryRemote,
       changes: status.totals,
+      ...(brought ? { brought } : {}),
       conflicts: status.conflicts,
       operation: status.operation,
       baseRef,

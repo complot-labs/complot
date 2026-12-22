@@ -435,6 +435,19 @@ describe('the actions behind the chevron', () => {
     expect(words({ operation: 'merge' })).toBe(appMessageStrings.en.finish('merge'));
   });
 
+  it('says where the files came from while none is the thread’s, and still lets them be committed', () => {
+    const theirs = plan({
+      changes: { files: 24, added: 228, removed: 111 },
+      upstream: null,
+      brought: true,
+    });
+    expect(describePlan(theirs, null, s)).toMatchObject({
+      action: null,
+      quiet: { text: 'From the project folder', tone: 'neutral' },
+    });
+    expect(menuOf(theirs)).toMatchObject({ commit: true, push: false, open: null });
+  });
+
   it('does not offer a pull request from the default branch', () => {
     expect(menuOf(plan({ ...onMain, ahead: 1 }))).toMatchObject({ push: true, open: null });
   });
@@ -475,6 +488,29 @@ describe('a failed run', () => {
       kept: [],
       fix: null,
     });
+  });
+
+  it('says what a hook lacked in place of its words, which stay one click away', () => {
+    const refused = (data: object) =>
+      failureOf(
+        result({ error: { code: 'git.hook_failed', message: 'A git hook stopped it', data } }),
+        s,
+      );
+    const install = { folder: 'C:\\work\\widgets', command: 'pnpm install' };
+    const output = "'tsc' is not recognized\n";
+    expect(refused({ what: 'commit', output, install })).toMatchObject({
+      title: s.failInstall,
+      todo: s.failInstallDo,
+      output: "'tsc' is not recognized",
+      fix: 'install',
+    });
+    expect(refused({ what: 'push', output, install })).toMatchObject({
+      todo: s.failInstallPushDo,
+      fix: 'install',
+    });
+    // With them installed it refuses for reasons of its own.
+    expect(refused({ what: 'commit', output })).toMatchObject({ title: s.failHook, fix: null });
+    expect(refused({ what: 'push', output })).toMatchObject({ title: s.failHookPush, fix: null });
   });
 
   it('says the commit stayed when the push was rejected, and offers to pull', () => {

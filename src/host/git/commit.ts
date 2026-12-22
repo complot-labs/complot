@@ -1,5 +1,7 @@
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { dependenciesOf } from '../../node/dependencies';
+import { missingInstall } from '../../shared/dependencies';
 import type { CommitMessage, GitIdentity, HunkRef } from '../../shared/git';
 import { RpcError } from '../../shared/rpc/errors';
 import { extractHunkPatch } from './parse';
@@ -192,6 +194,24 @@ export interface CommitRun {
 }
 
 /**
+ * A hook that refused, with what it printed. Hooks run at the top of the repository; a copy of a
+ * project has none of its packages there (git ignores them), and a hook that calls one of them
+ * fails however good the work is: `install` then says what would put them there.
+ */
+export async function hookFailed(
+  root: string,
+  what: 'commit' | 'push',
+  output: string,
+): Promise<RpcError> {
+  const install = missingInstall(root, await dependenciesOf(root));
+  return new RpcError('git.hook_failed', `A git hook stopped the ${what}`, {
+    what,
+    output,
+    ...(install === null ? {} : { install }),
+  });
+}
+
+/**
  * Commits. With `paths`, only those paths go into the commit (they are staged
  * first, so new files count); other staged changes stay staged. Hook output
  * streams through `onOutput`. A hook that refuses becomes `git.hook_failed`.
@@ -248,9 +268,7 @@ export async function commit(
           stderr: stderr.slice(-2000),
         });
       }
-      throw new RpcError('git.hook_failed', 'A git hook stopped the commit', {
-        output: tail.text || stderr,
-      });
+      throw await hookFailed(root, 'commit', tail.text || stderr);
     }
     throw error;
   }

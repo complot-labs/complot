@@ -104,8 +104,12 @@ export interface ThreadWorkspace {
   /** The first message, kept until the workspace is ready to receive it. */
   readonly pending: PendingMessage | null;
   readonly pinned: boolean;
-  /** Uncommitted changes in a thread's own worktree. Null when unknown, or when the folder is shared. */
-  readonly changes: ChangeTotals | null;
+  /**
+   * Uncommitted changes in a thread's own worktree. Null when unknown, or when the folder is shared.
+   * `brought`: all of them came with the copy from the project folder, which still has them; none
+   * is the thread's.
+   */
+  readonly changes: (ChangeTotals & { readonly brought?: boolean }) | null;
   /**
    * When the thread was last worked in: it was created, or a turn started or
    * ended. Lists order by this; renaming or reading a thread does not move it.

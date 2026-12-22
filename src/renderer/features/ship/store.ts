@@ -17,6 +17,20 @@ import { phasesOf, type RunnableAction } from './labels';
  * once and corrects it when the answer arrives.
  */
 
+/**
+ * Does once more what a hook refused, once what it lacked is there. `only`: the paths it was
+ * about, when others changed since (an install that touched its lock file); null: all of them.
+ */
+export type GoOn = (only: readonly string[] | null) => Promise<unknown>;
+
+/** The project's dependencies being installed so that a refused act can go on (`install.ts`). */
+export interface FolderInstall {
+  /** `done`: they are there, and the act is about to go on. */
+  readonly state: 'installing' | 'done' | 'failed';
+  /** Its terminal; null before it began. */
+  readonly sessionId: string | null;
+}
+
 export interface ShipRun {
   readonly operationId: string;
   readonly action: RunnableAction;
@@ -24,11 +38,14 @@ export interface ShipRun {
   /** The phase in progress; null before the first one is announced. */
   readonly phase: ShipPhase | null;
   readonly cancelling: boolean;
+  /** Null for a run the window did not start. */
+  readonly again: GoOn | null;
 }
 
 export interface ShipOutcome {
   readonly result: ShipResult;
   readonly at: number;
+  readonly again: GoOn | null;
 }
 
 export interface FolderState {
@@ -49,6 +66,7 @@ export interface FolderState {
   readonly made: 'untouched' | 'unread' | 'changed' | null;
   readonly run: ShipRun | null;
   readonly outcome: ShipOutcome | null;
+  readonly install: FolderInstall | null;
 }
 
 const states = new Map<string, FolderState>();
@@ -66,7 +84,16 @@ export function folderKey(folder: string): string {
 
 function blank(folder: string): FolderState {
   const made = madeNow(folder);
-  return { folder, status: null, plan: null, planError: null, made, run: null, outcome: null };
+  return {
+    folder,
+    status: null,
+    plan: null,
+    planError: null,
+    made,
+    run: null,
+    outcome: null,
+    install: null,
+  };
 }
 
 /** What the thread's own record says of a folder it is being given right now. */
@@ -441,6 +468,7 @@ function ensureEvents(): void {
               phases: [progress.phase],
               phase: progress.phase,
               cancelling: false,
+              again: null,
             },
     });
   });
@@ -476,7 +504,7 @@ function finish(folder: string, result: ShipResult): void {
     run: null,
     plan: result.next,
     planError: null,
-    outcome: { result, at: Date.now() },
+    outcome: { result, at: Date.now(), again: state.run?.again ?? null },
   });
   // A rejected push means the remote moved: fetching tells the plan how, so the
   // next step on the button is the one that fixes it (pull, or the choice when diverged).
@@ -539,7 +567,7 @@ export async function runShip(
 ): Promise<ShipResult | null> {
   ensureEvents();
   const state = folderState(folder);
-  if (state.run !== null) return null;
+  if (state.run !== null || state.install?.state === 'installing') return null;
   const action = plan.action;
   if (action === 'nothing' || action === 'sync') return null;
   const newBranch = options.newBranch ?? plan.newBranch;
@@ -551,8 +579,10 @@ export async function runShip(
       phases: phasesOf(action, newBranch),
       phase: null,
       cancelling: false,
+      again: (only) => shipAgain(folder, plan, options, only),
     },
     outcome: null,
+    install: null,
   });
   try {
     const result = await host.call(
@@ -608,6 +638,54 @@ export async function runShip(
   }
 }
 
+/** The same act on the folder as it stands now: a branch it made before it was refused is there. */
+async function shipAgain(
+  folder: string,
+  plan: ShipPlan,
+  options: RunOptions,
+  only: readonly string[] | null,
+): Promise<ShipResult | null> {
+  const now = await host.call('git.nextStep', { folder });
+  const newBranch = (options.newBranch ?? plan.newBranch) && now.facts.branch === plan.facts.branch;
+  return runShip(
+    folder,
+    { ...now, action: plan.action, newBranch },
+    { ...options, newBranch, paths: options.paths ?? only },
+  );
+}
+
+/**
+ * A commit refused outside a run (a merge into the base on this computer commits first): the
+ * folder says it as it says a run's, with what does it again.
+ */
+export async function noteRefused(
+  folder: string,
+  error: NonNullable<ShipResult['error']>,
+  again: GoOn,
+): Promise<void> {
+  ensureEvents();
+  const plan = await host.call('git.nextStep', { folder }).catch(() => folderState(folder).plan);
+  if (plan === null) return;
+  const result: ShipResult = {
+    operationId: `refused-${Date.now().toString(36)}-${++sequence}`,
+    action: 'commit',
+    ok: false,
+    steps: [],
+    branch: plan.facts.branch,
+    commit: null,
+    pushed: false,
+    pullRequest: plan.facts.pullRequest,
+    error,
+    next: plan,
+  };
+  const outcome = { result, at: Date.now(), again };
+  patch(folder, { plan, outcome, install: workingInstall(folder) });
+}
+
+export function setInstall(folder: string, install: FolderInstall | null): void {
+  patch(folder, { install });
+}
+
 export function cancelRun(folder: string): void {
   const run = folderState(folder).run;
   if (run === null || run.cancelling) return;
@@ -616,7 +694,15 @@ export function cancelRun(folder: string): void {
 }
 
 export function clearOutcome(folder: string): void {
-  if (folderState(folder).outcome !== null) patch(folder, { outcome: null });
+  if (folderState(folder).outcome !== null) {
+    patch(folder, { outcome: null, install: workingInstall(folder) });
+  }
+}
+
+/** An install that failed is said with the act that waited for it, and goes with it. */
+function workingInstall(folder: string): FolderInstall | null {
+  const { install } = folderState(folder);
+  return install?.state === 'failed' ? null : install;
 }
 
 // ------------------------------------------------- a thread's pull request

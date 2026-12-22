@@ -98,6 +98,33 @@ describe('commit', { timeout: 60_000 }, () => {
     expect(box.git(root, 'log', '--format=%s')).toBe('Initial commit');
   });
 
+  it('says what a hook lacked when the folder has none of its packages, and only then', async () => {
+    const { box, service } = setup();
+    const root = box.repo();
+    writeFileSync(
+      join(root, '.git', 'hooks', 'pre-commit'),
+      '#!/bin/sh\necho "tsc is not recognized" >&2\nexit 1\n',
+    );
+    const refused = () =>
+      service.commit(root, message('Try'), null, false, false, null).catch((error) => error);
+    box.write(root, 'src/app.ts', 'export const answer = 0;\n');
+    // No package at all: the hook's own words, as ever.
+    expect((await refused()).data.install).toBeUndefined();
+    box.write(root, '.gitignore', 'node_modules/\n');
+    box.write(root, 'package.json', '{"devDependencies":{"typescript":"5.0.0"}}\n');
+    box.write(root, 'pnpm-lock.yaml', 'lockfileVersion: 9\n');
+    const lacking = await refused();
+    expect(lacking).toMatchObject({
+      code: 'git.hook_failed',
+      data: { what: 'commit', install: { folder: root, command: 'pnpm install' } },
+    });
+    expect(lacking.data.output).toContain('tsc is not recognized');
+    box.write(root, 'node_modules/typescript/package.json', '{}\n');
+    const other = await refused();
+    expect(other).toMatchObject({ code: 'git.hook_failed' });
+    expect(other.data.install).toBeUndefined();
+  });
+
   it('says when the identity is missing and sets it for the repository', async () => {
     const { box, service } = setup({ identity: false });
     const root = box.repo('repo', { commit: false });

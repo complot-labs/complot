@@ -146,6 +146,30 @@ describe('a thread’s work going home', { timeout: 240_000 }, () => {
     await w.until(() => (w.works.get(id)?.merged === null ? true : undefined), 'the merge gone');
   });
 
+  it('says what the hook of its commit lacked, then takes along only what it was asked to', async () => {
+    const w = await world();
+    box.write(w.root, 'package.json', '{"devDependencies":{"look":"1.0.0"}}');
+    box.write(w.root, '.gitignore', 'node_modules/');
+    box.git(w.root, 'add', '--all');
+    box.git(w.root, 'commit', '--quiet', '-m', 'A package');
+    box.write(w.root, '.git/hooks/pre-commit', '#!/bin/sh\ntest -d node_modules');
+    const { id, folder } = await w.start('Add a page');
+    box.write(folder, 'page.txt', 'a page');
+    const refused = await w.client.call('work.merge', { threadId: id }).catch((error) => error);
+    expect(refused).toMatchObject({
+      code: 'work.commit_failed',
+      data: {
+        code: 'git.hook_failed',
+        data: { what: 'commit', install: { folder, command: 'npm install' } },
+      },
+    });
+    box.write(folder, 'node_modules/look/index.js', '');
+    box.write(folder, 'package-lock.json', '{}');
+    await w.client.call('work.merge', { threadId: id, paths: ['page.txt'] });
+    expect(box.git(w.root, 'show', '--name-only', '--format=', 'main')).toBe('page.txt');
+    expect(box.git(folder, 'status', '--porcelain')).toBe('?? package-lock.json');
+  });
+
   it('stops at a conflict before anything moves, and goes through once it is resolved', async () => {
     const w = await world();
     const { id, folder } = await w.start('Change the first line');
