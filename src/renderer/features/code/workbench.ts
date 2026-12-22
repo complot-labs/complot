@@ -1,18 +1,23 @@
 import type { ComponentType } from 'react';
+import { deskPanelId } from '../../../shared/desk';
 import type { Attachment } from '../../../shared/sessions';
 import { createStore, useStore } from '../../lib/store';
 import type { IconName } from '../../ui/Icon';
 
 /**
- * The seam between the Code section's thread screen and what is mounted around
- * it: the git action in the header, the tabs of the side panel, anything that
- * adds to the message being written. The thread screen fills it; the rest only
- * reads it. Nothing here knows how a thread or a panel is stored.
+ * The seam between the Code section's screens and what is mounted around
+ * them: the git action in the header, the tabs of the side panel, anything that
+ * adds to the message being written. The thread screen and the Terminals view
+ * fill it; the rest only reads it. Nothing here knows how a thread or a panel
+ * is stored.
  *
  * Extend it by adding; names in use are never changed.
  */
 
-/** The thread on screen and where it works. */
+/**
+ * The thread on screen and where it works; in the Terminals view, the project of the terminal
+ * with the keys, under the id its side panel is kept by (`isDesk` tells the two apart).
+ */
 export interface ThreadContext {
   readonly threadId: string;
   /** The folder the thread works in. Null while its workspace is being prepared. */
@@ -22,12 +27,36 @@ export interface ThreadContext {
   readonly repository: boolean;
 }
 
-const active = createStore<ThreadContext | null>(null);
+const DESK = deskPanelId('');
 
-/** Set by the thread screen; null when no thread is on screen. */
+/** A project in the Terminals view, not a thread: nothing that needs a conversation applies to it. */
+export const isDesk = (context: ThreadContext): boolean => context.threadId.startsWith(DESK);
+
+/** Each view keeps its own; what is read is the one of the view of Code on screen. */
+const ofChat = createStore<ThreadContext | null>(null);
+const ofDesk = createStore<ThreadContext | null>(null);
+const active = createStore<ThreadContext | null>(null);
+let desk = false;
+const sync = (): void => active.set((desk ? ofDesk : ofChat).get());
+
+/** Null when no thread (in Terminals, no project) is on screen. */
 export const activeThread = {
   get: active.get,
-  set: (next: ThreadContext | null): void => active.set(next),
+  /** Set by the thread screen. */
+  set: (next: ThreadContext | null): void => {
+    ofChat.set(next);
+    sync();
+  },
+  /** Set by the Terminals view: the project of the terminal with the keys. */
+  setDesk: (next: ThreadContext | null): void => {
+    ofDesk.set(next);
+    sync();
+  },
+  /** Which view of Code is on screen (`views.ts` says so); behind Agents, the one it was left on. */
+  onDesk: (on: boolean): void => {
+    desk = on;
+    sync();
+  },
   subscribe: active.subscribe,
 };
 
@@ -43,6 +72,8 @@ export interface MessageTarget {
   add(attachment: Attachment): void;
   /** Inserts text at the caret, as if typed. */
   insertText(text: string): void;
+  /** What adding to it is called, when it is not a message ("Add to the terminal"). */
+  readonly words?: () => { readonly add: string };
   /** Sends a message as the person, at once (it queues while a turn runs). */
   send(text: string): void;
   focus(): void;

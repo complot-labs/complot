@@ -1,8 +1,9 @@
 import type { ComponentType } from 'react';
-import type { Section } from '../../../shared/workspace';
+import type { Place, Section } from '../../../shared/workspace';
 import { getSetting, setSetting } from '../../lib/settings';
 import { createStore } from '../../lib/store';
 import { panelKeys } from './panel-keys';
+import { currentPlace } from './place';
 
 /**
  * The shell's own state and actions. This file imports no interface code, so
@@ -37,8 +38,8 @@ export interface ShellState {
    * sidebar gives way. Never persisted: the remembered choice stays as it is.
    */
   readonly yielded: boolean;
-  /** Side panels mounted in each section (outside the shell: counted as Code's, see `panelKeys`). */
-  readonly panels: Readonly<Partial<Record<Section, number>>>;
+  /** Side panels mounted in each place (outside the shell: counted as Code's, see `panelKeys`). */
+  readonly panels: Readonly<Partial<Record<Place, number>>>;
   readonly sections: Readonly<Partial<Record<Section, SectionRegistration>>>;
 }
 
@@ -118,18 +119,18 @@ export function closeSidebarSheet(): void {
 }
 
 /**
- * Opens or closes the side panel of the shown section, when it has one. Each
- * section keeps its own (`panelKeys`); outside the shell, the keys of Code.
+ * Opens or closes the side panel of what is on screen, when it has one. Each
+ * place keeps its own (`panelKeys`); outside the shell, the keys of Code.
  */
 export function togglePanel(): void {
   if (!hasPanel()) return;
-  const { open } = panelKeys(sectionOnScreen());
+  const { open } = panelKeys(placeOnScreen());
   void setSetting(open, !getSetting(open));
 }
 
-/** A side panel mounted (`1`) or gone (`-1`) in a section; `null`: outside the shell. */
-export function countPanel(section: Section | null, change: 1 | -1): void {
-  const key = section ?? 'code';
+/** A side panel mounted (`1`) or gone (`-1`) in a place; `null`: outside the shell. */
+export function countPanel(place: Place | null, change: 1 | -1): void {
+  const key = place ?? 'code';
   const panels = shellState.get().panels;
   patch({ panels: { ...panels, [key]: Math.max(0, (panels[key] ?? 0) + change) } });
 }
@@ -139,9 +140,14 @@ export function sectionOnScreen(): Section | null {
   return shellState.get().mounted ? getSetting('workspace.section') : null;
 }
 
-/** The section on screen has a side panel to toggle. */
+/** The section on screen, or the Terminals view of Code; `null` as for `sectionOnScreen`. */
+export function placeOnScreen(): Place | null {
+  return shellState.get().mounted ? currentPlace() : null;
+}
+
+/** What is on screen has a side panel to toggle. */
 export function hasPanel(): boolean {
-  return (shellState.get().panels[sectionOnScreen() ?? 'code'] ?? 0) > 0;
+  return (shellState.get().panels[placeOnScreen() ?? 'code'] ?? 0) > 0;
 }
 
 /** Used by the shell's own components. */

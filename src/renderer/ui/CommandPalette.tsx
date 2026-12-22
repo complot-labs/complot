@@ -1,6 +1,7 @@
 import { Dialog as Base } from '@base-ui/react/dialog';
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PALETTE_RECENT_KEPT } from '../../shared/palette';
+import { usePlace } from '../features/shell/place';
 import { useLanguage, useStrings } from '../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../lib/settings';
 import { useStore } from '../lib/store';
@@ -39,8 +40,8 @@ export function CommandPalette() {
   const place = useOverMain(open, FORM_WIDTH);
 
   const recent = useSetting('palette.recent');
-  // The section on screen: its commands lead, and only the keys that run in it are shown.
-  const section = useSetting('workspace.section');
+  // What is on screen: its commands lead, and only the keys that run in it are shown.
+  const shown = usePlace();
   // Results: recent first, then what the sources and the commands answer (see palette-arrange.ts).
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` says a source has new answers
   const results = useMemo(
@@ -53,10 +54,10 @@ export function CommandPalette() {
             query,
             language,
             recentLabel: s.paletteRecent,
-            front: section,
+            front: shown === 'terminals' ? 'desk' : shown,
           })
         : [],
-    [open, commands, sources, version, language, query, recent, s.paletteRecent, section],
+    [open, commands, sources, version, language, query, recent, s.paletteRecent, shown],
   );
 
   const current = Math.min(active, Math.max(0, results.length - 1));
@@ -153,7 +154,7 @@ export function CommandPalette() {
                 // Two sections may give one key to different commands: a keycap stands only
                 // beside the command its key runs here.
                 const shortcut =
-                  entry.command.shortcut !== undefined && runsIn(entry.command.shortcut, section)
+                  entry.command.shortcut !== undefined && runsIn(entry.command.shortcut, shown)
                     ? entry.command.shortcut
                     : undefined;
                 return (

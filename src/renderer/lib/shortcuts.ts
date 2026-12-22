@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { Language } from '../../shared/i18n';
 import type { BindingOverrides } from '../../shared/shortcuts';
-import type { Section } from '../../shared/workspace';
+import type { Place } from '../../shared/workspace';
 
 /**
  * Keyboard shortcuts. A feature declares its shortcuts (id, default binding,
@@ -11,8 +11,24 @@ import type { Section } from '../../shared/workspace';
  * default per id, and an empty one means the shortcut has no keys.
  */
 
-/** `global` works everywhere; a section scope only while that section is shown. */
-export type ShortcutScope = 'global' | Section;
+/**
+ * `global` works everywhere; a section's scope only while that section is shown. Code has two
+ * views: `code` works in both, `chat` and `terminals` in one.
+ */
+export type ShortcutScope = 'global' | Place | 'chat';
+
+/** Whether a scope reaches what is on screen. */
+export function inScope(scope: ShortcutScope, place: Place): boolean {
+  if (scope === 'global') return true;
+  if (scope === 'code') return place !== 'agents';
+  return scope === (place === 'code' ? 'chat' : place);
+}
+
+/** Whether two scopes can be on screen at once: then they cannot share keys. */
+export function scopesMeet(a: ShortcutScope, b: ShortcutScope): boolean {
+  const places: readonly Place[] = ['code', 'terminals', 'agents'];
+  return places.some((place) => inScope(a, place) && inScope(b, place));
+}
 
 export interface ShortcutDefinition {
   readonly binding: string;
@@ -23,6 +39,13 @@ export interface ShortcutDefinition {
   readonly inDialogs?: boolean;
   /** Asked at each press: false leaves the keys to whatever has the focus. */
   readonly when?: () => boolean;
+  /**
+   * Ctrl with a letter alone belongs to the program in a terminal of the Terminals view (it
+   * moves its caret, sends its work to the background…). These few keep working there.
+   */
+  readonly overPrograms?: boolean;
+  /** Its keys mean something else where `when` says no: two shortcuts that share them on purpose. */
+  readonly yields?: boolean;
 }
 
 export interface Chord {
@@ -72,8 +95,11 @@ export function matchesChord(chord: Chord, event: KeyLike): boolean {
 }
 
 export interface ShortcutContext {
-  readonly section: () => Section;
+  /** What is on screen. */
+  readonly place: () => Place;
   readonly modalOpen: () => boolean;
+  /** The keys are in a program of the Terminals view. */
+  readonly inProgram?: () => boolean;
 }
 
 /** The keys a shortcut answers to now: the person's own, else its default. Empty: none. */
@@ -93,15 +119,24 @@ export function findShortcut(
   overrides: BindingOverrides = {},
 ): ShortcutDefinition | undefined {
   const modal = context.modalOpen();
-  const section = context.section();
+  const place = context.place();
+  const program = context.inProgram?.() === true;
   for (const [id, shortcut] of Object.entries(registry)) {
-    if (shortcut.scope !== 'global' && shortcut.scope !== section) continue;
+    if (!inScope(shortcut.scope, place)) continue;
     if (modal && shortcut.inDialogs !== true) continue;
     const binding = effectiveBinding(id, shortcut, overrides);
-    if (binding === '' || !matchesChord(parseBinding(binding), event)) continue;
+    if (binding === '') continue;
+    const chord = parseBinding(binding);
+    if (!matchesChord(chord, event)) continue;
+    if (program && shortcut.overPrograms !== true && isProgramKey(chord)) continue;
     if (shortcut.when?.() !== false) return shortcut;
   }
   return undefined;
+}
+
+/** Ctrl with a letter and nothing else. */
+function isProgramKey(chord: Chord): boolean {
+  return chord.ctrl && !chord.shift && !chord.alt && !chord.meta && /^[a-z]$/.test(chord.key);
 }
 
 let suspended = 0;

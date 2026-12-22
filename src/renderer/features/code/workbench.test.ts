@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   activeThread,
   getPanelHost,
+  isDesk,
   listHeaderItems,
   listPanelTabs,
   type MessageTarget,
@@ -115,5 +116,34 @@ describe('workbench seam', () => {
     expect(getPanelHost()).toBe(OtherComponent);
     offSecond();
     expect(getPanelHost()).toBeNull();
+  });
+});
+
+describe('the two views of Code', () => {
+  const thread = { threadId: 't1', cwd: 'D:/a', projectId: 'a', repository: true };
+  const project = { threadId: 'desk:a', cwd: 'D:/a', projectId: 'a', repository: true };
+
+  it('says what the view on screen is about, and tells every change once', () => {
+    let told = 0;
+    const stop = activeThread.subscribe(() => {
+      told++;
+    });
+    activeThread.set(thread);
+    activeThread.setDesk(project);
+    expect(activeThread.get()).toBe(thread);
+    activeThread.onDesk(true);
+    expect(activeThread.get()).toBe(project);
+    // A thread that changes behind the terminals is nobody's news.
+    activeThread.set(null);
+    expect(told).toBe(2);
+    activeThread.onDesk(false);
+    expect(activeThread.get()).toBeNull();
+    activeThread.setDesk(null);
+    stop();
+  });
+
+  it('knows a project from a thread', () => {
+    expect(isDesk(project)).toBe(true);
+    expect(isDesk(thread)).toBe(false);
   });
 });
