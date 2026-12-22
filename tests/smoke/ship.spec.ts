@@ -31,6 +31,14 @@ const ship = (name: string): Locator => page.locator(`[data-ship="${name}"]`);
 const action = (name: string): Locator =>
   page.locator(`[data-ship="action"][data-action="${name}"]`);
 const changes = (): Locator => page.locator('[data-ship="changes"]');
+/** The scopes the Changes tab offers, as its one menu lists them. */
+async function scopes(): Promise<string[]> {
+  await ship('scope').click();
+  const names = await page.getByRole('menuitemradio').allInnerTexts();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  return names.map((name) => name.trim());
+}
 
 function git(...args: string[]): string {
   if (box === undefined) throw new Error('no sandbox');
@@ -125,12 +133,19 @@ test('an edit makes the button the next step, and the chip counts the lines', as
 test('the chip opens the Changes panel on what is not committed', async () => {
   await ship('chip').click();
   await expect(changes()).toHaveAttribute('data-scope', 'uncommitted');
-  await expect(changes().locator('[data-ship="files"]')).toContainText('cart.ts');
+  // Two files are listed by their own heads; the tree beside them comes when it is asked for.
+  await expect(changes().locator('.ship-file', { hasText: 'cart.ts' }).first()).toBeVisible();
+  await expect(changes().locator('.ship-file', { hasText: 'tax.ts' }).first()).toBeVisible();
+  await expect(changes().locator('[data-ship="files"]')).toHaveCount(0);
+  await ship('files-toggle').click();
   await expect(changes().locator('[data-ship="files"]')).toContainText('tax.ts');
+  await ship('files-toggle').click();
+  await expect(changes().locator('[data-ship="files"]')).toHaveCount(0);
   await expect(changes().locator('.ship-line[data-kind="add"]').first()).toBeVisible();
   // A branch with no commit of its own has no Branch scope; the turn that just ended has one.
-  await expect(changes().getByText('This turn', { exact: true })).toBeVisible();
-  await expect(changes().getByText('Branch', { exact: true })).toHaveCount(0);
+  const offered = await scopes();
+  expect(offered).toContain('This turn');
+  expect(offered).not.toContain('Branch');
 });
 
 test('a note on a line becomes a chip in the message', async () => {
@@ -138,6 +153,9 @@ test('a note on a line becomes a chip in the message', async () => {
   await ship('note').waitFor();
   await page.keyboard.type('Round each price, not the sum.');
   await ship('note-add').click();
+  // Kept under its line until the person says where it goes.
+  await expect(ship('kept-note')).toHaveCount(1);
+  await ship('notes-add').click();
   await expect.poll(async () => (await received()).chips.length).toBe(1);
   const [chip] = (await received()).chips;
   expect(chip).toMatchObject({
@@ -189,8 +207,10 @@ test('the pull request has its tab; a failing check can be handed to the agent',
   // What cannot be merged has no Merge button; the state line says why.
   await expect(ship('merge')).toHaveCount(0);
   await expect(ship('merge-state')).toHaveText('A check failed');
-  await expect(action('view')).toHaveText('View pull request', { timeout: 30_000 });
-  await ship('fix').click();
+  // With the tab in front its card has the next step, and the header only its menu.
+  await expect(ship('action')).toHaveCount(0);
+  await expect(ship('quiet')).toHaveText('#1', { timeout: 30_000 });
+  await ship('fix-all').click();
   await expect.poll(async () => (await received()).sent.length).toBe(1);
   const [sent] = (await received()).sent;
   expect(sent).toContain('“test”');
@@ -204,13 +224,14 @@ test('the pull request has its tab; a failing check can be handed to the agent',
     });
   }
   fake?.updatePull('acme', 'storefront', pull.number, {});
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await ship('pr-more').click();
+  await page.getByRole('menuitem', { name: 'Refresh' }).click();
   await expect(ship('merge-state')).toContainText('Ready to merge', { timeout: 60_000 });
-  await expect(action('merge')).toHaveText('Merge', { timeout: 60_000 });
+  await expect(ship('merge')).toHaveText('Merge', { timeout: 60_000 });
 });
 
 test('merging asks once, then the thread says "Merged" and offers to archive', async () => {
-  await action('merge').click();
+  await ship('merge').click();
   const dialog = page.locator('.ui-dialog');
   await expect(dialog).toContainText('main');
   await dialog.getByRole('button', { name: 'Merge', exact: true }).click();

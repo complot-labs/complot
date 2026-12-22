@@ -63,6 +63,8 @@ export interface ThreadActions {
   readonly onOpenAgent?: (itemId: string) => void;
   /** The fix a tool names next to its notice. The person runs it; the app never does on its own. */
   readonly onNoticeAction?: (itemId: string, action: NoticeAction) => void;
+  /** Opens the thread's pull request, from what was noted of it. */
+  readonly onOpenPullRequest?: () => void;
   /** Extra actions for a notice, decided by the caller (switch model, wait…). */
   readonly noticeChoices?: (item: NoticeItem) => readonly NoticeChoice[];
   /** The whole output of a command whose stored output was cut. */
@@ -134,6 +136,7 @@ const ACTION_NAMES: readonly ActionName[] = [
   'onEditMessage',
   'onOpenAgent',
   'onNoticeAction',
+  'onOpenPullRequest',
   'noticeChoices',
   'loadOutput',
   'imageSrc',

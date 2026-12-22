@@ -272,6 +272,7 @@ export class PullRequestWatcher {
       threads: _threads,
       comments: _comments,
       allowedMergeMethods: _m,
+      requestedReviewers: _q,
       blockedReason: _b,
       ...summary
     } = detail;

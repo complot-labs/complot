@@ -1,6 +1,7 @@
 import type { DiffFile, DiffHunk, DiffLine, FileDiff } from '../../../../shared/git';
 import { wordDiff } from '../../thread/diff';
 import { anchoredAt, type LineNote } from './notes';
+import { linesTaken, type Wrap, wrapOf } from './wrap';
 
 /**
  * The diff as a flat list of rows of known height: what the viewer draws a
@@ -64,6 +65,8 @@ export type Row =
       readonly hunkIndex: number;
       readonly line: DiffLine;
       readonly marks: Marks | null;
+      /** Where the line is cut to fit; null when it is one line on screen. */
+      readonly wrap: Wrap | null;
     })
   | (Base & {
       readonly kind: 'pair';
@@ -72,6 +75,8 @@ export type Row =
       readonly right: DiffLine | null;
       readonly leftMarks: Marks | null;
       readonly rightMarks: Marks | null;
+      readonly leftWrap: Wrap | null;
+      readonly rightWrap: Wrap | null;
     })
   | (Base & { readonly kind: 'note'; readonly note: NoteKind })
   /** A review note the person kept, under the line it was written on. */
@@ -82,13 +87,21 @@ export interface RowModel {
   readonly rows: readonly Row[];
   /** `offsets[i]` is the top of row `i`; the last entry is the total height. */
   readonly offsets: Float64Array;
-  /** The longest shown line, in character cells. */
+  /** The longest shown line, in character cells; 0 when long lines wrap (nothing is out of sight). */
   readonly columns: number;
   /** Row index of each file's header, by path. */
   readonly fileRows: ReadonlyMap<string, number>;
   /** Digits of the widest line number. */
   readonly digits: number;
 }
+
+/** What stands before a line's code: its numbers (each in `digits` cells and 16 px) and its sign. */
+export function gutterOf(layout: Layout, digits: number, char: number): number {
+  return (layout === 'unified' ? 2 : 1) * (digits * char + 16) + char * 2;
+}
+
+/** The air kept after a wrapped line's last cell, in px. */
+const END_AIR = 8;
 
 /** Lines longer than this are cut for display; nobody reads them and they cost layout. */
 export const MAX_COLUMNS = 2000;
@@ -155,6 +168,24 @@ export interface RowOptions {
   readonly hunkActions: (path: string) => boolean;
   /** The review notes kept on a file: each is drawn under the line it was written on. */
   readonly notes?: (path: string) => readonly LineNote[];
+  /** Long lines wrap in the room one side of the diff has, in px, with cells `char` px wide. */
+  readonly wrap?: { readonly room: number; readonly char: number } | null;
+}
+
+/** Digits of the widest line number the hunks can show. */
+function digitsOf(files: readonly FileModel[]): number {
+  let highest = 0;
+  for (const { diff, collapsed } of files) {
+    if (diff === null || collapsed) continue;
+    for (const hunk of diff.hunks) {
+      highest = Math.max(
+        highest,
+        hunk.oldStart + hunk.oldLines - 1,
+        hunk.newStart + hunk.newLines - 1,
+      );
+    }
+  }
+  return Math.max(2, String(highest).length);
 }
 
 export function buildRows(
@@ -167,16 +198,24 @@ export function buildRows(
   const heights: number[] = [];
   const fileRows = new Map<string, number>();
   let columns = 0;
-  let highest = 0;
+  const digits = digitsOf(files);
+  const wrapping = options.wrap ?? null;
+  const cells =
+    wrapping === null
+      ? 0
+      : Math.floor(
+          (wrapping.room - gutterOf(layout, digits, wrapping.char) - END_AIR) / wrapping.char,
+        );
+  const cut = (line: DiffLine | null): Wrap | null =>
+    line === null || cells <= 0 ? null : wrapOf(line, cells);
   const push = (row: Row, height: number): void => {
     rows.push(row);
     heights.push(height);
   };
   const see = (line: DiffLine): void => {
+    if (cells > 0) return;
     const width = Math.min(MAX_COLUMNS, columnsOf(line.text));
     if (width > columns) columns = width;
-    const number = Math.max(line.oldLine ?? 0, line.newLine ?? 0);
-    if (number > highest) highest = number;
   };
 
   files.forEach((model, fileIndex) => {
@@ -242,6 +281,7 @@ export function buildRows(
       if (layout === 'unified') {
         for (const line of lines) {
           see(line);
+          const wrap = cut(line);
           push(
             {
               ...base,
@@ -250,8 +290,9 @@ export function buildRows(
               hunkIndex,
               line,
               marks: marks.get(line) ?? null,
+              wrap,
             },
-            metrics.line,
+            metrics.line * linesTaken(wrap),
           );
           under(line);
         }
@@ -262,6 +303,7 @@ export function buildRows(
         const line = lines[index] as DiffLine;
         if (line.kind === 'context') {
           see(line);
+          const wrap = cut(line);
           push(
             {
               ...base,
@@ -272,8 +314,10 @@ export function buildRows(
               right: line,
               leftMarks: null,
               rightMarks: null,
+              leftWrap: wrap,
+              rightWrap: wrap,
             },
-            metrics.line,
+            metrics.line * linesTaken(wrap),
           );
           under(line);
           index++;
@@ -290,6 +334,8 @@ export function buildRows(
           const right = pair < adds ? (lines[addStart + pair] as DiffLine) : null;
           if (left !== null) see(left);
           if (right !== null) see(right);
+          const leftWrap = cut(left);
+          const rightWrap = cut(right);
           push(
             {
               ...base,
@@ -300,8 +346,10 @@ export function buildRows(
               right,
               leftMarks: left === null ? null : (marks.get(left) ?? null),
               rightMarks: right === null ? null : (marks.get(right) ?? null),
+              leftWrap,
+              rightWrap,
             },
-            metrics.line,
+            metrics.line * Math.max(linesTaken(leftWrap), linesTaken(rightWrap)),
           );
           under(left);
           under(right);
@@ -314,7 +362,7 @@ export function buildRows(
   for (let index = 0; index < heights.length; index++) {
     offsets[index + 1] = (offsets[index] as number) + (heights[index] as number);
   }
-  return { rows, offsets, columns, fileRows, digits: Math.max(2, String(highest).length) };
+  return { rows, offsets, columns, fileRows, digits };
 }
 
 /** The index of the row that contains the offset `y` (binary search over the tops). */

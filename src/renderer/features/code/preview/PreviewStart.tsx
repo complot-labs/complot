@@ -8,12 +8,12 @@ import { Button } from '../../../ui/Button';
 import { EmptyState } from '../../../ui/EmptyState';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
-import { openTab, showTab } from '../../dock/actions';
 import type { DockTabProps } from '../../dock/kinds';
 import { giveIntent } from '../../dock/store';
 import { useInstallOffer } from '../install';
 import { codeStrings } from '../strings';
 import { panel } from '../workbench';
+import { startServer } from './start';
 import { noteTarget } from './store';
 import { previewStrings } from './strings';
 import { readPreviewTab } from './tab-state';
@@ -94,15 +94,7 @@ export default function PreviewStart({ tab, context, remember }: DockTabProps) {
     if (start === null) return;
     try {
       setPressed(true);
-      const info = await host.call('terminal.runScript', {
-        root: start.root,
-        name: start.script,
-        owner: threadId,
-      });
-      remember({ previewSession: info.id });
-      openTab(context, 'terminal', { sessions: [info.id] }, { intent: null });
-      // The preview stays in front while the server starts; its terminal is one press away.
-      showTab(context, tab.id, null);
+      remember({ previewSession: await startServer(context, tab.id, start) });
       setNudge((n) => n + 1);
     } catch (error) {
       setPressed(false);
