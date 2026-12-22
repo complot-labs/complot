@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { ThreadWorkspace } from '../../../shared/code';
 import type { PullRequestSummary } from '../../../shared/hosting';
-import { pullRequestGlyph } from './derive';
+import { pullOnLine, pullRequestGlyph } from './derive';
 
 const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary =>
   ({
@@ -35,6 +36,22 @@ describe('how a pull request stands in the sidebar', () => {
     expect(pullRequestGlyph(pull({ mergeable: true, mergeableState: 'clean' }))).toBe('ready');
     expect(pullRequestGlyph(pull({ mergeable: true, mergeableState: 'blocked' }))).toBe('open');
     expect(pullRequestGlyph(pull({ mergeable: null, mergeableState: 'clean' }))).toBe('open');
+  });
+
+  it('is not ready while its checks run, a review is due or its base went on', () => {
+    const clean = { mergeable: true, mergeableState: 'clean' } as const;
+    expect(pullRequestGlyph(pull({ ...clean, checks: checks('pending') }))).toBe('open');
+    expect(pullRequestGlyph(pull({ ...clean, checks: checks('passed') }))).toBe('ready');
+    expect(pullRequestGlyph(pull({ ...clean, mergeableState: 'behind' }))).toBe('open');
+  });
+
+  it('is not ready on the line of a thread that holds changes it lacks', () => {
+    const holds = (files: number) =>
+      ({ changes: files === 0 ? null : { files, added: 1, removed: 0 } }) as ThreadWorkspace;
+    expect(pullOnLine('ready', holds(0))).toBe('ready');
+    expect(pullOnLine('ready', holds(2))).toBe('open');
+    expect(pullOnLine('failed', holds(2))).toBe('failed');
+    expect(pullOnLine(undefined, holds(2))).toBeUndefined();
   });
 
   it('is over once merged or closed, whatever the checks said', () => {

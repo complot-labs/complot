@@ -2,8 +2,9 @@
  * One request on several tools, in the real built app and the owner's look
  * (1920 × 1032, dark, Translucent, warm accent), with the scripted tool and
  * two stand-ins: the message box with two tools added, the group in the
- * sidebar while its runs work, the compare screen with one file side by side,
- * the keep confirmation, and the screen after keeping one. It also measures
+ * sidebar while its runs work, the compare screen with nothing to keep yet and
+ * at rest, one message to all three, one file side by side, the keep
+ * confirmation, and the screen after keeping one. It also measures
  * what three runs at once cost the app (its processes' CPU and memory).
  *
  * The scripted tool writes no text files, so once the runs are done this
@@ -136,6 +137,7 @@ const { app, page } = await launchApp({
     'appearance.accent': 'custom',
     'appearance.accentColor': '#e07a3f',
     'appearance.backdropColor': 'accent',
+    'appearance.textSize': 85,
   },
   env: {
     COMPLOT_PROVIDERS: 'demo,codex,opencode',
@@ -213,6 +215,18 @@ try {
   say(
     `load: before ${samples[0]?.cpu.toFixed(0)} % cpu, ${samples[0]?.memoryMb} MB; peak ${peakCpu.toFixed(0)} % cpu (of one core), ${peakMemory} MB over ${samples.length} samples`,
   );
+
+  // At rest with an answer and no change; then one message to all of them, from the box at the foot.
+  await shot(app, page, '02b-compare-at-rest', 1200);
+  await page.locator('.code-main .th-dock [role="textbox"]').click();
+  await page.keyboard.type('Keep the words short, and say why in one line');
+  await shot(app, page, '02c-message-to-all', 400);
+  await page.keyboard.press('Enter');
+  await shot(app, page, '02d-sent-to-all', 700);
+  for (let tries = 0; tries < 120; tries++) {
+    await page.waitForTimeout(500);
+    if ((await page.locator('.code-run-card[data-state="done"]').count()) === 3) break;
+  }
 
   // What each run would have changed, written into its own worktree: the ones on a branch (a
   // worktree made ahead for the next thread is detached).

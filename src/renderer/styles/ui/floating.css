@@ -672,8 +672,18 @@
     color: var(--text);
     white-space: nowrap;
     cursor: default;
-    & > .ui-icon {
+    & > .ui-palette-icon {
+      display: inline-flex;
       color: var(--text-2);
+      &[data-tone="ok"] {
+        color: var(--ok);
+      }
+      &[data-tone="warn"] {
+        color: var(--warn);
+      }
+      &[data-tone="bad"] {
+        color: var(--bad);
+      }
     }
     & > .ui-label {
       flex: 1;

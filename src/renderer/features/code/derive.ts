@@ -7,6 +7,7 @@ import type { PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
 import type { Thread } from '../../../shared/sessions';
+import { nextOfSummary } from '../ship/pr/next';
 import type { CodeData, PullRequestGlyph, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
@@ -28,17 +29,28 @@ export function attentionOf(thread: Thread, workspace: ThreadWorkspace | undefin
   return null;
 }
 
-/** How a pull request stands: what is left to do comes before what merely is. */
+/**
+ * How a pull request stands: what is left to do comes before what merely is. By the rules of its
+ * own card (`ship/pr/next.ts`), so its row, its line in everything in progress and the card agree.
+ */
 export function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGlyph {
   if (pullRequest.state === 'merged') return 'merged';
   if (pullRequest.state === 'closed') return 'closed';
-  if (pullRequest.mergeable === false || pullRequest.mergeableState === 'dirty') return 'conflicts';
-  if (pullRequest.checks.state === 'failed') return 'failed';
-  if (pullRequest.reviewDecision === 'changesRequested') return 'changes';
+  const step = nextOfSummary(pullRequest, { plan: null, waiting: false });
+  if (step.kind === 'fix') {
+    if (step.work.conflicts) return 'conflicts';
+    return step.work.checks.length > 0 ? 'failed' : 'changes';
+  }
   if (pullRequest.draft) return 'draft';
-  return pullRequest.mergeable === true && pullRequest.mergeableState === 'clean'
-    ? 'ready'
-    : 'open';
+  return step.kind === 'merge' ? 'ready' : 'open';
+}
+
+/** The same on its thread's line: it is not ready while the thread holds changes it lacks. */
+export function pullOnLine(
+  pullRequest: PullRequestGlyph | undefined,
+  workspace: ThreadWorkspace | undefined,
+): PullRequestGlyph | undefined {
+  return pullRequest === 'ready' && (workspace?.changes?.files ?? 0) > 0 ? 'open' : pullRequest;
 }
 
 /** When the thread was last worked in. */

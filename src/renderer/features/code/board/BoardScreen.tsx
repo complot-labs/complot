@@ -308,6 +308,8 @@ function Lead({ line }: { readonly line: Line }) {
   const { thread, workspace, work, need, stage } = line;
   if (need === 'checks' || need === 'unfinished') return <StateMark state={markOf(need)} />;
   if (stage === 'merged') return <Icon name="git-merge" size={12} />;
+  // Work to look at, committed or not, in a pull request already or not: one mark for the group.
+  if (stage === 'ready') return <Icon name="file-diff" size={12} />;
   return (
     <ThreadGlyph
       thread={thread}

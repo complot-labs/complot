@@ -147,7 +147,7 @@ export function CommandPalette() {
               )}
               {results.map((entry, index) => {
                 const heading = entry.group !== '' && entry.group !== results[index - 1]?.group;
-                const { keys, icon, mark, note } = entry.command;
+                const { keys, icon, tone, mark, note } = entry.command;
                 // Two sections may give one key to different commands: a keycap stands only
                 // beside the command its key runs here.
                 const shortcut =
@@ -173,7 +173,9 @@ export function CommandPalette() {
                       onClick={() => run(entry)}
                     >
                       {mark === undefined ? (
-                        <Icon name={icon ?? 'corner-down-left'} />
+                        <span className="ui-palette-icon" data-tone={tone}>
+                          <Icon name={icon ?? 'corner-down-left'} />
+                        </span>
                       ) : (
                         <StateMark state={mark} size={16} />
                       )}

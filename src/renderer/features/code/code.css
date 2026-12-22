@@ -232,6 +232,10 @@
   /* The next thread that waits, by its name, above the message box. */
   .code-next {
     max-width: calc(var(--space-48) * 6);
+    & > .code-next-word {
+      flex: none;
+      color: var(--text-2);
+    }
     & > .ui-label {
       min-width: 0;
       overflow: hidden;

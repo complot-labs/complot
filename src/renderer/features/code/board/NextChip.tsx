@@ -27,6 +27,7 @@ export function NextChip({ answered }: { readonly answered: boolean }) {
         onClick={goNext}
       >
         <Icon name="arrow-right" size={14} />
+        <span className="code-next-word">{s.nextShort}</span>
         <span className="ui-label">{titleOf(next.thread, next.workspace, c.newThread)}</span>
       </button>
     </Tooltip>

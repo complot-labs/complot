@@ -4,10 +4,11 @@
  * now (a project, a thread, the tool's controls) are listed when the palette
  * opens and taken back when it closes.
  */
-import type { Thread } from '../../../shared/sessions';
+import type { Language } from '../../../shared/i18n';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting } from '../../lib/settings';
+import { rank } from '../../ui/palette-match';
 import { commandPalette, type PaletteCommand } from '../../ui/palette-store';
 import { handOffThread } from '../limits';
 import { shell } from '../shell';
@@ -24,7 +25,7 @@ import {
   revealFolder,
 } from './actions';
 import { goNext, upNext } from './board/actions';
-import { markOf } from './board/model';
+import { type Line, markOf } from './board/model';
 import { boardNow, openBoard } from './board/store';
 import { boardStrings } from './board/strings';
 import {
@@ -34,10 +35,13 @@ import {
   listedThreads,
   neighbor,
   projectIdOf,
+  pullOnLine,
+  pullRequestGlyph,
   titleOf,
 } from './derive';
 import { openFind } from './find/store';
 import { findStrings } from './find/strings';
+import { pullLook } from './pull-news';
 import { setCodeKeyHandler } from './shortcuts';
 import { activeThreadId, codeData, screenControls, startSearch } from './state';
 import { codeStrings } from './strings';
@@ -341,46 +345,86 @@ function liveCommands(): PaletteCommand[] {
 const WAITING_SHOWN = 5;
 const LATEST_SHOWN = 5;
 
+type Look = Pick<PaletteCommand, 'icon' | 'tone' | 'mark' | 'note' | 'keywords'>;
+
+/** A thread to open, with the project's name at its end unless the look says something else. */
+function toOpen(
+  line: Pick<Line, 'thread' | 'workspace'>,
+  group: string,
+  look: Look,
+  language: Language,
+): PaletteCommand {
+  const { thread, workspace } = line;
+  const projectId = projectIdOf(thread, workspace);
+  const project = codeData.get().projects.find((entry) => entry.id === projectId);
+  return {
+    id: `thread:${thread.id}`,
+    title: titleOf(thread, workspace, codeStrings[language].newThread),
+    group,
+    ...(project === undefined ? {} : { note: project.name }),
+    ...look,
+    run: toCode(() => openThread(thread.id)),
+  };
+}
+
+/** The mark its row in the sidebar has: the pull request in its tone, else the state. */
+function lookOf(line: Line): Look {
+  const { need, work, workspace } = line;
+  const stands =
+    work?.pull == null ? undefined : pullOnLine(pullRequestGlyph(work.pull), workspace);
+  if (stands !== undefined && (need === null || need.startsWith('pull'))) {
+    const { icon, tone } = pullLook(stands);
+    return { icon, ...(tone === undefined ? {} : { tone }) };
+  }
+  return { mark: need === null ? 'needs' : markOf(need) };
+}
+
 // Before a word is typed: what needs the person, by the same reading as the screen of everything
-// in progress, then the threads worked in last.
+// in progress, then the threads worked in last. Typed: the threads with a pull request, by its
+// number or by those words; by their title the threads' own source finds them.
 commandPalette.addSource({
   id: 'code.now',
   placement: 'before',
-  find: () => [],
+  find: (query, language) => {
+    const board = boardNow();
+    const pulls = [...board.needs, ...board.ready, ...board.pull].flatMap((line) => {
+      const pull = line.work?.pull;
+      if (pull == null || pull.state !== 'open') return [];
+      const number = `#${pull.number}`;
+      const keywords = ['pull request', number, String(pull.number)];
+      return [
+        toOpen(
+          line,
+          boardStrings[language].pulls,
+          { ...lookOf(line), note: number, keywords },
+          language,
+        ),
+      ];
+    });
+    return rank(
+      pulls.map((command) => ({ command, title: '', keywords: command.keywords ?? [] })),
+      query,
+    )
+      .slice(0, LATEST_SHOWN)
+      .map((entry) => entry.command);
+  },
   start: (language) => {
     const data = codeData.get();
     const { needs } = boardNow();
-    const toOpen = (
-      thread: Thread,
-      group: string,
-      look: Pick<PaletteCommand, 'icon' | 'mark'>,
-    ): PaletteCommand => {
-      const workspace = data.workspaces.get(thread.id);
-      const projectId = projectIdOf(thread, workspace);
-      const project = data.projects.find((entry) => entry.id === projectId);
-      return {
-        id: `thread:${thread.id}`,
-        title: titleOf(thread, workspace, codeStrings[language].newThread),
-        group,
-        ...look,
-        ...(project === undefined ? {} : { note: project.name }),
-        run: toCode(() => openThread(thread.id)),
-      };
-    };
-    const waiting = needs.slice(0, WAITING_SHOWN).map((line) =>
-      toOpen(line.thread, boardStrings[language].needsYou, {
-        mark: line.need === null ? 'needs' : markOf(line.need),
-      }),
-    );
+    const waiting = needs
+      .slice(0, WAITING_SHOWN)
+      .map((line) => toOpen(line, boardStrings[language].needsYou, lookOf(line), language));
     if (!inCode()) return waiting;
     const waits = new Set(needs.map((line) => line.thread.id));
     const open = activeThreadId();
-    const at = (thread: Thread): number => activityOf(thread, data.workspaces.get(thread.id));
     const latest = [...data.threads.values()]
       .filter((it) => it.archivedAt === null && it.id !== open && !waits.has(it.id))
-      .sort((a, b) => at(b) - at(a))
+      .map((thread) => ({ thread, workspace: data.workspaces.get(thread.id) }))
+      .sort((x, y) => activityOf(y.thread, y.workspace) - activityOf(x.thread, x.workspace))
       .slice(0, LATEST_SHOWN)
-      .map((thread) => toOpen(thread, boardStrings[language].latest, { icon: 'message-square' }));
+      .map((line) =>
+        toOpen(line, boardStrings[language].latest, { icon: 'message-square' }, language),
+      );
     return [...waiting, ...latest];
   },
 });

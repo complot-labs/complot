@@ -11,7 +11,7 @@ import { Row } from '../../../ui/Row';
 import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { renameThread } from '../actions';
-import { activityOf, attentionOf, titleOf } from '../derive';
+import { activityOf, attentionOf, pullOnLine, titleOf } from '../derive';
 import { pullLook } from '../pull-news';
 import { type PullRequestGlyph, setRenaming } from '../state';
 import { codeStrings } from '../strings';
@@ -29,8 +29,9 @@ interface GlyphProps {
  * sent on yet; and, where none of these is true, a dot while it is unread. What tells an unread
  * thread is its name, in the full ink and the medium weight, so news never hides what a thread is.
  */
-export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
+export function ThreadGlyph({ thread, workspace, pullRequest: stands }: GlyphProps) {
   const s = useStrings(codeStrings);
+  const pullRequest = pullOnLine(stands, workspace);
   const attention = attentionOf(thread, workspace);
   // Its nine dots become one mark, once, as the turn ends or stops for the person: seen from the
   // corner of the eye. A mark that was already there when the row came on screen is simply there.
@@ -93,7 +94,7 @@ export interface ThreadRowProps extends GlyphProps {
 export const ThreadRow = memo(function ThreadRow({
   thread,
   workspace,
-  pullRequest,
+  pullRequest: stands,
   open,
   chosen,
   together,
@@ -101,6 +102,7 @@ export const ThreadRow = memo(function ThreadRow({
   onPick,
 }: ThreadRowProps) {
   const s = useStrings(codeStrings);
+  const pullRequest = pullOnLine(stands, workspace);
   const title = titleOf(thread, workspace, s.newThread);
   const glyph = <ThreadGlyph thread={thread} workspace={workspace} pullRequest={pullRequest} />;
 
