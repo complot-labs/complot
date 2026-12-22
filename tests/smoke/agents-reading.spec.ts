@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
-import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
+import { addOnItsOwn, fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import {
   askedFiveTimes,
@@ -114,7 +114,7 @@ test('a routine run is one line, and its instruction is behind it', async () => 
       await page
         .locator('[data-section="routines"]')
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
-      await page.locator('[data-action="new-routine"]').click();
+      await addOnItsOwn(page, 'time');
       const form = page.locator('.ag-routine-form');
       await form.locator('input').first().fill('Order check');
       await form.locator('textarea').fill(INSTRUCTION);
