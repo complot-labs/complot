@@ -81,7 +81,6 @@ function useFileLook(tab: DockTab, context: ThreadContext): TabLook {
   const shown = relativePath(context.cwd, path);
   return {
     title: baseName(path),
-    named: true,
     icon: iconFor(path),
     mark: dirty ? 'dirty' : null,
     tip: dirty ? s.unsavedTip(shown) : shown,

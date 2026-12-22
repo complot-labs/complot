@@ -480,7 +480,7 @@ test('an unrestricted value asks first, once per thread', async () => {
   };
 
   await pick('tool-codex', 'sandbox', 'Full access');
-  await expect(dialog).toContainText('Sandbox: use “Full access”?');
+  await expect(dialog).toContainText('Switch sandbox to “Full access”?');
   await expect(dialog).toContainText('Codex will be able to run any command');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
@@ -502,7 +502,7 @@ test('an unrestricted value asks first, once per thread', async () => {
   await expect(dialog).toBeHidden();
   await expect(control('tool-claude', 'permissionMode')).toHaveText('Accept edits');
   await pick('tool-claude', 'permissionMode', 'Bypass permissions');
-  await expect(dialog).toContainText('Permission mode: use “Bypass permissions”?');
+  await expect(dialog).toContainText('Switch permission mode to “Bypass permissions”?');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(control('tool-claude', 'permissionMode')).toHaveText('Accept edits');
 });

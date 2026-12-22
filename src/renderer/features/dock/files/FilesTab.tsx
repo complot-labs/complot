@@ -84,11 +84,17 @@ const why = (error: unknown): string =>
  * A single press on a file shows it in a tab that the next file replaces; a
  * second press right after keeps it. By then the file's tab is in front and
  * the tree is no longer on screen, so the window listens for that one press.
+ * It lands on the text that has just appeared, which must not take it for a
+ * double click of its own and select itself.
  */
 function keepOnSecondPress(path: string): void {
   const stop = (): void => {
+    window.removeEventListener('mousedown', onDown, true);
     window.removeEventListener('click', onClick, true);
     clearTimeout(timer);
+  };
+  const onDown = (event: globalThis.MouseEvent): void => {
+    if (event.detail > 1) event.preventDefault();
   };
   const onClick = (event: globalThis.MouseEvent): void => {
     stop();
@@ -98,6 +104,7 @@ function keepOnSecondPress(path: string): void {
     panel.open({ kind: 'file', path });
   };
   const timer = setTimeout(stop, SECOND_PRESS_MS);
+  window.addEventListener('mousedown', onDown, true);
   window.addEventListener('click', onClick, true);
 }
 

@@ -1360,7 +1360,7 @@ function Screen({ current }: { readonly current: View }) {
               </LiveTextContext.Provider>
             )}
           </ThreadStage>
-          {(context !== null || early !== null) && <EnvironmentCards context={context} />}
+          {context !== null && <EnvironmentCards context={context} />}
         </div>
       </SidePanelFrame>
     </div>

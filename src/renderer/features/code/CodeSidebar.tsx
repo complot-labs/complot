@@ -42,8 +42,8 @@ import {
   rangeBetween,
   type SearchHit,
   search,
-  titleOf,
 } from './derive';
+import { FoundRow, Marked } from './find/FoundRow';
 import { openFind } from './find/store';
 import { findStrings } from './find/strings';
 import { useFoundWords } from './find/useFoundWords';
@@ -52,7 +52,7 @@ import './find/find.css';
 import { PROJECT_DRAG, ProjectBlock, type SidebarRuns } from './sidebar/ProjectBlock';
 import { RemovalQuestion } from './sidebar/RemovalQuestion';
 import { RowTip } from './sidebar/RowTip';
-import { ThreadGlyph, ThreadRow } from './sidebar/ThreadRow';
+import { ThreadRow } from './sidebar/ThreadRow';
 import {
   clearSelection,
   followHost,
@@ -355,51 +355,37 @@ export function CodeSidebar() {
                   <Row
                     key={`project:${hit.project.id}`}
                     icon="folder"
-                    title={hit.project.name}
+                    title={<Marked text={hit.project.name} query={query} />}
                     selected={index === active}
                     onClick={() => openHit(hit)}
                   />
                 ) : (
-                  <Row
+                  <FoundRow
                     key={hit.thread.id}
-                    leading={
-                      <ThreadGlyph
-                        thread={hit.thread}
-                        workspace={data.workspaces.get(hit.thread.id)}
-                        pullRequest={data.pullRequests.get(hit.thread.id)}
-                      />
-                    }
-                    title={titleOf(hit.thread, data.workspaces.get(hit.thread.id), s.newThread)}
-                    trailing={
-                      hitsMixed ? (
-                        <span className="code-row-place">{place(hit.project ?? undefined)}</span>
-                      ) : undefined
-                    }
-                    selected={index === active}
-                    onClick={() => openHit(hit)}
-                  />
+                    thread={hit.thread}
+                    query={query}
+                    active={index === active}
+                    onOpen={() => openHit(hit)}
+                  >
+                    {hitsMixed && place(hit.project ?? undefined)}
+                  </FoundRow>
                 ),
               )}
               {found.length > 0 && <GroupLabel>{f.inConversations}</GroupLabel>}
               {found.map((entry, index) => {
                 const thread = data.threads.get(entry.threadId);
                 return thread === undefined ? null : (
-                  <button
+                  <FoundRow
                     key={entry.threadId}
-                    type="button"
-                    className="code-found"
-                    data-active={hits.length + index === active ? '' : undefined}
-                    onClick={() => openFound(entry)}
+                    thread={thread}
+                    query=""
+                    active={hits.length + index === active}
+                    onOpen={() => openFound(entry)}
                   >
-                    <span className="code-found-title">
-                      {titleOf(thread, data.workspaces.get(thread.id), s.newThread)}
-                    </span>
-                    <span className="code-found-line">
-                      {entry.before}
-                      <b>{entry.match}</b>
-                      {entry.after}
-                    </span>
-                  </button>
+                    {entry.before}
+                    <b>{entry.match}</b>
+                    {entry.after}
+                  </FoundRow>
                 );
               })}
             </div>

@@ -23,14 +23,19 @@
     }
   }
 
-  /* Words found in a conversation: its title, and under it the line they stand in. */
+  /*
+   * A thread the search found, in the sidebar's two columns: its glyph, and its title with the
+   * whole width for itself. Under it, quieter, what tells it from another of the same name: its
+   * project, or the line where the words stand.
+   */
   .code-found {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
+    align-items: flex-start;
+    gap: var(--space-8);
     width: 100%;
     min-width: 0;
-    padding: var(--space-6) var(--space-8);
+    min-height: var(--h-row);
+    padding: calc((var(--h-row) - var(--type-ui-line)) / 2) var(--space-8);
     border-radius: var(--r-md);
     color: var(--text);
     font-size: var(--type-ui);
@@ -50,6 +55,27 @@
       background: var(--fill-1);
     }
   }
+  .code-found > .ui-row-lead {
+    height: var(--type-ui-line);
+  }
+  .code-found-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  /* What was typed stands out of what surrounds it, in both lines. */
+  .code-marked,
+  .code-found-title {
+    color: var(--text-2);
+    & > b {
+      color: var(--text);
+      font-weight: var(--weight-semibold);
+    }
+  }
+  .code-found-title[data-plain] {
+    color: var(--text);
+  }
   .code-found-title,
   .code-found-line {
     overflow: hidden;
@@ -64,5 +90,9 @@
       color: var(--text);
       font-weight: var(--weight-semibold);
     }
+  }
+  /* A project under a title is only where it is: it never reads as loud as the title. */
+  .code-found-title:not([data-plain]) + .code-found-line {
+    color: var(--text-3);
   }
 }
