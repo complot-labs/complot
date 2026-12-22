@@ -235,14 +235,13 @@ export interface SetAside {
 
 export const SET_ASIDE: readonly SetAside[] = [
   { id: 'salesforce', name: 'Salesforce', instead: [] },
-  { id: 'zoom', name: 'Zoom', instead: ['zoom'] },
-  { id: 'xero', name: 'Xero', instead: ['xero'] },
   { id: 'box', name: 'Box', instead: ['google-drive', 'dropbox'] },
   { id: 'instagram', name: 'Instagram', maker: 'Meta', instead: ['metricool', 'buffer'] },
   { id: 'facebook-pages', name: 'Facebook Pages', maker: 'Meta', instead: ['metricool', 'buffer'] },
   { id: 'tiktok-ads', name: 'TikTok Ads', maker: 'TikTok', instead: ['windsor'] },
   { id: 'linkedin-ads', name: 'LinkedIn Ads', maker: 'LinkedIn', instead: ['windsor'] },
-  { id: 'youtube', name: 'YouTube', instead: [] },
+  // metricool.com/mcp (read 2026-12-22): its server reads the YouTube channels linked to it.
+  { id: 'youtube', name: 'YouTube', instead: ['metricool'] },
   { id: 'whatsapp-business', name: 'WhatsApp Business', maker: 'Meta', instead: ['whatsapp'] },
   { id: 'square', name: 'Square', instead: [] },
 ];

@@ -69,7 +69,8 @@ test('a limit notice offers to continue at the reset, and the continuation survi
   await expect(offers).toHaveText([
     'Continue then',
     'Switch to Demo Swift',
-    'Hand off to Other demo',
+    // The thread goes on in place with another tool: nothing is handed anywhere.
+    'Go on with Other demo',
   ]);
   const reset = ((await card.locator('.th-notice').first().textContent()) ?? '').match(
     /resets (\d{1,2}:\d{2} [ap]m)/,
@@ -83,7 +84,7 @@ test('a limit notice offers to continue at the reset, and the continuation survi
   // The scheduled line writes the same moment the notice does: one time, one way.
   await expect(card.locator('.limits-continuing')).toContainText(`Continuing at ${reset}`);
   // The offer that was taken left; the next one did not slide under the pointer that pressed.
-  await expect(offers).toHaveText(['Switch to Demo Swift', 'Hand off to Other demo']);
+  await expect(offers).toHaveText(['Switch to Demo Swift', 'Go on with Other demo']);
   expect(await place('Switch to Demo Swift')).toBe(before);
   expect(
     await page.evaluate(() => [...document.querySelectorAll(':hover')].pop()?.closest('button')),
@@ -135,7 +136,7 @@ test('a request while the window is minimized raises a notification, the badge a
   await expect(stop).toHaveCount(0);
 });
 
-test('the palette finds a thread by name and opens it; it is listed first next time', async () => {
+test('the palette finds a thread by name and opens it; it starts with the latest threads, and remembers what was opened', async () => {
   await devPage();
   await page.getByRole('button', { name: 'Open the palette' }).click();
   const palette = page.getByRole('dialog', { name: 'Command palette' });
@@ -146,9 +147,16 @@ test('the palette finds a thread by name and opens it; it is listed first next t
   await expect(page.locator('[data-opened]')).toHaveText(/^thread /);
 
   await page.getByRole('button', { name: 'Open the palette' }).click();
+  // Nothing typed: the threads worked in last come first, and the one just opened is there, once.
+  await expect(palette.locator('.ui-menu-label').first()).toHaveText('Latest threads');
+  await expect(palette.getByRole('option', { name: /Fix the login form/ })).toHaveCount(1);
+  // Something typed: what was opened from here goes ahead of the rest, under its own heading.
+  await page.keyboard.type('login');
   await expect(palette.locator('.ui-menu-label').first()).toHaveText('Recent');
   await expect(palette.getByRole('option').first()).toHaveText(/Fix the login form/);
+  await expect(palette.getByRole('option', { name: /Fix the login form/ })).toHaveCount(1);
   await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
 });
 
 test('a sound runs through the audio graph and leaves it suspended', async () => {

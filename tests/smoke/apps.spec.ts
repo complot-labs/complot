@@ -9,8 +9,9 @@ import { type ShopifyStandIn, startShopifyStandIn } from '../../scripts/lib/stan
 import { ownAppRedirect } from '../../src/shared/app-catalog.ts';
 
 /**
- * Settings › Apps in the real built app: the catalogue (groups, search, a
- * search that finds nothing, a group's "See all", the "Any server" entry),
+ * Settings › Apps in the real built app: the catalogue (groups in whole rows,
+ * search, a service that is not offered, a search that finds nothing, a
+ * group's "See all", the "Any server" entry),
  * connecting a listed service with its own sign-in (the sign-in page the app
  * would open in the browser is written to a file, and the test plays the
  * person there; then it lapses and Reconnect brings it back), and connecting
@@ -67,6 +68,22 @@ async function signIn(
 async function back(): Promise<void> {
   await dialog().locator('.ag-apps-back').click();
   await expect(dialog().locator('.ag-page')).toHaveCount(0);
+}
+
+/** Settings › Apps on its list, whatever an earlier test left open. */
+async function openApps(): Promise<void> {
+  await page.evaluate(`window.location.hash = '#/settings/apps'`);
+  await expect(dialog().getByRole('searchbox', { name: 'Search apps' })).toBeVisible();
+}
+
+/** How many columns a part of the list is drawn in, and how many apps it shows. */
+async function rows(part: string): Promise<{ readonly columns: number; readonly shown: number }> {
+  return await dialog()
+    .locator(`${part} .ag-cells`)
+    .evaluate((grid) => ({
+      columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+      shown: grid.querySelectorAll('.ag-cell').length,
+    }));
 }
 
 test.beforeAll(async () => {
@@ -127,16 +144,20 @@ test.afterAll(async () => {
 test('the catalogue lists services by group, searches, and ends with any server', async () => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.evaluate(`window.location.hash = '#/settings/apps'`);
-  await expect(dialog()).toBeVisible();
+  await openApps();
 
   // First what most people connect first; then every group is a section with its count and its
-  // first entries, one mark and one name.
-  await expect(dialog().locator('[data-block="starters"] .ag-cell')).toHaveCount(6);
+  // first entries, one mark and one name. Both end in a whole row, whatever the width.
   const groups = dialog().locator('section[data-kind]');
   await expect(groups).toHaveCount(8);
+  const starters = await rows('[data-block="starters"]');
+  expect(starters.columns).toBeGreaterThan(1);
+  expect(starters.shown).toBe(starters.columns * (starters.columns < 3 ? 3 : 2));
+  await expect(cell('gmail')).toHaveCount(1);
+  const kind = await rows('section[data-kind="work"]');
+  expect(kind.columns).toBe(starters.columns);
+  expect(kind.shown).toBe(kind.columns * Math.ceil(8 / kind.columns));
   await expect(dialog().locator('section[data-kind="work"] .ag-kind-count')).toHaveText('12');
-  await expect(dialog().locator('section[data-kind="work"] .ag-cell')).toHaveCount(9);
   await expect(cell('notion')).toHaveText('Notion');
   // Nothing connected yet: there is no list of the person's apps.
   await expect(mine()).toHaveCount(0);
@@ -172,12 +193,31 @@ test('the catalogue lists services by group, searches, and ends with any server'
   await expect(cell('xero')).toBeVisible();
   await expect(cell('stripe')).toBeVisible();
   await expect(cell('notion')).toHaveCount(0);
-  // A wanted service that is not offered: why, and what works instead, in one line.
-  await search.fill('mailchimp');
-  await expect(dialog().locator('.ag-aside[data-aside="mailchimp"]')).toContainText(
-    'What works instead: Brevo, Klaviyo, or Kit',
+  // A wanted service that is not offered: why, and what works instead, in one line, with those
+  // under it to press.
+  const asides = dialog().locator('.ag-aside');
+  await search.fill('instagram');
+  await expect(asides).toHaveCount(1);
+  await expect(dialog().locator('.ag-aside[data-aside="instagram"]')).toContainText(
+    'What works instead: Metricool or Buffer',
   );
-  await expect(cell('brevo')).toBeVisible();
+  await expect(cell('metricool')).toBeVisible();
+  await expect(cell('buffer')).toBeVisible();
+  // One that is offered is found as itself, and nothing says that it is not: by its own server,
+  // or in an agent's browser when its server lets no app in.
+  await search.fill('mailchimp');
+  await expect(cell('mailchimp')).toBeVisible();
+  await expect(asides).toHaveCount(0);
+  await cell('mailchimp').click();
+  await expect(entry('mailchimp')).toContainText('Mailchimp’s own server, with your sign-in');
+  await expect(entry('mailchimp').locator('[data-action="connect"]')).toBeVisible();
+  // An app's page is not a search; the way back brings what was typed.
+  await expect(search).toHaveValue('');
+  await back();
+  await expect(search).toHaveValue('mailchimp');
+  await search.fill('zoom');
+  await expect(cell('zoom')).toBeVisible();
+  await expect(asides).toHaveCount(0);
   await search.fill('zzzz');
   await expect(dialog().locator('.ag-apps-empty')).toHaveText('No app matches “zzzz”');
   await expect(groups).toHaveCount(0);
@@ -200,6 +240,7 @@ test('a listed service connects in the browser, lapses, and reconnects', async (
   const held = (): Locator => entry('fastmail').locator('[data-held="Fastmail"]');
 
   // Connect: the app waits for the browser, says so, and offers to stop.
+  await openApps();
   const seen = opened().length;
   await cell('fastmail').click();
   await entry('fastmail').locator('[data-action="connect"]').click();
@@ -295,7 +336,8 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   await expect(page.locator('.ag-head-name')).toHaveText('Builder');
   await expect(page.locator('.ag-room[data-busy]')).toHaveCount(0, { timeout: 90_000 });
 
-  // Found by search; its card is the key field, with where to make one and the narrowest key.
+  // Found by search; its card is the key field, with where to make one: a page that opens filled
+  // in with the narrowest key, for the repositories the person picks there.
   await page.evaluate(`window.location.hash = '#/settings/apps'`);
   await dialog().getByRole('searchbox', { name: 'Search apps' }).fill('git');
   await expect(dialog().locator('.ag-cell')).toHaveCount(2);
@@ -306,12 +348,23 @@ test('a service connected with a key: found, refused, kept, switched on, used, r
   // The label says what the field is; no placeholder says it again.
   await expect(field).not.toHaveAttribute('placeholder');
   await expect(card()).toContainText(
-    'A fine-grained token for only the repositories the agent needs',
+    'Its page opens filled in: pick the repositories, generate the token and copy it',
   );
-  await expect(card().getByRole('link', { name: 'Make a key on GitHub' })).toHaveAttribute(
-    'href',
+  const make = new URL(
+    (await card().getByRole('link', { name: 'Make a key on GitHub' }).getAttribute('href')) ?? '',
+  );
+  expect(make.origin + make.pathname).toBe(
     'https://github.com/settings/personal-access-tokens/new',
   );
+  expect(Object.fromEntries(make.searchParams)).toEqual({
+    name: 'Complot',
+    description: 'Complot agents',
+    expires_in: '90',
+    contents: 'read',
+    issues: 'write',
+    pull_requests: 'write',
+    actions: 'read',
+  });
 
   // A wrong key: said in words, nothing kept.
   await field.fill('invented-wrong-key');
