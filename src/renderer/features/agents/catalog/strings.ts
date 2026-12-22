@@ -27,6 +27,7 @@ export const appsStrings = defineStrings({
     search: 'Search apps',
     allApps: 'All apps',
     yourApps: 'Your apps',
+    toBegin: 'To begin with',
     notOffered: 'Not offered',
     seeAll: 'See all',
     noMatch: (query: string) => `No app matches “${query}”`,
@@ -43,6 +44,11 @@ export const appsStrings = defineStrings({
     connectedTools: (count: number) =>
       count === 1 ? 'Connected · 1 tool' : `Connected · ${count} tools`,
     lapsed: 'Sign-in lapsed',
+    // The card where an agent stopped.
+    cardSignIn: (app: string) => `${app} needs your sign-in again`,
+    cardKey: (app: string) => `${app} needs a new key`,
+    cardPassword: (app: string) => `${app} needs a new app password`,
+    cardAddress: (app: string) => `${app} needs its address again`,
     failedDenied: 'The sign-in was declined',
     failedTimeout: 'Nobody finished the sign-in in time',
     failedCancelled: 'The sign-in was stopped',
@@ -263,6 +269,7 @@ export const appsStrings = defineStrings({
     search: 'Buscar aplicaciones',
     allApps: 'Todas las aplicaciones',
     yourApps: 'Agregadas',
+    toBegin: 'Para empezar',
     notOffered: 'No disponibles',
     seeAll: 'Ver todas',
     noMatch: (query: string) => `Ninguna aplicación coincide con «${query}»`,
@@ -279,6 +286,10 @@ export const appsStrings = defineStrings({
     connectedTools: (count: number) =>
       count === 1 ? 'Conectada · 1 herramienta' : `Conectada · ${count} herramientas`,
     lapsed: 'Sesión caducada',
+    cardSignIn: (app: string) => `${app} necesita iniciar sesión otra vez`,
+    cardKey: (app: string) => `${app} necesita una clave nueva`,
+    cardPassword: (app: string) => `${app} necesita una contraseña de aplicación nueva`,
+    cardAddress: (app: string) => `${app} necesita otra vez su dirección`,
     failedDenied: 'Se rechazó el inicio de sesión',
     failedTimeout: 'Nadie terminó el inicio de sesión a tiempo',
     failedCancelled: 'Se detuvo el inicio de sesión',

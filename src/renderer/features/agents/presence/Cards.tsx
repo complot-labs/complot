@@ -37,7 +37,8 @@ type NoticeItem = Extract<Item, { kind: 'notice' }>;
 
 const subjectOf = (item: NoticeItem): string => item.notice.subject?.id ?? '';
 
-function Card({
+/** A card the app leaves in an agent's conversation: a mark, a title, at most two choices. */
+export function Card({
   mark,
   title,
   state,
