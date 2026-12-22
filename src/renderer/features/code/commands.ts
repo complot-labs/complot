@@ -35,13 +35,12 @@ import {
   listedThreads,
   neighbor,
   projectIdOf,
-  pullOnLine,
   pullRequestGlyph,
   titleOf,
 } from './derive';
 import { openFind } from './find/store';
 import { findStrings } from './find/strings';
-import { pullLook } from './pull-news';
+import { pullLook, pullOnLine } from './pull-news';
 import { setCodeKeyHandler } from './shortcuts';
 import { activeThreadId, codeData, screenControls, startSearch } from './state';
 import { codeStrings } from './strings';

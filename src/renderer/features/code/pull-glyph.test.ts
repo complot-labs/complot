@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ThreadWorkspace } from '../../../shared/code';
 import { CHECKS_START_MS, type PullRequestSummary } from '../../../shared/hosting';
-import { pullOnLine, pullRequestGlyph } from './derive';
+import { pullRequestGlyph } from './derive';
 
 const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary =>
   ({
@@ -52,16 +51,5 @@ describe('how a pull request stands in the sidebar', () => {
   it('is over once merged or closed, whatever the checks said', () => {
     expect(pullRequestGlyph(pull({ state: 'merged', checks: checks('failed') }))).toBe('merged');
     expect(pullRequestGlyph(pull({ state: 'closed', mergeable: false }))).toBe('closed');
-  });
-});
-
-describe('how it stands on the line of its thread', () => {
-  it('is not ready while the thread holds changes it lacks', () => {
-    const holds = (files: number) =>
-      ({ changes: files === 0 ? null : { files, added: 1, removed: 0 } }) as ThreadWorkspace;
-    expect(pullOnLine('ready', holds(0))).toBe('ready');
-    expect(pullOnLine('ready', holds(2))).toBe('open');
-    expect(pullOnLine('failed', holds(2))).toBe('failed');
-    expect(pullOnLine(undefined, holds(2))).toBeUndefined();
   });
 });

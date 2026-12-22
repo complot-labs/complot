@@ -5,6 +5,11 @@
 @layer properties, theme, base, components, utilities;
 
 @layer components {
+  /* No room beside the column: the conversation begins under the field, never behind it. */
+  .code-stage:has(.code-find):not(:has(> .env-float)) .th-col {
+    padding-top: calc(var(--th-head-h, 0px) + var(--space-24) + var(--space-40));
+  }
+
   .code-find {
     --glass-drop: var(--drop-pop);
     position: absolute;
@@ -21,11 +26,6 @@
       padding: var(--space-4) var(--space-4) var(--space-4) var(--space-8);
       border-bottom: none;
     }
-  }
-
-  /* No room beside the column: the conversation begins under the field, never behind it. */
-  .code-stage:has(.code-find):not(:has(> .env-float)) .th-col {
-    padding-top: calc(var(--th-head-h, 0px) + var(--space-24) + var(--space-40));
   }
 
   /* Words found in a conversation: its title, and under it the line they stand in. */

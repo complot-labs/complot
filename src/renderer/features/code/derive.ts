@@ -52,14 +52,6 @@ export function pullRequestGlyph(
     : 'open';
 }
 
-/** The same on its thread's line: it is not ready while the thread holds changes it lacks. */
-export function pullOnLine(
-  pullRequest: PullRequestGlyph | undefined,
-  workspace: ThreadWorkspace | undefined,
-): PullRequestGlyph | undefined {
-  return pullRequest === 'ready' && (workspace?.changes?.files ?? 0) > 0 ? 'open' : pullRequest;
-}
-
 /** When the thread was last worked in. */
 export function activityOf(thread: Thread, workspace: ThreadWorkspace | undefined): number {
   return workspace?.activeAt ?? thread.updatedAt;
