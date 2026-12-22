@@ -348,6 +348,24 @@ describe('asking a reviewer to look again', { timeout: 20_000 }, () => {
 });
 
 describe('watching linked pull requests', { timeout: 30_000 }, () => {
+  it('says at once what the app itself did, not at the next look', async () => {
+    // Between two looks there is a minute here: only the merge can bring the news in time.
+    const test = await connected({
+      watchTiming: { fastMs: 60_000, maxMs: 60_000, offlineMs: 100 },
+    });
+    const { service, events } = test;
+    const states = () =>
+      events
+        .filter((item) => item.event === 'pullRequestChanged')
+        .map((item) => (item.payload as { pullRequest: { state: string } }).pullRequest.state);
+    fake.addPull('acme', 'widgets', 'feature', SHA);
+    service.link('thread-1', repo, 1);
+    await expect.poll(states, { timeout: 5000 }).toEqual(['open']);
+    await service.mergePullRequest(repo, 1, null, SHA);
+    await expect.poll(states, { timeout: 2500 }).toEqual(['open', 'merged']);
+    expect(service.links('thread-1')).toMatchObject([{ state: 'done' }]);
+  });
+
   it('reports what changed after the first look, then stops when merged', async () => {
     const test = await connected({ watchTiming: { fastMs: 40, maxMs: 120, offlineMs: 100 } });
     const { service, events } = test;
