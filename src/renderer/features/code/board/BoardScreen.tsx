@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { isBeingMade } from '../../../../shared/code';
 import { blockedReason, type PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
 import { plainLine } from '../../../../shared/plain';
@@ -420,7 +421,7 @@ function noteOf(
     if (pull?.state === 'merged') return s.pull(pull.number, s.mergedInto(pull.baseBranch));
     return s.mergedInto(work?.merged?.base ?? base);
   }
-  if (stage === 'working' && workspace?.state === 'preparing') return s.preparing;
+  if (stage === 'working' && workspace !== undefined && isBeingMade(workspace)) return s.preparing;
   if (stage === 'working' && thread.state !== 'running') return s.goesOnAtReset;
   const said = plainLine(thread.preview ?? '');
   if (stage === 'working') return said;

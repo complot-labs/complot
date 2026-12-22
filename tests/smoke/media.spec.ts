@@ -104,7 +104,7 @@ test('a turn’s pictures and files: under its steps, under its answer, in one v
       // Six pictures seen: four thumbnails, then the count of the rest.
       await expect(strip.locator('.md-thumb')).toHaveCount(4, { timeout: 30_000 });
       await expect(strip.locator('.md-more')).toHaveText('+2');
-      await expect(sidebar(page).locator('section', { hasText: 'Working' })).toBeVisible();
+      await expect(sidebar(page).locator('[data-thread][data-attention="working"]')).toHaveCount(1);
       // The thumbnail is drawn from the media scheme, scaled down, not from the original.
       const image = strip.locator('img').first();
       await expect.poll(() => drawn(image), { timeout: 15_000 }).toBeGreaterThan(0);

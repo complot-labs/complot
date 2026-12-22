@@ -6,7 +6,7 @@
  * running. Pure: `prep-store.ts` keeps the logs and follows the host.
  */
 
-import type { ThreadWorkspace, WorkspaceStep } from '../../../shared/code';
+import { isBeingMade, type ThreadWorkspace, type WorkspaceStep } from '../../../shared/code';
 import type { Item, QueuedMessage } from '../../../shared/sessions';
 
 /** A line of the list: a step of the copy, or the tool starting. */
@@ -33,7 +33,7 @@ export function withWorkspace(
 ): StartLog | null {
   if (workspace.kind !== 'worktree') return null;
   if (workspace.state === 'failed') return null;
-  if (workspace.state === 'preparing') {
+  if (isBeingMade(workspace)) {
     const step = workspace.step;
     // A thread that prepares again (after a failure) starts its list over.
     const steps = log === null || log.readyAt !== null ? [] : log.steps;
@@ -42,7 +42,7 @@ export function withWorkspace(
     }
     return { steps: [...steps, { step, at: now }], readyAt: null };
   }
-  // Ready: only a start that was seen being made keeps its list, until the tool answers.
+  // Handed over: only a start that was seen being made keeps its list, until the tool answers.
   if (log === null || log.readyAt !== null) return log;
   return { steps: log.steps, readyAt: now };
 }
@@ -76,7 +76,7 @@ export function startLines(
   startedAt: number,
   handing = false,
 ): readonly StartLine[] {
-  const preparing = workspace?.state === 'preparing';
+  const preparing = workspace !== undefined && isBeingMade(workspace);
   if (!preparing && !busy && !handing) return [];
   const steps = log?.steps ?? [];
   const lines: StartLine[] = steps.map((entry, index) => ({
@@ -95,7 +95,7 @@ export function startLines(
 
 /** The messages written while the copy is made, as the queue above the composer lists them. */
 export function waitingMessages(workspace: ThreadWorkspace | undefined): readonly QueuedMessage[] {
-  if (workspace === undefined || workspace.state !== 'preparing') return NONE;
+  if (workspace === undefined || !isBeingMade(workspace)) return NONE;
   return workspace.pending?.next ?? NONE;
 }
 const NONE: readonly QueuedMessage[] = [];

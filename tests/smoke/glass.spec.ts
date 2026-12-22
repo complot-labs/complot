@@ -251,13 +251,15 @@ test('glass is one switch, the thread runs under the pill, and a plan under way 
         .poll(async () => Math.abs((await edges(page, PILL)).top - one.top))
         .toBeLessThanOrEqual(1);
 
-      // Scrolled away from the end: "Jump to latest" stands just above the pill.
+      // Scrolled away from the end: "Jump to latest" stands beside the pill, or over it where the
+      // window leaves no room there; never on it.
       await page.locator('.code-main .th-scroll').hover();
       await page.mouse.wheel(0, -600);
       const jump = page.locator('.code-main .th-jump');
       await expect(jump).not.toHaveAttribute('data-hidden', '');
       const chipEdges = await edges(page, '.code-main .th-jump');
-      expect(chipEdges.bottom).toBeLessThanOrEqual((await edges(page, PILL)).top);
+      const pill = await edges(page, PILL);
+      expect(chipEdges.bottom <= pill.top || chipEdges.left >= pill.right).toBe(true);
       await jump.click();
       await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
       await expect(jump).toHaveAttribute('data-hidden', '');

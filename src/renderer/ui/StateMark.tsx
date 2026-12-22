@@ -7,6 +7,7 @@ const MARKS = {
   needs: 'circle-alert',
   failed: 'circle-x',
   done: 'circle-check',
+  partly: 'circle-minus',
   waiting: 'clock',
   paused: 'circle-pause',
   stopped: 'circle-slash',

@@ -5,7 +5,8 @@
  *            to do (dashed) · working (a ring left open) · running (a dot) ·
  *            waiting (hands) · paused (two bars) · stopped (a stroke)
  *   settled  a solid disc: it has an answer, or asks for one
- *            done (a check) · failed (a cross) · needs you (a mark)
+ *            done (a check) · failed (a cross) · needs you (a mark) ·
+ *            partly (a dash: it ended, and not all it tried went through)
  */
 import { arc, box, by, crossCut, type Glyph, line, ring, slit } from './draw';
 
@@ -19,6 +20,10 @@ export const STATUS = {
   'circle-x': {
     line: [DISC],
     ink: [DISC, crossCut(7.5, 7.5, 2, 1.4)],
+  },
+  'circle-minus': {
+    line: [DISC],
+    ink: [DISC, by(box(4.5, 6.75, 10.5, 8.25, 0.5), box(5, 6.8, 10, 8.2, 0.5))],
   },
   'circle-alert': {
     line: [DISC],
