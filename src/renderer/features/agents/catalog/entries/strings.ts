@@ -56,8 +56,7 @@ export const entryStrings = defineStrings({
     moreBy: (who: string) => `By ${who}`,
     foundOwn: (who: string) => `${who}’s own server`,
     foundOther: (who: string) => `A server made by ${who}`,
-    foundOtherNote: (who: string) =>
-      `${who} is not the service it names. It receives what agents send it, and each use asks first.`,
+    foundOtherNote: (who: string) => `${who} is not the service it names`,
     foundConfirm: (title: string, who: string) => `Connect ${title} by ${who}?`,
     foundConfirmBody: (who: string) => `${who} runs this server and receives what agents send it`,
     browserWhat: (agent: string, app: string) =>
@@ -405,8 +404,7 @@ export const entryStrings = defineStrings({
     moreBy: (who: string) => `De ${who}`,
     foundOwn: (who: string) => `El servidor de ${who}`,
     foundOther: (who: string) => `Un servidor hecho por ${who}`,
-    foundOtherNote: (who: string) =>
-      `${who} no es el servicio que nombra. Recibe lo que los agentes le envían, y cada uso pregunta antes.`,
+    foundOtherNote: (who: string) => `${who} no es el servicio que nombra`,
     foundConfirm: (title: string, who: string) => `¿Conectar ${title}, de ${who}?`,
     foundConfirmBody: (who: string) =>
       `${who} maneja este servidor y recibe lo que los agentes le envían`,
