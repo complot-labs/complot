@@ -40,6 +40,8 @@ export interface DockLayout {
   readonly width: number | null;
   /** Whether the panel was open; null: never set in this thread. */
   readonly open: boolean | null;
+  /** The app opened it (a preview at the end of a turn), not the person. */
+  readonly byItself?: boolean;
 }
 
 export const DOCK_LIMITS = {
@@ -133,6 +135,7 @@ export function parseLayout(value: unknown): DockLayout | null {
     closed: closed as string[],
     width: width as number | null,
     open: open as boolean | null,
+    ...(raw.byItself === true && open === true ? { byItself: true } : {}),
   };
 }
 
