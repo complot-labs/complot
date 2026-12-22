@@ -36,7 +36,7 @@ export interface ThreadSuggestion {
   /** Why it is offered, after its words: "Failed", "Changes to review". */
   readonly note?: string;
   /** The glyph and the note say it in the color of the state. */
-  readonly tone?: 'bad' | 'warn';
+  readonly tone?: 'ok' | 'bad' | 'warn';
 }
 
 export interface ThreadStageProps {

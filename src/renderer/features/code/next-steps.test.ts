@@ -38,50 +38,66 @@ const data = (
 });
 
 describe('the next steps of the new-thread screen', () => {
-  it('offers one of each kind, what waits for the person first', () => {
+  it('puts what waits for the person first, then what can be moved on', () => {
     const steps = nextSteps(
       data(
-        [
-          thread('last'),
-          thread('changed'),
-          thread('older-change'),
-          thread('broken', { state: 'failed' }),
-        ],
+        [thread('sent'), thread('changed'), thread('broken', { state: 'failed' }), thread('last')],
         [
           workspace('last', 9),
           workspace('changed', 7, 3),
-          workspace('older-change', 5, 1),
+          workspace('sent', 5, 1),
           workspace('broken', 1),
         ],
+        new Map([['sent', 'failed']]),
       ),
       'web',
-      [{ kind: 'review', files: 2 }],
+      [],
     );
     expect(steps).toEqual([
       { kind: 'failed', threadId: 'broken' },
+      { kind: 'pull', threadId: 'sent', pull: 'failed' },
       { kind: 'changed', threadId: 'changed' },
-      { kind: 'last', threadId: 'last' },
     ]);
   });
 
-  it('never offers a thread twice', () => {
-    const steps = nextSteps(data([thread('only')], [workspace('only', 3, 2)]), 'web', []);
-    expect(steps).toEqual([{ kind: 'changed', threadId: 'only' }]);
-    const failing = nextSteps(
-      data([thread('only')], [workspace('only', 3, 2)], new Map([['only', 'failed']])),
-      'web',
-      [{ kind: 'checks', threadId: 'only', number: 12, title: 'Only' }],
-    );
-    expect(failing).toEqual([{ kind: 'checks', threadId: 'only', number: 12 }]);
-  });
-
-  it('leaves out archived threads, other projects and changes already in a pull request', () => {
+  it('calls a thread the last one only when it is', () => {
     const steps = nextSteps(
       data(
-        [thread('gone', { archivedAt: 1, state: 'failed' }), thread('elsewhere'), thread('sent')],
+        [thread('newest'), thread('second'), thread('third')],
+        [workspace('newest', 9, 2), workspace('second', 7), workspace('third', 5, 1)],
+      ),
+      'web',
+      [],
+    );
+    expect(steps).toEqual([
+      { kind: 'changed', threadId: 'newest' },
+      { kind: 'changed', threadId: 'third' },
+    ]);
+    const plain = nextSteps(data([thread('only')], [workspace('only', 3)]), 'web', []);
+    expect(plain).toEqual([{ kind: 'last', threadId: 'only' }]);
+  });
+
+  it('gives what the host reads the last place, so nothing moves when it arrives', () => {
+    const all = data([thread('only')], [workspace('only', 3, 2)]);
+    const before = nextSteps(all, 'web', []);
+    const after = nextSteps(all, 'web', [{ kind: 'review', files: 2 }]);
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after.at(-1)).toEqual({ kind: 'review' });
+  });
+
+  it('leaves out archived threads, other projects, threads at work and work already sent', () => {
+    const steps = nextSteps(
+      data(
+        [
+          thread('gone', { archivedAt: 1, state: 'failed' }),
+          thread('elsewhere'),
+          thread('busy', { state: 'running' }),
+          thread('sent'),
+        ],
         [
           workspace('gone', 9),
           { ...workspace('elsewhere', 8, 4), projectId: 'api' },
+          workspace('busy', 7, 4),
           workspace('sent', 2, 5),
         ],
         new Map([['sent', 'open']]),
@@ -89,7 +105,7 @@ describe('the next steps of the new-thread screen', () => {
       'web',
       [{ kind: 'review', files: 1 }],
     );
-    expect(steps).toEqual([{ kind: 'last', threadId: 'sent' }, { kind: 'review' }]);
+    expect(steps).toEqual([{ kind: 'review' }]);
   });
 
   it('is empty where there is nothing real to offer', () => {

@@ -3,7 +3,7 @@ import type { ThreadWorkspace } from '../../../../shared/code';
 import type { Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { ContextMenu } from '../../../ui/ContextMenu';
-import { Icon, type IconName } from '../../../ui/Icon';
+import { Icon } from '../../../ui/Icon';
 import { IconButton } from '../../../ui/IconButton';
 import { Menu } from '../../../ui/Menu';
 import { RelativeTime } from '../../../ui/RelativeTime';
@@ -12,42 +12,11 @@ import { StateMark } from '../../../ui/StateMark';
 import { WorkingIndicator } from '../../motif/indicator/WorkingIndicator';
 import { renameThread } from '../actions';
 import { activityOf, attentionOf, titleOf } from '../derive';
+import { pullLook } from '../pull-news';
 import { type PullRequestGlyph, setRenaming } from '../state';
 import { codeStrings } from '../strings';
 import { InlineEdit } from './InlineEdit';
 import { ThreadMenuItems } from './menus';
-
-type Tone = 'ok' | 'warn' | 'bad';
-
-/** A pull request in the row: its glyph at the start, in the tone of how it stands. */
-const PULL_REQUEST: Readonly<
-  Record<PullRequestGlyph, { readonly icon: IconName; readonly tone?: Tone }>
-> = {
-  conflicts: { icon: 'git-pull-request', tone: 'bad' },
-  failed: { icon: 'git-pull-request', tone: 'bad' },
-  changes: { icon: 'git-pull-request', tone: 'warn' },
-  ready: { icon: 'git-pull-request', tone: 'ok' },
-  open: { icon: 'git-pull-request' },
-  draft: { icon: 'git-pull-request-draft' },
-  merged: { icon: 'git-merge' },
-  closed: { icon: 'git-pull-request-closed' },
-};
-
-/** The one word at the row's end when there is news to act on or an end to the work; else its time. */
-const PULL_REQUEST_WORD: Readonly<
-  Partial<
-    Record<
-      PullRequestGlyph,
-      'pullConflicts' | 'pullFailed' | 'pullChanges' | 'pullReady' | 'pullMerged'
-    >
-  >
-> = {
-  conflicts: 'pullConflicts',
-  failed: 'pullFailed',
-  changes: 'pullChanges',
-  ready: 'pullReady',
-  merged: 'pullMerged',
-};
 
 interface GlyphProps {
   readonly thread: Thread;
@@ -71,7 +40,7 @@ export function ThreadGlyph({ thread, workspace, pullRequest }: GlyphProps) {
   }
   if (thread.archivedAt !== null) return <Icon name="archive" size={12} />;
   if (pullRequest !== undefined) {
-    const { icon, tone } = PULL_REQUEST[pullRequest];
+    const { icon, tone } = pullLook(pullRequest);
     return (
       <span className="code-mark" data-tone={tone}>
         <Icon name={icon} size={12} />
@@ -132,18 +101,19 @@ export const ThreadRow = memo(function ThreadRow({
     );
   }
 
-  const word =
+  // Its word when there is news to act on, or an end to the work; else when it was last worked in.
+  const pull =
     pullRequest === undefined ||
     thread.archivedAt !== null ||
     attentionOf(thread, workspace) !== null
-      ? undefined
-      : PULL_REQUEST_WORD[pullRequest];
+      ? null
+      : pullLook(pullRequest);
   const meta =
-    word === undefined || pullRequest === undefined ? (
+    pull?.word === undefined ? (
       <RelativeTime date={activityOf(thread, workspace)} />
     ) : (
-      <span className="code-mark" data-tone={PULL_REQUEST[pullRequest].tone}>
-        {s[word]}
+      <span className="code-mark" data-tone={pull.tone}>
+        {s[pull.word]}
       </span>
     );
   const unread = thread.unread && thread.archivedAt === null;

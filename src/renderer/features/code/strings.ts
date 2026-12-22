@@ -166,16 +166,12 @@ export const codeStrings = defineStrings({
     prepNoRemote: 'The repository has no remote to fetch from',
     prepFailed: 'The worktree could not be created',
 
-    /** A new thread's suggestion: the last thread of the project, by its own title. */
     /** After a thread's name, on the new-thread screen: why it is offered. */
     stepChanged: 'Changes to review',
     stepLast: 'Last thread',
     reviewChanges: (project: string) => `Review the changes in ${project}`,
-    fixChecks: (number: number) => `Fix the failing checks on #${number}`,
     reviewPrompt:
       'Review the uncommitted changes in this project. Say what they do and point out anything that looks wrong.',
-    checksPrompt: (number: number) =>
-      `The checks on pull request #${number} are failing. Find out why and fix them.`,
 
     forkThread: 'Fork this thread',
     // The named act: a new thread on another tool, opened with a brief of this one.
@@ -365,11 +361,8 @@ export const codeStrings = defineStrings({
     stepChanged: 'Cambios por revisar',
     stepLast: 'Último hilo',
     reviewChanges: (project: string) => `Revisar los cambios en ${project}`,
-    fixChecks: (number: number) => `Arreglar las verificaciones fallidas de #${number}`,
     reviewPrompt:
       'Revisa los cambios sin commit de este proyecto. Di qué hacen y señala lo que parezca incorrecto.',
-    checksPrompt: (number: number) =>
-      `Las verificaciones del pull request #${number} están fallando. Averigua por qué y arréglalas.`,
 
     forkThread: 'Bifurcar este hilo',
     handOffTo: (tool: string) => `Pasar a ${tool} en un hilo nuevo`,

@@ -293,7 +293,8 @@
     place-items: center;
     padding: var(--dialog-gap-y) var(--space-24);
     /* A question stands over the middle of the main area it is about (ui/over-main.ts). */
-    padding-inline-start: calc(var(--main-left, 0px) + var(--space-24));
+    padding-inline: calc(var(--main-left, 0px) + var(--space-24))
+      calc(var(--main-right, 0px) + var(--space-24));
     pointer-events: none;
     &[data-placement="top"] {
       align-items: start;

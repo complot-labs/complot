@@ -949,9 +949,10 @@
     font-size: inherit;
   }
   /*
-   * A line that opens answers the pointer with a soft fill, not only a change of ink. The fill is
-   * the line's own height and a step wider than its words on both sides, so the glyph keeps the
-   * column and two lines never touch (the panel lets that step through, `.th-panel`).
+   * A line that opens answers the pointer with a soft fill, not only a change of ink: the line's
+   * own box, so two lines never touch and its four corners are round. It ends where the column
+   * does (a finished row paints nothing outside its own box, and would cut it square there); under
+   * their count the steps are a step in, and the fill takes that room before the glyph.
    */
   .th-group button.th-row,
   .th-footer-text button {
@@ -962,11 +963,21 @@
     .th-group button.th-row:hover::before,
     .th-footer-text button:hover::before {
       position: absolute;
-      inset: 0 calc(-1 * var(--space-4));
+      inset: 0;
       z-index: -1;
       border-radius: var(--r-sm);
       background: var(--fill-2);
       content: "";
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .th-group .th-steps button.th-row:hover::before {
+      inset-inline-start: calc(-1 * var(--space-4));
+    }
+    /* Among the facts of a footer the words stand close: the fill needs a step at both ends. */
+    .th-footer-text button:hover::before {
+      inset-inline: calc(-1 * var(--space-4));
     }
   }
 
@@ -1124,8 +1135,6 @@
   .th-panel {
     height: var(--collapsible-panel-height);
     overflow: clip;
-    /* The fill of a line under the pointer is a step wider than the column. */
-    overflow-clip-margin: var(--space-4);
     transition:
       height var(--dur-slide) var(--ease-move),
       opacity var(--dur-2) var(--ease-out);
@@ -2447,6 +2456,9 @@
     }
     &[data-tone="warn"] > :is(.ui-icon, .th-suggestion-note) {
       color: var(--warn);
+    }
+    &[data-tone="ok"] > :is(.ui-icon, .th-suggestion-note) {
+      color: var(--ok);
     }
     &:hover {
       background: var(--fill-1);

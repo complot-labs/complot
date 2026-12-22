@@ -236,7 +236,7 @@ const SENT: ReadonlySet<string> = new Set<string>([
   'host/limits/strings.ts:briefWait',
   'host/limits/strings.ts:carryIntro',
   'host/limits/strings.ts:carryYou',
-  ...['reviewPrompt', 'checksPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
+  ...['reviewPrompt'].map((key) => `renderer/features/code/strings.ts:${key}`),
   ...[
     'syncRequest',
     'fixRequest',

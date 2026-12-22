@@ -5,10 +5,21 @@ const MAIN = '[data-main-area]';
 /** A workspace (settings, a picture seen large) is over the whole window: what it asks, too. */
 const WORKSPACE = '.ui-dialog[data-size="lg"]';
 
-function mainLeft(): number {
-  if (document.querySelector(WORKSPACE) !== null) return 0;
+interface Sides {
+  readonly left: number;
+  readonly right: number;
+}
+const WHOLE: Sides = { left: 0, right: 0 };
+
+/** What the window keeps at each side of the main area: the sidebar, and the card's own gap. */
+function mainSides(): Sides {
   const area = document.querySelector(MAIN);
-  return area === null ? 0 : Math.max(0, Math.round(area.getBoundingClientRect().left));
+  if (area === null || document.querySelector(WORKSPACE) !== null) return WHOLE;
+  const box = area.getBoundingClientRect();
+  return {
+    left: Math.max(0, Math.round(box.left)),
+    right: Math.max(0, Math.round(window.innerWidth - box.right)),
+  };
 }
 
 /**
@@ -17,9 +28,10 @@ function mainLeft(): number {
  * the box its question came from. Read once as it opens, and kept while it leaves.
  */
 export function useOverMain(open: boolean, workspace = false): CSSProperties | undefined {
-  const place = useRef({ open: false, left: 0 });
-  if (open && !place.current.open) place.current.left = workspace ? 0 : mainLeft();
+  const place = useRef({ open: false, sides: WHOLE });
+  if (open && !place.current.open) place.current.sides = workspace ? WHOLE : mainSides();
   place.current.open = open;
-  const { left } = place.current;
-  return left === 0 ? undefined : ({ '--main-left': `${left}px` } as CSSProperties);
+  const { left, right } = place.current.sides;
+  if (left === 0 && right === 0) return undefined;
+  return { '--main-left': `${left}px`, '--main-right': `${right}px` } as CSSProperties;
 }

@@ -382,7 +382,7 @@
    * the surface is in the veil over one's own picture behind the new thread's greeting and box,
    * and how far one's own picture is dimmed toward the surface everywhere.
    */
-  --backdrop-alpha: 0.72;
+  --backdrop-alpha: 0.5;
   --backdrop-accent: oklch(from var(--accent) l calc(c * 1.25) calc(h - 6));
   --veil-tint: 88%;
   --picture-dim: 56%;

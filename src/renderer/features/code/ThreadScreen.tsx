@@ -89,7 +89,7 @@ import { useShownView } from './held-view';
 import { imageSource } from './images';
 import { withMeasuredChanges } from './item-ops';
 import { currentItems, liveTextsOf, loadOlder, useThreadItems } from './items';
-import { nextSteps } from './next-steps';
+import { type NextStep, nextSteps } from './next-steps';
 import { PrepStatus } from './PrepStatus';
 import { stepWords, useStartRows } from './PrepSteps';
 import { CodeTimeline } from './services';
@@ -157,6 +157,29 @@ function DictatingComposer({ handle, ...props }: DictatingComposerProps) {
       recording={dictation.active ? <RecorderStrip dictation={dictation} /> : undefined}
     />
   );
+}
+
+type Words = (typeof codeStrings)['en'];
+
+/** Why a thread is offered on the new-thread screen: its glyph and a word, in the state's color. */
+function whyOffered(
+  step: Exclude<NextStep, { kind: 'review' }>,
+  s: Words,
+): Omit<ThreadSuggestion, 'id' | 'text'> {
+  switch (step.kind) {
+    case 'failed':
+      return { note: s.failed, tone: 'bad', icon: 'circle-x' };
+    case 'asks':
+      return { note: s.needsYou, tone: 'warn', icon: 'circle-alert' };
+    case 'changed':
+      return { note: s.stepChanged, icon: 'file-diff' };
+    case 'last':
+      return { note: s.stepLast, icon: 'message-square' };
+    case 'pull': {
+      const { word, tone } = PULL_NEWS[step.pull];
+      return { note: s[word], tone, icon: 'git-pull-request' };
+    }
+  }
 }
 
 /** The branch checked out in a folder, read when the thread opens and when a turn ends. */
@@ -899,18 +922,11 @@ function Screen({ current }: { readonly current: View }) {
   ]);
 
   const suggestions = useMemo<readonly ThreadSuggestion[]>(() => {
-    if (suggested === null || suggested.projectId !== projectId || project === null) return [];
-    return nextSteps(data, project.id, suggested.list).map((step): ThreadSuggestion => {
+    if (project === null) return [];
+    const read = suggested !== null && suggested.projectId === project.id ? suggested.list : [];
+    return nextSteps(data, project.id, read).map((step): ThreadSuggestion => {
       if (step.kind === 'review') {
         return { id: 'review', text: s.reviewChanges(project.name), icon: 'file-diff' };
-      }
-      if (step.kind === 'checks') {
-        return {
-          id: `checks:${step.threadId}:${step.number}`,
-          text: s.fixChecks(step.number),
-          icon: 'circle-x',
-          tone: 'bad',
-        };
       }
       const opened = data.threads.get(step.threadId);
       return {
@@ -919,19 +935,13 @@ function Screen({ current }: { readonly current: View }) {
           opened === undefined
             ? s.newThread
             : titleOf(opened, data.workspaces.get(step.threadId), s.newThread),
-        ...(step.kind === 'failed'
-          ? { note: s.failed, tone: 'bad', icon: 'circle-x' }
-          : step.kind === 'asks'
-            ? { note: s.needsYou, tone: 'warn', icon: 'circle-alert' }
-            : step.kind === 'changed'
-              ? { note: s.stepChanged, icon: 'file-diff' }
-              : { note: s.stepLast, icon: 'message-square' }),
+        ...whyOffered(step, s),
       };
     });
-  }, [suggested, projectId, project, s, data]);
+  }, [suggested, project, s, data]);
 
   const onSuggestion = (suggestion: ThreadSuggestion): void => {
-    const [kind, id, number] = suggestion.id.split(':');
+    const [kind, id] = suggestion.id.split(':');
     if (kind === 'continue' && id !== undefined) {
       openThread(id);
     } else if (kind === 'review' && project !== null) {
@@ -955,9 +965,6 @@ function Screen({ current }: { readonly current: View }) {
           adopt(started.thread, started.workspace);
           setView(started.thread.id);
         }, report);
-    } else if (kind === 'checks' && id !== undefined) {
-      openThread(id);
-      sendToThread(id, s.checksPrompt(Number(number)), [], 'queue').catch(report);
     }
   };
 
