@@ -14,7 +14,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fillAgent } from './lib/agent-moves.ts';
+import { fillAgent, openRuns } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -76,6 +76,7 @@ try {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   const list = page.getByRole('listbox');
   const open = async (): Promise<void> => {

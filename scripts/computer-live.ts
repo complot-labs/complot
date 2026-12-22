@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, showPanelTab } from './lib/agent-moves.ts';
+import { fillAgent, openRuns, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -182,6 +182,7 @@ async function idle(timeout = 300_000): Promise<void> {
 async function look(): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   await control.click();
@@ -201,6 +202,7 @@ async function watch(): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
   await fillAgent(form, { name: 'Scout', role: 'Looks things up', say: 'Be brief.' });
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   await control.click();

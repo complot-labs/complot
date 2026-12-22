@@ -23,6 +23,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { openRuns } from './lib/agent-moves.ts';
 import { buildApp, launchApp, removeDir, tempDataDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -276,6 +277,7 @@ try {
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
     await form.waitFor();
+    await openRuns(form);
     await form.locator('[data-control="model"]').click();
     await page.locator('.composer-picker').waitFor();
     await page.mouse.move(360, 2);

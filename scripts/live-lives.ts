@@ -27,7 +27,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent, panelTab } from './lib/agent-moves.ts';
+import { fillAgent, openRuns, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -194,6 +194,7 @@ async function send(text: string): Promise<void> {
 }
 
 async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');

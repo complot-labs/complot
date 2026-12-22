@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { fillAgent } from './lib/agent-moves.ts';
+import { fillAgent, openRuns } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 import { scoreSwitch, serveLive } from './lib/standin-live.ts';
 import { inPage, PERSON_SIGNS_IN, until } from './lib/watch-run.ts';
@@ -167,6 +167,7 @@ async function send(text: string): Promise<void> {
 }
 
 async function pickModel(form: ReturnType<Page['locator']>): Promise<void> {
+  await openRuns(form);
   const control = form.locator('[data-control="model"]');
   await control.waitFor({ timeout: 120_000 });
   const list = page.getByRole('listbox');
