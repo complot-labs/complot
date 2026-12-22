@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MainToViews } from '../../shared/browser';
-import { STILL_MS, ViewsPort } from './views-port';
+import { LINGER_MS, STILL_MS, ViewsPort } from './views-port';
 
 vi.mock('electron', () => ({ WebContentsView: class {} }));
 
@@ -20,6 +20,8 @@ function setup(capture: () => Promise<unknown>) {
     close: () => undefined,
   };
   const live: boolean[] = [];
+  /** What the engine was told: in the window, or out of it. */
+  const placed: boolean[] = [];
   const tab = {
     setRadius: () => undefined,
     setReadOnly: () => undefined,
@@ -30,7 +32,7 @@ function setup(capture: () => Promise<unknown>) {
   let tell: (event: { type: string; tabId: string }) => void = () => undefined;
   const engine = {
     find: (id: string) => (id === 'page' ? tab : undefined),
-    place: () => undefined,
+    place: (_: string, rect: unknown) => placed.push(rect !== null),
     listen: (listener: typeof tell) => {
       tell = listener;
       return () => {
@@ -54,12 +56,60 @@ function setup(capture: () => Promise<unknown>) {
         covered,
       },
     });
+  const away = (rest = false) =>
+    receive({
+      data: { type: 'place', tabId: 'page', rect: null, covered: false, ...(rest ? { rest } : {}) },
+    });
   const shown = (token: number) => receive({ data: { type: 'stillShown', tabId: 'page', token } });
   const focused = (tabId: string) => tell({ type: 'focused', tabId });
-  return { views, sent, live, place, shown, focused };
+  return { views, sent, live, placed, place, away, shown, focused };
 }
 
 const image = { toJPEG: () => Buffer.from('still') };
+
+describe('a page whose box went', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('is hidden at once and leaves the window a moment later', async () => {
+    const { live, placed, place, away } = setup(() => Promise.resolve(image));
+    place(false);
+    away();
+    expect(live).toEqual([false]);
+    expect(placed).toEqual([true]);
+    // Said twice (its box and its tab both went), it leaves once.
+    away();
+    await vi.advanceTimersByTimeAsync(LINGER_MS);
+    expect(placed).toEqual([true, false]);
+    // Ready to be seen wherever it comes back.
+    expect(live.at(-1)).toBe(true);
+  });
+
+  it('never leaves the window when its tab only went to stand somewhere else', async () => {
+    const { live, placed, place, away } = setup(() => Promise.resolve(image));
+    place(false);
+    away();
+    place(false);
+    await vi.advanceTimersByTimeAsync(LINGER_MS * 2);
+    expect(placed).toEqual([true, true]);
+    expect(live).toEqual([false, true]);
+  });
+
+  it('an agent’s page goes back to the size it works at at once', () => {
+    const { placed, place, away } = setup(() => Promise.resolve(image));
+    place(false);
+    away(true);
+    expect(placed).toEqual([true, false]);
+  });
+
+  it('leaves the window with it', () => {
+    const { views, placed, place, away } = setup(() => Promise.resolve(image));
+    place(false);
+    away();
+    views.close();
+    expect(placed).toEqual([true, false]);
+  });
+});
 
 describe('the keyboard in a page', () => {
   it('is told to the window for a page on screen, and for no other', () => {
