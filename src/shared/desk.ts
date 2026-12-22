@@ -1,0 +1,164 @@
+/**
+ * The desk: the Terminals view of the Code section. A terminal of the desk is a coding tool (or a
+ * plain shell) running in a real terminal, in a project's folder or in a copy of it, and it is
+ * remembered: after a quit it is still there, asleep, and the tool brings its own conversation
+ * back when the person wakes it.
+ *
+ * The `terminal` domain owns the shells and their output; this one owns what they are for: which
+ * tool, whose project, what it is doing, how it is named, and where it stands on the screen.
+ *
+ * Optional values are `null`; times are epoch milliseconds.
+ */
+
+/** The tools a terminal can be opened with, in the order they are offered. */
+export const DESK_TOOLS = [
+  'claude',
+  'codex',
+  'antigravity',
+  'opencode',
+  'cursor',
+  'grok',
+  'pi',
+] as const;
+export type DeskToolId = (typeof DESK_TOOLS)[number];
+
+/** A tool as the chooser shows it. */
+export interface DeskTool {
+  readonly id: DeskToolId;
+  /** The product's name, as its maker writes it. */
+  readonly name: string;
+  readonly installed: boolean;
+  /** The maker's own command line that installs it here; null when there is none to run. */
+  readonly install: string | null;
+}
+
+/**
+ * `starting`: its program is not up yet · `working`: a turn runs · `needs`: it waits for the
+ * person's answer · `idle`: it waits for the next message, or a shell for a command ·
+ * `asleep`: nothing runs, and waking it starts it again (a quit, a tool that ended).
+ */
+export type DeskState = 'starting' | 'working' | 'needs' | 'idle' | 'asleep';
+
+/** What a terminal's running command serves on this computer. */
+export interface DeskServes {
+  /** `expo`: the dev server of the project's own Expo app; `web`: any other local page. */
+  readonly kind: 'expo' | 'web';
+  readonly url: string;
+}
+
+export interface DeskTerminal {
+  readonly id: string;
+  readonly projectId: string;
+  /** Null: a plain shell. */
+  readonly tool: DeskToolId | null;
+  /** What the person named it, else what the tool calls its conversation, else the tool's name. */
+  readonly title: string;
+  readonly state: DeskState;
+  /** The session of the `terminal` domain that runs it; null while it is asleep. */
+  readonly terminalId: string | null;
+  /** The folder it works in: the project's, or its own copy. */
+  readonly cwd: string;
+  /** The branch of its own copy; null when it works in the project's folder. */
+  readonly branch: string | null;
+  /** What it serves now, once it answers. */
+  readonly serves: DeskServes | null;
+  /** Woken, the tool brings its own conversation back. */
+  readonly resumes: boolean;
+  /** Its conversation can go on as a chat thread now. */
+  readonly chats: boolean;
+  /** Something happened in it that the person has not looked at. */
+  readonly unread: boolean;
+  readonly createdAt: number;
+  readonly activeAt: number;
+}
+
+export interface OpenDeskTerminal {
+  readonly projectId: string;
+  /** Null: a plain shell. A tool that is not installed is installed first, in the same terminal. */
+  readonly tool: DeskToolId | null;
+  /** In a copy of its own, as a new thread's. */
+  readonly worktree?: boolean;
+  /** A shell's first command line. */
+  readonly command?: string;
+  readonly cols?: number;
+  readonly rows?: number;
+}
+
+// ------------------------------------------------------- where things stand
+
+/** Rows and columns; a leaf is the id of a desk terminal, or `tab:<id>` of a side panel's tab. */
+export type DeskTree = string | DeskSplit;
+export interface DeskSplit {
+  readonly dir: 'row' | 'col';
+  readonly kids: readonly DeskTree[];
+  /** The share of each kid, in any unit. */
+  readonly sizes: readonly number[];
+}
+
+export interface DeskPage {
+  readonly tree: DeskTree;
+  /** Arranged by the app, until the person moves or sizes something in it. */
+  readonly auto: boolean;
+  readonly focus: string | null;
+}
+
+/** One screen of terminals: a project's, or every project's (`DESK_ALL`). */
+export interface DeskLayout {
+  readonly pages: readonly DeskPage[];
+  /** The page on screen. */
+  readonly at: number;
+}
+
+/** The screen of every project's terminals, in place of a project id. */
+export const DESK_ALL = '*';
+
+export const DESK_LIMITS = {
+  /** Terminals remembered at once. */
+  terminals: 60,
+  pages: 20,
+  /** Leaves of one page. */
+  leaves: 12,
+} as const;
+
+/** The thread id under which a project's side panel is kept while the Terminals view is on screen. */
+export const deskPanelId = (projectId: string): string => `desk:${projectId}`;
+
+/** RPC contract of the desk domain. */
+export interface DeskDomain {
+  methods: {
+    /** Every tool of `DESK_TOOLS`. At once, from what is known; news arrive as `toolsChanged`. */
+    tools: { params: undefined; result: readonly DeskTool[] };
+    /** Every terminal of the desk, oldest first. */
+    list: { params: undefined; result: readonly DeskTerminal[] };
+    open: { params: OpenDeskTerminal; result: DeskTerminal };
+    /** Starts an asleep one again: the tool with its own conversation, a shell in its folder. */
+    wake: {
+      params: { readonly id: string; readonly cols?: number; readonly rows?: number };
+      result: DeskTerminal;
+    };
+    /** Empty: back to the tool's own name for it. */
+    rename: { params: { readonly id: string; readonly title: string }; result: DeskTerminal };
+    /** The person looks at it: nothing in it is unread. */
+    seen: { params: { readonly id: string }; result: void };
+    /**
+     * Ends what runs in it and forgets it. Its copy of the project goes only when nothing in it
+     * would be lost; `kept` is the folder that stayed.
+     */
+    close: { params: { readonly id: string }; result: { readonly kept: string | null } };
+    /** Its conversation goes on as a chat thread, with the tool's own resume; the terminal ends. */
+    toChat: { params: { readonly id: string }; result: { readonly threadId: string } };
+    /** A chat thread's conversation goes on in a terminal, with the tool's own resume. */
+    fromChat: { params: { readonly threadId: string }; result: DeskTerminal };
+    /** Null: never arranged. `place` is a project id or `DESK_ALL`. */
+    layout: { params: { readonly place: string }; result: DeskLayout | null };
+    saveLayout: {
+      params: { readonly place: string; readonly layout: DeskLayout };
+      result: void;
+    };
+  };
+  events: {
+    changed: DeskTerminal;
+    removed: { readonly id: string };
+    toolsChanged: readonly DeskTool[];
+  };
+}

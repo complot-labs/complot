@@ -4,6 +4,7 @@ import agents from './agents';
 import browser from './browser';
 import checks from './checks';
 import code from './code';
+import desk from './desk';
 import device from './device';
 import dock from './dock';
 import files from './files';
@@ -68,4 +69,5 @@ export const hostDomains: { readonly [D in DomainName]: HostDomain<D> } = {
   preview,
   work,
   goals,
+  desk,
 };

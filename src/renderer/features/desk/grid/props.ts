@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react';
+import type { DeskLayout } from '../../../../shared/desk';
+
+/**
+ * The seam between the screen of terminals (`grid/`: where each one stands, how it moves, the
+ * pages) and what is in them (`features/desk`: the terminals themselves, their names and menus).
+ * The grid knows nothing of tools, projects or the host.
+ */
+
+export type DeskZone = 'left' | 'right' | 'top' | 'bottom';
+
+/** What stands in one place of the screen. */
+export interface DeskLeaf {
+  /** The glyph before the name: a tool's mark, a tab's icon. */
+  readonly lead: ReactNode;
+  readonly title: string;
+  /** A quiet word after the name: the project, where several are on screen. */
+  readonly place?: string;
+  /** At the end of the head, always there: the sign of work, "Needs you", what it serves. */
+  readonly state?: ReactNode;
+  /** It waits for the person: its edge says so while another one has the keys. */
+  readonly needs?: boolean;
+  /** The items of its menu that are its own; the grid adds splitting, pages and closing. */
+  readonly menu?: ReactNode;
+  /**
+   * What is inside. `active`: it has the keys. `shown`: it is on the page on screen; while false
+   * it draws nothing and costs nothing. `settled`: its size is not changing; a terminal takes its
+   * new size only then, once.
+   */
+  readonly body: (state: {
+    readonly active: boolean;
+    readonly shown: boolean;
+    readonly settled: boolean;
+  }) => ReactNode;
+  /** False: it cannot be split from or closed here (nothing today). Default true. */
+  readonly closable?: boolean;
+}
+
+export interface DeskGridProps {
+  /** Names the screen; another one is another screen, without a slide between the two. */
+  readonly place: string;
+  readonly layout: DeskLayout;
+  /** Every change the person makes: moved, split, sized, turned, focused. */
+  readonly onLayout: (next: DeskLayout) => void;
+  /** Null: that leaf is gone, and the grid takes its place away. */
+  readonly leaf: (id: string) => DeskLeaf | null;
+  /** A new place beside this one was asked for; the caller opens it and changes the layout. */
+  readonly onSplit: (id: string, zone: DeskZone) => void;
+  readonly onClose: (id: string) => void;
+  /** A leaf was let go over something outside the grid that takes it (the side panel). */
+  readonly onLeave?: (id: string, over: Element) => boolean;
+}
