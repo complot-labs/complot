@@ -69,6 +69,7 @@ import {
 } from '../../shared/routine-life';
 import type {
   Attachment,
+  DrawnIds,
   Item,
   ItemOp,
   MessageOrigin,
@@ -1347,6 +1348,7 @@ export class AgentsCore {
     whenBusy: 'auto' | 'queue' | 'steer',
     /** What the person attached: the agent's tool takes it its own way, as a Code thread's does. */
     attachments: readonly Attachment[] = [],
+    drawn?: DrawnIds,
   ): Promise<{ threadId: string; turnId: string | null; queuedId: string | null }> {
     const agent = this.require(agentId);
     if (agent.paused) throw new AgentsError('agents.paused', this.#words().paused(agent.name));
@@ -1360,7 +1362,13 @@ export class AgentsCore {
       const archived = this.#o.sessions.thread({ id: target })?.archivedAt ?? null;
       if (archived !== null) await this.#archive(target, false);
     }
-    const sent = await this.#o.sessions.send({ threadId: target, text, attachments, whenBusy });
+    const sent = await this.#o.sessions.send({
+      threadId: target,
+      text,
+      attachments,
+      whenBusy,
+      ...(drawn === undefined ? {} : { drawn }),
+    });
     return { threadId: target, ...sent };
   }
 
