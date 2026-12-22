@@ -89,6 +89,8 @@
     pointer-events: none;
   }
   .ch-tile-day {
+    /* Over the tile's own press, which is under everything it says. */
+    position: relative;
     margin-inline: calc(-1 * var(--space-4));
     padding-inline: var(--space-4);
     border-radius: var(--r-xs);
@@ -346,6 +348,10 @@
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
+    /* Rows have no edge of their own to stand apart from the words over them. */
+    &:has(+ .gl-teams) {
+      margin-block-end: calc(-1 * var(--space-4));
+    }
   }
   .ch-brief-pick {
     display: flex;

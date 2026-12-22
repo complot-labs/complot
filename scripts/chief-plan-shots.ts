@@ -230,6 +230,10 @@ const project = (name: string): string => {
     join(folder, 'package-lock.json'),
     `{"name":"${name}","lockfileVersion":3,"packages":{}}`,
   );
+  // Installed, as a project at work is: its checks run in each worktree.
+  mkdirSync(join(folder, 'node_modules', '.bin'), { recursive: true });
+  writeFileSync(join(folder, 'node_modules', '.package-lock.json'), '{}\n');
+  writeFileSync(join(folder, 'node_modules', '.bin', '.keep'), '');
   writeFileSync(join(folder, 'src', 'index.ts'), `export const name = '${name}';\n`);
   writeFileSync(
     join(folder, 'scripts', 'lint.mjs'),
