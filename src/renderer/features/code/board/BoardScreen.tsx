@@ -56,7 +56,7 @@ import {
   tryAgain,
 } from './actions';
 import { mergeHome, undoMerge } from './home';
-import { type GroupLine, type Home, type Line, mergeable, waysHome } from './model';
+import { type GroupLine, type Home, type Line, markOf, mergeable, waysHome } from './model';
 import { boardAim, putTasks, useAsk, useBoard, useFreshWork, useTasks } from './store';
 import { boardStrings } from './strings';
 
