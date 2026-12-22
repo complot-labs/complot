@@ -469,11 +469,14 @@ export function AgentsSidebar() {
             <Row
               icon="plus"
               title={s.newAgent}
+              action="new-agent"
               actions={<Keycap shortcut="agents.new" />}
               onClick={() => openCreate()}
             />
             {/* Before the first agent the teams stand on the page itself. */}
-            {state.agents.length > 0 && <Row icon="users" title={g.newTeam} onClick={openTeams} />}
+            {state.agents.length > 0 && (
+              <Row icon="users" title={g.newTeam} action="new-team" onClick={openTeams} />
+            )}
             {/* Search has something to find from the third agent on. */}
             {state.agents.length > 2 && (
               <Row icon="search" title={s.searchAgents} onClick={() => setFinding(true)} />
