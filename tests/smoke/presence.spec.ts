@@ -286,7 +286,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(page.locator(`${room} [data-card="draft"]`)).toHaveCount(2, { timeout: 60_000 });
       await idle(page);
       await page.getByRole('tab', { name: 'Code' }).click();
-      await expect(page.locator('[data-section="code"]')).toBeVisible();
+      await expect(page.locator('#section-code:not([hidden])')).toBeAttached();
       await jump(page, 3 * HOUR);
       // The return says how long the person was away.
       const line = page.locator('.ui-toast', { hasText: 'Welcome back after 3 hours' });

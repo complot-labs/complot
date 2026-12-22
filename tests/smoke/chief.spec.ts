@@ -133,7 +133,7 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
     await test.step('its character stands in the title bar of both sections and opens its conversation', async () => {
       await expect(presence).toHaveCount(1);
       await page.getByRole('tab', { name: 'Code' }).click();
-      await expect(page.locator('[data-section="code"]')).toBeVisible();
+      await expect(page.locator('#section-code:not([hidden])')).toBeAttached();
       await expect(presence).toHaveCount(1);
       await presence.click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();

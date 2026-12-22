@@ -24,9 +24,9 @@ async function widthOf(page: Page, section: 'code' | 'agents'): Promise<number> 
 async function show(page: Page, section: 'Code' | 'Agents'): Promise<void> {
   const other = section === 'Code' ? 'agents' : 'code';
   await page.getByRole('tab', { name: section }).click();
-  await expect(page.locator(`[data-section="${section.toLowerCase()}"]`)).toBeVisible();
-  // Settled only once the other section is really hidden.
-  await expect(page.locator(`[data-section="${other}"]`)).toBeHidden();
+  await expect(page.locator(`#section-${section.toLowerCase()}:not([hidden])`)).toBeAttached();
+  // Settled only once the other section is really put away (it keeps its boxes: shell.css).
+  await expect(page.locator(`#section-${other}[hidden]`)).toBeAttached();
 }
 
 function isAlive(pid: number): boolean {
@@ -216,7 +216,7 @@ test('each section keeps its own side panel, across trips and a restart', async 
       await closeApp(app);
       ({ app, page } = await launchApp({ dataDir }));
       await roomy(app);
-      await expect(page.locator('[data-section="agents"]')).toBeVisible();
+      await expect(page.locator('#section-agents:not([hidden])')).toBeAttached();
       await expect(panel(page, 'agents')).toBeVisible();
       expect(await widthOf(page, 'agents')).toBe(agentsWidth);
       await expect(panel(page, 'agents').getByRole('tab', { name: 'Details' })).toHaveAttribute(
