@@ -174,20 +174,26 @@ export const gitPageStrings = defineStrings({
 
 export const modelsPageStrings = defineStrings({
   en: {
-    startsWith: (name: string) => `New ${name} threads start with`,
+    startWith: 'New threads start with',
+    tools: 'Tools',
+    notReady: (name: string) => `${name} is not ready`,
+    toAccounts: 'Accounts',
     defaultsTip:
       'What a new thread starts with: the values you used last. Starting a thread with others changes them.',
     perThread: (names: string, _count: number) => `${names} can only be chosen in a thread`,
     readFailed: 'The choices could not be read',
     saveFailed: 'The choice could not be saved',
     writerAuto: 'Automatic',
-    executables: 'Where the tools are',
+    path: 'Where it is',
     pathOf: (name: string) => `Path to ${name}`,
     pathAuto: 'Found automatically',
     pathTip: 'Leave it empty to let the app find the tool',
   },
   es: {
-    startsWith: (name: string) => `Los hilos nuevos de ${name} empiezan con`,
+    startWith: 'Los hilos nuevos empiezan con',
+    tools: 'Herramientas',
+    notReady: (name: string) => `${name} no está lista`,
+    toAccounts: 'Cuentas',
     defaultsTip:
       'Con qué empieza un hilo nuevo: los valores usados la última vez. Empezar un hilo con otros los cambia.',
     perThread: (names: string, count: number) =>
@@ -197,7 +203,7 @@ export const modelsPageStrings = defineStrings({
     readFailed: 'No se pudieron leer las opciones',
     saveFailed: 'No se pudo guardar la opción',
     writerAuto: 'Automático',
-    executables: 'Dónde están las herramientas',
+    path: 'Dónde está',
     pathOf: (name: string) => `Ruta de ${name}`,
     pathAuto: 'Se busca automáticamente',
     pathTip: 'Vacío, la app encuentra la herramienta',
@@ -267,7 +273,6 @@ export const systemPageStrings = defineStrings({
     // Browser
     memoryValue: (megabytes: number, tabs: number) =>
       tabs === 1 ? `${megabytes} MB in 1 tab` : `${megabytes} MB in ${tabs} tabs`,
-    noTabs: 'No tabs open',
     // Privacy
     factApp: 'The app',
     factAppLine: 'Sends nothing about you or how you use it. No analytics, no account.',
@@ -311,7 +316,6 @@ export const systemPageStrings = defineStrings({
   es: {
     memoryValue: (megabytes: number, tabs: number) =>
       tabs === 1 ? `${megabytes} MB en 1 pestaña` : `${megabytes} MB en ${tabs} pestañas`,
-    noTabs: 'No hay pestañas abiertas',
     factApp: 'La app',
     factAppLine: 'No envía nada sobre quién la usa ni cómo. Sin analíticas, sin cuenta.',
     factTools: 'Herramientas de código',

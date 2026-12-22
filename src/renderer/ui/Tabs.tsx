@@ -49,6 +49,8 @@ export function TabList({ label, children, className }: TabListProps) {
 export interface TabProps {
   readonly value: string;
   readonly icon?: IconName;
+  /** A mark of its own before the label (a maker's), in place of a glyph. */
+  readonly mark?: ReactNode;
   readonly children?: ReactNode;
   /** Required when the tab is only a glyph. */
   readonly label?: string;
@@ -56,11 +58,12 @@ export interface TabProps {
 }
 
 /** 28 px. The active tab is cut out in `--fill-2`; nothing slides. */
-export function Tab({ value, icon, children, label, disabled }: TabProps) {
+export function Tab({ value, icon, mark, children, label, disabled }: TabProps) {
   const showing = use(Showing) === value;
   return (
     <Base.Tab value={value} disabled={disabled} aria-label={label} className="ui-tab">
       {icon !== undefined && <Icon name={icon} filled={showing} />}
+      {mark}
       {children !== undefined && <span className="ui-label">{children}</span>}
     </Base.Tab>
   );

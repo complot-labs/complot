@@ -19,7 +19,7 @@ import {
   IdentityNameControl,
   WorktreesControl,
 } from './pages/git';
-import { ExecutablePaths, ModelDefaults, WriterControl } from './pages/models';
+import { ToolCard, WriterControl } from './pages/models';
 import { ShortcutsList, ShortcutsTools } from './pages/shortcuts';
 import {
   ArchivedThreadsControl,
@@ -68,8 +68,7 @@ export const BLOCKS: Readonly<Record<string, BlockComponent>> = {
   'appearance.sample': TextSample,
   'shortcuts.list': ShortcutsList,
   'accounts.tools': AccountsPage,
-  'models.defaults': ModelDefaults,
-  'models.executables': ExecutablePaths,
+  'models.tools': ToolCard,
   'code.project': ProjectSettingsBlock,
   'git.project': ProjectWorktreesBlock,
   'privacy.statement': PrivacyStatement,

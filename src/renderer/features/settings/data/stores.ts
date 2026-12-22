@@ -74,6 +74,15 @@ function upsert(list: readonly Project[], project: Project): Project[] {
     : [...list, project];
 }
 
+/** The memory of the tabs is a figure only while one of them is awake and measured. */
+function tabFact(): void {
+  const tabs = tabMemory.store.get().value ?? [];
+  setFact(
+    'tab-memory',
+    tabs.some((tab) => tab.workingSetMB !== null),
+  );
+}
+
 /** Pages and cards about projects exist only while there is one to speak of. */
 function projectFacts(): void {
   const list = projects.store.get().value ?? [];
@@ -115,8 +124,10 @@ onSettingsOpen(() => {
   gitIdentity.ensure();
   void archivedThreads.refresh();
   void siteRules.refresh();
+  void tabMemory.refresh();
 
   const watch = [
+    tabMemory.store.subscribe(tabFact),
     providers.store.subscribe(() => {
       liveChanged();
       void loadReadyDefaults();
@@ -146,6 +157,7 @@ onSettingsOpen(() => {
     host.on('machine.gitIdentityChanged', (next) => gitIdentity.set(next)),
   ];
   void loadReadyDefaults();
+  tabFact();
   projectFacts();
   setFact('archived-threads', (archivedThreads.store.get().value?.length ?? 0) > 0);
   return () => {

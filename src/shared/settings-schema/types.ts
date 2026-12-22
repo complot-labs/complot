@@ -143,6 +143,8 @@ export interface CardSpec {
    * inside the card after them; a card without rows is drawn by it alone.
    */
   readonly component?: string;
+  /** It closes its page: it stands after the cards features register there. */
+  readonly last?: boolean;
   /** The card exists only while this holds (for cards drawn by a component). */
   readonly visible?: (context: RowContext) => boolean;
 }
