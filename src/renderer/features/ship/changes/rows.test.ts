@@ -6,6 +6,7 @@ import {
   contextLines,
   type FileModel,
   findMatches,
+  gutterOf,
   hiddenAbove,
   linesOf,
   type Metrics,
@@ -125,6 +126,33 @@ describe('rows of the diff', () => {
       [null, 'const tax = total * rate;'],
       ['return total;', 'return total;'],
     ]);
+  });
+
+  it('makes a row as tall as the lines its code is cut into, and leaves nothing out of sight', () => {
+    // 47 cells of code: 11 cells of numbers and sign before it, 16 px of air by number, 8 at the end.
+    const long = 'const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);';
+    const files = [model('src/a.ts', [hunk(1, 1, [ctx(1, 1, 'a'), del(2, 'b'), add(2, long)])])];
+    const char = 7;
+    const room = 47 * char + gutterOf('unified', 2, char) + 8;
+    const built = buildRows(files, 'unified', METRICS, {
+      hunkActions: () => false,
+      wrap: { room, char },
+    });
+    const heights = [...built.offsets]
+      .slice(1)
+      .map((top, index) => top - (built.offsets[index] ?? 0));
+    expect(heights).toEqual([36, 19, 19, 38]);
+    expect(built.columns).toBe(0);
+    const last = built.rows.at(-1);
+    // The space it is cut after hangs past the edge.
+    expect(last?.kind === 'line' && last.wrap?.breaks).toEqual([48]);
+
+    // Side by side a pair is as tall as the taller of its two.
+    const half = buildRows(files, 'split', METRICS, {
+      hunkActions: () => false,
+      wrap: { room: 47 * char + gutterOf('split', 2, char) + 8, char },
+    });
+    expect([...half.offsets]).toEqual([0, 36, 55, 93]);
   });
 
   it('keeps every row key unique, in both layouts', () => {

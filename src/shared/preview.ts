@@ -66,8 +66,18 @@ export interface PreviewServerStatus {
   readonly words: readonly string[];
 }
 
+/** What an empty page tab can open for its thread right now. */
+export interface PreviewOffers {
+  /** Addresses of the thread's own servers that answer with a page, the newest first. */
+  readonly running: readonly string[];
+  /** The thread's web project and the script that starts its server; null when one answers already. */
+  readonly start: Extract<PreviewTarget, { kind: 'start' }> | null;
+}
+
 export interface PreviewDomain {
   methods: {
+    /** Asked when a page tab with no page comes to the front. Only this thread's own servers. */
+    offers: { params: { readonly threadId: string }; result: PreviewOffers };
     /** What the thread's preview is now (a page file's address is made live again). */
     state: { params: { readonly threadId: string }; result: PreviewState };
     /** The person closed the preview (or opened it again). */
@@ -274,6 +284,41 @@ export function hasRootPage(names: readonly string[]): boolean {
  * app is not one (the Device tab shows it).
  */
 export function readWebProject(files: FolderFiles): WebProject | null {
+  const read = readScripts(files);
+  if (read === null) return null;
+  const { name, ordered } = read;
+  for (const [script, command] of ordered) {
+    const tool = toolOf(command);
+    if (tool !== null) {
+      return { root: files.root, name, script, command, tool: tool.id, refreshes: tool.refreshes };
+    }
+  }
+  return hasRootPage(files.names) ? readOwnServer(files) : null;
+}
+
+/**
+ * The project's script named like a start (`dev`, `start`, `serve`), whatever it runs. For an
+ * offer the person sees and presses, never to decide by itself that a folder is a web project.
+ */
+export function readOwnServer(files: FolderFiles): WebProject | null {
+  const read = readScripts(files);
+  const own = read?.ordered.find(([script]) => DEV_NAMES.slice(0, 3).includes(script));
+  return read === null || own === undefined
+    ? null
+    : {
+        root: files.root,
+        name: read.name,
+        script: own[0],
+        command: own[1],
+        tool: null,
+        refreshes: false,
+      };
+}
+
+/** A project's name and its scripts, the likeliest to start it first. Null for none, or an Expo app. */
+function readScripts(
+  files: FolderFiles,
+): { readonly name: string; readonly ordered: readonly (readonly [string, string])[] } | null {
   const manifest = recordOf(files.manifest);
   if (manifest === null || isExpoFolder(files)) return null;
   const scripts = Object.entries(recordOf(manifest.scripts) ?? {})
@@ -283,7 +328,6 @@ export function readWebProject(files: FolderFiles): WebProject | null {
     const at = DEV_NAMES.indexOf(name);
     return at < 0 ? DEV_NAMES.length : at;
   };
-  const ordered = [...scripts].sort((a, b) => rank(a[0]) - rank(b[0]));
   const name =
     (typeof manifest.name === 'string' && manifest.name.trim() !== ''
       ? manifest.name.trim().slice(0, 80)
@@ -293,17 +337,7 @@ export function readWebProject(files: FolderFiles): WebProject | null {
       .filter((part) => part !== '')
       .at(-1) ??
     'Web';
-  for (const [script, command] of ordered) {
-    const tool = toolOf(command);
-    if (tool !== null) {
-      return { root: files.root, name, script, command, tool: tool.id, refreshes: tool.refreshes };
-    }
-  }
-  if (!hasRootPage(files.names)) return null;
-  const own = ordered.find(([script]) => DEV_NAMES.slice(0, 3).includes(script));
-  return own === undefined
-    ? null
-    : { root: files.root, name, script: own[0], command: own[1], tool: null, refreshes: false };
+  return { name, ordered: [...scripts].sort((a, b) => rank(a[0]) - rank(b[0])) };
 }
 
 // ---------------------------------------------------------------- files

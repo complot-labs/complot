@@ -34,6 +34,7 @@ import { type LineNote, noteTarget } from './notes';
 import {
   type FileModel,
   type FindMatch,
+  gutterOf,
   type Layout,
   linesOf,
   MAX_COLUMNS,
@@ -44,6 +45,7 @@ import {
   rowAt,
   sameLines,
 } from './rows';
+import type { Wrap } from './wrap';
 
 /** Rows kept mounted above and below what is seen. */
 const OVERSCAN = 14;
@@ -98,6 +100,8 @@ export interface DiffViewProps {
   readonly onRemoveNote: (id: string) => void;
   /** The file at the top of what is seen. */
   readonly onTopFile?: (path: string | null) => void;
+  /** The room the lines have across, in px, whenever it changes: what long lines wrap in. */
+  readonly onRoom?: (width: number) => void;
 }
 
 // ------------------------------------------------------------- highlighting
@@ -176,16 +180,20 @@ function clip(text: string): string {
   return text.length > MAX_COLUMNS ? `${text.slice(0, MAX_COLUMNS)}…` : text;
 }
 
-/** A line's text as spans: syntax scope, word emphasis and find marks, cut where any of them changes. */
+/**
+ * A line's text as spans: syntax scope, word emphasis and find marks, cut where any of them
+ * changes. `part`: only the characters from the first index up to the second (a wrapped line).
+ */
 function code(
   line: DiffLine,
   marks: Marks | null,
   finds: readonly FindMatch[] | undefined,
   current: FindMatch | null,
+  part: readonly [number, number] | null = null,
 ): ReactNode {
   const text = clip(line.text);
   const tokens = tokenStore.get(line);
-  const plain = marks === null && finds === undefined;
+  const plain = marks === null && finds === undefined && part === null;
   if (plain && tokens === undefined) return text;
   let length = 0;
   if (tokens !== undefined) for (const [part] of tokens) length += part.length;
@@ -212,17 +220,19 @@ function code(
     return out;
   }
 
-  const cuts = new Set<number>([0, text.length]);
+  const from = part?.[0] ?? 0;
+  const to = Math.min(text.length, part?.[1] ?? text.length);
+  const cuts = new Set<number>([from, to]);
   const scopes: [number, string][] = [];
   if (scoped !== undefined) {
     let at = 0;
     for (const [part, scope] of scoped) {
       scopes.push([at, scope]);
       at += part.length;
-      if (at < text.length) cuts.add(at);
+      if (at > from && at < to) cuts.add(at);
     }
   }
-  const within = (value: number): number => Math.max(0, Math.min(text.length, value));
+  const within = (value: number): number => Math.max(from, Math.min(to, value));
   for (const [start, end] of marks ?? []) {
     cuts.add(within(start));
     cuts.add(within(end));
@@ -259,6 +269,29 @@ function code(
     );
   }
   return out;
+}
+
+/** A line's code: one line on screen, or the lines it is cut into, the later ones set in. */
+function lineCode(
+  line: DiffLine,
+  marks: Marks | null,
+  finds: readonly FindMatch[] | undefined,
+  current: FindMatch | null,
+  wrap: Wrap | null,
+): ReactNode {
+  if (wrap === null) {
+    return <span className="ship-code-in">{code(line, marks, finds, current)}</span>;
+  }
+  const starts = [0, ...wrap.breaks];
+  return starts.map((start, index) => (
+    <span
+      key={start}
+      className="ship-code-cut"
+      style={index === 0 ? undefined : { paddingInlineStart: `${wrap.indent}ch` }}
+    >
+      {code(line, marks, finds, current, [start, starts[index + 1] ?? Number.POSITIVE_INFINITY])}
+    </span>
+  ));
 }
 
 // --------------------------------------------------------------------- rows
@@ -339,6 +372,9 @@ const KeptRow = memo(function KeptRow({
 interface LineRowProps {
   readonly index: number;
   readonly top: number;
+  /** Null for a line that takes one line on screen. */
+  readonly height: number | null;
+  readonly wrap: Wrap | null;
   readonly line: DiffLine;
   readonly marks: Marks | null;
   readonly finds: readonly FindMatch[] | undefined;
@@ -353,6 +389,8 @@ interface LineRowProps {
 const LineRow = memo(function LineRow({
   index,
   top,
+  height,
+  wrap,
   line,
   marks,
   finds,
@@ -368,7 +406,7 @@ const LineRow = memo(function LineRow({
       data-kind={line.kind}
       data-sel={selected ? '' : undefined}
       data-cursor={cursor ? '' : undefined}
-      style={{ top }}
+      style={height === null ? { top } : { top, height }}
     >
       <span className="ship-num" data-num={canNote ? 'old' : undefined}>
         {line.oldLine ?? ''}
@@ -380,8 +418,8 @@ const LineRow = memo(function LineRow({
         {SIGN[line.kind]}
         {canNote && <AddMark side="" />}
       </span>
-      <span className="ship-code">
-        <span className="ship-code-in">{code(line, marks, finds, current)}</span>
+      <span className="ship-code" data-cut={wrap === null ? undefined : ''}>
+        {lineCode(line, marks, finds, current, wrap)}
       </span>
     </div>
   );
@@ -390,6 +428,9 @@ const LineRow = memo(function LineRow({
 interface PairRowProps {
   readonly index: number;
   readonly top: number;
+  readonly height: number | null;
+  readonly leftWrap: Wrap | null;
+  readonly rightWrap: Wrap | null;
   readonly left: DiffLine | null;
   readonly right: DiffLine | null;
   readonly leftMarks: Marks | null;
@@ -411,7 +452,9 @@ function Half({
   current,
   selected,
   canNote,
+  wrap,
 }: {
+  readonly wrap: Wrap | null;
   readonly line: DiffLine | null;
   readonly side: 'old' | 'new';
   readonly marks: Marks | null;
@@ -430,24 +473,25 @@ function Half({
         {SIGN[line.kind]}
         {canNote && <AddMark side={side} />}
       </span>
-      <span className="ship-code">
-        <span className="ship-code-in">{code(line, marks, finds, current)}</span>
+      <span className="ship-code" data-cut={wrap === null ? undefined : ''}>
+        {lineCode(line, marks, finds, current, wrap)}
       </span>
     </span>
   );
 }
 
 const PairRow = memo(function PairRow(props: PairRowProps) {
-  const { index, top, left, right, selected, cursor, canNote, current } = props;
+  const { index, top, height, left, right, selected, cursor, canNote, current } = props;
   return (
     <div
       className="ship-row ship-pair"
       data-row={index}
       data-cursor={cursor ? '' : undefined}
-      style={{ top }}
+      style={height === null ? { top } : { top, height }}
     >
       <Half
         line={left}
+        wrap={props.leftWrap}
         side="old"
         marks={props.leftMarks}
         finds={props.leftFinds}
@@ -457,6 +501,7 @@ const PairRow = memo(function PairRow(props: PairRowProps) {
       />
       <Half
         line={right}
+        wrap={props.rightWrap}
         side="new"
         marks={props.rightMarks}
         finds={props.rightFinds}
@@ -634,7 +679,8 @@ function NoteBox({
 /**
  * The diff, drawn as a window over rows of known height: only what is seen
  * (and a little around it) is in the document, whatever the size of the diff.
- * Long lines do not wrap; one bar at the bottom moves every line sideways.
+ * Long lines wrap where the panel says so, each row then as tall as it needs;
+ * else one bar at the bottom moves every line sideways.
  */
 export function DiffView({
   handle,
@@ -660,6 +706,7 @@ export function DiffView({
   onEditNote,
   onRemoveNote,
   onTopFile,
+  onRoom,
 }: DiffViewProps) {
   const scroller = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -776,11 +823,13 @@ export function DiffView({
     return () => clearTimeout(timer);
   }, [first, last, rows, files]);
 
+  const { width: room } = view;
+  useEffect(() => {
+    if (room > 0) onRoom?.(room);
+  }, [room, onRoom]);
+
   // Sideways: one offset for every line.
-  const gutter =
-    layout === 'unified'
-      ? 2 * (model.digits * charWidth + 16) + charWidth * 2
-      : model.digits * charWidth + 16 + charWidth * 2;
+  const gutter = gutterOf(layout, model.digits, charWidth);
   const cell = Math.max(0, (layout === 'unified' ? view.width : view.width / 2) - gutter);
   const content = Math.min(model.columns, MAX_COLUMNS + 1) * charWidth + 24;
   const overflow = Math.max(0, Math.ceil(content - cell));
@@ -1202,6 +1251,8 @@ export function DiffView({
     if (row === undefined || index === hidden) continue;
     const top = (offsets[index] as number) + (pushedFrom >= 0 && index > pushedFrom ? gap : 0);
     const inSelection = index >= low && index <= high;
+    const tall = (offsets[index + 1] as number) - (offsets[index] as number);
+    const height = tall > metrics.line ? tall : null;
     switch (row.kind) {
       case 'line': {
         const found = byRow.get(index);
@@ -1210,6 +1261,8 @@ export function DiffView({
             key={row.key}
             index={index}
             top={top}
+            height={height}
+            wrap={row.wrap}
             line={row.line}
             marks={row.marks}
             finds={found?.line}
@@ -1230,6 +1283,9 @@ export function DiffView({
             key={row.key}
             index={index}
             top={top}
+            height={height}
+            leftWrap={row.leftWrap}
+            rightWrap={row.rightWrap}
             left={row.left}
             right={row.right}
             leftMarks={row.leftMarks}
