@@ -309,10 +309,6 @@ export function DeskGrid(props: DeskGridProps) {
     had.current = { wants, place };
     if (wants === null || element === null || scene === null) return;
     if (!onScreen.current) return;
-    // A question that was asked about it closes a moment later, and leaves the keys nowhere.
-    const later = setTimeout(() => {
-      if (onScreen.current && keysAreNowhere()) keysIn(wants);
-    }, KEYS_AGAIN_MS);
     const same = before !== null && before.wants === wants && before.place === place;
     if (!same || keysAreNowhere()) {
       const active = document.activeElement;
@@ -321,8 +317,23 @@ export function DeskGrid(props: DeskGridProps) {
       // Unless someone writes somewhere else, or walks the page marks with the arrows.
       if (!(element.contains(active) ? marks : field)) keysIn(wants);
     }
-    return () => clearTimeout(later);
   }, [wants, place, scene]);
+  // The browser takes the keys from a place that has gone from the screen a moment after it has,
+  // and so does a question that was asked about it as it closes: then they are given again.
+  useEffect(() => {
+    let later: ReturnType<typeof setTimeout> | undefined;
+    mover.onRest = () => {
+      clearTimeout(later);
+      later = setTimeout(() => {
+        const { keys } = mover;
+        if (keys !== null && onScreen.current && keysAreNowhere()) latest.current?.keysIn(keys);
+      }, KEYS_AGAIN_MS);
+    };
+    return () => {
+      clearTimeout(later);
+      mover.onRest = null;
+    };
+  }, [mover]);
 
   // ------------------------------------------------------ what a hand can do
 
