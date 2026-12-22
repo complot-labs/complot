@@ -313,6 +313,8 @@ function serviceOf(engine: SessionEngine): SessionsService {
     sendQueued: (params) => engine.sendQueued(params),
     interrupt: (params) => engine.interrupt(params),
     answer: (params) => engine.answer(params),
+    settleLapsed: (params) => engine.settleLapsed(params),
+    addLapsedCarrier: (carrier) => engine.addLapsedCarrier(carrier),
     editQueued: (params) => engine.editQueued(params),
     limits: () => engine.limits(),
     generate: (request) => engine.generate(request),

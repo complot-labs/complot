@@ -7,7 +7,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from '
 import type { Delegation } from '../../../shared/agents';
 import type { FileEntry } from '../../../shared/files';
 import { mediaKindOf } from '../../../shared/media';
-import type { MessageOrigin } from '../../../shared/sessions';
+import { type MessageOrigin, requestStands } from '../../../shared/sessions';
 import { host } from '../../lib/host';
 import { useLanguage, useStrings } from '../../lib/i18n';
 import { Button } from '../../ui/Button';
@@ -251,7 +251,9 @@ function PersonMessage({
         : null;
   return (
     <div className="ab-row ab-person" {...runMarks(place)}>
-      {origin?.kind === 'answer' && <span className="ab-caption">{s.answerMarker}</span>}
+      {origin?.kind === 'answer' && origin.again !== true && (
+        <span className="ab-caption">{s.answerMarker}</span>
+      )}
       {origin?.kind === 'room' && <span className="ab-caption">{c.inRoom(origin.room)}</span>}
       {origin === null ? content : <SaidBubble said={said ?? ''} />}
     </div>
@@ -971,7 +973,7 @@ function body(
       });
     case 'request':
       // Settled, it is one line in the words it has among the steps: "Allowed once · Open …?".
-      if (row.item.request.state !== 'pending') {
+      if (!requestStands(row.item.request)) {
         return (
           <AgentAside place={place}>
             <SettledAsk item={row.item} />

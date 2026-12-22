@@ -18,6 +18,7 @@ import {
   type TaskHold,
   type TaskOwner,
 } from '../../shared/goals';
+import { waitsForPerson } from '../../shared/sessions';
 import { clampBrowser } from '../agents/access';
 import type { SchedulerClock } from '../agents/scheduler';
 import type { SessionsService, TurnOutcome } from '../sessions/engine/service';
@@ -1112,7 +1113,7 @@ export class GoalRunner {
     }
     // Paused, at its limit, or busy: it reads when that is over (`statusChanged`, `turnEnded`).
     if (chief.paused || this.#h.team.waitOf(chief.id) !== null) return;
-    if (thread.state === 'running' || thread.state === 'waiting' || thread.queued.length > 0) {
+    if (thread.state === 'running' || waitsForPerson(thread) || thread.queued.length > 0) {
       return;
     }
     const unread = unreadOf(goal.tasks);

@@ -440,6 +440,11 @@ export class ShipWatch {
       if (watch.effective !== 'off') fallback(false);
       return;
     }
+    // It waits for the person since the app was closed: only they start its next turn.
+    if (thread.lapsed != null) {
+      fallback(false);
+      return;
+    }
     if (watch.wakes >= watch.limit) {
       fallback(true);
       return;

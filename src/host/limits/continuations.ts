@@ -9,7 +9,7 @@
 import type { Logger } from '../../node/log';
 import type { Continuation, ContinuationRun } from '../../shared/limits';
 import { RpcError } from '../../shared/rpc/errors';
-import type { Item } from '../../shared/sessions';
+import { type Item, waitsForPerson } from '../../shared/sessions';
 import type { SessionsService } from '../sessions/engine/service';
 
 /** The longest delay a timer takes; later times re-arm when it fires. */
@@ -194,7 +194,7 @@ export class Continuations {
       // itself), they went on by hand and finished, or they put the thread away.
       if (
         thread.state === 'running' ||
-        thread.state === 'waiting' ||
+        waitsForPerson(thread) ||
         thread.archivedAt !== null ||
         this.#wentOn(entry)
       ) {

@@ -506,7 +506,8 @@ export class Questions {
     });
     const live: Live = { settle, answered, controller };
     this.#live.set(id, live);
-    this.#host.ask(threadId, request, controller.signal).then(onAnswer, () =>
+    // The ask is this table's, and it comes back by itself after a restart (`recover`).
+    this.#host.ask(threadId, { ...request, kept: true }, controller.signal).then(onAnswer, () =>
       // After the turn-ended event, so a stopped turn is told from a finished one.
       setTimeout(() => this.#requestEnded(id), 0),
     );

@@ -5,7 +5,7 @@
  * question.
  * Codex's Windows sandbox is the one such setup today.
  */
-import type { Item } from '../../../shared/sessions';
+import { type Item, requestStands } from '../../../shared/sessions';
 
 /**
  * The lines that leave the setup to be done: a "Not now", a setup that failed (cancelled at
@@ -25,7 +25,7 @@ export function setupAgainOffer(items: readonly Item[], asked: ReadonlySet<strin
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
     if (item === undefined) continue;
-    if (item.kind === 'request' && item.request.state === 'pending') return null;
+    if (item.kind === 'request' && requestStands(item.request)) return null;
     if (item.kind !== 'notice' || !SETUP_WORDS.has(item.notice.code)) continue;
     return LEFT_TO_DO.has(item.notice.code) && !asked.has(item.id) ? item.id : null;
   }
