@@ -112,9 +112,8 @@ export function sandbox(options: { identity?: boolean } = {}): Sandbox {
       try {
         // Windows lets go of a stopped host's files a moment later, and on a busy machine later still.
         rmSync(dir, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
-      } catch (error) {
+      } catch {
         // Still held: a folder left in Temp says nothing of what was tested.
-        console.warn('a sandbox stayed in Temp', dir, (error as NodeJS.ErrnoException).code);
       }
     },
   };
