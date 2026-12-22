@@ -207,7 +207,6 @@ export function FoundPage({ found }: { readonly found: FoundConnector }) {
               value={key}
               onChange={(event) => setKey(event.currentTarget.value)}
             />
-            <span className="ag-help">{w.keyKept}</span>
           </>
         )}
         {problem !== null && <Problem>{problem}</Problem>}
@@ -222,6 +221,7 @@ export function FoundPage({ found }: { readonly found: FoundConnector }) {
             {s.connect}
           </Button>
         </span>
+        {found.key && <span className="ag-help">{w.keyKept}</span>}
       </form>
     </div>
   );

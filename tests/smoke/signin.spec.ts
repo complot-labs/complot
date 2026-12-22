@@ -152,7 +152,7 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       // is said where a sign-in did not take.
       await row.click();
       const card = gmailPage();
-      await expect(card).toContainText('Or in an agent’s browser');
+      await card.locator('[data-other-way="browser"] .ui-collapse-trigger').click();
       await expect(card).toContainText('Research uses Gmail in its own browser, signed in as you');
       await expect(card).not.toContainText('Google may refuse');
       await card.getByRole('button', { name: 'Sign in on Research’s computer' }).click();

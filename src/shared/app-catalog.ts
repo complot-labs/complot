@@ -37,6 +37,8 @@
  *   and gives the store's address and what that page gives them.
  */
 
+import type { Language } from './i18n';
+
 /** The groups the catalogue is shown in. */
 export type AppKind =
   | 'messages'
@@ -133,8 +135,12 @@ export interface FeedWay {
   /** The only hosts an address may be at, and what its path begins with. */
   readonly hosts: readonly string[];
   readonly path: string;
-  /** The service's own words the steps quote. */
-  readonly terms: readonly string[];
+  /**
+   * The service's own words the steps quote, as its settings say them in each
+   * language (from its help page in that language): the person reads there the
+   * words they see here.
+   */
+  readonly terms: Readonly<Record<Language, readonly string[]>>;
 }
 
 /**
@@ -435,7 +441,10 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       help: 'https://support.google.com/calendar/answer/37648',
       hosts: ['calendar.google.com', 'www.google.com'],
       path: '/calendar/ical/',
-      terms: ['Settings for my calendars', 'Secret address in iCal format'],
+      terms: {
+        en: ['Settings for my calendars', 'Secret address in iCal format'],
+        es: ['Configuración de mis calendarios', 'Dirección secreta en formato iCal'],
+      },
     },
   },
   {
@@ -485,7 +494,10 @@ export const APP_CATALOG: readonly CatalogApp[] = [
       help: 'https://support.microsoft.com/en-us/office/share-your-calendar-in-outlook-com-0fc1cb48-569d-4d1e-ac20-5a9b3f5e6ff2',
       hosts: ['outlook.live.com', 'outlook.office365.com', 'outlook.office.com'],
       path: '/owa/calendar/',
-      terms: ['Publish a calendar', 'Can view all details', 'Publish', 'ICS'],
+      terms: {
+        en: ['Publish a calendar', 'Can view all details', 'Publish', 'ICS'],
+        es: ['Publicar un calendario', 'Puede ver todos los detalles', 'Publicar', 'ICS'],
+      },
     },
   },
   // web.whatsapp.com: the person links it with their phone there. Its address does not change
@@ -1000,7 +1012,10 @@ export function needsOwnApp(app: CatalogApp): boolean {
   return wayOf(app) === 'ownApp';
 }
 
-/** What most people connect first, shown before the kinds: mail, calendar, code, notes, chat, files. */
+/**
+ * What most people connect first, shown before the kinds, as many as fill whole rows: mail,
+ * calendar, code, notes, chat and files; then one more of what a day is made of.
+ */
 export const STARTERS: readonly string[] = [
   'gmail',
   'google-calendar',
@@ -1008,6 +1023,10 @@ export const STARTERS: readonly string[] = [
   'notion',
   'slack',
   'google-drive',
+  'whatsapp',
+  'linear',
+  'figma',
+  'trello',
 ];
 
 /** Whether a page's address shows the signed-in state a service describes (`SiteService.signedIn`). */

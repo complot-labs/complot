@@ -19,7 +19,6 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Page } from '@playwright/test';
-import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { startStandIn } from './lib/standin-mail.ts';
 
@@ -228,7 +227,12 @@ const approve = async (seen: number): Promise<void> => {
 async function createAgent(name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
-  await fillAgent(form, { name, role, say: `${role}. Be brief.` });
+  await form.locator('textarea').first().fill(`${role}. Be brief.`);
+  // The form proposes a name and a job from those words a moment later; a person writes over
+  // them once they are there, and so does this.
+  await page.waitForTimeout(800);
+  await form.getByLabel(/^(Name|Nombre)$/).fill(name);
+  await form.getByLabel(/^(Role|Rol)$/).fill(role);
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);
   await page.waitForSelector('.ag-room[data-busy]', { timeout: 10_000 }).catch(() => undefined);
@@ -317,7 +321,7 @@ try {
   await settings(page).locator('.ag-apps-back').click();
   await openEntry('slack', 'Slack');
   await shot('slack-before');
-  await card(page).locator('[data-action="use-own-app"]').click();
+  await card(page).locator('[data-other-way="own-app"] .ui-collapse-trigger').click();
   await shot('slack-own-app');
   await settings(page).locator('.ag-apps-back').click();
   await openEntry('hubspot', 'HubSpot');

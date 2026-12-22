@@ -41,6 +41,7 @@ import {
   describePlan,
   type FailureView,
   failureOf,
+  goesByHost,
   menuOf,
   operationWord,
   outcomeText,
@@ -395,15 +396,15 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const totals = status?.totals ?? plan.facts.changes;
   const settled = plan.facts.conflicts === 0 && plan.facts.operation === null;
   const known = work !== null && work.head === head ? work : null;
-  const pullOpen = plan.facts.pullRequest?.state === 'open';
+  const byHost = goesByHost(plan.facts);
   /** The branch its work can be merged into here, while there is something to merge. */
   const home =
-    settled && !pullOpen && known !== null && (totals.files > 0 || (known.ahead ?? 0) > 0)
+    settled && !byHost && known !== null && (totals.files > 0 || (known.ahead ?? 0) > 0)
       ? known.base
       : null;
   /** Merged into its base here, with nothing added since. */
   const wentHome =
-    settled && !pullOpen && totals.files === 0 && known?.ahead === 0 ? known.merged : null;
+    settled && !byHost && totals.files === 0 && known?.ahead === 0 ? known.merged : null;
   const failure: FailureView | null =
     failed && outcome !== null ? failureOf(outcome.result, s) : null;
   const recent = outcome !== null && Date.now() - outcome.at < OUTCOME_MS;
