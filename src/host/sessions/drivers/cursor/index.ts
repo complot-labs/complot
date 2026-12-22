@@ -58,6 +58,8 @@ import { cursorWords } from './strings.ts';
 /** Keeps the agent from updating itself: the app never updates a tool. */
 export const NO_UPDATE = '--disable-auto-update';
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+/** A list read again behind that brought nothing is tried again after this, not at every call. */
+const CATALOG_AGAIN_MS = 60_000;
 /** The error code Cursor answers a session with while signed out. */
 const AUTH_REQUIRED = -32000;
 /** A version folder as Cursor's launcher accepts it: `2026.09.02-c22c1a3`, or with a build time. */
@@ -351,17 +353,24 @@ export class CursorDriver implements ProviderDriver {
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.#life.check();
-    if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
-      const located = this.#locate();
-      if (located.kind === 'found') {
-        const listing = await this.#listModels(located).catch(() => null);
-        if (listing?.kind === 'models') {
-          this.#catalog = { models: listing.models, modeLabels: this.#catalog?.modeLabels ?? {} };
-          this.#catalogAt = this.#now();
-        }
-      }
+    if (this.#catalog === null || this.#catalogAt === Number.NEGATIVE_INFINITY) {
+      await this.#refresh();
+    } else if (this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+      // Known: it answers now and is read again behind, so nothing that starts waits for it.
+      this.#catalogAt = this.#now() - CATALOG_TTL_MS + CATALOG_AGAIN_MS;
+      void this.#refresh();
     }
     return buildControls(this.#catalog, values, this.#words());
+  }
+
+  /** The models from Cursor's own command; what is known stays when it gives none. */
+  async #refresh(): Promise<void> {
+    const located = this.#locate();
+    if (located.kind !== 'found') return;
+    const listing = await this.#listModels(located).catch(() => null);
+    if (listing?.kind !== 'models') return;
+    this.#catalog = { models: listing.models, modeLabels: this.#catalog?.modeLabels ?? {} };
+    this.#catalogAt = this.#now();
   }
 
   #hooks(): AcpHooks {

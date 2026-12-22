@@ -106,7 +106,14 @@ interface Setup {
   readonly cacheDir: string;
 }
 
-function setup(recording = loadRecording(here('v2-session.jsonl')), kept?: string): Setup {
+function setup(
+  recording = loadRecording(here('v2-session.jsonl')),
+  kept?: string,
+  deps: {
+    readonly now?: () => number;
+    readonly before?: (spec: ProcessSpec) => Promise<void>;
+  } = {},
+): Setup {
   const cacheDir = kept ?? mkdtempSync(join(tmpdir(), 'complot-opencode2-test-'));
   const commands: ProcessSpec[] = [];
   const said: string[] = [];
@@ -124,8 +131,12 @@ function setup(recording = loadRecording(here('v2-session.jsonl')), kept?: strin
   };
   const driver = new OpenCodeDriver(context, {
     start: played.start,
-    run: opencode2(commands),
+    run: async (spec, ...rest) => {
+      await deps.before?.(spec);
+      return opencode2(commands)(spec, ...rest);
+    },
     candidates: () => [process.execPath],
+    ...(deps.now === undefined ? {} : { now: deps.now }),
   });
   cleanup.push(async () => {
     await driver.dispose();
@@ -331,6 +342,44 @@ describe('opencode driver, OpenCode 2 (replayed)', () => {
     const after = await before.driver.controls({});
     expect((await early).find((control) => control.id === 'model')).toBeUndefined();
     expect(after.find((control) => control.id === 'model')?.options).toHaveLength(11);
+  });
+
+  it('answers at once with the lists it knows, however old, and reads them again behind', async () => {
+    const slow = Promise.withResolvers<void>();
+    let now = 0;
+    let holds = false;
+    let listings = 0;
+    const { driver } = setup(undefined, undefined, {
+      now: () => now,
+      before: async (spec) => {
+        if (spec.args[0] !== 'models' || spec.args.includes('--help')) return;
+        listings++;
+        if (holds) await slow.promise;
+      },
+    });
+    await driver.probe();
+    await driver.controls({});
+    expect(listings).toBe(1);
+
+    // Eleven minutes later the tool takes its time: a thread, a step of a plan, a menu do not.
+    holds = true;
+    now = 11 * 60_000;
+    const old = await driver.controls({});
+    expect(old.find((control) => control.id === 'model')?.options).toHaveLength(11);
+    await expect.poll(() => listings).toBe(2);
+    await driver.controls({});
+    expect(listings).toBe(2);
+
+    // After an update what is known may not be true: that one is waited for.
+    await driver.release();
+    let answered = false;
+    const after = driver.controls({}).then(() => {
+      answered = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(answered).toBe(false);
+    slow.resolve();
+    await after;
   });
 
   it('applies the chosen model, then shows the names and variants the session showed', async () => {

@@ -90,6 +90,8 @@ export function sessionArgs(servers: SessionOptions['toolServers']): string[] {
   return [...allow, ...GROK_ARGS];
 }
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+/** A list read again behind that brought nothing is tried again after this, not at every call. */
+const CATALOG_AGAIN_MS = 60_000;
 /** ACP's "authentication required" error code. */
 const AUTH_REQUIRED = -32000;
 const METHOD_NOT_FOUND = -32601;
@@ -435,8 +437,12 @@ export class GrokDriver implements ProviderDriver {
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.#life.check();
-    if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+    if (this.#catalog === null || this.#catalogAt === Number.NEGATIVE_INFINITY) {
       await this.probe();
+    } else if (this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+      // Known: it answers now and is read again behind, so nothing that starts waits for it.
+      this.#catalogAt = this.#now() - CATALOG_TTL_MS + CATALOG_AGAIN_MS;
+      this.probe().catch(() => undefined);
     }
     const language = this.#context.language ?? 'en';
     return buildControls(this.#catalog, values, this.#words(), language === 'en');

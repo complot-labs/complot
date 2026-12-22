@@ -152,6 +152,8 @@ export const OPENCODE_ENV: Readonly<Record<string, string>> = {
   OPENCODE_DISABLE_AUTOUPDATE: 'true',
 };
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+/** A list read again behind that brought nothing is tried again after this, not at every call. */
+const CATALOG_AGAIN_MS = 60_000;
 /** Models and agents are listed a while after a probe, never in the startup burst. */
 const WARM_DELAY_MS = 5_000;
 const AUTH_REQUIRED = -32000;
@@ -478,11 +480,24 @@ export class OpenCodeDriver implements ProviderDriver {
     return listsSwitch(help, STANDALONE) ? [...command, STANDALONE] : [...command];
   }
 
-  /** Models and agents from OpenCode's own commands, at most every ten minutes. */
+  /**
+   * Models and agents, read again every ten minutes. Known, they answer at once and are read
+   * behind: the two commands take ten seconds and more on a busy computer, and every thread, step
+   * of a plan and menu that began then stood waiting for a list the driver already had. They are
+   * waited for only when there are none, or after an update (`release`).
+   */
   #load(path: string): Promise<OpenCodeCatalog | null> {
-    if (this.#catalog && this.#now() - this.#catalogAt < CATALOG_TTL_MS) {
-      return Promise.resolve(this.#catalog);
+    const known = this.#catalog;
+    if (known === null || this.#catalogAt === Number.NEGATIVE_INFINITY) return this.#list(path);
+    if (this.#now() - this.#catalogAt >= CATALOG_TTL_MS) {
+      this.#catalogAt = this.#now() - CATALOG_TTL_MS + CATALOG_AGAIN_MS;
+      this.#list(path).catch(() => undefined);
     }
+    return Promise.resolve(known);
+  }
+
+  /** The lists from OpenCode's own commands. */
+  #list(path: string): Promise<OpenCodeCatalog | null> {
     const shape = this.#shape();
     // One that began before the version was known asks by the other one's commands, and comes
     // back with nothing: it is not waited for, nor is its answer taken for this one's.
@@ -725,7 +740,7 @@ export class OpenCodeDriver implements ProviderDriver {
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.#life.check();
-    if (this.#catalog === null || this.#now() - this.#catalogAt > CATALOG_TTL_MS) {
+    if (this.#catalog === null || this.#now() - this.#catalogAt >= CATALOG_TTL_MS) {
       // Its commands go by its version, which the look under way is about to say.
       if (this.#version === null) await this.#looking?.catch(() => null);
       const located = this.#locate();

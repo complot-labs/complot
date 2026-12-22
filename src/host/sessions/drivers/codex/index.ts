@@ -68,6 +68,8 @@ const SERVICE_IDLE_MS = 30_000;
 /** Earlier threads asked for at once: more than a picker shows. */
 const EARLIER_LIMIT = 60;
 const CATALOG_TTL_MS = 5 * 60_000;
+/** A list read again behind that brought nothing is tried again after this, not at every call. */
+const CATALOG_AGAIN_MS = 60_000;
 
 /** The contract's context, plus what this driver can use when the engine offers it. */
 export interface CodexDriverContext extends DriverContext {
@@ -131,6 +133,7 @@ export class CodexDriver implements ProviderDriver {
   private serviceTimer: ReturnType<typeof setTimeout> | null = null;
   private serviceUsers = 0;
   private catalog: Catalog | null = null;
+  private listing: Promise<Catalog> | null = null;
   /** Every process this driver started, until it is gone; refuses work after dispose. */
   private readonly life = new DriverLife('Codex');
   private disposing: Promise<void> | null = null;
@@ -544,17 +547,33 @@ export class CodexDriver implements ProviderDriver {
 
   // ------------------------------------------------------------ controls
 
+  /**
+   * The models and defaults, read again every five minutes. Known, they answer at once and are
+   * read behind, so nothing that starts waits for them; an update forgets them (`release`).
+   */
   private async readCatalog(): Promise<Catalog> {
-    if (this.catalog && Date.now() - this.catalog.at < CATALOG_TTL_MS) return this.catalog;
-    const catalog = await this.withService(async (connection) => {
+    const known = this.catalog;
+    if (known === null) return this.listCatalog();
+    if (Date.now() - known.at >= CATALOG_TTL_MS) {
+      this.catalog = { ...known, at: Date.now() - CATALOG_TTL_MS + CATALOG_AGAIN_MS };
+      this.listCatalog().catch(() => undefined);
+    }
+    return known;
+  }
+
+  private listCatalog(): Promise<Catalog> {
+    this.listing ??= this.withService(async (connection) => {
       const [models, defaults] = await Promise.all([
         connection.models(),
         connection.defaults(null),
       ]);
-      return { models, defaults, at: Date.now() };
+      const catalog = { models, defaults, at: Date.now() };
+      this.catalog = catalog;
+      return catalog;
+    }).finally(() => {
+      this.listing = null;
     });
-    this.catalog = catalog;
-    return catalog;
+    return this.listing;
   }
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
