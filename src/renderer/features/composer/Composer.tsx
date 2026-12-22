@@ -168,6 +168,8 @@ export interface ComposerProps {
   readonly onDraftChange?: (draft: ComposerDraft | null, threadId: string) => void;
   /** Sends. A promise keeps the button in its sending state; a rejection puts the message back. */
   readonly onSend: (message: ComposerMessage) => void | Promise<void>;
+  /** The queued message that is being rewritten in the box; `null` once it is sent or let go. */
+  readonly onEditingQueued?: ((queuedId: string | null) => void) | undefined;
   readonly onStop?: () => void | Promise<void>;
   /**
    * A message goes out at once even while `state` is busy (a room, where several answer):
@@ -365,6 +367,7 @@ export function Composer(props: ComposerProps) {
   const setEdit = useCallback((next: DraftEdit | null): void => {
     editNow.current = next;
     setEditState(next);
+    live.current.onEditingQueued?.(next?.queuedId ?? null);
   }, []);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const draftDirty = useRef(false);

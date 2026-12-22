@@ -58,6 +58,8 @@ export interface PrepStatusProps {
   readonly workspace: ThreadWorkspace;
   /** Takes up a message that waits, in the box under the line. */
   readonly onEditQueued?: (message: QueuedMessage) => void;
+  /** The one of them that is being rewritten in the box. */
+  readonly editing?: string | null;
 }
 
 /**
@@ -67,7 +69,7 @@ export interface PrepStatusProps {
  * again, or start in the project folder. The steps and their clock are listed
  * under the message.
  */
-export function PrepStatus({ workspace, onEditQueued }: PrepStatusProps) {
+export function PrepStatus({ workspace, onEditQueued, editing = null }: PrepStatusProps) {
   const s = useStrings(codeStrings);
   const [shown, setShown] = useState(false);
   const waiting = waitingMessages(workspace);
@@ -113,7 +115,7 @@ export function PrepStatus({ workspace, onEditQueued }: PrepStatusProps) {
   const remove = (id: string): void => {
     host.call('code.editLater', { threadId, id, text: null }).catch(report);
   };
-  const edit = onEditQueued === undefined ? {} : { onEditQueued };
+  const edit = onEditQueued === undefined ? {} : { onEditQueued, editing };
   // The step under way and its clock are the thread's own line, and Stop is the pill's.
   if (!setup) {
     return <StatusLine state="idle" queued={waiting} {...edit} onRemoveQueued={remove} />;

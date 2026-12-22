@@ -2277,7 +2277,7 @@
       flex: none;
       color: var(--text-3);
     }
-    & > span:not(.th-queued-tools) {
+    & > .th-queued-text {
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -2288,9 +2288,18 @@
     &:hover {
       background: var(--fill-1);
     }
+    /* Its words are in the box now: the row is their place in the queue, quieter, and says so. */
     &[data-editing] {
+      padding-inline-end: var(--space-12);
       background: none;
+      & > .th-queued-text {
+        color: var(--text-3);
+      }
     }
+  }
+  .th-queued-state {
+    flex: none;
+    font-size: var(--type-meta);
   }
   .th-queued-tools {
     display: flex;
