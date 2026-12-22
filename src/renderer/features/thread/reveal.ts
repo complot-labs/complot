@@ -8,10 +8,11 @@
  * reading as eight pictures a second. No character waits longer than `maxLagMs`, and when the
  * stream ends what is left is flushed within `flushMs`.
  *
- * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx steps it in every
- * frame of the display while text is waiting (`lib/frames.ts`), so on a fast display the text
- * grows in every picture: stepped a few times a second, the same text reads as a low frame
- * rate however fast the rest of the window draws.
+ * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx steps it on the
+ * window's one pace while text is waiting, thirty-two times a second (`MOTION.textBeat`). Sixteen
+ * read as a low frame rate; every frame of a fast display cost a picture for every word, up to a
+ * hundred and forty a second with a tool that writes fast. Words are whole: with a model that
+ * writes fifty a second, one or two come with each picture.
  */
 export interface RevealOptions {
   /** The flow's time constant is this part of the time between two pieces… */
@@ -188,27 +189,47 @@ export function snapToWord(text: string, shown: number, reach = 20): number {
 }
 
 /**
- * Which words of a block are still fading in. A block is drawn again whenever more of it is
- * shown; each drawing notes how many words it had and when. Words past the count of the last
- * drawing older than the fade are the new ones: they are drawn as spans whose fade the style
- * sheet runs (`.th-word`), one per word, kept by the word's place so a span lives through the
- * drawings that follow and its fade is never started twice.
+ * Which words of a block are still coming in, and how far each has come. A word that has just
+ * come stands in a lighter ink, then in one nearly full, then it is plain text: a colour by its
+ * age and nothing that runs. A running animation, however small, asks the page for a picture in
+ * every frame of the display; here a word's ink changes only in a picture the answer draws
+ * anyway, or in the two that settle its last words. And it is read off the clock at every
+ * drawing, by the word's place: a block that is parsed anew, its words in new elements, has the
+ * same words in the same ink, so nothing starts again and nothing flashes.
  */
 export class WordAges {
-  readonly #fadeMs: number;
+  readonly #inkMs: number;
   #seen: { at: number; words: number }[] = [];
 
-  constructor(fadeMs: number) {
-    this.#fadeMs = fadeMs;
+  constructor(inkMs: number) {
+    this.#inkMs = inkMs;
   }
 
-  /** The first word still fading in at `now`; every word before it is plain text. */
-  fadeFrom(now: number): number {
+  /** How many words were there by `time`. */
+  #by(time: number): number {
+    let words = 0;
+    for (const drawing of this.#seen) {
+      if (drawing.at > time) break;
+      words = drawing.words;
+    }
+    return words;
+  }
+
+  /**
+   * Where each ink begins at `now`: words from the first number on have just come, words from
+   * the second on are nearly in, every word before both is plain text.
+   */
+  inks(now: number): readonly [number, number] {
     const seen = this.#seen;
-    const settledBefore = now - this.#fadeMs;
-    while (seen.length > 1 && (seen[1] as { at: number }).at <= settledBefore) seen.shift();
-    const first = seen[0];
-    return first !== undefined && first.at <= settledBefore ? first.words : 0;
+    const plain = now - 2 * this.#inkMs;
+    while (seen.length > 1 && (seen[1] as { at: number }).at <= plain) seen.shift();
+    return [this.#by(now - this.#inkMs), this.#by(plain)];
+  }
+
+  /** Every word drawn so far is plain text at `now`. */
+  settled(now: number): boolean {
+    const last = this.#seen.at(-1);
+    return last === undefined || last.at <= now - 2 * this.#inkMs;
   }
 
   /** A drawing at `now` had `words` words. `-Infinity` for words that were there from the start. */
@@ -216,5 +237,42 @@ export class WordAges {
     const last = this.#seen.at(-1);
     if (last !== undefined && last.words === words && last.at <= now) return;
     this.#seen.push({ at: now, words });
+  }
+}
+
+/** A beat that comes this much before its point of the grid still stands for it. */
+const EARLY_MS = 5;
+
+/**
+ * When an answer that is being written needs a new picture: when it shows a word more, and,
+ * while its newest words are coming in and no other comes, each time their ink changes.
+ */
+export class TextPictures {
+  readonly #inkMs: number;
+  #shown: number;
+  #grewAt = Number.NEGATIVE_INFINITY;
+  #drawnAt = Number.NEGATIVE_INFINITY;
+  /** Its words were drawn as plain text, and none came since: there is nothing to draw. */
+  #rests = true;
+
+  constructor(shown: number, inkMs: number) {
+    this.#shown = shown;
+    this.#inkMs = inkMs;
+  }
+
+  /** At `now` the answer has `shown` characters: whether to draw, and whether its words are all in. */
+  at(now: number, shown: number): { readonly draw: boolean; readonly settled: boolean } {
+    const grew = shown !== this.#shown;
+    if (grew) {
+      this.#shown = shown;
+      this.#grewAt = now;
+      this.#rests = false;
+    }
+    const settled = now - this.#grewAt >= 2 * this.#inkMs - EARLY_MS;
+    const turns = settled || now - this.#drawnAt >= this.#inkMs - EARLY_MS;
+    const draw = grew || (!this.#rests && turns);
+    if (draw) this.#drawnAt = now;
+    this.#rests = settled;
+    return { draw, settled };
   }
 }

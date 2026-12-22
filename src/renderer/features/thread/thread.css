@@ -554,19 +554,22 @@
   }
 
   /*
-   * Words of the live block fade in; nothing else moves. Each new word is a span (Prose.tsx)
-   * whose ink comes in over the fade, in the frames the answer is drawn in anyway. The ink,
-   * not `opacity`: a word with an opacity of its own is a layer of its own, and the page's
-   * layers are put together again every time one comes or goes.
+   * The newest words of the live block come in lighter and take their full ink as they age;
+   * nothing else moves. A plain colour by age (`data-ink`, Prose.tsx), never an animation: one
+   * that runs asks for a picture in every frame of the display, and words come faster than they
+   * finish coming in, so while an answer was written one always ran.
    */
-  .th-word {
-    animation: th-word-in var(--dur-2) var(--ease-out) both;
+  .th-word[data-ink="1"] {
+    color: color-mix(in srgb, currentColor 45%, transparent);
   }
-  @keyframes th-word-in {
-    from {
-      color: color-mix(in srgb, currentColor 12%, transparent);
-      background-color: transparent;
-    }
+  .th-word[data-ink="2"] {
+    color: color-mix(in srgb, currentColor 80%, transparent);
+  }
+  code.th-word[data-ink="1"] {
+    background: transparent;
+  }
+  :root[data-motion="reduce"] .th-word {
+    color: inherit;
   }
   @keyframes th-word {
     from {

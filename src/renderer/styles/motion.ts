@@ -29,8 +29,13 @@ export const MOTION = {
   slide: 200,
   /** --dur-swap: a change of section; the one that leaves is put away after it. */
   swap: 180,
-  /** --dur-2: a word of streaming text has finished fading in after this long. */
-  wordFade: 150,
+  /**
+   * An answer being written grows on this beat of the window's pace, thirty-two pictures a second
+   * at most: a quarter of the working sign's, so every fourth one is the sign's own picture.
+   */
+  textBeat: 31.25,
+  /** A word of it stands two beats in each of the two lighter inks it comes in with. */
+  wordInk: 62.5,
   /** Words that change by themselves (the step under way) stand at least this long. */
   calmWords: 420,
   /** One frame of a stepped spinner: 12 frames at 10 fps. */

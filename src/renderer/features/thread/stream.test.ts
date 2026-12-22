@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { createElement, Fragment } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { MOTION } from '../../styles/motion';
+import { INDICATOR_FRAME_MS } from '../motif/indicator/patterns';
+import { BlockStream } from './markdown/blocks';
+import { type RenderContext, renderBlock } from './markdown/render';
 import {
   heightToKeep,
   layoutRows,
@@ -9,7 +15,10 @@ import {
   tailRange,
   visibleRange,
 } from './pinning';
-import { REVEAL, RevealBuffer, snapToWord, WordAges } from './reveal';
+import { REVEAL, RevealBuffer, snapToWord, TextPictures, WordAges } from './reveal';
+
+// The parts a block can hold reach for the window's bridge when they load; none is used here.
+vi.mock('../../lib/bridge', () => ({ bridge: {} }));
 
 /** Plays a stream: `arrivals` are [time, characters added]; ticks run every `frame` ms. */
 function play(
@@ -216,46 +225,130 @@ describe('RevealBuffer', () => {
   });
 });
 
-describe('the words that fade in', () => {
-  const FADE = 150;
+describe('the words that come in', () => {
+  const INK = MOTION.wordInk;
 
-  it('fades every word of a block drawn for the first time', () => {
-    const ages = new WordAges(FADE);
-    expect(ages.fadeFrom(1000)).toBe(0);
-  });
-
-  it('keeps a word fading for the length of the fade, then leaves it plain', () => {
-    const ages = new WordAges(FADE);
+  it('gives a word two inks by its age, then none', () => {
+    const ages = new WordAges(INK);
+    // The first drawing: every word has just come.
+    expect(ages.inks(1000)).toEqual([0, 0]);
     ages.note(1000, 4);
-    // Drawn again soon after with two more words: the first four are still coming in.
-    expect(ages.fadeFrom(1060)).toBe(0);
-    ages.note(1060, 6);
-    // Once the first drawing is older than the fade, its words are plain text.
-    expect(ages.fadeFrom(1000 + FADE)).toBe(4);
-    ages.note(1000 + FADE, 9);
-    expect(ages.fadeFrom(1060 + FADE)).toBe(6);
-    expect(ages.fadeFrom(5000)).toBe(9);
+    expect(ages.inks(1000 + INK / 2)).toEqual([0, 0]);
+    ages.note(1000 + INK / 2, 6);
+    // The first four are nearly in, the two after them have just come.
+    expect(ages.inks(1000 + INK)).toEqual([4, 0]);
+    expect(ages.settled(1000 + 2 * INK)).toBe(false);
+    expect(ages.inks(1000 + 2 * INK)).toEqual([6, 4]);
+    expect(ages.settled(1000 + 2.5 * INK)).toBe(true);
+    expect(ages.inks(5000)).toEqual([6, 6]);
   });
 
-  it('fades nothing of a text that was there from the start, and only what comes after', () => {
-    const ages = new WordAges(FADE);
+  it('gives none to a text that was there from the start, only to what comes after', () => {
+    const ages = new WordAges(INK);
     ages.note(Number.NEGATIVE_INFINITY, 30);
-    expect(ages.fadeFrom(10)).toBe(30);
-    ages.note(10, 33);
-    expect(ages.fadeFrom(40)).toBe(30);
-    expect(ages.fadeFrom(10 + FADE)).toBe(33);
+    expect(ages.settled(10)).toBe(true);
+    expect(ages.inks(10)).toEqual([30, 30]);
+    ages.note(10, 32);
+    expect(ages.inks(20)).toEqual([30, 30]);
+    expect(ages.settled(20)).toBe(false);
+  });
+});
+
+/** An answer as it is written, on the window's pace: every picture it asks for. */
+function write(text: string, arrivals: readonly (readonly [number, number])[]) {
+  const buffer = new RevealBuffer();
+  const pictures = new TextPictures(0, MOTION.wordInk);
+  const stream = new BlockStream();
+  const ages = new Map<string, WordAges>();
+  const drawn: { at: number; words: { ink: string; word: string }[]; text: string }[] = [];
+  const end = (arrivals.at(-1)?.[0] ?? 0) + 2000;
+  let total = 0;
+  let next = 0;
+  for (let now = 0; now <= end; now += MOTION.textBeat) {
+    for (; next < arrivals.length && (arrivals[next]?.[0] ?? 0) <= now; next++) {
+      total = Math.min(text.length, total + (arrivals[next]?.[1] ?? 0));
+      buffer.push(total, now);
+    }
+    const shown = snapToWord(text, Math.min(buffer.tick(now), total));
+    if (!pictures.at(now, shown).draw) continue;
+    const seen = text.slice(0, shown);
+    const html = stream.update(seen).map((block) => {
+      const age = ages.get(block.key) ?? new WordAges(MOTION.wordInk);
+      ages.set(block.key, age);
+      const context: RenderContext = {
+        live: true,
+        inks: age.inks(now),
+        words: { count: 0 },
+        onOpenLink: undefined,
+        onOpenFile: undefined,
+        onViewMedia: undefined,
+      };
+      const node = renderBlock(block.token, block.key, context);
+      if (block.live) age.note(now, context.words.count);
+      return renderToStaticMarkup(createElement(Fragment, null, node));
+    });
+    const marked = [...html.join('').matchAll(/data-ink="(\d)">([^<]*)</g)];
+    const words = marked.map(([, ink = '', word = '']) => ({ ink, word }));
+    drawn.push({ at: now, words, text: html.join(' ').replace(/<[^>]*>/g, '') });
+  }
+  return { drawn, seconds: (arrivals.at(-1)?.[0] ?? 0) / 1000 };
+}
+
+describe('what an answer costs while it is written', () => {
+  const answer =
+    'the total is the sum of every line and the discount is applied once at the end '.repeat(30);
+  /** A real model as measured, and a tool that writes fast: forty characters every 130 ms, seventy every 62. */
+  const real = Array.from({ length: 24 }, (_, index) => [index * 130, 40] as const);
+  const fast = Array.from({ length: 24 }, (_, index) => [index * 62, 70] as const);
+  const written = { real: write(answer, real), fast: write(answer, fast) };
+
+  it('asks for thirty-two pictures a second at most, however fast the tool writes', () => {
+    for (const { drawn, seconds } of [written.real, written.fast]) {
+      const during = drawn.filter(({ at }) => at <= seconds * 1000);
+      expect(during.length / seconds).toBeLessThanOrEqual(32.5);
+      // It flows: the text grows in nearly every one of them.
+      const grew = during.filter(({ text }, index) => text !== during[index - 1]?.text);
+      expect(grew.length / during.length).toBeGreaterThan(0.9);
+    }
+    // The working sign's pictures fall on the same beats, and so does each change of a word's ink.
+    expect(INDICATOR_FRAME_MS % MOTION.textBeat).toBe(0);
+    expect(MOTION.wordInk % MOTION.textBeat).toBe(0);
   });
 
-  it('does not grow with drawings that add no word', () => {
-    const ages = new WordAges(FADE);
-    ages.note(0, 5);
-    for (let now = 6; now < 600; now += 6) {
-      ages.fadeFrom(now);
-      ages.note(now, 5);
+  // That their ink is no animation is held with the other rules of motion (motion-tokens.test.ts).
+  it('has a few words in a lighter ink at once, the newest', () => {
+    const most = ({ drawn }: ReturnType<typeof write>): number =>
+      Math.max(...drawn.map(({ words }) => words.length));
+    // Some 55 words a second, and some 230.
+    expect(most(written.real)).toBeLessThanOrEqual(10);
+    expect(most(written.fast)).toBeLessThanOrEqual(40);
+  });
+
+  it('draws two pictures more once nothing comes, and then none', () => {
+    const { drawn } = write(answer, [[0, 20]]);
+    const grew = drawn.filter(({ text }, index) => text !== drawn[index - 1]?.text);
+    expect(drawn.length - grew.length).toBe(2);
+    expect(drawn.at(-1)?.words).toEqual([]);
+    const last = drawn.at(-1)?.at ?? 0;
+    expect(last - (grew.at(-1)?.at ?? 0)).toBe(2 * MOTION.wordInk);
+  });
+
+  it('never puts a word back in a lighter ink when the block is read again', () => {
+    // Bold, code and a list close one after another: each time their words are in new elements.
+    const source =
+      'A **bold claim that goes on** and `code(with, commas)` then *more of it here*\n\n- one item of a list\n- another **item** at last';
+    const { drawn } = write(
+      source,
+      Array.from({ length: 40 }, (_, index) => [index * 90, 6]),
+    );
+    // The newest words are always the last ones of the text, the lightest at the end.
+    for (const { words, text } of drawn) {
+      const inks = words.map(({ ink }) => ink).join('');
+      expect(inks).toMatch(/^2*1*$/);
+      const end = words.map(({ word }) => word).join('');
+      expect(text.replace(/\s/g, '').endsWith(end.replace(/\s/g, ''))).toBe(true);
     }
-    expect(ages.fadeFrom(600)).toBe(5);
-    ages.note(600, 6);
-    expect(ages.fadeFrom(606)).toBe(5);
+    expect(drawn.at(-1)?.words).toEqual([]);
   });
 });
 
