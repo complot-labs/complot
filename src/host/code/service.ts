@@ -229,6 +229,8 @@ export class CodeService {
   readonly #o: CodeServiceOptions;
   readonly #store: CodeStore;
   readonly #now: () => number;
+  /** The worktrees just made for a first message, while git makes their branch. */
+  readonly #made = new Map<string, 'clean' | 'carrying'>();
   readonly #preparing = new Map<string, Preparation>();
   /** Threads whose first message is on its way to the tool: the window hears of them after (`#give`). */
   readonly #giving = new Set<string>();
@@ -368,8 +370,20 @@ export class CodeService {
   #save(workspace: ThreadWorkspace): ThreadWorkspace {
     if (this.#stopped) return workspace;
     this.#store.save(workspace);
-    if (!this.#giving.has(workspace.threadId)) this.#o.emit('workspaceChanged', workspace);
+    if (workspace.state !== 'preparing') this.#made.delete(workspace.threadId);
+    this.#announce(workspace);
     return workspace;
+  }
+
+  /** Says a workspace as it stands now, unless its thread's first message is on its way. */
+  #announce(workspace: ThreadWorkspace): void {
+    if (this.#giving.has(workspace.threadId)) return;
+    this.#o.emit('workspaceChanged', this.#withMade(workspace));
+  }
+
+  #withMade(workspace: ThreadWorkspace): ThreadWorkspace {
+    const made = this.#made.get(workspace.threadId);
+    return made === undefined ? workspace : { ...workspace, made };
   }
 
   /**
@@ -412,7 +426,7 @@ export class CodeService {
     } finally {
       this.#giving.delete(threadId);
       const now = this.#stopped ? null : this.#store.workspace(threadId);
-      if (now !== null) this.#o.emit('workspaceChanged', now);
+      if (now !== null) this.#announce(now);
     }
     return (this.#stopped ? null : this.#store.workspace(threadId)) ?? workspace;
   }
@@ -428,7 +442,7 @@ export class CodeService {
   // --------------------------------------------------------------- reading
 
   workspaces(): readonly ThreadWorkspace[] {
-    return this.#store.workspaces();
+    return this.#store.workspaces().map((workspace) => this.#withMade(workspace));
   }
 
   workspace(threadId: string): ThreadWorkspace | null {
@@ -856,6 +870,11 @@ export class CodeService {
         archived: null,
         unread: null,
       });
+      // Known without git: the branch is new, and a copy nothing is brought to is clean.
+      this.#made.set(
+        threadId,
+        followsFolder && (folderNow === null || folderNow.paths.length > 0) ? 'carrying' : 'clean',
+      );
       this.#save({
         ...this.#require(threadId),
         folder: path,
@@ -1819,6 +1838,7 @@ export class CodeService {
   #forget(threadId: string): void {
     this.#lastSnapshot.delete(threadId);
     this.#news.delete(threadId);
+    this.#made.delete(threadId);
     if (this.#store.workspace(threadId) === null) return;
     this.#store.remove(threadId);
     this.#o.undos.removeThread(threadId);

@@ -220,6 +220,8 @@ export const shipStrings = defineStrings({
     files: 'Files',
     noChangesTurn: 'This turn changed no files',
     noChangesUncommitted: 'Everything is committed',
+    // A thread just made, where nothing was done yet.
+    noChangesYet: 'Nothing changed yet',
     noChangesBranch: 'This branch has no commits of its own',
     noChangesCommit: 'This commit changed no files',
     noMatches: 'No file matches',
@@ -676,6 +678,7 @@ export const shipStrings = defineStrings({
     files: 'Archivos',
     noChangesTurn: 'Este turno no cambió archivos',
     noChangesUncommitted: 'No hay cambios sin commit',
+    noChangesYet: 'Aún no cambió nada',
     noChangesBranch: 'Esta rama no tiene commits propios',
     noChangesCommit: 'Este commit no cambió archivos',
     noMatches: 'Ningún archivo coincide',

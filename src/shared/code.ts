@@ -108,6 +108,13 @@ export interface ThreadWorkspace {
    * ended. Lists order by this; renaming or reading a thread does not move it.
    */
   readonly activeAt: number;
+  /**
+   * There while the worktree is new: made for the thread's first message, its branch has no commit
+   * of its own. `clean`: no work in progress was brought to it either; `carrying`: some may have
+   * been. Absent once git made its branch, and for any other: a worktree made again for a thread
+   * that worked before stands on that thread's commits.
+   */
+  readonly made?: 'clean' | 'carrying';
 }
 
 /**

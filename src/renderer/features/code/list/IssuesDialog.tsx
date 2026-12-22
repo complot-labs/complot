@@ -132,7 +132,7 @@ function Issues({ asked }: { readonly asked: IssuesAsked }) {
                 )
               }
             >
-              {s.start(Math.max(1, chosen.length))}
+              {chosen.length === 0 ? s.startThreads : s.start(chosen.length)}
             </Button>
           )}
         </>

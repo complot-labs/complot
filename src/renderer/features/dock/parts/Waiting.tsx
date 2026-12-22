@@ -18,6 +18,8 @@ export function PreparingWorkspace() {
   if (workspace?.state === 'ready' && workspace.step === null) {
     return <div className="dock-wait">{s.folderAtRest}</div>;
   }
+  // It could not be made: the conversation says why and asks what to do, and nothing is on its way.
+  if (workspace?.state === 'failed') return <div className="dock-wait" />;
   return (
     <div className="dock-wait" role="status">
       <WorkingIndicator size={14} />
