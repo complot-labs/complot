@@ -10,6 +10,7 @@ import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { FIND_HIGHLIGHT_LIMIT, findDecorations } from './find';
 import { filePathLinks } from './links';
+import { lineHeightFactor } from './measure';
 import { silenceQueries } from './queries';
 import { acknowledge, forgetAcks, onExit, onInfo, onOutput, sendInput } from './stream';
 import { mirrorInlineStyles } from './styles';
@@ -47,6 +48,26 @@ export interface TerminalSearchOptions {
 
 /** A hidden view keeps its stream this long before it detaches (tab switches stay cheap). */
 const DETACH_AFTER_MS = 10_000;
+/** One of the Terminals view, several of which come back at once, keeps it longer. */
+const DETACH_KEPT_MS = 60_000;
+
+/**
+ * Terminals that attach at once are read one after the other: each snapshot is parsed whole in
+ * frames of its own, and no frame waits for all of them. The one with the keys goes first.
+ */
+const attaching: { readonly first: boolean; readonly run: () => Promise<void> }[] = [];
+let busy = false;
+
+async function attachInTurn(first: boolean, run: () => Promise<void>): Promise<void> {
+  if (first) attaching.unshift({ first, run });
+  else attaching.push({ first, run });
+  if (busy) return;
+  busy = true;
+  // The rest of the frame may bring more of them, and among them the one that goes first.
+  await Promise.resolve();
+  for (let next = attaching.shift(); next !== undefined; next = attaching.shift()) await next.run();
+  busy = false;
+}
 const BELL_MS = 150;
 
 /**
@@ -54,26 +75,9 @@ const BELL_MS = 150;
  * acknowledgements, fits without storms, stops drawing and detaches when it is
  * not on screen, and follows the Windows copy/paste conventions.
  */
-let measure: CanvasRenderingContext2D | null | undefined;
-
-/**
- * xterm's line height multiplies the measured character height (the font's
- * ascent plus descent, the way xterm measures it), not the font size: this
- * turns the setting's pixels into that factor.
- */
-function lineHeightFactor(family: string, fontSize: number, linePx: number): number {
-  if (measure === undefined) measure = document.createElement('canvas').getContext('2d');
-  const fallback = Math.max(1, linePx / fontSize);
-  if (measure === null) return fallback;
-  measure.font = `${fontSize}px ${family}`;
-  const metrics = measure.measureText('W');
-  const height = Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent);
-  return height > 0 ? Math.max(1, (linePx + 0.01) / height) : fallback;
-}
-
 export class TerminalController {
   readonly #id: string;
-  readonly #root: HTMLElement;
+  #root: HTMLElement;
   readonly #mount: HTMLElement;
   readonly #term: Terminal;
   readonly #fit = new FitAddon();
@@ -92,6 +96,14 @@ export class TerminalController {
   #attaching: TerminalOutput[] | null = null;
   #gone = false;
   #shown = false;
+  /** Its box is not changing size: only then is it fitted to it. */
+  #settled = true;
+  /** Its program is over and what it drew is what there is: nothing is asked of the host again. */
+  #last = false;
+  /** Its emulator holds the session's screen, up to `#seq`. */
+  #drawn = false;
+  /** How long it keeps its stream out of sight. */
+  #detachAfter = DETACH_AFTER_MS;
   #detachTimer: number | undefined;
   #fitFrame: number | undefined;
   #webgl: WebglAddon | null = null;
@@ -175,9 +187,8 @@ export class TerminalController {
       selection.dispose();
     });
 
-    const contextMenu = (event: MouseEvent) => this.#onContextMenu(event);
-    root.addEventListener('contextmenu', contextMenu);
-    this.#disposers.push(() => root.removeEventListener('contextmenu', contextMenu));
+    root.addEventListener('contextmenu', this.#contextMenu);
+    this.#disposers.push(() => this.#root.removeEventListener('contextmenu', this.#contextMenu));
 
     const resize = new ResizeObserver(() => this.#scheduleFit());
     resize.observe(mount);
@@ -197,7 +208,7 @@ export class TerminalController {
         // A restarted host: attach again (the session may be gone with it).
         if (status === 'connected' && !wasConnected && this.#attached) {
           this.#attached = false;
-          if (this.#shown) void this.#attach();
+          if (this.#shown && !this.#last) void this.#attach();
         }
         wasConnected = status === 'connected';
       }),
@@ -210,6 +221,38 @@ export class TerminalController {
 
   // ------------------------------------------------------------- inputs from React
 
+  /** Shows the same terminal in another place: its screen, its selection and its scroll go with it. */
+  moveTo(root: HTMLElement): void {
+    this.#root.removeEventListener('contextmenu', this.#contextMenu);
+    delete this.#root.dataset.bell;
+    this.#root = root;
+    root.append(this.#mount);
+    root.addEventListener('contextmenu', this.#contextMenu);
+  }
+
+  /** While its box changes size nothing is fitted; once it has settled, once. */
+  setSettled(settled: boolean): void {
+    if (settled === this.#settled) return;
+    this.#settled = settled;
+    if (settled) this.#fitNow();
+  }
+
+  /** Where several terminals are on screen, only the one with the keys draws a cursor. */
+  setIdleCursor(drawn: boolean): void {
+    this.#term.options.cursorInactiveStyle = drawn ? 'outline' : 'none';
+  }
+
+  /** It is one of several that leave and come back together. */
+  setKept(kept: boolean): void {
+    this.#detachAfter = kept ? DETACH_KEPT_MS : DETACH_AFTER_MS;
+  }
+
+  /** Its program ended: the screen it left stays as it is. */
+  setLast(last: boolean): void {
+    this.#last = last;
+    if (last) window.clearTimeout(this.#detachTimer);
+  }
+
   setShown(shown: boolean): void {
     if (this.#disposed || shown === this.#shown) return;
     this.#shown = shown;
@@ -217,13 +260,17 @@ export class TerminalController {
       window.clearTimeout(this.#detachTimer);
       this.#detachTimer = undefined;
       this.#enableWebgl();
-      if (!this.#attached && this.#attaching === null && !this.#gone) void this.#attach();
+      const drawn = this.#last && this.#seq > 0;
+      if (!this.#attached && this.#attaching === null && !this.#gone && !drawn) void this.#attach();
       this.#scheduleFit();
       this.#term.refresh(0, this.#term.rows - 1);
     } else {
       markHidden(this);
       window.clearTimeout(this.#detachTimer);
-      this.#detachTimer = window.setTimeout(() => this.#detach(), DETACH_AFTER_MS);
+      this.#detachTimer = window.setTimeout(
+        () => (this.#last ? this.#releaseWebgl() : this.#detach()),
+        this.#detachAfter,
+      );
     }
   }
 
@@ -267,6 +314,11 @@ export class TerminalController {
 
   focus(): void {
     this.#term.focus();
+  }
+
+  /** Text put at the prompt as a paste: a program that asks for it gets it bracketed, never run. */
+  paste(text: string): void {
+    this.#term.paste(text);
   }
 
   /**
@@ -323,18 +375,29 @@ export class TerminalController {
 
   // ------------------------------------------------------------- stream
 
-  async #attach(): Promise<void> {
-    if (this.#disposed) return;
+  #attach(): Promise<void> {
     this.#attaching = [];
+    const keys = this.#root.contains(document.activeElement);
+    return attachInTurn(keys, () => this.#attachNow());
+  }
+
+  async #attachNow(): Promise<void> {
+    if (this.#disposed) return;
     try {
       const { info, snapshot, seq } = await host.call('terminal.attach', { id: this.#id });
       if (this.#disposed) return;
       this.#info = info;
       this.#callbacks.onInfo?.(info);
       this.#applied = { cols: info.cols, rows: info.rows };
-      this.#term.reset();
-      this.#seq = seq;
-      this.#term.write(snapshot);
+      // Nothing was written since it was let go: what it shows is the session's screen already.
+      if (this.#drawn && seq === this.#seq) this.#term.refresh(0, this.#term.rows - 1);
+      else {
+        this.#term.reset();
+        this.#seq = seq;
+        await new Promise<void>((done) => this.#term.write(snapshot, done));
+        if (this.#disposed) return;
+        this.#drawn = true;
+      }
       const early = this.#attaching ?? [];
       this.#attaching = null;
       this.#attached = true;
@@ -425,7 +488,7 @@ export class TerminalController {
   }
 
   #scheduleFit(): void {
-    if (!this.#shown || this.#fitFrame !== undefined) return;
+    if (!this.#shown || !this.#settled || this.#fitFrame !== undefined) return;
     this.#fitFrame = requestAnimationFrame(() => {
       this.#fitFrame = undefined;
       this.#fitNow();
@@ -433,7 +496,7 @@ export class TerminalController {
   }
 
   #fitNow(): void {
-    if (!this.#shown || this.#disposed) return;
+    if (!this.#shown || !this.#settled || this.#disposed) return;
     if (this.#mount.clientWidth === 0 || this.#mount.clientHeight === 0) return;
     const proposed = this.#fit.proposeDimensions();
     if (
@@ -492,12 +555,17 @@ export class TerminalController {
     const addon = this.#webgl;
     this.#webgl = null;
     releaseContext(this);
-    if (addon !== null) {
-      try {
-        addon.dispose();
-      } catch {
-        // already lost
-      }
+    if (addon === null) return;
+    const canvases = [...this.#mount.querySelectorAll('canvas')];
+    try {
+      addon.dispose();
+    } catch {
+      // already lost
+    }
+    // The window has room for a few contexts, and one that is only dropped keeps its place until
+    // memory is collected: this one gives it back now.
+    for (const canvas of canvases) {
+      canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
     }
   }
 
@@ -532,7 +600,7 @@ export class TerminalController {
     }, 120);
   }
 
-  #onContextMenu(event: MouseEvent): void {
+  readonly #contextMenu = (event: MouseEvent): void => {
     if (!this.#settings.rightClickPaste) return;
     event.preventDefault();
     if (this.#term.hasSelection()) {
@@ -542,7 +610,7 @@ export class TerminalController {
       this.#paste();
     }
     this.#term.focus();
-  }
+  };
 
   /** Windows conventions. Returning false keeps the key from the shell. */
   #onKey(event: KeyboardEvent): boolean {

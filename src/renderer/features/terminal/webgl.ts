@@ -1,12 +1,13 @@
 /**
- * WebGL contexts are few (the page gets a handful before the oldest is lost),
+ * WebGL contexts are few (the engine gives a page sixteen, then takes the oldest away),
  * so terminals borrow them: a visible terminal asks for one, a hidden one
  * gives it back after a short grace period, and when every context is taken
  * the one hidden longest is asked to give its back. A terminal without a
- * context draws with the DOM renderer.
+ * context draws with the DOM renderer. Twelve is the most a page of the Terminals view holds, so
+ * everything on screen has one, and the rest of the window keeps four.
  */
 
-export const MAX_CONTEXTS = 6;
+export const MAX_CONTEXTS = 12;
 
 interface Holder {
   /** Called when the pool needs this holder's context back. */
