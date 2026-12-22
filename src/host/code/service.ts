@@ -1935,6 +1935,7 @@ export class CodeService {
       for (const op of event.ops) {
         if (op.op === 'add' && op.item.kind === 'user' && op.item.turnId !== null) {
           this.#touch(event.threadId);
+          this.#unarchive(event.threadId);
           this.#openTurn(event.threadId, op.item.turnId);
         }
       }
@@ -1985,6 +1986,29 @@ export class CodeService {
   #hold(threadId: string, folder: string): void {
     this.#release(threadId);
     this.#holds.set(threadId, this.#o.git().holdFolder(folder, `thread:${threadId}`));
+  }
+
+  /**
+   * A message in an archived thread brings it back: it would work out of sight, and its worktree
+   * would go as soon as it rested, under whoever went on in it.
+   */
+  #unarchive(threadId: string): void {
+    if (this.#store.workspace(threadId) === null) return;
+    const sessions = this.#o.sessions();
+    if (sessions.thread({ id: threadId })?.archivedAt == null) return;
+    this.#removals.keep(threadId);
+    void sessions
+      .updateThread({
+        id: threadId,
+        archived: false,
+        title: null,
+        controls: null,
+        cwd: null,
+        unread: null,
+      })
+      .catch((error: unknown) => {
+        this.#o.log.warn('a thread stayed archived', { threadId, error: errorText(error) });
+      });
   }
 
   #openTurn(threadId: string, turnId: string): void {

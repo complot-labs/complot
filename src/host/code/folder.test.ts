@@ -295,6 +295,16 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
 
     await client.call('code.archive', { threadIds: [threadId], archived: true });
     await until(async () => (existsSync(folder) ? undefined : true), 'the worktree to go');
+    // Written in from the archive it is back in the list, and in a folder that stays.
+    await say(client, threadId, 'One thing more');
+    await settled(client, threadId, 2);
+    expect((await client.call('sessions.thread', { id: threadId }))?.archivedAt).toBeNull();
+    const alive = await workspaceOf(client, threadId);
+    expect(alive).toMatchObject({ kind: 'worktree', state: 'ready' });
+    expect(existsSync(alive.folder ?? '')).toBe(true);
+
+    await client.call('code.archive', { threadIds: [threadId], archived: true });
+    await until(async () => (existsSync(folder) ? undefined : true), 'the worktree to go again');
     await client.call('code.archive', { threadIds: [threadId], archived: false });
     const rested = await until(async () => {
       const now = await workspaceOf(client, threadId);
@@ -304,7 +314,7 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
 
     // The branch went with the folder (nothing on it was its own): another takes its name.
     await say(client, threadId, 'Go on');
-    await settled(client, threadId, 2);
+    await settled(client, threadId, 3);
     const back = await workspaceOf(client, threadId);
     expect(back).toMatchObject({ kind: 'worktree', folder, state: 'ready' });
     expect(box.git(folder, 'branch', '--show-current')).toBe(back.branch);
@@ -315,7 +325,7 @@ describe('a thread and its folder', { timeout: 240_000 }, () => {
     box.git(folder, 'commit', '--quiet', '-m', 'Kept');
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     await say(client, threadId, 'And on');
-    await settled(client, threadId, 3);
+    await settled(client, threadId, 4);
     const again = await workspaceOf(client, threadId);
     expect(again.branch).toBe(back.branch);
     expect(existsSync(join(again.folder ?? '', 'kept.txt'))).toBe(true);
