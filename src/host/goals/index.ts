@@ -314,6 +314,7 @@ export default defineDomain('goals', {
       works,
       sessions,
       atOnce: () => ctx.settings.get('goals.atOnce'),
+      threadsAtOnce: () => ctx.settings.get('work.together'),
       mayStart: (agentId, projectId) =>
         access.get(agentId).projects.some((entry) => entry.projectId === projectId),
       codeTool,
@@ -513,6 +514,11 @@ export default defineDomain('goals', {
 
     // -------------------------------------------------------------- events
 
+    offs.push(
+      ctx.settings.subscribe(({ key }) => {
+        if (key === 'goals.atOnce' || key === 'work.together') runner.toolsChanged();
+      }),
+    );
     offs.push(ctx.listen('agents.delegationChanged', (task) => runner.delegationChanged(task)));
     offs.push(ctx.listen('agents.statusChanged', (status) => runner.statusChanged(status)));
     offs.push(

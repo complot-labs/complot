@@ -21,6 +21,7 @@ import { shortcutsSettings } from './shortcuts';
 import { terminalSettings } from './terminal';
 import { toolUpdatesSettings } from './toolUpdates';
 import { voiceSettings } from './voice';
+import { workSettings } from './work';
 import { workspaceSettings } from './workspace';
 
 /**
@@ -50,5 +51,6 @@ export const settingsRegistry = {
   ship: shipSettings,
   toolUpdates: toolUpdatesSettings,
   presence: presenceSettings,
+  work: workSettings,
   goals: goalsSettings,
 } as const satisfies Record<string, Record<string, SettingSpec<unknown>>>;

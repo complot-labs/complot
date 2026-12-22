@@ -21,6 +21,8 @@ export function noteSent(key: string, head: string, work: OpenWork): void {
   });
 }
 
+export const sentOf = (key: string): Sent | null => sent.get().get(key) ?? null;
+
 export function useSent(key: string): Sent | null {
   return useStore(sent).get(key) ?? null;
 }

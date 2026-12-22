@@ -55,7 +55,7 @@ export interface ChecksServiceOptions {
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
   readonly language: () => Language;
   readonly sessions: () => Sessions;
-  readonly code: () => CodeTurns;
+  readonly code: () => Pick<CodeTurns, 'onTurn' | 'workspace'>;
   /** A project's folder, for Settings. */
   readonly projectPath: (projectId: string) => Promise<string | null>;
   /** Replaceable in tests. */
@@ -166,6 +166,12 @@ export class ChecksService {
   /** Once it is known which checks this turn has: after it, `turns` holds them, or it has none. */
   found(turnId: string): Promise<void> {
     return this.#finding.get(turnId) ?? Promise.resolve();
+  }
+
+  /** The checks of the thread's latest turn that has any. */
+  latest(threadId: string): TurnChecks | null {
+    const record = this.#store.latest(threadId);
+    return record === null ? null : asView(record);
   }
 
   output(threadId: string, turnId: string): Readonly<Record<string, string>> {

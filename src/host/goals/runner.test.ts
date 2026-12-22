@@ -46,6 +46,7 @@ const task = (title: string, owner: TaskOwner, more: Partial<TaskDraft> = {}): T
 function world(
   options: {
     atOnce?: number;
+    threads?: number;
     allowed?: string[];
     db?: ReturnType<typeof openDatabase>;
     wider?: boolean;
@@ -184,6 +185,7 @@ function world(
         }),
     },
     atOnce: () => options.atOnce ?? 4,
+    threadsAtOnce: () => options.threads ?? 3,
     mayStart: (_agent, project) => allowed.has(project),
     codeTool: async (_agent, at) => {
       toolLevels.push(at);
@@ -340,6 +342,13 @@ describe('the order of a plan', () => {
     expect(w.handed.map((entry) => entry.said)).toEqual(['Do a', 'Do c', 'Do b']);
     await w.answers('Rita', 'C');
     expect(w.handed.at(-1)?.agentId).toBe('Kai');
+  });
+
+  it('starts no more threads of Code than may work together, and agents go on beside them', async () => {
+    const w = await world({ threads: 1, allowed: ['shop'] });
+    await w.plan([task('a', inCode('shop')), task('b', inCode('shop')), task('c', to('Scout'))]);
+    expect(w.now().tasks.map((entry) => entry.state)).toEqual(['working', 'waiting', 'working']);
+    expect(w.now().tasks[1]?.hold).toEqual({ kind: 'turn' });
   });
 
   it('refuses tasks that wait for each other, or for one that is not there', () => {

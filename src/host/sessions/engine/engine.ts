@@ -986,6 +986,12 @@ export class SessionEngine {
     return this.#store.readItems(params.threadId, params.beforeSeq, params.limit);
   }
 
+  /** See `SessionStore.itemsLike`. */
+  itemsLike(threadId: string, patterns: readonly string[], limit: number): readonly Item[] {
+    this.#runtimes.get(threadId)?.log.write();
+    return this.#store.itemsLike(threadId, patterns, limit);
+  }
+
   toolOutput(params: Params<'toolOutput'>): Result<'toolOutput'> {
     this.#requireThread(params.threadId);
     this.#runtimes.get(params.threadId)?.log.write();

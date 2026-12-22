@@ -21,6 +21,8 @@ export interface ShortcutDefinition {
   readonly run: () => void;
   /** Also fires while a modal dialog is open. */
   readonly inDialogs?: boolean;
+  /** Asked at each press: false leaves the keys to whatever has the focus. */
+  readonly when?: () => boolean;
 }
 
 export interface Chord {
@@ -96,7 +98,8 @@ export function findShortcut(
     if (shortcut.scope !== 'global' && shortcut.scope !== section) continue;
     if (modal && shortcut.inDialogs !== true) continue;
     const binding = effectiveBinding(id, shortcut, overrides);
-    if (binding !== '' && matchesChord(parseBinding(binding), event)) return shortcut;
+    if (binding === '' || !matchesChord(parseBinding(binding), event)) continue;
+    if (shortcut.when?.() !== false) return shortcut;
   }
   return undefined;
 }

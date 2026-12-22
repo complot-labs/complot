@@ -24,6 +24,9 @@ import {
   Tooltip,
   toast,
 } from '../../ui';
+import { mergeHome } from '../code/board/home';
+import { useWork } from '../code/board/store';
+import { boardStrings } from '../code/board/strings';
 import { useCodeData } from '../code/state';
 import { messageTarget, panel, type ThreadContext, usePanelHost } from '../code/workbench';
 import { openSettings } from '../settings/dialog-store';
@@ -177,6 +180,16 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const view = plan === null ? null : describePlan(plan, choice, s);
   const menu = plan === null ? null : menuOf(plan);
   const target = messageTarget(threadId);
+  const b = useStrings(boardStrings);
+  const work = useWork(threadId);
+
+  // Whether the thread's work can go home on this computer, and whether it did, goes by the
+  // commit it stands at: read when that commit is another one.
+  const head = plan?.facts.head ?? null;
+  useEffect(() => {
+    if (head === null) return;
+    host.call('work.read', { threadIds: [threadId] }).catch(() => undefined);
+  }, [head, threadId]);
 
   // The branch's own pull request belongs to the thread that works on it.
   const found = plan?.facts.pullRequest ?? null;
@@ -380,6 +393,17 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   }
 
   const totals = status?.totals ?? plan.facts.changes;
+  const settled = plan.facts.conflicts === 0 && plan.facts.operation === null;
+  const known = work !== null && work.head === head ? work : null;
+  const pullOpen = plan.facts.pullRequest?.state === 'open';
+  /** The branch its work can be merged into here, while there is something to merge. */
+  const home =
+    settled && !pullOpen && known !== null && (totals.files > 0 || (known.ahead ?? 0) > 0)
+      ? known.base
+      : null;
+  /** Merged into its base here, with nothing added since. */
+  const wentHome =
+    settled && !pullOpen && totals.files === 0 && known?.ahead === 0 ? known.merged : null;
   const failure: FailureView | null =
     failed && outcome !== null ? failureOf(outcome.result, s) : null;
   const recent = outcome !== null && Date.now() - outcome.at < OUTCOME_MS;
@@ -432,6 +456,11 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           {s.open}
         </MenuItem>
       )}
+      {home !== null && (
+        <MenuItem icon="git-merge" onSelect={() => void mergeHome(threadId)}>
+          {b.mergeInto(home)}
+        </MenuItem>
+      )}
       {menu.view && !pullInFront && (
         <MenuItem icon="git-pull-request" onSelect={() => showPullRequest(pr.summary?.url)}>
           {s.view}
@@ -482,6 +511,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     menu.push ||
     menu.pull ||
     menu.open !== null ||
+    home !== null ||
     ((menu.view || laterPossible || pendingMerge !== null) && !pullInFront) ||
     (menu.askSync && target !== null) ||
     menu.newBranch ||
@@ -678,6 +708,28 @@ function Action({ threadId, folder, projectId }: ActionProps) {
             </Button>
           </Tooltip>
         </span>
+      ) : wentHome !== null ? (
+        <>
+          <span className="ship-quiet" data-tone="ok" data-ship="quiet">
+            <Icon name="git-merge" size={14} />
+            {b.mergedInto(wentHome.base)}
+          </span>
+          <Archive threadId={threadId} />
+        </>
+      ) : view.action === null && home !== null ? (
+        // Nowhere to push it to, or nothing left to push: into its base is the step that is left.
+        <SplitButton
+          variant="primary"
+          size={28}
+          icon="git-merge"
+          menuLabel={s.moreActions}
+          menu={items}
+          data-ship="action"
+          data-action="mergeHome"
+          onClick={() => mergeHome(threadId)}
+        >
+          {b.mergeInto(home)}
+        </SplitButton>
       ) : view.action !== null && held === null ? (
         <SplitButton
           variant={view.action === 'view' || working || pullInFront ? 'outline' : 'primary'}

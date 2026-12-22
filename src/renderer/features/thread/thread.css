@@ -12,6 +12,18 @@
 /* The layer order, for a chunk whose sheet is linked before the main one (see voice.css). */
 @layer properties, theme, base, components, utilities;
 
+/*
+ * Words found in the conversation (`finding.ts`): every match under a tint of the tone that asks
+ * for the eye, the one the keys are on in the tone whole with the ink made for it, as in a file.
+ */
+::highlight(thread-find) {
+  background-color: color-mix(in srgb, var(--warn) 28%, transparent);
+}
+::highlight(thread-find-on) {
+  background-color: var(--warn);
+  color: var(--on-warn);
+}
+
 @layer components {
   .th-root,
   .th-stage,
@@ -109,6 +121,17 @@
    * (`--th-dock-h`, measured by the stage). The column pads itself by both, so the first and
    * the last message always clear them.
    */
+  .th-item,
+  .th-dock {
+    /*
+     * The dock's measured height is of nobody here. Set back to nothing, a change of it (the text
+     * wraps, a chip arrives, the pill grows a frame at a time) stops at each row instead of
+     * restyling every element of the conversation and of the pill.
+     */
+    --th-dock-h: initial;
+    --th-pill-h: initial;
+    --th-foot-h: initial;
+  }
   .th-col {
     --th-col-w: calc(var(--column-w) + 2 * var(--th-gutter));
     width: 100%;
@@ -203,6 +226,14 @@
       contain-intrinsic-block-size: auto var(--th-size, 48px);
     }
   }
+  /*
+   * A section that comes back with a change of section: the browser remembers its finished rows
+   * as off screen and finds out one frame later that they are on it, so for that frame the
+   * conversation was empty. While it is fresh its rows are drawn without asking.
+   */
+  .shell-section[data-fresh] .th-item[data-settled] {
+    content-visibility: visible;
+  }
   .th-older {
     display: flex;
     align-items: center;
@@ -246,6 +277,7 @@
     transition:
       opacity var(--dur-2) var(--ease-out),
       translate var(--dur-2) var(--ease-out),
+      transform var(--dur-slide) var(--ease-move),
       color var(--dur-2) var(--ease-out);
     &[data-hidden] {
       opacity: 0;

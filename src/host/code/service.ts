@@ -78,8 +78,8 @@ export type CodeTurnEvent =
 
 /** What a start by another domain says besides what the window's says (never from a renderer). */
 export interface StartedBy {
-  /** The thread's name; without one it is named from its first message. */
-  readonly title: string;
+  /** The thread's name; `null`: it is named from its first message. */
+  readonly title: string | null;
   /** The agent that wrote the first message: the thread is marked with it. */
   readonly origin: MessageOrigin;
 }
@@ -88,11 +88,13 @@ export interface StartedBy {
 export interface CodeTurns {
   onTurn(listener: (event: CodeTurnEvent) => void): () => void;
   workspace(threadId: string): ThreadWorkspace | null;
-  /** An ordinary thread, as the window starts one, for an agent. */
-  startThread(params: StartThreadParams & StartedBy): Promise<StartedThread>;
+  /** An ordinary thread, as the window starts one; `origin` when an agent asked for it. */
+  startThread(params: StartThreadParams & Partial<StartedBy>): Promise<StartedThread>;
   /** Where a thread's work stands: its branch and every file it changed so far. */
   carry(thread: Thread): Promise<CarryContext | null>;
   turns(threadId: string): readonly TurnRecord[];
+  /** The thread's folder changed outside a turn: its count is read again. */
+  recountChanges(threadId: string): Promise<void>;
   /**
    * The thread's pull request was merged at `mergedHead`: its worktree goes when nothing would be
    * lost with it, and is made again when the thread is written in. Whether it went.

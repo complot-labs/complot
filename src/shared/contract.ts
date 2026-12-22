@@ -30,6 +30,7 @@ export type Contract = {
   accounts: import('./accounts').AccountsDomain;
   checks: import('./checks').ChecksDomain;
   preview: import('./preview').PreviewDomain;
+  work: import('./work').WorkDomain;
   goals: import('./goals').GoalsDomain;
 };
 

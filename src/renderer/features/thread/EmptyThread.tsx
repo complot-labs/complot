@@ -186,19 +186,20 @@ export function ThreadStage({
       delete root.dataset.chips;
       return;
     }
+    let last = '';
     const measure = (): void => {
       const bottom = whole.getBoundingClientRect().bottom;
       const height = Math.ceil(whole.offsetHeight);
-      root.style.setProperty('--th-dock-h', `${height}px`);
       // The pill is the piece of glass; what stands under it (the row of project and branch) is
       // words on the surface, so the thread is gone before it reaches them.
       const pillBox = (field.querySelector('.ui-glass') ?? field).getBoundingClientRect();
       const pillHeight = Math.ceil(bottom - pillBox.top);
+      const footHeight = Math.max(0, Math.floor(bottom - pillBox.bottom));
+      if (last === `${height} ${pillHeight} ${footHeight}`) return;
+      last = `${height} ${pillHeight} ${footHeight}`;
+      root.style.setProperty('--th-dock-h', `${height}px`);
       root.style.setProperty('--th-pill-h', `${pillHeight}px`);
-      root.style.setProperty(
-        '--th-foot-h',
-        `${Math.max(0, Math.floor(bottom - pillBox.bottom))}px`,
-      );
+      root.style.setProperty('--th-foot-h', `${footHeight}px`);
       // Chips stand above the pill: the fade under the dock starts above them (thread.css).
       if (height > pillHeight) root.dataset.chips = '';
       else delete root.dataset.chips;

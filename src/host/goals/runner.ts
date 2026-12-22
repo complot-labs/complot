@@ -72,6 +72,8 @@ export interface RunnerHost {
   readonly works: CodeWorks;
   readonly sessions: Pick<SessionsService, 'thread' | 'sendAndWait' | 'note'>;
   readonly atOnce: () => number;
+  /** How many threads of Code work at once: the one ceiling of lists and plans (`work.together`). */
+  readonly threadsAtOnce: () => number;
   /** The person said this agent may start threads in that project. */
   mayStart(agentId: string, projectId: string): boolean;
   /**
@@ -724,7 +726,7 @@ export class GoalRunner {
     this.#pumpAll(goal.id);
   }
 
-  /** A tool's sign-in or its plan's limit changed: what waited for it goes on. */
+  /** A tool's sign-in, its plan's limit or a ceiling changed: what waited for it goes on. */
   toolsChanged(): void {
     for (const id of [...this.#running.keys()]) this.#pump(id);
   }
@@ -835,6 +837,7 @@ export class GoalRunner {
           holds.push({ kind: 'allow', projectId: project.id, name: project.name });
           continue;
         }
+        if (this.#atWork('code') >= this.#h.threadsAtOnce()) return { hold: { kind: 'turn' } };
       } else {
         const agent = this.#h.team.get(owner.agentId);
         if (agent === null) continue;
@@ -879,11 +882,12 @@ export class GoalRunner {
   }
 
   /** Tasks of every plan that work now; one that waits for the person takes nobody's place. */
-  #atWork(): number {
+  #atWork(kind: TaskOwner['kind'] | null = null): number {
     let count = 0;
     for (const goal of this.#running.values()) {
       for (const task of goal.tasks) {
-        if (task.state === 'working' && this.#holdOf(goal, task)?.kind !== 'person') count += 1;
+        if (task.state !== 'working' || (kind !== null && task.owner.kind !== kind)) continue;
+        if (this.#holdOf(goal, task)?.kind !== 'person') count += 1;
       }
     }
     return count;

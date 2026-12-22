@@ -13,7 +13,7 @@ import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { IconButton } from '../../ui/IconButton';
 import { Splitter } from '../../ui/Splitter';
-import { slideX, tokenMs, usePresence, windowShown } from './motion';
+import { slideMs, slideX, usePresence, windowShown } from './motion';
 import { PANEL, sheetWidth } from './panel-size';
 import { SectionContext, usePanelKeys, usePanelOpen } from './section-context';
 import { countPanel, togglePanel } from './state';
@@ -113,7 +113,7 @@ export function SidePanelFrame({
   // showed the content under a panel not yet placed, then moved it once the slide ended. Only
   // the sheet, which floats over the content, slides.
   const presence = usePresence(open, sheet, (opening) => {
-    const duration = tokenMs('--dur-slide');
+    const duration = slideMs();
     if (!sheet || duration === 0 || !windowShown() || !aside.current) return [];
     return [slideX(aside.current, opening ? '100%' : '0%', opening ? '0%' : '100%', duration)];
   });

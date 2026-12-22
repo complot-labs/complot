@@ -49,6 +49,36 @@ describe('the palette order', () => {
     ]);
   });
 
+  it('starts with what the sources put first, then a few recent ones, then the actions', () => {
+    const now: PaletteSource = {
+      id: 'now',
+      find: () => [],
+      start: () => [
+        command('thread:t2', 'Settings page polish', 'Needs you'),
+        command('thread:t3', 'Faster pictures', 'Latest'),
+      ],
+    };
+    const many = { ...command('code.newThreadIn.p1', 'New thread in shop', 'Code'), typed: true };
+    const list = (query: string, recent: readonly string[] = []) =>
+      arrangePalette({
+        commands: [...commands, many],
+        sources: [...sources, now],
+        recent,
+        query,
+        language: 'en',
+        recentLabel: 'Recent',
+      }).map((entry) => `${entry.group}: ${entry.title}`);
+    // A thread that waits is said once, there; one of many of its kind waits to be typed.
+    expect(list('', ['thread:t2', 'settings.open'])).toEqual([
+      'Needs you: Settings page polish',
+      'Latest: Faster pictures',
+      'Recent: Open Settings',
+      'View: Toggle the sidebar',
+      'View: Show Code',
+    ]);
+    expect(list('shop')).toEqual(['Code: New thread in shop']);
+  });
+
   it('puts things to open before the commands, and settings after', () => {
     expect(arrange('set')).toEqual([
       'Threads: Settings page polish',

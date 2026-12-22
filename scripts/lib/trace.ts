@@ -20,8 +20,16 @@ const CATEGORIES = [
   'v8.execute',
 ];
 
+/** What restyled each element, and why: many events, for a trace that is read event by event. */
+export const INVALIDATIONS = ['disabled-by-default-devtools.timeline.invalidationTracking'];
+
 /** Records a trace of everything the app does while `body` runs, into `file`. */
-export async function traced(page: Page, file: string, body: () => Promise<void>): Promise<void> {
+export async function traced(
+  page: Page,
+  file: string,
+  body: () => Promise<void>,
+  more: readonly string[] = [],
+): Promise<void> {
   const session = await page.context().newCDPSession(page);
   const collected: unknown[] = [];
   session.on('Tracing.dataCollected', (event) => {
@@ -34,7 +42,7 @@ export async function traced(page: Page, file: string, body: () => Promise<void>
     transferMode: 'ReportEvents',
     traceConfig: {
       recordMode: 'recordContinuously',
-      includedCategories: CATEGORIES,
+      includedCategories: [...CATEGORIES, ...more],
       excludedCategories: ['*'],
     },
   });

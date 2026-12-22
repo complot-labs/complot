@@ -40,7 +40,7 @@ function threadCommand(thread: Thread, language: Language): PaletteCommand {
     title: thread.title.trim() === '' ? s.untitled : thread.title,
     group: (l) => paletteStrings[l].threads,
     icon: 'message-square',
-    ...(project === undefined ? {} : { keywords: [project.name] }),
+    ...(project === undefined ? {} : { keywords: [project.name], note: project.name }),
     run: () => openThing({ kind: 'thread', threadId: thread.id }),
   };
 }
