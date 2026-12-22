@@ -128,6 +128,11 @@ test('the chief creates an agent, hands it a task, follows the work and follows 
       // The answer arrives in the card; no bubble says it again.
       await expect(card).toHaveAttribute('data-state', /^(answered|done)$/, { timeout: 90_000 });
       await expect(card.locator('.ch-task-answer')).toContainText('Line 1 of a long answer');
+      // A control in the answer does its own thing: the card is not opened by it.
+      await card.locator('[data-action="show-all"]').click();
+      await expect(card.locator('[data-action="show-less"]')).toBeVisible();
+      await expect(chiefHead).toBeVisible();
+      await card.locator('[data-action="show-less"]').click();
       await idle(page);
       await expect(page.locator(`${room} .ab-peer`)).toHaveCount(0);
       await expect(page.locator('.ag-row[data-agent]', { hasText: 'Scout' })).not.toContainText(

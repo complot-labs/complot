@@ -142,17 +142,32 @@ function Clamp({ className, children }: { readonly className: string; readonly c
   );
 }
 
-/** What came back, whole and formatted as it was written: a table stays a table. */
-function Answer({ text }: { readonly text: string }) {
+/** What takes a press of its own inside an answer. */
+const CONTROLS = 'a, button, input, summary, video, audio';
+
+/**
+ * What came back, whole and formatted as it was written: a table stays a table. A press on its
+ * words goes through to the card (`chief.css`); a table and code take the pointer, to scroll and
+ * to be selected, so a press on them opens the card from here.
+ */
+function Answer({ text, onOpen }: { readonly text: string; readonly onOpen: () => void }) {
   return (
-    <div className="ch-task-answer">
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the card's own button is the keyboard's way to the same place
+    <div
+      className="ch-task-answer"
+      onClick={(event) => {
+        if ((event.target as Element).closest(CONTROLS) !== null) return;
+        if (window.getSelection()?.isCollapsed === false) return;
+        onOpen();
+      }}
+    >
       <Folded text={text} />
     </div>
   );
 }
 
 /** An answer behind its round, opened on demand. */
-function Earlier({ answer }: { readonly answer: string }) {
+function Earlier({ answer, onOpen }: { readonly answer: string; readonly onOpen: () => void }) {
   const s = useStrings(chiefStrings);
   const [open, setOpen] = useState(false);
   return (
@@ -166,7 +181,7 @@ function Earlier({ answer }: { readonly answer: string }) {
       >
         {s.taskEarlier}
       </button>
-      {open && <Answer text={answer} />}
+      {open && <Answer text={answer} onOpen={onOpen} />}
     </>
   );
 }
@@ -309,7 +324,12 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
                 <Clamp className="ch-task-more-text">{taskLines(round.task)}</Clamp>
               </span>
             )}
-            {answer !== null && (folded ? <Earlier answer={answer} /> : <Answer text={answer} />)}
+            {answer !== null &&
+              (folded ? (
+                <Earlier answer={answer} onOpen={open} />
+              ) : (
+                <Answer text={answer} onOpen={open} />
+              ))}
           </span>
         ))}
         {now !== null && now !== '' && (

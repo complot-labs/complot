@@ -184,6 +184,13 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       expect(await engineWordsOnScreen(page)).toEqual([]);
       // A task handed over is drawn once, as its event: no step row above it.
       await expect(page.locator(`${room} .th-col`)).not.toContainText('Handed a task to');
+      // Pressed where its words are, as a person does, and by the card's own button.
+      const words = await sent.locator('.ch-task-answer .th-prose > *').first().boundingBox();
+      if (words === null) throw new Error('the answer is not drawn');
+      await page.mouse.click(words.x + 12, words.y + words.height / 2);
+      await expect(page.locator('.ag-head-name')).toContainText('Research');
+      await page.locator('.ch-tile-hit').click();
+      await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
       await sent.locator('.ch-task-hit').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       // On the agent's side the task is said once: its marker over the task as the message.
@@ -262,14 +269,16 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       // other place says the number again. The title bar's mark is for when the Agents section
       // is not on screen: here it is.
       await expect(page.locator('.ag-roster-top .ag-waiting')).toHaveText('1');
-      await expect(tile.locator('[data-team]')).not.toContainText('1');
+      // The tile says that something waits, not how many; what came of the day ends its line.
+      await expect(tile.locator('[data-team]')).toHaveText(/^Waits for you ·\s1 done today$/);
       await expect(tile.locator('[data-action="attention"]')).toHaveCount(0);
       await expect(presence).not.toHaveAttribute('data-needs', '');
       await card.locator('[data-action="accept"]').click();
       await expect(card).toHaveAttribute('data-state', 'accepted');
       await expect(page.locator('.ag-row[data-agent]')).toHaveCount(2);
       await expect(page.locator('.ag-roster')).toContainText('Editor');
-      await expect(tile.locator('[data-team]')).toContainText('All quiet');
+      // Nothing waits and nobody works: the day says it alone.
+      await expect(tile.locator('[data-team]')).toHaveText('1 done today');
     });
 
     await test.step('a room: the host answers, and a mention wakes the member it names', async () => {
