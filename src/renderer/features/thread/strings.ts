@@ -34,6 +34,8 @@ export const threadStrings = defineStrings({
     subagentsCount: (count: number) => (count === 1 ? '1 sub-agent' : `${count} sub-agents`),
     // A conversation carried over from another tool: the brief the app wrote, folded behind it.
     continuedFrom: (tool: string) => `Continued from ${tool}`,
+    // Over a message an agent wrote in a thread it started.
+    messageFrom: (name: string) => `From ${name}`,
     mainChat: 'Main chat',
     subagentTask: 'Task',
     subagentResult: 'Result',
@@ -158,6 +160,7 @@ export const threadStrings = defineStrings({
       count === 1 ? '1 subagente trabajando' : `${count} subagentes trabajando`,
     subagentsCount: (count: number) => (count === 1 ? '1 subagente' : `${count} subagentes`),
     continuedFrom: (tool: string) => `Continúa desde ${tool}`,
+    messageFrom: (name: string) => `De ${name}`,
     mainChat: 'Chat principal',
     subagentTask: 'Encargo',
     subagentResult: 'Resultado',

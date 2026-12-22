@@ -69,6 +69,9 @@ const TOOLSETS: Readonly<Record<string, readonly string[]>> = {
     'team_status',
     'team_digest',
   ],
+  // The chief's plans, and work handed to Code.
+  plan: ['plan', 'change_plan'],
+  code: ['work_in_code'],
 };
 
 /** Names that say which toolset they belong to without the server in front. */
@@ -88,6 +91,7 @@ const BARE: ReadonlyMap<string, string> = new Map(
             'assign',
             'mention',
             'delegations',
+            'plan',
           ].includes(tool),
       )
       .map((tool) => [tool, toolset] as const),
@@ -187,6 +191,10 @@ export function doingWords(call: OwnCall, s: AgentsStrings): string {
       if (call.tool === 'assign') return s.doingAssign;
       if (call.tool === 'propose_agent' || call.tool === 'propose_team') return s.doingPropose;
       return s.doingAgents;
+    case 'plan':
+      return s.doingPlan;
+    case 'code':
+      return s.doingWorkInCode;
     default:
       return s.actWorking;
   }
@@ -349,6 +357,12 @@ function didWords(call: OwnCall, input: Input, s: AgentsStrings): CallWords {
     case 'routines.end_routine':
       // Its id or its name; an id is never shown.
       return on(s.didRoutineEnd, ID.test(String(input.id ?? '')) ? null : (input.id ?? input.name));
+    case 'plan.plan':
+      return on(s.didPlan, input.goal);
+    case 'plan.change_plan':
+      return only(s.didChangePlan);
+    case 'code.work_in_code':
+      return on(s.didWorkInCode, input.title ?? input.project);
     case 'agents.team_status':
       return only(s.didTeamStatus);
     case 'agents.team_digest':
@@ -508,6 +522,8 @@ const LEAVES: Readonly<Record<string, string>> = {
   'agents.send_message': 'message',
   'agents.assign': 'delegation',
   'agents.create_agent': 'agentMade',
+  'plan.plan': 'goal',
+  'code.work_in_code': 'codeWork',
 };
 
 /**

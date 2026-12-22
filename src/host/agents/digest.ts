@@ -123,7 +123,8 @@ function turnsOf(
     if (item.kind !== 'user' || item.turnId === null || item.at < since) continue;
     if (seen.has(item.turnId) || excluded(item.turnId)) continue;
     // The chief's hello when the person came back is no work of the team's.
-    if (item.origin?.kind === 'presence') continue;
+    // The app's own words to the chief: its greeting, and its plans.
+    if (item.origin?.kind === 'presence' || item.origin?.kind === 'goal') continue;
     seen.add(item.turnId);
     const end = ends.get(item.turnId);
     const status = end?.summary.status ?? 'running';
@@ -154,6 +155,8 @@ export function saidIn(item: Extract<Item, { kind: 'user' }>): string {
     // What a watch found is the app's data: the digest keeps the person's instruction only.
     case 'watch':
       return origin.said;
+    case 'code':
+      return origin.said ?? '';
     default:
       return item.text;
   }

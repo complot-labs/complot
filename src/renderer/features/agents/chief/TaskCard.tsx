@@ -10,15 +10,19 @@ import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore
 import type { AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
 import type { Language } from '../../../../shared/i18n';
 import { withoutFinalPeriod } from '../../../../shared/wording';
+import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
 import { Badge, type Tone } from '../../../ui/Badge';
 import { Button } from '../../../ui/Button';
 import type { IconName } from '../../../ui/Icon';
+import { Menu, MenuItem } from '../../../ui/Menu';
 import { formatReset } from '../../thread/format';
 import { AgentFace } from '../AgentFace';
-import { setPaused } from '../actions';
+import { fail, setPaused } from '../actions';
 import { activityWords } from '../activity';
+import { Folded } from '../Folded';
 import { clock } from '../format';
+import { goalStrings } from '../goals/strings';
 import { readingStrings } from '../reading/strings';
 import { agentOf, useAgents } from '../store';
 import { type AgentsStrings, agentsStrings } from '../strings';
@@ -138,6 +142,15 @@ function Clamp({ className, children }: { readonly className: string; readonly c
   );
 }
 
+/** What came back, whole and formatted as it was written: a table stays a table. */
+function Answer({ text }: { readonly text: string }) {
+  return (
+    <div className="ch-task-answer">
+      <Folded text={text} />
+    </div>
+  );
+}
+
 /** An answer behind its round, opened on demand. */
 function Earlier({ answer }: { readonly answer: string }) {
   const s = useStrings(chiefStrings);
@@ -153,7 +166,7 @@ function Earlier({ answer }: { readonly answer: string }) {
       >
         {s.taskEarlier}
       </button>
-      {open && <Clamp className="ch-task-answer">{plainLine(answer)}</Clamp>}
+      {open && <Answer text={answer} />}
     </>
   );
 }
@@ -161,6 +174,7 @@ function Earlier({ answer }: { readonly answer: string }) {
 export function TaskCard({ root }: { readonly root: Delegation }) {
   const s = useStrings(chiefStrings);
   const a = useStrings(agentsStrings);
+  const g = useStrings(goalStrings);
   const language = useLanguage();
   const state = useAgents();
   const delegations = useDelegations();
@@ -209,11 +223,42 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
         </Button>
       );
     }
-  } else if (life === 'failed' && last.toThreadId !== null) {
+  } else if (life === 'failed') {
+    const again = (to: string | null) =>
+      host.call('agents.taskAgain', { id: last.id, to }).catch(fail);
+    const others = state.agents.filter((entry) => !entry.primary && entry.id !== last.toAgentId);
     action = (
-      <Button size={28} iconEnd="arrow-up-right" data-action="open-task" onClick={open}>
-        {s.taskOpenWork}
-      </Button>
+      <>
+        {agent !== null && (
+          <Button size={28} variant="outline" data-action="retry-task" onClick={() => again(null)}>
+            {s.retry}
+          </Button>
+        )}
+        {others.length > 0 && (
+          <Menu
+            trigger={
+              <Button size={28} iconEnd="chevron-down" data-action="give-task">
+                {g.give}
+              </Button>
+            }
+          >
+            {others.map((entry) => (
+              <MenuItem
+                key={entry.id}
+                leading={<AgentFace agent={entry} size={16} still hint={false} />}
+                onSelect={() => void again(entry.id)}
+              >
+                {entry.name}
+              </MenuItem>
+            ))}
+          </Menu>
+        )}
+        {last.toThreadId !== null && (
+          <Button size={28} iconEnd="arrow-up-right" data-action="open-task" onClick={open}>
+            {s.taskOpenWork}
+          </Button>
+        )}
+      </>
     );
   } else if (life === 'refused' && last.reason === 'paused' && agent?.paused === true) {
     action = (
@@ -264,12 +309,7 @@ export function TaskCard({ root }: { readonly root: Delegation }) {
                 <Clamp className="ch-task-more-text">{taskLines(round.task)}</Clamp>
               </span>
             )}
-            {answer !== null &&
-              (folded ? (
-                <Earlier answer={answer} />
-              ) : (
-                <Clamp className="ch-task-answer">{plainLine(answer)}</Clamp>
-              ))}
+            {answer !== null && (folded ? <Earlier answer={answer} /> : <Answer text={answer} />)}
           </span>
         ))}
         {now !== null && now !== '' && (
