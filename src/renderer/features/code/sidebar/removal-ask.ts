@@ -57,6 +57,9 @@ export function close(resolve: (confirmed: boolean) => void, confirmed: boolean)
 /** How long a yes waits for the disk before the question says it does not know. */
 export const EARLY_WAIT_MS = 2500;
 
+/** What is written when these worktrees could not be read: that any of them may hold files. */
+const unread = (worktrees: number): Lost => ({ worktrees, files: 0, unknown: worktrees });
+
 /** Something would be lost, or it is not known. */
 export const holds = (read: Lost): boolean => read.files + read.unknown > 0;
 
@@ -66,22 +69,21 @@ export const holds = (read: Lost): boolean => read.files + read.unknown > 0;
  * frame. A yes given before the disk answered is a yes to what was written then: with nothing
  * uncommitted it goes ahead by itself; with files that would be lost, or a disk that does not
  * answer in time, the question stays, says so in the full ink, and the same button asks again.
- * Nothing uncommitted is ever deleted without having been named. A count that cannot be read
- * closes the question: nothing is deleted on a guess.
+ * Nothing uncommitted is ever deleted without having been named. A disk that cannot be read at all
+ * is the same as one that takes too long: the question never closes under the hand, it says that
+ * it does not know.
  */
 export function askRemoval(ask: RemovalAsk): Promise<boolean> {
   pending.get()?.resolve(false);
   return new Promise((resolve) => {
     pending.set({ ...ask, id: ++asked, open: true, read: null, early: false, resolve });
-    ask.check?.then(
-      (read) => {
-        const now = pending.get();
-        if (now === null || now.resolve !== resolve) return;
-        pending.set({ ...now, read, early: false });
-        if (now.early && now.open && !holds(read)) close(resolve, true);
-      },
-      () => close(resolve, false),
-    );
+    const show = (read: Lost): void => {
+      const now = pending.get();
+      if (now === null || now.resolve !== resolve) return;
+      pending.set({ ...now, read, early: false });
+      if (now.early && now.open && !holds(read)) close(resolve, true);
+    };
+    ask.check?.then(show, () => show(unread(ask.worktrees)));
   });
 }
 
@@ -99,6 +101,6 @@ export function agreeToRemoval(): void {
     const later = pending.get();
     if (later === null || later.id !== id || !later.early) return;
     // No answer in time: what it holds is not known, and that is what is written.
-    pending.set({ ...later, early: false, read: { worktrees, files: 0, unknown: worktrees } });
+    pending.set({ ...later, early: false, read: unread(worktrees) });
   }, EARLY_WAIT_MS);
 }

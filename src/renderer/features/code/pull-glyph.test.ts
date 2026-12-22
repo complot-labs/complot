@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PullRequestSummary } from '../../../shared/hosting';
+import { CHECKS_START_MS, type PullRequestSummary } from '../../../shared/hosting';
 import { pullRequestGlyph } from './derive';
 
 const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary =>
@@ -9,6 +9,7 @@ const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary =>
     mergeable: null,
     mergeableState: null,
     reviewDecision: null,
+    updatedAt: 0,
     checks: { state: 'none', total: 0, passed: 0, failed: 0, pending: 0 },
     ...change,
   }) as PullRequestSummary;
@@ -35,6 +36,16 @@ describe('how a pull request stands in the sidebar', () => {
     expect(pullRequestGlyph(pull({ mergeable: true, mergeableState: 'clean' }))).toBe('ready');
     expect(pullRequestGlyph(pull({ mergeable: true, mergeableState: 'blocked' }))).toBe('open');
     expect(pullRequestGlyph(pull({ mergeable: null, mergeableState: 'clean' }))).toBe('open');
+  });
+
+  it('is not ready while a check runs, nor before the checks had time to start', () => {
+    const clean = { mergeable: true, mergeableState: 'clean' } as const;
+    expect(pullRequestGlyph(pull({ ...clean, checks: checks('passed') }))).toBe('ready');
+    expect(pullRequestGlyph(pull({ ...clean, checks: checks('pending') }))).toBe('open');
+    const pushed = pull({ ...clean, updatedAt: 1_000_000 });
+    expect(pullRequestGlyph(pushed, 1_005_000)).toBe('open');
+    expect(pullRequestGlyph(pushed, 1_000_000 + CHECKS_START_MS)).toBe('ready');
+    expect(pullRequestGlyph({ ...pushed, checks: checks('passed') }, 1_005_000)).toBe('ready');
   });
 
   it('is over once merged or closed, whatever the checks said', () => {

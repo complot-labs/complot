@@ -1,13 +1,17 @@
 import { Tooltip as Base } from '@base-ui/react/tooltip';
 import { type RefObject, useEffect, useRef, useState } from 'react';
+import type { ThreadWorkspace } from '../../../../shared/code';
+import type { Thread } from '../../../../shared/sessions';
 import { useStrings } from '../../../lib/i18n';
 import { useStore } from '../../../lib/store';
 import { MOTION } from '../../../styles/motion';
 import { Icon } from '../../../ui/Icon';
+import { RelativeTime } from '../../../ui/RelativeTime';
 import { MiddleTruncate } from '../../../ui/Row';
 import { Counts } from '../../ship/Counts';
-import { titleOf } from '../derive';
-import { codeData } from '../state';
+import { activityOf, attentionOf, titleOf } from '../derive';
+import { type PullTone, pullLook } from '../pull-news';
+import { codeData, type PullRequestGlyph } from '../state';
 import { codeStrings } from '../strings';
 
 interface At {
@@ -16,8 +20,8 @@ interface At {
 }
 
 /**
- * What a thread's row has no room for, beside it once the pointer rests there: its whole title,
- * and under it the branch it works on and how much it changed. One for the whole list, moved from
+ * What a thread's row has no room for, beside it once the pointer rests there: its whole title, how
+ * it stands and since when, and under it the branch it works on and how much it changed. One for the whole list, moved from
  * row to row: a tooltip per row would be hundreds of them for one that shows.
  */
 export function RowTip({ list }: { readonly list: RefObject<HTMLElement | null> }) {
@@ -91,7 +95,7 @@ export function RowTip({ list }: { readonly list: RefObject<HTMLElement | null> 
           collisionPadding={12}
         >
           <Base.Popup className="ui-tip ui-glass code-tip" data-weight="thick">
-            <Words threadId={shown.threadId} />
+            <Tip threadId={shown.threadId} />
           </Base.Popup>
         </Base.Positioner>
       </Base.Portal>
@@ -99,7 +103,32 @@ export function RowTip({ list }: { readonly list: RefObject<HTMLElement | null> 
   );
 }
 
-function Words({ threadId }: { readonly threadId: string }) {
+type Words = (typeof codeStrings)['en'];
+
+/** What the row says with its glyph and its one word, in full. */
+function stateWords(
+  thread: Thread,
+  workspace: ThreadWorkspace | undefined,
+  pullRequest: PullRequestGlyph | undefined,
+  s: Words,
+): { readonly words: string; readonly tone?: PullTone } | null {
+  if (thread.archivedAt !== null) return { words: s.archived };
+  const attention = attentionOf(thread, workspace);
+  if (attention === 'working') return { words: s.working };
+  if (attention === 'needs') {
+    return thread.state === 'waiting'
+      ? { words: s.needsYou, tone: 'warn' }
+      : { words: s.failed, tone: 'bad' };
+  }
+  if (pullRequest === undefined) return thread.unread ? { words: s.unread } : null;
+  const { word, tone } = pullLook(pullRequest);
+  return {
+    words: word === undefined ? s.pullOpen : s[word],
+    ...(tone === undefined ? {} : { tone }),
+  };
+}
+
+function Tip({ threadId }: { readonly threadId: string }) {
   const s = useStrings(codeStrings);
   const data = useStore(codeData);
   const thread = data.threads.get(threadId);
@@ -107,9 +136,18 @@ function Words({ threadId }: { readonly threadId: string }) {
   const workspace = data.workspaces.get(threadId);
   const branch = workspace?.branch ?? null;
   const changes = workspace?.changes ?? null;
+  const state = stateWords(thread, workspace, data.pullRequests.get(threadId), s);
   return (
     <>
       <span className="code-tip-title">{titleOf(thread, workspace, s.newThread)}</span>
+      <span className="code-tip-facts">
+        {state !== null && (
+          <span className="code-mark" data-tone={state.tone}>
+            {state.words}
+          </span>
+        )}
+        <RelativeTime date={activityOf(thread, workspace)} />
+      </span>
       {(branch !== null || changes !== null) && (
         <span className="code-tip-facts">
           {branch !== null && (

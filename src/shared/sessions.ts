@@ -163,6 +163,12 @@ export type ThreadScope =
 
 export type ThreadState = 'idle' | 'running' | 'waiting' | 'failed';
 
+/**
+ * How much of a first message names its thread until a title is written. A row cuts it where its
+ * room ends; what has the room (its tip, a list of what is found) says it whole.
+ */
+export const THREAD_TITLE_MAX = 120;
+
 export interface Thread {
   readonly id: string;
   readonly scope: ThreadScope;

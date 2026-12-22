@@ -29,7 +29,13 @@ const state = {
   handlers: new Map<string, (payload: unknown) => void>(),
   asked: [] as RemovalAsk[],
   confirm: true,
-  toasts: [] as { text: string; about?: string; tone?: string; sticky?: boolean }[],
+  toasts: [] as {
+    text: string;
+    about?: string;
+    tone?: string;
+    sticky?: boolean;
+    action?: { label: string; run: () => void };
+  }[],
 };
 
 vi.mock('../../lib/bridge', () => ({ bridge: {} }));
@@ -81,7 +87,7 @@ const project = (id: string, order: number): Project =>
     detectedScripts: [],
   }) as unknown as Project;
 
-const thread = (id: string, projectId: string): Thread =>
+const thread = (id: string, projectId: string, change: Partial<Thread> = {}): Thread =>
   ({
     id,
     scope: { kind: 'project', projectId },
@@ -99,6 +105,7 @@ const thread = (id: string, projectId: string): Thread =>
     createdAt: 1,
     updatedAt: 1,
     archivedAt: null,
+    ...change,
   }) as unknown as Thread;
 
 const workspace = (
@@ -214,6 +221,16 @@ describe('removing from the sidebar', () => {
     expect(state.toasts).toEqual([]);
   });
 
+  it('a disk that cannot be read is said in the question, not in a notice', async () => {
+    state.confirm = false;
+    state.answers.set('code.removalPreview', async () => {
+      throw new Error('The host did not answer in time');
+    });
+    await removeProject(one);
+    await expect(state.asked[0]?.check).rejects.toThrow();
+    expect(state.toasts).toEqual([]);
+  });
+
   it('a removal the host refuses brings back what stayed and says why', async () => {
     state.answers.set('code.removalPreview', async () => []);
     state.answers.set('code.removeProject', async () => {
@@ -289,8 +306,39 @@ describe('removing from the sidebar', () => {
     const archived = archiveThreads(['t1', 't2'], true);
     expect(codeData.get().threads.get('t1')?.archivedAt).not.toBeNull();
     expect(codeData.get().threads.get('t2')?.archivedAt).not.toBeNull();
+    state.toasts.length = 0;
     await archived;
     expect(called('code.archive')[0]?.params).toEqual({ threadIds: ['t1', 't2'], archived: true });
+    expect(state.toasts).toMatchObject([{ text: '2 threads archived', action: { label: 'Undo' } }]);
+  });
+
+  it('an archived thread says its name, and Undo brings back what left and nothing else', async () => {
+    state.answers.set('code.archive', async () => undefined);
+    // One was archived before: it did not leave now, and Undo does not touch it.
+    const before = new Map(codeData.get().threads);
+    before.set('t2', thread('t2', 'p1', { archivedAt: 5 }));
+    codeData.set({ ...codeData.get(), threads: before });
+    await archiveThreads(['t1', 't2'], true);
+    expect(state.toasts).toMatchObject([
+      { about: 'Thread t1', text: 'Archived', action: { label: 'Undo' } },
+    ]);
+    state.toasts[0]?.action?.run();
+    expect(codeData.get().threads.get('t1')?.archivedAt).toBeNull();
+    expect(codeData.get().threads.get('t2')?.archivedAt).toBe(5);
+    await vi.waitFor(() =>
+      expect(called('code.archive')[1]?.params).toEqual({ threadIds: ['t1'], archived: false }),
+    );
+    // Bringing back says nothing: the row is there.
+    expect(state.toasts).toHaveLength(1);
+
+    // Refused: nothing left, so nothing is offered to undo.
+    state.toasts.length = 0;
+    state.answers.set('code.archive', async () => {
+      throw new Error('No');
+    });
+    await archiveThreads(['t1'], true);
+    expect(state.toasts).toMatchObject([{ tone: 'error' }]);
+    expect(state.toasts[0]?.action).toBeUndefined();
   });
 
   it('a folder a deletion left behind is said once, with the folder', async () => {

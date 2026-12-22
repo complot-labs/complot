@@ -309,7 +309,9 @@ test('the sidebar: threads in the background, rename, search, several at once, a
     await page.keyboard.press('Control+Shift+f');
     const search = sidebar(page).getByRole('combobox', { name: 'Search threads and projects' });
     await search.fill('retr');
-    await expect(sidebar(page).locator('#code-search-results .ui-row')).toHaveCount(1);
+    await expect(
+      sidebar(page).locator('#code-search-results').locator('.code-found, .ui-row'),
+    ).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(page.locator('.code-title')).toHaveText('Retries');
     // An opened thread offers the caret to its message box a frame later, and again when its

@@ -126,6 +126,11 @@ function endedTurns(items: readonly Item[]): Map<string, 'interrupted' | 'ended'
   return ended;
 }
 
+/** Whether the thread's own calls started any sub-agent. */
+export function hasSubagents(items: readonly Item[]): boolean {
+  return items.some((item) => isAgent(item) && item.tool.parentItemId === null);
+}
+
 /** The sub-agents started by the thread's own calls (not by a sub-agent), in order. */
 export function subagentsOf(items: readonly Item[]): Subagent[] {
   const children = childrenOf(items);

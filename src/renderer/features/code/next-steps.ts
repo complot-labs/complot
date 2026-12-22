@@ -1,7 +1,8 @@
 /**
  * What the new-thread screen offers besides starting something: up to three real next steps in
  * the chosen project, read from what the sidebar already knows, so they stand there with the
- * screen. What waits for the person comes first, and a thread is offered once. Changes in the
+ * screen. Who waits for an answer comes first, then all that is broken, then what is ready; what is
+ * only newer fills a place that is left. A thread is offered once. Changes in the
  * project's own folder are read by the host and take the last place, so nothing moves when they
  * arrive. Pure.
  */
@@ -25,7 +26,8 @@ export const MOST_STEPS = 3;
 /** Threads with changes that went nowhere: two, so other kinds of step keep a place. */
 const MOST_CHANGED = 2;
 
-const TO_DO = new Set<PullRequestGlyph>(['conflicts', 'failed', 'changes', 'ready']);
+/** A pull request that does not go on until somebody mends it. */
+const BROKEN: readonly PullToDo[] = ['conflicts', 'failed', 'changes'];
 
 export function nextSteps(
   data: CodeData,
@@ -47,32 +49,35 @@ export function nextSteps(
     if (step.kind !== 'review') used.add(step.threadId);
     steps.push(step);
   };
-  const latest = (test: (thread: Thread) => boolean): Thread | undefined =>
-    threads.find((thread) => !used.has(thread.id) && test(thread));
+  const free = (): Thread[] => threads.filter((thread) => !used.has(thread.id));
   const rests = (thread: Thread): boolean =>
     thread.state === 'idle' && data.workspaces.get(thread.id)?.state !== 'failed';
+  const pullOf = (thread: Thread): PullRequestGlyph | undefined =>
+    rests(thread) ? data.pullRequests.get(thread.id) : undefined;
 
-  const waits = latest((thread) => thread.state !== 'running' && !rests(thread));
-  if (waits !== undefined) {
-    add({ kind: waits.state === 'waiting' ? 'asks' : 'failed', threadId: waits.id });
+  for (const thread of free()) {
+    if (thread.state === 'waiting') add({ kind: 'asks', threadId: thread.id });
   }
-  const sent = latest((thread) => {
-    const pull = data.pullRequests.get(thread.id);
-    return rests(thread) && pull !== undefined && TO_DO.has(pull);
-  });
-  if (sent !== undefined) {
-    add({ kind: 'pull', threadId: sent.id, pull: data.pullRequests.get(sent.id) as PullToDo });
+  for (const thread of free()) {
+    if (thread.state !== 'running' && thread.state !== 'waiting' && !rests(thread)) {
+      add({ kind: 'failed', threadId: thread.id });
+    }
   }
-  for (let count = 0; count < MOST_CHANGED; count++) {
-    const changed = latest(
-      (thread) =>
-        rests(thread) &&
-        (data.workspaces.get(thread.id)?.changes?.files ?? 0) > 0 &&
-        !data.pullRequests.has(thread.id),
-    );
-    if (changed === undefined) break;
-    add({ kind: 'changed', threadId: changed.id });
+  for (const thread of free()) {
+    const pull = BROKEN.find((state) => state === pullOf(thread));
+    if (pull !== undefined) add({ kind: 'pull', threadId: thread.id, pull });
   }
+  for (const thread of free()) {
+    if (pullOf(thread) === 'ready') add({ kind: 'pull', threadId: thread.id, pull: 'ready' });
+  }
+  const changed = free().filter(
+    (thread) =>
+      rests(thread) &&
+      (data.workspaces.get(thread.id)?.changes?.files ?? 0) > 0 &&
+      !data.pullRequests.has(thread.id),
+  );
+  for (const thread of changed.slice(0, MOST_CHANGED))
+    add({ kind: 'changed', threadId: thread.id });
   // Only the thread that really is the last one is called so.
   const last = threads[0];
   if (last !== undefined && rests(last) && !used.has(last.id)) {

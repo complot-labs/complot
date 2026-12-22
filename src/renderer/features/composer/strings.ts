@@ -42,7 +42,7 @@ export const composerStrings = defineStrings({
     contextDetail: (used: string, window: string, percent: number) =>
       `Context ${used} of ${window} tokens · ${percent} %`,
 
-    confirmTitle: (noun: string, value: string) => `${noun}: use “${value}”?`,
+    confirmTitle: (value: string) => `Switch to “${value}”?`,
     confirmBody: (tool: string) =>
       `${tool} will be able to run any command, change or delete any file and use the network without asking you first`,
     confirmAction: (value: string) => `Use “${value}”`,
@@ -149,7 +149,7 @@ export const composerStrings = defineStrings({
     contextDetail: (used: string, window: string, percent: number) =>
       `Contexto ${used} de ${window} tokens · ${percent} %`,
 
-    confirmTitle: (noun: string, value: string) => `${noun}: ¿usar «${value}»?`,
+    confirmTitle: (value: string) => `¿Cambiar a «${value}»?`,
     confirmBody: (tool: string) =>
       `${tool} podrá ejecutar cualquier comando, cambiar o eliminar cualquier archivo y usar la red sin preguntar antes`,
     confirmAction: (value: string) => `Usar «${value}»`,

@@ -68,6 +68,7 @@ function colored(lines: HighlightLines, limit: number) {
 export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: CodeBlockProps) {
   const s = useStrings(threadStrings);
   const language = languageOf(info);
+  const named = languageLabel(language);
   const [wrap, setWrap] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // In a bubble there is no room to scroll sideways and a long line was cut at the bubble's
@@ -107,9 +108,9 @@ export const CodeBlock = memo(function CodeBlock({ code, info, open = false }: C
 
   return (
     <div className="th-code" ref={block}>
-      <div className="th-code-head">
+      <div className="th-code-head" data-bare={named === '' ? '' : undefined}>
         {/* A name a person reads, or nothing: never the fence's id. */}
-        <span>{languageLabel(language)}</span>
+        <span>{named}</span>
         <span className="th-code-tools">
           <IconButton
             label={s.wrapLines}

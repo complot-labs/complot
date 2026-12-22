@@ -3,10 +3,10 @@
  * order, groups, titles, search. Pure functions.
  */
 import type { ThreadWorkspace } from '../../../shared/code';
-import type { PullRequestSummary } from '../../../shared/hosting';
+import { blockedReason, checksSettleIn, type PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
-import type { Thread } from '../../../shared/sessions';
+import { THREAD_TITLE_MAX, type Thread } from '../../../shared/sessions';
 import type { CodeData, PullRequestGlyph, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
@@ -28,15 +28,24 @@ export function attentionOf(thread: Thread, workspace: ThreadWorkspace | undefin
   return null;
 }
 
-/** How a pull request stands: what is left to do comes before what merely is. */
-export function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGlyph {
+/**
+ * How a pull request stands: what is left to do comes before what merely is. Ready is what the
+ * code host's own rules say (`blockedReason`): never while a check runs, nor in the first moments
+ * after a push, when there are none yet because nobody has started them.
+ */
+export function pullRequestGlyph(
+  pullRequest: PullRequestSummary,
+  now: number = Date.now(),
+): PullRequestGlyph {
   if (pullRequest.state === 'merged') return 'merged';
   if (pullRequest.state === 'closed') return 'closed';
   if (pullRequest.mergeable === false || pullRequest.mergeableState === 'dirty') return 'conflicts';
   if (pullRequest.checks.state === 'failed') return 'failed';
   if (pullRequest.reviewDecision === 'changesRequested') return 'changes';
   if (pullRequest.draft) return 'draft';
-  return pullRequest.mergeable === true && pullRequest.mergeableState === 'clean'
+  return pullRequest.mergeableState === 'clean' &&
+    blockedReason(pullRequest) === null &&
+    checksSettleIn(pullRequest, now) === 0
     ? 'ready'
     : 'open';
 }
@@ -45,8 +54,6 @@ export function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGl
 export function activityOf(thread: Thread, workspace: ThreadWorkspace | undefined): number {
   return workspace?.activeAt ?? thread.updatedAt;
 }
-
-const TITLE_MAX = 80;
 
 /** The thread's title; before it has one, the first line of the message that waits to be sent. */
 export function titleOf(
@@ -60,7 +67,7 @@ export function titleOf(
   const message = workspace?.pending ?? null;
   const words = message === null ? '' : ownWords(message.text, message.attachments);
   const line = words.trim().split('\n')[0]?.trim() ?? '';
-  return line === '' ? placeholder : line.slice(0, TITLE_MAX);
+  return line === '' ? placeholder : line.slice(0, THREAD_TITLE_MAX);
 }
 
 export function projectIdOf(thread: Thread, workspace: ThreadWorkspace | undefined): string | null {
