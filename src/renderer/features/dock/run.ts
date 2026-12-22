@@ -1,3 +1,4 @@
+import type { DeskTerminal, OpenDeskTerminal } from '../../../shared/desk';
 import { host } from '../../lib/host';
 import { isDesk, panel, type ThreadContext } from '../code/workbench';
 import { openTab, showTab } from './actions';
@@ -9,6 +10,48 @@ export interface SeenRun {
   /** The project's folder. */
   readonly root: string;
   readonly what: { readonly script: string } | { readonly command: string; readonly title: string };
+}
+
+/** A shell is there in a second or two; past this it is not coming. */
+const STARTS_MS = 30_000;
+
+/**
+ * Opens a terminal among the others and waits for its session: the host answers before its shell
+ * is there, and says so when it is, or when it did not start.
+ */
+function startTerminal(asked: OpenDeskTerminal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    /** What was said before the answer that tells which one it is. */
+    const early = new Map<string, DeskTerminal>();
+    let id: string | null = null;
+    const end = (done: () => void): void => {
+      offChanged();
+      offRemoved();
+      clearTimeout(timer);
+      done();
+    };
+    const fail = (): void => end(() => reject(new Error('the terminal did not start')));
+    const look = (terminal: DeskTerminal): void => {
+      const session = terminal.terminalId;
+      if (session !== null) end(() => resolve(session));
+      else if (terminal.state === 'asleep') fail();
+    };
+    const offChanged = host.on('desk.changed', (terminal) => {
+      if (id === null) early.set(terminal.id, terminal);
+      else if (terminal.id === id) look(terminal);
+    });
+    const offRemoved = host.on('desk.removed', (gone) => {
+      if (gone.id === id) fail();
+    });
+    const timer = setTimeout(fail, STARTS_MS);
+    host.call('desk.open', asked).then(
+      (opened) => {
+        id = opened.id;
+        look(early.get(id) ?? opened);
+      },
+      (error: unknown) => end(() => reject(error)),
+    );
+  });
 }
 
 /**
@@ -28,13 +71,7 @@ export async function runInSight(
       command = scripts.find((item) => item.name === what.script)?.command ?? null;
     }
     if (command === null) throw new Error('the project has no such script');
-    const opened = await host.call('desk.open', {
-      projectId: context.projectId,
-      tool: null,
-      command,
-    });
-    if (opened.terminalId === null) throw new Error('the terminal did not start');
-    return opened.terminalId;
+    return startTerminal({ projectId: context.projectId, tool: null, command });
   }
   const owner = context.threadId;
   const info =
