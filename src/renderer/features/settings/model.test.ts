@@ -56,6 +56,17 @@ describe('the schema as a model', () => {
     expect(shown).toEqual(order);
   });
 
+  it('closes a page with its last card, after the ones features register there', () => {
+    const section: SettingsSection = {
+      id: 'limits',
+      page: 'advanced',
+      label: words('Limits'),
+      rows: [{ id: 'one', label: words('One'), control: { kind: 'custom', Component: Control } }],
+    };
+    const page = buildModel(schemaInput([section])).pages.find((one) => one.spec.id === 'advanced');
+    expect(page?.cards.map((card) => card.id)).toEqual(['tools', 'limits', 'reset']);
+  });
+
   it('leaves out a row or a card whose component the build does not have', () => {
     const input = schemaInput();
     const bare: ModelInput = { ...input, controls: {}, blocks: {} };

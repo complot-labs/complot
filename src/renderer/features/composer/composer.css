@@ -256,7 +256,7 @@
     }
     .composer-chip:hover {
       color: var(--text);
-      & .composer-chip-lead > :not(.composer-chip-x) {
+      & .composer-chip-lead > :is(img, svg):not(.composer-chip-x) {
         opacity: 0;
       }
       & .composer-chip-x {
@@ -274,10 +274,14 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  /* A chip of the row whose glyph has the keyboard's focus: the glyph is its cross, as under the pointer. */
+  /*
+   * A chip of the row whose glyph has the keyboard's focus: the glyph is its cross, as under the
+   * pointer. (What is under a `:has()` is always named: "anything but" makes the browser restyle
+   * everything under every element of the window that has a `:has()` rule, whichever it is.)
+   */
   .composer-chip:has(> .composer-chip-body > .composer-chip-lead:focus-visible) {
     color: var(--text);
-    & .composer-chip-lead > :not(.composer-chip-x) {
+    & .composer-chip-lead > :is(img, svg):not(.composer-chip-x) {
       opacity: 0;
     }
     & .composer-chip-x {

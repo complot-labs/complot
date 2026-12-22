@@ -500,11 +500,14 @@ const says = (node: WorkNode): boolean =>
   !(node.item.kind === 'reasoning' && node.item.text.trim() === '') && !isTrivialAside(node.item);
 
 /**
- * Whether a group has anything to draw: a step that says something, or one under way. A group
- * of empty thoughts is no row at all.
+ * Whether a group has anything to draw: a step that says something, or one under way. A finished
+ * thought by itself is a row only while Settings shows what a tool thinks (`thoughts`): it
+ * opened to nothing over every answer. A group of empty thoughts is no row at all.
  */
-export function showsWork(row: WorkRowData): boolean {
-  if (!row.live) return row.nodes.some(says);
+export function showsWork(row: WorkRowData, thoughts = true): boolean {
+  if (!row.live) {
+    return row.nodes.some((node) => says(node) && (thoughts || node.item.kind !== 'reasoning'));
+  }
   const active = activeIn(row.nodes, row.activeId);
   if (active !== null && (active.node.item.kind === 'tool' || isAside(active.node.item)))
     return true;

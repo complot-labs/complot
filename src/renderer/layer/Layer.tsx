@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import {
+  LAYER,
   type LayerAct,
   type LayerMessage,
   type LayerModel,
@@ -90,6 +91,8 @@ export function Layer() {
   // Main sizes the view from what is drawn: the pill's size, the surface's radius.
   const shape = useRef<HTMLElement | null>(null);
   const [pill, setPill] = useState<{ width: number; height: number } | null>(null);
+  // The height the open panel's words ask for: it is as tall as they are, up to what the page gives.
+  const [tall, setTall] = useState<number | null>(null);
   const folded = model?.folded ?? false;
   const panel = model?.panel ?? false;
   useLayoutEffect(() => {
@@ -99,10 +102,11 @@ export function Layer() {
       const radius = Number.parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue('--r-xl'),
       );
+      if (!folded && tall === null) return;
       bridge.act({
         type: 'size',
         width: element.offsetWidth,
-        height: element.offsetHeight,
+        height: folded ? element.offsetHeight : Math.min(LAYER.maxHeight, tall ?? 0),
         radius: Number.isFinite(radius) ? radius : 0,
       });
       if (folded) setPill({ width: element.offsetWidth, height: element.offsetHeight });
@@ -113,14 +117,14 @@ export function Layer() {
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [panel, folded]);
+  }, [panel, folded, tall]);
 
   if (model === null) return null;
   // Holding the page, the view is the panel's (or the pill's) own; watched, it is the page's.
   let box: CSSProperties | null = { inset: 0 };
   if (!model.panel) box = null;
   else if (model.watching) {
-    const at = layerPlace(viewport, model.folded, model.side, model.folded ? pill : null);
+    const at = layerPlace(viewport, model.folded, model.side, model.folded ? pill : null, tall);
     box =
       at === null
         ? null
@@ -139,7 +143,7 @@ export function Layer() {
           {model.folded ? (
             <Pill model={model} shape={shape} />
           ) : (
-            <Panel model={model} shape={shape} />
+            <Panel model={model} shape={shape} onTall={setTall} />
           )}
         </div>
       )}
@@ -226,9 +230,12 @@ function Pill({
 function Panel({
   model,
   shape,
+  onTall,
 }: {
   readonly model: LayerModel;
   readonly shape: RefObject<HTMLElement | null>;
+  /** The height at which everything in it shows. */
+  readonly onTall: (height: number) => void;
 }) {
   const { words } = model;
   const list = useRef<HTMLDivElement>(null);
@@ -249,11 +256,25 @@ function Panel({
     const content = items.current;
     if (element === null || content === null) return;
     // A message that grows, or gains its Show all, changes the height without a new model.
-    const observer = new ResizeObserver(follow);
+    const measure = (): void => {
+      const box = getComputedStyle(element);
+      const foot = element.nextElementSibling;
+      onTall(
+        content.offsetHeight +
+          Number.parseFloat(box.paddingTop) +
+          Number.parseFloat(box.paddingBottom) +
+          (foot instanceof HTMLElement ? foot.offsetHeight : 0) +
+          // The panel's own edge, above and under.
+          2,
+      );
+      follow();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [follow]);
+  }, [follow, onTall]);
   const other = model.side === 'end' ? 'start' : 'end';
   const moveWords = other === 'start' ? words.toStart : words.toEnd;
   return (

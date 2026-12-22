@@ -9,7 +9,6 @@ import type { Agent, AttentionItem, Room, RoomMessage } from '../../../../shared
 import { ownWords } from '../../../../shared/own-words';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { useWindowVisibility } from '../../../lib/visibility';
 import { Button } from '../../../ui/Button';
 import { CopyButton } from '../../../ui/CopyButton';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -23,7 +22,7 @@ import {
   type FileSearch,
 } from '../../composer';
 import { hostAttachSource } from '../../composer/host-attach';
-import { useHeaderNames, useSectionVisible } from '../../shell';
+import { useHeaderNames, useWhileVisible } from '../../shell';
 import { Prose, ThreadStage, UserAttachments } from '../../thread';
 import { formatReset } from '../../thread/format';
 import { MicButton } from '../../voice/MicButton';
@@ -34,6 +33,7 @@ import { fail, markRead } from '../actions';
 import { chiefStrings } from '../chief/strings';
 import { agentPaint } from '../colors';
 import { clock } from '../format';
+import { readsAsPage } from '../page';
 import { useRoomOnScreen } from '../services';
 import { type AgentsState, agentOf, useAgents } from '../store';
 import { addToTalk, loadOlderTalk, openAt, openTalk, type RoomTalk, useTeam } from '../team';
@@ -217,6 +217,7 @@ function MessageRow({
   return (
     <div
       className="ab-row ab-agent rm-said"
+      data-long={readsAsPage(message.text) ? '' : undefined}
       data-message={message.id}
       data-author={message.agentId}
       style={agent === null ? undefined : agentPaint(agent.color)}
@@ -368,8 +369,6 @@ export function RoomView({ room }: { readonly room: Room }) {
 
   // Seen where they arrive: with the room on screen in a focused window, each member's
   // conversation for it is read, so its answers wait for nobody and stay out of the counts.
-  const visible = useSectionVisible('agents');
-  const windowShown = useWindowVisibility() !== 'hidden';
   // One string, so the effect runs when the set changes and not on every render.
   const unseen = useMemo(() => {
     const own = new Set(
@@ -383,8 +382,8 @@ export function RoomView({ room }: { readonly room: Room }) {
       )
       .join(' ');
   }, [talk?.messages, members, state.conversations]);
-  useEffect(() => {
-    if (unseen === '' || !visible || !windowShown) return;
+  useWhileVisible('agents', () => {
+    if (unseen === '') return;
     const mark = (): void => {
       if (!document.hasFocus()) return;
       for (const threadId of unseen.split(' ')) markRead(threadId);
@@ -392,7 +391,7 @@ export function RoomView({ room }: { readonly room: Room }) {
     mark();
     window.addEventListener('focus', mark);
     return () => window.removeEventListener('focus', mark);
-  }, [unseen, visible, windowShown]);
+  }, [unseen]);
 
   const hostAgent = members.find((agent) => agent.id === room.hostId) ?? members[0] ?? null;
   const answering = answeringIn(room, members, state);
@@ -507,8 +506,11 @@ export function RoomView({ room }: { readonly room: Room }) {
             <span className="ag-hello">
               <MemberStack members={members} state={state} size={56} />
               <span className="sr-only">{room.name}</span>
-              <span className="ag-hello-role">
-                {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
+              <span className="ag-hello-words">
+                <span className="ag-hello-intro">
+                  {hostAgent === null ? s.roomHasNoHost : s.roomHello(hostAgent.name)}
+                </span>
+                <span className="ag-hello-ask">{s.roomFirst}</span>
               </span>
             </span>
           }

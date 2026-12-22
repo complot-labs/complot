@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
@@ -214,15 +215,13 @@ test('the agent’s computer is one card; it opens large as the real page, with 
     await test.step('an agent with no page: its Browser tab says what to do next', async () => {
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel('Name').fill('Scout');
-      await form.getByLabel('Role').fill('Looks things up');
-      await form.getByLabel('Instructions').fill('Be brief.');
+      await fillAgent(form, { name: 'Scout', role: 'Looks things up', say: 'Be brief.' });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Scout');
       await idle(page);
       // At rest, the header says nothing beside the name.
       await expect(page.locator('.ag-head-state')).toHaveCount(0);
-      await page.locator('[data-control="browser"]').click();
+      await panelTab(page, 'browser');
       await expect(page.locator('.ag-panel .ui-empty')).toHaveText('Ask Scout to open a page');
       // A new page applies; there is no card to open yet, and no control that would.
       await expect(page.locator('.shell-panel-head [data-action="new-page"]')).toHaveCount(1);
@@ -274,7 +273,8 @@ test('the agent’s computer is one card; it opens large as the real page, with 
       );
       await expect(page.locator('.ag-card[data-driven]')).toHaveCount(1);
       await expect(page.locator('.ag-card[data-driven] .ag-card-title')).toHaveText('Forms');
-      await expect(page.locator('.ag-head-state')).toHaveText('Working');
+      // The conversation says what it does: the header does not say it again.
+      await expect(page.locator('.ag-head-state')).toHaveCount(0);
       // The card stays on it between two actions: it does not come and go with each one.
       const marks: string[] = [];
       for (let look = 0; look < 15; look++) {

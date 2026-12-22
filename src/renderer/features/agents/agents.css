@@ -48,8 +48,19 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: var(--space-6);
-    padding: var(--space-4) var(--space-8) var(--space-8);
+    /* The rows of the top stand where the Code section's do, and this far from the list. */
+    padding: var(--space-4) var(--space-8) var(--space-12);
+  }
+  /* How many things wait for the person: the number a glance looks for, quiet at zero. */
+  .ag-waiting {
+    color: var(--warn);
+    font-size: var(--type-meta);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    &[data-none] {
+      color: var(--text-3);
+      font-weight: var(--weight-regular);
+    }
   }
   /* A line said in place of the list starts where the list's labels do. */
   .ag-roster > .ui-empty[data-size="sm"] {
@@ -78,15 +89,6 @@
     &[data-over] {
       background: var(--fill-1);
     }
-  }
-  /* An empty group, in the size of the rows it stands for and at its label's edge. */
-  .ag-rooms-none {
-    margin: 0;
-    padding: var(--space-4) var(--space-8);
-    color: var(--text-2);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    user-select: none;
   }
   .ag-dropzone {
     margin: 0;
@@ -177,53 +179,49 @@
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
     white-space: nowrap;
+    /* What it says takes the line up to the mark of news at its end. */
+    &[data-second] {
+      align-items: center;
+      font-size: var(--type-meta);
+      line-height: var(--type-meta-line);
+    }
   }
   .ag-row-name {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     color: var(--text);
     font-weight: var(--weight-medium);
     text-overflow: ellipsis;
   }
-  .ag-row-role {
-    flex: 1 10 0;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--text-2);
-    text-overflow: ellipsis;
+  .ag-row-time {
+    flex: none;
+    color: var(--text-3);
+    font-size: var(--type-micro);
+    line-height: var(--type-micro-line);
+    font-variant-numeric: tabular-nums;
   }
   .ag-row-preview {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     color: var(--text-2);
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     text-overflow: ellipsis;
     white-space: nowrap;
-    &[data-tone="busy"] {
-      color: var(--text-2);
+    /* News reads in the full ink until it is seen, as an unread thread's name does in Code. */
+    &[data-unread] {
+      color: var(--text);
     }
     &[data-tone="bad"] {
       color: var(--bad);
     }
   }
-  .ag-row[data-state="doneUnread"] .ag-row-preview,
-  .ag-row[data-state="waiting"] .ag-row-preview {
-    color: var(--text-2);
-  }
-  .ag-row-trail {
-    display: flex;
-    flex: none;
-    align-items: center;
-    color: var(--text-3);
-    font-size: var(--type-micro);
-    line-height: var(--type-micro-line);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
   /* What the person is asked to do: the one warm word of the roster. */
   .ag-verb {
     display: inline-flex;
+    flex: none;
     align-items: center;
     height: var(--h-chip);
     padding-inline: var(--space-8);
@@ -234,12 +232,6 @@
     color: var(--warn-chip);
     font-size: var(--type-micro);
     font-weight: var(--weight-medium);
-  }
-  .ag-unread {
-    width: 8px;
-    height: 8px;
-    border-radius: var(--r-full);
-    background: var(--accent);
   }
 
   /* ── First run ────────────────────────────────────────────────────────── */
@@ -448,6 +440,165 @@
   .ag-form-gap {
     flex: 1;
   }
+  /* Making an agent: one question in the voice of a title, and what the answer proposes. */
+  .ag-make-ask {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+    & > span {
+      color: var(--text);
+      font-size: var(--type-ui);
+      line-height: var(--type-ui-line);
+      font-weight: var(--weight-medium);
+    }
+    /* Three lines from the start: it asks for a sentence, not for a word. */
+    & > .ui-textarea {
+      min-height: calc(var(--type-prose-line) * 3 + 2 * var(--space-12));
+      padding: var(--space-12);
+      font-size: var(--type-prose);
+      line-height: var(--type-prose-line);
+    }
+  }
+  /* Both stand in one room (56 px, the character's), so the first word moves nothing. */
+  .ag-make-examples,
+  .ag-make-who {
+    min-height: 56px;
+  }
+  .ag-make-examples {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: var(--space-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ag-make-example {
+    height: var(--h-control-xs);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-full);
+    box-shadow: inset 0 0 0 var(--hair) var(--line);
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    cursor: default;
+    transition:
+      background-color var(--dur-2) var(--ease-out),
+      color var(--dur-2) var(--ease-out);
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ag-make-example:hover {
+      background: var(--fill-1);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ag-make-who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    min-width: 0;
+    animation: ag-word var(--dur-2) var(--ease-out);
+  }
+  .ag-make-face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    &[aria-expanded="true"] {
+      background: var(--fill-2);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ag-make-face:not([aria-expanded="true"]):hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ag-make-names {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  /* What it runs on at the start, its instructions at the end: two quiet lines that open. */
+  .ag-make-more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    min-width: 0;
+    min-height: var(--h-control-sm);
+  }
+  .ag-make-line {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+    height: var(--h-control-sm);
+    margin-inline: calc(-1 * var(--space-8));
+    padding-inline: var(--space-8);
+    border-radius: var(--r-full);
+    color: var(--text-2);
+    font-size: var(--type-ui);
+    line-height: var(--type-ui-line);
+    white-space: nowrap;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    /* A mode that asks less than the careful one says so while the line is closed too. */
+    &[data-risky] {
+      color: var(--warn);
+    }
+    & > .ui-icon {
+      flex: none;
+      transition: rotate var(--dur-shift) var(--ease-out);
+    }
+    &[aria-expanded="true"] > .ui-icon {
+      rotate: 180deg;
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ag-make-line:hover {
+      background: var(--fill-1);
+      transition-duration: var(--dur-0);
+    }
+  }
+  .ag-make-line-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* What the agent is told, in the panel and in the form: room for a few lines before it scrolls. */
+  .ag-section > .ui-textarea,
+  .ag-make-more + .ui-textarea {
+    min-height: calc(var(--type-ui-line) * 4 + var(--space-12));
+  }
+  .ag-make-runs {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    min-width: 0;
+  }
   .ag-checks {
     display: flex;
     flex-direction: column;
@@ -486,7 +637,8 @@
   .ag-head {
     position: absolute;
     inset: 0 0 auto;
-    z-index: 3;
+    /* Over the side panel's scrim too: the head belongs to the card, not to the conversation. */
+    z-index: calc(var(--z-sheet) + 1);
     display: flex;
     align-items: center;
     gap: var(--space-8);
@@ -505,9 +657,14 @@
     align-items: baseline;
     column-gap: var(--space-8);
     min-width: 0;
-    height: var(--type-ui-line);
+    /* The line is as high as a badge: at the height of its words a state was cut at its foot. */
+    height: var(--h-control-xs);
     overflow: hidden;
     white-space: nowrap;
+  }
+  /* The side panel stands under the head, as in Code. */
+  .ag-room .shell-split > :is(.shell-panel, .shell-scrim) {
+    top: var(--h-header);
   }
   /*
    * The name and its state, one item of the line: the state never wraps away onto the line
@@ -517,9 +674,10 @@
   .ag-head-title {
     display: flex;
     flex: 0 1 auto;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-8);
     min-width: 0;
+    height: var(--h-control-xs);
     & > .ag-head-state {
       flex-shrink: 100;
     }
@@ -530,10 +688,22 @@
     max-width: 100%;
     overflow: hidden;
     color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
+    /* The name of what is open leads its screen, as a thread's title does. */
+    font-size: var(--type-head, var(--type-ui));
+    line-height: var(--type-head-line, var(--type-ui-line));
     font-weight: var(--weight-semibold);
     text-overflow: ellipsis;
+  }
+  /* A state of another conversation leads to it. */
+  .ag-head-go {
+    display: inline-flex;
+    min-width: 0;
+    border-radius: var(--r-full);
+    cursor: default;
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
   }
   .ag-head-role {
     flex: 1 0 200px;
@@ -579,26 +749,48 @@
     flex: 1;
     min-height: 0;
   }
-  /* Empty: the agent itself greets, so the dock sits lower than a bare greeting needs. */
+  /*
+   * The first minute (make/hello.ts): the character, what it said, its question, then the field and
+   * what to hand it. The dock sits lower than a bare greeting needs: the agent stands over it.
+   */
   .ag-stage[data-empty] > .th-dock {
-    top: max(50%, 300px);
+    top: max(54%, 340px);
   }
   .ag-hello {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-2);
-    & > :is(.ag-face, .rm-stack) {
-      margin-bottom: var(--space-12);
+    gap: var(--space-20);
+  }
+  /* The room of two lines and the question is kept from the start: its words move nothing. */
+  .ag-hello-words {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    width: 100%;
+    max-width: 560px;
+    min-height: calc(var(--type-prose-line) * 2 + var(--space-8) + var(--type-hero-line));
+    & > span {
+      animation: th-word var(--dur-3) var(--ease-out) both;
     }
   }
-  .ag-hello-role {
-    display: block;
+  .ag-hello-intro {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
     color: var(--text-2);
     font-size: var(--type-prose);
     line-height: var(--type-prose-line);
     font-weight: var(--weight-regular);
     letter-spacing: 0;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 8;
+  }
+  .ag-hello-ask {
+    text-wrap: balance;
   }
 
   /* Under the last message: what it is doing, with its face. */
@@ -612,6 +804,17 @@
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
     animation: ag-word var(--dur-2) var(--ease-out) both;
+  }
+  button.ag-activity {
+    cursor: default;
+    &:hover {
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: var(--focus-off);
+      border-radius: var(--r-full);
+    }
   }
   .ag-activity-words {
     min-width: 0;
@@ -652,13 +855,15 @@
     }
   }
 
-  /* The agent asks the person to take its page. */
+  /* The agent asks the person to take its page: the site, its one sentence, the act. */
   .ag-takeover {
-    display: flex;
-    gap: var(--space-12);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4) var(--space-12);
     min-width: 0;
     /* A piece of the dock, which paints it: it takes the row, with the corner of a card. */
-    padding: var(--space-8);
+    padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
     animation: ag-rise var(--dur-3) var(--ease-out) both;
   }
   .th-furn:has(> .ag-takeover) {
@@ -666,54 +871,45 @@
     padding-inline: 0;
     border-radius: var(--r-2xl);
   }
-  /* The page keeps a page's shape: stretched to a tall card's height it showed a sliver of it. */
-  .ag-takeover-page {
-    position: relative;
-    flex: none;
-    align-self: flex-start;
-    width: 208px;
-    aspect-ratio: 16 / 10;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    border-radius: var(--r-lg);
-    background: var(--bg-inset);
-    cursor: default;
-    &:focus-visible {
-      outline: var(--focus-w) solid var(--focus);
-      outline-offset: var(--focus-off);
-    }
-    & > .ag-takeover-thumb {
-      position: absolute;
-      inset: 0;
-      & > img {
-        display: block;
-        max-width: none;
-      }
-    }
-    /* The hairline stands over the picture: under it a white page had no edge on a white card. */
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      box-shadow: inset 0 0 0 var(--hair) var(--line);
-      pointer-events: none;
+  .ag-takeover-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-md);
+    background: var(--fill-2);
+    color: var(--text-2);
+    & > img {
+      display: block;
     }
   }
   .ag-takeover-text {
     display: flex;
-    flex: 1;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: 1px;
     min-width: 0;
-    padding-block: var(--space-4);
   }
   .ag-takeover-title {
-    color: var(--text);
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-8);
+    min-width: 0;
     font-size: var(--type-ui);
     line-height: var(--type-ui-line);
+    white-space: nowrap;
+  }
+  .ag-takeover-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
     font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+  }
+  .ag-takeover-site {
+    flex: none;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
   }
   .ag-takeover-why {
     margin: 0;
@@ -723,29 +919,15 @@
     text-wrap: pretty;
     overflow-wrap: anywhere;
   }
-  .ag-takeover-site {
-    margin: 0;
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: var(--type-meta);
-    line-height: var(--type-meta-line);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .ag-takeover-actions {
     display: flex;
     gap: var(--space-6);
-    margin-top: auto;
-    padding-top: var(--space-8);
   }
-  /* In a narrow column the page stays a thumbnail beside the words: stacked at the column's
-     width it stood 240 px tall and left the conversation one row. */
-  @container thread (width < 480px) {
-    .ag-takeover-page {
-      width: 120px;
-    }
+  /* In a narrow column the acts take a line of their own, at the words' edge. */
+  @container thread (width < 560px) {
     .ag-takeover-actions {
-      flex-wrap: wrap;
+      grid-column: 2 / -1;
+      justify-content: flex-end;
     }
   }
 
@@ -754,7 +936,9 @@
     --ab-face: 24px;
     --ab-gutter: calc(var(--ab-face) + var(--space-8));
     --ab-max: min(78%, 640px);
-    --ab-mine: color-mix(in srgb, var(--ag-color, var(--accent)) 22%, var(--bg-surface));
+    /* The person's words are theirs, whoever they speak to: a step of ink over the agent's, never
+       its color, which in the warm ones turned to mud. */
+    --ab-mine: var(--fill-2);
   }
   /* The rows space themselves: a run sits tight, authors sit apart. */
   .ag-thread .th-item[data-gap] {
@@ -846,6 +1030,30 @@
     line-height: var(--type-prose-line);
     white-space: pre-wrap;
   }
+  /*
+   * A long answer, or one with a table, code or a picture, is read as in Code: on the surface,
+   * with no bubble round it. Its words keep the measure they had in one, so an answer that grows
+   * past it while it is written moves nothing; a table, code and pictures take the whole column.
+   * Its time and Copy stand under it.
+   */
+  .ab-agent[data-long] {
+    grid-template-columns: var(--ab-gutter) minmax(0, 1fr);
+    max-width: none;
+    & .ab-bubble {
+      width: 100%;
+      max-width: 100%;
+      padding-inline-end: 0;
+      background: none;
+    }
+    & .ab-bubble > .th-prose > :is(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote) {
+      max-width: calc(640px - 2 * var(--space-12));
+    }
+    & > .ab-meta {
+      grid-column: 2;
+      justify-content: flex-start;
+      margin: calc(-1 * var(--space-4)) 0 0 var(--space-6);
+    }
+  }
   .ab-meta {
     display: flex;
     align-items: center;
@@ -882,9 +1090,15 @@
     grid-template-columns: var(--ab-gutter) minmax(0, 1fr);
     max-width: none;
   }
+  /* Its glyph starts where the words of a bubble do: one left edge for all that is read. */
   .ab-work-body {
     min-width: 0;
-    padding-inline: var(--space-4);
+    padding-inline: var(--space-12) 0;
+  }
+  /* How long a step took and how it ended stand right after it, as in Code, not at the far edge. */
+  :is(.ab-work, .ab-aside-body) .th-row > .th-row-fill {
+    flex: 0 0 var(--space-2);
+    min-width: 0;
   }
   /* An agent's step reads as one phrase ("Opened shop.example"): a word's space between the
      verb and what it names, not the gap between two cells. */
@@ -1004,18 +1218,9 @@
   .th-item:has(> .ab-aside) + .th-item > .ab-row:not([data-start], .ab-aside) {
     padding-top: var(--space-8);
   }
+  /* A card takes the column: one right edge for every card, table and picture of the room. */
   .ab-aside-body {
     min-width: 0;
-    & > .th-request {
-      max-width: var(--ab-max);
-    }
-  }
-  /* In a narrow column a card with answers takes the whole of it: at a bubble's share its
-     choices broke onto three rows beside empty room. */
-  @container thread (width < 560px) {
-    .ab-aside-body > .th-request {
-      max-width: none;
-    }
   }
   /* Notices, requests, footers: the timeline's own rows, in line with the bubbles. */
   .ab-inset {
@@ -1036,7 +1241,7 @@
     align-items: center;
   }
 
-  /* The person's side: on the right, tinted with the agent's color. */
+  /* The person's side: on the right. */
   .ab-person {
     display: flex;
     flex-direction: column;
@@ -2144,14 +2349,31 @@
   .ag-details-body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-20);
-    padding: var(--space-16) var(--space-16) var(--space-32);
+    gap: var(--space-40);
+    /* A column of its own width in a wide panel: a switch stays near the words it belongs to. */
+    width: 100%;
+    max-width: 680px;
+    padding: var(--space-20) var(--space-20) var(--space-48);
+  }
+  /* The four questions: each a title in the voice of a page, its cards under it. */
+  .ag-detail-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-width: 0;
+  }
+  .ag-detail-title {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--type-head, var(--type-ui));
+    line-height: var(--type-head-line, var(--type-ui-line));
+    font-weight: var(--weight-semibold);
   }
   .ag-section {
     display: flex;
     flex-direction: column;
     /* Cards of one section stand as far apart as sections do: every heading has the same room. */
-    gap: var(--space-20);
+    gap: var(--space-16);
     min-width: 0;
     scroll-margin-top: var(--space-12);
   }
@@ -2244,24 +2466,6 @@
   .ag-section .ui-settings-helper {
     font-size: var(--type-meta);
     line-height: var(--type-meta-line);
-  }
-  .ag-danger {
-    display: flex;
-    align-items: center;
-    gap: var(--space-16);
-    min-height: var(--h-settings-row);
-    padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
-    & + & {
-      border-top: var(--hair) solid var(--line);
-    }
-  }
-  .ag-danger-line {
-    flex: 1;
-    min-width: 0;
-    color: var(--text);
-    font-size: var(--type-ui);
-    line-height: var(--type-ui-line);
-    text-wrap: pretty;
   }
   .ag-detail-tool {
     display: inline-flex;
@@ -2945,14 +3149,11 @@
   .ag-mode[data-checked][data-tone="bad"] .ag-mode-line {
     color: var(--warn);
   }
-  .ag-modes + .ui-settings-row {
-    border-top: var(--hair) solid var(--line);
-  }
-  /* What no level changes closes the card, under a line as its rows are. */
-  .ui-settings-card > .ag-level-keeps {
-    margin: 0;
-    padding: var(--space-12) var(--space-16);
-    border-top: var(--hair) solid var(--line);
+  /* Under its name in a row, the level's choices start on that name's own edge. */
+  .ag-level-row .ag-modes {
+    width: 100%;
+    margin-inline: calc(-1 * var(--space-8));
+    padding: 0;
   }
   .ag-site {
     display: flex;

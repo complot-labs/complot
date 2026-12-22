@@ -111,6 +111,7 @@ export function FacesSection() {
                   color={colorOf(row)}
                   size={wallSize}
                   state={state}
+                  ringed
                 />
               ))}
             </div>

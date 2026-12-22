@@ -156,6 +156,7 @@ interface DraftCard {
   rows: ModelRow[];
   Component: BlockComponent | null;
   visible: ((context: RowContext) => boolean) | null;
+  last?: boolean;
 }
 
 export function buildModel(input: ModelInput): SettingsModel {
@@ -174,6 +175,7 @@ export function buildModel(input: ModelInput): SettingsModel {
       rows: [],
       Component: card.component === undefined ? null : (input.blocks[card.component] ?? null),
       visible: card.visible ?? null,
+      ...(card.last === true ? { last: true } : {}),
     });
   }
 
@@ -229,12 +231,14 @@ export function buildModel(input: ModelInput): SettingsModel {
     if (section.entries !== undefined) sectionEntries.push(section.entries);
   }
 
+  const drawn = (page: PageId, last: boolean): DraftCard[] =>
+    (byPage.get(page) ?? []).filter(
+      (card) => (card.last === true) === last && (card.rows.length > 0 || card.Component !== null),
+    );
   return {
     pages: input.pages.map((spec) => ({
       spec,
-      cards: (byPage.get(spec.id) ?? []).filter(
-        (card) => card.rows.length > 0 || card.Component !== null,
-      ),
+      cards: [...drawn(spec.id, false), ...drawn(spec.id, true)],
     })),
     sectionEntries,
   };

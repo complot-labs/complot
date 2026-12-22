@@ -21,6 +21,7 @@ import {
 } from 'react';
 import type { Item } from '../../../shared/sessions';
 import { useStrings } from '../../lib/i18n';
+import { putAway } from '../../lib/on-screen';
 import { MOTION } from '../../styles/motion';
 import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
@@ -327,9 +328,9 @@ interface SlotProps extends RowViewProps {
   readonly next: TimelineRow | null;
 }
 
-/** Whether the page draws the element at all: one inside a hidden section has no box. */
+/** Whether the page draws the element at all: not in a section put away, nor inside something with no box. */
 function drawn(element: Element): boolean {
-  return element.getClientRects().length > 0;
+  return !putAway(element) && element.getClientRects().length > 0;
 }
 
 /** One row of the list: the element that is measured, and the gap above it. */
@@ -629,7 +630,9 @@ function TimelineView({
   /** After anything changed size: follow the end when pinned, otherwise keep the row in view still. */
   const settle = useCallback((): void => {
     const view = scroller.current;
-    if (view === null) return;
+    // Put away with its section there is nothing to place; what changed size is measured, and
+    // the thread settles, in the frame it shows again.
+    if (view === null || putAway(view)) return;
     const current = state.current;
     current.viewport = view.clientHeight;
     if (view.clientWidth !== current.width) {

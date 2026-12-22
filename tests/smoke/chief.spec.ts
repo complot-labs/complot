@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
+import { fillAgent } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { engineWordsIn } from '../../src/host/agents/framing.ts';
 
@@ -133,7 +134,7 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
     await test.step('its character stands in the title bar of both sections and opens its conversation', async () => {
       await expect(presence).toHaveCount(1);
       await page.getByRole('tab', { name: 'Code' }).click();
-      await expect(page.locator('[data-section="code"]')).toBeVisible();
+      await expect(page.locator('#section-code:not([hidden])')).toBeAttached();
       await expect(presence).toHaveCount(1);
       await presence.click();
       await expect(page.locator('.ag-head-name .ch-mark')).toBeVisible();
@@ -142,9 +143,11 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
     await test.step('a specialist joins below it', async () => {
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel('Name').fill('Research');
-      await form.getByLabel('Role').fill('Finds and checks sources');
-      await form.getByLabel('Instructions').fill('Find sources. Be brief.');
+      await fillAgent(form, {
+        name: 'Research',
+        role: 'Finds and checks sources',
+        say: 'Find sources. Be brief.',
+      });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toContainText('Research');
       await idle(page);
@@ -255,10 +258,11 @@ test('a chief of staff is made, hands a task over, offers an agent and answers i
       const card = page.locator(`${room} [data-proposal][data-kind="agent"]`);
       await expect(card).toHaveAttribute('data-state', 'open', { timeout: 60_000 });
       await idle(page);
-      // An open offer waits for the person: the tile says how many things do, in words (never
-      // words that read as agents), and no badge says the number again. The title bar's mark
-      // is for when the Agents section is not on screen: here it is.
-      await expect(tile.locator('[data-team]')).toContainText('1 thing needs you');
+      // An open offer waits for the person: the row Needs you says how many things do, and no
+      // other place says the number again. The title bar's mark is for when the Agents section
+      // is not on screen: here it is.
+      await expect(page.locator('.ag-roster-top .ag-waiting')).toHaveText('1');
+      await expect(tile.locator('[data-team]')).not.toContainText('1');
       await expect(tile.locator('[data-action="attention"]')).toHaveCount(0);
       await expect(presence).not.toHaveAttribute('data-needs', '');
       await card.locator('[data-action="accept"]').click();

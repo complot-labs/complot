@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { type StandIn, startStandIn } from '../../scripts/lib/standin-mail.ts';
 
@@ -140,12 +141,12 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(tip).toHaveAttribute('data-state', 'accepted');
       await expect(tip).toContainText('Scheduled');
       await expect(tip.locator('[data-action]')).toHaveCount(0);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       const routines = page.locator('[data-section="routines"] .ag-routine[data-briefing]');
       await expect(routines).toHaveCount(1);
       await expect(routines).toContainText('Daily briefing');
       // The setting it follows sits in the same details.
-      const team = page.locator('[data-section="team"]');
+      const team = page.locator('[data-section="speaks"]');
       await expect(team.getByRole('radio', { name: 'When I come back' })).toHaveAttribute(
         'aria-checked',
         'true',
@@ -153,7 +154,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(
         team.getByRole('switch', { name: 'One thing it can do, each day' }),
       ).toBeChecked();
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     });
 
     await test.step('a mailbox is connected and switched on for the chief', async () => {
@@ -171,13 +172,13 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(entry.getByRole('switch', { name: 'Vera' })).toBeChecked();
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       const apps = page
         .locator('[data-section="tools"]')
         .getByRole('switch', { name: 'Connected apps' });
       if (!(await apps.isChecked())) await apps.click();
       await expect(apps).toBeChecked();
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     });
 
     await test.step('a question is answered on its own card, on purpose, and only then is it the person’s', async () => {
@@ -286,7 +287,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
       await expect(page.locator(`${room} [data-card="draft"]`)).toHaveCount(2, { timeout: 60_000 });
       await idle(page);
       await page.getByRole('tab', { name: 'Code' }).click();
-      await expect(page.locator('[data-section="code"]')).toBeVisible();
+      await expect(page.locator('#section-code:not([hidden])')).toBeAttached();
       await jump(page, 3 * HOUR);
       // The return says how long the person was away.
       const line = page.locator('.ui-toast', { hasText: 'Welcome back after 3 hours' });
@@ -308,7 +309,7 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
     await test.step('a routine another agent suggested comes under the next greeting, and Set it up makes it', async () => {
       await page.locator('[data-action="new-agent"]').first().click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel('Name', { exact: true }).fill('Writer');
+      await fillAgent(form, { name: 'Writer' });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Writer');
       await idle(page);
@@ -340,11 +341,11 @@ test('the chief greets a new day, its offer becomes a routine, a reply is sent o
         'data-state',
         'accepted',
       );
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
       await expect(page.locator('[data-section="routines"] .ag-routine')).toContainText(
         'Nightly export',
       );
-      await page.locator('[data-control="details"]').click();
+      await panelTab(page, 'details');
     });
 
     expect(errors).toEqual([]);

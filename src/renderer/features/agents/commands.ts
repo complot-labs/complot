@@ -3,6 +3,7 @@ import { getSetting } from '../../lib/settings';
 import { commandPalette } from '../../ui/palette-store';
 import { isPanelOpen, shell } from '../shell';
 import { importAgent, setPaused } from './actions';
+import { openScreen } from './place';
 import { openSchedule } from './schedule/store';
 import { scheduleStrings } from './schedule/strings';
 import { stepAgent } from './shortcuts';
@@ -30,6 +31,18 @@ commandPalette.register(
     run: () => {
       shell.showSection('agents');
       openCreate();
+    },
+  },
+  {
+    id: 'agents.needs',
+    title: (language) => agentsStrings[language].needsYou(0),
+    group: (language) => agentsStrings[language].agents,
+    icon: 'list-checks',
+    keywords: ['waiting', 'answer', 'review', 'pendiente', 'responder', 'revisar'],
+    when: () => agentsStore.get().agents.length > 0,
+    run: () => {
+      shell.showSection('agents');
+      openScreen('needs');
     },
   },
   {

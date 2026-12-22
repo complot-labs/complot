@@ -18,6 +18,10 @@
     &[data-state="needs"] {
       color: var(--warn-mark);
     }
+    /* On the row that is open the light amber falls under 3:1: half a step toward its ink. */
+    .ui-row:is([aria-selected="true"], [aria-current], [data-selected]) &[data-state="needs"] {
+      color: color-mix(in srgb, var(--warn-mark), var(--warn));
+    }
     &[data-state="failed"] {
       color: var(--bad);
     }

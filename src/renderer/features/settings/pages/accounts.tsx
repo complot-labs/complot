@@ -83,6 +83,12 @@ addLiveEntries(() =>
   })),
 );
 
+/**
+ * Tools that report no plan usage in any version, plan or account: nothing to say about it. A
+ * reason of the others is something the person can change (another plan, an older version).
+ */
+const NO_USAGE: ReadonlySet<string> = new Set(['cursor', 'opencode']);
+
 function installed(provider: ProviderStatus): boolean {
   return provider.state !== 'notInstalled';
 }
@@ -287,6 +293,7 @@ function OwnUsage({
   if (provider.state !== 'ready') return null;
   const stale = usage === undefined ? null : staleness(usage, now);
   const waiting = awaiting(usage);
+  const reason = NO_USAGE.has(provider.id) ? null : (usage?.unavailable ?? null);
   const blockOf = (name?: string): string | undefined =>
     cx(block && 'settings-block', name) || undefined;
   return (
@@ -318,13 +325,13 @@ function OwnUsage({
             />
           </div>
         ))}
-      {/* A tool with no figure: its one reason, said here and nowhere else in the app; and,
-          while it holds, the sentence it refused a turn with on its limit. */}
+      {/* A tool with no figure: its one reason, said here and nowhere else in the app, when it is
+          one the person can act on; and, while it holds, the sentence it refused a turn with. */}
       {usage !== undefined &&
         usage.windows.length === 0 &&
-        (usage.unavailable !== null || usage.refusal != null) && (
+        (reason !== null || usage.refusal != null) && (
           <div className={blockOf('usage-none')}>
-            {usage.unavailable !== null && <p data-usage-reason="">{usage.unavailable}</p>}
+            {reason !== null && <p data-usage-reason="">{reason}</p>}
             {usage.refusal != null && (
               <RefusalLine line={refusalLine(provider.name, usage.refusal, now, language)} />
             )}

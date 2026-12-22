@@ -20,6 +20,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } f
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 
@@ -242,7 +243,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await page.waitForSelector(`${room}[data-busy]`, { timeout: 5_000 }).catch(() => undefined);
     await page.waitForSelector(`${room}[data-busy]`, { state: 'detached', timeout: 90_000 });
   };
-  const details = () => page.locator('[data-control="details"]').click();
+  const details = () => panelTab(page, 'details');
   const latest = () =>
     page.evaluate(() => {
       for (const view of document.querySelectorAll('.ag-room .th-scroll')) {
@@ -282,11 +283,10 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
 
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel(a.fieldName, { exact: true }).fill(es ? 'Redacción' : 'Writer');
-    await form
-      .getByLabel(a.fieldRole, { exact: true })
-      .fill(es ? 'Escribe las entradas del blog' : 'Drafts the blog posts');
-    await form.getByLabel(a.fieldInstructions).fill('Be brief.');
+    await fillAgent(form, {
+      name: es ? 'Redacción' : 'Writer',
+      role: es ? 'Escribe las entradas del blog' : 'Drafts the blog posts',
+    });
     await form.locator('[data-action="create"]').click();
     await page.waitForSelector(`.ag-head-name:has-text("${es ? 'Redacción' : 'Writer'}")`);
     await idle();
@@ -524,7 +524,7 @@ async function run(theme: 'dark' | 'light', language: 'en' | 'es'): Promise<void
     await idle();
     await away();
     // The conversation must still be the one on screen (a run once found Code there instead).
-    if (await page.locator('[data-section="code"]').isVisible()) {
+    if ((await page.locator('#section-code:not([hidden])').count()) > 0) {
       log('  !! Code was on screen after the greeting of day 2; back to the chief');
       failed = true;
       await page.getByRole('tab', { name: sh.agents }).click();

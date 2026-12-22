@@ -35,10 +35,8 @@ export function BrowserMemoryControl(_: RowProps) {
     const timer = setInterval(() => void tabMemory.refresh(), 5000);
     return () => clearInterval(timer);
   }, []);
-  if (memory.value === undefined) return null;
-  const known = memory.value.filter((tab) => tab.workingSetMB !== null);
-  if (memory.value.length === 0) return <Value>{s.noTabs}</Value>;
   // A tab that is asleep holds nothing worth counting; one not measured yet is left out, not counted as zero.
+  const known = (memory.value ?? []).filter((tab) => tab.workingSetMB !== null);
   if (known.length === 0) return null;
   const total = known.reduce((sum, tab) => sum + (tab.workingSetMB ?? 0), 0);
   return <Value>{s.memoryValue(Math.round(total), known.length)}</Value>;

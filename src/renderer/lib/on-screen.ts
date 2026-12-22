@@ -1,4 +1,14 @@
 /**
+ * Whether an element is in a section put away: its boxes keep their size and their place, and
+ * nothing of it is drawn (`shell.css`). Reading its geometry then makes the browser lay it out
+ * for nobody. Costs nothing to ask; everything a `ResizeObserver` watches in there reports
+ * what changed meanwhile when the section shows again.
+ */
+export function putAway(element: Element): boolean {
+  return element.closest('.shell-section[hidden]') !== null;
+}
+
+/**
  * One IntersectionObserver for the whole window. Loops pause while their
  * element is off screen (scrolled away, or inside something not displayed).
  * An element may have several listeners (a loop and a mark, say).

@@ -17,6 +17,7 @@ import { AgentFace } from '../AgentFace';
 import { fail, setPaused } from '../actions';
 import { agentPaint } from '../colors';
 import { openAgentDialog } from '../dialogs';
+import { useScreen } from '../place';
 import { type AgentsState, openCreate, selectAgent } from '../store';
 import { agentsStrings } from '../strings';
 import { type TeamState, teamCount } from '../team';
@@ -27,14 +28,14 @@ import { type ChiefStrings, chiefStrings } from './strings';
 /**
  * The team in one line, two parts at most: how many things wait for the person, in words and
  * first ("1 thing needs you"), then what the team does ("2 working · 1 failed"); that all is
- * quiet only when nothing waits and nobody works, failed or is out of quota. The count is said
- * here once: no badge repeats its number, and the roster's group under the tile carries no
- * label of the same words.
+ * quiet only when nothing waits and nobody works, failed or is out of quota. The tile leaves the
+ * count out (`counted`): the row "Needs you" right under it has that number, and opens it.
  */
 export function teamWords(
   state: AgentsState,
   team: TeamState,
   s: ChiefStrings,
+  counted = true,
 ): {
   readonly line: string;
   readonly needs: string | null;
@@ -42,7 +43,7 @@ export function teamWords(
   readonly needsYou: number;
 } {
   const count = teamCount(state.agents, state.statuses, team.attention);
-  const needs = count.needsYou > 0 ? s.teamNeedsYou(count.needsYou) : null;
+  const needs = counted && count.needsYou > 0 ? s.teamNeedsYou(count.needsYou) : null;
   const parts: string[] = [];
   if (count.working > 0) parts.push(s.teamWorking(count.working));
   if (count.failed > 0) parts.push(s.teamFailed(count.failed));
@@ -51,7 +52,9 @@ export function teamWords(
   const line =
     needs === null
       ? rest === ''
-        ? s.teamQuiet
+        ? count.needsYou > 0
+          ? s.teamWaits
+          : s.teamQuiet
         : rest
       : rest === ''
         ? needs
@@ -176,11 +179,12 @@ export function ChiefTile({
   const s = useStrings(chiefStrings);
   const a = useStrings(agentsStrings);
   const [replacing, setReplacing] = useState(false);
+  const screen = useScreen();
   if (chief === null) return state.agents.length === 0 ? null : <ChiefInvite state={state} />;
 
   const status = state.statuses[chief.id];
-  const words = teamWords(state, team, s);
-  const selected = state.roomId === null && state.selectedId === chief.id;
+  const words = teamWords(state, team, s, false);
+  const selected = screen === null && state.roomId === null && state.selectedId === chief.id;
   const menu = (
     <>
       <MenuItem icon="pencil" onSelect={() => openAgentDialog('rename', chief)}>
@@ -220,7 +224,7 @@ export function ChiefTile({
             aria-current={selected ? 'true' : undefined}
             onClick={() => selectAgent(chief.id)}
           >
-            <AgentFace agent={chief} status={status} size={40} />
+            <AgentFace agent={chief} status={status} size={40} ringed />
             <span className="ch-tile-text">
               <span className="ch-tile-line">
                 <span className="ch-tile-name">{chief.name}</span>

@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { isModalOpen, onModalChange } from './modal-state';
 import { uiStrings } from './strings';
+import { toastLayer } from './toast-slot';
 import { createToastQueue, type ToastInput } from './toast-store';
 
 const queue = createToastQueue();
@@ -83,6 +84,8 @@ export function ToastViewport() {
     // A press from the keyboard has no place.
     pressedAt.current = event.detail > 0 ? { x: event.clientX, y: event.clientY } : null;
   };
+  // Where it stands is the title bar's to say (`toast-slot.ts`).
+  useLayoutEffect(() => (layer.current === null ? undefined : toastLayer(layer.current)), []);
   const shown = items[0]?.id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs for each toast that takes the place
   useLayoutEffect(() => {

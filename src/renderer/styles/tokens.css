@@ -499,7 +499,8 @@
   --glass-lip: rgb(255 255 255 / 0.95);
   --glass-ring: rgb(255 255 255 / 0.55);
   --glass-heel: rgb(0 0 0 / 0.03);
-  --glass-outline: rgb(0 0 0 / 0.1);
+  /* White on white: along the top of a card this line and the lip under it are all its edge. */
+  --glass-outline: rgb(0 0 0 / 0.14);
   --glass-sheen-top: rgb(255 255 255 / 0.5);
   /* On a light page the pill is the brightest thing already: its foot's shade and its drop say depth. */
   --pill-light: rgb(255 255 255 / 0.6);

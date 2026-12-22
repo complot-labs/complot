@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test';
+import { fillAgent } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir, untilGone } from '../../scripts/lib/app.ts';
 import {
   type SeedRoutine,
@@ -28,9 +29,6 @@ type Language = 'en' | 'es';
 
 const WORDS = {
   en: {
-    name: 'Name',
-    role: 'Role',
-    instructions: 'Instructions',
     ended: (name: string) => `Ended · ${name}`,
     kept: 'Kept',
     endedByYou: 'You ended it',
@@ -51,9 +49,6 @@ const WORDS = {
     deliveryWhen: 'the parcel is delivered',
   },
   es: {
-    name: 'Nombre',
-    role: 'Rol',
-    instructions: 'Instrucciones',
     ended: (name: string) => `Terminada · ${name}`,
     kept: 'Se mantiene',
     endedByYou: 'Se terminó a mano',
@@ -279,9 +274,11 @@ for (const [theme, language] of pairs) {
       let page = launched.page;
       await page.locator('[data-action="new-agent"]').click();
       const form = page.locator('[data-form="create-agent"]');
-      await form.getByLabel(w.name, { exact: true }).fill('Keeper');
-      await form.getByLabel(w.role, { exact: true }).fill(language === 'es' ? 'Pedidos' : 'Orders');
-      await form.getByLabel(w.instructions).fill('Be brief.');
+      await fillAgent(form, {
+        name: 'Keeper',
+        role: language === 'es' ? 'Pedidos' : 'Orders',
+        say: 'Be brief.',
+      });
       await form.locator('[data-action="create"]').click();
       await expect(page.locator('.ag-head-name')).toHaveText('Keeper');
       await idle(page);

@@ -2,6 +2,8 @@ import {
   agentsChiefSection,
   agentsMemorySection,
   agentsMessagesSection,
+  agentsNoticesSection,
+  agentsRoutinesSection,
   agentsSection,
   appsSection,
 } from '../features/agents/settings-section';
@@ -45,4 +47,6 @@ export const settingsSections = {
   agentsMessages: agentsMessagesSection,
   agentsChief: agentsChiefSection,
   toolUpdates: toolUpdatesSection,
+  agentsRoutines: agentsRoutinesSection,
+  agentsNotices: agentsNoticesSection,
 } satisfies Record<string, SettingsSection>;

@@ -5,8 +5,7 @@
  * the app's data folder that holds only its sign-in (everything else is the tool's own home,
  * linked) and starts the tool's own sign-in there. A tool with a second store in its own home
  * instead (`STORE_TOOLS`, Antigravity) holds one added account there: once it exists, Add account
- * is absent, with no line. A tool that keeps one account says so in one line and has no Add
- * account.
+ * is absent. A tool that keeps one account has no Add account either, and no line about it.
  */
 import { type ReactNode, useState } from 'react';
 import {
@@ -27,19 +26,6 @@ import { accountsStrings } from './strings';
 import './accounts.css';
 
 const ACTION = 24;
-
-type Words = (typeof accountsStrings)['en'];
-
-/** Why a tool has no Add account, in one line; `null` for a tool that has one or says nothing. */
-export function oneAccountLine(provider: ProviderStatus, s: Words): string | null {
-  switch (provider.id) {
-    case 'cursor':
-    case 'opencode':
-      return s.noWay(provider.name);
-    default:
-      return null;
-  }
-}
 
 function HomeRow({
   provider,
@@ -191,21 +177,14 @@ export function AddedAccounts({
   );
 }
 
-/** At a tool's card's foot: Add account, or why the tool keeps one account. */
+/** At a tool's card's foot: Add account, for a tool that can keep more than one. */
 export function AddAccount({ provider }: { readonly provider: ProviderStatus }) {
   const s = useStrings(accountsStrings);
   const homes = useHomes(provider.id);
   const [adding, setAdding] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   if (provider.state === 'notInstalled') return null;
-  if (!canAddAccount(provider.id)) {
-    const why = oneAccountLine(provider, s);
-    return why === null ? null : (
-      <p className="settings-block settings-note" data-one-account={provider.id}>
-        {why}
-      </p>
-    );
-  }
+  if (!canAddAccount(provider.id)) return null;
   // A tool with a second store holds one added account: then there is nothing to add.
   if (!canAddAnother(provider.id, homes)) return null;
   return (

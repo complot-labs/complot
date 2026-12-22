@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Agent, AgentQuestion, AgentStatus, Delegation } from '../../../../shared/agents';
-import { detailSections } from '../model';
+import { detailGroups } from '../model';
 import { chiefStrings } from './strings';
 import {
   answeredByChief,
@@ -182,11 +182,10 @@ describe('the chief’s details', () => {
   };
 
   it('hold its team only for the agent that leads', () => {
-    expect(detailSections({ ...base, primary: true })).toContain('team');
-    expect(detailSections({ ...base, primary: true }).indexOf('team')).toBe(
-      detailSections({ ...base, primary: true }).indexOf('tools') + 1,
-    );
-    expect(detailSections({ ...base, primary: false })).not.toContain('team');
-    expect(detailSections(base)).not.toContain('team');
+    const sections = (agent: Parameters<typeof detailGroups>[0]) =>
+      detailGroups(agent).flatMap((entry) => entry.sections);
+    expect(sections({ ...base, primary: true })).toContain('team');
+    expect(sections({ ...base, primary: false })).not.toContain('team');
+    expect(sections(base)).not.toContain('team');
   });
 });
