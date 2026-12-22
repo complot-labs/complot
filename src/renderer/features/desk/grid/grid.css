@@ -27,10 +27,15 @@
     /* A picture of its own from the start: a movement that begins has nothing to draw first. */
     will-change: transform;
 
-    /* On another page, or behind the one in full size: neither drawn nor laid out. */
+    /*
+     * On another page, or behind the one in full size: not drawn, and out of the window, where
+     * whatever watches if it is seen (a terminal does) stops by itself. Never
+     * `content-visibility: hidden`: shown again in the moment it takes the keys, the browser
+     * could lose the change and leave the whole grid as it was, with nothing on it.
+     */
     &[data-away] {
       visibility: hidden;
-      content-visibility: hidden;
+      translate: 0 -200vh;
     }
     /* The one being carried: what is in it steps back, its place stays. */
     &[data-lifted] > :is(.desk-head, .desk-body) {
