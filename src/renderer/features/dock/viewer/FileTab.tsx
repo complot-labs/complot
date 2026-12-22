@@ -22,7 +22,7 @@ import { MiddleTruncate } from '../../../ui/Row';
 import { Textarea } from '../../../ui/Textarea';
 import { toast } from '../../../ui/Toast';
 import { Tooltip } from '../../../ui/Tooltip';
-import { messageTarget, panel } from '../../code/workbench';
+import { messageTarget, panel, useMessageTarget } from '../../code/workbench';
 import { Prose, ThreadScope } from '../../thread';
 import { closeTab } from '../actions';
 import { useIntent } from '../hooks';
@@ -505,7 +505,7 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
     : capped
       ? s.firstLines(new Intl.NumberFormat(language).format(MAX_LINES))
       : null;
-  const canAdd = messageTarget(context.threadId) !== null;
+  const adds = useMessageTarget(context.threadId);
 
   // Which glyphs stand in the tool row is decided by measure: the name keeps its room, the glyphs
   // take what is left, and those that do not fit are rows of More.
@@ -854,7 +854,8 @@ function FileBody({ tab, context, request, path, rememberFor }: FileBodyProps) {
         <PickStrip
           from={Math.min(selection.anchor, selection.head)}
           to={Math.max(selection.anchor, selection.head)}
-          canAdd={canAdd}
+          canAdd={adds !== null}
+          addLabel={adds?.words?.().add ?? s.addToMessage}
           onAdd={addToMessage}
           onOpen={openInEditor}
           onClear={() => {
@@ -960,13 +961,15 @@ interface PickStripProps {
   readonly to: number;
   /** A message is being written in this thread: lines can be added to it. */
   readonly canAdd: boolean;
+  /** What adding them is called where they go. */
+  readonly addLabel: string;
   readonly onAdd: (note: string | null) => void;
   readonly onOpen: () => void;
   readonly onClear: () => void;
 }
 
 /** What can be done with the picked lines: a quiet row under the text, there only while lines are picked. */
-function PickStrip({ from, to, canAdd, onAdd, onOpen, onClear }: PickStripProps) {
+function PickStrip({ from, to, canAdd, addLabel, onAdd, onOpen, onClear }: PickStripProps) {
   const s = useStrings(viewerStrings);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -984,7 +987,7 @@ function PickStrip({ from, to, canAdd, onAdd, onOpen, onClear }: PickStripProps)
       <span className="dv-pick-label">{s.lines(from, to)}</span>
       {canAdd && (
         <Button size={24} icon="plus" onClick={() => onAdd(null)}>
-          {s.addToMessage}
+          {addLabel}
         </Button>
       )}
       {canAdd && (

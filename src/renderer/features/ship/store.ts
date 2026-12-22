@@ -6,7 +6,7 @@ import { host } from '../../lib/host';
 import { isPassing } from '../../lib/retry';
 import { codeData } from '../code/state';
 import { activeThread } from '../code/workbench';
-import { useSectionVisible } from '../shell/visible';
+import { usePlaceVisible } from '../shell/visible';
 import { phasesOf, type RunnableAction } from './labels';
 
 /**
@@ -328,7 +328,7 @@ function sendWatch(): void {
  * fetched at the period Settings names; hidden, or with another section shown, nothing is.
  */
 export function useFetched(folder: string | null): void {
-  const visible = useSectionVisible('code');
+  const visible = usePlaceVisible();
   const wanted = visible ? folder : null;
   useEffect(() => {
     if (wanted === null) return;
@@ -526,7 +526,7 @@ const SHARED_MS = 1000;
  * read; coming back reads it once.
  */
 export function useFolder(folder: string | null): FolderState | null {
-  const visible = useSectionVisible('code');
+  const visible = usePlaceVisible();
   const state = useSyncExternalStore(
     (listener) => (folder === null ? () => undefined : subscribe(folder, listener)),
     () => (folder === null ? null : folderState(folder)),

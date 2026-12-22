@@ -19,8 +19,8 @@ import { SectionContext, usePanelKeys, usePanelOpen } from './section-context';
 import { countPanel, togglePanel } from './state';
 import { shellStrings } from './strings';
 
-/** The left of the head of the panel a component is inside of. */
-const HeadSlot = createContext<HTMLElement | null>(null);
+/** The left of the head of the panel a component is inside of: any frame gives its own. */
+export const HeadSlot = createContext<HTMLElement | null>(null);
 
 /**
  * Draws its children in the head of the side panel it is mounted in, where

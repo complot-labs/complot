@@ -14,6 +14,11 @@ export function slideMs(): number {
   return byKey() || document.documentElement.dataset.motion === 'reduce' ? 0 : MOTION.slide;
 }
 
+/** A place of the Terminals view: its terminals, and the side panel that takes its room from them. */
+export function placeMs(): number {
+  return byKey() || document.documentElement.dataset.motion === 'reduce' ? 0 : MOTION.place;
+}
+
 /** `--dur-swap`: the two sections crossing. */
 export function swapMs(): number {
   return byKey() ? 0 : MOTION.swap;

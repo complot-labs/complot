@@ -31,4 +31,4 @@ export { PanelHead, PanelToggle, SidePanelFrame, type SidePanelFrameProps } from
 export { isPanelOpen, usePanelOpen } from './section-context';
 export type { SectionRegistration } from './state';
 export { isSidebarSheetOpen } from './state';
-export { sectionVisible, useSectionVisible, useWhileVisible } from './visible';
+export { sectionVisible, usePlaceVisible, useSectionVisible, useWhileVisible } from './visible';

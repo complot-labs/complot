@@ -38,6 +38,8 @@ export interface ShellState {
    * sidebar gives way. Never persisted: the remembered choice stays as it is.
    */
   readonly yielded: boolean;
+  /** What stands in the Terminals view is cards of its own: the window's one steps back for them. */
+  readonly bare: boolean;
   /** Side panels mounted in each place (outside the shell: counted as Code's, see `panelKeys`). */
   readonly panels: Readonly<Partial<Record<Place, number>>>;
   readonly sections: Readonly<Partial<Record<Section, SectionRegistration>>>;
@@ -48,6 +50,7 @@ export const shellState = createStore<ShellState>({
   narrow: false,
   sheetOpen: false,
   yielded: false,
+  bare: false,
   panels: {},
   sections: {},
 });
@@ -106,6 +109,11 @@ export function showSidebar(): void {
 /** The docked sidebar gives way while a view needs the whole width (see `yielded`), or comes back. */
 export function yieldSidebar(on: boolean): void {
   if (shellState.get().yielded !== on) patch({ yielded: on });
+}
+
+/** The Terminals view fills its room with cards of its own, or no longer does. */
+export function bareCard(on: boolean): void {
+  if (shellState.get().bare !== on) patch({ bare: on });
 }
 
 /** The narrow sheet of the sidebar is open over the content: Escape is its first. */

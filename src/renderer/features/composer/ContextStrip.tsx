@@ -109,6 +109,58 @@ export function ProjectMenu({
   );
 }
 
+/** The project picker as a quiet chevron control: the project's name. */
+export function ProjectControl({ project }: Pick<ContextStripProps, 'project'>) {
+  const s = useStrings(composerStrings);
+  return (
+    <ProjectMenu
+      project={project}
+      side="bottom"
+      align="start"
+      trigger={(chosen) => (
+        <ChevronControl
+          size={24}
+          icon="folder"
+          label={chosen?.name ?? s.chooseProject}
+          title={chosen?.path}
+          aria-label={`${s.project}: ${chosen?.name ?? s.chooseProject}`}
+          data-control="project"
+        />
+      )}
+    />
+  );
+}
+
+/** The project's folder, or a new worktree of it. */
+export function WorkspaceMenu({ value, onChange }: NonNullable<ContextStripProps['workspace']>) {
+  const s = useStrings(composerStrings);
+  const label = value === 'worktree' ? s.workspaceWorktree : s.workspaceRoot;
+  return (
+    <Menu
+      side="bottom"
+      align="start"
+      trigger={
+        <ChevronControl
+          size={24}
+          icon={value === 'worktree' ? 'git-fork' : 'laptop'}
+          label={label}
+          aria-label={`${s.workspace}: ${label}`}
+          data-control="workspace"
+        />
+      }
+    >
+      <MenuRadioGroup value={value} onValueChange={onChange}>
+        <MenuRadioItem value="root" icon="laptop">
+          {s.workspaceRoot}
+        </MenuRadioItem>
+        <MenuRadioItem value="worktree" icon="git-fork">
+          {s.workspaceWorktree}
+        </MenuRadioItem>
+      </MenuRadioGroup>
+    </Menu>
+  );
+}
+
 /**
  * Under the composer of a thread that has not started: where it will run.
  * Project, workspace and base branch, each a quiet chevron control. Once the
@@ -139,53 +191,14 @@ export function ContextStrip({
   };
   return (
     <div className="composer-context">
-      <ProjectMenu
-        project={project}
-        side="bottom"
-        align="start"
-        trigger={(chosen) => (
-          <ChevronControl
-            size={24}
-            icon="folder"
-            label={chosen?.name ?? s.chooseProject}
-            title={chosen?.path}
-            aria-label={`${s.project}: ${chosen?.name ?? s.chooseProject}`}
-            data-control="project"
-          />
-        )}
-      />
+      <ProjectControl project={project} />
       {reading === true && (
         <span className="composer-context-note" role="status">
           <WorkingMark size={12} />
           {s.readingFolder}
         </span>
       )}
-      {workspace !== undefined && (
-        <Menu
-          side="bottom"
-          align="start"
-          trigger={
-            <ChevronControl
-              size={24}
-              icon={workspace.value === 'worktree' ? 'git-fork' : 'laptop'}
-              label={workspace.value === 'worktree' ? s.workspaceWorktree : s.workspaceRoot}
-              aria-label={`${s.workspace}: ${
-                workspace.value === 'worktree' ? s.workspaceWorktree : s.workspaceRoot
-              }`}
-              data-control="workspace"
-            />
-          }
-        >
-          <MenuRadioGroup value={workspace.value} onValueChange={workspace.onChange}>
-            <MenuRadioItem value="root" icon="laptop">
-              {s.workspaceRoot}
-            </MenuRadioItem>
-            <MenuRadioItem value="worktree" icon="git-fork">
-              {s.workspaceWorktree}
-            </MenuRadioItem>
-          </MenuRadioGroup>
-        </Menu>
-      )}
+      {workspace !== undefined && <WorkspaceMenu {...workspace} />}
       {branch !== undefined && (
         <Menu
           side="bottom"

@@ -1,11 +1,11 @@
 /**
- * Whether an element is in a section put away: its boxes keep their size and their place, and
+ * Whether an element is in a section, or a view of Code, put away: its boxes keep their size and their place, and
  * nothing of it is drawn (`shell.css`). Reading its geometry then makes the browser lay it out
  * for nobody. Costs nothing to ask; everything a `ResizeObserver` watches in there reports
  * what changed meanwhile when the section shows again.
  */
 export function putAway(element: Element): boolean {
-  return element.closest('.shell-section[hidden]') !== null;
+  return element.closest('.shell-section[hidden], .code-view[data-away]') !== null;
 }
 
 /**

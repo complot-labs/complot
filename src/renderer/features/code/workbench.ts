@@ -30,7 +30,10 @@ export interface ThreadContext {
 const DESK = deskPanelId('');
 
 /** A project in the Terminals view, not a thread: nothing that needs a conversation applies to it. */
-export const isDesk = (context: ThreadContext): boolean => context.threadId.startsWith(DESK);
+export const isDesk = (context: ThreadContext): boolean => isDeskPanel(context.threadId);
+
+/** The same, from the id a side panel is kept by. */
+export const isDeskPanel = (threadId: string): boolean => threadId.startsWith(DESK);
 
 /** Each view keeps its own; what is read is the one of the view of Code on screen. */
 const ofChat = createStore<ThreadContext | null>(null);
@@ -79,19 +82,29 @@ export interface MessageTarget {
   focus(): void;
 }
 
-const targets = new Map<string, MessageTarget>();
+const targetMap = createStore<ReadonlyMap<string, MessageTarget>>(new Map());
 
 /** Called by the thread screen for the composer it mounts. Returns the undo. */
 export function registerMessageTarget(threadId: string, target: MessageTarget): () => void {
-  targets.set(threadId, target);
+  targetMap.set((all) => new Map(all).set(threadId, target));
   return () => {
-    if (targets.get(threadId) === target) targets.delete(threadId);
+    if (targetMap.get().get(threadId) !== target) return;
+    targetMap.set((all) => {
+      const next = new Map(all);
+      next.delete(threadId);
+      return next;
+    });
   };
 }
 
 /** Null when that thread has no composer on screen. */
 export function messageTarget(threadId: string): MessageTarget | null {
-  return targets.get(threadId) ?? null;
+  return targetMap.get().get(threadId) ?? null;
+}
+
+/** The same, followed: in the Terminals view it comes and goes with the terminal that has the keys. */
+export function useMessageTarget(threadId: string): MessageTarget | null {
+  return useStore(targetMap).get(threadId) ?? null;
 }
 
 // ------------------------------------------------------- a sub-agent's view

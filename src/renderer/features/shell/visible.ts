@@ -1,7 +1,15 @@
-import { type EffectCallback, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  type EffectCallback,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import type { Place } from '../../../shared/workspace';
 import { onWindowVisibility, windowVisibility } from '../../lib/visibility';
 import { currentPlace, onPlace } from './place';
+import { SectionContext } from './section-context';
 
 /*
  * They live apart from the section slots on purpose: the shell's public surface
@@ -38,6 +46,11 @@ export function useSectionVisible(section: Place, asked = true): boolean {
     followVisible,
     useCallback(() => asked && sectionVisible(section), [asked, section]),
   );
+}
+
+/** The same for what stands in several places: true while the one it is drawn in is on screen. */
+export function usePlaceVisible(): boolean {
+  return useSectionVisible(useContext(SectionContext) ?? 'code');
 }
 
 /**

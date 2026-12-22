@@ -40,10 +40,12 @@ import { report } from '../../code/actions';
 import { useCodeData } from '../../code/state';
 import { planUndo, redoChanges, sayUndone, undoTurn } from '../../code/undo';
 import {
+  isDeskPanel,
   type PanelRequest,
   type ThreadContext,
   type TurnSnapshots,
   turnSnapshots,
+  useMessageTarget,
 } from '../../code/workbench';
 import { PreparingWorkspace } from '../../dock/parts/Waiting';
 import { useFolder } from '../store';
@@ -63,7 +65,6 @@ import {
 import {
   addNote,
   addNotesToMessage,
-  canAddToMessage,
   editNote,
   removeNotes,
   sendNotes,
@@ -649,11 +650,11 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
         };
 
   // Notes are written on the local work: a turn's changes, the uncommitted ones, the branch's.
-  const canNote = scopeId !== 'commits';
-  const [canAdd, setCanAdd] = useState(() => canAddToMessage(threadId));
-  const checkTarget = (): void => setCanAdd(canAddToMessage(threadId));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again whenever the tab comes to the front
-  useEffect(checkTarget, [threadId, active]);
+  // Beside the terminals there is no thread to send them to: they go to the terminal in use.
+  const target = useMessageTarget(threadId);
+  const canAdd = target !== null;
+  const byTerminals = isDeskPanel(threadId);
+  const canNote = scopeId !== 'commits' && (canAdd || !byTerminals);
 
   const noteScope = (): NoteScope =>
     scopeId === 'turn' && turn !== null
@@ -878,7 +879,6 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       data-ship="changes"
       data-scope={scopeId}
       onKeyDown={onKeys}
-      onPointerEnter={checkTarget}
     >
       <span ref={probe} className="ship-probe" aria-hidden>
         0000000000
@@ -1098,12 +1098,11 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           words={s}
           sending={sending}
           canAdd={canAdd}
+          addLabel={target?.words?.().add ?? s.notesToMessage}
           onShow={showNote}
           onRemove={onRemoveNote}
-          onAddToMessage={() => {
-            if (!addNotesToMessage(threadId, notes)) checkTarget();
-          }}
-          onSend={sendNow}
+          onAddToMessage={() => void addNotesToMessage(threadId, notes)}
+          {...(byTerminals ? {} : { onSend: sendNow })}
         />
       )}
     </div>

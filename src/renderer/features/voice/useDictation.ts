@@ -45,8 +45,8 @@ export interface Dictation {
   /** Sends the kept audio of a failed take again. */
   retry(): void;
   dismiss(): void;
-  /** Makes this composer the one the dictation shortcut types into. */
-  claim(): void;
+  /** Makes this composer the one the dictation shortcut types into; the undo gives it back. */
+  claim(): () => void;
   /** This composer's editor shows the words being heard. Returns what detaches it. */
   attachLive(writer: LiveWriter): () => void;
 }
