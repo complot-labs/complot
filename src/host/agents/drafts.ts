@@ -586,7 +586,7 @@ export function repliesToolset(host: ReplyToolHost): ToolsetDefinition<WaitOptio
       {
         name: 'prepare_reply',
         description:
-          'Prepare a reply to a mail as a card the person may change and sends with one press; you never send it. It states only what the mail, the person or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work), do not guess: ask them first, and prepare it after their answer.',
+          'Prepare a reply to a mail as a card the person may change and sends with one press; you never send it. It states only what the mail, the person or something you read says. When it needs a fact or a decision only the person has (is it paid, does Thursday work), do not guess and do not write it as if you knew: ask the person one question first, and prepare it after their answer.',
         inputSchema: {
           type: 'object',
           properties: {
