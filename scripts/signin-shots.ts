@@ -23,6 +23,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { closePanel, showPanelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { type StandIn, startStandIn } from './lib/standin-mail.ts';
 import { startMailSite } from './lib/standin-site.ts';
@@ -287,16 +288,12 @@ async function choose(page: Page, name: string): Promise<void> {
 }
 
 async function detailsOpen(page: Page): Promise<void> {
-  const button = page.locator('[data-control="details"]');
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await showPanelTab(page, 'details');
   await page.locator('.ag-details').waitFor();
 }
 
 async function detailsClosed(page: Page): Promise<void> {
-  const button = page.locator('[data-control="details"]');
-  if ((await button.count()) > 0 && (await button.getAttribute('aria-pressed')) === 'true') {
-    await button.click();
-  }
+  await closePanel(page);
 }
 
 async function section(page: Page, id: string): Promise<void> {

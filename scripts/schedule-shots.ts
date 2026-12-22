@@ -15,6 +15,7 @@ import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 import { dozen, runAnswers, seedRoutines, seedWatch } from './lib/schedule-seed.ts';
 
@@ -105,9 +106,7 @@ async function create(page: Page, name: string, role: string, color: keyof typeo
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel(WORDS.name, { exact: true }).fill(name);
-  await form.getByLabel(WORDS.role, { exact: true }).fill(role);
-  await form.getByLabel(WORDS.instructions).fill(`You are ${name}: ${role}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
   await form.getByRole('button', { name: WORDS.colors[color], exact: true }).click();
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:text-is("${name}")`);

@@ -90,9 +90,9 @@ test('in an agent’s room: it opens on the agent’s tool, and every way of cho
     await page.waitForSelector('.ag-starts[data-ready]');
     await page.locator('[data-action="create-chief"]').click();
     await page.locator('[data-form="create-agent"] [data-action="create"]').click();
-    const ring = page.locator('.ag-room .usage-indicator');
+    const ring = page.locator('[data-section="agents"] .usage-indicator');
 
-    // The room's ring speaks for the room's tool (the demo tool: 40 % at most), not for the
+    // The ring at the foot of the sidebar speaks for the tool of the room on screen (the demo tool: 40 % at most), not for the
     // fullest tool of all (Codex at 70 %).
     await expect(ring).toHaveAttribute('data-provider', 'demo', { timeout: 30_000 });
     await expect(ring).toHaveAttribute('aria-label', 'Demo usage 40 %');

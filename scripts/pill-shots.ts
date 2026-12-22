@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, hostPid, launchApp, untilGone } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -408,9 +409,11 @@ for (const look of values.looks.split(',')) {
       await page.locator('[data-action="new-agent"]').first().click();
       const form = page.locator('[data-form="create-agent"]');
       await form.waitFor();
-      await form.getByLabel('Name', { exact: true }).fill('Writer');
-      await form.getByLabel('Role', { exact: true }).fill('Writes the release notes');
-      await form.getByLabel('Instructions').fill('You are Writer. Be brief.');
+      await fillAgent(form, {
+        name: 'Writer',
+        role: 'Writes the release notes',
+        say: 'You are Writer. Be brief.',
+      });
       await form.locator('[data-action="create"]').click();
       await page.waitForSelector('.ag-head-name:has-text("Writer")');
       await page.waitForSelector('.ag-room[data-busy]', { state: 'detached', timeout: 90_000 });

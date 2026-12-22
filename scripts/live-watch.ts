@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 import { scoreSwitch, serveLive } from './lib/standin-live.ts';
 import { inPage, PERSON_SIGNS_IN, until } from './lib/watch-run.ts';
@@ -241,9 +242,7 @@ try {
   } else {
     await page.locator('[data-action="new-agent"]').first().click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel('Name', { exact: true }).fill('Scout');
-    await form.getByLabel('Role', { exact: true }).fill('Follows the scores');
-    await form.getByLabel('Instructions').fill('Be brief.');
+    await fillAgent(form, { name: 'Scout', role: 'Follows the scores', say: 'Be brief.' });
     await pickModel(form);
     if (values.model === undefined) throw new Error('Listed the models; nothing was sent.');
     stepStart = turnsRecorded();

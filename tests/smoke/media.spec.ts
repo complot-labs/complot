@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElectronApplication, expect, type Locator, type Page, test } from '@playwright/test';
+import { fillAgent, panelTab } from '../../scripts/lib/agent-moves.ts';
 import { hostPid, launchApp, ROOT, removeDir } from '../../scripts/lib/app.ts';
 import { serveTestSite, type TestSite } from '../../scripts/lib/browser-site.ts';
 
@@ -214,14 +215,16 @@ test('in Agents, the picture the agent’s browser takes shows under its steps a
 
     await page.locator('[data-action="new-agent"]').click();
     const form = page.locator('[data-form="create-agent"]');
-    await form.getByLabel('Name').fill('Scout');
-    await form.getByLabel('Role').fill('Looks at pages');
-    await form.getByLabel('Instructions').fill('Look at the pages I name. Be brief.');
+    await fillAgent(form, {
+      name: 'Scout',
+      role: 'Looks at pages',
+      say: 'Look at the pages I name. Be brief.',
+    });
     await form.locator('[data-action="create"]').click();
     await expect(page.locator('.ab-agent').first()).toBeVisible({ timeout: 30_000 });
     await idle();
     // Browsing without asking, so the page opens without a question in between.
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     await page
       .locator('[data-section="permission"]')
       .evaluate((element) => element.scrollIntoView({ block: 'start' }));

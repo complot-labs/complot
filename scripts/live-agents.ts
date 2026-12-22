@@ -35,6 +35,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -304,7 +305,7 @@ async function send(text: string): Promise<void> {
 
 async function details(section: string): Promise<void> {
   if ((await page.locator(`[data-section="${section}"]`).count()) === 0) {
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
   }
   await page
     .locator(`[data-section="${section}"]`)
@@ -481,9 +482,7 @@ async function specialist(
   await page.locator('[data-action="new-agent"]').first().click();
   const form = page.locator('[data-form="create-agent"]');
   await pickModel(form);
-  await form.getByLabel('Name').fill(name);
-  await form.getByLabel('Role').fill(role);
-  await form.getByLabel('Instructions').fill('Answer in one short sentence.');
+  await fillAgent(form, { name: name, role: role, say: 'Answer in one short sentence.' });
   await form.locator('[data-action="create"]').click();
   await rowOf(name).first().waitFor({ timeout: 30_000 });
   const outcome = await settle(false, () => rowOf(name).first().getAttribute('data-state'));
@@ -801,7 +800,7 @@ async function remember(): Promise<void> {
 async function browser(): Promise<void> {
   await openResearch();
   const prompt = `Open ${siteUrl} and tell me its title.`;
-  await page.locator('[data-control="browser"]').click();
+  await panelTab(page, 'browser');
   await send(dry ? `call complot-browser.navigate {"url":"${siteUrl}"}` : prompt);
   const outcome = await settle(true);
   const said = await bubbles();
@@ -1247,7 +1246,7 @@ async function failStep(): Promise<void> {
   });
   await leakCheck('the retry');
   await shot('i7-retried');
-  await page.locator('[data-control="browser"]').click();
+  await panelTab(page, 'browser');
   await page.waitForTimeout(2000);
   const title = (
     (await page
@@ -1281,7 +1280,7 @@ async function holdProbe(): Promise<void> {
   await send(`call complot-browser.navigate {"url":"${siteUrl}"}`);
   await settle(true);
   if ((await page.locator('.ag-browser, .ag-cs').count()) === 0) {
-    await page.locator('[data-control="browser"]').click();
+    await panelTab(page, 'browser');
   }
   await page.locator('.ag-card-title', { hasText: TITLE }).first().click({ timeout: 15_000 });
   await page.locator('.ag-cs-pill [data-action="take-over"]').click();
@@ -1431,7 +1430,7 @@ async function scheduled(): Promise<void> {
   check('its end is a line in the window', arrived);
   check('the answer names the title', dry || (said.at(-1) ?? '').includes(TITLE));
   await shot('i9-routine-listed');
-  await page.locator('[data-control="browser"]').click();
+  await panelTab(page, 'browser');
   await page.waitForTimeout(1500);
   const title = (
     (await page
@@ -1485,7 +1484,7 @@ async function reading(): Promise<void> {
   await form.locator('[data-action="save-routine"]').click();
   await page.locator('.ag-routine', { hasText: 'Order check' }).first().waitFor();
   await shot('r0-routine');
-  await page.locator('[data-control="details"]').click();
+  await panelTab(page, 'details');
   const runs: string[] = [];
   for (let run = 1; run <= 5; run++) {
     if (run === 4) ordersNews = true;
@@ -1510,7 +1509,7 @@ async function reading(): Promise<void> {
     'the routine is paused',
     (await routine.getByRole('switch').getAttribute('aria-checked')) === 'false',
   );
-  await page.locator('[data-control="details"]').click();
+  await panelTab(page, 'details');
   await page.waitForTimeout(1500);
   const lines = page.locator(`${room} .ab-marker[data-marker="routine"] .ab-marker-chip`);
   say(`  routine lines: ${(await lines.allInnerTexts()).join(' / ')}`);
@@ -1674,7 +1673,7 @@ async function tour(): Promise<void> {
   await shot('t-research-memory');
   await details('routines');
   await shot('t-research-routines');
-  await page.locator('[data-control="browser"]').click();
+  await panelTab(page, 'browser');
   await page.waitForTimeout(1500);
   await shot('t-research-browser');
 }

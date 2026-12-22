@@ -228,6 +228,27 @@ const PROSE: ReadonlySet<string> = new Set<string>([
  * message, a brief): written the way a person writes them, so they may address a tú.
  */
 const SENT: ReadonlySet<string> = new Set<string>([
+  // A new agent's one rule to work by, and the first things the person hands it, by kind of work.
+  ...[
+    'mail',
+    'calendar',
+    'money',
+    'support',
+    'code',
+    'prices',
+    'news',
+    'writing',
+    'social',
+    'data',
+    'travel',
+    'study',
+    'files',
+    'research',
+    'any',
+    'chief',
+  ]
+    .flatMap((kind) => [`${kind}Rule`, `${kind}1`, `${kind}2`, `${kind}3`])
+    .map((key) => `renderer/features/agents/make/strings.ts:${key}`),
   'host/agents/strings.ts:chiefInstructions',
   'host/agents/strings.ts:briefingInstruction',
   'host/agents/strings.ts:greeting',
@@ -247,16 +268,9 @@ const SENT: ReadonlySet<string> = new Set<string>([
     'resolveHere',
     'finishHere',
   ].map((key) => `renderer/features/ship/strings.ts:${key}`),
-  ...[
-    'firstMessage',
-    'startNotesDo',
-    'startProjectDo',
-    'startResearchDo',
-    'suggestBrowser',
-    'suggestBrowserSend',
-    'suggestInstructionsSend',
-    'suggestRoutineSend',
-  ].map((key) => `renderer/features/agents/strings.ts:${key}`),
+  ...['firstMessage', 'startNotesDo', 'startProjectDo', 'startResearchDo'].map(
+    (key) => `renderer/features/agents/strings.ts:${key}`,
+  ),
 ]);
 
 /**

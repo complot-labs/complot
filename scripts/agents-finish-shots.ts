@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { fillAgent, panelTab } from './lib/agent-moves.ts';
 import { buildApp, launchApp, ROOT, removeDir } from './lib/app.ts';
 
 const argv = process.argv.slice(2);
@@ -104,9 +105,7 @@ async function create(page: Page, name: string, role: string): Promise<void> {
   await page.locator('[data-action="new-agent"]').click();
   const form = page.locator('[data-form="create-agent"]');
   await form.waitFor();
-  await form.getByLabel(WORDS.name, { exact: true }).fill(name);
-  await form.getByLabel(WORDS.role, { exact: true }).fill(role);
-  await form.getByLabel(WORDS.instructions).fill(`You are ${name}: ${role}. Be brief.`);
+  await fillAgent(form, { name: name, role: role, say: `You are ${name}: ${role}. Be brief.` });
   await form.locator('[data-action="create"]').click();
   await page.waitForSelector(`.ag-head-name:has-text("${name}")`);
   await page.waitForSelector(`${room}[data-busy]`, { timeout: 15_000 }).catch(() => undefined);
@@ -193,7 +192,7 @@ for (const theme of ['dark', 'light'] as const) {
     await openChief(page);
 
     // ── The daily briefing, turned on after the chief exists ────────────
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     const routines = page.locator('[data-section="routines"]');
     await routines.waitFor();
     await routines.evaluate((element) => element.scrollIntoView({ block: 'start' }));
@@ -223,7 +222,7 @@ for (const theme of ['dark', 'light'] as const) {
     await away();
     await shot('briefing-quiet', routines);
     await shot('briefing-quiet-window');
-    await page.locator('[data-control="details"]').click();
+    await panelTab(page, 'details');
     await latest(page);
 
     // ── An offer left open (it expires at the end) ──────────────────────
