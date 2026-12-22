@@ -95,6 +95,7 @@ export const goalStrings = defineStrings({
     // Settings
     settingsAtOnce: 'Tasks at once',
     settingsAtOnceTip: 'How many tasks of its plans work at the same time',
+    settingsAtOnceUnit: 'tasks',
   },
   es: {
     progress: (done: number, total: number) => `${done} de ${total}`,
@@ -180,6 +181,7 @@ export const goalStrings = defineStrings({
 
     settingsAtOnce: 'Tareas a la vez',
     settingsAtOnceTip: 'Cuántas tareas de sus planes trabajan al mismo tiempo',
+    settingsAtOnceUnit: 'tareas',
   },
 });
 
