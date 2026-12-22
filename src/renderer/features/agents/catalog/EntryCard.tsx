@@ -125,29 +125,9 @@ export function KeyField({
   };
   const page = entry?.key?.page ?? null;
   return (
-    <form className="ag-key" onSubmit={submit} data-key-for={entry?.id ?? 'address'}>
-      <label className="ag-field-label" htmlFor={`${ids}key`}>
-        {w.key}
-      </label>
-      <span className="ag-key-row">
-        <Input
-          id={`${ids}key`}
-          size={28}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby={`${ids}hint`}
-          invalid={problem !== null}
-          fieldClassName="ag-key-field"
-          value={key}
-          onChange={(event) => setKey(event.currentTarget.value)}
-        />
-        <Button type="submit" size={28} variant="primary" loading={busy} data-action="connect-key">
-          {s.connect}
-        </Button>
-      </span>
-      {problem !== null && <Problem>{problem}</Problem>}
-      <span className="ag-help" id={`${ids}hint`}>
+    <form className="ag-own-form" onSubmit={submit} data-key-for={entry?.id ?? 'address'}>
+      {/* First where to get it, then where to put it. */}
+      <span className="ag-key-hint" id={`${ids}hint`}>
         {keyHint(entry?.id ?? null, w)}
       </span>
       {page !== null && entry !== null && (
@@ -155,6 +135,26 @@ export function KeyField({
           {w.keyMake(entry.name)}
         </a>
       )}
+      <label className="ag-field-label" htmlFor={`${ids}key`}>
+        {w.key}
+      </label>
+      <Input
+        id={`${ids}key`}
+        size={28}
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        aria-describedby={`${ids}hint`}
+        invalid={problem !== null}
+        value={key}
+        onChange={(event) => setKey(event.currentTarget.value)}
+      />
+      {problem !== null && <Problem>{problem}</Problem>}
+      <span className="ag-own-actions">
+        <Button type="submit" size={28} variant="primary" loading={busy} data-action="connect-key">
+          {s.connect}
+        </Button>
+      </span>
       <span className="ag-help">{w.keyKept}</span>
     </form>
   );

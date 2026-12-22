@@ -194,6 +194,23 @@ describe('what the sidebar reads out of the data', () => {
     expect(grouped.working.map((entry) => entry.id)).toEqual(['runs']);
   });
 
+  it('keeps every row where it was when a turn ends elsewhere', () => {
+    const threads = [thread('first'), thread('second')];
+    const spaces = [workspace('first', { activeAt: 10 }), workspace('second', { activeAt: 99 })];
+    const order = (all: CodeData): string[] =>
+      (groupThreads(all, false).groups[0]?.threads ?? []).map((entry) => entry.id);
+    // By when they were last worked in, the second one, whose turn just ended, would jump up.
+    expect(order(data([project('web')], threads, spaces))).toEqual(['second', 'first']);
+    const places = new Map([
+      ['first', 10],
+      ['second', 5],
+    ]);
+    expect(order({ ...data([project('web')], threads, spaces), places })).toEqual([
+      'first',
+      'second',
+    ]);
+  });
+
   it('walks the list in both directions and wraps around', () => {
     const ids = ['a', 'b', 'c'];
     expect(neighbor(ids, 'a', 1)).toBe('b');

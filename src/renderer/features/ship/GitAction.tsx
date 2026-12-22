@@ -506,7 +506,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     totals.added + totals.removed === 0 ? (
       <span>{s.filesChip(totals.files)}</span>
     ) : (
-      <Counts added={totals.added} removed={totals.removed} bare />
+      <Counts added={totals.added} removed={totals.removed} />
     );
 
   return (

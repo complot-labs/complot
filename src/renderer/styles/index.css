@@ -78,6 +78,10 @@
   --text-code--line-height: var(--type-code-line);
   --text-term: var(--type-term);
   --text-term--line-height: var(--type-term-line);
+  --text-head: var(--type-head);
+  --text-head--line-height: var(--type-head-line);
+  --text-head--font-weight: var(--weight-semibold);
+  --text-head--letter-spacing: var(--type-title-track);
   --text-title: var(--type-title);
   --text-title--line-height: var(--type-title-line);
   --text-title--font-weight: var(--weight-semibold);

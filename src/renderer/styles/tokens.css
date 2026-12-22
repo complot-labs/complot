@@ -120,6 +120,9 @@
   --type-code-line: max(16px, round(nearest, 1.1875rem, 1px)); /* 19 · 16 */
   --type-term: max(11px, round(nearest, 0.8125rem, 0.5px)); /* 13 · 11 */
   --type-term-line: max(15px, round(nearest, 1.125rem, 1px)); /* 18 · 15 */
+  /* The name of what is open: a thread's header, a room's. One step over the rows, and heavier. */
+  --type-head: round(nearest, 1rem, 0.5px); /* 16 · 13.5 */
+  --type-head-line: round(nearest, 1.375rem, 2px); /* 22 · 18 */
   --type-title: round(nearest, 1.125rem, 0.5px); /* 18 · 15.5 */
   --type-title-line: round(nearest, 1.5rem, 2px); /* 24 · 20 */
   --type-title-track: -0.01em;
@@ -383,13 +386,14 @@
   --frost-tint: 62%;
   /*
    * The background (docs/design.md §7.1): how strong the glow is at its brightest (its corner;
-   * the middle stays dark), the accent it is drawn in (lifted toward the ink, so it reads as
-   * light and not as a brown stain over the dark surface), how much of
+   * the middle stays dark), the accent it is drawn in (a step more vivid and a step toward the
+   * red: a warm color loses its chroma as it falls off over the dark surface and turns to mud,
+   * where an ember only gets deeper), how much of
    * the surface is in the veil over one's own picture behind the new thread's greeting and box,
    * and how far one's own picture is dimmed toward the surface everywhere.
    */
-  --backdrop-alpha: 0.9;
-  --backdrop-accent: color-mix(in srgb, var(--accent) 72%, var(--text));
+  --backdrop-alpha: 0.5;
+  --backdrop-accent: oklch(from var(--accent) l calc(c * 1.25) calc(h - 6));
   --veil-tint: 88%;
   --picture-dim: 56%;
   /* Depth: one soft shadow under a floating surface, by how far it floats. */
@@ -422,7 +426,6 @@
   --pill-shade: rgb(0 0 0 / 0.12);
   --pill-lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -16px rgb(0 0 0 / 0.72);
   --pill-send-light: rgb(255 255 255 / 0.2);
-  --dock-fade: 62%;
   --knob: var(--text-2);
   --on-bad: #000000;
   --on-warn: #000000;
@@ -503,7 +506,6 @@
   --pill-shade: rgb(0 0 0 / 0.024);
   --pill-lift: 0 1px 2px rgb(0 0 0 / 0.06), 0 14px 34px -16px rgb(0 0 0 / 0.2);
   --pill-send-light: rgb(255 255 255 / 0.24);
-  --dock-fade: 70%;
   --knob: #ffffff;
   --on-bad: #ffffff;
   --on-warn: #ffffff;
@@ -575,6 +577,8 @@
   --seed-accent: var(--seed-ink);
   --accent: var(--seed-accent);
   --on-accent: var(--seed-surface);
+  /* The knob of a switch that is on: a light piece on a colored track, never a hole in it. */
+  --knob-on: var(--on-accent);
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   /* The accent as text on a surface: pulled toward the ink in light mode so it stays readable. */
   --accent-text: color-mix(in srgb, var(--accent), var(--seed-ink) var(--mix-link));
@@ -614,8 +618,6 @@
   --glass-body-bar: var(--bg-surface);
   --glass-sheen: none;
   --glass-rim: 0 0 0 var(--hair) var(--line);
-  /* The thread passes under the dock: with the material off it fades into the surface first. */
-  --dock-veil: var(--bg-surface);
 
   /*
    * The window (Appearance → Window, docs/design.md §7.2). Solid: the content card paints the
@@ -702,6 +704,7 @@
 /* A chromatic accent: every preset is light enough to carry black; the runtime computes it for a custom color. */
 :root[data-accent]:not([data-accent="mono"]) {
   --on-accent: #000000;
+  --knob-on: #ffffff;
   --focus: var(--accent);
   --selection: color-mix(in srgb, var(--accent) 26%, transparent);
   --link: var(--accent-text);
@@ -772,7 +775,6 @@
   --glass-rim:
     inset 0 var(--hair) 0 0 var(--glass-lip), inset 0 calc(-1 * var(--hair)) 0 0 var(--glass-heel),
     inset 0 0 0 var(--hair) var(--glass-ring), 0 0 0 var(--hair) var(--glass-outline);
-  --dock-veil: color-mix(in srgb, var(--bg-surface) var(--dock-fade), transparent);
 }
 
 /*

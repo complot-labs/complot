@@ -3,10 +3,11 @@
  * order, groups, titles, search. Pure functions.
  */
 import type { ThreadWorkspace } from '../../../shared/code';
+import type { PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
 import type { Thread } from '../../../shared/sessions';
-import type { CodeData, View } from './state';
+import type { CodeData, PullRequestGlyph, View } from './state';
 
 /** Pinned first, then the order the person gave them. */
 export function orderedProjects(projects: readonly Project[]): Project[] {
@@ -25,6 +26,19 @@ export function attentionOf(thread: Thread, workspace: ThreadWorkspace | undefin
   }
   if (thread.state === 'running' || workspace?.state === 'preparing') return 'working';
   return null;
+}
+
+/** How a pull request stands: what is left to do comes before what merely is. */
+export function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGlyph {
+  if (pullRequest.state === 'merged') return 'merged';
+  if (pullRequest.state === 'closed') return 'closed';
+  if (pullRequest.mergeable === false || pullRequest.mergeableState === 'dirty') return 'conflicts';
+  if (pullRequest.checks.state === 'failed') return 'failed';
+  if (pullRequest.reviewDecision === 'changesRequested') return 'changes';
+  if (pullRequest.draft) return 'draft';
+  return pullRequest.mergeable === true && pullRequest.mergeableState === 'clean'
+    ? 'ready'
+    : 'open';
 }
 
 /** When the thread was last worked in. */
@@ -74,7 +88,11 @@ export interface Grouped {
   readonly working: readonly Thread[];
 }
 
-/** The sidebar's lists: pinned threads first, then the most recently worked in; archived last. */
+/**
+ * The sidebar's lists: pinned threads first, then the ones last set to work; archived last. The
+ * order is the places' (`CodeData.places`): it changes when the person sends something, never
+ * because a turn ended somewhere.
+ */
 export function groupThreads(data: CodeData, showArchived: boolean): Grouped {
   const byProject = new Map<string, Thread[]>();
   const hidden = new Map<string, number>();
@@ -83,8 +101,7 @@ export function groupThreads(data: CodeData, showArchived: boolean): Grouped {
   const working: Thread[] = [];
   const known = new Set(data.projects.map((project) => project.id));
   const rank = (thread: Thread): number => {
-    const workspace = data.workspaces.get(thread.id);
-    return activityOf(thread, workspace);
+    return data.places?.get(thread.id) ?? activityOf(thread, data.workspaces.get(thread.id));
   };
   const order = (a: Thread, b: Thread): number => {
     const archived = Number(a.archivedAt !== null) - Number(b.archivedAt !== null);

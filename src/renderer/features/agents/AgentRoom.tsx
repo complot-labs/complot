@@ -41,7 +41,6 @@ import { Shimmer } from '../motif/indicator/Shimmer';
 import { isPanelOpen, shell, useHeaderNames, usePanelOpen, useSectionVisible } from '../shell';
 import { useHoldFirstPicture } from '../shell/first-picture';
 import { type FileRef, StatusLine, ThreadStage, type ThreadSuggestion } from '../thread';
-import { UsageIndicator } from '../usage';
 import { MicButton } from '../voice/MicButton';
 import { RecorderStrip } from '../voice/RecorderStrip';
 import { useDictation } from '../voice/useDictation';
@@ -414,7 +413,6 @@ function RoomHeader({
             />
           </span>
         )}
-      {provider !== null && <UsageIndicator providerId={provider.id} />}
       <ConversationSwitcher agent={agent} shown={shown} named={width >= NAMED_FROM} />
       <IconButton
         label={s.showBrowser}

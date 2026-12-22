@@ -183,8 +183,8 @@ test('Gmail signed in to on an agent’s computer: by the person, watched, asked
       const account = mine('Research');
       await expect(account).toHaveAttribute('data-state', 'connected');
       await expect(account).toContainText('Signed in on Research’s computer');
-      // Its row in Your apps says where; the catalogue only says it is signed in.
-      await expect(row.locator('.ag-cell-state')).toHaveText('Signed in');
+      // Its row in Your apps says where; the catalogue does not list it again.
+      await expect(dialog().locator('.ag-cell[data-service="gmail"]')).toHaveCount(0);
       // Its page says it once, per agent, with Sign out beside it.
       await account.click();
       const signedIn = gmailPage().locator('[data-site="Research"]');

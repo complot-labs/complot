@@ -30,10 +30,13 @@ export const SIGN_IN_MS = 5 * 60_000;
 export class SignInError extends Error {
   override readonly name = 'SignInError';
   readonly reason: AppSignReason;
+  /** `noSignIn` only: the server answers anyone, so it can be used as it is. */
+  readonly open: boolean;
 
-  constructor(reason: AppSignReason, message: string) {
+  constructor(reason: AppSignReason, message: string, open = false) {
     super(message);
     this.reason = reason;
+    this.open = open;
   }
 }
 
@@ -90,6 +93,38 @@ export function trustedAddress(value: unknown): URL | null {
   return url.protocol === 'http:' && LOOPBACK.has(url.hostname) ? url : null;
 }
 
+/** Whether an address is this computer's own. */
+const isLocal = (url: URL): boolean => LOOPBACK.has(url.hostname);
+
+/**
+ * `trustedAddress` for something the server `from` names: a server out on the
+ * internet may not send the app to an address of this computer (its own
+ * programs answer there); only a server running here may name one.
+ */
+export function namedAddress(value: unknown, from: URL): URL | null {
+  const url = trustedAddress(value);
+  return url !== null && isLocal(url) && !isLocal(from) ? null : url;
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * `fetch` that follows a redirect only to an address the server may name
+ * (`namedAddress`), three at most. Nothing sent this way carries a credential.
+ */
+async function reach(fetcher: Fetch, from: URL, init: RequestInit): Promise<Response> {
+  let at = from;
+  for (let hop = 0; ; hop++) {
+    const response = await fetcher(at, { ...init, redirect: 'manual' });
+    const location = REDIRECTS.has(response.status) ? response.headers.get('location') : null;
+    if (location === null) return response;
+    await response.body?.cancel();
+    const next = hop < 3 ? namedAddress(new URL(location, at).href, from) : null;
+    if (next === null) throw new Error('The server sent the app elsewhere');
+    at = next;
+  }
+}
+
 /** An address compared the way the standard compares resources: no fragment, no trailing slash. */
 export function canonical(value: string): string {
   const url = new URL(value);
@@ -112,7 +147,7 @@ async function getJson(
   signal: AbortSignal,
 ): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetcher(url, {
+    const response = await reach(fetcher, new URL(url), {
       headers: { accept: 'application/json' },
       signal: AbortSignal.any([signal, AbortSignal.timeout(STEP_MS)]),
     });
@@ -177,10 +212,13 @@ export async function discover(
   const server = trustedAddress(serverUrl);
   if (server === null) throw new SignInError('refused', 'The address must use https');
 
-  // An unauthenticated request: a server that wants a sign-in answers 401 and says where to look.
+  // An unauthenticated request: a server that wants a sign-in answers 401 and says where to
+  // look. Some answer it to anyone and ask for the sign-in only when a tool is used: those
+  // still publish how to sign in, which is what tells them from a server with no sign-in.
   let params: Record<string, string> = {};
+  let answered = false;
   try {
-    const response = await fetcher(server, {
+    const response = await reach(fetcher, server, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -199,17 +237,17 @@ export async function discover(
       signal: AbortSignal.any([signal, AbortSignal.timeout(STEP_MS)]),
     });
     await response.body?.cancel();
-    if (response.ok) throw new SignInError('noSignIn', 'The server answers without a sign-in');
+    answered = response.ok;
     if (response.status === 401) params = challenge(response.headers.get('www-authenticate'));
   } catch (error) {
-    if (error instanceof SignInError || signal.aborted) throw error;
+    if (signal.aborted) throw error;
     throw new SignInError('unreachable', 'The server did not answer');
   }
 
   const fromHeader = params.resource_metadata;
   const candidates: string[] = [];
   if (fromHeader !== undefined) {
-    if (trustedAddress(fromHeader) === null) {
+    if (namedAddress(fromHeader, server) === null) {
       throw new SignInError('refused', 'The server named metadata at an address that is not https');
     }
     candidates.push(fromHeader);
@@ -229,7 +267,9 @@ export async function discover(
     }
   }
   if (resourceDoc === null) {
-    throw new SignInError('noSignIn', 'The server publishes no sign-in information');
+    throw answered
+      ? new SignInError('noSignIn', 'The server answers without a sign-in', true)
+      : new SignInError('noSignIn', 'The server publishes no sign-in information');
   }
   const declared = typeof resourceDoc.resource === 'string' ? resourceDoc.resource : null;
   if (declared !== null && (trustedAddress(declared) === null || !covers(declared, server.href))) {
@@ -239,8 +279,8 @@ export async function discover(
     ? resourceDoc.authorization_servers.filter((v): v is string => typeof v === 'string')
     : [];
   const issuer = issuers[0];
-  if (issuer === undefined || trustedAddress(issuer) === null) {
-    throw new SignInError('noSignIn', 'The server names no authorization server');
+  if (issuer === undefined || namedAddress(issuer, server) === null) {
+    throw new SignInError('noSignIn', 'The server names no authorization server', answered);
   }
 
   let meta: Record<string, unknown> | null = null;
@@ -258,8 +298,8 @@ export async function discover(
   if (typeof meta.issuer !== 'string' || !sameIssuer(meta.issuer, issuer)) {
     throw new SignInError('refused', 'The authorization server’s metadata names another issuer');
   }
-  const authorization = trustedAddress(meta.authorization_endpoint);
-  const token = trustedAddress(meta.token_endpoint);
+  const authorization = namedAddress(meta.authorization_endpoint, server);
+  const token = namedAddress(meta.token_endpoint, server);
   if (authorization === null || token === null) {
     throw new SignInError('refused', 'The authorization server’s addresses are not https');
   }
@@ -269,7 +309,7 @@ export async function discover(
   if (!methods.includes('S256')) {
     throw new SignInError('unsupported', 'The service does not offer PKCE with S256');
   }
-  const registration = trustedAddress(meta.registration_endpoint);
+  const registration = namedAddress(meta.registration_endpoint, server);
   if (registration === null && options.registers !== false) {
     throw new SignInError('unsupported', 'The service lets no new app register itself');
   }

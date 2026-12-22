@@ -10,12 +10,10 @@ import {
 } from 'react';
 import type { ProviderStatus, Thread } from '../../../shared/sessions';
 import { ProviderMark } from '../../assets/marks/ProviderMark';
-import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
-import { IconButton, List, MiddleTruncate, Popover, Row } from '../../ui';
-import { controlsMark, useControls } from '../code/controls';
+import { IconButton, List, MiddleTruncate, Popover, Row, Tooltip } from '../../ui';
 import { useThreadItems } from '../code/items';
 import { useCodeData } from '../code/state';
 import { openSubagent, panel, type ThreadContext } from '../code/workbench';
@@ -28,8 +26,8 @@ import {
   AGENTS_SHOWN,
   FILES_SHOWN,
   fileLines,
+  fileParts,
   liveAddresses,
-  modelLabel,
   terminalLabel,
   threadTerminals,
 } from './model';
@@ -117,7 +115,8 @@ export function useEnvironmentShown(): boolean {
 
 /**
  * The thread's environment as a short column of separate floating cards over the right margin
- * of the conversation: where it runs, what it changed, who works in it, what it keeps running.
+ * of the conversation: what it changed, who works in it, what it keeps running. Where it runs is
+ * under the message box and how much it changed beside the Git button: neither is said again.
  * They float: the conversation is not pushed or narrowed, and they are drawn only while the
  * margin holds them (the header's switch shows them otherwise). A card with nothing real to show
  * does not exist, and an account's name or address never shows here. Everything is read live.
@@ -171,7 +170,6 @@ function EnvironmentStack({ context }: { readonly context: ThreadContext }) {
   const provider = data.providers.find((entry) => entry.id === thread.providerId);
   return (
     <>
-      <WhereCard context={context} />
       {context.repository && context.cwd !== null && <ChangesCard folder={context.cwd} />}
       <WorkingCard thread={thread} provider={provider} />
       <RunningCard threadId={context.threadId} />
@@ -197,70 +195,20 @@ function Value({ children }: { readonly children: ReactNode }) {
   return <span className="env-value">{children}</span>;
 }
 
-// ---------------------------------------------------------------- where
+// -------------------------------------------------------------- changes
 
-const computer = createStore<string | null>(null);
-let askedComputer = false;
-
-/** The computer's own name, asked once per window. */
-function useComputerName(): string | null {
-  useEffect(() => {
-    if (askedComputer) return;
-    askedComputer = true;
-    host
-      .call('machine.info')
-      .then((info) => computer.set(info.computer?.trim() || null))
-      .catch(() => {
-        askedComputer = false;
-      });
-  }, []);
-  return useStore(computer);
-}
-
-function WhereCard({ context }: { readonly context: ThreadContext }) {
-  const s = useStrings(environmentStrings);
-  const data = useCodeData();
-  const name = useComputerName();
-  const workspace = data.workspaces.get(context.threadId);
-  const project =
-    context.projectId === null
-      ? undefined
-      : data.projects.find((entry) => entry.id === context.projectId);
-  const status = useFolder(context.repository ? context.cwd : null)?.status ?? null;
-  const branch = status?.branch ?? workspace?.branch ?? null;
-  const own = workspace?.kind === 'worktree';
-  const totals = status !== null && status.totals.files > 0 ? status.totals : null;
+/** A file by its name, which is how it is known; its folder follows, quieter, and gives way first. */
+function FileName({ path }: { readonly path: string }) {
+  const { name, folder } = fileParts(path);
   return (
-    <Card label={s.where}>
-      <Row icon="laptop" title={<MiddleTruncate text={name ?? s.thisComputer} words />} />
-      {project !== undefined && (
-        <Row
-          icon="folder"
-          title={<MiddleTruncate text={project.name} words />}
-          onClick={() => panel.open({ kind: 'files' })}
-        />
-      )}
-      {branch !== null && (
-        <Row
-          icon={own ? 'folder-git' : 'git-branch'}
-          title={<MiddleTruncate text={branch} />}
-          trailing={
-            totals !== null ? (
-              <Counts added={totals.added} removed={totals.removed} />
-            ) : own ? (
-              <Value>{s.worktree}</Value>
-            ) : undefined
-          }
-          {...(totals !== null
-            ? { onClick: () => panel.open({ kind: 'changes', scope: 'uncommitted' }) }
-            : {})}
-        />
-      )}
-    </Card>
+    <Tooltip label={path} side="left">
+      <span className="env-file">
+        <span className="env-file-name">{name}</span>
+        {folder !== '' && <span className="env-file-folder">{folder}</span>}
+      </span>
+    </Tooltip>
   );
 }
-
-// -------------------------------------------------------------- changes
 
 function ChangesCard({ folder }: { readonly folder: string }) {
   const s = useStrings(environmentStrings);
@@ -277,7 +225,7 @@ function ChangesCard({ folder }: { readonly folder: string }) {
           <Row
             key={file.path}
             icon="file"
-            title={<MiddleTruncate text={file.path} />}
+            title={<FileName path={file.path} />}
             trailing={<Counts added={lines.added} removed={lines.removed} />}
             onClick={() => panel.open({ kind: 'changes', scope: 'uncommitted', path: file.path })}
           />
@@ -317,18 +265,18 @@ function WorkingCard({
   readonly provider: ProviderStatus | undefined;
 }) {
   const s = useStrings(environmentStrings);
-  const controls = useControls(thread.providerId, thread.controls, controlsMark(provider, thread));
-  const model = modelLabel(controls);
   const items = useThreadItems(thread.id).items;
   const agents = useMemo(() => subagentsOf(items).slice(-AGENTS_SHOWN), [items]);
   if (provider === undefined && agents.length === 0) return null;
+  // Its model is in the message box. Beside its sub-agents, the tool says how it stands as they do.
+  const working = thread.state === 'running';
   return (
     <Card label={s.working}>
       {provider !== undefined && (
         <Row
           leading={<ProviderMark id={provider.id} />}
           title={provider.name}
-          trailing={model === null ? undefined : <Value>{model}</Value>}
+          trailing={agents.length > 0 && working ? <Value>{s.agentRunning}</Value> : undefined}
         />
       )}
       {agents.map((agent) => (

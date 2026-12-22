@@ -33,6 +33,10 @@ export interface ThreadSuggestion {
   readonly id: string;
   readonly text: string;
   readonly icon?: IconName;
+  /** Why it is offered, after its words: "Failed", "Changes to review". */
+  readonly note?: string;
+  /** The glyph and the note say it in the color of the state. */
+  readonly tone?: 'ok' | 'bad' | 'warn';
 }
 
 export interface ThreadStageProps {
@@ -178,7 +182,7 @@ export function ThreadStage({
     if (empty) {
       root.style.removeProperty('--th-dock-h');
       root.style.removeProperty('--th-pill-h');
-      root.style.removeProperty('--th-pill-top');
+      root.style.removeProperty('--th-foot-h');
       delete root.dataset.chips;
       return;
     }
@@ -186,10 +190,15 @@ export function ThreadStage({
       const bottom = whole.getBoundingClientRect().bottom;
       const height = Math.ceil(whole.offsetHeight);
       root.style.setProperty('--th-dock-h', `${height}px`);
-      const pillHeight = Math.ceil(bottom - field.getBoundingClientRect().top);
+      // The pill is the piece of glass; what stands under it (the row of project and branch) is
+      // words on the surface, so the thread is gone before it reaches them.
+      const pillBox = (field.querySelector('.ui-glass') ?? field).getBoundingClientRect();
+      const pillHeight = Math.ceil(bottom - pillBox.top);
       root.style.setProperty('--th-pill-h', `${pillHeight}px`);
-      // From the pill's top to the stage's end, without chips: where the thread always ends.
-      root.style.setProperty('--th-pill-top', `${pillHeight}px`);
+      root.style.setProperty(
+        '--th-foot-h',
+        `${Math.max(0, Math.floor(bottom - pillBox.bottom))}px`,
+      );
       // Chips stand above the pill: the fade under the dock starts above them (thread.css).
       if (height > pillHeight) root.dataset.chips = '';
       else delete root.dataset.chips;
@@ -279,10 +288,14 @@ export function ThreadStage({
                   <button
                     type="button"
                     className="th-suggestion"
+                    data-tone={suggestion.tone}
                     onClick={() => onSuggestion?.(suggestion)}
                   >
-                    {suggestion.icon !== undefined && <Icon name={suggestion.icon} size={14} />}
-                    <span>{suggestion.text}</span>
+                    {suggestion.icon !== undefined && <Icon name={suggestion.icon} size={16} />}
+                    <span className="th-suggestion-text">{suggestion.text}</span>
+                    {suggestion.note !== undefined && (
+                      <span className="th-suggestion-note">{suggestion.note}</span>
+                    )}
                   </button>
                 </li>
               ))}
