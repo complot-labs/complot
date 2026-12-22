@@ -9,6 +9,9 @@ import { defineStrings } from '../../../shared/i18n';
 /** A note stands alone with its capital and follows a noun without it: "Model · from the next turn". */
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
+/** A control's noun in the middle of a sentence: its own word, without the capital it starts with. */
+const inside = (noun: string): string => (/^\p{Lu}\p{Lu}/u.test(noun) ? noun : lowerFirst(noun));
+
 export const composerStrings = defineStrings({
   en: {
     placeholder: 'Ask anything',
@@ -42,7 +45,7 @@ export const composerStrings = defineStrings({
     contextDetail: (used: string, window: string, percent: number) =>
       `Context ${used} of ${window} tokens · ${percent} %`,
 
-    confirmTitle: (value: string) => `Switch to “${value}”?`,
+    confirmTitle: (noun: string, value: string) => `Switch ${inside(noun)} to “${value}”?`,
     confirmBody: (tool: string) =>
       `${tool} will be able to run any command, change or delete any file and use the network without asking you first`,
     confirmAction: (value: string) => `Use “${value}”`,
@@ -149,7 +152,7 @@ export const composerStrings = defineStrings({
     contextDetail: (used: string, window: string, percent: number) =>
       `Contexto ${used} de ${window} tokens · ${percent} %`,
 
-    confirmTitle: (value: string) => `¿Cambiar a «${value}»?`,
+    confirmTitle: (noun: string, value: string) => `¿Cambiar ${inside(noun)} a «${value}»?`,
     confirmBody: (tool: string) =>
       `${tool} podrá ejecutar cualquier comando, cambiar o eliminar cualquier archivo y usar la red sin preguntar antes`,
     confirmAction: (value: string) => `Usar «${value}»`,

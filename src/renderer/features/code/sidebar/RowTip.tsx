@@ -121,11 +121,12 @@ function stateWords(
       : { words: s.failed, tone: 'bad' };
   }
   if (pullRequest === undefined) return thread.unread ? { words: s.unread } : null;
+  if (pullRequest === 'open') return { words: s.pullOpen };
+  if (pullRequest === 'draft') return { words: s.pullDraft };
+  if (pullRequest === 'closed') return { words: s.pullClosed };
   const { word, tone } = pullLook(pullRequest);
-  return {
-    words: word === undefined ? s.pullOpen : s[word],
-    ...(tone === undefined ? {} : { tone }),
-  };
+  if (word === undefined) return null;
+  return { words: s[word], ...(tone === undefined ? {} : { tone }) };
 }
 
 function Tip({ threadId }: { readonly threadId: string }) {

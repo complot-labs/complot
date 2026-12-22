@@ -57,6 +57,8 @@ export const codeStrings = defineStrings({
     pullMerged: 'Merged',
     /** In the row's tip, where there is room for more than a word. */
     pullOpen: 'Pull request open',
+    pullDraft: 'Draft pull request',
+    pullClosed: 'Pull request closed',
     pullRequest: 'Pull request',
 
     deleteThreadTitle: (title: string) => `Delete the thread “${title}”?`,
@@ -262,6 +264,8 @@ export const codeStrings = defineStrings({
     pullReady: 'Listo',
     pullMerged: 'Fusionado',
     pullOpen: 'Pull request abierto',
+    pullDraft: 'Pull request en borrador',
+    pullClosed: 'Pull request cerrado',
     pullRequest: 'Pull request',
 
     deleteThreadTitle: (title: string) => `¿Eliminar el hilo «${title}»?`,

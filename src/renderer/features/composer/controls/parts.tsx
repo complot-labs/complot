@@ -104,7 +104,7 @@ export function usePick(scope: ControlScope): (control: SessionControl, id: stri
       return;
     }
     void confirm({
-      title: s.confirmTitle(option.label),
+      title: s.confirmTitle(control.label, option.label),
       body: s.confirmBody(scope.provider.name),
       confirmLabel: s.confirmAction(option.label),
       warn: true,
