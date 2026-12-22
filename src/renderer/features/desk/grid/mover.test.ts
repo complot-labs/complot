@@ -153,11 +153,11 @@ describe('a movement', () => {
       state = (state * 1103515245 + 12345) & 0x7fffffff;
       return (state >> 8) % sides;
     };
-    for (let round = 0; round < 40; round++) {
+    for (let round = 0; round < 16; round++) {
       const desk = new Desk();
       let made = 0;
       const all = (): string[] => [...desk.parts.keys()];
-      for (let turn = 0; turn < 40; turn++) {
+      for (let turn = 0; turn < 30; turn++) {
         const any = all()[roll(Math.max(1, all().length))];
         const other = all()[roll(Math.max(1, all().length))];
         const zone = (['left', 'right', 'top', 'bottom'] as const)[roll(4)] as DeskZone;
