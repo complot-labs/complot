@@ -946,10 +946,16 @@ async function checkRun(): Promise<void> {
 
     await step('both sections draw', async () => {
       await page.locator('#section-tab-agents').click();
-      await page.locator('#section-agents').waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForSelector('#section-agents:not([hidden])', {
+        state: 'attached',
+        timeout: 20_000,
+      });
       await shot(page, 'packaged-agents');
       await page.locator('#section-tab-code').click();
-      await page.locator('#section-code').waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForSelector('#section-code:not([hidden])', {
+        state: 'attached',
+        timeout: 20_000,
+      });
       check(S, 'both sections draw', true);
     });
 

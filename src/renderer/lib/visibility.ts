@@ -22,6 +22,11 @@ export function useWindowVisibility(): WindowVisibility {
   return useStore(visibility);
 }
 
+/** Whether the window is on screen right now, outside React's drawing. */
+export function windowVisibility(): WindowVisibility {
+  return visibility.get();
+}
+
 export function onWindowVisibility(listener: (visibility: WindowVisibility) => void): () => void {
   return visibility.subscribe(() => listener(visibility.get()));
 }

@@ -113,6 +113,17 @@ export function useSetting<K extends SettingKey>(key: K): SettingValue<K> {
   return useSyncExternalStore(store.subscribe, () => store.get()[key]);
 }
 
+/** Calls `listener` when a setting changes, outside React's drawing. Returns the stop function. */
+export function onSetting(key: SettingKey, listener: () => void): () => void {
+  let last = store.get()[key];
+  return store.subscribe(() => {
+    const next = store.get()[key];
+    if (Object.is(last, next)) return;
+    last = next;
+    listener();
+  });
+}
+
 export async function setSetting<K extends SettingKey>(
   key: K,
   value: SettingValue<K>,

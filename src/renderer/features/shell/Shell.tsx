@@ -1,8 +1,10 @@
 import {
   type CSSProperties,
+  memo,
   startTransition,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -10,6 +12,7 @@ import { SECTIONS, type Section } from '../../../shared/workspace';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
+import { MOTION } from '../../styles/motion';
 import { Row } from '../../ui/Row';
 import { Splitter } from '../../ui/Splitter';
 import { ShellBackdrop } from '../motif/backdrop/ShellBackdrop';
@@ -17,7 +20,7 @@ import { openSettings } from '../settings/dialog-store';
 import { ToolUpdateRows, useRowsInSight } from '../toolUpdates';
 import './commands';
 import { afterFirstPicture } from './first-picture';
-import { clipLeft, slideX, tokenMs, tokenPx, usePresence, windowShown } from './motion';
+import { clipLeft, slideMs, slideX, swapMs, tokenPx, usePresence, windowShown } from './motion';
 import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
 import { closeSidebarSheet, shellInternals, shellState } from './state';
@@ -73,23 +76,22 @@ export function Shell() {
   const [shown, setShown] = useState(active);
   if (shown !== active) {
     setShown(active);
-    const crossing = windowShown() && tokenMs('--dur-swap') > 0;
+    const crossing = windowShown() && swapMs() > 0;
     setLeaving(crossing ? { from: shown, to: active } : null);
   }
   useEffect(() => {
     if (leaving === null) return;
-    const timer = setTimeout(() => setLeaving(null), tokenMs('--dur-swap'));
+    const timer = setTimeout(() => setLeaving(null), swapMs());
     return () => clearTimeout(timer);
   }, [leaving]);
-  const direction =
-    leaving === null || SECTIONS.indexOf(leaving.to) > SECTIONS.indexOf(leaving.from) ? 1 : -1;
+  const back = leaving !== null && SECTIONS.indexOf(leaving.to) < SECTIONS.indexOf(leaving.from);
 
   // The sidebar slides; the card's layout commits under it (docs/design.md §2.5).
   const open = narrow ? sheetOpen : !collapsed && !yielded;
   // The tools' update rows sit at the foot of the column: in sight, no notice repeats them.
   useRowsInSight(open);
   const presence = usePresence(open, narrow, (opening) => {
-    const duration = tokenMs('--dur-slide');
+    const duration = slideMs();
     const shell = root.current;
     const aside = shell?.querySelector<HTMLElement>(
       '.shell-section:not([hidden]) > .shell-sidebar',
@@ -130,7 +132,7 @@ export function Shell() {
       className="shell"
       data-docked={docked ? '' : undefined}
       data-narrow={narrow ? '' : undefined}
-      style={{ '--sidebar-live': `${width}px`, '--dir': direction } as CSSProperties}
+      style={{ '--sidebar-live': `${width}px` } as CSSProperties}
     >
       {/* The translucent window's living background, behind everything in the shell. */}
       <ShellBackdrop />
@@ -152,6 +154,7 @@ export function Shell() {
                     ? 'out'
                     : 'hidden'
             }
+            back={back}
             sidebarPresent={present}
             settingsLabel={s.settings}
             sidebarLabel={s.sidebar}
@@ -193,33 +196,71 @@ export function Shell() {
 interface SectionFrameProps {
   readonly section: Section;
   readonly phase: 'shown' | 'hidden' | 'in' | 'out';
+  /** The switch goes to a section before this one: the two travel the other way. */
+  readonly back: boolean;
   readonly sidebarPresent: boolean;
   readonly settingsLabel: string;
   readonly sidebarLabel: string;
 }
 
-function SectionFrame({
+/** Has the browser work out the boxes of a section put away. It draws none of them. */
+function layOutAway(section: HTMLElement | null): void {
+  if (section === null || !section.hidden) return;
+  for (const part of section.children) void part.querySelector<HTMLElement>('*')?.offsetHeight;
+}
+
+/**
+ * One section's place in the window. What is in it is drawn when it changes, never because the
+ * section comes or goes: its parts are the same elements in every phase of a switch.
+ */
+const SectionFrame = memo(function SectionFrame({
   section,
   phase,
+  back,
   sidebarPresent,
   settingsLabel,
   sidebarLabel,
 }: SectionFrameProps) {
   const { sidebar: Sidebar, sidebarFoot: Foot, main: Main } = useSectionSlots(section);
+  const sidebar = useMemo(() => (Sidebar === undefined ? null : <Sidebar />), [Sidebar]);
+  const foot = useMemo(() => (Foot === undefined ? null : <Foot />), [Foot]);
+  const main = useMemo(() => (Main === undefined ? null : <Main />), [Main]);
+  const frame = useRef<HTMLElement>(null);
+  const hidden = phase === 'hidden';
+  // Behind the section on screen, its boxes are worked out once while the window rests: the first
+  // change of section then finds them as every later one does.
+  useEffect(() => {
+    if (!hidden) return;
+    return afterFirstPicture(() => layOutAway(frame.current));
+  }, [hidden]);
+  // Shown again, its rows are drawn in its first frame (thread.css).
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (hidden || element === null) return;
+    element.setAttribute('data-fresh', '');
+    const timer = setTimeout(() => element.removeAttribute('data-fresh'), MOTION.swap);
+    return () => {
+      clearTimeout(timer);
+      element.removeAttribute('data-fresh');
+    };
+  }, [hidden]);
+  const crossing = phase === 'in' || phase === 'out';
   return (
     // Everything drawn in a section knows which: its side panel is its own (`panelKeys`).
     <SectionContext value={section}>
       <section
+        ref={frame}
         id={`section-${section}`}
         role="tabpanel"
         aria-labelledby={`section-tab-${section}`}
         data-section={section}
-        data-phase={phase === 'in' || phase === 'out' ? phase : undefined}
-        hidden={phase === 'hidden'}
+        data-cross={crossing ? phase : undefined}
+        data-back={crossing && back ? '' : undefined}
+        hidden={hidden}
         className="shell-section"
       >
         <aside className="shell-sidebar" aria-label={sidebarLabel} hidden={!sidebarPresent}>
-          <div className="shell-sidebar-content">{Sidebar !== undefined && <Sidebar />}</div>
+          <div className="shell-sidebar-content">{sidebar}</div>
           {/* The same in every section: drawn once, by the section on screen. */}
           {(phase === 'shown' || phase === 'in') && <ToolUpdateRows />}
           <div className="shell-sidebar-foot">
@@ -229,11 +270,11 @@ function SectionFrame({
               title={settingsLabel}
               onClick={() => openSettings()}
             />
-            {Foot !== undefined && <Foot />}
+            {foot}
           </div>
         </aside>
-        <main className="shell-main">{Main !== undefined && <Main />}</main>
+        <main className="shell-main">{main}</main>
       </section>
     </SectionContext>
   );
-}
+});

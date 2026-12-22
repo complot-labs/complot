@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  memo,
   type ReactElement,
   type RefObject,
   type UIEvent,
@@ -49,7 +50,14 @@ import { ContinuingLine, inOrder, moveThread, requestMove, useContinuation } fro
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { openSettings } from '../settings/dialog-store';
-import { SidePanelFrame, shell, usePanelOpen, useSectionVisible } from '../shell';
+import {
+  SidePanelFrame,
+  sectionVisible,
+  shell,
+  usePanelOpen,
+  useSectionVisible,
+  useWhileVisible,
+} from '../shell';
 import { useFetched } from '../ship/store';
 import {
   type FileRef,
@@ -254,21 +262,23 @@ function useClearZones(
  * thread on screen, or the empty thread that starts the next one. It is one
  * stage for both, so the composer travels down on the first message.
  */
-export function ThreadScreen() {
+export const ThreadScreen = memo(function ThreadScreen() {
   // Nothing is drawn before the first reading: the thread that was open, its draft and the
   // projects arrive together, and the composer reads its draft once. A thread comes with its
   // conversation: until it is read, what is on screen stays (`held-view.ts`).
   const ready = useCodeData().ready;
   const current = useShownView();
   return ready && current !== null ? <Screen current={current} /> : <div className="code-main" />;
-}
+});
 
 function Screen({ current }: { readonly current: View }) {
   const s = useStrings(codeStrings);
   const language = useLanguage();
   const runWords = useStrings(compareStrings);
   const data = useCodeData();
-  const visible = useSectionVisible('code');
+  // Only the new thread's screen draws differently behind another section (its background rests,
+  // and what it offers is asked for again on return): a conversation is not drawn again for it.
+  const visible = useSectionVisible('code', current.kind !== 'thread');
   const chosen = useStore(choices);
   const lastProject = useSetting('code.lastProject');
   const lastProvider = useSetting('code.lastProvider');
@@ -646,15 +656,17 @@ function Screen({ current }: { readonly current: View }) {
     busy: false,
     visible: false,
   });
-  useEffect(() => {
+  useWhileVisible('code', () => {
     const before = seen.current;
     const id = thread?.id ?? null;
-    seen.current = { id, busy, visible };
-    if (id === null || !threadUnread || !visible) return;
+    seen.current = { id, busy, visible: true };
     const opened = before.id !== id || !before.visible;
     const ended = before.id === id && before.busy && !busy;
-    if (opened || ended) void setUnread(id, false);
-  }, [thread?.id, threadUnread, busy, visible]);
+    if (id !== null && threadUnread && (opened || ended)) void setUnread(id, false);
+    return () => {
+      if (!sectionVisible('code')) seen.current = { ...seen.current, visible: false };
+    };
+  }, [thread?.id, threadUnread, busy]);
 
   // ------------------------------------------------------- the timeline
 
@@ -1102,7 +1114,7 @@ function Screen({ current }: { readonly current: View }) {
                 clearZones={zones}
                 calm={hasText}
                 leaving={!empty}
-                paused={!visible}
+                paused={empty && !visible}
               />
             }
             status={

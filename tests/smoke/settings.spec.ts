@@ -209,7 +209,7 @@ test('a shortcut is recorded, a conflict is replaced, and everything resets', as
   await close();
   await page.getByRole('tab', { name: 'Agents' }).click();
   await page.keyboard.press('Control+k');
-  await expect(page.locator('[data-section="code"]')).toBeVisible();
+  await expect(page.locator('#section-code:not([hidden])')).toBeAttached();
   await expect(page.locator('.ui-palette')).toHaveCount(0);
 
   // Reset all exists only while something was changed.

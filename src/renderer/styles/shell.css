@@ -4,7 +4,6 @@
   .shell {
     --sidebar-live: var(--sidebar-w);
     --card-left: var(--card-gap);
-    --dir: 1;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -75,6 +74,36 @@
   .shell-section {
     display: contents;
   }
+  /*
+   * The section that is not on screen is put away, not taken apart: its boxes stay where they
+   * are and the browser keeps the style and the layout of everything in them, drawing none of it
+   * and working out nothing until it shows again. Taken out of the page (`display: none`) every
+   * element of it was styled and laid out again at each switch, and the animations with which
+   * things arrive in it played again. The clip keeps the pointer off the empty boxes.
+   *
+   * In a switch the main area that leaves goes at once: two screens crossing showed two headers,
+   * two conversations and two boxes to write in, one through the other.
+   */
+  .shell-section[hidden] > :is(.shell-sidebar, .shell-main),
+  .shell-section[data-cross="out"] > .shell-main {
+    clip-path: inset(100%);
+    content-visibility: hidden;
+  }
+
+  /*
+   * The widths of the shell's parts are read by the parts, never by what is in them. Set back to
+   * nothing there, a sidebar or a panel that is dragged, opened or closed restyles its own box
+   * and not every element of both sections.
+   */
+  .shell-sidebar > *,
+  .shell-main > * {
+    --sidebar-live: initial;
+    --card-left: initial;
+  }
+  .shell-split-main > *,
+  .shell-panel > * {
+    --panel-live: initial;
+  }
 
   /* The card is painted once, here; the sections' main areas are content on top of it. */
   .shell-card,
@@ -135,7 +164,9 @@
    * The translucent window (docs/design.md §7.2): the living background lies behind the whole
    * shell, and the docked sidebar is a pane of frosted material over it, one gap from the
    * window edges. The pane is the sidebar's, not its content's: a section switch slides the
-   * rows over a pane that stays, and the section that leaves hides its own so two never stack.
+   * rows over a pane that stays. That is the pane of the section that leaves, which is under
+   * both: the one that arrives, on top, shows its own only once it is alone, or its frost would
+   * cover the rows still leaving.
    */
   :root[data-material="translucent"] .shell {
     position: relative;
@@ -156,50 +187,69 @@
       pointer-events: none;
     }
   }
-  :root[data-material="translucent"] .shell-section[data-phase="out"] > .shell-sidebar::before {
+  :root[data-material="translucent"] .shell-section[data-cross="in"] > .shell-sidebar::before {
     visibility: hidden;
   }
 
-  /* ── Section switch: sidebar content slides 24 px and crossfades; the main area only crossfades ── */
-  .shell-section[data-phase] > :is(.shell-sidebar, .shell-main) {
-    pointer-events: none;
+  /* ── Section switch: sidebar content slides 24 px and crossfades; the main area comes up from half ── */
+  /*
+   * `data-cross` is this rule's own name: an attribute that another sheet also styles by, and
+   * loosely, restyles everything under whatever carries it.
+   *
+   * The one that arrives is on top and takes the pointer at once. (Not `pointer-events`, nor a
+   * property of the whole shell for the direction: what is inherited restyles every element of
+   * both sections, at the start and at the end of each switch.)
+   */
+  .shell-section[data-cross="in"] > :is(.shell-sidebar, .shell-main) {
+    z-index: 1;
   }
-  .shell-section[data-phase="in"] > .shell-sidebar > .shell-sidebar-content {
+  .shell-section[data-cross="in"] > .shell-sidebar > .shell-sidebar-content {
     animation: shell-side-in var(--dur-swap) var(--ease-out) both;
   }
-  .shell-section[data-phase="out"] > .shell-sidebar > .shell-sidebar-content {
+  .shell-section[data-cross="out"] > .shell-sidebar > .shell-sidebar-content {
     animation: shell-side-out var(--dur-swap) var(--ease-out) both;
   }
+  .shell-section[data-cross="in"][data-back] > .shell-sidebar > .shell-sidebar-content {
+    animation-name: shell-side-in-back;
+  }
+  .shell-section[data-cross="out"][data-back] > .shell-sidebar > .shell-sidebar-content {
+    animation-name: shell-side-out-back;
+  }
   /* The foot is the same in both sections: the one that leaves hides it, so it does not double. */
-  .shell-section[data-phase="out"] > .shell-sidebar > .shell-sidebar-foot {
+  .shell-section[data-cross="out"] > .shell-sidebar > .shell-sidebar-foot {
     visibility: hidden;
   }
-  .shell-section[data-phase="in"] > .shell-main {
+  .shell-section[data-cross="in"] > .shell-main {
     animation: shell-fade-in var(--dur-swap-main) var(--ease-out) both;
-  }
-  .shell-section[data-phase="out"] > .shell-main {
-    animation: shell-fade-out var(--dur-swap-main) var(--ease-out) both;
   }
   @keyframes shell-side-in {
     from {
       opacity: 0;
-      translate: calc(var(--space-24) * var(--dir) * var(--move)) 0;
+      translate: calc(var(--space-24) * var(--move)) 0;
+    }
+  }
+  @keyframes shell-side-in-back {
+    from {
+      opacity: 0;
+      translate: calc(var(--space-24) * var(--move) * -1) 0;
     }
   }
   @keyframes shell-side-out {
     to {
       opacity: 0;
-      translate: calc(var(--space-24) * var(--dir) * var(--move) * -1) 0;
+      translate: calc(var(--space-24) * var(--move) * -1) 0;
     }
   }
-  @keyframes shell-fade-in {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes shell-fade-out {
+  @keyframes shell-side-out-back {
     to {
       opacity: 0;
+      translate: calc(var(--space-24) * var(--move)) 0;
+    }
+  }
+  /* The same way a thread comes up when it is opened (docs/design.md §2.5). */
+  @keyframes shell-fade-in {
+    from {
+      opacity: 0.4;
     }
   }
 

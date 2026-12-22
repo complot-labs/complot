@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { host } from '../../lib/host';
 import { getSetting } from '../../lib/settings';
+import { MOTION } from '../../styles/motion';
 import { registerDock } from '../dock';
-import { shell, useSectionVisible } from '../shell';
+import { shell, useWhileVisible } from '../shell';
 import { useFirstPictureShown, useHoldFirstPicture } from '../shell/first-picture';
 import './code.css';
 import './commands';
@@ -45,22 +46,25 @@ export function CodeMain() {
   const pictured = useFirstPictureShown();
   // The side panel's tabs (files, terminal, browser) belong to this section.
   useEffect(registerDock, []);
-  const visible = useSectionVisible('code');
 
   // Coming back to the window: what may have changed meanwhile is read again, for the rows on
-  // screen. Nothing of it belongs to the first picture: the window shows first.
-  useEffect(() => {
-    if (!visible || !pictured) return;
+  // screen. Nothing of it belongs to the first picture: the window shows first. Nor to a change
+  // of section: which rows show is read from their places, once the two sections have crossed.
+  useWhileVisible('code', () => {
+    if (!pictured) return;
     const refresh = (): void => {
       host.call('sessions.windowFocused').catch(() => undefined);
       const threadIds = threadsOnScreen(activeThreadId());
       if (threadIds.length === 0) return;
       host.call('code.refreshChanges', { threadIds }).catch(() => undefined);
     };
-    refresh();
+    const settled = setTimeout(refresh, MOTION.swap);
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [visible, pictured]);
+    return () => {
+      clearTimeout(settled);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [pictured]);
 
   return (
     <>

@@ -1748,7 +1748,7 @@ try {
         await page.waitForTimeout(1500);
         const before = await page.locator('.ab-row').count();
         await page.getByRole('tab', { name: 'Code' }).click();
-        await page.locator('[data-section="agents"]').waitFor({ state: 'hidden' });
+        await page.locator('#section-agents[hidden]').waitFor({ state: 'attached' });
         await page.getByRole('tab', { name: 'Agents' }).click();
         await page.waitForTimeout(1500);
         const after = await page.locator('.ab-row').count();
