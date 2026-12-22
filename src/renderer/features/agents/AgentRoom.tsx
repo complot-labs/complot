@@ -58,6 +58,9 @@ import { fail, markRead, sendToAgent, setPaused, updateAgent } from './actions';
 import { useStepNow, workingWords } from './activity';
 import { useApps } from './apps';
 import { renderBubbleRow } from './Bubbles';
+import { asksFor } from './catalog/asks/families';
+import { askStrings } from './catalog/asks/strings';
+import { serviceOf, titleOf } from './catalog/parts';
 import { useJump } from './chief/jump';
 import { LeadMark } from './chief/mark';
 import { chiefStrings } from './chief/strings';
@@ -653,6 +656,7 @@ export const conversationDrafts = new Map<string, ComposerDraft>();
  */
 function useFirstAsks(agent: Agent): readonly ThreadSuggestion[] {
   const m = useStrings(makeStrings);
+  const words = useStrings(askStrings);
   const language = useLanguage();
   const { apps } = useApps();
   return useMemo(() => {
@@ -665,18 +669,19 @@ function useFirstAsks(agent: Agent): readonly ThreadSuggestion[] {
           entry.grants.some((grant) => grant.kind === 'agent' && grant.agentId === agent.id),
         )
       : undefined;
+    // What the app's own page offers to ask with it, first of all: one wording for one request.
+    const withApp =
+      app === undefined ? undefined : asksFor(serviceOf(app), titleOf(app), words).asks[0];
     const icon = LOOKS[kind].icon;
     const asks: ThreadSuggestion[] = [
-      ...(app === undefined
-        ? []
-        : [{ id: 'app', text: m.askApp(app.name), icon: 'plug' as const }]),
+      ...(withApp === undefined ? [] : [{ id: 'app', text: withApp, icon: 'plug' as const }]),
       ...(folder === undefined
         ? []
         : [{ id: 'folder', text: m.askFolder(folderLeaf(folder.path)), icon: 'folder' as const }]),
       ...firstAsks(kind, language).map((text, index) => ({ id: `${kind}${index}`, text, icon })),
     ];
     return asks.slice(0, 3);
-  }, [agent, apps, language, m]);
+  }, [agent, apps, language, m, words]);
 }
 
 /** The paths a turn's edits named, as the tool wrote them. */

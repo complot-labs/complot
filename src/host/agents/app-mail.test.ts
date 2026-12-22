@@ -10,7 +10,7 @@ import type { AgentDraft, AppMailResult } from '../../shared/agents';
 import { catalogApp, wayOf } from '../../shared/app-catalog';
 import { connectMail, type MailGiven, type MailTarget } from './app-mail';
 import { MAIL_TOOLS, type MailServers } from './mail';
-import { makeCore, results } from './testing';
+import { makeCore, results, until } from './testing';
 import { chooseLister, itemsOf } from './watches';
 
 /**
@@ -353,9 +353,7 @@ describe('Gmail through its own mail servers', { timeout: 30_000 }, () => {
     server.setPassword('inventednewpasss');
     await say(agent.id, 'call app-gmail.list_messages {}');
     const threadId = core.require(agent.id).mainThreadId as string;
-    expect(results(test.items(threadId)).at(-1)).toContain(
-      'Gmail no longer takes its app password',
-    );
+    expect(results(test.items(threadId)).at(-1)).toContain('Gmail stopped letting the app in');
     expect(core.apps.get(app.id)?.signIn?.state).not.toBe('connected');
 
     const renewed = await connect(
@@ -367,6 +365,8 @@ describe('Gmail through its own mail servers', { timeout: 30_000 }, () => {
     expect(renewed.app?.id).toBe(app.id);
     expect(renewed.app?.signIn?.state).toBe('connected');
     await say(agent.id, 'call app-gmail.list_messages {}');
+    // The agent also heard that the mailbox is back, so its turn may come after that one.
+    await until(() => results(test.items(threadId)).at(-1)?.includes('"messages"') === true);
     expect(lastData<Listed>(test, threadId).messages).toHaveLength(2);
     expect(places(test)).not.toContain('inventednewpasss');
     expect(leaked(places(test))).toBe(false);

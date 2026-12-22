@@ -479,6 +479,7 @@ describe('a watch over a signed-in site', () => {
     const reads = computer.fetched.length;
     await look();
     expect(computer.fetched.length).toBe(reads);
+    await until(() => notices.length > 0);
     expect(notices).toHaveLength(1);
   });
 

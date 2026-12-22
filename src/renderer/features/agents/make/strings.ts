@@ -17,9 +17,7 @@ export const makeStrings = defineStrings({
     changeFace: 'Change its look',
     howItWorks: 'Instructions',
     runsOn: 'Model and permissions',
-    askApp: (app: string) => `Look at ${app} and tell me what needs me`,
     askFolder: (folder: string) => `Look at ${folder} and tell me what is in it`,
-    firstThings: 'First things to hand over',
 
     mailRule: 'Show me a reply before you send it. Never delete or archive without asking me.',
     mail1: 'What in my mail needs an answer from me?',
@@ -114,9 +112,7 @@ export const makeStrings = defineStrings({
     changeFace: 'Cambiar su aspecto',
     howItWorks: 'Instrucciones',
     runsOn: 'Modelo y permisos',
-    askApp: (app: string) => `Mira ${app} y dime qué me necesita`,
     askFolder: (folder: string) => `Mira ${folder} y dime qué contiene`,
-    firstThings: 'Lo primero para encargarle',
 
     mailRule:
       'Muéstrame una respuesta antes de enviarla. Nunca borres ni archives sin preguntarme.',
