@@ -5,6 +5,8 @@
  */
 
 import { appMessageStrings } from '../../../../shared/app-message/message';
+import { installOf } from '../../../../shared/dependencies';
+import type { ShipResult } from '../../../../shared/git';
 import type { PullRequestSummary } from '../../../../shared/hosting';
 import { host } from '../../../lib/host';
 import { currentStrings } from '../../../lib/i18n';
@@ -17,13 +19,13 @@ import { askMerge, mergeWhenPassed } from '../../ship/pr/merge';
 import { hostFailure } from '../../ship/pr/model';
 import { type NextStep, nextOf } from '../../ship/pr/next';
 import { noteSent, sentOf } from '../../ship/pr/sent';
-import { runShip, setThreadSummary } from '../../ship/store';
+import { folderState, runShip, setThreadSummary } from '../../ship/store';
 import { shipStrings } from '../../ship/strings';
 import { openThread } from '../actions';
 import { activeThreadId, codeData } from '../state';
-import { activeThread, panel } from '../workbench';
-import { failed, messageOf, send, titleOfThread } from './home';
+import { failed, lacksPackages, messageOf, send, titleOfThread } from './home';
 import { type Cursor, cursorOf, type Line, nextNeed } from './model';
+import { openWith } from './open-with';
 import { boardNow } from './store';
 import { boardStrings } from './strings';
 
@@ -78,19 +80,6 @@ export async function finishMerge(threadId: string): Promise<void> {
 
 // ------------------------------------------------------------- opening things
 
-/** Opens a thread and asks its side panel for something once the thread is the one on screen. */
-function openWith(threadId: string, request: Parameters<typeof panel.open>[0]): void {
-  openThread(threadId);
-  let tries = 0;
-  const ask = (): void => {
-    if (activeThreadId() !== threadId) return;
-    if (activeThread.get()?.threadId === threadId && panel.open(request)) return;
-    // The screen, its panel and its tabs come one after another.
-    if (++tries < 60) setTimeout(ask, 50);
-  };
-  ask();
-}
-
 /** The thread with everything it changed since its base, or since the last commit, beside it. */
 export function reviewThread(line: Line): void {
   const committed = (line.work?.ahead ?? 0) > 0;
@@ -110,7 +99,6 @@ export function showPull(threadId: string): void {
 export async function shipThread(threadId: string, connect: () => void): Promise<void> {
   const folder = codeData.get().workspaces.get(threadId)?.folder ?? null;
   if (folder === null) return;
-  const s = shipWords();
   try {
     const plan = await host.call('git.nextStep', { folder });
     if (plan.needsConnection) {
@@ -123,27 +111,40 @@ export async function shipThread(threadId: string, connect: () => void): Promise
       openThread(threadId);
       return;
     }
-    const result = await runShip(folder, plan, { threadId });
-    if (result === null) return;
-    if (result.pullRequest !== null) setThreadSummary(threadId, result.pullRequest);
-    const about = titleOfThread(threadId);
-    const problem = failureOf(result, s);
-    if (problem !== null) {
-      failed(problem.todo === null ? problem.title : `${problem.title}. ${problem.todo}`, threadId);
-      return;
-    }
-    const done = outcomeText(result, s);
-    if (done === null) return;
-    const pull = result.pullRequest;
-    toast({
-      text: done,
-      tone: 'ok',
-      ...(about === undefined ? {} : { about }),
-      ...(pull === null ? {} : { action: { label: words().view, run: () => showPull(threadId) } }),
-    });
+    shipped(threadId, folder, await runShip(folder, plan, { threadId }));
   } catch (error) {
     failed(words().couldNot(messageOf(error)), threadId);
   }
+}
+
+/** Says from the list what a run came to; what it did not do can be gone on with there. */
+function shipped(threadId: string, folder: string, result: ShipResult | null): void {
+  if (result === null) return;
+  const s = shipWords();
+  if (result.pullRequest !== null) setThreadSummary(threadId, result.pullRequest);
+  const about = titleOfThread(threadId);
+  const problem = failureOf(result, s);
+  const install = problem?.fix === 'install' ? installOf(result.error?.data) : null;
+  const again = folderState(folder).outcome?.again ?? null;
+  if (install !== null && again !== null) {
+    lacksPackages(threadId, folder, install, async (only) => {
+      shipped(threadId, folder, (await again(only)) as ShipResult | null);
+    });
+    return;
+  }
+  if (problem !== null) {
+    failed(problem.todo === null ? problem.title : `${problem.title}. ${problem.todo}`, threadId);
+    return;
+  }
+  const done = outcomeText(result, s);
+  if (done === null) return;
+  const pull = result.pullRequest;
+  toast({
+    text: done,
+    tone: 'ok',
+    ...(about === undefined ? {} : { about }),
+    ...(pull === null ? {} : { action: { label: words().view, run: () => showPull(threadId) } }),
+  });
 }
 
 /**

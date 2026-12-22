@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type {
@@ -26,7 +26,6 @@ import type {
   RunResult,
   StartGroupParams,
 } from '../../shared/code-groups';
-import { type Dependencies, readDependencies } from '../../shared/dependencies';
 import type {
   CreateWorktreeResult,
   DiffFile,
@@ -685,27 +684,6 @@ export class CodeService {
               : waiting,
           );
     return this.#save({ ...workspace, pending: { ...pending, next } });
-  }
-
-  /**
-   * What a start in a folder would find of its packages: read from its
-   * `package.json` and the names beside it. Null when the folder is no package.
-   */
-  async dependencies(folder: string): Promise<Dependencies | null> {
-    const [manifest, names] = await Promise.all([
-      readFile(join(folder, 'package.json'), 'utf8').then(
-        (text) => {
-          try {
-            return JSON.parse(text) as unknown;
-          } catch {
-            return null;
-          }
-        },
-        () => null,
-      ),
-      readdir(folder).catch(() => [] as string[]),
-    ]);
-    return readDependencies({ manifest, names });
   }
 
   /** Runs `work` after everything queued for the same repository. */
@@ -2102,11 +2080,14 @@ export class CodeService {
     ) {
       return;
     }
-    const { totals } = await this.#o.git().status(workspace.folder);
+    const git = this.#o.git();
+    const status = await git.status(workspace.folder);
+    const brought = await git.hasOnlyBrought(status);
     if (this.#stopped) return;
     const current = this.#store.workspace(threadId);
     if (current === null) return;
-    const next = totals.files === 0 ? null : totals;
+    const { totals } = status;
+    const next = totals.files === 0 ? null : brought ? { ...totals, brought } : totals;
     if (JSON.stringify(current.changes) === JSON.stringify(next)) return;
     this.#save({ ...current, changes: next });
   }

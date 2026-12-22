@@ -183,11 +183,17 @@
     justify-content: flex-start;
     color: var(--text);
     pointer-events: none;
+    /* An install has a terminal to look at. */
+    &[data-press] {
+      pointer-events: auto;
+    }
   }
   .ship-run-in {
     display: inline-flex;
     align-items: center;
     gap: var(--space-6);
+    /* In a button its line would hang from the words’ baseline, a hair over the middle. */
+    vertical-align: top;
   }
 
   /* What failed, one click from the button. */

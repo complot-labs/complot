@@ -202,7 +202,9 @@ export async function answerRequest(request: PanelRequest, context: ThreadContex
   let tabId: string;
   if ('tabId' in route) {
     tabId = route.tabId;
-    if (route.remember !== undefined) rememberTab(context.threadId, tabId, route.remember);
+    const { remember } = route;
+    // Through `edit`: a home tab nobody touched yet is only in the layout as it is drawn.
+    if (remember !== undefined) edit(context, (now) => rememberInTab(now, tabId, remember));
     showTab(context, tabId, 'ask');
   } else {
     const tab = openTab(context, kind.seam.id, route.state);

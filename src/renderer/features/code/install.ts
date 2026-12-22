@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   afterInstall,
   type Dependencies,
@@ -9,6 +9,7 @@ import type { TerminalInfo } from '../../../shared/terminal';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { openTab } from '../dock/actions';
+import { putSession } from '../dock/terminal/sessions';
 import type { ThreadContext } from './workbench';
 import { panel } from './workbench';
 
@@ -44,11 +45,91 @@ export function installRun(info: TerminalInfo | null, startedAt: number): Instal
   };
 }
 
-interface Run {
+/** An install at work in a terminal. */
+export interface StartedInstall {
   readonly root: string;
   readonly sessionId: string;
   readonly startedAt: number;
+  /** The folder had none: their arrival says something, whatever the shell does not report. */
+  readonly fromNothing: boolean;
+}
+
+interface Run extends StartedInstall {
   readonly state: 'installing' | 'failed';
+}
+
+/** What an install would find in a folder; null when it is no package, or could not be read. */
+export function readFolder(root: string): Promise<Dependencies | null> {
+  return host.call('code.dependencies', { folder: root }).catch(() => null);
+}
+
+/** Types a package manager's own install in a terminal of the thread. Whoever asks shows it. */
+export async function startInstall(
+  root: string,
+  command: string,
+  threadId: string,
+  fromNothing: boolean,
+): Promise<StartedInstall> {
+  const startedAt = Date.now();
+  const info = await host.call('terminal.create', {
+    cwd: root,
+    command,
+    title: command,
+    owner: threadId,
+  });
+  // Known before its tab is: one that shows a shell nobody heard of starts another in its place.
+  putSession(info);
+  return { root, sessionId: info.id, startedAt, fromNothing };
+}
+
+/**
+ * Follows an install until it is over, and says once what to do next. `looked` hears what the
+ * folder has each time it is read on the way. Returns the undo.
+ */
+export function followInstall(
+  { root, sessionId, startedAt, fromNothing }: StartedInstall,
+  over: (step: 'start' | 'offerAgain', said: InstallRun | null) => void,
+  looked: (value: Dependencies | null) => void = () => undefined,
+): () => void {
+  let live = true;
+  let latest: TerminalInfo | null | undefined;
+  let settling = false;
+  const settle = async (): Promise<void> => {
+    if (!live || settling || latest === undefined) return;
+    const said = installRun(latest, startedAt);
+    if (said?.running) {
+      // A shell that reports its commands and has one running: nothing to read yet. One that
+      // reports nothing (or not yet) is only told by packages that were not there before.
+      if (said.integration ? said.busy || said.ended === null : !fromNothing) return;
+    }
+    settling = true;
+    const value = await readFolder(root);
+    settling = false;
+    if (!live) return;
+    looked(value);
+    const step = afterInstall(installOutcome(said, value?.missing ?? false));
+    if (step === 'wait') return;
+    stop();
+    over(step, said);
+  };
+  const offChanged = host.on('terminal.changed', (info) => {
+    if (info.id !== sessionId) return;
+    latest = info;
+    void settle();
+  });
+  const offRemoved = host.on('terminal.removed', ({ id }) => {
+    if (id !== sessionId) return;
+    latest = null;
+    void settle();
+  });
+  const timer = setInterval(() => void settle(), LOOK_MS);
+  const stop = (): void => {
+    live = false;
+    offChanged();
+    offRemoved();
+    clearInterval(timer);
+  };
+  return stop;
 }
 
 /**
@@ -75,83 +156,44 @@ export function useInstallOffer({
   const next = useRef(onInstalled);
   next.current = onInstalled;
 
-  const look = useCallback(
-    (): Promise<Dependencies | null> =>
-      root === null
-        ? Promise.resolve(null)
-        : host.call('code.dependencies', { folder: root }).catch(() => null),
-    [root],
-  );
-
   useEffect(() => {
     if (root === null || !on) return;
     let live = true;
-    void look().then((value) => {
+    void readFolder(root).then((value) => {
       if (live) setRead({ root, value });
     });
     return () => {
       live = false;
     };
-  }, [root, on, look]);
+  }, [root, on]);
 
   const sessionId = run?.sessionId ?? null;
-  const startedAt = run?.startedAt ?? 0;
-  const installing = run?.state === 'installing' && run.root === root;
+  const installing = run?.state === 'installing' && run.root === root ? run : null;
   useEffect(() => {
-    if (!installing || sessionId === null || root === null) return;
-    let live = true;
-    let latest: TerminalInfo | null | undefined;
-    let settling = false;
-    const settle = async (): Promise<void> => {
-      if (settling || latest === undefined) return;
-      const said = installRun(latest, startedAt);
-      // A shell that reports its commands and has one running: nothing to read yet.
-      if (said?.running && said.integration && (said.busy || said.ended === null)) return;
-      settling = true;
-      const value = await look();
-      settling = false;
-      if (!live) return;
-      setRead({ root, value });
-      const step = afterInstall(installOutcome(said, value?.missing ?? false));
-      if (step === 'wait') return;
-      live = false;
-      if (step === 'start') {
-        setRun(null);
-        next.current();
-      } else {
-        setRun((now) => (now === null ? now : { ...now, state: 'failed' }));
-      }
-    };
-    const offChanged = host.on('terminal.changed', (info) => {
-      if (info.id !== sessionId) return;
-      latest = info;
-      void settle();
-    });
-    const offRemoved = host.on('terminal.removed', ({ id }) => {
-      if (id !== sessionId) return;
-      latest = null;
-      void settle();
-    });
-    const timer = window.setInterval(() => void settle(), LOOK_MS);
-    return () => {
-      live = false;
-      offChanged();
-      offRemoved();
-      window.clearInterval(timer);
-    };
-  }, [installing, sessionId, startedAt, root, look]);
+    if (installing === null) return;
+    return followInstall(
+      installing,
+      (step) => {
+        if (step === 'start') {
+          setRun(null);
+          next.current();
+        } else {
+          setRun((now) => (now === null ? now : { ...now, state: 'failed' }));
+        }
+      },
+      (value) => setRead({ root: installing.root, value }),
+    );
+  }, [installing]);
 
   const known = read !== null && read.root === root ? read.value : undefined;
   const command = known?.command ?? null;
   const install = (): void => {
     if (root === null || command === null) return;
-    const began = Date.now();
-    host
-      .call('terminal.create', { cwd: root, command, title: command, owner: context.threadId })
-      .then((info) => {
-        setRun({ root, sessionId: info.id, startedAt: began, state: 'installing' });
+    startInstall(root, command, context.threadId, known?.missing ?? true)
+      .then((started) => {
+        setRun({ ...started, state: 'installing' });
         // In front: an install is watched in its terminal.
-        openTab(context, 'terminal', { sessions: [info.id] }, { intent: null });
+        openTab(context, 'terminal', { sessions: [started.sessionId] }, { intent: null });
       })
       .catch((error: unknown) => {
         reportError('error', error);

@@ -13,6 +13,7 @@ import type {
 import { RpcError } from '../../shared/rpc/errors';
 import type { Database } from '../kernel/database';
 import { slugify } from './branches';
+import type { BroughtWork, FileMark } from './brought';
 import { globToRegExp, literalPrefix, matchesAny } from './glob';
 import { parseWorktreeList } from './parse';
 import { killTree } from './process';
@@ -80,7 +81,28 @@ export class WorktreeStore {
 
   remove(path: string): void {
     const record = this.find(path);
-    if (record) this.#db.prepare('DELETE FROM git_worktrees WHERE path = ?').run(record.path);
+    if (!record) return;
+    this.#db.prepare('DELETE FROM git_worktrees WHERE path = ?').run(record.path);
+    this.#db.prepare('DELETE FROM git_brought WHERE path = ?').run(record.path);
+  }
+
+  /** The uncommitted work a worktree was given when it was made (`brought.ts`). */
+  setBrought(path: string, brought: BroughtWork): void {
+    const record = this.find(path);
+    if (!record) return;
+    this.#db
+      .prepare('INSERT OR REPLACE INTO git_brought (path, root, files) VALUES (?, ?, ?)')
+      .run(record.path, brought.root, JSON.stringify([...brought.files]));
+  }
+
+  brought(path: string): BroughtWork | null {
+    const record = this.find(path);
+    if (!record) return null;
+    const row = this.#db
+      .prepare('SELECT root, files FROM git_brought WHERE path = ?')
+      .get(record.path) as { root: string; files: string } | undefined;
+    if (row === undefined) return null;
+    return { root: row.root, files: new Map(JSON.parse(row.files) as [string, FileMark | null][]) };
   }
 }
 
@@ -95,6 +117,18 @@ export const worktreeMigrations = [
         base_ref TEXT,
         thread_id TEXT,
         created_at INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
+  {
+    // The uncommitted work of the project folder each worktree was given when it was made: that
+    // folder, and every file as it stood when it was brought.
+    name: 'create-git-brought',
+    up: `
+      CREATE TABLE git_brought (
+        path TEXT PRIMARY KEY,
+        root TEXT NOT NULL,
+        files TEXT NOT NULL
       ) STRICT;
     `,
   },

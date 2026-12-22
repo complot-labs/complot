@@ -2,6 +2,7 @@ import { Counts } from './Counts';
 import './ship.css';
 import { useEffect, useRef, useState } from 'react';
 import { appMessageStrings } from '../../../shared/app-message/message';
+import { installOf } from '../../../shared/dependencies';
 import type { CommitMessage, ShipPlan } from '../../../shared/git';
 import { checksSettleIn } from '../../../shared/hosting';
 import { RpcError } from '../../../shared/rpc/errors';
@@ -29,7 +30,14 @@ import { mergeHome } from '../code/board/home';
 import { useWork } from '../code/board/store';
 import { boardStrings } from '../code/board/strings';
 import { useCodeData } from '../code/state';
-import { messageTarget, panel, type ThreadContext, usePanelHost } from '../code/workbench';
+import { codeStrings } from '../code/strings';
+import {
+  activeThread,
+  messageTarget,
+  panel,
+  type ThreadContext,
+  usePanelHost,
+} from '../code/workbench';
 import { openSettings } from '../settings/dialog-store';
 import { usePanelOpen } from '../shell';
 import { Archive } from './Archive';
@@ -37,6 +45,7 @@ import { CommitDialog } from './CommitDialog';
 import { ConnectDialog } from './ConnectDialog';
 import { useChangesInFront, usePullInFront } from './changes-front';
 import { DefaultBranchDialog, NewBranchDialog } from './dialogs';
+import { installAndGoOn, stopInstall } from './install';
 import {
   type Choice,
   describePlan,
@@ -146,6 +155,11 @@ function showPullRequest(url: string | null | undefined): void {
   if (url != null) window.open(url, '_blank', 'noopener');
 }
 
+/** Brings an install's terminal to the front of its thread's panel, while that thread is on screen. */
+function showTerminal(threadId: string, sessionId: string): void {
+  if (activeThread.get()?.threadId === threadId) panel.open({ kind: 'terminal', sessionId });
+}
+
 interface ActionProps {
   readonly threadId: string;
   readonly folder: string;
@@ -178,12 +192,17 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const status = state?.status ?? null;
   const run = state?.run ?? null;
   const outcome = state?.outcome ?? null;
+  const install = state?.install ?? null;
+  /** The dependencies a refused act waits for are being installed: the button is at work. */
+  const installing = install !== null && install.state !== 'failed' ? install : null;
+  const installFailed = install?.state === 'failed';
   const key = projectId ?? projectKey(plan?.facts.root ?? folder);
   const choice: Choice = choices[key] ?? null;
   const view = plan === null ? null : describePlan(plan, choice, s);
   const menu = plan === null ? null : menuOf(plan);
   const target = messageTarget(threadId);
   const b = useStrings(boardStrings);
+  const c = useStrings(codeStrings);
   const work = useWork(threadId);
 
   // Whether the thread's work can go home on this computer, and whether it did, goes by the
@@ -219,6 +238,11 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     const timer = setTimeout(() => tick((n) => n + 1), OUTCOME_MS + 50);
     return () => clearTimeout(timer);
   }, [outcomeId, failed]);
+
+  // So does an install that did not work: what waited for it still waits.
+  useEffect(() => {
+    if (installFailed) setFailOpen(true);
+  }, [installFailed]);
 
   // A pull request just opened takes the front of a panel that is open: it is what came of the press.
   const opened =
@@ -275,7 +299,8 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   };
 
   const press = (): void => {
-    if (plan === null || view === null || view.action === null || run !== null) return;
+    if (plan === null || view === null || view.action === null) return;
+    if (run !== null || installing !== null) return;
     const action = view.action;
     if (action === 'view') {
       showPullRequest(pr.summary?.url);
@@ -304,7 +329,8 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const labelRef = useRef<string | null>(null);
   labelRef.current = view?.label ?? null;
   const readyRef = useRef(false);
-  readyRef.current = view !== null && view.action !== null && run === null && dialog === null;
+  readyRef.current =
+    view !== null && view.action !== null && run === null && installing === null && dialog === null;
 
   useEffect(
     () =>
@@ -397,7 +423,9 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   const totals = status?.totals ?? plan.facts.changes;
   const settled = plan.facts.conflicts === 0 && plan.facts.operation === null;
-  const known = work !== null && work.head === head ? work : null;
+  // Nothing here is the thread's yet: merged from it, what the project folder holds would be twice.
+  const own = plan.reason !== 'brought';
+  const known = own && work !== null && work.head === head ? work : null;
   const byHost = goesByHost(plan.facts);
   /** The branch its work can be merged into here, while there is something to merge. */
   const home =
@@ -521,6 +549,20 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     menu.discardAll;
 
   const fix = failure?.fix ?? null;
+  const lacks = fix === 'install' ? installOf(outcome?.result.error?.data) : null;
+  const again = outcome?.again ?? null;
+  const goOn = (): void => {
+    if (lacks === null) return;
+    setFailOpen(false);
+    void installAndGoOn({
+      threadId,
+      folder,
+      install: lacks,
+      show: (sessionId) => showTerminal(threadId, sessionId),
+      // A push an agent asked for is the agent's to do again.
+      again: again ?? (async () => clearOutcome(folder)),
+    });
+  };
 
   // With the pull request in front its card has this very step: what is left here is its menu.
   const pullNumber = plan.facts.pullRequest?.number ?? 0;
@@ -569,7 +611,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
         </span>
       )}
 
-      {failure !== null && run === null && (
+      {failure !== null && run === null && installing === null && (
         <Popover
           open={failOpen}
           onOpenChange={setFailOpen}
@@ -587,8 +629,10 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           }
         >
           <div className="ship-failure" data-ship="failure-body">
-            <p className="ship-failure-title">{failure.title}</p>
-            {failure.todo !== null && <p className="ship-failure-todo">{failure.todo}</p>}
+            <p className="ship-failure-title">{installFailed ? c.installFailed : failure.title}</p>
+            {failure.todo !== null && !installFailed && (
+              <p className="ship-failure-todo">{failure.todo}</p>
+            )}
             {failure.kept.map((line) => (
               <p key={line} className="ship-failure-kept">
                 {line}
@@ -609,6 +653,18 @@ function Action({ threadId, folder, projectId }: ActionProps) {
                 >
                   {showOutput ? s.hideOutput : s.showOutput}
                 </Button>
+              )}
+              {installFailed && install.sessionId !== null && (
+                <IconButton
+                  label={c.showInstall}
+                  icon="terminal"
+                  size={28}
+                  data-ship="install-output"
+                  onClick={() => {
+                    setFailOpen(false);
+                    if (install.sessionId !== null) showTerminal(threadId, install.sessionId);
+                  }}
+                />
               )}
               <span className="ship-grow" />
               {fix === 'pull' && menu.pull && (
@@ -683,6 +739,19 @@ function Action({ threadId, folder, projectId }: ActionProps) {
               >
                 {s.dismiss}
               </Button>
+              {lacks !== null && (
+                <Tooltip label={lacks.command}>
+                  <Button
+                    variant="outline"
+                    size={28}
+                    icon="download"
+                    data-ship="install-go-on"
+                    onClick={goOn}
+                  >
+                    {again === null ? c.installPackages : s.installAndGoOn}
+                  </Button>
+                </Tooltip>
+              )}
             </div>
           </div>
         </Popover>
@@ -706,6 +775,37 @@ function Action({ threadId, folder, projectId }: ActionProps) {
               disabled={run.cancelling}
               data-ship="cancel"
               onClick={() => cancelRun(folder)}
+            >
+              <Icon name="x" size={12} />
+            </Button>
+          </Tooltip>
+        </span>
+      ) : installing !== null ? (
+        <span className="ui-split ship-run" role="status" data-ship="install">
+          <Tooltip label={c.showInstall}>
+            <Button
+              variant="outline"
+              size={28}
+              className="ship-run-label"
+              data-press=""
+              onClick={() => {
+                if (installing.sessionId !== null) showTerminal(threadId, installing.sessionId);
+              }}
+            >
+              <span className="ship-run-in">
+                <Spinner size={14} />
+                <span>{installing.state === 'done' ? s.working : s.installing}</span>
+              </span>
+            </Button>
+          </Tooltip>
+          <Tooltip label={s.cancel}>
+            <Button
+              variant="outline"
+              size={28}
+              aria-label={s.cancel}
+              disabled={installing.state === 'done'}
+              data-ship="install-stop"
+              onClick={() => stopInstall(folder)}
             >
               <Icon name="x" size={12} />
             </Button>

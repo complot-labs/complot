@@ -511,7 +511,7 @@ export class WorkService {
     return { ...(await prepareMerge(git, cwd, base, head)), cwd };
   }
 
-  async merge(threadId: string): Promise<LocalMerge> {
+  async merge(threadId: string, only: readonly string[] | null = null): Promise<LocalMerge> {
     const { workspace, folder } = this.#place(threadId);
     // Read now: a file written a moment ago is part of the work, and goes along.
     const status = folder === null ? null : await this.#o.git.status(folder, true);
@@ -522,7 +522,7 @@ export class WorkService {
     if (first.block !== null && !(first.block.kind === 'nothing' && loose)) {
       throw new Blocked(first.block, first.base.name);
     }
-    if (folder !== null && loose) await this.#commit(folder);
+    if (folder !== null && loose) await this.#commit(folder, only);
     const label = `merge ${workspace.branch ?? ''}`.trim();
     try {
       const done = await this.#o.git.inFolder(
@@ -566,12 +566,12 @@ export class WorkService {
     }
   }
 
-  /** Commits everything the worktree holds, on the thread's own branch, with a written message. */
-  async #commit(folder: string): Promise<void> {
+  /** Commits what the worktree holds, on the thread's own branch, with a written message. */
+  async #commit(folder: string, only: readonly string[] | null): Promise<void> {
     try {
-      const { commitMessage } = await this.#o.git.draftTexts(folder, 'commitMessage', null);
+      const { commitMessage } = await this.#o.git.draftTexts(folder, 'commitMessage', only);
       if (commitMessage === null) throw new RpcError('git.failed', 'No message was written');
-      await this.#o.git.commit(folder, commitMessage, null, false, false, null);
+      await this.#o.git.commit(folder, commitMessage, only, false, false, null);
     } catch (error) {
       const shape = RpcError.toShape(error);
       throw new RpcError('work.commit_failed', shape.message, {

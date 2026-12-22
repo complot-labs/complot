@@ -11,13 +11,17 @@ import type { ThreadWork } from './work';
 export const openPull = (work: ThreadWork | null | undefined): PullRequestSummary | null =>
   work?.pull?.state === 'open' ? work.pull : null;
 
-/** Whether the thread has work of its own that is nowhere else. */
+/**
+ * Whether the thread has work of its own that is nowhere else. What only came with its copy is
+ * still in the project folder: it is not the thread's to take home.
+ */
 export function hasWork(
   workspace: ThreadWorkspace | null | undefined,
   work: ThreadWork | null | undefined,
 ): boolean {
+  const loose = workspace?.changes ?? null;
   return (
-    (workspace?.changes ?? null) !== null ||
+    (loose !== null && loose.brought !== true) ||
     (workspace?.kind === 'worktree' && (work?.ahead ?? 0) > 0) ||
     (work?.folder ?? null) !== null
   );

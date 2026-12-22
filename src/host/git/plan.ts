@@ -15,6 +15,7 @@ import { checksSettleIn, type PullRequestSummary } from '../../shared/hosting';
  * | 6 | no commit yet, with changes                              | commit          | unborn                  |
  * | 7 | no commit yet, nothing changed                           | nothing         | unborn                  |
  * |   | — with changes —                                         |                 |                         |
+ * |7b | all of them the project folder's, none the thread's      | nothing         | brought                 |
  * | 8 | on the default branch, hosted remote                     | commitPushOpen* | changesOnDefault        |
  * | 9 | on the default branch, remote not hosted                 | commitPush*     | changesOnDefault        |
  * |10 | on the default branch, no remote                         | commit          | changesNoRemote         |
@@ -38,6 +39,8 @@ import { checksSettleIn, type PullRequestSummary } from '../../shared/hosting';
  * `*` sets `newBranch: true`: shipping from the default branch makes a branch
  * first. Rows 20 and 21 open a pull request (`pushOpen`) only when the remote
  * is hosted, the branch is not the default one, and no pull request is open.
+ * Row 7b: the folder still has that work, and committed from here too it would
+ * be there twice. It can be committed on purpose; nobody is pushed to it.
  */
 
 export interface PlanInput {
@@ -75,6 +78,7 @@ export function decide(input: PlanInput): ShipPlan {
   const prOpen = pr !== null && pr.state === 'open';
 
   if (changed) {
+    if (facts.brought === true && !prOpen) return plan('nothing', 'brought');
     if (facts.onDefault) {
       if (!hasRemote) return plan('commit', 'changesNoRemote');
       return hosted

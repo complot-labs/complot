@@ -1,4 +1,5 @@
 import type { AppMessageWords } from '../../../shared/app-message/message';
+import { installOf } from '../../../shared/dependencies';
 import type {
   AbortableOperation,
   GitOperation,
@@ -121,6 +122,8 @@ function quietOf(plan: ShipPlan, s: ShipWords): QuietState | null {
       return { text: s.detached, why: s.whyDetached, tone: 'warn', icon: 'triangle-alert' };
     case 'unborn':
       return { text: s.unborn, why: s.whyUnborn, tone: 'neutral', icon: null };
+    case 'brought':
+      return { text: s.brought, why: s.whyBrought, tone: 'neutral', icon: 'folder' };
     case 'noRemote':
       return { text: s.noRemote, why: s.whyNoRemote, tone: 'neutral', icon: null };
     case 'merged':
@@ -309,7 +312,7 @@ export function resolveWords(facts: ShipPlan['facts'], words: AppMessageWords): 
   return word === null ? words.finishLeft : words.finish(word);
 }
 
-export type FailureFix = 'pull' | 'connect' | 'settings' | 'viewPullRequest' | null;
+export type FailureFix = 'install' | 'pull' | 'connect' | 'settings' | 'viewPullRequest' | null;
 
 export interface FailureView {
   /** What failed. */
@@ -345,8 +348,23 @@ export function failureOf(result: ShipResult, s: ShipWords): FailureView | null 
     typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 
   switch (error.code) {
-    case 'git.hook_failed':
-      return view(s.failHook, s.failHookDo, null, text(data.output));
+    case 'git.hook_failed': {
+      const push = data.what === 'push';
+      // Without the project's packages a hook that calls one says nothing of the work.
+      return installOf(error.data) !== null
+        ? view(
+            s.failInstall,
+            push ? s.failInstallPushDo : s.failInstallDo,
+            'install',
+            text(data.output),
+          )
+        : view(
+            push ? s.failHookPush : s.failHook,
+            push ? s.failHookPushDo : s.failHookDo,
+            null,
+            text(data.output),
+          );
+    }
     case 'git.push_rejected':
       return view(s.failRejected, s.failRejectedDo, 'pull', text(data.stderr));
     case 'git.identity_missing':

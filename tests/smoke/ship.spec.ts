@@ -308,3 +308,88 @@ test('in the real thread screen the action is in the header, and one press ships
   expect(pulls).toHaveLength(1);
   expect(box.git(worktree, 'status', '--porcelain').trim()).toBe('');
 });
+
+test('a hook that lacks the dependencies says so, and one press installs them and goes on', async () => {
+  if (box === undefined || fake === undefined || app === undefined) throw new Error('not set up');
+  const bare = box.bare('acme', 'pantry');
+  fake.addRepo('acme', 'pantry', { bare });
+  const repo = box.repo('pantry');
+  // What the hook runs is a package of the repository itself: installing it asks nothing of the
+  // network.
+  box.write(repo, '.gitignore', 'node_modules/\n');
+  box.write(repo, '.npmrc', 'offline=true\naudit=false\nfund=false\nupdate-notifier=false\n');
+  box.write(repo, 'tools/look/package.json', '{"name":"look","version":"1.0.0"}\n');
+  box.write(repo, 'tools/look/index.js', "console.log('looked');\n");
+  box.write(
+    repo,
+    'package.json',
+    '{"name":"pantry","private":true,"devDependencies":{"look":"file:./tools/look"}}\n',
+  );
+  box.write(repo, 'src/shelf.ts', 'export const shelf = 1;\n');
+  box.git(repo, 'add', '--all');
+  box.git(repo, 'commit', '--quiet', '-m', 'Add the shelf');
+  box.git(repo, 'remote', 'add', 'origin', bare);
+  box.git(repo, 'push', '--quiet', '-u', 'origin', 'main');
+  box.write(repo, '.git/hooks/pre-commit', '#!/bin/sh\nnode -e "require(\'look\')"\n');
+  // Work of the person's in the project folder: it comes with the copy.
+  box.write(repo, 'notes.md', 'half an idea\n');
+
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [path],
+    })) as typeof dialog.showOpenDialog;
+  }, repo);
+  await page
+    .getByRole('navigation', { name: 'Threads' })
+    .getByRole('button', { name: 'Add project' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Project: pantry' })).toBeVisible();
+  await page.locator('.code-main [role="textbox"]').click();
+  await page.keyboard.type('Please approve the status check');
+  await page.keyboard.press('Enter');
+  const allow = page.getByRole('button', { name: 'Allow', exact: true });
+  await expect(allow).toBeVisible({ timeout: 40_000 });
+  const worktree = box
+    .git(repo, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim())
+    .find((path) => resolve(path) !== resolve(repo));
+  if (worktree === undefined) throw new Error('the thread has no worktree');
+
+  // Nothing here is the thread's yet: the header says where it came from and pushes to nothing.
+  await expect(ship('quiet')).toHaveText('From the project folder', { timeout: 30_000 });
+  await expect(ship('action')).toHaveCount(0);
+
+  box.write(worktree, 'src/shelf.ts', 'export const shelf = 2;\n');
+  await allow.click();
+  await expect(page.getByText('The command ran.')).toBeVisible({ timeout: 40_000 });
+  await action('commitPushOpen').click({ timeout: 30_000 });
+
+  const notice = ship('failure-body');
+  await expect(notice).toContainText('The dependencies are not installed here', {
+    timeout: 60_000,
+  });
+  await ship('show-output').click();
+  await expect(ship('output')).toContainText('look');
+  await ship('install-go-on').click();
+  await expect(ship('install')).toContainText('Installing');
+  const panel = page.getByRole('complementary', { name: 'Side panel' });
+  await expect(panel.getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // What is in front is the install, and not a shell the tab started for itself.
+  await panel.getByRole('tab', { name: 'Terminal' }).hover();
+  await expect(page.locator('.ui-tip')).toContainText('npm install');
+  // The same press goes on: committed, pushed and opened, without what the install wrote.
+  await expect(ship('outcome')).toContainText('Pull request #', { timeout: 120_000 });
+  expect(fake.pulls('acme', 'pantry')).toHaveLength(1);
+  const committed = box.git(worktree, 'show', '--name-only', '--format=', 'HEAD').split('\n');
+  expect(committed.sort()).toEqual(['notes.md', 'src/shelf.ts']);
+
+  // Asked once, after an install that worked: every new copy of this project.
+  await page.getByRole('button', { name: 'Always install' }).click();
+  await expect(page.locator('.ui-toast')).toContainText('New copies install their dependencies');
+});

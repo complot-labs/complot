@@ -1,3 +1,5 @@
+import { dependenciesOf } from '../../node/dependencies';
+import { installOf, type MissingInstall, missingInstall } from '../../shared/dependencies';
 import type { ShipOptions, ShipPlan, ShipResult } from '../../shared/git';
 import type {
   PullRequestDetail,
@@ -29,6 +31,9 @@ import { shipStrings } from './strings';
  */
 
 export const PULL_REQUEST_TOOLSET = 'pull-request';
+
+/** How much of what a hook printed goes back to the model: its end, where it says why. */
+const HOOK_OUTPUT = 2000;
 
 export interface ToolsHosting {
   links(threadId: string | null): readonly PullRequestLink[];
@@ -178,9 +183,21 @@ export function pullRequestToolset(o: PullRequestToolsOptions): ToolsetDefinitio
           'This repository has no remote on GitHub, so no pull request can be opened.',
         );
       }
-      if (facts.changes.files > 0) {
+      if (plan.reason === 'brought') {
         throw new ToolError(
-          `There are ${facts.changes.files} uncommitted files. Commit them first, then open the pull request.`,
+          `This thread has no changes of its own yet. The ${facts.changes.files} uncommitted files came with its copy of the project, and the project folder still has them: commit them here only if the person asks for that.`,
+        );
+      }
+      if (facts.changes.files > 0) {
+        const root = facts.root ?? thread.cwd;
+        const install = missingInstall(root, await dependenciesOf(root));
+        throw new ToolError(
+          [
+            `There are ${facts.changes.files} uncommitted files. Commit them first, then open the pull request.`,
+            ...(install === null
+              ? []
+              : [`If a commit hook fails: ${withoutPackages(install)} Then commit again.`]),
+          ].join(' '),
         );
       }
       if (facts.onDefault || facts.branch === null) {
@@ -211,9 +228,7 @@ export function pullRequestToolset(o: PullRequestToolsOptions): ToolsetDefinitio
         })
         .catch(fail);
       if (!result.ok || result.pullRequest === null) {
-        throw new ToolError(
-          `The pull request was not opened: ${result.error?.message ?? 'unknown error'}`,
-        );
+        throw new ToolError(`The pull request was not opened: ${whyNot(result.error)}`);
       }
       const pr = result.pullRequest;
       return {
@@ -276,6 +291,22 @@ export function pullRequestToolset(o: PullRequestToolsOptions): ToolsetDefinitio
       allowed.delete(grant.id);
     },
   };
+}
+
+/** Why a hook that calls the project's own packages fails here, and the command that solves it. */
+const withoutPackages = ({ folder, command }: MissingInstall): string =>
+  `the project's dependencies are not installed in this folder (its copy of the project comes without them). Run \`${command}\` in ${folder}.`;
+
+/** Why a run stopped, in words the model can act on: a hook's refusal says what it printed. */
+function whyNot(error: ShipResult['error']): string {
+  if (error === null) return 'unknown error';
+  if (error.code !== 'git.hook_failed') return error.message;
+  const install = installOf(error.data);
+  if (install !== null) return `${error.message}: ${withoutPackages(install)} Then try again.`;
+  const { output } = (error.data ?? {}) as { output?: unknown };
+  return typeof output === 'string' && output.trim() !== ''
+    ? `${error.message}:\n${output.trim().slice(-HOOK_OUTPUT)}`
+    : error.message;
 }
 
 /** Turns a domain error into words the model can act on. */

@@ -68,6 +68,29 @@ interface Row {
   readonly newBranch?: boolean;
 }
 
+describe('what a copy brought from the project folder', () => {
+  const plan = (overrides: Partial<ShipFacts>) =>
+    decide({
+      folder: 'C:\\work\\widgets',
+      isRepository: true,
+      busy: false,
+      facts: facts({ changes, upstream: null, ...overrides }),
+      now: NOW,
+    });
+
+  it('is not pushed to a commit while the thread has nothing of its own', () => {
+    expect(plan({ brought: true })).toMatchObject({ action: 'nothing', reason: 'brought' });
+    expect(plan({ brought: true, repo: null })).toMatchObject({ action: 'nothing' });
+    expect(plan({ brought: true, remote: null, repo: null })).toMatchObject({ action: 'nothing' });
+  });
+
+  it('is as any other change otherwise', () => {
+    expect(plan({})).toMatchObject({ action: 'commitPushOpen', reason: 'changes' });
+    expect(plan({ brought: true, pullRequest: pr() })).toMatchObject({ action: 'commitPush' });
+    expect(plan({ brought: true, conflicts: 1 })).toMatchObject({ reason: 'conflicts' });
+  });
+});
+
 /** Every row of the matrix documented in plan.ts, in order. */
 const rows: Row[] = [
   {

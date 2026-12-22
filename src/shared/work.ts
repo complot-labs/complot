@@ -216,9 +216,13 @@ export interface WorkDomain {
      * Commits what the thread's worktree has uncommitted (on its own branch), then merges that
      * branch into its base on this computer. Never writes over a file that has uncommitted
      * changes or that git does not follow, never leaves a conflict behind: then nothing is merged
-     * and `work.blocked` says why. Nothing is pushed.
+     * and `work.blocked` says why. Nothing is pushed. `paths`: only these are committed; the rest
+     * stays uncommitted in the worktree.
      */
-    merge: { params: { readonly threadId: string }; result: LocalMerge };
+    merge: {
+      params: { readonly threadId: string; readonly paths?: readonly string[] | null };
+      result: LocalMerge;
+    };
     /** Puts the base back to the commit before the merge, while nothing came after it. */
     undoMerge: { params: { readonly id: string }; result: void };
 

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterInstall,
+  endedByItself,
   installCommand,
+  installOf,
   installOutcome,
+  missingInstall,
   packageManagerOf,
   readDependencies,
 } from './dependencies';
@@ -69,6 +72,25 @@ describe('what a start would find', () => {
   });
 });
 
+describe('what a refused hook lacked', () => {
+  it('is the install of a folder that has none, and nothing for one that has them', () => {
+    const lacks = readDependencies({ manifest, names: ['package.json', 'pnpm-lock.yaml'] });
+    const install = { folder: 'C:/work/shop', command: 'pnpm install' };
+    expect(missingInstall('C:/work/shop', lacks)).toEqual(install);
+    const has = readDependencies({ manifest, names: ['package.json', 'node_modules'] });
+    expect(missingInstall('C:/work/shop', has)).toBeNull();
+    expect(missingInstall('C:/work/shop', null)).toBeNull();
+  });
+
+  it('is read from an error that says it, and from no other', () => {
+    const install = { folder: 'C:/work/shop', command: 'npm install' };
+    expect(installOf({ output: 'x', install })).toEqual(install);
+    expect(installOf({ output: 'x' })).toBeNull();
+    expect(installOf({ install: { command: 'npm install' } })).toBeNull();
+    expect(installOf(null)).toBeNull();
+  });
+});
+
 describe('what an install came to', () => {
   const shell = { running: true, integration: true, busy: false, ended: null };
 
@@ -98,5 +120,16 @@ describe('what an install came to', () => {
     expect(installOutcome({ ...shell, integration: false }, false)).toBe('done');
     expect(installOutcome({ ...shell, running: false }, true)).toBe('failed');
     expect(installOutcome(null, false)).toBe('done');
+  });
+
+  it('ended by itself only when its command did', () => {
+    expect(endedByItself({ ...shell, ended: { exitCode: 0 } })).toBe(true);
+    expect(endedByItself({ ...shell, integration: false })).toBe(true);
+    // The terminal ended after the command had said how it went.
+    expect(endedByItself({ ...shell, running: false, ended: { exitCode: 0 } })).toBe(true);
+    // Closed, or stopped, in the middle of it.
+    expect(endedByItself({ ...shell, running: false, ended: { exitCode: null } })).toBe(false);
+    expect(endedByItself({ ...shell, running: false })).toBe(false);
+    expect(endedByItself(null)).toBe(false);
   });
 });

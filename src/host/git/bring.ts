@@ -1,5 +1,6 @@
 import { copyFile, lstat, mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { type FileMark, markOf } from './brought';
 import type { GitRunner } from './runner';
 
 /**
@@ -181,14 +182,15 @@ export async function readFolder(
  * there is removed), and new files that are not ignored come too. The copy
  * then shows them as its own uncommitted changes. The caller checks the two
  * are at one commit: on another, these files would overwrite that commit's.
- * No call of git.
+ * No call of git. `files`: each path brought, as it stood then (`brought.ts`).
  */
 export async function bringPaths(
   fromRoot: string,
   toRoot: string,
   paths: readonly string[],
   signal?: AbortSignal,
-): Promise<BroughtChanges> {
+): Promise<BroughtChanges & { readonly files: ReadonlyMap<string, FileMark | null> }> {
+  const files = new Map<string, FileMark | null>();
   let copied = 0;
   let removed = 0;
   let left = 0;
@@ -203,6 +205,7 @@ export async function bringPaths(
     if (there === null) {
       // Deleted in the folder: gone from the copy too.
       await rm(join(toRoot, path), { force: true }).catch(() => undefined);
+      files.set(path, null);
       removed++;
       continue;
     }
@@ -217,6 +220,9 @@ export async function bringPaths(
     }
     bytes += size;
     copied++;
+    // As it stands now, before anyone works in the copy: how it is told later that nobody did.
+    const mark = await markOf(join(toRoot, path));
+    if (mark !== null) files.set(path, mark);
   }
-  return { copied, removed, left };
+  return { copied, removed, left, files };
 }

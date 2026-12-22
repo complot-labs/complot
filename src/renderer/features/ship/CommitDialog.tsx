@@ -190,6 +190,12 @@ export function CommitDialog({
             <span>{onDefault ? s.onDefaultBranch(branch) : s.onBranch(branch)}</span>
           </p>
         )}
+        {plan.facts.brought === true && (
+          <p className="ship-commit-branch" data-ship="commit-brought">
+            <Icon name="folder" size={14} />
+            <span>{s.commitBrought}</span>
+          </p>
+        )}
 
         <div className="ship-commit-message" data-writing={writing || revealing ? '' : undefined}>
           <div className="ship-commit-label">

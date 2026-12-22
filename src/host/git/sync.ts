@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { RpcError } from '../../shared/rpc/errors';
 import { parseRemoteUrl } from '../hosting/remotes';
+import { hookFailed } from './commit';
 import { TailBuffer } from './process';
 import { configValue } from './repo';
 import type { GitRunner } from './runner';
@@ -56,18 +58,24 @@ export async function push(git: GitRunner, root: string, options: PushOptions): 
     `HEAD:refs/heads/${options.branch}`,
   ];
   const tail = new TailBuffer(16_000);
-  const run = (env?: Record<string, string>) =>
-    git.run({
-      cwd: root,
-      args,
-      env,
-      signal: options.signal,
-      timeoutMs: 5 * 60_000,
-      onOutput: (stream, text) => {
-        tail.push(text);
-        options.onOutput?.(stream, text);
-      },
-    });
+  const run = async (env?: Record<string, string>): Promise<void> => {
+    try {
+      await git.run({
+        cwd: root,
+        args,
+        env,
+        signal: options.signal,
+        timeoutMs: 5 * 60_000,
+        onOutput: (stream, text) => {
+          tail.push(text);
+          options.onOutput?.(stream, text);
+        },
+      });
+    } catch (error) {
+      if (await refusedByHook(git, root, error)) throw await hookFailed(root, 'push', tail.text);
+      throw error;
+    }
+  };
   try {
     await run();
     return { upstreamSet: !sameName, usedHostingCredential: false, output: tail.text };
@@ -86,6 +94,20 @@ export async function push(git: GitRunner, root: string, options: PushOptions): 
     await run(tokenHeaderEnv(token));
     return { upstreamSet: !sameName, usedHostingCredential: true, output: tail.text };
   }
+}
+
+/**
+ * Whether the repository's own `pre-push` hook stopped a push. Git says nothing of it but that
+ * refs were not pushed; when the remote refused them it names each one with a `!`.
+ */
+async function refusedByHook(git: GitRunner, root: string, error: unknown): Promise<boolean> {
+  if (!(error instanceof RpcError) || error.code !== 'git.failed') return false;
+  const said = String((error.data as { stderr?: string } | undefined)?.stderr ?? '');
+  if (!/failed to push some refs/.test(said) || /^\s*! \[/m.test(said)) return false;
+  const hook = await git
+    .text(root, ['rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-push'])
+    .catch(() => '');
+  return hook.trim() !== '' && existsSync(hook.trim());
 }
 
 function isHttpsGitHub(url: string): boolean {

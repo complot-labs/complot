@@ -449,6 +449,7 @@ export type ShipReason =
   | 'operationInProgress'
   | 'detached'
   | 'unborn'
+  | 'brought'
   | 'changesOnDefault'
   | 'changesBehindUpstream'
   | 'changesNoRemote'
@@ -485,6 +486,11 @@ export interface ShipFacts {
   readonly behind: number;
   readonly remote: string | null;
   readonly changes: ChangeTotals;
+  /**
+   * A thread's copy where nothing was done yet: every change is work that came with it from the
+   * project folder, which still has it, and its branch has no commit of its own. Absent: no.
+   */
+  readonly brought?: boolean;
   readonly conflicts: number;
   readonly operation: GitOperation | null;
   /** The ref the branch is compared with for "has work to propose", e.g. `origin/main`. */

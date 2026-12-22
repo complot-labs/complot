@@ -16,6 +16,40 @@ interface Made {
   readonly work?: Partial<ThreadWork>;
 }
 
+describe('files that only came with a thread’s copy', () => {
+  const changes = { files: 24, added: 228, removed: 111 };
+  const failed = {
+    turnId: 't',
+    state: 'done' as const,
+    failed: ['types'],
+    sentAt: null,
+  };
+
+  it('are no work to take home: the thread is on no list', () => {
+    const { ready, needs } = board({
+      theirs: { workspace: { changes: { ...changes, brought: true } } },
+      // An agent started it, and it changed nothing.
+      handed: {
+        thread: { queued: [] },
+        workspace: { changes: { ...changes, brought: true } },
+        work: { handed: true },
+      },
+      checked: { workspace: { changes: { ...changes, brought: true } }, work: { checks: failed } },
+    });
+    expect([...ready, ...needs]).toEqual([]);
+  });
+
+  it('are with the thread’s own work once it has any', () => {
+    const { ready, needs } = board({
+      edited: { workspace: { changes } },
+      committed: { workspace: { changes: { ...changes, brought: true } }, work: { ahead: 1 } },
+      handed: { thread: { queued: [] }, workspace: { changes }, work: { handed: true } },
+    });
+    expect(ready.map((line) => line.thread.id).sort()).toEqual(['committed', 'edited']);
+    expect(needs.map((line) => line.thread.id)).toEqual(['handed']);
+  });
+});
+
 const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary => ({
   repo: { host: 'github', owner: 'acme', name: 'shop' },
   number: 7,

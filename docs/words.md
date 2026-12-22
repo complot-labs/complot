@@ -230,6 +230,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | Checks (a project's own, after a turn: Checking, 1 check failed, Checks passed, Send to agent) | Verificaciones (Verificando, 1 verificación falló, Verificaciones aprobadas, Enviar al agente) | Comprobaciones; Chequeos |
 | Commit, push (the verbs) | Hacer commit, hacer push | Confirmar, empujar |
 | Merge (a pull request) | Fusionar | Mezclar |
+| From the project folder (the header's words for uncommitted files that only came with a thread's copy) | De la carpeta del proyecto | Cambios heredados |
+| Install and continue (after a hook refused without the dependencies: it installs, then does what was pressed); Always install (in every new copy) | Instalar y continuar; Instalar siempre | Instalar y reintentar |
 | Update (a tool, the app) | Actualizar | |
 | 0.178.0 available (a tool's new version, in the sidebar's Updates); Update {tool} (its row's own glyph); Update all (the group's label, with more than one) | 0.178.0 disponible; Actualizar {tool}; Actualizar todo | Nueva versión: 0.178.0 |
 | Press | Presionar | Pulsar |

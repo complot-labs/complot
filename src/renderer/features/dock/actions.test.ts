@@ -100,6 +100,28 @@ describe('a request through the seam', () => {
     expect(layout?.tabs.some((item) => item.kind === 'changes')).toBe(false);
   });
 
+  it('gives a home tab nobody opened yet what the request brings, before it is asked to start', async () => {
+    const off = registerDockKind(
+      { id: 'terminal', title: () => 'Terminal', icon: 'terminal', order: 30 },
+      {
+        Component: Nothing,
+        multiple: true,
+        route: (request, tabs) => ({
+          tabId: tabs[0]?.id ?? '',
+          remember: { sessions: [request.sessionId] },
+        }),
+      },
+      Nothing,
+    );
+    await answerRequest({ kind: 'terminal', sessionId: 'install' }, context);
+    const layout = getLayout(context.threadId);
+    expect(layout?.activeId).toBe('terminal');
+    expect(layout?.tabs.find((tab) => tab.id === 'terminal')?.state).toEqual({
+      sessions: ['install'],
+    });
+    off();
+  });
+
   it('does nothing for a request nobody here can show', async () => {
     await answerRequest({ kind: 'pull-request', number: 4 }, context);
     expect(getLayout(context.threadId)).toBeUndefined();

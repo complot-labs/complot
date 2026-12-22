@@ -1,3 +1,4 @@
+import { dependenciesOf } from '../../node/dependencies';
 import { MAX_RUNS } from '../../shared/code-groups';
 import { RpcError } from '../../shared/rpc/errors';
 import {
@@ -173,7 +174,7 @@ export default defineDomain('code', {
           p.attachments === undefined ? undefined : v.attachments(p.attachments),
         );
       },
-      dependencies: (params) => service.dependencies(folderPath(record(params).folder)),
+      dependencies: (params) => dependenciesOf(folderPath(record(params).folder)),
       pin: (params) => {
         const pinned = record(params).pinned;
         if (typeof pinned !== 'boolean') {
