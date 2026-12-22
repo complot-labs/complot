@@ -3,12 +3,11 @@
  * order, groups, titles, search. Pure functions.
  */
 import type { ThreadWorkspace } from '../../../shared/code';
-import type { PullRequestSummary } from '../../../shared/hosting';
+import { blockedReason, checksSettleIn, type PullRequestSummary } from '../../../shared/hosting';
 import { ownWords } from '../../../shared/own-words';
 import type { Project } from '../../../shared/projects';
 
 import { type Thread, waitsForPerson } from '../../../shared/sessions';
-import { nextOfSummary } from '../ship/pr/next';
 
 import type { CodeData, PullRequestGlyph, View } from './state';
 
@@ -32,19 +31,25 @@ export function attentionOf(thread: Thread, workspace: ThreadWorkspace | undefin
 }
 
 /**
- * How a pull request stands: what is left to do comes before what merely is. By the rules of its
- * own card (`ship/pr/next.ts`), so its row, its line in everything in progress and the card agree.
+ * How a pull request stands: what is left to do comes before what merely is. Ready is what the
+ * code host's own rules say (`blockedReason`): never while a check runs, nor in the first moments
+ * after a push, when there are none yet because nobody has started them.
  */
-export function pullRequestGlyph(pullRequest: PullRequestSummary): PullRequestGlyph {
+export function pullRequestGlyph(
+  pullRequest: PullRequestSummary,
+  now: number = Date.now(),
+): PullRequestGlyph {
   if (pullRequest.state === 'merged') return 'merged';
   if (pullRequest.state === 'closed') return 'closed';
-  const step = nextOfSummary(pullRequest, { plan: null, waiting: false });
-  if (step.kind === 'fix') {
-    if (step.work.conflicts) return 'conflicts';
-    return step.work.checks.length > 0 ? 'failed' : 'changes';
-  }
+  if (pullRequest.mergeable === false || pullRequest.mergeableState === 'dirty') return 'conflicts';
+  if (pullRequest.checks.state === 'failed') return 'failed';
+  if (pullRequest.reviewDecision === 'changesRequested') return 'changes';
   if (pullRequest.draft) return 'draft';
-  return step.kind === 'merge' ? 'ready' : 'open';
+  return pullRequest.mergeableState === 'clean' &&
+    blockedReason(pullRequest) === null &&
+    checksSettleIn(pullRequest, now) === 0
+    ? 'ready'
+    : 'open';
 }
 
 /** The same on its thread's line: it is not ready while the thread holds changes it lacks. */

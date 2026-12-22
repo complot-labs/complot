@@ -240,7 +240,7 @@ const SOME_REVIEW: Review = {
  */
 export function nextOfSummary(
   pull: PullRequestSummary,
-  known: Pick<NextInput, 'plan' | 'waiting'>,
+  known: Pick<NextInput, 'plan' | 'waiting' | 'now'>,
 ): NextStep {
   return nextOf({
     ...known,
@@ -263,7 +263,6 @@ export function nextOfSummary(
     sent: null,
     woken: null,
     agent: true,
-    now: Number.POSITIVE_INFINITY,
   });
 }
 

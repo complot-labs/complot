@@ -90,6 +90,7 @@ function aheadOfPull(
 function stepOf(
   workspace: ThreadWorkspace | undefined,
   work: ThreadWork | undefined,
+  now: number,
 ): NextStep | null {
   const pull = openPull(work);
   if (pull === null) return null;
@@ -98,6 +99,7 @@ function stepOf(
     plan: aheadOfPull(workspace, work, pull) ? { action: loose ? 'commitPush' : 'push' } : null,
     // A merge that waits for the checks is no other place in the list: the line itself says it.
     waiting: false,
+    now,
   });
 }
 
@@ -135,6 +137,7 @@ export function needOf(
   workspace: ThreadWorkspace | undefined,
   work: ThreadWork | undefined,
   continuing: boolean,
+  now: number,
 ): Need | null {
   const attention = attentionOf(thread, workspace);
   if (thread.archivedAt !== null || attention === 'working') return null;
@@ -150,7 +153,7 @@ export function needOf(
     checks.failed.length > 0 &&
     checks.sentAt === null;
   if (failing && mergedAt(workspace, work) === null && hasWork(workspace, work)) return 'checks';
-  const step = stepOf(workspace, work);
+  const step = stepOf(workspace, work, now);
   if (step?.kind !== 'fix') return null;
   if (step.work.conflicts) return 'pullConflicts';
   return step.work.checks.length > 0 ? 'pullChecks' : 'pullReview';
@@ -175,13 +178,13 @@ function stageOf(
   const merged = mergedAt(workspace, work);
   const today = merged !== null && merged >= startOfDay(now);
   if (thread.archivedAt !== null) return today ? { stage: 'merged', need: null } : null;
-  const need = needOf(thread, workspace, work, continuing);
+  const need = needOf(thread, workspace, work, continuing, now);
   if (need !== null) return { stage: 'needs', need };
   if (attentionOf(thread, workspace) === 'working' || continuing) {
     return { stage: 'working', need: null };
   }
   if (merged !== null) return today ? { stage: 'merged', need: null } : null;
-  const step = stepOf(workspace, work);
+  const step = stepOf(workspace, work, now);
   // What was done since is not on the code host yet: sending it comes first.
   if (step !== null) return { stage: step.kind === 'ship' ? 'ready' : 'pull', need: null };
   if (linked) {
@@ -260,7 +263,7 @@ export function boardOf(input: BoardInput): Board {
           ? thread.updatedAt
           : activityOf(thread, workspace);
     // At work the agent has it: what its pull request asked for is not offered a second time.
-    const step = stage === 'working' ? null : stepOf(workspace, work);
+    const step = stage === 'working' ? null : stepOf(workspace, work, now);
     const line: Line = { thread, workspace, work, stage, need, step, linked, at };
     if (stage === 'needs') needs.push(line);
     else if (stage === 'ready') ready.push(line);

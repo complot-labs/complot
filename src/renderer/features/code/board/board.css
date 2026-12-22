@@ -202,6 +202,9 @@
     .board-lead {
       align-self: start;
       height: var(--type-ui-line);
+      .board-hit:has(> .board-note:empty) > & {
+        align-self: center;
+      }
     }
     .board-note {
       grid-row: 2;

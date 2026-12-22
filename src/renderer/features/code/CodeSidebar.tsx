@@ -22,6 +22,7 @@ import { Keycap } from '../../ui/Keycap';
 import { List, Row } from '../../ui/Row';
 import { ScrollArea } from '../../ui/ScrollArea';
 import { SearchField } from '../../ui/SearchField';
+import { Tooltip } from '../../ui/Tooltip';
 import { shell } from '../shell';
 import './code.css';
 import {
@@ -321,27 +322,30 @@ export function CodeSidebar() {
               actions={<Keycap shortcut="code.search" />}
               onClick={startSearch}
             />
-            <Row
-              className="code-waits"
-              icon="list-checks"
-              title={s.needsYou}
-              selected={current.kind === 'board'}
-              trailing={
-                <span
-                  className="code-row-meta code-waiting"
-                  data-none={waits === 0 ? '' : undefined}
-                  role="img"
-                  aria-label={b.waitForYou(waits)}
-                >
-                  {waits}
-                </span>
-              }
-              actions={<Keycap shortcut="code.board" />}
-              onClick={() => {
-                openBoard();
-                shell.closeSidebarSheet();
-              }}
-            />
+            {/* Its number is what it is looked at for: the keys stand in the tip, never over it. */}
+            <Tooltip label={b.waitForYou(waits)} shortcut="code.board" side="right">
+              <div>
+                <Row
+                  icon="list-checks"
+                  title={s.needsYou}
+                  selected={current.kind === 'board'}
+                  trailing={
+                    <span
+                      className="code-row-meta code-waiting"
+                      data-none={waits === 0 ? '' : undefined}
+                      role="img"
+                      aria-label={b.waitForYou(waits)}
+                    >
+                      {waits}
+                    </span>
+                  }
+                  onClick={() => {
+                    openBoard();
+                    shell.closeSidebarSheet();
+                  }}
+                />
+              </div>
+            </Tooltip>
           </List>
         )}
       </div>

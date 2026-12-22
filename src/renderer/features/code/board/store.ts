@@ -168,7 +168,7 @@ export function useAsk(threadId: string, requestId: string | null): PersonReques
   return ask ?? null;
 }
 
-/** The board was opened to see what was just started, not what waits. */
+/** The board was opened to see what was just started: no question stands open over it. */
 export const boardAim = createStore(false);
 
 /** Shows everything in progress in the main area; `started`: at what works. */

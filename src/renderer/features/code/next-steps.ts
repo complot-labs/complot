@@ -7,7 +7,7 @@
  */
 import type { Suggestion } from '../../../shared/code';
 import { type Thread, waitsForPerson } from '../../../shared/sessions';
-import { activityOf, projectIdOf, pullOnLine } from './derive';
+import { activityOf, projectIdOf } from './derive';
 import type { CodeData, PullRequestGlyph } from './state';
 
 /** A pull request that has something left for the person to do. */
@@ -58,14 +58,12 @@ export function nextSteps(
   if (waits !== undefined) {
     add({ kind: waitsForPerson(waits) ? 'asks' : 'failed', threadId: waits.id });
   }
-  const standing = (id: string): PullRequestGlyph | undefined =>
-    pullOnLine(data.pullRequests.get(id), data.workspaces.get(id));
   const sent = latest((thread) => {
-    const pull = standing(thread.id);
+    const pull = data.pullRequests.get(thread.id);
     return rests(thread) && pull !== undefined && TO_DO.has(pull);
   });
   if (sent !== undefined) {
-    add({ kind: 'pull', threadId: sent.id, pull: standing(sent.id) as PullToDo });
+    add({ kind: 'pull', threadId: sent.id, pull: data.pullRequests.get(sent.id) as PullToDo });
   }
   for (let count = 0; count < MOST_CHANGED; count++) {
     const changed = latest(

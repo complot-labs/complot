@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadWorkspace } from '../../../shared/code';
-import type { PullRequestSummary } from '../../../shared/hosting';
+import { CHECKS_START_MS, type PullRequestSummary } from '../../../shared/hosting';
 import { pullOnLine, pullRequestGlyph } from './derive';
 
 const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary =>
@@ -10,6 +10,7 @@ const pull = (change: Partial<PullRequestSummary> = {}): PullRequestSummary =>
     mergeable: null,
     mergeableState: null,
     reviewDecision: null,
+    updatedAt: 0,
     checks: { state: 'none', total: 0, passed: 0, failed: 0, pending: 0 },
     ...change,
   }) as PullRequestSummary;
@@ -38,24 +39,29 @@ describe('how a pull request stands in the sidebar', () => {
     expect(pullRequestGlyph(pull({ mergeable: null, mergeableState: 'clean' }))).toBe('open');
   });
 
-  it('is not ready while its checks run, a review is due or its base went on', () => {
+  it('is not ready while a check runs, nor before the checks had time to start', () => {
     const clean = { mergeable: true, mergeableState: 'clean' } as const;
-    expect(pullRequestGlyph(pull({ ...clean, checks: checks('pending') }))).toBe('open');
     expect(pullRequestGlyph(pull({ ...clean, checks: checks('passed') }))).toBe('ready');
-    expect(pullRequestGlyph(pull({ ...clean, mergeableState: 'behind' }))).toBe('open');
+    expect(pullRequestGlyph(pull({ ...clean, checks: checks('pending') }))).toBe('open');
+    const pushed = pull({ ...clean, updatedAt: 1_000_000 });
+    expect(pullRequestGlyph(pushed, 1_005_000)).toBe('open');
+    expect(pullRequestGlyph(pushed, 1_000_000 + CHECKS_START_MS)).toBe('ready');
+    expect(pullRequestGlyph({ ...pushed, checks: checks('passed') }, 1_005_000)).toBe('ready');
   });
 
-  it('is not ready on the line of a thread that holds changes it lacks', () => {
+  it('is over once merged or closed, whatever the checks said', () => {
+    expect(pullRequestGlyph(pull({ state: 'merged', checks: checks('failed') }))).toBe('merged');
+    expect(pullRequestGlyph(pull({ state: 'closed', mergeable: false }))).toBe('closed');
+  });
+});
+
+describe('how it stands on the line of its thread', () => {
+  it('is not ready while the thread holds changes it lacks', () => {
     const holds = (files: number) =>
       ({ changes: files === 0 ? null : { files, added: 1, removed: 0 } }) as ThreadWorkspace;
     expect(pullOnLine('ready', holds(0))).toBe('ready');
     expect(pullOnLine('ready', holds(2))).toBe('open');
     expect(pullOnLine('failed', holds(2))).toBe('failed');
     expect(pullOnLine(undefined, holds(2))).toBeUndefined();
-  });
-
-  it('is over once merged or closed, whatever the checks said', () => {
-    expect(pullRequestGlyph(pull({ state: 'merged', checks: checks('failed') }))).toBe('merged');
-    expect(pullRequestGlyph(pull({ state: 'closed', mergeable: false }))).toBe('closed');
   });
 });

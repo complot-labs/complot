@@ -1,13 +1,5 @@
 import './board.css';
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type Ref,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { isBeingMade } from '../../../../shared/code';
 import { blockedReason, type PullRequestSummary } from '../../../../shared/hosting';
 import type { Language } from '../../../../shared/i18n';
@@ -16,7 +8,6 @@ import type { Project } from '../../../../shared/projects';
 import type { PersonRequest, ProviderLimits } from '../../../../shared/sessions';
 import { host } from '../../../lib/host';
 import { useLanguage, useStrings } from '../../../lib/i18n';
-import { useStore } from '../../../lib/store';
 import { Button } from '../../../ui/Button';
 import { ContextMenu } from '../../../ui/ContextMenu';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -116,24 +107,10 @@ export function BoardScreen() {
       onConnect={() => setConnecting(entry.thread.id)}
     />
   );
-  // A list was just started: what it started comes into view, wherever the rest of the board ends.
-  const working = useRef<HTMLHeadingElement>(null);
-  const aimed = useStore(boardAim);
-  const works = board.working.length > 0;
-  useEffect(() => {
-    if (!aimed || !works) return;
-    boardAim.set(false);
-    // Nothing moves while it is in view already.
-    working.current?.scrollIntoView({ block: 'nearest' });
-  }, [aimed, works]);
-  const group = (
-    label: string,
-    lines: readonly Line[],
-    trailing?: ReactNode,
-    head?: Ref<HTMLHeadingElement>,
-  ): ReactNode =>
+  useEffect(() => boardAim.set(false), []);
+  const group = (label: string, lines: readonly Line[], trailing?: ReactNode): ReactNode =>
     lines.length === 0 ? null : (
-      <Group label={label} count={lines.length} trailing={trailing} head={head}>
+      <Group label={label} count={lines.length} trailing={trailing}>
         {lines.map(line)}
       </Group>
     );
@@ -192,7 +169,7 @@ export function BoardScreen() {
               </Group>
             )}
             {group(s.pulls, board.pull)}
-            {group(s.working, board.working, undefined, working)}
+            {group(s.working, board.working)}
             <Waiting projects={projects} />
             {group(
               s.mergedToday,
@@ -246,18 +223,16 @@ function Group({
   label,
   count,
   trailing,
-  head,
   children,
 }: {
   readonly label: string;
   readonly count: number;
   readonly trailing?: ReactNode;
-  readonly head?: Ref<HTMLHeadingElement> | undefined;
   readonly children: ReactNode;
 }) {
   return (
     <section className="board-group" aria-label={label}>
-      <h2 ref={head} className="board-label">
+      <h2 className="board-label">
         <span>{label}</span>
         <span className="board-count">{count}</span>
         {trailing !== undefined && <span className="board-label-end">{trailing}</span>}
