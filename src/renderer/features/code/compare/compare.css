@@ -44,6 +44,22 @@
   }
 
   /* ── The compare screen ─────────────────────────────────────────────────── */
+  /* Where every run began, after the title and quieter than it. */
+  .code-compare-from {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+    color: var(--text-2);
+    font-size: var(--type-meta);
+    line-height: var(--type-meta-line);
+    white-space: nowrap;
+    /* The words give the line its baseline, the title's; the glyph would give its own foot. */
+    & > :last-child {
+      align-self: baseline;
+    }
+  }
   .code-compare {
     flex: 1;
     min-height: 0;
