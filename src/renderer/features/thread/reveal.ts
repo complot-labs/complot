@@ -1,69 +1,77 @@
 /**
  * The reveal buffer: text arrives from a tool in pieces, the thread shows it as an even flow.
- * Each frame shows a share of what is waiting, so a piece is spread over the frames until the
- * next one comes. How long that is, the tool says itself: the time between its pieces is
- * followed, and the flow's time constant is a part of it. A tool that writes a little every
- * few frames is shown within a few frames; one that hands over a line at a time, some eight
- * times a second, has each line spread over the wait for the next, which is what keeps it from
- * reading as eight pictures a second. No character waits longer than `maxLagMs`, and when the
- * stream ends what is left is flushed within `flushMs`.
+ *
+ * A real model hands over some forty characters every 126 ms, and one gap in ten is over a third
+ * of a second. Shown as fast as they come, each piece is on screen before the next one is there
+ * and the text stands still in between: it stutters however often it is drawn. So a piece has a
+ * moment it must be on screen by, `spreadMs` after it came, and the text goes at the slowest
+ * even speed that keeps every one of those moments: what waits is the reserve that carries it
+ * over the next gap, and it is never more than a piece's own spread behind.
+ *
+ * The spread follows the tool: its usual gap, and how far it strays from it. One that writes
+ * evenly every few milliseconds needs next to none and gets `leastMs`; one that hands over a
+ * line now and then gets up to `mostMs`, and so does a piece much bigger than its usual ones,
+ * which raises the speed softly and never lands at once. A tool that stops leaves nothing behind: its last piece is all there
+ * within the same spread, at the speed it had. When the turn ends, or the person stops it, what
+ * is left is flushed within `flushMs`.
  *
  * Pure: time comes in as an argument, lengths go out. The hook in Prose.tsx steps it on the
- * window's one pace while text is waiting, thirty-two times a second (`MOTION.textBeat`). Sixteen
- * read as a low frame rate; every frame of a fast display cost a picture for every word, up to a
- * hundred and forty a second with a tool that writes fast. Words are whole: with a model that
- * writes fifty a second, one or two come with each picture.
+ * window's one pace while text is waiting, sixty-four times a second (`MOTION.textBeat`), and
+ * draws only the beats that show a word more: with that model some twenty-seven a second.
  */
 export interface RevealOptions {
-  /** The flow's time constant is this part of the time between two pieces… */
-  readonly gapShare: number;
-  /** …and stays within these. */
-  readonly minShareMs: number;
-  readonly maxShareMs: number;
-  /** No character stays hidden longer than this while the stream runs. */
+  /** A piece is on screen this long after it came at the soonest… */
+  readonly leastMs: number;
+  /** …and this long after it at the latest, by the tool's own pace. */
+  readonly mostMs: number;
+  /** Before two pieces have said how far apart they come. */
+  readonly firstMs: number;
+  /** The spread: this many of the usual gap… */
+  readonly gaps: number;
+  /** …and this many times how far the gaps stray from it. */
+  readonly strays: number;
+  /** The speed rises to a higher one with this time constant; to a lower one it goes at once. */
+  readonly riseMs: number;
+  /** Whatever happened to the beats, no character waits longer than this. */
   readonly maxLagMs: number;
   /** After the stream ends, everything is on screen within this. */
   readonly flushMs: number;
 }
 
 /**
- * Measured on a real turn (a free model: a piece of some forty characters every 130 ms, with
- * waits of a third of a second now and then) and on a tool that writes every few
- * milliseconds: the first is on screen 80 ms after it came on average, the second 27 ms,
- * and in both a word follows the one before within 50 ms nineteen times in twenty.
+ * Chosen on the recording of a real answer (`stream.test.ts` holds what it gives): the text
+ * changes in twenty-seven pictures a second, six characters at a time; nine waits in a hundred
+ * are over 50 ms and four over 100, where the model itself had nothing to give; and a character
+ * is a quarter of a second behind the tool on average.
  */
 export const REVEAL: RevealOptions = {
-  gapShare: 0.65,
-  minShareMs: 24,
-  maxShareMs: 90,
-  maxLagMs: 250,
+  leastMs: 90,
+  mostMs: 350,
+  firstMs: 250,
+  gaps: 1.5,
+  strays: 3,
+  riseMs: 60,
+  maxLagMs: 400,
   flushMs: 120,
 };
 
-/** A frame never counts for more than this, so a stalled frame does not dump the backlog at once. */
+/** A beat never counts for more than this, so a stalled one does not dump the backlog at once. */
 const MAX_STEP_MS = 50;
-/** The first frame of a burst counts as one frame of a fast display, so a burst starts gently. */
+/** The first beat of a burst counts as half a beat, so a burst starts gently. */
 const FIRST_STEP_MS = 8;
-/**
- * What is waiting leaves at least this fast, in characters a millisecond: the share alone
- * would take the last few characters of a burst ever more slowly.
- */
-const MIN_RATE = 0.12;
-/** The time constant before two pieces have said how far apart they come. */
-const FIRST_SHARE_MS = 45;
-/** How fast the followed gap moves to a new one, and the longest wait that counts as a gap. */
-const GAP_FOLLOW = 0.25;
-const GAP_MOST_MS = 400;
-/**
- * A piece is all on screen within this many time constants: by then a twentieth of it is
- * left, and the share alone would take that ever more slowly.
- */
-const LAG_SHARES = 3;
-const LAG_LEAST_MS = 60;
+/** What is due now still takes a beat: speed is counted over at least this. */
+const LEAST_LEFT_MS = 16;
+/** How fast the followed gap and its straying move to new ones, and the longest wait that is a gap. */
+const GAP_FOLLOW = 0.125;
+const STRAY_FOLLOW = 0.25;
+const SIZE_FOLLOW = 0.125;
+const GAP_MOST_MS = 500;
 
 interface Arrival {
   readonly at: number;
   readonly total: number;
+  /** How many of the usual pieces it is worth, one at least: it gets that much more time. */
+  readonly worth: number;
 }
 
 export class RevealBuffer {
@@ -74,8 +82,13 @@ export class RevealBuffer {
   #endedAt: number | null = null;
   #lastTick: number | null = null;
   #lastArrival: number | null = null;
-  /** The time between two pieces, followed. */
+  /** The time between two pieces, followed, and how far they stray from it. */
   #gap: number | null = null;
+  #stray = 0;
+  /** The characters of a piece, followed. */
+  #size: number | null = null;
+  /** Characters a millisecond, now. */
+  #speed = 0;
 
   constructor(options: RevealOptions = REVEAL) {
     this.#options = options;
@@ -96,11 +109,11 @@ export class RevealBuffer {
     return this.shown < this.#total;
   }
 
-  /** The flow's time constant now. */
-  get shareMs(): number {
-    const { gapShare, minShareMs, maxShareMs } = this.#options;
-    if (this.#gap === null) return Math.min(maxShareMs, Math.max(minShareMs, FIRST_SHARE_MS));
-    return Math.min(maxShareMs, Math.max(minShareMs, this.#gap * gapShare));
+  /** How long after it came a piece is all on screen, by the pace of the tool so far. */
+  get spreadMs(): number {
+    const { leastMs, mostMs, firstMs, gaps, strays } = this.#options;
+    if (this.#gap === null) return firstMs;
+    return Math.min(mostMs, Math.max(leastMs, this.#gap * gaps + this.#stray * strays));
   }
 
   /** Everything received so far is shown at once (text that was already there when the thread opened). */
@@ -116,15 +129,26 @@ export class RevealBuffer {
       this.#arrivals = [];
     }
     if (total > this.#total) {
-      this.#arrivals.push({ at: now, total });
-      if (this.#lastArrival !== null) {
-        const gap = Math.min(Math.max(0, now - this.#lastArrival), GAP_MOST_MS);
-        this.#gap = this.#gap === null ? gap : this.#gap + (gap - this.#gap) * GAP_FOLLOW;
-      }
+      const size = total - this.#total;
+      const worth = Math.max(1, size / (this.#size ?? size));
+      this.#size = this.#size === null ? size : this.#size + (size - this.#size) * SIZE_FOLLOW;
+      this.#arrivals.push({ at: now, total, worth });
+      if (this.#lastArrival !== null) this.#follow(now - this.#lastArrival);
       this.#lastArrival = now;
     }
     this.#total = total;
     if (this.#endedAt !== null && total > this.shown) this.#endedAt = now;
+  }
+
+  #follow(waited: number): void {
+    const gap = Math.min(Math.max(0, waited), GAP_MOST_MS);
+    if (this.#gap === null) {
+      this.#gap = gap;
+      this.#stray = gap / 2;
+      return;
+    }
+    this.#stray += (Math.abs(gap - this.#gap) - this.#stray) * STRAY_FOLLOW;
+    this.#gap += (gap - this.#gap) * GAP_FOLLOW;
   }
 
   /** The stream ended: flush what is left. */
@@ -143,33 +167,50 @@ export class RevealBuffer {
     const backlog = this.#total - this.#shown;
     if (backlog <= 0) {
       this.#arrivals = [];
-      // At rest: the frame that shows the next burst is that burst's first.
+      // At rest: the beat that shows the next burst is that burst's first.
       this.#lastTick = null;
+      this.#speed = 0;
       return this.shown;
     }
     this.#lastTick = now;
-    const share = this.shareMs;
-    // Whatever arrived more than the allowed lag ago is on screen now: read before the step,
-    // so frames that stopped for a while (a hidden window) catch up in one.
-    const lag = Math.min(this.#options.maxLagMs, Math.max(LAG_LEAST_MS, share * LAG_SHARES));
-    const deadline = now - lag;
-    let due = 0;
-    while (due < this.#arrivals.length && (this.#arrivals[due] as Arrival).at <= deadline) due++;
     const elapsed = last === null ? FIRST_STEP_MS : Math.max(0, now - last);
     const step = Math.min(elapsed, MAX_STEP_MS);
-    let next = this.#shown;
     if (this.#endedAt !== null) {
       const left = this.#options.flushMs - (now - this.#endedAt);
-      next += left <= step ? backlog : (backlog * step) / left;
-    } else {
-      next += Math.max(step * MIN_RATE, backlog * (1 - Math.exp(-step / share)));
+      this.#shown = Math.min(
+        this.#total,
+        this.#shown + (left <= step ? backlog : (backlog * step) / left),
+      );
+      return this.shown;
     }
-    if (due > 0) {
-      next = Math.max(next, (this.#arrivals[due - 1] as Arrival).total);
-      this.#arrivals.splice(0, due);
-    }
-    this.#shown = Math.min(this.#total, next);
+    const { overdue, speed } = this.#needed(now);
+    const rises = this.#speed > 0 && speed > this.#speed;
+    this.#speed = rises
+      ? this.#speed + (speed - this.#speed) * (1 - Math.exp(-step / this.#options.riseMs))
+      : speed;
+    // What came longer ago than anything may wait is on screen now, so beats that stopped for a
+    // while (a hidden window) catch up in one.
+    this.#shown = Math.min(this.#total, Math.max(overdue, this.#shown + this.#speed * step));
     return this.shown;
+  }
+
+  /** The slowest even speed that has every waiting piece on screen by its moment. */
+  #needed(now: number): { readonly overdue: number; readonly speed: number } {
+    const spread = this.spreadMs;
+    let past = 0;
+    while ((this.#arrivals[past]?.total ?? Number.POSITIVE_INFINITY) <= this.#shown) past++;
+    this.#arrivals.splice(0, past);
+    let speed = 0;
+    let overdue = 0;
+    let by = 0;
+    for (const { at, total, worth } of this.#arrivals) {
+      // Never before the one it follows, which may be a bigger one with more time.
+      by = Math.max(by, at + Math.min(this.#options.mostMs, spread * worth));
+      const left = Math.max(LEAST_LEFT_MS, by - now);
+      speed = Math.max(speed, (total - this.#shown) / left);
+      if (at + this.#options.maxLagMs <= now) overdue = total;
+    }
+    return { overdue, speed };
   }
 }
 

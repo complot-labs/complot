@@ -16,6 +16,7 @@ import {
   tailRange,
   visibleRange,
 } from './pinning';
+import { RECORDED_PACE } from './recorded-pace';
 import { REVEAL, RevealBuffer, snapToWord, TextPictures, WordAges } from './reveal';
 
 // The parts a block can hold reach for the window's bridge when they load; none is used here.
@@ -63,6 +64,19 @@ function lags(
   }
   return out;
 }
+
+/** The recording as arrivals, gathered as the host sends them: a batch at once, the next no sooner than 33 ms after. */
+const RECORDED: readonly (readonly [number, number])[] = (() => {
+  const out: [number, number][] = [];
+  let at = 0;
+  for (const [waited, characters] of RECORDED_PACE) {
+    at += waited;
+    const last = out.at(-1);
+    if (last !== undefined && at <= last[0]) last[1] += characters;
+    else out.push([last === undefined ? at : Math.max(at, last[0] + 33), characters]);
+  }
+  return out;
+})();
 
 describe('RevealBuffer', () => {
   it('keeps the lag of a steady stream under the limit', () => {
@@ -132,72 +146,82 @@ describe('RevealBuffer', () => {
     expect(buffer.pending).toBe(false);
   });
 
-  it('holds at the rate of any display: 165, 120 and 60 pictures a second', () => {
-    // A tool that writes: batches of about seventy characters, some sixteen times a second.
-    const steady = Array.from({ length: 60 }, (_, index) => [index * 62, 70] as const);
-    for (const frame of [1000 / 165, 1000 / 120, 1000 / 60]) {
-      const trace = play(steady, 60 * 62, frame);
-      const waited = lags(steady, trace);
-      expect(Math.max(...waited)).toBeLessThanOrEqual(REVEAL.maxLagMs + frame);
-      // On average a character waits less than the time to the next batch.
-      const mean = waited.reduce((sum, lag) => sum + lag, 0) / waited.length;
-      expect(mean).toBeLessThan(62);
-      // The text grows in most pictures while it streams: it flows, it does not step.
-      const during = trace.filter((entry) => entry.at > 200 && entry.at < 60 * 62);
-      const grew = during.filter((entry, index) => {
-        const before = during[index - 1];
-        return before !== undefined && entry.shown > before.shown;
-      });
+  it('waits no longer than it needs behind a tool that writes evenly', () => {
+    const mean = (all: readonly number[]): number =>
+      all.reduce((sum, lag) => sum + lag, 0) / all.length;
+    // Seventy characters sixteen times a second; nineteen every 47 ms; forty every 130 ms.
+    for (const [every, characters, behind] of [
+      [62, 70, 90],
+      [47, 19, 90],
+      [130, 40, 190],
+    ] as const) {
+      const arrivals = Array.from(
+        { length: 60 },
+        (_, index) => [index * every, characters] as const,
+      );
+      const trace = play(arrivals, 60 * every, MOTION.textBeat);
+      expect(mean(lags(arrivals, trace).slice(characters * 10))).toBeLessThan(behind);
+      // And the text grows in every beat but a few: it flows, it does not step.
+      const during = trace.filter((entry) => entry.at > 500 && entry.at < 60 * every);
+      const grew = during.filter((entry, index) => entry.shown > (during[index - 1]?.shown ?? 0));
       expect(grew.length / during.length).toBeGreaterThan(0.9);
     }
   });
 
-  it('shows a tool that writes every few frames within a few frames', () => {
-    // Twenty characters every 47 ms: what the host hands over of a tool that writes fast.
-    const fast = Array.from({ length: 80 }, (_, index) => [index * 47, 19] as const);
-    const frame = 1000 / 165;
-    const trace = play(fast, 80 * 47, frame);
-    const waited = lags(fast, trace);
-    const mean = waited.reduce((sum, lag) => sum + lag, 0) / waited.length;
-    expect(mean).toBeLessThan(40);
-    // Once the pace is known nothing waits long: the time constant came down to the least.
-    const settled = lags(fast, trace).slice(19 * 20);
-    expect(Math.max(...settled)).toBeLessThan(100);
-  });
-
-  it('spreads the pieces of a tool that writes a line at a time over the wait for the next', () => {
-    // Forty characters every 130 ms: a real free model, as measured.
-    const lines = Array.from({ length: 40 }, (_, index) => [index * 130, 40] as const);
-    const frame = 1000 / 165;
-    const trace = play(lines, 40 * 130, frame);
-    const waited = lags(lines, trace);
-    const mean = waited.reduce((sum, lag) => sum + lag, 0) / waited.length;
-    // Less than the wait for the next piece, and less than the quarter second nothing may wait.
-    expect(mean).toBeLessThan(100);
-    expect(Math.max(...waited)).toBeLessThanOrEqual(REVEAL.maxLagMs + frame);
-    // The flow does not stop between two pieces, and no picture shows a whole word at once.
-    const during = trace.filter((entry) => entry.at > 500 && entry.at < 40 * 130);
-    const steps = during
-      .slice(1)
-      .map((entry, index) => entry.shown - (during[index] as { shown: number }).shown);
-    expect(steps.filter((step) => step > 0).length / steps.length).toBeGreaterThan(0.9);
-    expect(Math.max(...steps)).toBeLessThanOrEqual(6);
-  });
-
-  it('follows the pace it is given: the time constant is a part of the gap, within its limits', () => {
+  it('spreads a piece by the pace of the tool, within its limits', () => {
     const buffer = new RevealBuffer();
     buffer.push(10, 0);
-    const first = buffer.shareMs;
-    for (let index = 1; index <= 40; index++) buffer.push(10 + index * 10, index * 20);
-    expect(buffer.shareMs).toBe(REVEAL.minShareMs);
-    for (let index = 1; index <= 40; index++) buffer.push(410 + index * 10, 800 + index * 100);
-    expect(buffer.shareMs).toBeCloseTo(100 * REVEAL.gapShare, 0);
-    // A long silence is not a pace: it counts for no more than a slow piece.
-    buffer.push(2000, 60_000);
-    for (let index = 1; index <= 40; index++) buffer.push(2000 + index, 60_000 + index * 3000);
-    expect(buffer.shareMs).toBe(REVEAL.maxShareMs);
-    expect(first).toBeGreaterThanOrEqual(REVEAL.minShareMs);
-    expect(first).toBeLessThanOrEqual(REVEAL.maxShareMs);
+    expect(buffer.spreadMs).toBe(REVEAL.firstMs);
+    // Evenly, every 20 ms: next to nothing to bridge.
+    for (let index = 1; index <= 60; index++) buffer.push(10 + index * 10, index * 20);
+    expect(buffer.spreadMs).toBe(REVEAL.leastMs);
+    // Evenly, every 130 ms.
+    for (let index = 1; index <= 60; index++) buffer.push(610 + index * 10, 1200 + index * 130);
+    expect(buffer.spreadMs).toBeCloseTo(130 * REVEAL.gaps, -1);
+    // The same pace on average, now and then a long wait: it needs the whole reserve.
+    let at = 9000;
+    for (let index = 1; index <= 40; index++) {
+      at += index % 4 === 0 ? 350 : 60;
+      buffer.push(1210 + index * 10, at);
+    }
+    expect(buffer.spreadMs).toBe(REVEAL.mostMs);
+  });
+
+  it('never lands a big piece at once, and speeds up softly for it', () => {
+    const arrivals = [
+      ...Array.from({ length: 12 }, (_, index) => [index * 130, 40] as const),
+      [1560, 600] as const,
+    ];
+    const trace = play(arrivals, 4000, MOTION.textBeat);
+    const steps = trace.map((entry, index) => entry.shown - (trace[index - 1]?.shown ?? 0));
+    // Fifteen times its usual piece: it gets the whole spread, some thirty characters a beat.
+    expect(Math.max(...steps)).toBeLessThanOrEqual(40);
+    // And no beat takes more than six characters above the one before.
+    const rises = steps.map((step, index) => step - (steps[index - 1] ?? step));
+    expect(Math.max(...rises.slice(10))).toBeLessThanOrEqual(6);
+    const done = trace.find((entry) => entry.shown === 1080);
+    expect((done as { at: number }).at - 1560).toBeLessThanOrEqual(REVEAL.mostMs + 16);
+  });
+
+  it('does not crawl: what a tool leaves when it stops writing is there within the spread', () => {
+    for (const left of [3, 40, 600]) {
+      const arrivals = [
+        ...Array.from({ length: 20 }, (_, index) => [index * 130, 40] as const),
+        [2600, left] as const,
+      ];
+      const trace = play(arrivals, 9000, MOTION.textBeat);
+      const done = trace.find((entry) => entry.shown === 800 + left);
+      expect((done as { at: number }).at - 2600).toBeLessThanOrEqual(REVEAL.mostMs + 16);
+    }
+  });
+
+  it('shows the rest at once when the turn ends or is stopped, whatever waits', () => {
+    // A piece that has just come, and the end of the turn 30 ms after it.
+    const arrivals = RECORDED.slice(0, 40);
+    const last = (arrivals.at(-1) as readonly [number, number])[0];
+    const trace = play([...arrivals, [last + 1, 500]], last + 31, MOTION.textBeat);
+    const done = trace.find((entry) => entry.shown === entry.total && entry.at > last + 31);
+    expect((done as { at: number }).at - (last + 31)).toBeLessThanOrEqual(150);
   });
 
   it('never shows a batch in one picture on a fast display', () => {
@@ -216,13 +240,6 @@ describe('RevealBuffer', () => {
     // A second of nothing, then a hundred characters at once.
     buffer.push(140, 1600);
     expect(buffer.tick(1606) - 40).toBeLessThan(25);
-  });
-
-  it('lets the last characters of a burst out at a steady rate, not ever more slowly', () => {
-    const frame = 1000 / 165;
-    const trace = play([[0, 6]], 2000, frame);
-    const done = trace.find((entry) => entry.shown === 6);
-    expect((done as { at: number }).at).toBeLessThanOrEqual(60);
   });
 });
 
@@ -295,22 +312,44 @@ function write(text: string, arrivals: readonly (readonly [number, number])[]) {
   return { drawn, seconds: (arrivals.at(-1)?.[0] ?? 0) / 1000 };
 }
 
-describe('what an answer costs while it is written', () => {
+describe('an answer while it is written', () => {
   const answer =
-    'the total is the sum of every line and the discount is applied once at the end '.repeat(30);
-  /** A real model as measured, and a tool that writes fast: forty characters every 130 ms, seventy every 62. */
-  const real = Array.from({ length: 24 }, (_, index) => [index * 130, 40] as const);
-  const fast = Array.from({ length: 24 }, (_, index) => [index * 62, 70] as const);
-  const written = { real: write(answer, real), fast: write(answer, fast) };
+    'the total is the sum of every line and the discount is applied once at the end '.repeat(60);
+  const written = write(answer, RECORDED);
+  /** A tool that writes fast: seventy characters every 62 ms. */
+  const fast = write(
+    answer,
+    Array.from({ length: 24 }, (_, index) => [index * 62, 70] as const),
+  );
+  const growth = ({ drawn, seconds }: typeof written) =>
+    drawn.filter(({ at, text }, index) => at <= seconds * 1000 && text !== drawn[index - 1]?.text);
 
-  it('asks for thirty-two pictures a second at most, however fast the tool writes', () => {
-    for (const { drawn, seconds } of [written.real, written.fast]) {
-      const during = drawn.filter(({ at }) => at <= seconds * 1000);
-      expect(during.length / seconds).toBeLessThanOrEqual(32.5);
-      // It flows: the text grows in nearly every one of them.
-      const grew = during.filter(({ text }, index) => text !== during[index - 1]?.text);
-      expect(grew.length / during.length).toBeGreaterThan(0.9);
-    }
+  it('flows evenly at the pace a real model wrote', () => {
+    const grew = growth(written);
+    const waits = grew.slice(1).map(({ at }, index) => at - (grew[index] as { at: number }).at);
+    const over = (ms: number): number =>
+      Math.round((100 * waits.filter((wait) => wait > ms).length) / waits.length);
+    // Before the reserve, each piece shown in some 120 ms: 23, 9 and 5 in a hundred.
+    expect(over(50)).toBeLessThanOrEqual(12);
+    expect(over(100)).toBeLessThanOrEqual(6);
+    expect(over(200)).toBeLessThanOrEqual(3);
+    // Sixteen pictures a second then, ten characters at a time.
+    expect(grew.length / written.seconds).toBeGreaterThanOrEqual(25);
+    const sizes = grew
+      .slice(1)
+      .map(({ text }, index) => text.length - (grew[index]?.text.length ?? 0));
+    expect(sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)]).toBeLessThanOrEqual(7);
+    // Nothing is more than its spread behind the tool.
+    const trace = play(RECORDED, RECORDED.at(-1)?.[0] ?? 0, MOTION.textBeat);
+    expect(Math.max(...lags(RECORDED, trace))).toBeLessThanOrEqual(REVEAL.mostMs + 16);
+  });
+
+  it('draws only what shows a word more, and never over the beat', () => {
+    const during = written.drawn.filter(({ at }) => at <= written.seconds * 1000);
+    // The rest are a word's change of ink while no other comes.
+    expect(during.length / written.seconds).toBeLessThanOrEqual(36);
+    expect(growth(written).length / during.length).toBeGreaterThan(0.75);
+    expect(growth(fast).length / fast.seconds).toBeLessThanOrEqual(1000 / MOTION.textBeat + 1);
     // The working sign's pictures fall on the same beats, and so does each change of a word's ink.
     expect(INDICATOR_FRAME_MS % MOTION.textBeat).toBe(0);
     expect(MOTION.wordInk % MOTION.textBeat).toBe(0);
@@ -318,17 +357,39 @@ describe('what an answer costs while it is written', () => {
 
   // That their ink is no animation is held with the other rules of motion (motion-tokens.test.ts).
   it('has a few words in a lighter ink at once, the newest', () => {
-    const most = ({ drawn }: ReturnType<typeof write>): number =>
+    const most = ({ drawn }: typeof written): number =>
       Math.max(...drawn.map(({ words }) => words.length));
-    // Some 55 words a second, and some 230.
-    expect(most(written.real)).toBeLessThanOrEqual(10);
-    expect(most(written.fast)).toBeLessThanOrEqual(40);
+    expect(most(written)).toBeLessThanOrEqual(24);
+    expect(most(fast)).toBeLessThanOrEqual(45);
+  });
+
+  it('grows a list, code and a table a few characters at a time, as it does prose', () => {
+    // The flow is of the answer as it was written: what the characters mean does not change it.
+    const rows = Array.from({ length: 12 }, (_, row) => `| place ${row} | each line |`).join('\n');
+    const source = `- round once at the end\n- keep integer cents\n\n\`\`\`ts\nconst total = lines.reduce(sum, 0);\nreturn round(total);\n\`\`\`\n\n| Where | Rounds |\n| --- | --- |\n${rows}\n`;
+    const buffer = new RevealBuffer();
+    const sizes: number[] = [];
+    let shown = 0;
+    let next = 0;
+    let total = 0;
+    for (let now = 0; shown < source.length && now < 60_000; now += MOTION.textBeat) {
+      for (; next < RECORDED.length && (RECORDED[next]?.[0] ?? 0) <= now; next++) {
+        total = Math.min(source.length, total + (RECORDED[next]?.[1] ?? 0));
+        buffer.push(total, now);
+      }
+      const cut = snapToWord(source, Math.min(buffer.tick(now), total));
+      if (cut > shown) sizes.push(cut - shown);
+      shown = Math.max(shown, cut);
+    }
+    expect(shown).toBe(source.length);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(24);
   });
 
   it('draws two pictures more once nothing comes, and then none', () => {
     const { drawn } = write(answer, [[0, 20]]);
     const grew = drawn.filter(({ text }, index) => text !== drawn[index - 1]?.text);
-    expect(drawn.length - grew.length).toBe(2);
+    // One while its last word was still to come, two that settle it.
+    expect(drawn.length - grew.length).toBeLessThanOrEqual(3);
     expect(drawn.at(-1)?.words).toEqual([]);
     const last = drawn.at(-1)?.at ?? 0;
     expect(last - (grew.at(-1)?.at ?? 0)).toBe(2 * MOTION.wordInk);
