@@ -599,11 +599,12 @@ interface Proc {
 }
 
 function allProcesses(): Proc[] {
-  const raw = JSON.parse(
-    powershell(
-      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize,PrivatePageCount,@{n='Created';e={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 } }} | ConvertTo-Json -Compress",
-    ),
-  ) as {
+  const listed = powershell(
+    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize,PrivatePageCount,@{n='Created';e={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 } }} | ConvertTo-Json -Compress",
+  );
+  // A command line of any program may hold control characters, which PowerShell writes as they are.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: those are what is taken out.
+  const raw = JSON.parse(listed.replaceAll(/[\u0000-\u001f]/g, ' ')) as {
     ProcessId: number;
     ParentProcessId: number;
     Name: string | null;
