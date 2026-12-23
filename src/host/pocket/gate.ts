@@ -911,6 +911,7 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
   'pocket.endInvite': OWNER,
   'pocket.answer': OWNER,
   'pocket.remove': OWNER,
+  'pocket.awake': SYSTEM,
   'pocket.look': {
     ...read('How the page is drawn: the few settings it needs, to read'),
     here: (_params, visit) => visit.phone.look(),
@@ -1084,6 +1085,7 @@ export const TOPICS: { readonly [E in EventName<Contract>]: Told | Closed } = {
   'desk.removed': follows('desk.list'),
   'desk.toolsChanged': follows('desk.tools'),
   'pocket.changed': OWNER,
+  'pocket.awakeChanged': SYSTEM,
   'pocket.lookChanged': follows('pocket.look'),
 };
 

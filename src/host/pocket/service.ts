@@ -23,6 +23,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import type { PeerInfo } from '../../shared/rpc/spec';
 import type { Thread } from '../../shared/sessions';
 import type { SettingKey } from '../../shared/settings';
+import type { BusyTracker } from '../kernel/busy';
 import type { KernelDoor } from '../kernel/domain';
 import { checkAccess } from '../sessions/media/access';
 import { mediaRoot } from '../sessions/media/store';
@@ -33,6 +34,7 @@ import {
   type KeyOwner,
   type Pairing,
   type ServedFile,
+  type SmallPicture,
   type Waited,
 } from './door';
 import { gateOf, keeps } from './gate';
@@ -60,6 +62,8 @@ const LOOK: Readonly<Record<keyof PocketLook, SettingKey>> = {
   defaultBranch: 'ship.defaultBranch',
 };
 
+/** A phone that was let in comes for its key within this. */
+const KEY_MS = 60_000;
 /** Sockets of one phone at once: its page, its icon, and one on its way out. */
 const LINES = 3;
 /** A code in an icon that was not opened yet. */
@@ -90,11 +94,12 @@ export interface PocketOptions {
   readonly settings: SettingsStore;
   readonly kernel: KernelDoor;
   readonly notify: NotifyService;
+  readonly busy: Pick<BusyTracker, 'count' | 'onChange'>;
   readonly road: Road;
   readonly sealer: Sealer;
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
   /** A small picture of a file, by the system; null when it cannot. */
-  readonly small: (path: string, width: number) => Promise<Buffer | null>;
+  readonly small: (path: string, width: number) => Promise<SmallPicture | null>;
   /** Only in development and tests: the address is this one, and there is no road. */
   readonly address?: string;
   readonly now?: () => number;
@@ -117,6 +122,7 @@ interface Asking {
   /** The key the last answer carried: another is given while nothing used it. */
   keyHash: string | null;
   readonly heard: Set<() => void>;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 interface Line {
@@ -140,13 +146,16 @@ export class PocketService implements Behind {
   #door: Door | null = null;
   #road: PocketRoad | null = null;
   #invite: Invite | null = null;
+  /** The phone that waits for the person's answer. */
   #asking: Asking | null = null;
-  #askTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Those that have it, until their key is seen in use. */
+  readonly #answered = new Set<Asking>();
   #follow: ReturnType<typeof setTimeout> | undefined;
   #pusher: Promise<Pusher> | null = null;
   #signer: Promise<Signer> | null = null;
   #turn: Promise<unknown> = Promise.resolve();
   #nextLine = 1;
+  #awake = false;
   #stopped = false;
 
   constructor(options: PocketOptions) {
@@ -177,25 +186,32 @@ export class PocketService implements Behind {
     });
   }
 
-  /** What was on is on again, once the window shows. */
-  start(): void {
-    const { store, settings, notify } = this.#o;
-    store.forgetIdle(this.#now() - POCKET_LIMITS.idleMs);
+  /** Hears what a phone is told of. */
+  listen(): void {
+    const { settings, notify, busy } = this.#o;
     this.#offs.push(
+      busy.onChange(() => this.#tellAwake()),
       settings.subscribe((change) => {
         if (Object.values(LOOK).includes(change.key)) this.#o.emit('lookChanged', this.look());
       }),
     );
     const off = notify.onRaised?.((request) => this.#notices.raise(request));
     if (off !== undefined) this.#offs.push(off);
-    if (store.kept('on') === '1') void this.#one(() => this.#open());
+  }
+
+  /** What was on is on again, once the window shows. */
+  start(): void {
+    const { store } = this.#o;
+    store.forgetIdle(this.#now() - POCKET_LIMITS.idleMs);
+    if (store.kept('on') === '1') void this.#one(() => this.#open()).catch(() => undefined);
   }
 
   async stop(): Promise<void> {
     this.#stopped = true;
     for (const off of this.#offs.splice(0)) off();
     clearTimeout(this.#follow);
-    clearTimeout(this.#askTimer);
+    if (this.#asking !== null) this.#end(this.#asking);
+    for (const asking of [...this.#answered]) clearTimeout(asking.timer);
     this.#notices.stop();
     // What was made in Tailscale stays: the address leads here again when the app is back.
     await this.#close();
@@ -214,7 +230,7 @@ export class PocketService implements Behind {
         here: this.#here(phone.id),
         notified: pushes.some((push) => push.phoneId === phone.id),
       })),
-      asking: this.#asking?.answer === 'waiting' ? this.#asking.ask : null,
+      asking: this.#asking?.ask ?? null,
       toldPublicName: store.kept('told') === '1',
     };
   }
@@ -284,11 +300,7 @@ export class PocketService implements Behind {
 
   answer(id: string, letIn: boolean): PocketState {
     const asking = this.#asking;
-    if (asking === null || asking.ask.id !== id || asking.answer !== 'waiting') {
-      throw new RpcError('pocket.not_found', 'That phone no longer waits');
-    }
-    if (this.#now() > asking.until) {
-      this.#endAsking();
+    if (asking === null || asking.ask.id !== id || this.#now() > asking.until) {
       throw new RpcError('pocket.not_found', 'That phone no longer waits');
     }
     if (letIn) {
@@ -306,11 +318,13 @@ export class PocketService implements Behind {
       this.#o.log.info('a phone was let in', { phone: asking.phoneId, kind });
     }
     asking.answer = letIn ? 'yes' : 'no';
+    this.#asking = null;
+    this.#answered.add(asking);
+    clearTimeout(asking.timer);
+    // The phone comes for its key within this, or it lost its way: then it is not paired.
+    asking.timer = setTimeout(() => this.#end(asking), KEY_MS);
+    asking.timer.unref();
     for (const tell of [...asking.heard]) tell();
-    clearTimeout(this.#askTimer);
-    // The phone asks for its key within this, or it lost its way: then it is not paired.
-    this.#askTimer = setTimeout(() => this.#endAsking(), 60_000);
-    this.#askTimer.unref();
     this.#changed();
     return this.state();
   }
@@ -318,6 +332,12 @@ export class PocketService implements Behind {
   remove(phoneId: string): PocketState {
     if (this.#o.store.phone(phoneId) !== null) this.#remove(phoneId);
     return this.state();
+  }
+
+  /** Someone may be waiting on their phone for what works now. */
+  awake(): boolean {
+    const { store, busy } = this.#o;
+    return busy.count > 0 && store.kept('on') === '1' && store.phones().length > 0;
   }
 
   // -------------------------------------------------------- behind the door
@@ -358,7 +378,7 @@ export class PocketService implements Behind {
     this.#invite = null;
     const ticket = newKey();
     const ask: PocketAsk = { id: newId(), name, kind, number: newNumber() };
-    this.#asking = {
+    const asking: Asking = {
       ask,
       ticketHash: hashOf(ticket),
       until: invite.until,
@@ -366,17 +386,20 @@ export class PocketService implements Behind {
       phoneId: null,
       keyHash: null,
       heard: new Set(),
+      timer: setTimeout(() => this.#end(asking), invite.until - this.#now()),
     };
-    clearTimeout(this.#askTimer);
-    this.#askTimer = setTimeout(() => this.#endAsking(), invite.until - this.#now());
-    this.#askTimer.unref();
+    asking.timer?.unref();
+    this.#asking = asking;
     this.#changed();
     return { ticket, number: ask.number };
   }
 
   async wait(ticket: string, signal: AbortSignal): Promise<Waited | null> {
-    const asking = this.#asking;
-    if (asking === null || !sameHash(hashOf(ticket), asking.ticketHash)) return null;
+    const hash = hashOf(ticket);
+    const asking = [this.#asking, ...this.#answered].find(
+      (one) => one !== null && sameHash(hash, one.ticketHash),
+    );
+    if (asking == null) return null;
     if (asking.answer === 'waiting') {
       await new Promise<void>((resolve) => {
         const done = (): void => {
@@ -388,10 +411,10 @@ export class PocketService implements Behind {
         signal.addEventListener('abort', done);
       });
     }
-    if (this.#asking !== asking) return null;
-    if (asking.answer === 'waiting') return { state: 'asking' };
-    if (asking.answer === 'no' || asking.phoneId === null) {
-      this.#endAsking();
+    if (this.#asking === asking) return { state: 'asking' };
+    if (!this.#answered.has(asking)) return null;
+    if (asking.answer !== 'yes' || asking.phoneId === null) {
+      this.#end(asking);
       return null;
     }
     const { store } = this.#o;
@@ -476,7 +499,7 @@ export class PocketService implements Behind {
     }
     const small = await this.#o.small(found.path, thumbWidth(named.width)).catch(() => null);
     if (small === null) return found.kind === 'image' ? served : null;
-    return { ...served, mime: 'image/jpeg', small };
+    return { ...served, mime: small.mime, small: small.bytes };
   }
 
   connect(owner: KeyOwner, socket: WebSocket): void {
@@ -530,6 +553,8 @@ export class PocketService implements Behind {
     this.#road = { step: 'public', detail: null, address: null };
     this.#endLines(CLOSED.off);
     this.#changed();
+    // Read again: what was made there is taken back while it is public.
+    if (this.#o.address === undefined) void this.refresh().catch(() => undefined);
   }
 
   // -------------------------------------------------------- what is told on
@@ -664,17 +689,16 @@ export class PocketService implements Behind {
 
   #forgetInvite(): void {
     this.#invite = null;
-    if (this.#asking?.answer === 'waiting') this.#endAsking();
+    if (this.#asking !== null) this.#end(this.#asking);
   }
 
-  /** The question is over: whoever waited on it hears no. */
-  #endAsking(): void {
-    const asking = this.#asking;
-    if (asking === null) return;
-    clearTimeout(this.#askTimer);
-    this.#asking = null;
+  /** A question is over: whoever still waits on it hears no. */
+  #end(asking: Asking): void {
+    clearTimeout(asking.timer);
+    if (this.#asking === asking) this.#asking = null;
+    this.#answered.delete(asking);
     const { store } = this.#o;
-    // Let in, and it never came for its key.
+    // Let in, and it never came for its key, or never used it.
     if (asking.phoneId !== null && store.key(asking.keyHash ?? '')?.usedAt == null) {
       store.removePhone(asking.phoneId);
     }
@@ -685,6 +709,9 @@ export class PocketService implements Behind {
   #remove(phoneId: string): void {
     this.#o.store.removePhone(phoneId);
     this.#endLines(CLOSED.removed, phoneId);
+    for (const asking of [...this.#answered]) {
+      if (asking.phoneId === phoneId) this.#end(asking);
+    }
     this.#operations.delete(phoneId);
     this.#seen.delete(phoneId);
     for (const key of [...this.#files.keys()]) {
@@ -727,6 +754,14 @@ export class PocketService implements Behind {
 
   #changed(): void {
     this.#o.emit('changed', this.state());
+    this.#tellAwake();
+  }
+
+  #tellAwake(): void {
+    const awake = this.awake();
+    if (awake === this.#awake || this.#stopped) return;
+    this.#awake = awake;
+    this.#o.emit('awakeChanged', awake);
   }
 
   #one<T>(work: () => Promise<T>): Promise<T> {
