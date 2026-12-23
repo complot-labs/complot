@@ -64,11 +64,17 @@ export function follow(target: NotifyTarget): void {
 export function App() {
   useAppearance();
   const cover = useCover();
+  const { status } = useRoad();
+  // The computer went away for a moment: what was on the screen is still there when it is back.
+  const seen = useRef(false);
+  if (cover === null) seen.current = true;
+  const here = seen.current && status === 'away';
   useEffect(() => road.onTarget(follow), []);
   useGone();
   return (
     <div className="pk">
-      {cover ?? <Page />}
+      {(cover === null || here) && <Page />}
+      {cover !== null && <div className="pk-away">{cover}</div>}
       <QuestionSheet />
       <Toast />
     </div>
@@ -105,7 +111,7 @@ function Tabs({
   const { tab } = useNav();
   const data = useNow();
   const { name, status } = useRoad();
-  const waits = data.lists.needs.length;
+  const waits = data.ready ? data.lists.needs.length : 0;
   const scroller = useRef<HTMLDivElement>(null);
   return (
     <>

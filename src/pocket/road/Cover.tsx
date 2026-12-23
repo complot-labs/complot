@@ -88,6 +88,15 @@ export function useCover(): ReactNode {
           )}
         </Whole>
       );
+    case 'connecting':
+      // This phone never saw the computer yet: there is nothing of it to show meanwhile.
+      return lastSeen === null ? (
+        <Whole mark={<AppMark size={48} />} title={s.connectTo(computer)} body={s.connecting}>
+          <small>
+            <WorkingIndicator size={14} pattern="think" />
+          </small>
+        </Whole>
+      ) : null;
     default:
       return null;
   }

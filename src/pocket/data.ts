@@ -17,6 +17,9 @@ const PAGE = 40;
 
 const attention = createStore<readonly AttentionItem[]>([]);
 export const useAttention = (): readonly AttentionItem[] => useStore(attention);
+/** What waits in Agents was read once, or could not be. */
+const asked = createStore(false);
+export const useAttentionRead = (): boolean => useStore(asked);
 
 const letters = createStore<ReadonlyMap<string, ReplyDraft>>(new Map());
 /** The letters the agents prepared, by their id. */
@@ -44,7 +47,8 @@ export function followComputer(): void {
     host
       .call('agents.attention')
       .then(({ items }) => attention.set(items))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => asked.set(true));
     host
       .call('agents.drafts', { limit: LETTERS })
       .then((drafts) => letters.set(new Map(drafts.map((draft) => [draft.id, draft]))))

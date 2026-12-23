@@ -36,6 +36,8 @@ const THREADS: readonly (readonly [project: number, message: string])[] = [
 ];
 
 export async function seed(client: RpcClient<Contract>, dataDir: string): Promise<void> {
+  // A folder kept from another time has it all already.
+  if ((await client.call('projects.list')).length > 0) return;
   const projects: string[] = [];
   for (const name of ['storefront', 'billing-api', 'data-pipeline']) {
     const folder = join(dataDir, 'projects', name);

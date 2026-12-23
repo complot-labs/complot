@@ -15,7 +15,7 @@ import { Icon } from '../../renderer/ui/Icon';
 import { Skeleton } from '../../renderer/ui/Skeleton';
 import { requestStands, type Thread } from '../../shared/sessions';
 import { AgentAsk } from '../agents/AgentAsk';
-import { useAttention } from '../data';
+import { useAttention, useAttentionRead } from '../data';
 import { open } from '../nav';
 import { Ask } from '../parts/Ask';
 import { Mark, Entry as Row, Wide } from '../parts/bits';
@@ -29,6 +29,7 @@ import { stepWords } from './words';
 /** An answered card says what goes on now for this long, then gives its place back. */
 const TOOK_MS = 1700;
 const GIVES_MS = 340;
+const LATE_MS = 1200;
 /** Conversations of this many are read ahead of a press. */
 const READ_AHEAD = 6;
 
@@ -39,6 +40,18 @@ export const projectName = (data: CodeData, thread: Thread): string | null => {
   const id = projectIdOf(thread, data.workspaces.get(thread.id));
   return data.projects.find((project) => project.id === id)?.name ?? null;
 };
+
+/** The first list is drawn once and whole; one of its parts that is late is not waited for long. */
+function useWhole(first: boolean, rest: boolean): boolean {
+  const [whole, setWhole] = useState(first && rest);
+  useEffect(() => {
+    if (whole || !first) return;
+    if (rest) return setWhole(true);
+    const timer = setTimeout(() => setWhole(true), LATE_MS);
+    return () => clearTimeout(timer);
+  }, [whole, first, rest]);
+  return whole;
+}
 
 /** What waits, what works and what is done, of the three stores, with the count of the first. */
 export function useNow() {
@@ -51,7 +64,9 @@ export function useNow() {
     () => nowLists(code, desk, agents, attention, since.current),
     [code, desk, agents, attention],
   );
-  return { code, desk, agents, lists, ready: code.ready };
+  const read = useAttentionRead();
+  const ready = useWhole(code.ready, desk.ready && read);
+  return { code, desk, agents, lists, ready };
 }
 
 type NowData = ReturnType<typeof useNow>;
@@ -67,14 +82,16 @@ export function Now({ data }: { readonly data: NowData }) {
   const waits = lists.needs.length;
   const ahead = [...lists.needs, ...lists.working].slice(0, READ_AHEAD).map((entry) => entry.key);
   const reads = new Set(ahead);
+  // Its lists come in pieces: what is drawn first is whole, or it says that it is on its way.
+  if (!ready) return <Waiting />;
   return (
     <>
+      <Hint />
       <h2>
         {s.needsYou}
         {waits > 0 && <em>{waits}</em>}
       </h2>
-      {!ready && <Waiting />}
-      {ready && shown.length === 0 && <p className="pk-none">{s.nothingWaits}</p>}
+      {shown.length === 0 && <p className="pk-none">{s.nothingWaits}</p>}
       {shown.map(({ entry, took }) => (
         <div key={entry.key} className="pk-slot" data-gone={took === 'gone' ? '' : undefined}>
           <NeedsCard
@@ -85,7 +102,6 @@ export function Now({ data }: { readonly data: NowData }) {
           />
         </div>
       ))}
-      <Hint />
       <Section title={s.working} entries={rows(lists.working)} data={data} reads={reads} />
       <Section title={s.done} entries={rows(lists.done)} data={data} reads={reads} />
     </>

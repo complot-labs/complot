@@ -203,7 +203,12 @@ export function Box({ draftKey, hint, chips, pictures, wide, plain, onSend }: Bo
           </button>
         )}
       </div>
-      {chips !== undefined && (near || wide === true) && <div className="pk-chips">{chips}</div>}
+      {/* There all the time: a sheet one of them opened stays when the field is let go. */}
+      {chips !== undefined && (
+        <div className="pk-chips" data-away={near || wide === true ? undefined : ''}>
+          {chips}
+        </div>
+      )}
     </div>
   );
 }
