@@ -9,6 +9,7 @@
     "type": "git",
     "url": "git+https://github.com/complot-labs/complot.git"
   },
+  "bugs": "https://github.com/complot-labs/complot/issues",
   "description": "Your AI coding agents, together in one Windows app. Bring your own plans.",
   "type": "module",
   "main": "./out/main/index.js",
