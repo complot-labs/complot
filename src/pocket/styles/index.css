@@ -428,7 +428,7 @@
     & > p {
       padding-inline: 2px;
     }
-    & > * + .pk-command {
+    & > * + .pk-whole {
       margin-top: 10px;
     }
     & > blockquote {
@@ -446,7 +446,8 @@
     display: block;
     max-height: 190px;
     padding: 11px 14px;
-    overflow: auto;
+    overflow: hidden;
+    font-family: var(--font-mono);
     border-radius: var(--pk-r-well);
     background: var(--bg-inset);
     font-size: var(--pk-type-2);
@@ -478,12 +479,51 @@
     max-height: 260px;
     margin-top: 10px;
     padding: 10px 14px;
-    overflow: auto;
+    overflow: hidden;
     border-radius: var(--pk-r-well);
     background: var(--bg-inset);
   }
   .pk-ask-diff {
     padding: 0;
+  }
+  /* Nothing of an ask is out of sight in silence: no part scrolls or folds by itself, long lines
+     go on below, and what does not fit is counted and opened by a press. */
+  .pk-whole {
+    &[data-open] > :is(.pk-command, .pk-letter, .pk-ask-diff) {
+      max-height: none;
+    }
+    & .th-well-scroll {
+      max-height: none;
+      overflow: visible;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    & .th-diff {
+      grid-template-columns: max-content minmax(0, 1fr);
+      width: 100%;
+    }
+    & .th-diff-line > span:is(:nth-child(1), :nth-child(2)) {
+      display: none;
+    }
+    & .th-field-value[data-folded] {
+      display: inline;
+      overflow: visible;
+    }
+    & .th-field-toggle {
+      display: none;
+    }
+  }
+  .pk-unfold {
+    display: block;
+    width: 100%;
+    min-height: var(--pk-hit);
+    margin-top: 6px;
+    border-radius: var(--pk-r-button);
+    background: var(--bg-inset);
+    color: var(--text);
+    font-size: var(--pk-type-2);
+    font-weight: 550;
+    line-height: var(--pk-type-2-line);
   }
   .pk-two {
     display: grid;

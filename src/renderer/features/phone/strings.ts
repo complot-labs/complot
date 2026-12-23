@@ -35,6 +35,8 @@ export const phoneStrings = defineStrings({
     didNotWork: 'That did not work',
     phones: 'Phones',
     none: 'No phone is connected',
+    power:
+      'A connected phone can do on this computer what you can, for as long as it is unlocked. If you lose it, remove it here.',
     here: 'Connected now',
     connect: 'Connect a phone',
     remove: 'Remove',
@@ -91,6 +93,8 @@ export const phoneStrings = defineStrings({
     didNotWork: 'No funcionó',
     phones: 'Teléfonos',
     none: 'Ningún teléfono conectado',
+    power:
+      'Un teléfono conectado puede hacer en este equipo todo lo que se hace desde aquí, mientras esté desbloqueado. Si se pierde, hay que quitarlo aquí.',
     here: 'Conectado ahora',
     connect: 'Conectar un teléfono',
     remove: 'Quitar',

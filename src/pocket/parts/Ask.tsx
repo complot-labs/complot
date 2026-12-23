@@ -28,8 +28,11 @@ import {
   type RequestChoice,
   takesLateAnswer,
 } from '../../shared/sessions';
+import { pocketStrings } from '../strings';
 import { answersAtOnce, pairOf } from './answers';
 import { Wide } from './bits';
+import { visible, visiblePatch } from './visible';
+import { Whole } from './Whole';
 
 export type LapsedAct = 'answer' | 'askAgain' | 'dismiss';
 
@@ -46,45 +49,70 @@ const SENT_HOLD_MS = 6000;
 function Detail({
   request,
   cwd,
+  onFolded,
 }: {
   readonly request: PersonRequest;
   readonly cwd: string | null;
+  readonly onFolded: (folded: boolean) => void;
 }) {
+  const s = useStrings(pocketStrings);
   const { detail } = request;
   if (detail === null) return null;
+  const line = (text: string): ReactNode => (
+    <Whole className="pk-command" onFolded={onFolded}>
+      {visible(text, s)}
+    </Whole>
+  );
   switch (detail.type) {
     case 'command':
-      return <code className="pk-command">{detail.command.trim()}</code>;
-    case 'edit':
-      return detail.patch !== null && detail.patch.trim() !== '' ? (
-        <div className="pk-ask-diff th-scope">
-          <DiffView patch={detail.patch} />
-        </div>
-      ) : (
-        <code className="pk-command">{pathsFromFolder(detail.path, cwd)}</code>
-      );
-    case 'read':
-      return <code className="pk-command">{pathsFromFolder(detail.path, cwd)}</code>;
-    case 'fetch':
-      return <code className="pk-command">{detail.url}</code>;
-    case 'search':
-      return <code className="pk-command">{detail.query}</code>;
-    case 'fields':
+      return line(detail.command.trim());
+    case 'edit': {
+      const path = pathsFromFolder(detail.path, cwd);
+      if (detail.patch === null || detail.patch.trim() === '') {
+        return (
+          <>
+            {line(path)}
+            <p className="pk-why">{s.notShown}</p>
+          </>
+        );
+      }
       return (
-        <div className="pk-letter th-scope">
-          <FieldsDetail detail={detail} />
-        </div>
-      );
-    case 'generic':
-      return (
-        <div className="pk-letter th-scope">
-          {request.type === 'plan' ? (
-            <Prose text={detail.input} />
-          ) : (
-            <GenericDetail detail={detail} />
+        <>
+          {!pathsFromFolder(request.title, cwd).includes(path) && (
+            <p className="pk-why">{visible(path, s)}</p>
           )}
-        </div>
+          <Whole className="pk-ask-diff th-scope" onFolded={onFolded}>
+            <DiffView patch={visiblePatch(detail.patch, s)} />
+          </Whole>
+        </>
       );
+    }
+    case 'read':
+      return line(pathsFromFolder(detail.path, cwd));
+    case 'fetch':
+      return line(detail.url);
+    case 'search':
+      return line(detail.query);
+    case 'fields': {
+      const fields = detail.fields.map(({ label, value }) => ({ label, value: visible(value, s) }));
+      return (
+        <Whole className="pk-letter th-scope" onFolded={onFolded}>
+          <FieldsDetail detail={{ ...detail, fields }} />
+        </Whole>
+      );
+    }
+    case 'generic': {
+      const input = visible(detail.input, s);
+      return (
+        <Whole className="pk-letter th-scope" onFolded={onFolded}>
+          {request.type === 'plan' ? (
+            <Prose text={input} />
+          ) : (
+            <GenericDetail detail={{ ...detail, input }} />
+          )}
+        </Whole>
+      );
+    }
   }
 }
 
@@ -99,6 +127,9 @@ function titleOf(request: PersonRequest, cwd: string | null): string | null {
 
 export function Ask({ request, cwd = null, onAnswer, onSettle }: AskProps) {
   const t = useStrings(threadStrings);
+  const s = useStrings(pocketStrings);
+  // Held until what it is about was drawn, and none of it is out of sight.
+  const [folded, setFolded] = useState(request.detail !== null);
   const [draft, setDraft] = useState<RequestDraft>(EMPTY_DRAFT);
   const [sent, setSent] = useState<string | null>(null);
   const lapsed = request.state === 'lapsed';
@@ -127,12 +158,13 @@ export function Ask({ request, cwd = null, onAnswer, onSettle }: AskProps) {
         key={choice.id}
         main={main}
         busy={sent === choice.id}
-        disabled={sent !== null}
+        // The way out is always there; a yes, once all of it was before the person.
+        disabled={sent !== null || (folded && choice.role !== 'deny')}
         onPress={() => choose(choice)}
       >
         <span>
-          {choice.label}
-          {scope !== null && <small>{pathsFromFolder(scope, cwd)}</small>}
+          {visible(choice.label, s)}
+          {scope !== null && <small>{visible(pathsFromFolder(scope, cwd), s)}</small>}
         </span>
       </Wide>
     );
@@ -143,12 +175,13 @@ export function Ask({ request, cwd = null, onAnswer, onSettle }: AskProps) {
   const primary = primaryChoice(request);
   const pair = pairOf(request.choices);
   const sole = asks && request.questions.length === 1 ? request.questions[0]?.prompt.trim() : '';
-  const title = sole !== undefined && sole !== '' ? sole : titleOf(request, cwd);
+  const asked = sole !== undefined && sole !== '' ? sole : titleOf(request, cwd);
+  const title = asked === null ? null : visible(asked, s);
   const command = request.detail?.type === 'command' && !asks;
   return (
     <div className="pk-ask" data-type={request.type}>
       {title !== null && !command && <p className="pk-ask-title">{title}</p>}
-      <Detail request={request} cwd={cwd} />
+      <Detail request={request} cwd={cwd} onFolded={setFolded} />
       {title !== null && command && <p className="pk-why">{title}</p>}
 
       {asks &&
@@ -156,7 +189,7 @@ export function Ask({ request, cwd = null, onAnswer, onSettle }: AskProps) {
           <QuestionPart
             key={question.id}
             question={question}
-            headed={title === question.prompt.trim()}
+            headed={asked === question.prompt.trim()}
             draft={draft}
             sent={sent}
             onDraft={setDraft}

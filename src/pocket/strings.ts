@@ -29,6 +29,10 @@ export const pocketStrings = defineStrings({
     noAgents: 'No agents yet',
     noProjects: 'No projects yet',
     earlier: (count: number) => (count === 1 ? '1 more' : `${count} more`),
+    moreLines: (count: number) => (count === 1 ? '1 more line' : `${count} more lines`),
+    spaces: (count: number) => `${count} spaces`,
+    emptyLines: (count: number) => `${count} empty lines`,
+    notShown: 'What it writes is not shown. Deny it to ask for it in the chat.',
 
     askAnything: 'Ask anything',
     whatBuilding: 'What are we building?',
@@ -154,6 +158,10 @@ export const pocketStrings = defineStrings({
     noAgents: 'Todavía no hay agentes',
     noProjects: 'Todavía no hay proyectos',
     earlier: (count: number) => (count === 1 ? '1 más' : `${count} más`),
+    moreLines: (count: number) => (count === 1 ? '1 línea más' : `${count} líneas más`),
+    spaces: (count: number) => `${count} espacios`,
+    emptyLines: (count: number) => `${count} líneas vacías`,
+    notShown: 'Lo que escribe no se muestra. Al denegarlo se puede pedir en el chat.',
 
     askAnything: 'Preguntar cualquier cosa',
     whatBuilding: '¿Qué construimos?',
