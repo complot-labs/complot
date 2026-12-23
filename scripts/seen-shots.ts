@@ -258,6 +258,11 @@ async function act(
   mkdirSync(folder, { recursive: true });
   const kit = gitKit();
   const dataDir = tempDataDir();
+  const feed = options.env?.COMPLOT_TEST_UPDATE_FEED;
+  if (feed !== undefined) {
+    // It has answered before: the updates row is there from the start.
+    writeFileSync(join(dataDir, 'update-feed.json'), JSON.stringify({ feed, checkedAt: null }));
+  }
   try {
     ({ app, page } = await launchApp({
       dataDir,
