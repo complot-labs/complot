@@ -5,7 +5,7 @@ import { useLanguage, useStrings } from '../../renderer/lib/i18n';
 import { Icon } from '../../renderer/ui/Icon';
 import { Wide } from '../parts/bits';
 import { pocketStrings } from '../strings';
-import { letGoOfAll } from './home';
+import { isIcon, letGoOfAll } from './home';
 import { road, useRoad } from './road';
 import { whenSeen } from './when';
 
@@ -46,7 +46,11 @@ export function useCover(): ReactNode {
   switch (status) {
     case 'pairing':
       return number === null ? (
-        <Whole mark={<AppMark size={48} />} title={s.scanTitle} body={s.scanBody} />
+        <Whole
+          mark={<AppMark size={48} />}
+          title={s.scanTitle}
+          body={isIcon ? s.scanFromIcon : s.scanBody}
+        />
       ) : (
         <Whole mark={<AppMark size={48} />} title={s.connectTo(computer)} body={s.connectBody}>
           <strong>{number}</strong>

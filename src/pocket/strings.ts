@@ -99,6 +99,7 @@ export const pocketStrings = defineStrings({
     yourComputer: 'your computer',
     scanTitle: 'Connect this phone',
     scanBody: 'Scan with the camera the code that Complot shows in Settings',
+    scanFromIcon: 'Remove this icon, pair the phone in Safari and add it again',
     refusedTitle: 'It was not let in',
     refusedBody: 'The code was used, too old or turned down. Scan the new one on the computer.',
     awayTitle: (computer: string) => `Can’t reach ${computer}`,
@@ -221,6 +222,7 @@ export const pocketStrings = defineStrings({
     yourComputer: 'la computadora',
     scanTitle: 'Conectar este teléfono',
     scanBody: 'Escanear con la cámara el código que Complot muestra en Configuración',
+    scanFromIcon: 'Quitar este ícono, conectar el teléfono en Safari y agregarlo de nuevo',
     refusedTitle: 'No se le dio acceso',
     refusedBody:
       'El código ya se usó, venció o fue rechazado. Hay que escanear el nuevo en la computadora.',

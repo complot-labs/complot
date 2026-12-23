@@ -16,9 +16,13 @@ export const isApple =
 /** Only Safari may add to the Home Screen there; the others say which they are. */
 export const isSafari = isApple && !/CriOS|FxiOS|EdgiOS|OPT\//.test(agent);
 
-export const atHome =
-  window.matchMedia('(display-mode: standalone)').matches ||
-  (navigator as { standalone?: boolean }).standalone === true;
+/**
+ * Opened from an iPhone's Home Screen. The icon has its own cookies: the camera opens a code in
+ * Safari, and what is let in there leaves the icon outside.
+ */
+export const isIcon = (navigator as { standalone?: boolean }).standalone === true;
+
+export const atHome = isIcon || window.matchMedia('(display-mode: standalone)').matches;
 
 const install = createStore<InstallEvent | null>(null);
 export const useInstall = (): InstallEvent | null => useStore(install);
