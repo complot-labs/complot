@@ -487,8 +487,11 @@
     padding-inline-start: var(--space-16);
   }
   /* Off the screen: quieter than the ones on it, as loud when it needs someone. */
-  .desk-row[data-hidden] .ui-row-hit {
+  .desk-row[data-hidden] .ui-row-title {
     color: var(--text-3);
+  }
+  .desk-row[data-hidden] .ui-row-lead {
+    opacity: 0.6;
   }
   .desk-row-hidden {
     display: inline-flex;

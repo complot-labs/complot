@@ -90,6 +90,35 @@ test('terminals open, stand side by side, and are there after a restart', async 
       expect(await lefts(page)).toEqual(stood);
     });
 
+    await test.step('one is hidden, goes on, and is back where it stood', async () => {
+      const stood = await lefts(page);
+      const row = page.locator('.desk-row').last();
+      const file = join(work, 'hidden.txt');
+      await panes(page).last().hover();
+      await row.getByRole('button').first().click();
+      await page.waitForFunction(() => document.activeElement?.closest('.desk-body') != null);
+      await page.keyboard.type(`Start-Sleep 2; Set-Content -Path '${file}' -Value ok`);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Control+Shift+H');
+      await expect(panes(page)).toHaveCount(1);
+      await expect(row).toHaveAttribute('data-hidden', '');
+      await expect.poll(() => existsSync(file), { timeout: 60_000 }).toBe(true);
+      await page.locator('[data-control="hidden"]').click();
+      await page.locator('.ui-menu-item').first().click();
+      await expect(panes(page)).toHaveCount(2);
+      await expect.poll(() => lefts(page)).toEqual(stood);
+      await writes(page, join(work, 'shown.txt'));
+      // Every one of them: the screen offers them back.
+      for (const one of await page.locator('.desk-row').all()) {
+        await one.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Hide' }).click();
+      }
+      await expect(page.locator('.desk-hidden')).toBeVisible();
+      await page.getByRole('button', { name: 'Show all' }).click();
+      await expect(panes(page)).toHaveCount(2);
+      await expect.poll(() => lefts(page)).toEqual(stood);
+    });
+
     await test.step('the side panel takes its room from them', async () => {
       // They stand beside it: in a window of this size, one over the other.
       const end = async (): Promise<number> => {

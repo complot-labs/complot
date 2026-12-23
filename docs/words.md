@@ -293,6 +293,8 @@ person sends to a tool or an agent is written the way a person writes it.
 | Resuming Claude Code… (a terminal on its way back with its conversation); Starting… (one that begins) | Reanudando Claude Code…; Iniciando… | Cargando; Restaurando |
 | Resume when Complot opens (Settings → Terminal) | Retomar al abrir Complot | Restaurar sesiones |
 | Untitled conversation; Find a conversation; Nothing to resume (the list of Resume) | Conversación sin título; Buscar una conversación; Nada para reanudar | Sin nombre |
+| Hide; Show; Show all (terminals) | Ocultar; Mostrar; Mostrar todas | Minimizar; Restaurar |
+| Hidden; 2 hidden terminals; The terminals are hidden | Oculta; 2 terminales ocultas; Las terminales están ocultas | Archivada; En segundo plano |
 | Claude Code ended; The shell ended (over its last screen) | Claude Code terminó; La shell terminó | Proceso finalizado |
 | Continue as chat / Continue in a terminal (the same conversation, in the other view) | Continuar como chat / Continuar en una terminal | Convertir en chat |
 | Even out (terminals of one size again) | Igualar tamaños | Reorganizar |
