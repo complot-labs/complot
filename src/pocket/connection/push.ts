@@ -62,6 +62,13 @@ export function openPush(rpc: RpcClient<Contract>, changed: () => void): PushHan
     return set('on');
   };
 
+  /** The person is here: what was shown to call them is taken down. */
+  const clear = async (): Promise<void> => {
+    if (!possible()) return;
+    const registration = await navigator.serviceWorker.getRegistration('/');
+    for (const shown of (await registration?.getNotifications()) ?? []) shown.close();
+  };
+
   const read = async (): Promise<PushState> => {
     if (!possible()) return set('unsupported');
     if (Notification.permission === 'denied') return set('blocked');
@@ -94,6 +101,7 @@ export function openPush(rpc: RpcClient<Contract>, changed: () => void): PushHan
       },
     },
     opened() {
+      void clear().catch(() => undefined);
       void read()
         .then(async (now) => {
           // Fetched ahead: the press that asks cannot wait for it.

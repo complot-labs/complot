@@ -22,7 +22,7 @@ export const POCKET_LIMITS = {
   /** A phone that was not here for this long is no longer paired. */
   idleMs: 60 * 24 * 60 * 60_000,
   /** A picture sent from the phone. */
-  pictureBytes: 12 * 1024 * 1024,
+  pictureBytes: 5 * 1024 * 1024,
   /** Threads, and terminals, whose news a page hears as they happen. */
   watched: 4,
 } as const;
@@ -226,8 +226,9 @@ export const DOOR = {
   socket: '/door/socket',
 } as const;
 
-/** The part after `#` of the address a QR holds, and of the one a Home Screen icon opens. */
+/** The address a QR holds ends in `#pair=<code>`: what stands after `#` never leaves the phone. */
 export const PAIR_KEY = 'pair';
+/** A Home Screen icon opens `/?home=<code>`: in the question, which an icon keeps for sure. */
 export const HOME_KEY = 'home';
 /** What a tapped notification opens, when no page was open: a `NotifyTarget`. */
 export const TARGET_KEY = 'open';

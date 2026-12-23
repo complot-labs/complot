@@ -1,6 +1,6 @@
 import { RpcError } from './errors';
 import { parseWireMessage } from './protocol';
-import type { PeerInfo } from './spec';
+import type { PeerGate, PeerInfo } from './spec';
 import type { Transport } from './transport';
 
 export type MethodHandler = (params: unknown, peer: PeerInfo) => unknown;
@@ -15,6 +15,7 @@ export interface RpcServerOptions {
 interface Connection {
   readonly transport: Transport;
   readonly peer: PeerInfo;
+  readonly gate: PeerGate | undefined;
   readonly topics: Set<string>;
 }
 
@@ -34,8 +35,13 @@ export class RpcServer {
     return this.#connections.size;
   }
 
-  accept(transport: Transport, peer: PeerInfo): () => void {
-    const connection: Connection = { transport, peer, topics: new Set() };
+  /** A peer from outside this computer (`phone`) is refused without a gate, whoever forgot it. */
+  accept(transport: Transport, peer: PeerInfo, gate?: PeerGate): () => void {
+    if (peer.kind === 'phone' && gate === undefined) {
+      transport.close();
+      throw new Error('A phone needs a gate');
+    }
+    const connection: Connection = { transport, peer, gate, topics: new Set() };
     this.#connections.add(connection);
     const drop = (): void => {
       this.#connections.delete(connection);
@@ -52,9 +58,22 @@ export class RpcServer {
 
   publish(topic: string, payload: unknown): void {
     for (const connection of this.#connections) {
-      if (connection.topics.has(topic)) {
-        connection.transport.send({ kind: 'event', topic, payload });
+      if (!connection.topics.has(topic)) continue;
+      const { gate, transport } = connection;
+      if (gate === undefined) transport.send({ kind: 'event', topic, payload });
+      else {
+        const told = this.#through(gate, topic, payload);
+        if (told !== undefined) transport.send({ kind: 'event', topic, payload: told });
       }
+    }
+  }
+
+  /** A gate that fails lets nothing through, and whoever published never hears of it. */
+  #through(gate: PeerGate, topic: string, payload: unknown): unknown {
+    try {
+      return gate.event(topic, payload);
+    } catch {
+      return undefined;
     }
   }
 
@@ -73,6 +92,7 @@ export class RpcServer {
         void this.#handle(connection, message.id, message.method, message.params);
         return;
       case 'subscribe':
+        if (connection.gate?.topic(message.topic) === false) return;
         connection.topics.add(message.topic);
         return;
       case 'unsubscribe':
@@ -89,21 +109,32 @@ export class RpcServer {
     method: string,
     params: unknown,
   ): Promise<void> {
-    const { transport, peer } = connection;
-    const handler = this.#options.resolve(method);
-    if (handler === undefined) {
-      const error = new RpcError('unknown_method', `Unknown method: ${method}`);
-      transport.send({ kind: 'error', id, error: error.toShape() });
-      return;
-    }
+    const { transport, peer, gate } = connection;
     try {
-      const result = await handler(params, peer);
+      const run = (name: string, given: unknown): Promise<unknown> => this.call(name, given, peer);
+      const result = await (gate === undefined
+        ? run(method, params)
+        : gate.call(method, params, run));
       if (this.#connections.has(connection)) transport.send({ kind: 'result', id, result });
     } catch (error) {
       if (!(error instanceof RpcError)) this.#options.onInternalError?.(error, method, peer);
       if (this.#connections.has(connection)) {
-        transport.send({ kind: 'error', id, error: RpcError.toShape(error) });
+        // What a handler did not mean to say (a path, a system's own words) stays in this computer.
+        const said =
+          gate === undefined || error instanceof RpcError
+            ? error
+            : new RpcError('internal', 'Something went wrong on the computer');
+        transport.send({ kind: 'error', id, error: RpcError.toShape(said) });
       }
     }
+  }
+
+  /** Runs a method for a peer, as a call of it over the wire would. */
+  async call(method: string, params: unknown, peer: PeerInfo): Promise<unknown> {
+    const handler = this.#options.resolve(method);
+    if (handler === undefined) {
+      throw new RpcError('unknown_method', `Unknown method: ${method}`);
+    }
+    return handler(params, peer);
   }
 }

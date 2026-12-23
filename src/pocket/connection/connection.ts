@@ -10,6 +10,11 @@ import { CLOSED, Known, PocketSocket } from './socket';
 const PAIRED = 'pocket.paired';
 const SEEN = 'pocket.seen';
 const COMPUTER = 'pocket.computer';
+/** Forgotten while the computer could not be reached: it is told the next time it can be. */
+const LEAVING = 'pocket.leaving';
+/** When the key was last renewed; it lasts 60 days from then. */
+const RENEWED = 'pocket.renewed';
+const RENEW_MS = 24 * 60 * 60_000;
 
 const OPEN_LIMIT_MS = 10_000;
 /** The pauses between tries while the page is on screen; the last one repeats. */
@@ -59,15 +64,12 @@ interface Asked {
 /** Reads what the address carries and takes it out of there, history included, before anything else. */
 function takeAsked(): Asked {
   const parts = new URLSearchParams(location.hash.slice(1));
-  const asked = {
-    pair: parts.get(PAIR_KEY),
-    home: parts.get(HOME_KEY),
-    target: targetOf(parts.get(TARGET_KEY)),
-  };
-  if (parts.has(PAIR_KEY) || parts.has(HOME_KEY) || parts.has(TARGET_KEY)) {
+  // An icon's address keeps its question for sure; what stands after `#` is not promised there.
+  const home = new URLSearchParams(location.search).get(HOME_KEY);
+  if (parts.has(PAIR_KEY) || parts.has(TARGET_KEY) || home !== null) {
     history.replaceState(history.state, '', location.pathname);
   }
-  return asked;
+  return { pair: parts.get(PAIR_KEY), home, target: targetOf(parts.get(TARGET_KEY)) };
 }
 
 function targetOf(text: string | null): NotifyTarget | null {
@@ -209,8 +211,9 @@ class PocketConnection implements Connection {
   async forget(): Promise<void> {
     this.#pairing?.abort();
     await this.#push.push.stop().catch(() => undefined);
-    await ask(DOOR.leave, { body: {} });
+    kept.set(LEAVING, '1');
     this.#unpaired('pairing');
+    await this.#leave();
     kept.set(COMPUTER, null);
     kept.set(SEEN, null);
     this.#computer = null;
@@ -259,9 +262,22 @@ class PocketConnection implements Connection {
 
   // ----------------------------------------------------------------- the way
 
+  /** Tells the computer it is forgotten. The key is a cookie only the computer can take away. */
+  async #leave(): Promise<boolean> {
+    if (kept.get(LEAVING) === null) return true;
+    const answer = await ask(DOOR.leave, { body: {} });
+    if (answer === null) return false;
+    kept.set(LEAVING, null);
+    return true;
+  }
+
   async #start(): Promise<void> {
     const asked = takeAsked();
     this.#target = asked.target;
+    if (!(await this.#leave())) {
+      this.#set(asked.pair === null ? 'pairing' : 'away');
+      if (asked.pair === null) return;
+    }
     if (asked.pair !== null) {
       // A phone that is already in reads a new QR: there is nothing to ask.
       const me = await ask(DOOR.me);
@@ -310,6 +326,25 @@ class PocketConnection implements Connection {
     kept.set(SEEN, String(this.#lastSeen ?? Date.now()));
     this.#set('open');
     this.#push.opened();
+    this.#forHomeScreen();
+    if (Date.now() - Number(kept.get(RENEWED) ?? 0) > RENEW_MS) {
+      void ask(DOOR.me).then((me) => {
+        if (me?.status === 200) kept.set(RENEWED, String(Date.now()));
+      });
+    }
+  }
+
+  /**
+   * Only a paired phone's icon knows its way in, so the page has its manifest from now on and not
+   * before: a phone reads it once, when it is put there. Asked for with the key.
+   */
+  #forHomeScreen(): void {
+    if (document.querySelector('link[rel=manifest]') !== null) return;
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.crossOrigin = 'use-credentials';
+    link.href = '/manifest.webmanifest';
+    document.head.append(link);
   }
 
   async #lost(code: number, opened: boolean): Promise<void> {
@@ -382,6 +417,7 @@ class PocketConnection implements Connection {
     this.#pairing = pairing;
     this.#number = null;
     this.#set('connecting');
+    await this.#leave();
     const answer = await ask(DOOR.pair, {
       body: { code, model: await model() },
       signal: pairing.signal,
