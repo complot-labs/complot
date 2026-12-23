@@ -1109,7 +1109,7 @@ try {
     if (ONLY.has('film')) await film();
   }
   browser = await chromium.launch({ channel: 'msedge', headless: true });
-  for (const name of ['chat', 'terminals', 'agents', 'phone']) {
+  for (const name of ['chat', 'agents', 'phone']) {
     if (ONLY.has(name)) await draw(browser, framed(name));
   }
   if (ONLY.has('pocket')) {

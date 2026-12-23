@@ -6,7 +6,7 @@ Complot is a Windows app that brings the AI coding agents you already use into o
 
 **[Download for Windows](https://github.com/complot-labs/complot/releases/latest)** · [What changed](CHANGELOG.md) · [What leaves your computer](#what-leaves-your-computer) · [How it is built](docs/architecture.md)
 
-<img src=".github/media/chat.webp" alt="A thread in Code: the conversation at the left, the changes it made at the right" width="100%">
+<img src=".github/media/terminals-moving.webp" alt="Three tools in terminals of one project: a third one is opened, carried beside the first, and one goes to its full size and back" width="100%">
 
 ## Code
 
@@ -14,9 +14,9 @@ Your projects, in two views of the same work.
 
 **Chat.** Each thread drives one of your tools. It can work in the project's folder or in a copy of its own (a git worktree), so several go on at once without stepping on each other. You read the changes beside the conversation, write notes on the lines, undo a turn, and commit, push, open the pull request and merge it without leaving the window.
 
-**Terminals.** The same tools in real terminals, side by side, moved and split by hand. Complot shows which one works, which one waits for you and which one is done. When you open the app again, each one can pick up its own conversation.
+<img src=".github/media/chat.webp" alt="A thread in Code: the conversation at the left, the changes it made at the right" width="100%">
 
-<img src=".github/media/terminals.webp" alt="The Terminals view: three tools at work side by side in one project" width="100%">
+**Terminals.** The same tools in real terminals, side by side, moved and split by hand. Complot shows which one works, which one waits for you and which one is done. When you open the app again, each one can pick up its own conversation.
 
 ## Agents
 
