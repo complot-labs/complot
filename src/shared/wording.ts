@@ -76,6 +76,7 @@ export const PROPER_NAMES: readonly string[] = [
   'OpenCode',
   'Pi',
   'PowerShell',
+  'Tailscale',
   'WebP',
   'WhatsApp',
   'Windows',

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PocketState } from '../../shared/pocket';
 import { RpcError } from '../../shared/rpc/errors';
@@ -8,6 +10,7 @@ import { defineDomain } from '../kernel/domain';
 import { findTailscale, Road, runner, type Served } from './road';
 import { PocketService, type Sealer } from './service';
 import { PocketStore, pocketMigrations } from './store';
+import { type PocketTestHooks, pocketTestHooks } from './test-hooks';
 
 /** The road is looked at this long after the window shows: nobody waits for a phone. */
 const START_MS = 3000;
@@ -20,7 +23,7 @@ function sealerOf(os: OsBridge | null): Sealer {
   const kept = new Map<string, string>();
   return {
     async seal(text) {
-      const name = `kept:${kept.size}`;
+      const name = randomUUID();
       kept.set(name, text);
       return name;
     },
@@ -32,18 +35,13 @@ function sealerOf(os: OsBridge | null): Sealer {
   };
 }
 
-/**
- * Tests and development only, never forwarded to a packaged build: `COMPLOT_TEST_POCKET_ADDRESS`
- * is an address of this computer that stands for the private network's; `COMPLOT_TEST_TAILSCALE`
- * a command line (a JSON list) in place of Tailscale's.
- */
-function testAddress(): string | undefined {
-  const given = process.env.COMPLOT_TEST_POCKET_ADDRESS;
-  return given !== undefined && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(given) ? given : undefined;
+/** `out/pocket`, from wherever in `out/main` the build put this. */
+function ownPages(from: string): string {
+  const near = join(from, '../pocket');
+  return existsSync(join(near, 'index.html')) ? near : join(from, '../../pocket');
 }
-function command(): readonly string[] | null {
-  const given = process.env.COMPLOT_TEST_TAILSCALE;
-  if (given !== undefined) return given === '' ? null : (JSON.parse(given) as string[]);
+
+function tailscale(): readonly string[] | null {
   const found = findTailscale();
   return found === null ? null : [found];
 }
@@ -55,7 +53,11 @@ export default defineDomain('pocket', {
     const store = new PocketStore(ctx.db);
     const os = parentPortBridge();
     const kernel = ctx.service('kernel');
-    const address = testAddress();
+    // Compiled out of the release build, with everything it reads.
+    const hooks: Partial<PocketTestHooks> =
+      import.meta.env.MODE === 'package' ? {} : pocketTestHooks();
+    const { address } = hooks;
+    const command = hooks.command ?? tailscale;
     const road = new Road({
       run: runner(command),
       found: () => command() !== null,
@@ -73,8 +75,7 @@ export default defineDomain('pocket', {
     const service = new PocketService({
       store,
       dataDir: ctx.dataDir,
-      // Beside this bundle: `out/main` and `out/pocket`.
-      pagesDir: process.env.COMPLOT_TEST_POCKET_PAGES ?? join(import.meta.dirname, '../pocket'),
+      pagesDir: hooks.pages ?? ownPages(import.meta.dirname),
       log: ctx.log,
       settings: ctx.settings,
       kernel,

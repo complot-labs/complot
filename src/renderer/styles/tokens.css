@@ -102,6 +102,10 @@
   --plate-light: #ededed;
   --plate-dark: #1b1b1b;
 
+  /* A code for a phone's camera (features/phone): dark on light whatever the app's mode. */
+  --qr-paper: #ffffff;
+  --qr-ink: #000000;
+
   /*
    * Appearance → Text size scales the root; type tokens are in rem (16px = 1rem at 100 %). Every
    * step lands on the pixel grid at every text size, or the letters and the glyphs beside them

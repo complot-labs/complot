@@ -8,7 +8,7 @@ import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import type { Thread } from '../../shared/sessions';
 import { CALLS, gateOf, TOPICS } from './gate';
 import { ask, type TestPhone, Way } from './testing';
-import type { Visit } from './visit';
+import { type PhoneSide, Visit } from './visit';
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -87,6 +87,31 @@ describe('the closed list', () => {
     ).toBe('ran');
   });
 
+  it('wakes no terminal whose tool would have to be installed first', async () => {
+    const ran: string[] = [];
+    const answers: Record<string, unknown> = {
+      'desk.list': [
+        { id: 'a', tool: 'codex' },
+        { id: 'b', tool: 'claude' },
+      ],
+      'desk.tools': [
+        { id: 'codex', installed: false, install: 'npm install -g something' },
+        { id: 'claude', installed: true },
+      ],
+    };
+    const run = async (method: string): Promise<unknown> => {
+      ran.push(method);
+      return answers[method] ?? 'ran';
+    };
+    const visit = new Visit({ run, phone: {} as PhoneSide, picturesDir: 'C:\\none' });
+    const gate = gateOf(visit, () => undefined);
+    await expect(gate.call('desk.wake', { id: 'a' }, run)).rejects.toMatchObject({
+      code: 'pocket.not_found',
+    });
+    expect(ran).not.toContain('desk.wake');
+    expect(await gate.call('desk.wake', { id: 'b', cols: 40, rows: 20 }, run)).toBe('ran');
+  });
+
   it('is never forgotten: the server takes no phone without a gate', () => {
     const server = new RpcServer({ resolve: () => () => 1 });
     const [, its] = createMemoryTransportPair();
@@ -150,6 +175,7 @@ describe('a paired phone', () => {
       'accentColor',
       'contrast',
       'defaultBranch',
+      'deleteBranchOnMerge',
       'diffPalette',
       'language',
       'mergeMethod',

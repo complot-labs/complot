@@ -324,6 +324,8 @@ export class Door {
     }
     const secret = this.#secret(request);
     const owner = secret === null ? null : behind.owner(secret);
+    // Said in the same words to everyone without a key, whatever became of the one they had.
+    if (!asks && path === DOOR.me && owner === null) return this.#json(response, 200, null);
     if (owner === null) return this.#end(response, 401);
     if (asks && path === DOOR.leave) {
       behind.leave(owner);

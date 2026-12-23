@@ -3,15 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Logger } from '../../node/log';
-import { findTailscale, Road, runner, type Served } from './road';
+import { findTailscale, Road, runner, type Served, scrubbed } from './road';
 
 /** The road against a stand-in of Tailscale's command line (`fixtures/tailscale.mjs`). */
 const STAND_IN = join(__dirname, 'fixtures', 'tailscale.mjs');
+let logged: string[] = [];
+const write = (words: string, detail?: unknown): void => {
+  logged.push(`${words} ${JSON.stringify(detail) ?? ''}`);
+};
 const silent: Logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
+  debug: write,
+  info: write,
+  warn: write,
+  error: write,
   child: () => silent,
 };
 const NAME = 'my-pc.tail1234.ts.net';
@@ -40,6 +44,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'complot-road-'));
   file = join(dir, 'state.json');
   opened = [];
+  logged = [];
   served = null;
   there = true;
   road = new Road({
@@ -105,12 +110,15 @@ describe('the road', () => {
     set({ ...running, allowed: false, waits: false });
     expect((await road.look(4100)).step).toBe('https');
     set({ stopped: true });
-    expect(await road.look(4100)).toMatchObject({
-      step: 'failed',
-      detail: expect.stringContaining('is the Tailscale service running'),
-    });
+    expect((await road.look(4100)).step).toBe('closed');
     set({ backend: 'InUseOtherUser' });
-    expect((await road.look(4100)).step).toBe('failed');
+    expect((await road.look(4100)).step).toBe('otherUser');
+    set({ backend: 'NeedsMachineAuth' });
+    expect((await road.look(4100)).step).toBe('approve');
+    set({ backend: 'SomethingNew' });
+    expect(await road.look(4100)).toMatchObject({ step: 'failed', detail: 'SomethingNew' });
+    set({ ...running, names: false });
+    expect((await road.look(4100)).step).toBe('https');
   }, 30_000);
 
   it('makes it once, and takes back exactly that', async () => {
@@ -176,6 +184,25 @@ describe('the road', () => {
     expect(now.Web[`${NAME}:443`]?.Handlers).toEqual({
       '/api': { Proxy: 'http://127.0.0.1:9000' },
     });
+  }, 30_000);
+
+  it('says why a press did not work, and writes down what was answered with no name in it', async () => {
+    set({ backend: 'Stopped', upFails: true });
+    await road.look(4100);
+    await expect(road.open('start')).rejects.toThrow(/requires mentioning all/);
+    set(running);
+    await road.look(4100);
+    await road.off();
+    const all = logged.join('\n');
+    expect(all).toContain('"state":"Running"');
+    expect(all).toContain('"https":true');
+    expect(all).toContain('serve --bg --yes --https=443 http://127.0.0.1:4100');
+    expect(all).not.toMatch(/tail1234|my-pc|example\.com|100\.101|0123456789abcdef/);
+    expect(
+      scrubbed(
+        'a@b.com my-pc.tail1.ts.net 100.64.0.1 fd7a:115c:a1e0::1 https://x.y/z nodekey:abcdef12345',
+      ),
+    ).toBe('<account> <name> <address> <address> <link> <key>');
   }, 30_000);
 
   it('looks for the program only where a program can be named whole', () => {

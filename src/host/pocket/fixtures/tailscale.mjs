@@ -47,7 +47,11 @@ if (command === 'status') {
     Health: [],
     MagicDNSSuffix: running ? 'tail1234.ts.net' : '',
     CurrentTailnet: running
-      ? { Name: 'a@example.com', MagicDNSSuffix: 'tail1234.ts.net', MagicDNSEnabled: true }
+      ? {
+          Name: 'a@example.com',
+          MagicDNSSuffix: 'tail1234.ts.net',
+          MagicDNSEnabled: state.names !== false,
+        }
       : null,
     CertDomains: running && state.https ? [name] : null,
     Peer: null,
@@ -98,6 +102,12 @@ if (command === 'status') {
     );
   }
 } else if (command === 'up') {
+  if (state.upFails) {
+    process.stderr.write(
+      "Error: changing settings via 'tailscale up' requires mentioning all non-default flags\n",
+    );
+    process.exit(1);
+  }
   if (state.backend === 'NeedsLogin') {
     process.stderr.write(`\nTo authenticate, visit:\n\n\t${LOGIN}\n\n`);
     while (read().backend === 'NeedsLogin') await wait();

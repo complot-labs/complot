@@ -5,6 +5,7 @@ import type { Logger } from '../../node/log';
 import { mediaKindOf, nameOf, thumbWidth } from '../../shared/media';
 import type { NotifyService } from '../../shared/notify';
 import {
+  DOOR,
   PAIR_KEY,
   POCKET_LIMITS,
   type PocketAsk,
@@ -59,6 +60,7 @@ const LOOK: Readonly<Record<keyof PocketLook, SettingKey>> = {
   diffPalette: 'appearance.diffPalette',
   showReasoning: 'sessions.showReasoning',
   mergeMethod: 'hosting.mergeMethod',
+  deleteBranchOnMerge: 'hosting.deleteBranchOnMerge',
   defaultBranch: 'ship.defaultBranch',
 };
 
@@ -78,6 +80,10 @@ const NAMED_MS = 8000;
 /** The road is looked at again this often while the person is on a page of Tailscale's. */
 const FOLLOW_MS = 3000;
 const FOLLOW_LIMIT_MS = 15 * 60_000;
+
+/** The first visit to a new address makes its certificate; the person waits for part of it. */
+const VISIT_MS = 90_000;
+const VISIT_WAIT_MS = 20_000;
 
 /** Seals what must not be read from the database (`git/os-bridge.ts`). */
 export interface Sealer {
@@ -156,6 +162,7 @@ export class PocketService implements Behind {
   #turn: Promise<unknown> = Promise.resolve();
   #nextLine = 1;
   #awake = false;
+  #visited: string | null = null;
   #stopped = false;
 
   constructor(options: PocketOptions) {
@@ -644,9 +651,37 @@ export class PocketService implements Behind {
     const before = this.#road?.address ?? null;
     if (this.#o.address !== undefined) {
       this.#road = { step: 'ready', detail: null, address: this.#o.address };
-    } else this.#road = await this.#o.road.look(Number(store.kept('port')));
+    } else {
+      this.#road = await this.#o.road.look(Number(store.kept('port')));
+      await this.#visit(this.#road.address);
+    }
     if (before !== null && this.#road.address !== before) this.#endLines(CLOSED.off);
     this.#changed();
+  }
+
+  /**
+   * Goes to its own address once, as the phone will: the first visit is when the network's
+   * certificate is made, which takes a while, and what became of it is in the log.
+   */
+  async #visit(address: string | null): Promise<void> {
+    if (address === null || this.#visited === address) return;
+    this.#visited = address;
+    const from = this.#now();
+    const visit = (this.#o.fetch ?? fetch)(`${address}${DOOR.me}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(VISIT_MS),
+    }).then(
+      ({ status }) => ({ status }),
+      (error: unknown) => {
+        this.#visited = null;
+        const { cause } = error as { cause?: { code?: unknown } };
+        return { failed: String(cause?.code ?? (error as Error).name) };
+      },
+    );
+    void visit.then((went) =>
+      this.#o.log.info('the phone’s address was visited', { ...went, ms: this.#now() - from }),
+    );
+    await Promise.race([visit, new Promise((done) => setTimeout(done, VISIT_WAIT_MS))]);
   }
 
   async #close(): Promise<void> {

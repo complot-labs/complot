@@ -886,7 +886,9 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
     why: 'Starts an asleep one again, as it was',
     takes: s.shape({ id: s.id, cols: s.maybe(s.whole(2, 1000)), rows: s.maybe(s.whole(1, 500)) }),
     check: async (params: Id, visit) => {
-      await visit.desk(params.id);
+      const { tool } = await visit.desk(params.id);
+      // Woken without its tool, a terminal installs it first: that is the computer's to do.
+      await visit.installed(tool);
       return { id: params.id };
     },
   },

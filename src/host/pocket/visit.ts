@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { ThreadWorkspace } from '../../shared/code';
-import type { DeskTerminal } from '../../shared/desk';
+import type { DeskTerminal, DeskTool, DeskToolId } from '../../shared/desk';
 import type { ShipAction, ShipPlan } from '../../shared/git';
 import type { PullRequestLink, RepoRef } from '../../shared/hosting';
 import type { PocketLook, PocketSubscription, PocketWatch } from '../../shared/pocket';
@@ -100,6 +100,14 @@ export class Visit {
     return (
       terminals.find((terminal) => terminal.id === id) ?? gone('That terminal is no longer there')
     );
+  }
+
+  async installed(tool: DeskToolId | null): Promise<void> {
+    if (tool === null) return;
+    const tools = (await this.#o.run('desk.tools', undefined)) as readonly DeskTool[];
+    if (tools.find(({ id }) => id === tool)?.installed !== true) {
+      throw new RpcError('pocket.not_found', 'That tool is not on the computer');
+    }
   }
 
   /** A session of the terminal domain that a terminal of the desk runs in; no other exists here. */
