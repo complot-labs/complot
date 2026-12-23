@@ -40,6 +40,33 @@ export function readDeviceState(raw: Readonly<Record<string, unknown>>): DeviceT
   };
 }
 
+/** What a phone among a project's terminals remembers, in a tab of the project's own panel. */
+export interface PhoneState {
+  readonly model: string;
+  readonly orientation: Orientation;
+  readonly appearance: Appearance;
+  readonly tabId: string | null;
+  readonly sessionId: string | null;
+  /** The folder whose app it shows: a terminal's own copy; null, the project's. */
+  readonly cwd: string | null;
+  /** When the person closed it; null while it stands. */
+  readonly closedAt: number | null;
+}
+
+export function readPhone(raw: Readonly<Record<string, unknown>>): PhoneState {
+  const { model, orientation, appearance, tabId, sessionId } = readDeviceState(raw);
+  const { cwd, closedAt } = raw;
+  return {
+    model: model ?? DEFAULT_PHONE,
+    orientation,
+    appearance,
+    tabId,
+    sessionId,
+    cwd: typeof cwd === 'string' && cwd !== '' ? cwd : null,
+    closedAt: typeof closedAt === 'number' ? closedAt : null,
+  };
+}
+
 /**
  * The phones a Device tab draws: the project's, as last picked in any thread of it (`picked`);
  * before any pick, the tab's own, else the first of the list.

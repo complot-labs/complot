@@ -235,7 +235,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Update (a tool, the app) | Actualizar | |
 | 0.178.0 available (a tool's new version, in the sidebar's Updates); Update {tool} (its row's own glyph); Update all (the group's label, with more than one) | 0.178.0 disponible; Actualizar {tool}; Actualizar todo | Nueva versión: 0.178.0 |
 | Press | Presionar | Pulsar |
-| Add a phone (the Device tab), Remove | Agregar un teléfono, Quitar | Añadir un dispositivo |
+| Add a phone (the Device tab, and a phone among the terminals), Remove | Agregar un teléfono, Quitar | Añadir un dispositivo |
 | Move beside the terminals, Move to the side panel (a tab of a project's panel) | Mover junto a las terminales, Mover al panel lateral | Desacoplar, Acoplar |
 | Add to the terminal (a file, lines, a screenshot, beside a project's terminals) | Agregar a la terminal | Enviar al terminal |
 | the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
@@ -283,6 +283,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | What are we running in Morfy? (the empty screen of Terminals) | ¿Qué ejecutamos en Morfy? | ¿Qué corremos en Morfy? |
 | Install Pi (a tool that is missing, among those that are here) | Instalar Pi | Pi (no instalado) |
 | Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
+| Show the phones (the hint of Phones) | Mostrar los teléfonos | Ver móviles |
 | Asleep (a terminal nothing runs in) · Resume (its tool brings its conversation back) · Start | En reposo · Reanudar · Iniciar | Dormida; Suspendida; Despertar |
 | Claude Code ended; The shell ended (over its last screen) | Claude Code terminó; La shell terminó | Proceso finalizado |
 | Continue as chat / Continue in a terminal (the same conversation, in the other view) | Continuar como chat / Continuar en una terminal | Convertir en chat |

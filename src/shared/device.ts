@@ -301,27 +301,32 @@ export function bezelAt(model: PhoneModel, scale: number): number {
   return Math.max(3, round2(model.bezel * scale));
 }
 
+/** The largest a phone is drawn anywhere: one and a half times its true size. */
+export const MOST_DRAWN = 1.5;
+
 /**
  * How much a phone shrinks to fit a box, bezel included; 1 when there is room
- * (true size: one CSS pixel of the app is one of the window). Never larger.
+ * (true size: one CSS pixel of the app is one of the window). Never larger,
+ * unless `most` says so.
  */
 export function fitScale(
   model: PhoneModel,
   orientation: Orientation,
   boxWidth: number,
   boxHeight: number,
+  most = 1,
 ): number {
   const frame = frameOf(model, orientation);
   const first = Math.min(
     boxWidth / (frame.width + model.bezel * 2),
     boxHeight / (frame.height + model.bezel * 2),
-    1,
+    most,
   );
   const bezel = bezelAt(model, first);
   const scale = Math.min(
     (boxWidth - bezel * 2) / frame.width,
     (boxHeight - bezel * 2) / frame.height,
-    1,
+    most,
   );
   return Math.max(0.05, Math.floor(scale * 1000) / 1000);
 }
@@ -331,7 +336,7 @@ export interface DeviceSpec {
   readonly model: string;
   readonly orientation: Orientation;
   readonly appearance: Appearance;
-  /** How much the screen is shrunk on the window (≤ 1): the page keeps its full size. */
+  /** How large the screen is on the window (`MOST_DRAWN` at most): the page keeps its own size. */
   readonly scale: number;
 }
 
@@ -342,8 +347,7 @@ export function parseSpec(value: unknown): DeviceSpec | null {
   if (raw.orientation !== 'portrait' && raw.orientation !== 'landscape') return null;
   if (raw.appearance !== 'light' && raw.appearance !== 'dark') return null;
   const scale = raw.scale;
-  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0.05 || scale > 1)
-    return null;
+  if (typeof scale !== 'number' || !(scale >= 0.05 && scale <= MOST_DRAWN)) return null;
   return {
     model: raw.model,
     orientation: raw.orientation,

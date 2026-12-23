@@ -2,6 +2,7 @@ import type { MessagePortMain } from 'electron';
 import type { Logger } from '../../node/log';
 import { type MainToViews, parseProfile, type Rect, type ViewsToMain } from '../../shared/browser';
 import { parseLayerModel } from '../../shared/layer';
+import { isBinding } from '../../shared/shortcuts';
 import type { BrowserEngine } from './engine';
 import { StageLayer } from './layer';
 import type { Previews } from './previews';
@@ -9,6 +10,9 @@ import type { Previews } from './previews';
 const MAX_COORD = 100_000;
 const MAX_PREVIEW_PX = 4096;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Shortcuts of the window that work from inside one page. */
+const MAX_KEYS = 32;
+const isKeys = (value: unknown): boolean => typeof value === 'string' && isBinding(value);
 /** Quality of the still image shown while an overlay covers a view. */
 const STILL_QUALITY = 90;
 /**
@@ -87,6 +91,11 @@ export class ViewsPort {
       if (event.type === 'focused' && this.#placed.has(event.tabId)) {
         this.#send({ type: 'focused', tabId: event.tabId });
       }
+      if (event.type === 'pressed' && this.#placed.has(event.tabId)) {
+        // What it does is done with the keyboard back in the window: it may give it to another place.
+        app.focus();
+        this.#send({ type: 'pressed', tabId: event.tabId, binding: event.binding });
+      }
     });
     port.on('message', (event) => this.#receive(event.data));
     port.on('close', () => this.close());
@@ -129,6 +138,7 @@ export class ViewsPort {
           message.foot ?? 0,
           message.radius ?? 0,
         );
+        this.#engine.find(message.tabId)?.setWindowKeys(message.keys ?? []);
         return;
       case 'stillShown':
         this.#giveWay(message.tabId, message.token);
@@ -289,6 +299,13 @@ function parse(raw: unknown): ViewsToMain | null {
       ) {
         return null;
       }
+      const keys = m.keys;
+      if (
+        keys !== undefined &&
+        !(Array.isArray(keys) && keys.length <= MAX_KEYS && keys.every(isKeys))
+      ) {
+        return null;
+      }
       return {
         type: 'place',
         tabId: m.tabId,
@@ -298,6 +315,7 @@ function parse(raw: unknown): ViewsToMain | null {
         ...(m.rest === true ? { rest: true } : {}),
         ...(typeof foot === 'number' && foot > 0 ? { foot } : {}),
         ...(typeof radius === 'number' && radius > 0 ? { radius } : {}),
+        ...(keys === undefined ? {} : { keys: keys as string[] }),
       };
     }
     case 'focus':

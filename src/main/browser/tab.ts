@@ -8,6 +8,7 @@ import {
 } from 'electron';
 import type { Logger } from '../../node/log';
 import type { EngineTab, KeptEntry, LoadError, ProfileId, Rect } from '../../shared/browser';
+import { matchesBinding } from '../binding';
 import { keepOwnNavigationRules } from '../security';
 import { LoadKeys } from './load-keys';
 
@@ -26,6 +27,8 @@ export interface TabHooks {
   readonly changed: (tab: Tab) => void;
   /** The keyboard went into its page. */
   readonly focused: (tab: Tab) => void;
+  /** One of the window's own shortcuts was pressed in its page, which does not hear it. */
+  readonly pressed: (tab: Tab, binding: string) => void;
   /** The tab has a new web contents (first use, or waking from sleep). */
   readonly woke: (tab: Tab, contents: Electron.WebContents) => void;
   /** The page asked for a new window. */
@@ -97,6 +100,7 @@ export class Tab {
   #driven = false;
   /** The person watches: their mouse and keys are held back from the page. */
   #readOnly = false;
+  #windowKeys: readonly string[] = [];
   /** Input the agent is sending through the debugger right now: it passes the hold. */
   #synthetic = 0;
   #watched = 0;
@@ -386,6 +390,11 @@ export class Tab {
     }
   }
 
+  /** The window's own shortcuts that are taken from its page. */
+  setWindowKeys(keys: readonly string[]): void {
+    this.#windowKeys = keys;
+  }
+
   /**
    * While on, the person's mouse and keys do not reach the page: it is shown
    * to be watched while an agent drives it. The agent's own input (sent
@@ -626,8 +635,16 @@ export class Tab {
     contents.on('before-mouse-event', (event) => {
       if (this.#readOnly && this.#synthetic === 0) event.preventDefault();
     });
-    contents.on('before-input-event', (event) => {
-      if (this.#readOnly && this.#synthetic === 0) event.preventDefault();
+    contents.on('before-input-event', (event, input) => {
+      if (this.#readOnly && this.#synthetic === 0) {
+        event.preventDefault();
+        return;
+      }
+      if (input.type !== 'keyDown' || this.#windowKeys.length === 0) return;
+      const binding = this.#windowKeys.find((one) => matchesBinding(one, input));
+      if (binding === undefined) return;
+      event.preventDefault();
+      if (!input.isAutoRepeat) hooks.pressed(this, binding);
     });
     contents.on('login', (event, _details, _auth, callback) => {
       event.preventDefault();

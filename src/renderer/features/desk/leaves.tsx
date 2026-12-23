@@ -4,11 +4,11 @@ import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { Tooltip } from '../../ui/Tooltip';
 import { InlineEdit } from '../code/sidebar/InlineEdit';
-import { showServed } from '../dock';
 import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
-import { addressOf, panelContext, rename } from './actions';
+import { addressOf, rename } from './actions';
 import type { DeskLeaf } from './grid/props';
 import { EmptyPlace, OpeningPlace } from './Places';
+import { showWhatItServes } from './phones';
 import { type Renaming, stopRenaming } from './renaming';
 import type { Blank, DeskData } from './state';
 import { idOf } from './state';
@@ -36,10 +36,7 @@ function HeadState({
       {serves !== null && (
         <ServeButton
           serves={serves}
-          onShow={() => {
-            const context = panelContext(project, terminal);
-            if (context !== null) void showServed(context, serves, true);
-          }}
+          onShow={() => void showWhatItServes(project, terminal, serves, true)}
         />
       )}
     </>
@@ -55,7 +52,7 @@ function ServeButton({
 }) {
   const s = useStrings(deskStrings);
   return (
-    <Tooltip label={s.showServed}>
+    <Tooltip label={serves.kind === 'expo' ? s.showPhones : s.showServed}>
       <button type="button" className="desk-serve" data-serves={serves.kind} onClick={onShow}>
         <Icon name={serves.kind === 'expo' ? 'smartphone' : 'globe'} size={14} />
         <span>{serves.kind === 'expo' ? s.phones : addressOf(serves.url)}</span>

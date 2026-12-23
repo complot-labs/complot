@@ -1,4 +1,4 @@
-import { deskPanelId } from '../../../shared/desk';
+import { deskPanelId, PHONE_TAB } from '../../../shared/desk';
 import type { DockLayout, DockTab } from '../../../shared/dock';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
@@ -135,7 +135,9 @@ export async function settleTabs(projectId: string, leaves: ReadonlySet<string>)
   const panelId = deskPanelId(projectId);
   const layout = await loadLayout(panelId);
   for (const tab of layout.tabs) {
-    if (tab.out !== true || leaves.has(tabLeaf(projectId, tab.id))) continue;
+    // A phone is never the panel's: the screen of terminals settles those itself.
+    if (tab.out !== true || tab.kind === PHONE_TAB) continue;
+    if (leaves.has(tabLeaf(projectId, tab.id))) continue;
     changeLayout(panelId, (now) => ({ ...moveIn(now, tab.id), activeId: now.activeId }));
   }
 }

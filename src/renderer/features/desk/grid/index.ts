@@ -13,6 +13,7 @@ export {
   pageOf,
   putLeaf,
   replaceLeaf,
+  standing,
   takeLeaf,
   turnTo,
   whereOf,
@@ -24,5 +25,5 @@ export type {
   DeskLeaf,
   DeskZone,
 } from './props';
-export { type DeskRoom, gridRoom } from './room';
+export { type DeskRoom, gridRoom, HEAD, type PhoneShape } from './room';
 export { deskGridShortcuts } from './shortcuts';

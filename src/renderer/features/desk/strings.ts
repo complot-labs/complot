@@ -38,6 +38,7 @@ export const deskStrings = defineStrings({
     start: 'Start',
 
     phones: 'Phones',
+    showPhones: 'Show the phones',
     showServed: 'Show in the side panel',
     evenOut: 'Even out',
     continueAsChat: 'Continue as chat',
@@ -95,6 +96,7 @@ export const deskStrings = defineStrings({
     start: 'Iniciar',
 
     phones: 'Teléfonos',
+    showPhones: 'Mostrar los teléfonos',
     showServed: 'Mostrar en el panel lateral',
     evenOut: 'Igualar tamaños',
     continueAsChat: 'Continuar como chat',

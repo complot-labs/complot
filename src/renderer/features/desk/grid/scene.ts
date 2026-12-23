@@ -32,7 +32,7 @@ export interface Scene {
 }
 
 export const roomOf = (layout: DeskLayout, size: DeskRoom): DeskRoom => ({
-  w: size.w,
+  ...size,
   h: Math.max(0, size.h - (layout.pages.length > 1 ? STRIP : 0)),
 });
 
@@ -43,14 +43,14 @@ export function sceneOf(
   size: DeskRoom,
 ): Scene {
   const room = roomOf(layout, size);
-  const all: Box = { x: 0, y: 0, ...room };
+  const all: Box = { x: 0, y: 0, w: room.w, h: room.h };
   const boxes = new Map<string, Box>();
   const shown = new Set<string>();
   let spots: ReadonlyMap<string, Box> = new Map();
   let gutters: readonly Gutter[] = [];
   let whole: string | null = null;
   layout.pages.forEach((page, index) => {
-    const places = placesOf(standing(page, room), all);
+    const places = placesOf(standing(page, room), all, room.shapes);
     const keys = keysOf(page);
     const full = wholes.has(keys) && places.leaves.size > 1;
     for (const [id, box] of places.leaves) boxes.set(id, full && id === keys ? all : box);
@@ -109,6 +109,41 @@ export function turned(before: DeskLayout, after: DeskLayout): -1 | 0 | 1 {
   if (from !== after.at) return after.at > from ? 1 : -1;
   // It is gone. The next one took its place from the right, unless it was the last.
   return before.at >= after.pages.length ? -1 : 1;
+}
+
+/**
+ * The places that stand still while another one goes over them: from where it is to where it
+ * goes, anything on the way.
+ */
+export function passedOver(steps: ReadonlyMap<string, Step>, before: Scene): ReadonlySet<string> {
+  const still: (readonly [string, Box])[] = [];
+  const ways: Box[] = [];
+  for (const [id, { to, enter, away }] of steps) {
+    const from = before.shown.has(id) ? before.boxes.get(id) : (enter ?? to);
+    if (from === undefined || (away !== null && !before.shown.has(id))) continue;
+    if (from.x === to.x && from.y === to.y && from.w === to.w && from.h === to.h) {
+      if (away === null) still.push([id, to]);
+      continue;
+    }
+    const x = Math.min(from.x, to.x);
+    const y = Math.min(from.y, to.y);
+    ways.push({
+      x,
+      y,
+      w: Math.max(from.x + from.w, to.x + to.w) - x,
+      h: Math.max(from.y + from.h, to.y + to.h) - y,
+    });
+  }
+  const under = still.filter(([, box]) =>
+    ways.some(
+      (way) =>
+        way.x < box.x + box.w &&
+        box.x < way.x + way.w &&
+        way.y < box.y + box.h &&
+        box.y < way.y + way.h,
+    ),
+  );
+  return new Set(under.map(([id]) => id));
 }
 
 const moved = (box: Box, by: number): Box => ({ ...box, x: box.x + by });

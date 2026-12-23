@@ -12,8 +12,9 @@ import { detect } from '../dock/device/projects';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { AppMark } from '../motif/mark/AppMark';
-import { addDeskProject, goTo, openHere, startExpo } from './actions';
+import { addDeskProject, goTo, openHere } from './actions';
 import { projectChoice } from './Places';
+import { startExpo } from './phones';
 import { useShellName } from './shell-name';
 import { deskStrings } from './strings';
 import { ToolGrid } from './ToolGrid';
@@ -46,7 +47,7 @@ export function Start({ project, tools, visible }: StartProps) {
   const choice = projectChoice(projects, project?.id ?? null, (id) => goTo(id));
 
   const open = (tool: DeskTool['id'] | null, projectId: string): void =>
-    openHere(projectId, {
+    void openHere(projectId, {
       kind: 'open',
       tool,
       worktree: canCopy && workspace === 'worktree',
@@ -111,7 +112,7 @@ export function Start({ project, tools, visible }: StartProps) {
                   type="button"
                   className="desk-start-row"
                   data-action="reopen"
-                  onClick={() => openHere(project.id, { kind: 'reopen', terminal })}
+                  onClick={() => void openHere(project.id, { kind: 'reopen', terminal })}
                 >
                   <ToolMark tool={terminal.tool} />
                   <span>{s.resumeNamed(terminal.title)}</span>
