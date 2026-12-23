@@ -61,7 +61,8 @@ function seams(root: string): Plugin {
       if (found === null) return null;
       const path = found.id.replaceAll('\\', '/').split('?')[0] ?? '';
       const own = path.startsWith(src) ? SEAMS[path.slice(src.length)] : undefined;
-      return own === undefined ? found : resolve(root, 'src', own);
+      // With the slashes the bundler gives a module it finds itself: else it is there twice.
+      return own === undefined ? found : `${src}${own}`;
     },
   };
 }
