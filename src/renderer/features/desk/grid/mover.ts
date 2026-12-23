@@ -89,6 +89,8 @@ export class Mover {
   #late: ReturnType<typeof setTimeout> | undefined;
   /** The one with the keys goes first. */
   keys: string | null = null;
+  /** Told when everything stands where it goes. */
+  onRest: (() => void) | null = null;
 
   #place(id: string): Place {
     let place = this.#places.get(id);
@@ -153,6 +155,7 @@ export class Mover {
     clearTimeout(this.#late);
     if (moves) this.#late = setTimeout(() => this.#overdue(-1), travel.ms + LATE_MS);
     this.#wait(travel.live === true);
+    if (!moves) this.onRest?.();
   }
 
   /** True when it moves, rather than being there at once. */
@@ -259,10 +262,11 @@ export class Mover {
     if (!this.moving) {
       clearTimeout(this.#late);
       this.#wait(false);
+      this.onRest?.();
     }
   }
 
-  /** Off the screen: nothing of it is drawn or laid out. Its body has its size for when it is back. */
+  /** Off the screen: nothing of it is drawn. Its body has its size for when it is back. */
   #park(place: Place, box: Box): void {
     const { pane } = place.parts as Parts;
     place.on = false;
