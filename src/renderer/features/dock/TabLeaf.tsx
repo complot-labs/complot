@@ -18,7 +18,7 @@ import { useCodeData } from '../code/state';
 import type { ThreadContext } from '../code/workbench';
 import type { DeskLeaf } from '../desk/grid/props';
 import { moveTabToPanel } from './actions';
-import { projectContext } from './desk';
+import { useStandingContexts } from './desk';
 import { deskDoor, readTabLeaf, tabLeaf } from './door';
 import { type DockKind, type DockKindExtra, findKind, kindInfos, useKinds } from './kinds';
 import { Moving } from './parts/moving';
@@ -48,6 +48,7 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
   const layouts = useLayouts();
   const { projects, ready } = useCodeData();
   const named = useStore(names);
+  const contextOf = useStandingContexts();
   useEffect(coverWhileLifting, []);
   return useCallback(
     (leaf) => {
@@ -56,7 +57,7 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
       const project = projects.find((item) => item.id === parts.projectId);
       // The projects are on their way: its place is kept until they say.
       if (project === undefined) return ready ? null : NOT_YET;
-      const context = projectContext(project);
+      const context = contextOf(project);
       const layout = layouts.get(context.threadId);
       if (layout === undefined) {
         void loadLayout(context.threadId);
@@ -80,7 +81,7 @@ export function useTabLeaves(): (leaf: string) => DeskLeaf | null {
         ),
       };
     },
-    [s, kinds, layouts, projects, ready, named],
+    [s, kinds, layouts, projects, ready, named, contextOf],
   );
 }
 

@@ -416,6 +416,36 @@
     & > .ship-commit-subject {
       margin-inline: var(--space-4);
     }
+    /* Beside a project's terminals the git action ends this row. */
+    & > .ship-head {
+      margin-inline-start: var(--space-4);
+    }
+  }
+  /* The branch of a terminal's own copy: its name gives way before anything else. */
+  .ship-totals.ship-where {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: var(--space-32);
+    color: var(--text-2);
+
+    & > .ui-label {
+      min-width: 0;
+      overflow-x: clip;
+      text-overflow: ellipsis;
+    }
+  }
+  /* Without room for its words the action is its glyph; they are still its name, and its tooltip. */
+  .ship-head[data-compact] {
+    & [data-ship="action"] {
+      gap: 0;
+    }
+    & [data-ship="action"] > .ui-label,
+    & .ship-state:has(> svg:not(.ui-chev-arrow)) > .ui-chev-label,
+    & .ship-said {
+      font-size: 0;
+    }
   }
   .ui-chev.ship-scope,
   .ship-scope-only {

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
 import type { Logger } from '../../node/log';
-import type { DeskTerminal, DeskTool, DeskToolId } from '../../shared/desk';
+import type { DeskTerminal, DeskTool, DeskToolId, OpenDeskTerminal } from '../../shared/desk';
 import type { NotifyRequest } from '../../shared/notify';
 import type { ProviderStatus, Thread } from '../../shared/sessions';
 import { BusyTracker } from '../kernel/busy';
@@ -223,7 +223,7 @@ export class World {
     cleanup.push(() => this.stop());
   }
 
-  open(tool: DeskToolId | null, more: { worktree?: boolean; command?: string } = {}) {
+  open(tool: DeskToolId | null, more: Partial<OpenDeskTerminal> = {}) {
     return this.desk.open({ projectId: 'p', tool, cols: 100, rows: 30, ...more });
   }
 

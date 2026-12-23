@@ -508,6 +508,15 @@ export class DeskService implements DeskWaits {
     if (params.worktree === true && !project.git.isRepository) {
       throw new RpcError('desk.not_repository', 'This project has no git repository');
     }
+    const beside = params.beside === undefined ? null : this.#get(params.beside).kept;
+    if (beside !== null && (beside.projectId !== params.projectId || params.worktree === true)) {
+      throw new RpcError('desk.not_found', 'That terminal is not of this project');
+    }
+    if (beside !== null && !isFolder(beside.cwd)) {
+      throw new RpcError('desk.folder_missing', 'The folder of that terminal no longer exists', {
+        path: beside.cwd,
+      });
+    }
     if (params.tool !== null) {
       const tool = this.tools().find((known) => known.id === params.tool);
       if (tool === undefined || (!tool.installed && tool.install === null)) {
@@ -521,10 +530,10 @@ export class DeskService implements DeskWaits {
       tool: params.tool,
       name: null,
       topic: null,
-      cwd: project.path,
+      cwd: beside?.cwd ?? project.path,
       ownCopy: false,
-      branch: null,
-      baseRef: null,
+      branch: beside?.branch ?? null,
+      baseRef: beside?.baseRef ?? null,
       conversation: null,
       said: false,
       threadId: null,
@@ -1217,6 +1226,16 @@ export class DeskService implements DeskWaits {
   /** Its own copy goes when nothing in it would be lost: the folder that stayed. */
   async #dropCopy(kept: Kept): Promise<string | null> {
     if (!kept.ownCopy || !isFolder(kept.cwd)) return null;
+    // Another one still works in it: the copy is that one's from now on.
+    const heir = [...this.#entries.values()].find(
+      ({ kept: other }) =>
+        other.id !== kept.id && other.closedAt === null && samePath(other.cwd, kept.cwd),
+    );
+    if (heir !== undefined) {
+      heir.kept.ownCopy = true;
+      this.#o.store.save(heir.kept);
+      return null;
+    }
     const dropped = this.#o.code.dropCopy(kept.cwd);
     let timer: ReturnType<typeof setTimeout> | undefined;
     // A folder something still holds is tried for a while; the window is not kept that long.

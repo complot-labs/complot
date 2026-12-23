@@ -65,6 +65,7 @@ export const shipStrings = defineStrings({
     didPush: 'Pushed',
     didCommitPush: 'Committed and pushed',
     didOpen: (number: number) => `Pull request #${number} opened`,
+    openPull: 'Open',
     didPull: 'Pulled',
     didMerge: (number: number) => `Merged #${number}`,
 
@@ -543,6 +544,7 @@ export const shipStrings = defineStrings({
     didPush: 'Push hecho',
     didCommitPush: 'Commit y push hechos',
     didOpen: (number: number) => `Pull request #${number} abierto`,
+    openPull: 'Abrir',
     didPull: 'Pull hecho',
     didMerge: (number: number) => `#${number} fusionado`,
 

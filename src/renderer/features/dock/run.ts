@@ -4,6 +4,7 @@ import { isDesk, panel, type ThreadContext } from '../code/workbench';
 import { openTab, showTab } from './actions';
 import { deskDoor } from './door';
 import { putSession } from './terminal/sessions';
+import { samePath } from './viewer/paths';
 
 /** What a tab of the panel runs for the person: a script of the project, or a command line. */
 export interface SeenRun {
@@ -71,7 +72,14 @@ export async function runInSight(
       command = scripts.find((item) => item.name === what.script)?.command ?? null;
     }
     if (command === null) throw new Error('the project has no such script');
-    return startTerminal({ projectId: context.projectId, tool: null, command });
+    const { projectId } = context;
+    // In a terminal's own copy it runs there too: the host knows that folder by the terminal.
+    const all = await host.call('desk.list');
+    const there = all.find(
+      (one) => one.projectId === projectId && one.branch !== null && samePath(one.cwd, root),
+    );
+    const beside = there === undefined ? {} : { beside: there.id };
+    return startTerminal({ projectId, tool: null, command, ...beside });
   }
   const owner = context.threadId;
   const info =

@@ -213,7 +213,14 @@ function usePanelProject(
   const project = projects.find((one) => one.id === projectId);
   const keys = layout === undefined ? null : focusOf(layout);
   const terminal = keys === null ? undefined : data.terminals.get(idOf(keys));
-  const next = panelContext(project, terminal ?? null);
+  // A tab among them that has the keys is of the folder it was opened on: the last terminal's.
+  const last = useRef(new Map<string, string>());
+  if (terminal !== undefined) last.current.set(terminal.projectId, terminal.id);
+  const before =
+    keys === null || projectId === null || readTabLeaf(keys) === null
+      ? undefined
+      : data.terminals.get(last.current.get(projectId) ?? '');
+  const next = panelContext(project, terminal ?? before ?? null);
   // Four facts make it: it is a new one only when one of them changes.
   const { threadId, cwd, repository } = next ?? { threadId: null, cwd: null, repository: false };
   const context = useMemo(

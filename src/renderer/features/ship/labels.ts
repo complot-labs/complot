@@ -275,6 +275,14 @@ export function menuOf(plan: ShipPlan): MenuView {
   };
 }
 
+/**
+ * The same menu for a folder no thread works in (a project beside its terminals): what is handed
+ * to an agent has no conversation to go to, so it is not there. Giving the operation up is.
+ */
+export function withoutThread(menu: MenuView): MenuView {
+  return { ...menu, agent: null, askSync: false };
+}
+
 /** What a finished run did, in a few words. Null when it did nothing worth saying. */
 export function outcomeText(result: ShipResult, s: ShipWords): string | null {
   const done = (phase: ShipPhase): ShipStep | undefined =>

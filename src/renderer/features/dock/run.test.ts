@@ -11,6 +11,7 @@ import { runInSight } from './run';
 type Listener = (payload: unknown) => void;
 const wire = vi.hoisted(() => ({
   listeners: new Map<string, Set<(payload: unknown) => void>>(),
+  list: [] as unknown[],
   open: null as ((params: unknown) => Promise<unknown>) | null,
 }));
 vi.mock('../../lib/host', () => ({
@@ -23,6 +24,7 @@ vi.mock('../../lib/host', () => ({
     call: async (method: string, params: unknown) => {
       if (method === 'terminal.scripts') return [{ name: 'start', command: 'npm run start' }];
       if (method === 'desk.open') return wire.open?.(params);
+      if (method === 'desk.list') return wire.list;
       throw new Error(method);
     },
   },
@@ -85,6 +87,24 @@ describe('what a tab of a project’s panel starts', () => {
     expect(await session).toBe('s1');
     expect(asked).toEqual([{ projectId: 'p1', tool: null, command: 'npm run start' }]);
     expect(listening()).toBe(0);
+  });
+
+  it('runs in the terminal’s own copy when the tab is about that folder', async () => {
+    const asked: unknown[] = [];
+    wire.list = [
+      terminal({ id: 'other', projectId: 'p2', cwd: 'C:/copies/one', branch: 'b' }),
+      terminal({ id: 'mine', cwd: 'C:\\copies\\One', branch: 'b' }),
+    ];
+    wire.open = async (params) => {
+      asked.push(params);
+      return terminal({ terminalId: 's1' });
+    };
+    const what = { command: 'npm install', title: 'npm install' };
+    expect(await runInSight(context, { root: 'C:/copies/one', what }, null)).toBe('s1');
+    expect(asked).toEqual([
+      { projectId: 'p1', tool: null, command: 'npm install', beside: 'mine' },
+    ]);
+    wire.list = [];
   });
 
   it('hears a shell that was there before the answer', async () => {

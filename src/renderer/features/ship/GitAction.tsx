@@ -33,11 +33,15 @@ import { useCodeData } from '../code/state';
 import { codeStrings } from '../code/strings';
 import {
   activeThread,
+  isDesk,
   messageTarget,
   panel,
   type ThreadContext,
   usePanelHost,
 } from '../code/workbench';
+import { useDeskData } from '../desk/state';
+import { runInSight, showRun } from '../dock/run';
+import { samePath } from '../dock/viewer/paths';
 import { openSettings } from '../settings/dialog-store';
 import { usePanelOpen } from '../shell';
 import { Archive } from './Archive';
@@ -61,6 +65,7 @@ import {
   type RunnableAction,
   resolveWords,
   withAction,
+  withoutThread,
 } from './labels';
 import { dropPendingMerge, mergeWhenPassed, usePendingMerge } from './pr/merge';
 import { hostFailure } from './pr/model';
@@ -93,15 +98,31 @@ function needsHosting(action: RunnableAction): boolean {
  * button whose label is the next real step. One press runs it; the button
  * becomes the progress, then the result, then the step after. Renders nothing
  * for a thread that does not work in a git repository.
+ *
+ * Beside a project's terminals the same action stands in the bar of Changes,
+ * for the folder that tab shows. No thread works there: nothing is handed to
+ * an agent, linked, or merged into its base as a thread's work.
  */
-export function GitAction({ context }: { readonly context: ThreadContext }) {
+export function GitAction({
+  context,
+  compact = false,
+}: {
+  readonly context: ThreadContext;
+  /** There is room for its glyph and not for its words: they are its tooltip. */
+  readonly compact?: boolean;
+}) {
   if (context.repository && context.cwd !== null) {
     return (
-      <Action threadId={context.threadId} folder={context.cwd} projectId={context.projectId} />
+      <Action
+        context={context}
+        folder={context.cwd}
+        projectId={context.projectId}
+        compact={compact}
+      />
     );
   }
   // The folder may be gone because its work is done: a merged pull request still says so.
-  return <Finished threadId={context.threadId} />;
+  return isDesk(context) ? null : <Finished threadId={context.threadId} />;
 }
 
 function Finished({ threadId }: { readonly threadId: string }) {
@@ -155,29 +176,38 @@ function showPullRequest(url: string | null | undefined): void {
   if (url != null) window.open(url, '_blank', 'noopener');
 }
 
-/** Brings an install's terminal to the front of its thread's panel, while that thread is on screen. */
-function showTerminal(threadId: string, sessionId: string): void {
-  if (activeThread.get()?.threadId === threadId) panel.open({ kind: 'terminal', sessionId });
+/** Brings an install's terminal to the front, while its thread or its project is on screen. */
+function showTerminal(context: ThreadContext, sessionId: string): void {
+  if (activeThread.get()?.threadId === context.threadId) showRun(context, sessionId);
 }
 
 interface ActionProps {
-  readonly threadId: string;
+  readonly context: ThreadContext;
   readonly folder: string;
   readonly projectId: string | null;
+  readonly compact: boolean;
 }
 
-function Action({ threadId, folder, projectId }: ActionProps) {
+function Action({ context, folder, projectId, compact }: ActionProps) {
+  /** Null beside a project's terminals. */
+  const threadId = isDesk(context) ? null : context.threadId;
   const s = useStrings(shipStrings);
   const asked = useStrings(appMessageStrings);
   const state = useFolder(folder);
   const choices = useSetting('ship.defaultBranch');
   const pr = useThreadPullRequest(threadId);
   // The panel's Changes tab draws the counts of the scope it shows; the header's stay out then.
-  const countedInPanel = useChangesInFront(threadId);
-  const pullInFront = usePullInFront(threadId);
+  const countedInPanel = useChangesInFront(context.threadId) || threadId === null;
+  const pullInFront = usePullInFront(context.threadId);
   // While the agent works there is no news to act on yet: the button waits without its fill.
-  const threadState = useCodeData().threads.get(threadId)?.state;
-  const working = threadState === 'running' || threadState === 'waiting';
+  const threadState = useCodeData().threads.get(context.threadId)?.state;
+  const { terminals } = useDeskData();
+  const toolWorks =
+    threadId === null &&
+    [...terminals.values()].some(
+      (one) => one.tool !== null && one.state === 'working' && samePath(one.cwd, folder),
+    );
+  const working = threadState === 'running' || threadState === 'waiting' || toolWorks;
   const panelOpen = usePanelOpen();
   const pendingMerge = usePendingMerge(threadId);
   // Without a side panel the counts are only counts: there is nowhere to open them.
@@ -199,8 +229,9 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   const key = projectId ?? projectKey(plan?.facts.root ?? folder);
   const choice: Choice = choices[key] ?? null;
   const view = plan === null ? null : describePlan(plan, choice, s);
-  const menu = plan === null ? null : menuOf(plan);
-  const target = messageTarget(threadId);
+  const full = plan === null ? null : menuOf(plan);
+  const menu = full !== null && threadId === null ? withoutThread(full) : full;
+  const target = threadId === null ? null : messageTarget(threadId);
   const b = useStrings(boardStrings);
   const c = useStrings(codeStrings);
   const work = useWork(threadId);
@@ -209,14 +240,16 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   // commit it stands at: read when that commit is another one.
   const head = plan?.facts.head ?? null;
   useEffect(() => {
-    if (head === null) return;
+    if (head === null || threadId === null) return;
     host.call('work.read', { threadIds: [threadId] }).catch(() => undefined);
   }, [head, threadId]);
 
   // The branch's own pull request belongs to the thread that works on it.
   const found = plan?.facts.pullRequest ?? null;
+  const pullUrl = threadId === null ? found?.url : pr.summary?.url;
   useEffect(() => {
-    if (found !== null && found.state === 'open' && pr.known) linkThread(threadId, found);
+    if (threadId === null || found === null) return;
+    if (found.state === 'open' && pr.known) linkThread(threadId, found);
   }, [found, pr.known, threadId]);
 
   // Just opened or pushed to, its checks are not known yet: read again once they had time to start.
@@ -252,12 +285,26 @@ function Action({ threadId, folder, projectId }: ActionProps) {
       : null;
   const openedAt = outcome?.at ?? 0;
   const shownFor = useRef(opened);
+  // With no thread there is no tab for it to come to: it is said, and opens on a press.
+  const openedPull = opened === null ? null : (outcome?.result.pullRequest ?? null);
   useEffect(() => {
+    if (threadId !== null || openedPull === null || shownFor.current === opened) return;
+    shownFor.current = opened;
+    if (Date.now() - openedAt >= OUTCOME_MS) return;
+    const { number, url } = openedPull;
+    toast({
+      text: s.didOpen(number),
+      tone: 'ok',
+      action: { label: s.openPull, run: () => void window.open(url, '_blank', 'noopener') },
+    });
+  }, [threadId, opened, openedAt, openedPull, s]);
+  useEffect(() => {
+    if (threadId === null) return;
     if (opened === null || shownFor.current === opened || pr.link === null) return;
     shownFor.current = opened;
     // Only as it happens: coming back to a thread that opened one earlier moves nothing.
     if (panelOpen && Date.now() - openedAt < OUTCOME_MS) panel.open({ kind: 'pull-request' });
-  }, [opened, openedAt, pr.link, panelOpen]);
+  }, [threadId, opened, openedAt, pr.link, panelOpen]);
 
   const start = (
     next: ShipPlan,
@@ -303,7 +350,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     if (run !== null || installing !== null) return;
     const action = view.action;
     if (action === 'view') {
-      showPullRequest(pr.summary?.url);
+      showPullRequest(pullUrl);
       return;
     }
     if (needsHosting(action) && plan.needsConnection) {
@@ -332,15 +379,16 @@ function Action({ threadId, folder, projectId }: ActionProps) {
   readyRef.current =
     view !== null && view.action !== null && run === null && installing === null && dialog === null;
 
-  useEffect(
-    () =>
-      setPrimary({
-        run: () => pressRef.current(),
-        ready: () => readyRef.current,
-        label: () => labelRef.current,
-      }),
-    [],
-  );
+  // The key and the palette press the action of a thread's header; this one is pressed where it is.
+  const headed = threadId !== null;
+  useEffect(() => {
+    if (!headed) return;
+    return setPrimary({
+      run: () => pressRef.current(),
+      ready: () => readyRef.current,
+      label: () => labelRef.current,
+    });
+  }, [headed]);
 
   const choose = (answer: DefaultBranchChoice, remember: boolean): void => {
     if (plan === null) return;
@@ -374,7 +422,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   /** Merges it when its checks pass: read in full first, for how the repository lets it be merged. */
   const mergeLater = (): void => {
-    if (found === null) return;
+    if (found === null || threadId === null) return;
     host
       .call('hosting.pullRequest', { repo: found.repo, number: found.number })
       .then((detail) => mergeWhenPassed(threadId, detail, s))
@@ -406,7 +454,8 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     }).then((yes) => {
       if (!yes) return;
       host
-        .call('git.abortOperation', { folder, operation, threadId })
+        // What it takes away is kept first, under the thread's name or the project's.
+        .call('git.abortOperation', { folder, operation, threadId: threadId ?? key })
         .then(() => toast({ text: s.aborted(word) }))
         .catch((error: unknown) => {
           const held = error instanceof RpcError && error.code === 'git.folder_busy';
@@ -418,7 +467,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
 
   if (state === null || plan === null || view === null || menu === null) {
     // The folder cannot be read (removed after a merge): say what is known of its pull request.
-    return state?.planError != null ? <Finished threadId={threadId} /> : null;
+    return state?.planError != null && threadId !== null ? <Finished threadId={threadId} /> : null;
   }
 
   const totals = status?.totals ?? plan.facts.changes;
@@ -449,6 +498,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           : null;
 
   const laterPossible =
+    threadId !== null &&
     plan.reason === 'checksPending' &&
     plan.facts.pullRequest?.checks.state === 'pending' &&
     plan.facts.pullRequest.reviewDecision !== 'reviewRequired' &&
@@ -487,13 +537,13 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           {s.open}
         </MenuItem>
       )}
-      {home !== null && (
+      {home !== null && threadId !== null && (
         <MenuItem icon="git-merge" onSelect={() => void mergeHome(threadId)}>
           {b.mergeInto(home)}
         </MenuItem>
       )}
       {menu.view && !pullInFront && (
-        <MenuItem icon="git-pull-request" onSelect={() => showPullRequest(pr.summary?.url)}>
+        <MenuItem icon="git-pull-request" onSelect={() => showPullRequest(pullUrl)}>
           {s.view}
         </MenuItem>
       )}
@@ -502,7 +552,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           {s.mergeWhenPassed}
         </MenuItem>
       )}
-      {pendingMerge !== null && !pullInFront && (
+      {pendingMerge !== null && threadId !== null && !pullInFront && (
         <MenuItem icon="x" onSelect={() => void dropPendingMerge(threadId)}>
           {s.keepOpen}
         </MenuItem>
@@ -558,7 +608,13 @@ function Action({ threadId, folder, projectId }: ActionProps) {
       threadId,
       folder,
       install: lacks,
-      show: (sessionId) => showTerminal(threadId, sessionId),
+      ...(threadId === null
+        ? {
+            run: (root: string, command: string) =>
+              runInSight(context, { root, what: { command, title: command } }, null),
+          }
+        : {}),
+      show: (sessionId) => showTerminal(context, sessionId),
       // A push an agent asked for is the agent's to do again.
       again: again ?? (async () => clearOutcome(folder)),
     });
@@ -585,7 +641,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
     );
 
   return (
-    <div className="ship-head" data-ship="head">
+    <div className="ship-head" data-ship="head" data-compact={compact ? '' : undefined}>
       {totals.files > 0 && hasPanel && !countedInPanel && (
         <Tooltip label={s.viewChanges}>
           <button
@@ -662,7 +718,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
                   data-ship="install-output"
                   onClick={() => {
                     setFailOpen(false);
-                    if (install.sessionId !== null) showTerminal(threadId, install.sessionId);
+                    if (install.sessionId !== null) showTerminal(context, install.sessionId);
                   }}
                 />
               )}
@@ -723,7 +779,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
                   size={28}
                   onClick={() => {
                     setFailOpen(false);
-                    showPullRequest(pr.summary?.url);
+                    showPullRequest(pullUrl);
                   }}
                 >
                   {s.view}
@@ -789,7 +845,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
               className="ship-run-label"
               data-press=""
               onClick={() => {
-                if (installing.sessionId !== null) showTerminal(threadId, installing.sessionId);
+                if (installing.sessionId !== null) showTerminal(context, installing.sessionId);
               }}
             >
               <span className="ship-run-in">
@@ -817,9 +873,9 @@ function Action({ threadId, folder, projectId }: ActionProps) {
             <Icon name="git-merge" size={14} />
             {b.mergedInto(wentHome.base)}
           </span>
-          <Archive threadId={threadId} />
+          {threadId !== null && <Archive threadId={threadId} />}
         </>
-      ) : view.action === null && home !== null ? (
+      ) : view.action === null && home !== null && threadId !== null ? (
         // Nowhere to push it to, or nothing left to push: into its base is the step that is left.
         <SplitButton
           variant="primary"
@@ -842,7 +898,11 @@ function Action({ threadId, folder, projectId }: ActionProps) {
           menu={items}
           tip={
             view.tip ??
-            (pendingMerge !== null && view.action === 'view' ? s.nextWaiting : undefined)
+            (pendingMerge !== null && view.action === 'view'
+              ? s.nextWaiting
+              : compact
+                ? (view.label ?? undefined)
+                : undefined)
           }
           data-ship="action"
           data-action={view.action}
@@ -864,7 +924,7 @@ function Action({ threadId, folder, projectId }: ActionProps) {
               </span>
             </Tooltip>
           )}
-          {plan.reason === 'merged' && <Archive threadId={threadId} />}
+          {plan.reason === 'merged' && threadId !== null && <Archive threadId={threadId} />}
         </>
       ) : null}
 

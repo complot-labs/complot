@@ -18,10 +18,13 @@ import { shipStrings } from './strings';
  */
 
 export interface InstallAndGoOn {
-  readonly threadId: string;
+  /** Null: no thread works in the folder; `run` says where the install does. */
+  readonly threadId: string | null;
   /** The folder the act was about. */
   readonly folder: string;
   readonly install: MissingInstall;
+  /** Runs the install where the person sees it, and answers its session; a thread has its own way. */
+  readonly run?: (root: string, command: string) => Promise<string>;
   /** Brings the install's terminal to the front. */
   readonly show: (sessionId: string) => void;
   readonly again: GoOn;
@@ -39,7 +42,7 @@ function endShell(sessionId: string): void {
 }
 
 export async function installAndGoOn(asked: InstallAndGoOn): Promise<void> {
-  const { threadId, folder, install, show, again } = asked;
+  const { threadId, folder, install, run, show, again } = asked;
   const key = folderKey(folder);
   if (stops.has(key)) return;
   // Null: the person stopped it.
@@ -58,7 +61,12 @@ export async function installAndGoOn(asked: InstallAndGoOn): Promise<void> {
     const before = await changedPaths(folder);
     const missing = (await readFolder(install.folder))?.missing ?? true;
     if (stopped) return;
-    const started = await startInstall(install.folder, install.command, threadId, missing);
+    const startedAt = Date.now();
+    const { folder: root, command } = install;
+    const started =
+      run === undefined
+        ? await startInstall(root, command, threadId ?? '', missing)
+        : { root, sessionId: await run(root, command), startedAt, fromNothing: missing };
     session = started.sessionId;
     // Stopped while its terminal opened: that one is ended too.
     if (stopped) return endShell(session);
@@ -76,7 +84,7 @@ export async function installAndGoOn(asked: InstallAndGoOn): Promise<void> {
     stops.delete(key);
     setInstall(folder, { state: 'done', sessionId: session });
     await again(await stillOnly(folder, before));
-    offerAlways(threadId, install.command);
+    if (threadId !== null) offerAlways(threadId, install.command);
   } catch (error) {
     reportError('error', error);
     toast({ text: words().couldNot, tone: 'error' });
