@@ -100,6 +100,8 @@ export class TerminalController {
   #attached = false;
   #attaching: TerminalOutput[] | null = null;
   #gone = false;
+  /** Typed before the session was attached. */
+  #typed = '';
   #shown = false;
   /** Its box is not changing size: only then is it fitted to it. */
   #settled = true;
@@ -172,12 +174,8 @@ export class TerminalController {
     this.#whenFontLoaded();
 
     term.attachCustomKeyEventHandler((event) => this.#onKey(event));
-    const input = term.onData((data) => {
-      if (this.#attached && !this.#gone) sendInput(this.#id, data);
-    });
-    const binary = term.onBinary((data) => {
-      if (this.#attached && !this.#gone) sendInput(this.#id, data);
-    });
+    const input = term.onData((data) => this.#send(data));
+    const binary = term.onBinary((data) => this.#send(data));
     const title = term.onTitleChange((value) => this.#callbacks.onTitle?.(value));
     const found = this.#search.onDidChangeResults((results) =>
       this.#callbacks.onFindResults?.(results),
@@ -381,6 +379,13 @@ export class TerminalController {
 
   // ------------------------------------------------------------- stream
 
+  /** What is typed on the way in waits for the session: its first letters are not lost. */
+  #send(data: string): void {
+    if (this.#gone) return;
+    if (this.#attached) sendInput(this.#id, data);
+    else if (this.#shown && !this.#last) this.#typed += data;
+  }
+
   #attach(): Promise<void> {
     this.#attaching = [];
     const keys = this.#root.contains(document.activeElement);
@@ -409,6 +414,9 @@ export class TerminalController {
       this.#attached = true;
       for (const chunk of early) this.#onOutput(chunk);
       acknowledge(this.#id, seq);
+      const typed = this.#typed;
+      this.#typed = '';
+      if (typed !== '' && info.status !== 'exited') sendInput(this.#id, typed);
       if (info.status === 'exited') this.#onExit(info.exitCode);
       this.#scheduleFit();
     } catch (error) {
