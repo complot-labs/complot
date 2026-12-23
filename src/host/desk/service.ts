@@ -193,7 +193,7 @@ interface Entry {
 }
 
 /** Terminals do not start by themselves with less memory free than this. */
-const ROOM_BYTES = 1.5 * 1024 ** 3;
+const ROOM_BYTES = 1024 ** 3;
 /** Closed by itself this many times in a row right after it opened, the app starts none. */
 const FALLS = 2;
 /**

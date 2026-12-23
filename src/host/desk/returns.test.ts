@@ -125,7 +125,7 @@ describe('what ran when the app closed', { timeout: 90_000 }, () => {
     let w = world();
     const { id } = await talked(w);
     w = await w.again((next) => {
-      next.free = 1024 ** 3;
+      next.free = 0.9 * 1024 ** 3;
     });
     expect(w.now(id).returns).toBe('room');
     expect(w.desk.comeBack(id, {})).toMatchObject({ state: 'asleep', returns: 'room' });

@@ -2,6 +2,12 @@
 
 What changed for the people who use Complot, newest first. The lines under a version are the text of its release.
 
+## 0.2.24 (2026-12-23)
+
+- **Hide a terminal** and bring it back. It leaves the screen and goes on working; its row in the list, one press, puts it back where it stood.
+- On the phone, change an agent's model and effort from its conversation.
+- On the phone, install the new version of Complot that waits on the computer.
+
 ## 0.2.23 (2026-12-23)
 
 - **Complot on your phone.** Scan a code, allow it on the computer, and answer what waits, follow a thread, read its changes or write in a terminal, at home and away. It goes through your own Tailscale network and is off until you turn it on in Settings › Phone.
