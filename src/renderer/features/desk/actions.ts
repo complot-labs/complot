@@ -114,6 +114,23 @@ export function panelContext(
 
 // ------------------------------------------------------------------ going somewhere
 
+/**
+ * Asked for again where one already is, nothing on the screen changes to bring the keyboard
+ * along: what was written next went to the list it was pressed in.
+ */
+function keysToPlace(): void {
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    // A name being written keeps it.
+    if (active?.closest('.desk-pane') != null || active?.matches('input, textarea') === true)
+      return;
+    document
+      .querySelector('.desk-pane[data-active] > .desk-body')
+      ?.querySelector<HTMLElement>('.xterm-helper-textarea, [data-desk-keys]')
+      ?.focus({ preventScroll: true });
+  });
+}
+
 /** Shows a project's terminals, or all of them; with an id, that one, with the keys. */
 export function goTo(place: string, id?: string): void {
   if (getSetting('code.deskPlace') !== place) void setSetting('code.deskPlace', place);
@@ -124,6 +141,7 @@ export function goTo(place: string, id?: string): void {
       const leaf = leafOf(layout, id);
       return leaf === null ? layout : focusLeaf(layout, leaf);
     });
+    keysToPlace();
   });
 }
 

@@ -74,6 +74,13 @@ test('terminals open, stand side by side, and are there after a restart', async 
       await expect(page.locator('.desk-row')).toHaveCount(2);
     });
 
+    await test.step('its row in the list brings the keys, also where one already is', async () => {
+      for (const time of ['three', 'four']) {
+        await page.locator('.desk-row:has([aria-current])').first().click();
+        await writes(page, join(work, `${time}.txt`));
+      }
+    });
+
     await test.step('Chat and back finds both, and the keys where they were', async () => {
       const stood = await lefts(page);
       await page.getByRole('tab', { name: 'Chat' }).click();
