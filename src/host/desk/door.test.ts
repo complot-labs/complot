@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { Contract } from '../../shared/contract';
-import { DESK_ALL, DESK_LIMITS, DESK_TOOLS, type DeskTerminal } from '../../shared/desk';
+import { DESK_ALL, DESK_LIMITS, DESK_TOOLS, type DeskTerminal, phoneLeaf } from '../../shared/desk';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
@@ -72,6 +72,19 @@ it('names every tool, refuses what is no call, and keeps each place as it was le
   expect(await client.call('desk.layout', { place: project.id })).toEqual({
     pages: [layout.pages[0]],
     at: 0,
+  });
+  // A phone of a project there is, three of them at most, and nothing that only looks like one.
+  const phones = ['1', '2', '3', '4'].map((name) => phoneLeaf(project.id, name));
+  const kids = [id, ...phones, phoneLeaf('gone', '1'), 'phone:', `phone:${project.id}`];
+  await client.call('desk.saveLayout', {
+    place: DESK_ALL,
+    layout: {
+      pages: [{ tree: { dir: 'row', kids, sizes: kids.map(() => 1) }, auto: true, focus: null }],
+      at: 0,
+    },
+  });
+  expect((await client.call('desk.layout', { place: DESK_ALL }))?.pages[0]?.tree).toMatchObject({
+    kids: [id, ...phones.slice(0, 3)],
   });
   expect((await client.call('desk.rename', { id, title: '  my   shell ' })).title).toBe('my shell');
   expect(await client.call('desk.close', { id })).toEqual({ kept: null });

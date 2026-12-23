@@ -405,6 +405,7 @@ export class BrowserEngine {
         refusal: (target, isMainFrame) => this.profiles.refusal(target, isMainFrame),
         changed: (changed) => this.#changed(changed),
         focused: (focused) => this.#local({ type: 'focused', tabId: focused.id }),
+        pressed: (pressed, binding) => this.#local({ type: 'pressed', tabId: pressed.id, binding }),
         woke: (woken, contents) => this.#remember(woken, contents),
         openFromPage: (opener, target) => {
           // A watch's page reads one part of itself: what it would open is never a page of the agent.
@@ -498,6 +499,7 @@ export type EngineLocalEvent =
   | { readonly type: 'tab'; readonly tab: EngineTab }
   | { readonly type: 'closed'; readonly tabId: string; readonly profile: ProfileId }
   | { readonly type: 'focused'; readonly tabId: string }
+  | { readonly type: 'pressed'; readonly tabId: string; readonly binding: string }
   | { readonly type: 'current'; readonly profile: ProfileId; readonly tabId: string }
   | { readonly type: 'action'; readonly tabId: string; readonly action: PreviewAction }
   | {

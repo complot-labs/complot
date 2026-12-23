@@ -97,6 +97,29 @@
     text-overflow: ellipsis;
   }
 
+  /* Said on the glass before it is lit, where there is nothing under the phone. */
+  .dv-on-glass {
+    margin: auto;
+    padding: var(--space-16);
+    color: #a3a3a8; /* design-guard: allow words on the phone's own black glass, in either theme */
+    text-align: center;
+  }
+
+  /*
+   * A phone in a place of its own among the terminals: on the place's own surface, in its middle,
+   * as large as the place, which has its shape.
+   */
+  .dv-place {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    /* It has the keys when its place does, and the place's own edge says so. */
+    outline: none;
+  }
+
   /* The server's own words, as it wrote them. */
   .dv-words {
     max-width: 100%;

@@ -11,6 +11,7 @@ import {
   type DeskTerminal,
   type DeskTool,
   type DeskToolId,
+  readPhoneLeaf,
 } from '../../../shared/desk';
 import type { Project } from '../../../shared/projects';
 import { reportError } from '../../lib/errors';
@@ -205,7 +206,7 @@ function putQuietly(layout: DeskLayout, leaf: string): DeskLayout {
 /** A layout with every terminal of its place in it, and nothing that is gone. */
 export function settled(layout: DeskLayout, place: string, data: DeskData): DeskLayout {
   let next = cleanLayout(layout, (leaf) => {
-    if (isTabLeaf(leaf) || data.blanks.has(leaf)) return true;
+    if (isTabLeaf(leaf) || readPhoneLeaf(leaf) !== null || data.blanks.has(leaf)) return true;
     const terminal = data.terminals.get(idOf(leaf));
     return terminal !== undefined && belongs(terminal, place);
   });
@@ -500,7 +501,12 @@ export function resolvePlace(
 /** The project a leaf belongs to; null for one that says so itself (a tab of a panel). */
 export function projectOfLeaf(data: DeskData, leaf: string | null): string | null {
   if (leaf === null) return null;
-  return data.terminals.get(idOf(leaf))?.projectId ?? data.blanks.get(leaf)?.projectId ?? null;
+  return (
+    data.terminals.get(idOf(leaf))?.projectId ??
+    data.blanks.get(leaf)?.projectId ??
+    readPhoneLeaf(leaf)?.projectId ??
+    null
+  );
 }
 
 /** Forgets everything (tests). */

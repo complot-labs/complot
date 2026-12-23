@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeskLayout } from '../../../../shared/desk';
+import { type DeskLayout, phoneLeaf } from '../../../../shared/desk';
 import { focusLeaf, focusOf, putLeaf, swapLeaves, takeLeaf, turnTo, wholesAfter } from './model';
 import { HEAD, Mover, type Parts } from './mover';
 import type { DeskZone } from './props';
-import { type Scene, sceneOf, stepsOf } from './scene';
+import type { PhoneShape } from './room';
+import { passedOver, type Scene, sceneOf, stepsOf } from './scene';
 
 /**
  * The movement itself, on elements that only remember what was put on them: whatever comes on top
@@ -38,8 +39,11 @@ class FakeElement {
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
   animations = 0;
-  animate(): FakeAnimation {
+  /** The first picture of its last animation. */
+  began: Record<string, string> = {};
+  animate(frames: readonly Record<string, string>[]): FakeAnimation {
     this.animations++;
+    this.began = frames[0] ?? {};
     return new FakeAnimation();
   }
 }
@@ -100,12 +104,13 @@ class Desk {
   layout: DeskLayout = { pages: [], at: 0 };
   wholes: ReadonlySet<string> = new Set();
   size = SIZE;
+  readonly shapes = new Map<string, PhoneShape>();
   scene: Scene | null = null;
 
   show(next: DeskLayout, ms = MS, live = false): void {
     this.wholes = wholesAfter(this.wholes, this.layout, next);
     this.layout = next;
-    const scene = sceneOf('here', next, this.wholes, this.size);
+    const scene = sceneOf('here', next, this.wholes, { ...this.size, shapes: this.shapes });
     for (const id of scene.boxes.keys()) {
       if (this.parts.has(id)) continue;
       const made = parts();
@@ -114,7 +119,11 @@ class Desk {
     }
     for (const id of this.parts.keys()) if (!scene.boxes.has(id)) this.parts.delete(id);
     this.mover.keys = focusOf(next);
-    this.mover.go(stepsOf(this.scene ?? nothing(scene), scene), { ms, easing: 'ease', live });
+    const before = this.scene ?? nothing(scene);
+    const steps = stepsOf(before, scene);
+    this.mover.shapes = this.shapes;
+    this.mover.passed = new Set([...passedOver(steps, before)].filter((id) => this.shapes.has(id)));
+    this.mover.go(steps, { ms, easing: 'ease', live });
     this.scene = scene;
   }
 
@@ -139,6 +148,9 @@ class Desk {
     }
   }
 }
+
+const PHONE: PhoneShape = { w: 422, h: 894, most: 1.5 };
+const LYING: PhoneShape = { w: 894, h: 422, most: 1.5 };
 
 const three = (): DeskLayout => {
   let layout: DeskLayout = { pages: [], at: 0 };
@@ -165,7 +177,11 @@ describe('a movement', () => {
         const what = roll(9);
         if (any === undefined || other === undefined || what < 3) {
           const where = other === undefined || what === 0 ? {} : { beside: { leaf: other, zone } };
-          next = putLeaf(next, `n${++made}`, where, desk.size);
+          // In every other round, one in four is a phone.
+          const phone = round % 2 === 1 && roll(4) === 0;
+          const id = phone ? phoneLeaf('p', String(++made)) : `n${++made}`;
+          if (phone) desk.shapes.set(id, roll(2) === 0 ? PHONE : LYING);
+          next = putLeaf(next, id, where, { ...desk.size, shapes: desk.shapes });
         } else if (what === 3) next = takeLeaf(next, any, desk.size);
         else if (what === 4) next = swapLeaves(next, any, other, desk.size);
         else if (what === 5) next = turnTo(next, roll(next.pages.length));
@@ -180,6 +196,55 @@ describe('a movement', () => {
       rest();
       if (desk.layout.pages.length > 0) desk.expectRight();
     }
+  });
+
+  it('lays a phone out in its new size at once, and draws it from the old one', () => {
+    const desk = new Desk();
+    const phone = phoneLeaf('p', '1');
+    desk.shapes.set(phone, PHONE);
+    desk.show(putLeaf(putLeaf({ pages: [], at: 0 }, 'a', {}, SIZE), phone, { page: 0 }, SIZE));
+    rest();
+    const { body } = desk.parts.get(phone) as Parts;
+    const was = desk.mover.poseOf(phone);
+    desk.size = { w: 1600, h: 600 };
+    desk.show({ ...desk.layout });
+    const now = desk.scene?.boxes.get(phone);
+    expect(body.style.height).toBe(`${(now?.h ?? 0) - HEAD}px`);
+    expect(desk.mover.look(phone).get().settled).toBe(true);
+    // As large as it was: the phone of the first picture is the one there was, in the same place.
+    const said = (body as unknown as FakeElement).began.transform ?? '';
+    const [x = 0, y = 0, by = 0] = [...said.matchAll(/-?[\d.]+/g)].map(([one]) => Number(one));
+    expect(by).toBeCloseTo(((was?.h ?? 0) - HEAD - 20) / ((now?.h ?? 0) - HEAD - 20), 1);
+    expect(x + (by * (now?.w ?? 0)) / 2).toBeCloseTo((was?.w ?? 0) / 2);
+    expect(y + (by * ((now?.h ?? 0) - HEAD)) / 2).toBeCloseTo(((was?.h ?? 0) - HEAD) / 2);
+    rest();
+    desk.expectRight();
+  });
+
+  it('says that a page moves while another place goes over it, and only then', () => {
+    const desk = new Desk();
+    const phone = phoneLeaf('p', '1');
+    desk.shapes.set(phone, PHONE);
+    let layout: DeskLayout = { pages: [], at: 0 };
+    for (const id of ['a', phone, 'b']) {
+      const beside = { leaf: layout.pages.length === 0 ? '' : id === 'b' ? phone : 'a' };
+      layout = putLeaf(
+        layout,
+        id,
+        beside.leaf === '' ? {} : { beside: { ...beside, zone: 'right' } },
+        { ...SIZE, shapes: desk.shapes },
+      );
+    }
+    desk.show(layout);
+    rest();
+    const { pane } = desk.parts.get(phone) as Parts;
+    desk.show(swapLeaves(layout, 'a', 'b', { ...SIZE, shapes: desk.shapes }));
+    expect(pane.dataset.moving).toBe('');
+    rest();
+    expect(pane.dataset.moving).toBeUndefined();
+    desk.expectRight();
+    desk.show(focusLeaf(desk.layout, phone));
+    expect(pane.dataset.moving).toBeUndefined();
   });
 
   it('begins where the one before it was when it was turned back', () => {

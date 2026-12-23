@@ -1,23 +1,18 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { phoneById, secondPhone } from '../../../../shared/device';
 import type { ExpoProject } from '../../../../shared/expo';
-import { reportError } from '../../../lib/errors';
 import { host } from '../../../lib/host';
 import { useStrings } from '../../../lib/i18n';
-import { useWindowVisibility } from '../../../lib/visibility';
 import { EmptyState } from '../../../ui/EmptyState';
 import { IconButton } from '../../../ui/IconButton';
-import { useBrowserTab } from '../../browser/views';
-import { useInstallOffer } from '../../code/install';
-import { codeStrings } from '../../code/strings';
 import type { ThreadContext } from '../../code/workbench';
 import { LookReason } from '../browser/Looking';
 import type { DockTabProps } from '../kinds';
 import { Loading, PreparingWorkspace } from '../parts/Waiting';
+import { useExpoApp } from './app';
 import { type PhoneAt, Phones } from './Phones';
-import { Waits } from './parts';
+import { useDevicePage } from './page';
 import { pickPhones, useProject, useProjectPhones } from './projects';
-import { useExpoServer } from './server';
 import { closePage, phonesOf, readDeviceState } from './sources';
 import { deviceStrings } from './strings';
 import './device-tab.css';
@@ -54,31 +49,6 @@ export default function DeviceTab({ tab, context, remember }: DockTabProps) {
   );
 }
 
-/** The page of the device's own browser: opened the first time it is needed, again if it closed. */
-function useDevicePage(
-  tabId: string | null,
-  /** What the tab remembers the page under. */
-  name: 'tabId' | 'secondTabId',
-  wanted: boolean,
-  remember: DockTabProps['remember'],
-): string | null {
-  const page = useBrowserTab(tabId ?? 'none');
-  const opening = useRef(false);
-  const gone = tabId === null || page === null;
-  useEffect(() => {
-    if (!wanted || !gone || opening.current) return;
-    opening.current = true;
-    host
-      .call('browser.open', { profile: 'device', url: null })
-      .then((opened) => remember({ [name]: opened.id }))
-      .catch((error: unknown) => reportError('error', error))
-      .finally(() => {
-        opening.current = false;
-      });
-  }, [wanted, gone, name, remember]);
-  return gone || page === undefined ? null : tabId;
-}
-
 interface WebSourceProps {
   readonly tabId: string;
   readonly raw: Readonly<Record<string, unknown>>;
@@ -90,22 +60,14 @@ interface WebSourceProps {
 /** The web build of an Expo project, on the phone. */
 function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
   const s = useStrings(deviceStrings);
-  const c = useStrings(codeStrings);
   const state = readDeviceState(raw);
-  const shown = useWindowVisibility() !== 'hidden';
-  const root = project.root;
-  const { status, waiting, start, installWeb, showTerminal } = useExpoServer({
+  const app = useExpoApp({
     tabId,
-    state,
+    sessionId: state.sessionId,
     context,
     project,
     remember,
-    failed: s.startFailed,
   });
-  const running = status?.state === 'running';
-  // A copy without its packages cannot start the server: the offer stands where Start would.
-  const stopped = status !== undefined && status.state === 'stopped' && !waiting;
-  const offer = useInstallOffer({ root, context, on: shown && stopped, onInstalled: start });
   // The project's phones, as the person last picked them in any thread of it; the tab keeps the
   // same in its own state, so the thread's agent is told the phones that are drawn.
   const picked = useProjectPhones(context);
@@ -119,7 +81,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
     }
   }, [picked, model, secondModel, state.model, state.secondModel, remember]);
   // Drawn once the project's phones are known: one that changed after it showed would jump.
-  const on = running && project.web && picked !== undefined;
+  const on = app.url !== null && picked !== undefined;
   const page = useDevicePage(state.tabId, 'tabId', on, remember);
   // The second's own page is made the first time that phone is seen.
   const [secondSeen, setSecondSeen] = useState(false);
@@ -171,10 +133,8 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
       void host.call('browser.go', { tabId: id, action: 'reload' }).catch(() => undefined);
     }
   };
-  const words = status?.words ?? [];
-  let body: ReactNode;
-  if (status === undefined) body = <Loading label={s.device} />;
-  else if (phoneShown) {
+  let body: ReactNode = app.waits;
+  if (phoneShown) {
     const pages = [page, secondPage];
     body = (
       <Phones
@@ -185,7 +145,7 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
           }),
         )}
         threadId={context.threadId}
-        url={status.url ?? ''}
+        url={app.url ?? ''}
         orientation={state.orientation}
         appearance={state.appearance}
         onModel={(at, id) => pick(models.map((one, index) => (index === at ? id : one)))}
@@ -193,50 +153,12 @@ function WebSource({ tabId, raw, context, project, remember }: WebSourceProps) {
         onSeen={seen}
       />
     );
-  } else if (running && !project.web) {
-    body = (
-      <Waits line={s.noWeb} words={[]} action={s.installWeb} icon="download" onPress={installWeb} />
-    );
-  } else if (running) body = <Loading label={s.device} />;
-  else if (status.state === 'starting' || waiting) {
-    body = (
-      <Waits
-        line={s.starting}
-        words={waiting ? [] : words}
-        action={showTerminal === null ? null : s.showTerminal}
-        icon="terminal"
-        onPress={showTerminal}
-      />
-    );
-  } else if (offer.state === 'installing') {
-    body = (
-      <Waits
-        line={c.installingPackages}
-        words={[]}
-        action={offer.showTerminal === null ? null : c.showInstall}
-        icon="terminal"
-        onPress={offer.showTerminal}
-      />
-    );
-  } else if (offer.missing === true) {
-    body = (
-      <Waits
-        line={offer.state === 'failed' ? c.installFailed : c.noPackages}
-        words={[]}
-        action={c.installPackages}
-        icon="download"
-        onPress={offer.install}
-      />
-    );
-  } else if (offer.missing === undefined) body = <Loading label={s.device} />;
-  else {
-    body = <Waits line={s.notRunning} words={words} action={s.start} icon="play" onPress={start} />;
-  }
+  } else if (body === null) body = <Loading label={s.device} />;
 
   return (
     <div className="dv-root">
       <div className="dock-bar">
-        <span className="dock-bar-title" title={root}>
+        <span className="dock-bar-title" title={project.root}>
           {project.name}
         </span>
         {phoneShown && (

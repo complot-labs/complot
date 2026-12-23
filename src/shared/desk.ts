@@ -116,14 +116,37 @@ export interface DeskEarlier {
 
 /**
  * Rows and columns; a leaf is the id of a desk terminal, or a tab of a project's side panel,
- * `tab:<projectId>/<tabId>` (made and read by the side panel alone).
+ * `tab:<projectId>/<tabId>` (made and read by the side panel alone), or one phone with the
+ * project's Expo app on it, `phone:<projectId>/<tabId>`: which phone it is stands in that tab of
+ * the project's panel, one the panel itself never shows.
  */
 export type DeskTree = string | DeskSplit;
 export interface DeskSplit {
   readonly dir: 'row' | 'col';
   readonly kids: readonly DeskTree[];
-  /** The share of each kid, in any unit. */
+  /**
+   * The share of each kid, in any unit. A kid of phones alone has no share: it takes the room its
+   * own shape asks for, and here stands how much of that room it has, 1 being all of it.
+   */
   readonly sizes: readonly number[];
+}
+
+const PHONE = 'phone:';
+/** The kind of the tab a phone is kept in, in its project's panel. The panel has no such kind. */
+export const PHONE_TAB = 'phone';
+
+/** A leaf that is a phone. */
+export const isPhoneLeaf = (leaf: string): boolean => leaf.startsWith(PHONE);
+
+export const phoneLeaf = (projectId: string, tabId: string): string =>
+  `${PHONE}${projectId}/${tabId}`;
+
+/** Null for a leaf that is no phone, or that names none. */
+export function readPhoneLeaf(
+  leaf: string,
+): { readonly projectId: string; readonly tabId: string } | null {
+  const parts = /^phone:([^/]+)\/([^/]+)$/.exec(leaf);
+  return parts === null ? null : { projectId: parts[1] as string, tabId: parts[2] as string };
 }
 
 export interface DeskPage {
@@ -151,6 +174,8 @@ export const DESK_LIMITS = {
   pages: 20,
   /** Leaves of one page. */
   leaves: 12,
+  /** Phones a project has among its terminals. */
+  phones: 3,
   /** Characters kept of what is typed before a program reads: a line's worth. */
   early: 400,
 } as const;

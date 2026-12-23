@@ -14,7 +14,9 @@ import {
   type DeskTerminal,
   type DeskTool,
   type DeskToolId,
+  isPhoneLeaf,
   type OpenDeskTerminal,
+  readPhoneLeaf,
 } from '../../shared/desk';
 import type { NotifyKind, NotifyService } from '../../shared/notify';
 import { RpcError } from '../../shared/rpc/errors';
@@ -1641,10 +1643,19 @@ export class DeskService implements DeskWaits {
       return null;
     }
     const projects = new Set((await this.#o.projects.list()).map((project) => project.id));
+    const phones = new Map<string, number>();
     return cleanLayout(layout, (leaf) => {
       // A tab of a side panel is the panel's to know: here, only whether its project is there.
       const owner = /^tab:([^/]+)\//.exec(leaf)?.[1];
       if (owner !== undefined) return projects.has(owner);
+      // So is a phone, and a project has only so many of them.
+      if (isPhoneLeaf(leaf)) {
+        const phone = readPhoneLeaf(leaf);
+        if (phone === null || !projects.has(phone.projectId)) return false;
+        const count = (phones.get(phone.projectId) ?? 0) + 1;
+        phones.set(phone.projectId, count);
+        return count <= DESK_LIMITS.phones;
+      }
       return this.#entries.get(leaf)?.kept.closedAt === null;
     });
   }
