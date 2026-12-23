@@ -5,7 +5,7 @@
  * tool starts, nothing is asked of the network, and no folder, name or account
  * of this computer is drawn.
  *
- *   node scripts/readme-media.ts [--no-build] [--only chat,terminals,agents,phone,cover,film]
+ *   node scripts/readme-media.ts [--no-build] [--only chat,terminals,agents,phone,pocket,cover,film]
  *                                [--draw] [--out <folder>] [--keep] [--work <folder>]
  *
  * `cover` makes `hero.webp` and `social.png`. The shots stay in `.tmp/media`:
@@ -58,7 +58,7 @@ import {
 const { values } = parseArgs({
   options: {
     'no-build': { type: 'boolean', default: false },
-    only: { type: 'string', default: 'chat,terminals,agents,phone,cover,film' },
+    only: { type: 'string', default: 'chat,terminals,agents,phone,pocket,cover,film' },
     out: { type: 'string', default: join(ROOT, '.github', 'media') },
     /** Only the frames, over the shots an earlier run left in `.tmp/media`. */
     draw: { type: 'boolean', default: false },
@@ -411,13 +411,23 @@ async function shot(app: ElectronApplication, page: Page, name: string): Promise
         if (!child.getVisible() || at.width === 0 || at.height === 0) continue;
         const contents = (child as Electron.WebContentsView).webContents;
         if (contents !== undefined && contents !== win?.webContents) {
-          const picture = await contents.capturePage();
+          const own = contents.debugger.isAttached();
+          if (!own) contents.debugger.attach();
+          // The page has a size of its own: a phone's, drawn smaller.
+          const { cssVisualViewport: view_ } =
+            await contents.debugger.sendCommand('Page.getLayoutMetrics');
+          const seen = { width: view_.clientWidth, height: view_.clientHeight };
+          const { data } = await contents.debugger.sendCommand('Page.captureScreenshot', {
+            format: 'png',
+            clip: { x: 0, y: 0, ...seen, scale: (2 * at.width) / seen.width },
+          });
+          if (!own) contents.debugger.detach();
           found.push({
             x: x + at.x,
             y: y + at.y,
             width: at.width,
             height: at.height,
-            png: picture.toPNG({ scaleFactor: 2 }).toString('base64'),
+            png: data as string,
           });
         }
         await walk(child, x + at.x, y + at.y);
@@ -427,9 +437,12 @@ async function shot(app: ElectronApplication, page: Page, name: string): Promise
     return found;
   });
   const asked = await page.context().newCDPSession(page);
-  const { data } = await asked.send('Page.captureScreenshot', { format: 'png' });
-  await asked.detach();
   const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const { data } = await asked.send('Page.captureScreenshot', {
+    format: 'png',
+    clip: { x: 0, y: 0, ...size, scale: 2 },
+  });
+  await asked.detach();
   // A native view has the corners of the element it stands on.
   const rounds = await page.evaluate(
     (all) =>
@@ -457,7 +470,6 @@ async function shot(app: ElectronApplication, page: Page, name: string): Promise
 async function open(
   settings: Readonly<Record<string, unknown>>,
   size: { readonly width: number; readonly height: number } = { width: WIDTH, height: HEIGHT },
-  scale = 2,
 ): Promise<{ app: ElectronApplication; page: Page }> {
   removeDir(dataDir);
   cpSync(seeded, dataDir, { recursive: true });
@@ -496,21 +508,14 @@ async function open(
     win?.unmaximize();
     win?.setContentSize(wanted.width, wanted.height);
   }, size);
-  // The terminals are drawn as text here, not on a canvas: a canvas is measured in the pixels of
-  // the screen it is on, and the size these pictures ask for is not a screen's (on a real one
-  // at 150 or 200 % it is right).
+  // The terminals are drawn as text here, not on a canvas: a canvas has the pixels of the screen
+  // it is on, and these pictures are drawn again at twice that.
   await page.evaluate(`{
     const own = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
       return kind.startsWith('webgl') ? null : own.call(this, kind, ...rest);
     };
   }`);
-  const session_ = await page.context().newCDPSession(page);
-  await session_.send('Emulation.setDeviceMetricsOverride', {
-    ...size,
-    deviceScaleFactor: scale,
-    mobile: false,
-  });
   await page.waitForTimeout(1500);
   return { app, page };
 }
@@ -645,7 +650,7 @@ const film = (): Promise<void> => {
   const folder = join(RAW, 'film');
   mkdirSync(folder, { recursive: true });
   const taken: { readonly file: string; ms: number }[] = [];
-  return scene('film', open({ 'workspace.section': 'code' }, FILM, FILM_SCALE), async (page) => {
+  return scene('film', open({ 'workspace.section': 'code' }, FILM), async (page) => {
     const cdp = await page.context().newCDPSession(page);
     const [asks, claude, codex] = all as [(typeof all)[0], (typeof all)[0], (typeof all)[0]];
     await openTerminals(page, [claude, codex]);
@@ -683,7 +688,10 @@ const film = (): Promise<void> => {
       );
     };
     const take = async (ms = FRAME): Promise<void> => {
-      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      const { data } = await cdp.send('Page.captureScreenshot', {
+        format: 'png',
+        clip: { x: 0, y: 0, ...FILM, scale: FILM_SCALE },
+      });
       const file = join(folder, `${String(taken.length).padStart(4, '0')}.png`);
       writeFileSync(file, Buffer.from(data, 'base64'));
       taken.push({ file, ms });
@@ -970,6 +978,86 @@ const light = (x: number, y: number, size: number): string =>
 const lit = (window: string, x: number, y: number, scale: number): string =>
   `<div style="position:absolute;left:${x}px;top:${y}px;transform:scale(${scale});transform-origin:0 0;border-radius:14px;padding:1px;background:linear-gradient(135deg,rgba(255,206,170,.85) 0%,rgba(255,170,120,.28) 22%,rgba(255,255,255,.10) 50%);box-shadow:0 40px 120px rgba(0,0,0,.72),0 8px 28px rgba(0,0,0,.5)">${window}</div>`;
 
+/** The screen of an iPhone, in its own points. */
+const IPHONE = { width: 402, height: 874 };
+
+/**
+ * The page a paired phone opens, on three of its screens: the development page of it, with a
+ * computer held in the page (`scripts/pocket-page.ts`), so nothing listens for a phone here.
+ */
+async function pocketShots(browser: Browser): Promise<void> {
+  const { createServer } = await import('vite');
+  const { pocketConfig } = await import('./build/pocket.ts');
+  const server = await createServer({
+    ...pocketConfig({ root: ROOT, out: join(ROOT, 'out'), dev: true }),
+    logLevel: 'error',
+    server: { host: '127.0.0.1', port: 4197, strictPort: true, hmr: false },
+  });
+  await server.listen();
+  try {
+    const screens: Readonly<Record<string, (page: Page) => Promise<void>>> = {
+      now: async () => undefined,
+      thread: (page) => page.getByText('Cart totals are off by a cent').first().click(),
+      terminal: (page) => page.getByRole('button', { name: 'Open the terminal' }).click(),
+    };
+    for (const [name, go] of Object.entries(screens)) {
+      const page = await browser.newPage({
+        viewport: IPHONE,
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: 'dark',
+      });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send(
+        'Emulation.setSafeAreaInsetsOverride' as never,
+        {
+          insets: { top: 59, bottom: 34, left: 0, right: 0 },
+        } as never,
+      );
+      await page.goto('http://127.0.0.1:4197/stand.html?accent=coral');
+      await page.getByText('Studio PC').first().waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(2500);
+      await go(page);
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: join(RAW, `pocket-${name}.png`) });
+      await page.close();
+    }
+  } finally {
+    await server.close();
+  }
+}
+
+/** An iPhone around one of those screens, with what the system draws over it. */
+function phoneAround(name: string): string {
+  const { width, height } = IPHONE;
+  const bars = [4, 6, 8.5, 11]
+    .map((tall, at) => `<rect x="${at * 5}" y="${11 - tall}" width="3" height="${tall}" rx="1"/>`)
+    .join('');
+  return `<div style="position:relative;width:${width + 24}px;height:${height + 24}px;border-radius:68px;background:#060606;box-shadow:inset 0 0 0 1.5px #3b3a39,inset 0 0 0 4px #161616,0 40px 90px rgba(0,0,0,.6)">
+<div style="position:absolute;left:12px;top:12px;width:${width}px;height:${height}px;border-radius:56px;overflow:hidden;background:#0c0c0d"><img src="${dataUrl(join(RAW, `pocket-${name}.png`), 'image/png')}" style="width:100%;height:100%;display:block">
+<div style="position:absolute;left:50%;top:13px;width:124px;height:36px;margin-left:-62px;border-radius:18px;background:#000"></div>
+<span style="position:absolute;left:52px;top:20px;font-size:17px;font-weight:600;color:#fff">9:41</span>
+<svg style="position:absolute;right:34px;top:25px" width="62" height="14" viewBox="0 0 62 14" fill="#fff">${bars}<rect x="28.5" y=".5" width="25" height="11.5" rx="3.6" fill="none" stroke="#fff" stroke-opacity=".5"/><rect x="30.5" y="2.5" width="18" height="7.5" rx="2"/><rect x="55" y="4" width="1.6" height="4.5" rx=".8" fill-opacity=".5"/></svg>
+<div style="position:absolute;left:50%;bottom:8px;width:138px;height:5px;margin-left:-69px;border-radius:3px;background:rgba(255,255,255,.86)"></div></div></div>`;
+}
+
+/** Complot on the phone: what waits, a terminal and a thread. */
+const pocket = (): Picture => ({
+  file: 'pocket.webp',
+  width: 1440,
+  height: 900,
+  scale: 2,
+  quality: 0.88,
+  html: `<div style="position:relative;width:1440px;height:900px;border-radius:12px;overflow:hidden;background:${INK}">${light(720, 210, 1180)}
+${['thread', 'now', 'terminal']
+  .map(
+    (name, at) =>
+      `<div style="position:absolute;left:${[118, 537, 956][at]}px;top:${at === 1 ? 44 : 84}px;transform:scale(.86);transform-origin:0 0">${phoneAround(name)}</div>`,
+  )
+  .join('')}</div>`,
+});
+
 /** The picture of the README's top: the mark and the line over the app. */
 const hero = (): Picture => ({
   file: 'hero.webp',
@@ -1006,7 +1094,8 @@ ${lit(windowOf('cover', 13), 700, 104, 1)}</div>`,
 if (!values['no-build'] && !values.draw) buildApp();
 let browser: Browser | undefined;
 try {
-  if (!values.draw) {
+  const scenes = ['seed', 'chat', 'terminals', 'agents', 'phone', 'cover', 'film'];
+  if (!values.draw && scenes.some((name) => ONLY.has(name))) {
     if (values.work === undefined) {
       say('writing the story');
       await seed();
@@ -1022,6 +1111,10 @@ try {
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   for (const name of ['chat', 'terminals', 'agents', 'phone']) {
     if (ONLY.has(name)) await draw(browser, framed(name));
+  }
+  if (ONLY.has('pocket')) {
+    if (!values.draw) await pocketShots(browser);
+    await draw(browser, pocket());
   }
   if (ONLY.has('film')) await drawFilm(browser);
   if (ONLY.has('cover')) {

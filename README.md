@@ -30,6 +30,12 @@ A page you are working on opens in a browser tab at the side of the conversation
 
 <img src=".github/media/phone.webp" alt="A thread with the app it is building open in a phone at its side" width="100%">
 
+## Complot on your phone
+
+Scan a code with your iPhone or Android, press Allow on the computer once both show the same two digits, and Complot is on your phone: answer what waits for you, follow a thread, read its changes, write in a terminal. It works the same at home and away. The way there is your own [Tailscale](https://tailscale.com) network, from your computer to your phone, with nothing of ours in between. It is off until you turn it on in Settings › Phone, and the computer has to be on, with Complot open or in the tray.
+
+<img src=".github/media/pocket.webp" alt="Three screens of the phone: a thread that asks to run the tests, the list of what needs you, and a terminal with its answers as buttons" width="100%">
+
 <sub>The pictures are the app itself, with invented projects and people. Stand-ins take the place of the real tools in them.</sub>
 
 ## What you need
@@ -57,6 +63,8 @@ These are the connections it makes:
 | `huggingface.co` | When you download a speech model | Dictation. Your voice is turned into text on your computer |
 | The services you connect to an agent | While an agent uses or watches them | Mail, calendars and the rest, only the ones you connect |
 | `registry.modelcontextprotocol.io` | When you press to look for other connectors | The words of that search |
+| Your Tailscale network | Only if you turn the phone on | Carries the page to your own phones, encrypted from your computer to them. For its secure address, the computer's name in that network is written in the public record of certificates; Complot says so before |
+| Apple, Google, Mozilla or Microsoft, whichever serves the phone's browser | Only if you turn notifications on in the phone | Carries each notification, encrypted: they see which phone it is for, not what it says |
 | The sites you or an agent open | In the built-in browser | As in any browser |
 
 Tokens, passwords and keys are encrypted with Windows' own protection for your user. They are never written to the logs or shown to a model. The conversations are not encrypted: anyone who can read your user's files can read them.

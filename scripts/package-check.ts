@@ -412,6 +412,15 @@ function checkContents(): void {
       feedText.includes(`sha512: ${installerSha}`) &&
       feedText.includes(`size: ${statSync(installer).size}`),
   );
+  const sumFile = installer === null ? '' : `${installer}.sha256`;
+  check(
+    S,
+    'the installer’s SHA-256 stands beside it',
+    installer !== null &&
+      existsSync(sumFile) &&
+      readFileSync(sumFile, 'utf8') ===
+        `${createHash('sha256').update(readFileSync(installer)).digest('hex')}  ${installers[0]}\n`,
+  );
   check(S, 'no elevation helper', !existsSync(join(UNPACKED, 'resources', 'elevate.exe')));
 
   // Notices.

@@ -22,6 +22,7 @@ Only the latest release gets fixes. The app offers it by itself.
 - A page, a file, a message or a tool's answer must not make an agent do what the person did not allow.
 - Tokens, passwords and keys are sealed by Windows for your user, and never reach a log, the interface or a model.
 - A page in the built-in browser must not reach the app, your files or another agent's browser.
+- A phone reaches the app only after you press Allow on the computer, only through your own network, and only for what the list in `src/host/pocket/gate.ts` opens to it. One you remove is out at once.
 - An update is installed only if it matches the checksum published with it, and only when you press Update.
 
 These are not problems of Complot:

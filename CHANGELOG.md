@@ -2,6 +2,14 @@
 
 What changed for the people who use Complot, newest first. The lines under a version are the text of its release.
 
+## 0.2.23 (2026-12-23)
+
+- **Complot on your phone.** Scan a code, allow it on the computer, and answer what waits, follow a thread, read its changes or write in a terminal, at home and away. It goes through your own Tailscale network and is off until you turn it on in Settings › Phone.
+- Notifications on the phone when something needs you, encrypted from the computer to it.
+- With a phone paired, the computer does not go to sleep by itself while something is working.
+- Complot finds its own updates: a new version is downloaded and checked in the background, and **Update** in the title bar installs it when you say so.
+- The source is public, under the MIT License.
+
 ## 0.2.22 (2026-12-23)
 
 - **Terminals**, a second view of Code. Claude Code, Codex, OpenCode, Cursor, Grok, Antigravity and Pi in real terminals, side by side: split, move and resize them by hand, or show one alone.
@@ -10,7 +18,6 @@ What changed for the people who use Complot, newest first. The lines under a ver
 - Resume lists the earlier conversations of a project, and a conversation can go on as a chat, or from a chat to a terminal.
 - Phones stand among the terminals, one or two at a time, each a place of its own.
 - Commit, push and pull request beside a project's terminals.
-- Complot finds its own updates in the releases of its repository.
 
 ## 0.2.21 (2026-12-22)
 
