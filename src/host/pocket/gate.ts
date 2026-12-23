@@ -892,6 +892,9 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
       return { id: params.id };
     },
   },
+  'desk.comeBack': WINDOW,
+  'desk.early': WINDOW,
+  'desk.earlier': LATER,
   'desk.rename': LATER,
   'desk.seen': { why: 'The person looked at it', takes: ID },
   'desk.close': LOSES,
