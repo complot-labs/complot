@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DESK_LIMITS, type DeskTerminal } from '../../shared/desk';
@@ -215,6 +217,25 @@ describe('a shell', { timeout: 60_000 }, () => {
     w.terminal.write(w.now(id).terminalId ?? '', '\u0003');
     await w.until(id, (now) => now.state === 'idle');
     expect(w.busy.count).toBe(0);
+  });
+
+  it('does not keep the server of another program that its command only wrote about', async () => {
+    const w = world();
+    const other = createServer((_, answer) => {
+      answer.setHeader('content-type', 'text/html');
+      answer.end('<!doctype html><title>x</title>');
+    });
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    cleanup.push(() => void other.close());
+    const url = `http://localhost:${(other.address() as AddressInfo).port}/`;
+    writeFileSync(
+      join(w.folder, 'says.mjs'),
+      `console.log('See ${url}'); process.stdin.on('data', () => process.exit(0));`,
+    );
+    const { id } = await w.open(null, { command: 'node says.mjs' });
+    await w.until(id, (now) => now.serves !== null);
+    const after = await w.until(id, (now) => now.serves === null);
+    expect(after.state).toBe('working');
   });
 
   it('is at rest again when its command is stopped with Ctrl+C', async () => {

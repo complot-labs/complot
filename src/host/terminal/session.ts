@@ -378,7 +378,8 @@ export class TerminalSession {
     if (this.#exited || this.#pty === undefined) return;
     if (this.#state === 'input' && !this.#sawExec && data.includes('\r')) {
       // The shell echoes what was typed after this write: the text is read from the screen then.
-      this.#echoAt = this.#inputAt;
+      // Only for one that does not say its commands: read halfway through the echo, it is cut.
+      if (this.shell.kind === 'cmd') this.#echoAt = this.#inputAt;
       this.#startCommand('');
     } else if (data.includes('\u0003') && this.#guessed && this.#command?.text === null) {
       // Stopped before the shell said it took the line: it may have thrown the line away and be
