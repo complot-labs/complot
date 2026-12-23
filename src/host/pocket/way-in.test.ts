@@ -78,22 +78,45 @@ describe('the way in', () => {
   it('takes a code once, and turns a second phone down while the first waits', async () => {
     const way = await open();
     const code = await way.code();
-    expect((await ask(way.port, DOOR.pair, { body: { code } })).status).toBe(200);
-    expect((await ask(way.port, DOOR.pair, { body: { code } })).status).toBe(403);
-    expect((await way.window.call('pocket.state')).asking).not.toBeNull();
+    const at = (address: string) => ({ 'x-forwarded-for': address });
+    const pair = (address: string, body: object = { code }) =>
+      ask(way.port, DOOR.pair, { headers: at(address), body });
+    const first = await pair('100.64.0.7');
+    expect(first.status).toBe(200);
+    expect((await pair('100.64.0.8')).status).toBe(403);
+    const other = { ...at('100.64.0.7'), 'user-agent': ANDROID };
+    expect((await ask(way.port, DOOR.pair, { headers: other, body: { code } })).status).toBe(403);
+    // Another code of the same box waits its turn as well.
+    expect((await pair('100.64.0.9', { code: await way.code() })).status).toBe(403);
+    // The same phone read its page again: one question, and the page before no longer hears it.
+    const again = await pair('100.64.0.7');
+    const said = [first, again].map(({ body }) => JSON.parse(body) as Record<string, string>);
+    expect(said[1]?.number).toBe(said[0]?.number);
+    const { asking } = await way.window.call('pocket.state');
+    await way.window.call('pocket.answer', { id: asking?.id ?? '', letIn: true });
+    const wait = (ticket?: string) => ask(way.port, DOOR.wait, { body: { ticket } });
+    expect((await wait(said[0]?.ticket)).status).toBe(403);
+    expect((await wait(said[1]?.ticket)).body).toContain('"in"');
+    // Once in, the code is over for that phone too.
+    expect((await pair('100.64.0.7')).status).toBe(403);
   });
 
-  it('throws the old code away with a new one, and all of it when the box closes', async () => {
+  it('keeps a code good beside a newer one, and ends all of it when the box closes', async () => {
     const way = await open();
     const old = await way.code();
-    const code = await way.code();
-    expect((await ask(way.port, DOOR.pair, { body: { code: old } })).status).toBe(403);
-    const asked = await ask(way.port, DOOR.pair, { body: { code } });
+    const newer = await way.code();
+    const asked = await ask(way.port, DOOR.pair, { body: { code: old } });
+    expect(asked.status).toBe(200);
     const { ticket } = JSON.parse(asked.body) as { ticket: string };
     const waits = ask(way.port, DOOR.wait, { body: { ticket } });
     await way.window.call('pocket.endInvite');
     expect((await waits).status).toBe(403);
     expect((await way.window.call('pocket.state')).asking).toBeNull();
+    // A phone that asked took every code of the box with it.
+    expect((await ask(way.port, DOOR.pair, { body: { code: newer } })).status).toBe(403);
+    const last = await way.code();
+    await way.window.call('pocket.endInvite');
+    expect((await ask(way.port, DOOR.pair, { body: { code: last } })).status).toBe(403);
   });
 
   it('gives a phone that was turned down nothing', async () => {

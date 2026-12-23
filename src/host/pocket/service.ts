@@ -69,6 +69,8 @@ const LOOK: Readonly<Record<keyof PocketLook, SettingKey>> = {
 const KEY_MS = 60_000;
 /** Tailscale is away for now; what was made there still stands. */
 const AWAY: ReadonlySet<PocketStep> = new Set(['closed', 'otherUser', 'signIn', 'start', 'failed']);
+/** Codes of one box that work at once. */
+const CODES = 3;
 /** Sockets of one phone at once: its page, its icon, and one on its way out. */
 const LINES = 3;
 /** A code in an icon that was not opened yet. */
@@ -85,7 +87,8 @@ const FOLLOW_MS = 3000;
 const FOLLOW_LIMIT_MS = 15 * 60_000;
 
 /** The first visit to a new address makes its certificate; the person waits for part of it. */
-const VISIT_MS = 90_000;
+const VISIT_MS = 60_000;
+const VISIT_PAUSE_MS = 2000;
 const VISIT_WAIT_MS = 20_000;
 
 /** Seals what must not be read from the database (`git/os-bridge.ts`). */
@@ -123,7 +126,10 @@ interface Invite {
 
 interface Asking {
   readonly ask: PocketAsk;
-  readonly ticketHash: string;
+  /** The code it came with, and where on the private network from. */
+  readonly codeHash: string;
+  readonly from: string;
+  ticketHash: string;
   /** The code's own end: the question goes with it. */
   readonly until: number;
   answer: 'waiting' | 'yes' | 'no';
@@ -162,7 +168,8 @@ export class PocketService implements Behind {
   readonly #offs: (() => void)[] = [];
   #door: Door | null = null;
   #road: PocketRoad | null = null;
-  #invite: Invite | null = null;
+  /** The codes that still let a phone ask, the latest last. */
+  #invites: Invite[] = [];
   /** The phone that waits for the person's answer. */
   #asking: Asking | null = null;
   /** Those that have it, until their key is seen in use. */
@@ -302,9 +309,11 @@ export class PocketService implements Behind {
     return this.state();
   }
 
-  /** A new code: the one before no longer works, and a phone that waited on it is turned down. */
+  /**
+   * A new code. One drawn before it in the same box is good until its own end: it may be in a
+   * camera already. They all end with the box (`endInvite`).
+   */
   invite(): PocketInvite {
-    this.#forgetInvite();
     const address = this.#road?.step === 'ready' ? this.#road.address : null;
     if (address === null || this.#door === null) {
       throw new RpcError('pocket.not_ready', 'The way to the phone is not ready');
@@ -312,7 +321,10 @@ export class PocketService implements Behind {
     this.#room();
     const code = newCode();
     const until = this.#now() + POCKET_LIMITS.inviteMs;
-    this.#invite = { hash: hashOf(code), until };
+    this.#invites = [
+      ...this.#invites.filter((one) => one.until > this.#now()),
+      { hash: hashOf(code), until },
+    ].slice(-CODES);
     return { url: `${address}/#${PAIR_KEY}=${code}`, expiresAt: until };
   }
 
@@ -395,18 +407,28 @@ export class PocketService implements Behind {
     };
   }
 
-  pair(code: string, name: string, kind: PocketPhoneKind): Pairing | null {
-    // Looked at in the same way whether there is an invitation or not.
-    const invite = this.#invite;
-    const right = sameHash(hashOf(code), invite?.hash ?? hashOf('none'));
-    if (!right || invite === null || this.#now() > invite.until || this.#asking !== null) {
-      return null;
-    }
-    this.#invite = null;
+  pair(code: string, name: string, kind: PocketPhoneKind, from: string): Pairing | null {
+    const now = this.#now();
+    const hash = hashOf(code);
     const ticket = newKey();
+    const waits = this.#asking;
+    if (waits !== null) {
+      // The same phone opened its code twice (a page read again): it goes on with its question.
+      const again =
+        sameHash(hash, waits.codeHash) && !elsewhere(waits.from, from) && waits.ask.kind === kind;
+      if (!again || now > waits.until) return null;
+      waits.ticketHash = hashOf(ticket);
+      for (const tell of [...waits.heard]) tell();
+      return { ticket, number: waits.ask.number };
+    }
+    const invite = this.#invites.find((one) => sameHash(hash, one.hash));
+    if (invite === undefined || now > invite.until) return null;
+    this.#invites = [];
     const ask: PocketAsk = { id: newId(), name, kind, number: newNumber() };
     const asking: Asking = {
       ask,
+      codeHash: hash,
+      from,
       ticketHash: hashOf(ticket),
       until: invite.until,
       answer: 'waiting',
@@ -438,6 +460,8 @@ export class PocketService implements Behind {
         signal.addEventListener('abort', done);
       });
     }
+    // Another page of the same phone took the question over.
+    if (!sameHash(hash, asking.ticketHash)) return null;
     if (this.#asking === asking) return { state: 'asking' };
     if (!this.#answered.has(asking)) return null;
     if (asking.answer !== 'yes' || asking.phoneId === null) {
@@ -573,9 +597,9 @@ export class PocketService implements Behind {
 
   /** Too many wrong codes: someone tries. The code on the screen no longer works. */
   spent(): void {
-    if (this.#invite === null) return;
+    if (this.#invites.length === 0) return;
     this.#o.log.warn('too many wrong codes; the QR no longer works');
-    this.#invite = null;
+    this.#invites = [];
   }
 
   exposed(): void {
@@ -703,17 +727,25 @@ export class PocketService implements Behind {
     if (address === null || this.#visited === address) return;
     this.#visited = address;
     const from = this.#now();
-    const visit = (this.#o.fetch ?? fetch)(`${address}${DOOR.me}`, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(VISIT_MS),
-    }).then(
-      ({ status }) => ({ status }),
-      (error: unknown) => {
-        this.#visited = null;
-        const { cause } = error as { cause?: { code?: unknown } };
-        return { failed: String(cause?.code ?? (error as Error).name) };
-      },
-    );
+    const visit = (async (): Promise<{ status: number } | { failed: string }> => {
+      for (;;) {
+        try {
+          const { status } = await (this.#o.fetch ?? fetch)(`${address}${DOOR.me}`, {
+            redirect: 'error',
+            signal: AbortSignal.timeout(VISIT_MS),
+          });
+          return { status };
+        } catch (error) {
+          // While its certificate is made it does not answer: seen to take over ten seconds.
+          if (this.#now() - from > VISIT_MS || this.#stopped || this.#address() !== address) {
+            this.#visited = null;
+            const { cause } = error as { cause?: { code?: unknown } };
+            return { failed: String(cause?.code ?? (error as Error).name) };
+          }
+          await new Promise((done) => setTimeout(done, VISIT_PAUSE_MS).unref());
+        }
+      }
+    })();
     void visit.then((went) =>
       this.#o.log.info('the phone’s address was visited', { ...went, ms: this.#now() - from }),
     );
@@ -759,7 +791,7 @@ export class PocketService implements Behind {
   }
 
   #forgetInvite(): void {
-    this.#invite = null;
+    this.#invites = [];
     if (this.#asking !== null) this.#end(this.#asking);
   }
 

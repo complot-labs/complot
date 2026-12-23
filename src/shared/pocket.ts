@@ -100,7 +100,7 @@ export interface PocketState {
   readonly toldPublicName: boolean;
 }
 
-/** What the QR says. A new one each time its box opens; the one before it no longer works. */
+/** What the QR says. A new one each time its box opens; closing the box ends them. */
 export interface PocketInvite {
   readonly url: string;
   readonly expiresAt: number;

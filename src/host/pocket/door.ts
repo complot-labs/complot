@@ -59,7 +59,7 @@ export interface Behind {
   stillIn(owner: KeyOwner): boolean;
   me(owner: KeyOwner): PocketMe;
   /** Null: a wrong code, an old one, or another phone waits. */
-  pair(code: string, name: string, kind: PocketPhoneKind): Pairing | null;
+  pair(code: string, name: string, kind: PocketPhoneKind, from: string): Pairing | null;
   /** Waits until the person answers, or `signal`. Null: turned down, or too late. */
   wait(ticket: string, signal: AbortSignal): Promise<Waited | null>;
   /** The first start of an icon; null: used before, or too old. */
@@ -389,7 +389,7 @@ export class Door {
     const code = isSecret(body.code) ? body.code : '';
     const { name, kind } = phoneName(request.headers['user-agent'] ?? '', body.model);
     const heard = this.#tries.allows(who);
-    const paired = heard ? this.#o.behind.pair(code, name, kind) : null;
+    const paired = heard ? this.#o.behind.pair(code, name, kind, who) : null;
     // One that was not even read does not count: a single device cannot use up everyone's tries.
     if (paired === null) return this.#wrong(response, since, heard ? who : null);
     this.#tries.right(who);
