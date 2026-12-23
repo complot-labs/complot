@@ -106,7 +106,7 @@ export const deskStrings = defineStrings({
     shellEnded: 'La shell terminó',
     resume: 'Reanudar',
     start: 'Iniciar',
-    resumeOnOpen: 'Retomar al abrir Complot',
+    resumeOnOpen: 'Reanudar al abrir Complot',
 
     phones: 'Teléfonos',
     showServed: 'Mostrar en el panel lateral',
