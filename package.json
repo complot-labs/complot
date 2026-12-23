@@ -1,7 +1,7 @@
 {
   "name": "complot-desktop",
   "productName": "Complot",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "private": true,
   "license": "MIT",
   "homepage": "https://github.com/complot-labs/complot",

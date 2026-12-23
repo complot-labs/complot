@@ -2,6 +2,11 @@
 
 What changed for the people who use Complot, newest first. The lines under a version are the text of its release.
 
+## 0.2.25 (2026-12-23)
+
+- **An agent's browser on your phone.** Watch the page it works on, live. Take control to press, type and scroll in it yourself, and give it back when you are done.
+- While a phone has the page, it downloads nothing and opens no dialog on the computer, and a sign-in made at the computer is never shown.
+
 ## 0.2.24 (2026-12-23)
 
 - **Hide a terminal** and bring it back. It leaves the screen and goes on working; its row in the list, one press, puts it back where it stood.
