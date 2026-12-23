@@ -278,20 +278,41 @@ class PocketConnection implements Connection {
 
   async #start(): Promise<void> {
     const asked = takeAsked();
-    this.#target = asked.target;
-    if (!(await this.#leave())) {
-      this.#set(asked.pair === null ? 'pairing' : 'away');
-      if (asked.pair === null) return;
+    // Someone who opens a code, or a notification, while the page is there only changes what stands
+    // after its `#`: nothing is loaded again.
+    window.addEventListener('hashchange', () => {
+      const now = takeAsked();
+      void this.#asked(now).then((pairs) => {
+        if (now.pair !== null && !pairs) this.#open();
+      });
+    });
+    if (!(await this.#asked(asked))) this.#open();
+  }
+
+  /** What an address asks for. True: the page now pairs, and goes on by itself. */
+  async #asked({ pair, home, target }: Asked): Promise<boolean> {
+    if (target !== null) {
+      if (this.#targets.size === 0) this.#target = target;
+      for (const listener of [...this.#targets]) listener(target);
     }
-    if (asked.pair !== null) {
-      // A phone that is already in reads a new QR: there is nothing to ask.
-      const me = await ask(DOOR.me);
-      if (!isMe(me?.body)) return this.#pair(asked.pair);
-    } else if (asked.home !== null && kept.get(PAIRED) === null) {
+    if (pair === null) {
+      if (kept.get(LEAVING) !== null && !(await this.#leave())) {
+        this.#set('pairing');
+        return true;
+      }
       // The first start of the icon. Used before or too old, the key it already has decides.
-      await ask(DOOR.home, { body: { code: asked.home } });
+      if (home !== null && kept.get(PAIRED) === null) {
+        await ask(DOOR.home, { body: { code: home } });
+      }
+      return false;
     }
-    this.#open();
+    // A phone that is already in reads a new QR: there is nothing to ask.
+    if (this.#status === 'open') return false;
+    if (!(await this.#leave())) this.#set('away');
+    const me = await ask(DOOR.me);
+    if (isMe(me?.body)) return false;
+    void this.#pair(pair);
+    return true;
   }
 
   #open(): void {

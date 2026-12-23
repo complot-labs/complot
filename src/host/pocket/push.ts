@@ -138,14 +138,24 @@ export interface PushMessage {
 /** `gone`: the page no longer takes any; `failed`: this one did not go. */
 export type Sent = 'sent' | 'gone' | 'failed';
 
+/** What a service answered, for the log: its name and a number (0: it was not reached). */
+export type Answered = (service: string, status: number) => void;
+
 export class Pusher {
   readonly #signer: Signer;
+  readonly #answered: Answered;
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
   readonly #words = new Map<string, { readonly word: string; readonly until: number }>();
 
-  constructor(signer: Signer, fetcher: typeof fetch = fetch, now: () => number = Date.now) {
+  constructor(
+    signer: Signer,
+    fetcher: typeof fetch = fetch,
+    now: () => number = Date.now,
+    answered: Answered = () => undefined,
+  ) {
     this.#signer = signer;
+    this.#answered = answered;
     this.#fetch = fetcher;
     this.#now = now;
   }
@@ -175,6 +185,7 @@ export class Pusher {
       } catch {
         // The computer has no network for a moment: tried again below.
       }
+      this.#answered(new URL(to.endpoint).hostname, status);
       if (status >= 200 && status < 300) return 'sent';
       if (status === 404 || status === 410) return 'gone';
       const mayPass = status === 0 || status === 429 || status >= 500;
