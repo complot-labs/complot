@@ -233,7 +233,17 @@
   .pk-waiting {
     display: grid;
     gap: 14px;
-    margin-inline: var(--pk-side);
+    margin: 24px var(--pk-gap) 0;
+    /* A list that comes at once is not announced. */
+    animation: pk-in var(--pk-fade) 200ms both;
+    & > :first-child {
+      margin-left: 4px;
+    }
+    & > .pk-waiting-card {
+      height: 148px;
+      border-radius: var(--pk-r-card);
+      background: var(--pk-card);
+    }
   }
 
   /* ── One line for what the phone can still do ── */

@@ -111,8 +111,9 @@ export function Now({ data }: { readonly data: NowData }) {
 function Waiting() {
   return (
     <div className="pk-waiting" aria-hidden="true">
-      <Skeleton />
-      <Skeleton />
+      <Skeleton width="30%" />
+      <Skeleton className="pk-waiting-card" />
+      <Skeleton className="pk-waiting-card" />
     </div>
   );
 }

@@ -12,6 +12,7 @@ const asSettings = (look: PocketLook): Look => ({
   'appearance.diffPalette': look.diffPalette,
   'sessions.showReasoning': look.showReasoning,
   'hosting.mergeMethod': look.mergeMethod,
+  'hosting.deleteBranchOnMerge': look.deleteBranchOnMerge,
   'ship.defaultBranch': look.defaultBranch,
 });
 
