@@ -103,6 +103,8 @@ export class Tab {
    * other address of this computer).
    */
   #remote = false;
+  /** The last page it was really on: an address that failed or was refused is not one. */
+  #landed = '';
   /** The person watches: their mouse and keys are held back from the page. */
   #readOnly = false;
   #windowKeys: readonly string[] = [];
@@ -204,6 +206,17 @@ export class Tab {
 
   setRemote(on: boolean): void {
     this.#remote = on;
+  }
+
+  /** Where it is, whatever address it tried since; a page just opened: where its opener is. */
+  get landed(): string {
+    return this.#landed;
+  }
+
+  /** Opened by a tab in a phone's hands: it is in them too, from its first load. */
+  setRemoteFrom(opener: Tab): void {
+    this.#remote = true;
+    this.#landed = opener.landed;
   }
 
   /** The size its page has now, in its own pixels. */
@@ -694,6 +707,7 @@ export class Tab {
       changed();
     };
     contents.on('did-navigate', (_event, url) => {
+      this.#landed = url;
       this.#state.favicon = null;
       this.#faviconUrl = null;
       committed();

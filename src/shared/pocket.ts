@@ -196,7 +196,10 @@ export interface PocketPage {
   readonly holder: PocketHolder;
   /** The agent asked the person to take the page, and why, in its words. */
   readonly request: string | null;
-  /** What it asks is a sign-in, made by the person on that page. */
+  /**
+   * What it asks is a sign-in, made by the person on that page. While they make it at the computer
+   * (`holder` is `computer`) no picture of it comes.
+   */
   readonly signIn: boolean;
   /** What the agent does on it now, in a few words. */
   readonly action: string | null;

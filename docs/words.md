@@ -283,6 +283,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | What are we running in Storefront? (the empty screen of Terminals) | ¿Qué ejecutamos en Storefront? | ¿Qué corremos en Storefront? |
 | Install Pi (a tool that is missing, among those that are here) | Instalar Pi | Pi (no instalado) |
 | Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
+| In control from the phone (an agent's page the person has on their phone, as the window says it) | Control desde el teléfono | Controlado remotamente |
 | Phone (the page of Settings that lets one in); Connect a phone; Remove | Teléfono; Conectar un teléfono; Quitar | Móvil; Emparejar; Vincular |
 | Now · Needs you · Working · Done (the first screen on the phone) | Ahora · Espera respuesta · Trabajando · Listo | Te necesita; Pendientes |
 | Can’t reach Studio PC; Try again | No se llega a Studio PC; Reintentar | Sin conexión |

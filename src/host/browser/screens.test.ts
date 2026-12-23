@@ -200,6 +200,26 @@ describe('what a phone is shown', () => {
     expect(at.said('screenLeave')).toEqual([{ lookId }]);
   });
 
+  it('is not shown a page the person signs in on at the computer', async () => {
+    const at = await browser(page('one'));
+    const look = at.look();
+    await at.told();
+    const { lookId } = at.said('screenLook')[0] as { lookId: string };
+    const picture = { lookId, tabId: 'one', data: 'AQID', width: 1280, height: 800 };
+    at.core.takeOver('one', true);
+    await at.told();
+    expect(look.page()).toMatchObject({ holder: 'computer', signIn: true });
+    at.say('screenFrame', picture);
+    look.ready();
+    expect(at.heard.pictures).toEqual([]);
+    expect(at.said('screenLeave')).toHaveLength(1);
+    at.core.handBack('one', null);
+    await at.told();
+    expect(at.said('screenLook')).toHaveLength(2);
+    at.say('screenFrame', picture);
+    expect(at.heard.pictures).toHaveLength(1);
+  });
+
   it('has no sign-in in its address', () => {
     expect(shownAddress('https://ana:secret@example.com/a?b=1')).toBe('https://example.com/a?b=1');
     expect(shownAddress('nonsense')).toBe('');

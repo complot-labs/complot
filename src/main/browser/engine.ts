@@ -71,7 +71,7 @@ export class BrowserEngine {
       agentDriven: (tabId) => this.#tabs.get(tabId)?.driven ?? false,
       remoteAt: (tabId) => {
         const tab = this.#tabs.get(tabId);
-        return tab?.remote === true ? tab.snapshot().url : null;
+        return tab?.remote === true ? tab.landed : null;
       },
       onDownload: (event: DownloadEvent) => options.emit('download', event),
     });
@@ -137,7 +137,8 @@ export class BrowserEngine {
     const id = randomUUID().slice(0, 8);
     const tab = this.#make(id, profile, openedBy, openerId);
     this.#tabs.set(id, tab);
-    if (openerId !== null && this.#tabs.get(openerId)?.remote === true) tab.setRemote(true);
+    const opener = openerId === null ? undefined : this.#tabs.get(openerId);
+    if (opener?.remote === true) tab.setRemoteFrom(opener);
     tab.wake();
     // An agent's tab, or a page an agent's tab opened, follows the agent's
     // navigation rules from its first load; the host lets go after a while.

@@ -58,8 +58,10 @@ interface Open {
   readonly id: string;
   readonly options: LookOptions;
   width: number;
-  /** The tab main follows for it now. */
+  /** The page in front, for it. */
   tabId: string | null;
+  /** Its pictures come: main follows it. */
+  drawn: boolean;
   /** What `page()` last said, to say only what changed. */
   said: string;
 }
@@ -98,6 +100,7 @@ export class Screens implements ScreensService {
       options,
       width: options.width,
       tabId: null,
+      drawn: false,
       said: '',
     };
     this.#looks.set(open.id, open);
@@ -109,14 +112,14 @@ export class Screens implements ScreensService {
       resize: (width) => {
         if (closed()) return;
         open.width = width;
-        if (open.tabId !== null) this.#follow(open, open.tabId);
+        if (open.tabId !== null && open.drawn) this.#follow(open, open.tabId);
       },
       ready: () => {
-        if (closed() || open.tabId === null) return;
+        if (closed() || !open.drawn) return;
         void this.#o.core.call('screenReady', { lookId: open.id }).catch(() => undefined);
       },
       close: () => {
-        if (!this.#looks.delete(open.id) || open.tabId === null) return;
+        if (!this.#looks.delete(open.id) || !open.drawn) return;
         void this.#o.core.call('screenLeave', { lookId: open.id }).catch(() => undefined);
       },
     };
@@ -131,7 +134,7 @@ export class Screens implements ScreensService {
     readonly height: number;
   }): void {
     const open = this.#looks.get(picture.lookId);
-    if (open === undefined) return;
+    if (open === undefined || !open.drawn) return;
     const { tabId, width, height } = picture;
     if (open.tabId !== tabId || width <= 0 || height <= 0) {
       // Of the page before: the one now in front is still to come.
@@ -337,13 +340,21 @@ export class Screens implements ScreensService {
 
   #point(open: Open): void {
     const tabId = this.#target(open)?.id ?? null;
-    if (tabId === open.tabId) return;
-    const before = open.tabId;
+    const drawn = tabId !== null && !this.#private(tabId);
+    if (tabId === open.tabId && drawn === open.drawn) return;
+    const before = open.drawn;
     open.tabId = tabId;
-    if (tabId !== null) this.#follow(open, tabId);
-    else if (before !== null) {
+    open.drawn = drawn;
+    if (tabId !== null && drawn) this.#follow(open, tabId);
+    else if (before) {
       void this.#o.core.call('screenLeave', { lookId: open.id }).catch(() => undefined);
     }
+  }
+
+  /** The person signs in there, at the computer: what they do is not shown to whoever has a phone. */
+  #private(tabId: string): boolean {
+    const { core } = this.#o;
+    return core.holder(tabId) === WINDOW && core.get(tabId)?.signIn === true;
   }
 
   #follow(open: Open, tabId: string): void {
@@ -351,7 +362,7 @@ export class Screens implements ScreensService {
     void this.#o.core.call('screenLook', params).then(
       () => {
         // The phone waits for a picture already: one of the page now in front.
-        if (this.#looks.get(open.id) !== open || open.tabId !== tabId) return;
+        if (this.#looks.get(open.id) !== open || open.tabId !== tabId || !open.drawn) return;
         return this.#o.core.call('screenReady', { lookId: open.id });
       },
       () => this.#o.log.info('a page could not be shown to a phone', { tab: tabId }),
