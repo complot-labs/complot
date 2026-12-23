@@ -377,6 +377,13 @@ function mergeThreads(archived: boolean, list: readonly Thread[]): void {
   patch({ threads: next });
 }
 
+/** What a page that shows less leaves out of its reading (a phone: no archive, no drafts of the window's). */
+export interface Reads {
+  readonly archived: boolean;
+  readonly drafts: boolean;
+}
+let reads: Reads = { archived: true, drafts: true };
+
 let loads = 0;
 
 /** Reads everything again. Each answer is applied as it arrives, so events that follow it win. */
@@ -397,9 +404,10 @@ async function load(): Promise<void> {
     host
       .call('sessions.threads', { scope: null, archived: false })
       .then(guard((list) => mergeThreads(false, list))),
-    host
-      .call('sessions.threads', { scope: null, archived: true })
-      .then(guard((list) => mergeThreads(true, list))),
+    reads.archived &&
+      host
+        .call('sessions.threads', { scope: null, archived: true })
+        .then(guard((list) => mergeThreads(true, list))),
     host.call('code.workspaces').then(
       guard((list) => {
         const staying = list.filter((workspace) => !leavingThreads.has(workspace.threadId));
@@ -407,12 +415,13 @@ async function load(): Promise<void> {
       }),
     ),
     host.call('sessions.providers').then(guard((providers) => patch({ providers }))),
-    host.call('code.drafts').then(
-      guard((stored) => {
-        drafts.clear();
-        for (const [key, draft] of Object.entries(stored)) drafts.set(key, draft);
-      }),
-    ),
+    reads.drafts &&
+      host.call('code.drafts').then(
+        guard((stored) => {
+          drafts.clear();
+          for (const [key, draft] of Object.entries(stored)) drafts.set(key, draft);
+        }),
+      ),
     // Pull requests are another domain's: when it is not there, rows simply have no such glyph.
     host
       .call('hosting.links', { threadId: null })
@@ -447,9 +456,10 @@ let following = false;
 const settling = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Starts mirroring the host. Safe to call more than once. */
-export function followHost(): void {
+export function followHost(only: Reads = reads): void {
   if (following) return;
   following = true;
+  reads = only;
   host.on('projects.changed', (project) => {
     if (leavingProjects.has(project.id)) return;
     const projects = codeData.get().projects;

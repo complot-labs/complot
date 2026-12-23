@@ -1,5 +1,5 @@
 /**
- * Fails when renderer code writes a color, a corner radius or a duration by
+ * Fails when interface code writes a color, a corner radius or a duration by
  * hand instead of using a token, or draws a find field of its own. Part of `pnpm lint`. The rules and the way to
  * allow one line are in src/renderer/styles/guard.ts.
  *
@@ -10,7 +10,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { guardFields, guardText, isGuarded } from '../src/renderer/styles/guard.ts';
 
 const root = resolve(process.argv[2] ?? '.');
-const start = join(root, 'src', 'renderer');
+/** The window's code, and the phone's page. */
+const starts = ['renderer', 'pocket'].map((name) => join(root, 'src', name));
 
 function* walk(folder: string): Generator<string> {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -22,7 +23,7 @@ function* walk(folder: string): Generator<string> {
 
 let count = 0;
 let files = 0;
-for (const path of walk(start)) {
+for (const path of starts.flatMap((start) => [...walk(start)])) {
   const name = relative(root, path).split(sep).join('/');
   if (!isGuarded(name)) continue;
   files++;

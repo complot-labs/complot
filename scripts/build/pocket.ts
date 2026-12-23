@@ -2,9 +2,10 @@
  * Build step: the page the app serves to a paired phone (`src/pocket`).
  *
  * It is the window's own code where the two fit: the same contract, stores and parts, from
- * `src/renderer`. Three modules of the window stand on the desktop shell (the preload's bridge,
- * the host's message port, the settings the host keeps); in this build their places are taken by
- * the page's own (`SEAMS`), so everything above them is shared as it is.
+ * `src/renderer`. Some modules of the window stand on the desktop shell (the preload's bridge,
+ * the host's message port, the settings the host keeps), and two of its parts on a pointer that
+ * hovers (tooltips, the viewer of pictures); in this build their places are taken by the page's own
+ * (`SEAMS`), so everything above them is shared as it is.
  *
  * It is built with the window, after it, into `out/pocket`: `index.html`, `worker.js`, the icons
  * and `assets/` with a hash in every name. The host serves those files and no others.
@@ -20,6 +21,8 @@ const SEAMS: Readonly<Record<string, string>> = {
   'renderer/lib/bridge.ts': 'pocket/bridge.ts',
   'renderer/lib/host.ts': 'pocket/host.ts',
   'renderer/lib/settings.ts': 'pocket/settings.ts',
+  'renderer/ui/Tooltip.tsx': 'pocket/parts/Tooltip.tsx',
+  'renderer/features/thread/media/Viewer.tsx': 'pocket/parts/Viewer.tsx',
 };
 
 /** What the first picture needs, for the worker to keep: the page opens with the computer away. */
@@ -62,7 +65,7 @@ function pageFiles(): Plugin {
       handler: () => [
         {
           tag: 'link',
-          attrs: { rel: 'manifest', href: '/app.webmanifest', crossorigin: 'use-credentials' },
+          attrs: { rel: 'manifest', href: '/manifest.webmanifest', crossorigin: 'use-credentials' },
         },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/icon-180.png' } },
         { tag: 'link', attrs: { rel: 'icon', href: '/icon-192.png' } },

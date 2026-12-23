@@ -20,8 +20,9 @@ export function followViewport(): void {
   const seen = window.visualViewport;
   let tallest = 0;
   let wide = 0;
-  const fit = (): void => {
-    const height = Math.round(seen?.height ?? window.innerHeight);
+  const measure = (): void => {
+    // A page that is magnified is seen in part: its whole is what counts.
+    const height = Math.round((seen?.height ?? window.innerHeight) * (seen?.scale ?? 1));
     const width = window.innerWidth;
     // Turned on its side: what was tallest before says nothing now.
     if (width !== wide) {
@@ -30,20 +31,20 @@ export function followViewport(): void {
     }
     tallest = Math.max(tallest, height, window.innerHeight);
     const keys = typesIn(document.activeElement) && tallest - height > KEYBOARD_PX;
-    root.style.setProperty('--m-height', `${height}px`);
-    root.style.setProperty('--m-shift', `${Math.round(seen?.offsetTop ?? 0)}px`);
+    root.style.setProperty('--pk-height', `${height}px`);
+    root.style.setProperty('--pk-shift', `${Math.round(seen?.offsetTop ?? 0)}px`);
     root.toggleAttribute('data-keys', keys);
   };
-  fit();
-  seen?.addEventListener('resize', fit);
-  seen?.addEventListener('scroll', fit);
-  window.addEventListener('resize', fit);
-  document.addEventListener('focusin', fit);
+  measure();
+  seen?.addEventListener('resize', measure);
+  seen?.addEventListener('scroll', measure);
+  window.addEventListener('resize', measure);
+  document.addEventListener('focusin', measure);
   document.addEventListener('focusout', () => {
     // The page the phone slid up for the keyboard comes down with it.
     requestAnimationFrame(() => {
       if (!typesIn(document.activeElement)) window.scrollTo(0, 0);
-      fit();
+      measure();
     });
   });
 }

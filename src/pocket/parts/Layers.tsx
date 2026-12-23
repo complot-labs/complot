@@ -34,7 +34,7 @@ export function Layers({ tabs, draw }: LayersProps) {
   }, [deep]);
 
   const drag = (event: Press<HTMLElement>): void => {
-    const layers = stage.current?.querySelectorAll<HTMLElement>(':scope > .m-layer');
+    const layers = stage.current?.querySelectorAll<HTMLElement>(':scope > .pk-layer');
     const top = layers?.[layers.length - 1];
     const under = layers?.[layers.length - 2];
     if (top === undefined || under === undefined || top.dataset.out !== undefined) return;
@@ -49,7 +49,7 @@ export function Layers({ tabs, draw }: LayersProps) {
     const put = (share: number): void => {
       top.style.translate = `${share * 100}% 0`;
       under.style.translate = `${(share - 1) * UNDER * 100}% 0`;
-      under.style.setProperty('--m-shade', String(1 - share));
+      under.style.setProperty('--pk-shade', String(1 - share));
     };
     const onMove = (move: PointerEvent): void => {
       if (!moved && Math.abs(move.clientX - from) < PRESS_PX) return;
@@ -75,7 +75,7 @@ export function Layers({ tabs, draw }: LayersProps) {
       for (const layer of [top, under]) {
         void layer.offsetWidth;
         layer.style.translate = '';
-        layer.style.removeProperty('--m-shade');
+        layer.style.removeProperty('--pk-shade');
       }
       if (far > wide * FAR || (!held && speed > FAST)) back();
     };
@@ -85,15 +85,19 @@ export function Layers({ tabs, draw }: LayersProps) {
   };
 
   const all: readonly { readonly key: string; readonly screen: Screen; readonly out: boolean }[] = [
-    ...stack.map((screen, index) => ({ key: `${index} ${screen.at} ${screen.id}`, screen, out: false })),
+    ...stack.map((screen, index) => ({
+      key: `${index} ${screen.at} ${screen.id}`,
+      screen,
+      out: false,
+    })),
     ...(leaving === null
       ? []
       : [{ key: `${stack.length} ${leaving.at} ${leaving.id}`, screen: leaving, out: true }]),
   ];
 
   return (
-    <div ref={stage} className="m-stage" data-still={still ? '' : undefined}>
-      <div className="m-layer" data-first="" data-under={deep ? '' : undefined} inert={deep}>
+    <div ref={stage} className="pk-stage" data-still={still ? '' : undefined}>
+      <div className="pk-layer" data-first="" data-under={deep ? '' : undefined} inert={deep}>
         {tabs}
       </div>
       {all.map(({ key, screen, out }, index) => {
@@ -101,7 +105,7 @@ export function Layers({ tabs, draw }: LayersProps) {
         return (
           <div
             key={key}
-            className="m-layer"
+            className="pk-layer"
             data-under={under ? '' : undefined}
             data-out={out ? '' : undefined}
             inert={under || out}
@@ -110,7 +114,7 @@ export function Layers({ tabs, draw }: LayersProps) {
           </div>
         );
       })}
-      {deep && <div ref={edge} className="m-edge" onPointerDown={drag} aria-hidden="true" />}
+      {deep && <div ref={edge} className="pk-edge" onPointerDown={drag} aria-hidden="true" />}
     </div>
   );
 }

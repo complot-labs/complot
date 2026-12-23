@@ -1,4 +1,5 @@
 import { type PointerEvent as Press, type ReactNode, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PUSH_MS, standOver } from '../nav';
 
 interface SheetProps {
@@ -41,6 +42,9 @@ export function Sheet({ open, onClose, label, children }: SheetProps) {
   }, [open]);
 
   if (!there && !open) return null;
+  // Over the whole page, wherever it was asked from: one sheet can open another.
+  const page = document.querySelector('.pk');
+  if (page === null) return null;
 
   const drag = (event: Press<HTMLElement>): void => {
     const sheet = panel.current;
@@ -74,13 +78,20 @@ export function Sheet({ open, onClose, label, children }: SheetProps) {
     head.addEventListener('pointercancel', onUp);
   };
 
-  return (
-    <div className="m-over" data-shown={shown && open ? '' : undefined}>
-      <button type="button" className="m-veil" aria-label={label} tabIndex={-1} onClick={onClose} />
-      <div ref={panel} className="m-sheet" role="dialog" aria-modal="true" aria-label={label}>
-        <div className="m-grab" onPointerDown={drag} />
+  return createPortal(
+    <div className="pk-over" data-shown={shown && open ? '' : undefined}>
+      <button
+        type="button"
+        className="pk-veil"
+        aria-label={label}
+        tabIndex={-1}
+        onClick={onClose}
+      />
+      <div ref={panel} className="pk-sheet" role="dialog" aria-modal="true" aria-label={label}>
+        <div className="pk-grab" onPointerDown={drag} />
         {children}
       </div>
-    </div>
+    </div>,
+    page,
   );
 }

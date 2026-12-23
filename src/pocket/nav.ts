@@ -35,7 +35,7 @@ export const nav = createStore<Nav>({ tab: 'now', stack: [], leaving: null, stil
 
 export const useNav = (): Nav => useStore(nav);
 
-/** How long a screen takes to come and go (`--m-push`). */
+/** How long a screen takes to come and go (`--pk-push`). */
 export const PUSH_MS = 340;
 
 const AT: ReadonlySet<string> = new Set(['thread', 'changes', 'terminal', 'agent']);

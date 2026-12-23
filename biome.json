@@ -85,7 +85,7 @@
       }
     },
     {
-      "includes": ["src/renderer/styles/**"],
+      "includes": ["src/renderer/styles/**", "src/pocket/styles/**"],
       "linter": {
         "rules": {
           "style": {
