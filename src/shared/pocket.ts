@@ -226,8 +226,9 @@ export const DOOR = {
   socket: '/door/socket',
 } as const;
 
-/** The part after `#` of the address a QR holds, and of the one a Home Screen icon opens. */
+/** The address a QR holds ends in `#pair=<code>`: what stands after `#` never leaves the phone. */
 export const PAIR_KEY = 'pair';
+/** A Home Screen icon opens `/?home=<code>`: in the question, which an icon keeps for sure. */
 export const HOME_KEY = 'home';
 /** What a tapped notification opens, when no page was open: a `NotifyTarget`. */
 export const TARGET_KEY = 'open';

@@ -34,8 +34,8 @@ const scope = globalThis as unknown as WorkerScope;
 
 function noticeOf(event: PushArrived): PocketNotice | null {
   try {
-    const { notice } = event.data?.json() as { notice?: PocketNotice };
-    return typeof notice?.tag === 'string' ? notice : null;
+    const sent = event.data?.json() as { notice?: PocketNotice } | undefined;
+    return typeof sent?.notice?.tag === 'string' ? sent.notice : null;
   } catch {
     return null;
   }
