@@ -53,8 +53,8 @@ export interface PlaceState {
 /** The room a terminal will be drawn in, empty: what is asked for with its size measures it. */
 export function Room({ ref }: { readonly ref: React.Ref<HTMLDivElement> }) {
   return (
-    <div className="terminal-view desk-probe" aria-hidden="true">
-      <div ref={ref} className="terminal-host" />
+    <div className="desk-probe" aria-hidden="true">
+      <div ref={ref} />
     </div>
   );
 }

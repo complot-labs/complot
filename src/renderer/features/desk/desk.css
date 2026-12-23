@@ -95,10 +95,15 @@
       margin-top: 0;
     }
   }
-  .desk-term > .desk-probe {
+  /* The box a terminal will have (`terminal.css`), which is not read before the first one. */
+  .desk-probe {
     position: absolute;
     inset: 0;
     visibility: hidden;
+    & > div {
+      position: absolute;
+      inset: var(--space-8) 0 var(--space-8) var(--space-12);
+    }
   }
   .desk-asleep {
     display: flex;
