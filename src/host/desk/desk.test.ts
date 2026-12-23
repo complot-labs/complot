@@ -230,12 +230,14 @@ describe('a shell', { timeout: 60_000 }, () => {
     const url = `http://localhost:${(other.address() as AddressInfo).port}/`;
     writeFileSync(
       join(w.folder, 'says.mjs'),
-      `console.log('See ${url}'); process.stdin.on('data', () => process.exit(0));`,
+      `console.log('See ${url}'); setInterval(() => {}, 1000);`,
     );
     const { id } = await w.open(null, { command: 'node says.mjs' });
     await w.until(id, (now) => now.serves !== null);
-    const after = await w.until(id, (now) => now.serves === null);
-    expect(after.state).toBe('working');
+    await w.until(id, (now) => now.serves === null);
+    // Its command still runs: that is work again.
+    await w.until(id, (now) => now.state === 'working');
+    expect(w.now(id).serves).toBeNull();
   });
 
   it('is at rest again when its command is stopped with Ctrl+C', async () => {

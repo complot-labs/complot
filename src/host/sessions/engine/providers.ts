@@ -9,6 +9,7 @@ import type {
   SessionControl,
 } from '../../../shared/sessions';
 import { planName, presentControls } from '../../../shared/wording';
+import { letThrough } from '../../kernel/first-start';
 import type { DriverContext, DriverFactory, ProviderDriver } from '../driver';
 import { DISPOSE_LIMIT_MS, settlesWithin } from '../drivers/lifecycle';
 import type { SessionStrings } from '../strings';
@@ -57,6 +58,8 @@ interface Entry {
 }
 
 const PROBE_TIMEOUT_MS = 20_000;
+/** A start the system held longer than this is written in the log. */
+const HELD_MS = 1_000;
 /** A tool that answers slowly on a cold start (several tools at once on a busy machine) gets two more tries. */
 const RETRY_DELAYS_MS: readonly number[] = [2_000, 8_000];
 /** What a tool said that is still true on the next start; a failure or a look in progress is not kept. */
@@ -502,6 +505,11 @@ export class ProviderRegistry {
     id: ProviderId,
     driver: ProviderDriver,
   ): Promise<{ status: ProviderStatus; failed: boolean }> {
+    // The wait for a program to be let through is the system's, not the tool's: not counted.
+    const path = driver.where?.() ?? null;
+    const held = path === null ? 0 : await letThrough(path);
+    if (held > HELD_MS)
+      this.#options.log.info('a tool was held at its start', { provider: id, held });
     const started = this.#now();
     try {
       const probe = await withTimeout(

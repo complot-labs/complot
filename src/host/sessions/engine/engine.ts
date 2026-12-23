@@ -30,6 +30,7 @@ import type {
 } from '../../../shared/sessions';
 import { isModeValue, takesLateAnswer } from '../../../shared/sessions';
 import type { SettingKey, SettingValue } from '../../../shared/settings';
+import { letThrough } from '../../kernel/first-start';
 import { limitsStrings } from '../../limits/strings';
 import { buildTranscript } from '../../limits/transcript';
 import type {
@@ -1972,6 +1973,8 @@ export class SessionEngine {
       // A tool that is updating opens once its update ended, on the new version.
       await this.#o.providers.whenAwake(record.providerId);
       await this.#o.providers.forUse(record.providerId);
+      const path = driver.where?.() ?? null;
+      if (path !== null) await letThrough(path);
       if (runtime.generation !== generation || this.#stopping) {
         throw new Error('The session was closed while it opened');
       }

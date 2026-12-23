@@ -6,6 +6,7 @@ import {
   ownStatusOf,
   type ProviderId,
 } from '../../../shared/sessions';
+import { letThrough } from '../../kernel/first-start';
 import type { SessionStrings } from '../strings';
 import { errorText, type ProviderRegistry, withTimeout } from './providers';
 
@@ -67,6 +68,8 @@ export class Writer {
     const id = this.writerId();
     const driver = id === null ? undefined : this.#providers.driver(id);
     if (id !== null && driver?.generate !== undefined) {
+      const path = driver.where?.() ?? null;
+      if (path !== null) await letThrough(path);
       const started = Date.now();
       try {
         const result = await withTimeout(driver.generate(request), this.#timeoutMs);

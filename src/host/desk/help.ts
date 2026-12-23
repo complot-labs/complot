@@ -3,6 +3,7 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { DeskToolId } from '../../shared/desk';
+import { letThrough } from '../kernel/first-start';
 import { cleanEnv } from '../terminal/integration';
 import { killTree } from '../terminal/processes';
 import { TOOL_SPECS, type ToolProgram } from './tools';
@@ -28,8 +29,9 @@ export type HelpRunner = (
 ) => Promise<string>;
 
 /** Runs `<tool> --help`, hidden, both streams; its tree is stopped when it takes too long. */
-export const runHelp: HelpRunner = (program, env) =>
-  new Promise((resolve) => {
+export const runHelp: HelpRunner = async (program, env) => {
+  await letThrough(program.file);
+  return new Promise((resolve) => {
     const child = execFile(
       program.file,
       [...program.before, '--help'],
@@ -47,6 +49,7 @@ export const runHelp: HelpRunner = (program, env) =>
       if (child.pid !== undefined) void killTree(child.pid);
     }, HELP_MS);
   });
+};
 
 /** Whether a file holds a text, read in pieces. */
 function holdsText(file: string, text: string): Promise<boolean> {

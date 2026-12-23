@@ -17,6 +17,7 @@ import type {
   TerminalSnapshot,
 } from '../../shared/terminal';
 import type { BusyTracker } from '../kernel/busy';
+import { letThrough } from '../kernel/first-start';
 import { detectRunScripts } from '../projects/service';
 import {
   applyEnvLines,
@@ -258,6 +259,7 @@ export class TerminalService {
           });
     }
     const modules = await loadPtyModules();
+    if (program !== undefined) await letThrough(program.file);
     const env = cleanEnv(process.env);
     applyEnvLines(env, this.#options.settings.env());
     const resumeToken = program === undefined ? null : randomBytes(24).toString('base64url');
