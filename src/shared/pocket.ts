@@ -236,7 +236,16 @@ export const DOOR = {
   /** `/door/file/<id>`, see `pocket.file`. */
   file: '/door/file/',
   socket: '/door/socket',
+  /**
+   * `{ pass }`: opens the socket once, within seconds, in place of the cookie. A restored page of
+   * Safari's sends its cookies with every request but not with a socket (WebKit bugs 200345 and
+   * 232666).
+   */
+  pass: '/door/pass',
 } as const;
+
+/** The socket's protocol; a pass is offered beside it, so that it is in no address. */
+export const SOCKET_PROTOCOL = 'complot';
 
 /** The address a QR holds ends in `#pair=<code>`: what stands after `#` never leaves the phone. */
 export const PAIR_KEY = 'pair';

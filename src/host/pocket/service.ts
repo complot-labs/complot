@@ -370,6 +370,11 @@ export class PocketService implements Behind {
     return { phoneId: key.phoneId, keyHash };
   }
 
+  stillIn({ keyHash, phoneId }: KeyOwner): boolean {
+    const { store } = this.#o;
+    return store.key(keyHash)?.phoneId === phoneId && store.phone(phoneId) !== null;
+  }
+
   me(owner: KeyOwner): PocketMe {
     return {
       phone: this.#o.store.phone(owner.phoneId)?.name ?? '',

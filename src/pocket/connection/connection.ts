@@ -141,6 +141,11 @@ class PocketConnection implements Connection {
   #computer: string | null;
   #run: string | null = null;
   #socket: PocketSocket | undefined;
+  /** The socket is opened with a pass of its own (`DOOR.pass`). */
+  #byPass = false;
+  #asking = false;
+  /** There is a computer to go to: a page that still pairs, or no longer may, does not try. */
+  #has = false;
   #tries = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #hidden: ReturnType<typeof setTimeout> | undefined;
@@ -199,7 +204,7 @@ class PocketConnection implements Connection {
       this.#socket.check();
       return;
     }
-    if (this.#status !== 'away' && this.#status !== 'connecting') return;
+    if (!this.#has) return;
     this.#tries = 0;
     this.#open();
   }
@@ -290,9 +295,25 @@ class PocketConnection implements Connection {
   }
 
   #open(): void {
+    this.#has = true;
     clearTimeout(this.#timer);
-    if (this.#socket !== undefined || document.visibilityState === 'hidden') return;
+    if (this.#socket !== undefined || this.#asking || document.visibilityState === 'hidden') return;
     if (this.#status !== 'away') this.#set('connecting');
+    if (!this.#byPass) {
+      this.#connect(null);
+      return;
+    }
+    this.#asking = true;
+    void ask(DOOR.pass, { body: {} }).then((answer) => {
+      this.#asking = false;
+      const pass = (answer?.body as { pass?: unknown } | null)?.pass;
+      if (typeof pass === 'string') this.#connect(pass);
+      else void this.#lost(0, false);
+    });
+  }
+
+  #connect(pass: string | null): void {
+    if (this.#socket !== undefined || document.visibilityState === 'hidden') return;
     const socket = new PocketSocket(
       `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${DOOR.socket}`,
       this.#known,
@@ -305,6 +326,7 @@ class PocketConnection implements Connection {
           if (this.#socket === socket) void this.#lost(code, opened);
         },
       },
+      pass,
     );
     this.#socket = socket;
     this.rpc.attach(socket);
@@ -366,6 +388,12 @@ class PocketConnection implements Connection {
       this.#unpaired(kept.get(PAIRED) === null ? 'pairing' : 'removed');
       return;
     }
+    if (isMe(me?.body) && !this.#byPass) {
+      // Known by its cookie and yet its socket was refused: this browser left the cookie out of it.
+      this.#byPass = true;
+      this.#again(0);
+      return;
+    }
     if (me === null || this.#tries > 1) this.#set('away');
     this.#again(PAUSES_MS[Math.min(this.#tries, PAUSES_MS.length - 1)] as number);
   }
@@ -377,6 +405,7 @@ class PocketConnection implements Connection {
   }
 
   #unpaired(status: 'pairing' | 'removed' | 'refused'): void {
+    this.#has = false;
     clearTimeout(this.#timer);
     kept.set(PAIRED, null);
     this.#known.clear();
@@ -393,11 +422,7 @@ class PocketConnection implements Connection {
     clearTimeout(this.#hidden);
     if (document.visibilityState === 'visible') {
       if (this.#socket !== undefined) this.#socket.check();
-      else if (
-        this.#status === 'connecting' ||
-        this.#status === 'away' ||
-        this.#status === 'open'
-      ) {
+      else if (this.#has) {
         this.#tries = 0;
         this.#open();
       }
@@ -413,6 +438,7 @@ class PocketConnection implements Connection {
   }
 
   async #pair(code: string): Promise<void> {
+    this.#has = false;
     this.#pairing?.abort();
     const pairing = new AbortController();
     this.#pairing = pairing;

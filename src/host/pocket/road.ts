@@ -178,8 +178,15 @@ export function readStatus(said: Said): Standing {
   // A name of the private network and nothing else: it becomes part of an address.
   if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)) return { ...none, step: 'https' };
   // Without its names a phone finds nobody here: the same page of theirs turns both on.
-  if (object(status.CurrentTailnet).MagicDNSEnabled === false) return { ...none, step: 'https' };
-  if (!Object.hasOwn(object(self.CapMap), 'https')) return { ...none, step: 'https', host };
+  if (object(status.CurrentTailnet).MagicDNSEnabled === false) {
+    return { ...none, step: 'https', link: HTTPS_PAGE };
+  }
+  // The older of the two lists says the same on an older version.
+  const { Capabilities: older } = self;
+  const https =
+    Object.hasOwn(object(self.CapMap), 'https') ||
+    (Array.isArray(older) && older.includes('https'));
+  if (!https) return { ...none, step: 'https', host };
   return { ...none, step: 'ready', host };
 }
 
@@ -269,6 +276,8 @@ export class Road {
   /** A sign-in of Tailscale's own that waits for its page. */
   #waiting: AbortController | null = null;
   #link: string | null = null;
+  /** What would be served, while the network does not allow it yet. */
+  #wanted: { readonly host: string; readonly target: string } | null = null;
   #turn: Promise<unknown> = Promise.resolve();
 
   constructor(options: RoadOptions) {
@@ -289,6 +298,7 @@ export class Road {
       address: null,
     });
     this.#link = null;
+    this.#wanted = null;
     if (!this.#o.found()) return at('install');
     let standing: Standing;
     let config: string;
@@ -296,6 +306,10 @@ export class Road {
       standing = readStatus(await this.#run(['status', '--json', '--peers=false']));
       this.#link = standing.link;
       if (standing.step !== 'ready' || standing.host === null) {
+        const { step, host } = standing;
+        if (step === 'https' && host !== null && port !== null) {
+          this.#wanted = { host, target: `http://127.0.0.1:${port}` };
+        }
         return at(standing.step, standing.detail);
       }
       config = (await this.#run(['serve', 'status', '--json'])).out;
@@ -357,10 +371,26 @@ export class Road {
     return failed('failed', firstLine(said.err) || firstLine(said.out) || null);
   }
 
+  /**
+   * Asked to serve before its network allows it, Tailscale gives a page of its own where one press
+   * allows it: shorter than the page of settings where it is looked for.
+   */
+  async #askLeave(): Promise<void> {
+    if (this.#wanted === null) return;
+    const { host, target } = this.#wanted;
+    const config = (await this.#run(['serve', 'status', '--json'])).out;
+    if (readServed(config, host, PORTS[0], target) === 'free') {
+      await this.#serve(host, PORTS[0], target);
+    }
+  }
+
   /** The page or the press a step needs. What it opens is Tailscale's own. */
   async open(step: PocketStep): Promise<void> {
     if (step === 'install') return this.#o.open(DOWNLOAD_PAGE);
-    if (step === 'https') return this.#o.open(this.#link ?? HTTPS_PAGE);
+    if (step === 'https') {
+      if (this.#link === null) await this.#one(() => this.#askLeave());
+      return this.#o.open(this.#link ?? HTTPS_PAGE);
+    }
     if (step === 'approve') return this.#o.open(MACHINES_PAGE);
     if (step !== 'signIn' && step !== 'start') return;
     if (this.#link !== null) return this.#o.open(this.#link);

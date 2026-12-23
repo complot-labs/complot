@@ -80,8 +80,12 @@ export class TestPhone {
   readonly #hear = new Set<() => void>();
   #id = 1;
 
-  constructor(port: number, headers: Readonly<Record<string, string>>) {
-    this.socket = new WebSocket(`ws://127.0.0.1:${port}${DOOR.socket}`, {
+  constructor(
+    port: number,
+    headers: Readonly<Record<string, string>>,
+    protocols: readonly string[] = [],
+  ) {
+    this.socket = new WebSocket(`ws://127.0.0.1:${port}${DOOR.socket}`, protocols, {
       headers: { host: HOST, origin: ADDRESS, ...headers },
     });
     this.socket.on('message', (data: Buffer) => {
