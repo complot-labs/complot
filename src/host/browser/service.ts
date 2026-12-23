@@ -1,4 +1,5 @@
 import type { BrowserTab, ProfileId, SiteResponse } from '../../shared/browser';
+import type { PocketActed, PocketField, PocketKey, PocketPage } from '../../shared/pocket';
 import type { PagePart } from '../../shared/watch-kinds';
 import type { ToolCallContext } from '../tools/types';
 import type { PartRead } from './watch-pages';
@@ -170,6 +171,60 @@ export interface BrowserService {
   ): Promise<unknown>;
   /** The pages watches keep (`watch-pages.ts`). */
   readonly watchPages?: WatchPagesService;
+  /** Agents' pages looked at and used from a paired phone (`screens.ts`). */
+  readonly screens?: ScreensService;
+}
+
+/** One picture of a page, as the browser made it. */
+export interface ScreenPicture {
+  readonly tabId: string;
+  /** What it shows, in the page's own pixels. */
+  readonly width: number;
+  readonly height: number;
+  readonly jpeg: Uint8Array;
+}
+
+export interface LookOptions {
+  readonly profile: ProfileId;
+  /** The phone: a page in its hands is the one it is shown. */
+  readonly by: string;
+  /** Of the pictures, in the phone's own pixels. */
+  readonly width: number;
+  /** Comes once for each `ready`, when there is something new to show. */
+  readonly onFrame: (picture: ScreenPicture) => void;
+  /** Something of `page()` is another. */
+  readonly onPage: () => void;
+  readonly onActed: (acted: PocketActed) => void;
+}
+
+export interface ScreenLook {
+  /** The page in front; null: none is open. */
+  page(): PocketPage | null;
+  resize(width: number): void;
+  /** Another picture may come. */
+  ready(): void;
+  close(): void;
+}
+
+/**
+ * Only the pages of agents' own browsers, never a watch's. `by` is who acts, and every act is
+ * refused (`pocket.not_held`) unless that page is in its hands at that moment.
+ */
+export interface ScreensService {
+  look(options: LookOptions): ScreenLook;
+  /** Refused (`pocket.taken`) while the person at the computer, or another phone, has it. */
+  take(tabId: string, by: string): void;
+  /** Every page it has goes back to its agent. */
+  giveAll(by: string): void;
+  /** How many pages it has. */
+  holds(by: string): number;
+  tap(by: string, tabId: string, x: number, y: number): Promise<PocketField | null>;
+  scroll(by: string, tabId: string, x: number, y: number, dx: number, dy: number): Promise<void>;
+  type(by: string, tabId: string, remove: number, text: string): Promise<void>;
+  key(by: string, tabId: string, key: PocketKey): Promise<PocketField | null>;
+  choose(by: string, tabId: string, index: number): Promise<void>;
+  go(by: string, tabId: string, action: 'back' | 'forward' | 'reload' | 'stop'): Promise<void>;
+  open(by: string, tabId: string, url: string): Promise<void>;
 }
 
 /**

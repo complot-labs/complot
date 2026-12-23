@@ -1,5 +1,5 @@
 import type { Contract } from '../../shared/contract';
-import { POCKET_LIMITS } from '../../shared/pocket';
+import { POCKET_KEYS, POCKET_LIMITS, POCKET_SCREEN, type PocketKey } from '../../shared/pocket';
 import { RpcError } from '../../shared/rpc/errors';
 import type { EventName, MethodName, PeerGate } from '../../shared/rpc/spec';
 import type { ProviderLimits, ProviderStatus } from '../../shared/sessions';
@@ -67,6 +67,9 @@ const FILE_ID: s.Shape<string> = (value, name) =>
   typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
     ? value
     : s.refuse(`${name} is not a file's name`);
+/** A point of a page as its pictures show it. Whether it is on the page is asked there. */
+const AT = s.within(0, 10_000);
+const BY = s.within(-10_000, 10_000);
 const ANSWER = s.shape({
   choiceId: s.orNull(s.word),
   text: s.orNull(s.text(20_000)),
@@ -132,6 +135,8 @@ const PLAN: s.Shape<unknown> = (value, name) => {
 type Id = { readonly id: string };
 type OfThread = { readonly threadId: string };
 type OfFolder = { readonly folder: string };
+type OfTab = { readonly tabId: string };
+type Point = { readonly x: number; readonly y: number };
 type Attached = { readonly attachments?: readonly { readonly path: string }[] };
 type Loose = Record<string, unknown>;
 
@@ -189,7 +194,7 @@ const SYSTEM = never('Opens, runs or tells something of the computer itself');
 const ACCOUNT = never('Accounts and sign-ins stay on the computer');
 const TOOLS = never('Tools are installed and updated on the computer');
 const FILES = never('Files of the computer: a phone gets those of a thread, by their own way');
-const BROWSER = never('The browser belongs to the window');
+const BROWSER = never('A phone has an agent’s page by its own way (`pocket.screenLook`)');
 const WINDOW = never('Only the window draws or keeps this');
 const LATER = never('Not on the phone’s page: it is done on the computer');
 const LOSES = never('Can lose work: it is confirmed at the computer');
@@ -1026,6 +1031,80 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
     takes: s.nothing,
     here: (_params, visit) => visit.phone.unsubscribe(),
   },
+  'pocket.screenLook': {
+    why: 'The page an agent works on, by the agent’s id: never the person’s own pages',
+    takes: s.shape({
+      agentId: s.orNull(s.id),
+      width: s.whole(POCKET_SCREEN.minWidth, POCKET_SCREEN.maxWidth),
+    }),
+    check: async (params: { readonly agentId: string | null }, visit) => {
+      if (params.agentId !== null) await visit.agent(params.agentId);
+      return params;
+    },
+    here: (params: { readonly agentId: string | null; readonly width: number }, visit) =>
+      visit.phone.screen.look(params.agentId, params.width),
+  },
+  'pocket.screenTake': {
+    why: 'The person has the page in their hands, as in the window; the agent waits',
+    takes: s.shape({ tabId: s.id }),
+    here: ({ tabId }: OfTab, visit) => visit.phone.screen.take(tabId),
+  },
+  'pocket.screenGive': {
+    why: 'And gives it back',
+    takes: s.shape({ tabId: s.id }),
+    here: ({ tabId }: OfTab, visit) => visit.phone.screen.give(tabId),
+  },
+  'pocket.screenTap': {
+    why: 'A press on the page in its hands',
+    takes: s.shape({ tabId: s.id, x: AT, y: AT }),
+    here: ({ tabId, x, y }: OfTab & Point, visit) => visit.phone.screen.tap(tabId, x, y),
+  },
+  'pocket.screenScroll': {
+    why: 'A drag on it',
+    takes: s.shape({ tabId: s.id, x: AT, y: AT, dx: BY, dy: BY }),
+    here: (
+      { tabId, x, y, dx, dy }: OfTab & Point & { readonly dx: number; readonly dy: number },
+      visit,
+    ) => visit.phone.screen.scroll(tabId, x, y, dx, dy),
+  },
+  'pocket.screenType': {
+    why: 'What the person writes in it',
+    takes: s.shape({
+      tabId: s.id,
+      remove: s.whole(0, POCKET_SCREEN.remove),
+      text: s.text(POCKET_SCREEN.text),
+    }),
+    here: (
+      { tabId, remove, text }: OfTab & { readonly remove: number; readonly text: string },
+      visit,
+    ) => visit.phone.screen.type(tabId, remove, text),
+  },
+  'pocket.screenKey': {
+    why: 'One of a few keys, none with Ctrl or Alt',
+    takes: s.shape({ tabId: s.id, key: s.oneOf(...POCKET_KEYS) }),
+    here: ({ tabId, key }: OfTab & { readonly key: PocketKey }, visit) =>
+      visit.phone.screen.key(tabId, key),
+  },
+  'pocket.screenChoose': {
+    why: 'One option of a list of the page',
+    takes: s.shape({ tabId: s.id, index: s.whole(0, 10_000) }),
+    here: ({ tabId, index }: OfTab & { readonly index: number }, visit) =>
+      visit.phone.screen.choose(tabId, index),
+  },
+  'pocket.screenGo': {
+    why: 'Back, forward, again',
+    takes: s.shape({ tabId: s.id, action: s.oneOf('back', 'forward', 'reload', 'stop') }),
+    here: (
+      { tabId, action }: OfTab & { readonly action: 'back' | 'forward' | 'reload' | 'stop' },
+      visit,
+    ) => visit.phone.screen.go(tabId, action),
+  },
+  'pocket.screenOpen': {
+    why: 'An address of the web; none of this computer nor of its network',
+    takes: s.shape({ tabId: s.id, url: s.text(POCKET_SCREEN.address) }),
+    here: ({ tabId, url }: OfTab & { readonly url: string }, visit) =>
+      visit.phone.screen.open(tabId, url),
+  },
 };
 
 interface Told {
@@ -1033,6 +1112,8 @@ interface Told {
   readonly out?: (payload: never, visit: Visit) => unknown;
 }
 const follows = (what: MethodName<Contract>): Told => ({ why: `Follows ${what}` });
+/** Told on the socket of the page that looks (`screens.ts`); nothing said to everyone is passed on. */
+const ITS_OWN: Told = { why: 'Of the browser this page looks at', out: () => undefined };
 
 export const TOPICS: { readonly [E in EventName<Contract>]: Told | Closed } = {
   'system.busyChanged': SYSTEM,
@@ -1171,6 +1252,8 @@ export const TOPICS: { readonly [E in EventName<Contract>]: Told | Closed } = {
   'pocket.changed': OWNER,
   'pocket.awakeChanged': SYSTEM,
   'pocket.lookChanged': follows('pocket.look'),
+  'pocket.screenChanged': ITS_OWN,
+  'pocket.screenActed': ITS_OWN,
 };
 
 const ruleOf = (method: string): Rule | undefined =>

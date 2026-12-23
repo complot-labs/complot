@@ -2,7 +2,7 @@ import type { Contract } from '../../shared/contract';
 import { type NotifyTarget, parseTarget } from '../../shared/notify';
 import { DOOR, HOME_KEY, PAIR_KEY, type PocketMe, TARGET_KEY } from '../../shared/pocket';
 import type { RpcClient } from '../../shared/rpc/client';
-import type { Connection, ConnectionStatus, Push } from './index';
+import type { Connection, ConnectionStatus, Push, ScreenFrame } from './index';
 import { openPush, type PushHandle } from './push';
 import { CLOSED, Known, PocketSocket } from './socket';
 
@@ -133,6 +133,7 @@ class PocketConnection implements Connection {
   readonly #known = new Known();
   readonly #files = new Map<string, { readonly id: string; readonly params: FileParams }>();
   readonly #targets = new Set<(target: NotifyTarget) => void>();
+  #screen: ((frame: ScreenFrame) => void | Promise<void>) | null = null;
   /** A tap that opened the page, until someone listens. */
   #target: NotifyTarget | null = null;
   #status: ConnectionStatus = 'connecting';
@@ -189,6 +190,13 @@ class PocketConnection implements Connection {
   onStatus(listener: (status: ConnectionStatus) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  onFrame(listener: (frame: ScreenFrame) => void | Promise<void>): () => void {
+    this.#screen = listener;
+    return () => {
+      if (this.#screen === listener) this.#screen = null;
+    };
   }
 
   onTarget(listener: (target: NotifyTarget) => void): () => void {
@@ -342,6 +350,10 @@ class PocketConnection implements Connection {
         hello: (hello) => this.#hello(hello as Hello),
         heard: () => {
           this.#lastSeen = Date.now();
+        },
+        frame: async ({ tabId, width, height }, bytes) => {
+          const picture = new Blob([bytes], { type: 'image/jpeg' });
+          await this.#screen?.({ tabId, width, height, picture });
         },
         closed: (code, opened) => {
           if (this.#socket === socket) void this.#lost(code, opened);

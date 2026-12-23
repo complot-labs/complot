@@ -40,6 +40,16 @@ export interface Push {
   stop(): Promise<void>;
 }
 
+/** A picture of the browser the page looks at (`pocket.screenLook`). */
+export interface ScreenFrame {
+  readonly tabId: string;
+  /** What it shows of the page, in the page's own pixels: `screenTap` and the pointer are in them. */
+  readonly width: number;
+  readonly height: number;
+  /** A JPEG. */
+  readonly picture: Blob;
+}
+
 export interface Connection {
   readonly status: ConnectionStatus;
   /** While pairing: the two digits both sides show. */
@@ -53,6 +63,12 @@ export interface Connection {
   onStatus(listener: (status: ConnectionStatus) => void): () => void;
   /** A notification was tapped: what it is about. One that opened the page is told at once. */
   onTarget(listener: (target: NotifyTarget) => void): () => void;
+  /**
+   * Hears each picture. The computer sends the next one when the listener is done with this one
+   * (its promise settled): one is never drawn late, and a slow phone gets fewer. One listener at a
+   * time. Returns the remover.
+   */
+  onFrame(listener: (frame: ScreenFrame) => void | Promise<void>): () => void;
   /** Tries now instead of at the next turn. */
   retry(): void;
   /** Asks to be let in with the code of a QR. The page's own address does it by itself. */

@@ -1,4 +1,5 @@
 import { SOCKET_PROTOCOL } from '../../shared/pocket';
+import { type FrameHead, readFrame } from '../../shared/pocket-frame';
 import type { WireMessage } from '../../shared/rpc/protocol';
 import type { Transport } from '../../shared/rpc/transport';
 
@@ -34,6 +35,8 @@ export interface SocketEvents {
   readonly closed: (code: number, opened: boolean) => void;
   /** Anything arrived. */
   readonly heard: () => void;
+  /** A picture; the next one is asked for once this settles. */
+  readonly frame: (head: FrameHead, picture: Uint8Array<ArrayBuffer>) => Promise<void>;
 }
 
 interface Kept {
@@ -100,6 +103,7 @@ export class PocketSocket implements Transport {
     this.#known = known;
     this.#events = events;
     this.#socket = pass === null ? new WebSocket(url) : new WebSocket(url, [SOCKET_PROTOCOL, pass]);
+    this.#socket.binaryType = 'arraybuffer';
     // One that neither opens nor says anything is as good as closed.
     this.#dead = setTimeout(() => this.#giveUp(), OPEN_MS);
     this.#socket.addEventListener('open', () => {
@@ -107,7 +111,9 @@ export class PocketSocket implements Transport {
       this.#later();
     });
     this.#socket.addEventListener('message', (event: MessageEvent<unknown>) => {
-      if (!this.#closed && typeof event.data === 'string') this.#read(event.data);
+      if (this.#closed) return;
+      if (typeof event.data === 'string') this.#read(event.data);
+      else if (event.data instanceof ArrayBuffer) void this.#picture(event.data);
     });
     this.#socket.addEventListener('close', (event) => this.#end(event.code));
   }
@@ -151,11 +157,24 @@ export class PocketSocket implements Transport {
     if (this.#opened && !this.#closed) this.#ask(WAKE_MS);
   }
 
-  #read(text: string): void {
+  async #picture(bytes: ArrayBuffer): Promise<void> {
+    this.#hear();
+    const read = readFrame(bytes);
+    if (read === null) return;
+    await this.#events.frame(read.head, read.picture).catch(() => undefined);
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) return;
+    this.#socket.send(`{"kind":"seen","frame":${read.head.frame}}`);
+  }
+
+  #hear(): void {
     this.#events.heard();
     clearTimeout(this.#dead);
     this.#dead = undefined;
     this.#later();
+  }
+
+  #read(text: string): void {
+    this.#hear();
     let data: unknown;
     try {
       data = JSON.parse(text);

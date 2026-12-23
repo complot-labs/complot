@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { WebSocket } from 'ws';
+import { type FrameHead, packFrame } from '../../shared/pocket-frame';
 import { parseWireMessage, type WireMessage } from '../../shared/rpc/protocol';
 import type { Transport } from '../../shared/rpc/transport';
 import type { ItemOp } from '../../shared/sessions';
@@ -61,6 +62,7 @@ const LATEST: Readonly<Record<string, string | null>> = {
   'desk.toolsChanged': null,
   'terminal.changed': 'id',
   'pocket.lookChanged': null,
+  'pocket.screenChanged': null,
 };
 
 function keyOf(topic: string, payload: unknown): string | null {
@@ -109,6 +111,10 @@ export interface LineOptions {
   readonly keeps: (method: string) => boolean;
   /** The socket ends because of what came in; the reason is for the log and holds none of it. */
   readonly onNonsense: (reason: string) => void;
+  /** The page drew that picture (`picture`). */
+  readonly onSeen?: (frame: number) => void;
+  /** The phone was put away, or taken out again. */
+  readonly onShown?: (shown: boolean) => void;
   readonly now?: () => number;
 }
 
@@ -171,6 +177,19 @@ export class PhoneLine implements Transport {
     }
     // An answer is never told before what happened before it.
     this.#flush([this.#answer(message)]);
+  }
+
+  /**
+   * A picture, by itself and at once: whoever sends it waits for the page to have drawn the one
+   * before (`onSeen`), so none ever waits here.
+   */
+  picture(head: FrameHead, jpeg: Uint8Array): void {
+    if (!this.#closed && !this.#away) this.#socket.send(packFrame(head, jpeg));
+  }
+
+  /** An event for this page alone. */
+  tell(topic: string, payload: unknown): void {
+    if (!this.#closed) this.#tell(topic, payload);
   }
 
   receive(handler: (message: unknown) => void): void {
@@ -244,6 +263,12 @@ export class PhoneLine implements Transport {
     }
     if (kind === 'away' || kind === 'back') {
       this.#away = kind === 'away';
+      this.#o.onShown?.(!this.#away);
+      return null;
+    }
+    if (kind === 'seen') {
+      const { frame } = value as { frame?: unknown };
+      if (typeof frame === 'number') this.#o.onSeen?.(frame);
       return null;
     }
     const message = parseWireMessage(value);

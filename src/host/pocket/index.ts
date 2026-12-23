@@ -53,6 +53,7 @@ export default defineDomain('pocket', {
     const store = new PocketStore(ctx.db);
     const os = parentPortBridge();
     const kernel = ctx.service('kernel');
+    const browser = ctx.service('browser');
     // Compiled out of the release build, with everything it reads.
     const hooks: Partial<PocketTestHooks> =
       import.meta.env.MODE === 'package' ? {} : pocketTestHooks();
@@ -84,6 +85,7 @@ export default defineDomain('pocket', {
       sealer: sealerOf(os),
       emit: (event, payload) => ctx.emit(event, payload),
       busy: ctx.busy,
+      browser: () => browser.screens,
       small: async (path, width) => (await os?.small?.(path, width)) ?? null,
       ...(address === undefined ? {} : { address }),
     });
@@ -127,6 +129,16 @@ export default defineDomain('pocket', {
       pushKey: phoneOnly,
       subscribe: phoneOnly,
       unsubscribe: phoneOnly,
+      screenLook: phoneOnly,
+      screenTake: phoneOnly,
+      screenGive: phoneOnly,
+      screenTap: phoneOnly,
+      screenScroll: phoneOnly,
+      screenType: phoneOnly,
+      screenKey: phoneOnly,
+      screenChoose: phoneOnly,
+      screenGo: phoneOnly,
+      screenOpen: phoneOnly,
     };
   },
 });

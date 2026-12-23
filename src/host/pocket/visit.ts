@@ -10,6 +10,7 @@ import type { Project } from '../../shared/projects';
 import { RpcError } from '../../shared/rpc/errors';
 import type { ProviderStatus, SessionControl, Thread } from '../../shared/sessions';
 import { safeControls } from '../agents/access';
+import type { ScreenSide } from './screens';
 import { refuse } from './shapes';
 
 /**
@@ -34,6 +35,8 @@ export interface PhoneSide {
   pushKey(): Promise<string>;
   subscribe(subscription: PocketSubscription): Promise<void>;
   unsubscribe(): Promise<void>;
+  /** The agents' browsers, as this page looks at them. */
+  readonly screen: ScreenSide;
 }
 
 export interface VisitOptions {
@@ -100,6 +103,11 @@ export class Visit {
   async thread(id: string): Promise<Thread> {
     const thread = (await this.#o.run('sessions.thread', { id })) as Thread | null;
     return thread ?? gone('That conversation is no longer there');
+  }
+
+  async agent(id: string): Promise<void> {
+    const agents = (await this.#o.run('agents.list', undefined)) as readonly { id: string }[];
+    if (!agents.some((agent) => agent.id === id)) gone('That agent is no longer there');
   }
 
   async project(id: string): Promise<Project> {

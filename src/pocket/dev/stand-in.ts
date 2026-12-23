@@ -1,7 +1,7 @@
 /**
  * The road of the development page (`stand.html`), in place of the real one: a computer held in
  * this page. The address says which state to show: `?road=pairing|away|removed|refused`, `?empty`,
- * `?lang=es`, `?accent=amber`, `?push=ask`.
+ * `?lang=es`, `?accent=amber`, `?push=ask`, `?screen=none|taken|asked`.
  */
 import type { Contract } from '../../shared/contract';
 import { RpcClient } from '../../shared/rpc/client';
@@ -59,6 +59,7 @@ globalThis.complotStandIn = {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
+  onFrame: (listener) => world.screen.onFrame(listener),
   onTarget: () => () => undefined,
   retry: () => {
     setTimeout(connect, 900);

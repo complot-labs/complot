@@ -23,6 +23,14 @@ export const whole =
       ? value
       : refuse(`${name} must be a whole number from ${min} to ${max}`);
 
+/** A place or a distance: any number between the two. */
+export const within =
+  (min: number, max: number): Shape<number> =>
+  (value, name) =>
+    typeof value === 'number' && value >= min && value <= max
+      ? value
+      : refuse(`${name} must be a number from ${min} to ${max}`);
+
 /** Words of the person's: anything but a NUL, up to a length. */
 export const text =
   (max: number): Shape<string> =>

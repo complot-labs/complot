@@ -158,6 +158,89 @@ export interface PocketNotice {
   readonly over: boolean;
 }
 
+// ---------------------------------------- an agent's browser, on the phone
+
+export const POCKET_SCREEN = {
+  /** How wide a picture may be asked for, in the phone's own pixels. */
+  minWidth: 320,
+  maxWidth: 1600,
+  /** Pictures a second, at most; none while nothing on the page changes. */
+  perSecond: 6,
+  /** A phone that has the page and is not there for this long gives it back. */
+  awayMs: 60_000,
+  /** What one `screenType` may write, and what it may take away first. */
+  text: 2000,
+  remove: 200,
+  address: 2000,
+  /** Moves of one drag are joined on the phone and said this often at most. */
+  dragMs: 80,
+} as const;
+
+/**
+ * Who has a page. While it is `me`, this phone's acts reach it and the agent waits. The window
+ * takes it from a phone at once; a phone takes it from the agent alone.
+ */
+export type PocketHolder = 'agent' | 'me' | 'phone' | 'computer';
+
+/** The page of an agent's browser that is in front. */
+export interface PocketPage {
+  readonly tabId: string;
+  /** Text from the page's own world: shown, never followed. */
+  readonly url: string;
+  readonly title: string;
+  readonly loading: boolean;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  /** It did not load: the browser's own name for why (`ERR_NAME_NOT_RESOLVED`). */
+  readonly failed: string | null;
+  readonly holder: PocketHolder;
+  /** The agent asked the person to take the page, and why, in its words. */
+  readonly request: string | null;
+  /** What the agent does on it now, in a few words. */
+  readonly action: string | null;
+}
+
+export interface PocketScreen {
+  readonly agentId: string;
+  /** Null: no page is open in its browser. */
+  readonly page: PocketPage | null;
+}
+
+/** What the page's keyboard is in after a press: what the phone brings up for it. */
+export type PocketField =
+  | {
+      readonly kind: 'text';
+      readonly keyboard: 'text' | 'decimal' | 'numeric' | 'tel' | 'email' | 'url' | 'search';
+      readonly multiline: boolean;
+      /** A password or a code: what is typed is not shown nor learnt by the phone's keyboard. */
+      readonly secret: boolean;
+    }
+  /** A list the page would open by itself, which no picture shows: `screenChoose` answers it. */
+  | { readonly kind: 'list'; readonly options: readonly string[]; readonly chosen: number };
+
+export const POCKET_KEYS = [
+  'enter',
+  'tab',
+  'escape',
+  'backspace',
+  'delete',
+  'arrowleft',
+  'arrowright',
+  'arrowup',
+  'arrowdown',
+] as const;
+export type PocketKey = (typeof POCKET_KEYS)[number];
+
+/** Something the agent did on the page now shown, for its pointer over the picture. */
+export interface PocketActed {
+  readonly tabId: string;
+  readonly kind: 'move' | 'click' | 'type' | 'key' | 'scroll' | 'drag' | 'navigate' | 'read';
+  /** In the pixels of the pictures' heads; null: it has no place. */
+  readonly x: number | null;
+  readonly y: number | null;
+  readonly label: string;
+}
+
 /** RPC contract of the pocket domain. */
 export interface PocketDomain {
   methods: {
@@ -208,11 +291,69 @@ export interface PocketDomain {
     pushKey: { params: undefined; result: string };
     subscribe: { params: PocketSubscription; result: void };
     unsubscribe: { params: undefined; result: void };
+
+    /**
+     * Looks at an agent's browser: until the next call, or `agentId: null`, or until the page is
+     * put away, its pictures come (`Connection.onFrame`), with `screenChanged` and
+     * `screenActed`. `width`: of the pictures, in the phone's own pixels; asked again, wider,
+     * when the person looks closer. A page that was away or lost the road asks again. One at a
+     * time.
+     */
+    screenLook: {
+      params: { readonly agentId: string | null; readonly width: number };
+      result: PocketScreen | null;
+    };
+    /** The person takes the page in front: the agent stands aside. `pocket.taken`: someone has it. */
+    screenTake: { params: { readonly tabId: string }; result: PocketScreen };
+    /** Gives it back. */
+    screenGive: { params: { readonly tabId: string }; result: PocketScreen };
+    /**
+     * A press, in the pixels of the pictures' heads. Answers what the keyboard is in now. This and
+     * everything below is refused (`pocket.not_held`) unless this phone has that very page.
+     */
+    screenTap: {
+      params: { readonly tabId: string; readonly x: number; readonly y: number };
+      result: PocketField | null;
+    };
+    /** From that point, by that much: `dy` over 0 shows what is further down. */
+    screenScroll: {
+      params: {
+        readonly tabId: string;
+        readonly x: number;
+        readonly y: number;
+        readonly dx: number;
+        readonly dy: number;
+      };
+      result: void;
+    };
+    /** Writes where the keyboard is, after taking away `remove` letters before it. */
+    screenType: {
+      params: { readonly tabId: string; readonly remove: number; readonly text: string };
+      result: void;
+    };
+    screenKey: {
+      params: { readonly tabId: string; readonly key: PocketKey };
+      result: PocketField | null;
+    };
+    /** One of the options of the list pressed last, by its place. */
+    screenChoose: { params: { readonly tabId: string; readonly index: number }; result: void };
+    screenGo: {
+      params: {
+        readonly tabId: string;
+        readonly action: 'back' | 'forward' | 'reload' | 'stop';
+      };
+      result: void;
+    };
+    /** An address of the web, as it is written in a browser. `pocket.bad_address`: it is not one. */
+    screenOpen: { params: { readonly tabId: string; readonly url: string }; result: void };
   };
   events: {
     changed: PocketState;
     awakeChanged: boolean;
     lookChanged: PocketLook;
+    /** The browser this phone looks at: said to that phone alone. */
+    screenChanged: PocketScreen;
+    screenActed: PocketActed;
   };
 }
 

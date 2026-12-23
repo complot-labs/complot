@@ -25,6 +25,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import type { PeerInfo } from '../../shared/rpc/spec';
 import type { Thread } from '../../shared/sessions';
 import type { SettingKey } from '../../shared/settings';
+import type { ScreensService } from '../browser/service';
 import type { BusyTracker } from '../kernel/busy';
 import type { KernelDoor } from '../kernel/domain';
 import { checkAccess } from '../sessions/media/access';
@@ -46,6 +47,7 @@ import { type Listener, Notices } from './notices';
 import { Pages } from './pages';
 import { newSigner, Pusher, type Signer, subscriptionOf } from './push';
 import type { Road } from './road';
+import { PhoneScreens, type ScreenSide } from './screens';
 import type { PocketStore } from './store';
 import { type FileName, type PhoneSide, Visit } from './visit';
 import { wordsOf } from './words';
@@ -120,6 +122,8 @@ export interface PocketOptions {
   readonly road: Road;
   readonly sealer: Sealer;
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
+  /** The agents' pages; undefined where the host has no browser. */
+  readonly browser?: () => ScreensService | undefined;
   /** A small picture of a file, by the system; null when it cannot. */
   readonly small: (path: string, width: number) => Promise<SmallPicture | null>;
   /** Only in development and tests: the address is this one, and there is no road. */
@@ -170,6 +174,7 @@ export class PocketService implements Behind {
   /** Another one each time the app starts: what pages told the one before is forgotten. */
   readonly #run = newId();
   readonly #lines = new Set<Line>();
+  readonly #screens: PhoneScreens;
   readonly #files = new Map<string, FileName>();
   readonly #fileWaits = new Map<string, Set<() => void>>();
   readonly #operations = new Map<string, Set<string>>();
@@ -198,6 +203,10 @@ export class PocketService implements Behind {
   constructor(options: PocketOptions) {
     this.#o = options;
     this.#now = options.now ?? Date.now;
+    this.#screens = new PhoneScreens({
+      log: options.log,
+      browser: options.browser ?? (() => undefined),
+    });
     this.#notices = new Notices({
       listeners: () => this.#listeners(),
       looksAt: (phoneId) => this.#looksAt(phoneId),
@@ -606,11 +615,14 @@ export class PocketService implements Behind {
     const line = new PhoneLine(socket, {
       keeps,
       now: this.#now,
+      onSeen: (frame) => screen.seen(frame),
+      onShown: (shown) => screen.shown(shown),
       onNonsense: (reason) => log.warn('a phone was closed', { phone: owner.phoneId, reason }),
     });
+    const screen = this.#screens.open(owner.phoneId, line);
     const visit = new Visit({
       run: (method, params) => this.#o.kernel.call(method, params, peer),
-      phone: this.#side(owner),
+      phone: this.#side(owner, screen),
       picturesDir: this.#picturesDir,
       now: this.#now,
     });
@@ -618,6 +630,7 @@ export class PocketService implements Behind {
     line.onClose(() => {
       this.#lines.delete(own);
       visit.end();
+      this.#screens.closed(screen);
       this.#isSeen(owner.phoneId);
       if (!this.#stopped) this.#changed();
     });
@@ -672,11 +685,12 @@ export class PocketService implements Behind {
     return join(this.#o.dataDir, 'attachments');
   }
 
-  #side(owner: KeyOwner): PhoneSide {
+  #side(owner: KeyOwner, screen: ScreenSide): PhoneSide {
     const operations = this.#operations.get(owner.phoneId) ?? new Set<string>();
     this.#operations.set(owner.phoneId, operations);
     return {
       operations,
+      screen,
       look: () => this.look(),
       nameFile: (file) => {
         const key = `${owner.phoneId} ${file.id}`;
@@ -801,6 +815,7 @@ export class PocketService implements Behind {
     for (const { line, owner } of [...this.#lines]) {
       if (phoneId === undefined || owner.phoneId === phoneId) line.end(code);
     }
+    this.#screens.gone(phoneId);
   }
 
   #followRoad(until: number): void {

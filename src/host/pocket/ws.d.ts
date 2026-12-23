@@ -13,7 +13,7 @@ declare module 'ws' {
     static readonly OPEN: 1;
     readonly readyState: number;
     readonly bufferedAmount: number;
-    send(data: string, done?: (error?: Error) => void): void;
+    send(data: string | Uint8Array, done?: (error?: Error) => void): void;
     ping(): void;
     close(code?: number, reason?: string): void;
     terminate(): void;

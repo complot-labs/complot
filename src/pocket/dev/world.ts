@@ -24,6 +24,7 @@ import type {
 } from '../../shared/sessions';
 import type { PendingMerge } from '../../shared/ship';
 import type { TerminalInfo } from '../../shared/terminal';
+import { StandScreen } from './screen';
 
 /** `?checks`: a pull request is there and its checks still run; `?checks=no`: they cannot be waited for. */
 const checks = new URLSearchParams(location.search).get('checks');
@@ -1085,7 +1086,11 @@ export class World {
     }
   }
 
+  /** The browser of whichever agent the page looks at. */
+  readonly screen = new StandScreen((topic, payload) => this.#tell(topic, payload));
+
   readonly #answers = {
+    ...this.screen.answers,
     'pocket.look': () => LOOK,
     'pocket.watch': () => undefined,
     'pocket.file': () => undefined,
