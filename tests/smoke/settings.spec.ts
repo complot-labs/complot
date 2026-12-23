@@ -70,6 +70,7 @@ test('opens on itself, lists only the pages that have something, and gives the f
     'appearance',
     'shortcuts',
     'notifications',
+    'phone',
     'accounts',
     'models',
     'agents',

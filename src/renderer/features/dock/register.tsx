@@ -18,7 +18,7 @@ import { browserKind } from './browser/kind';
 import { registerDevice } from './device/kind';
 import { filesKind } from './files/kind';
 import { findKind, listKinds, registerDockKind } from './kinds';
-import { useLayout } from './store';
+import { flushLayouts, useLayout } from './store';
 import { dockStrings } from './strings';
 import { terminalKind } from './terminal/kind';
 import { followAgent } from './viewer/follow';
@@ -104,6 +104,17 @@ const hasTerminal = (): boolean => {
   return context !== null && !isDesk(context);
 };
 
+/** The last change made in a panel does not wait to be saved while the window goes. */
+function saveAsItGoes(): () => void {
+  const now = (): void => void flushLayouts();
+  window.addEventListener('pagehide', now);
+  document.addEventListener('visibilitychange', now);
+  return () => {
+    window.removeEventListener('pagehide', now);
+    document.removeEventListener('visibilitychange', now);
+  };
+}
+
 /**
  * Everything the side panel of the Code section registers, in one call:
  *
@@ -133,6 +144,7 @@ export function registerDock(): () => void {
       return true;
     }),
     followThreads(),
+    saveAsItGoes(),
     followAgent(),
     // Web work a turn made shows in the thread's panel by itself.
     followPreview(),

@@ -87,7 +87,14 @@ export class World {
     this.#cleanup = cleanup;
     this.dir = dir ?? mkdtempSync(join(tmpdir(), 'complot-desk-'));
     if (dir === undefined) {
-      cleanup.push(() => rmSync(this.dir, { recursive: true, force: true, maxRetries: 8 }));
+      cleanup.push(() =>
+        rmSync(this.dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 30,
+          retryDelay: 100,
+        }),
+      );
     }
     this.folder = join(this.dir, 'shop');
     const home = join(this.dir, 'home');

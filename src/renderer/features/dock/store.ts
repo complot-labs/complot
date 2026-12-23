@@ -23,8 +23,8 @@ const viaHost: DockPersistence = {
 };
 
 let persistence: DockPersistence = viaHost;
-/** How long a change waits for more before it is saved. */
-let saveDelay = 400;
+/** How long a change waits for more before it is saved: one made just before a quit is kept. */
+let saveDelay = 100;
 
 /** For tests and pages without a host: where layouts are kept. Returns the undo. */
 export function setDockPersistence(next: DockPersistence, delayMs = 0): () => void {
