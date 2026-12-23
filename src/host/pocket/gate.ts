@@ -45,6 +45,8 @@ const PICTURES = s.list(
   10,
 );
 const CONTROLS = s.map(s.word, 64);
+/** A field of a change that a phone never fills: it stays as it is. */
+const KEPT = s.orNull(s.oneOf(null));
 const REPO = s.shape({ host: s.oneOf('github'), owner: s.id, name: s.word });
 const SHA: s.Shape<string> = (value, name) =>
   typeof value === 'string' && /^[0-9a-f]{7,64}$/i.test(value)
@@ -559,7 +561,38 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
   },
   'agents.get': LATER,
   'agents.create': LATER,
-  'agents.update': SETTINGS,
+  'agents.update': {
+    why: 'The model and the effort of an agent, as its room has them; all else is set there',
+    takes: s.shape({
+      id: s.id,
+      patch: s.shape({
+        name: KEPT,
+        role: KEPT,
+        color: KEPT,
+        faceSeed: KEPT,
+        instructions: KEPT,
+        providerId: s.orNull(s.id),
+        controls: CONTROLS,
+        browserMode: KEPT,
+        tools: KEPT,
+        folders: KEPT,
+        pinned: KEPT,
+      }),
+    }),
+    check: async (
+      params: Id & {
+        readonly patch: {
+          readonly providerId: string | null;
+          readonly controls: Readonly<Record<string, string>>;
+        };
+      },
+      visit,
+    ) => {
+      await visit.agentModel(params.id, params.patch.providerId, params.patch.controls);
+      return params;
+    },
+    out: (answer: Loose) => bareAgent(answer),
+  },
   'agents.reorder': LATER,
   'agents.duplicate': LATER,
   'agents.remove': LOSES,

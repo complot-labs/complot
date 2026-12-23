@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import type { Agent } from '../../shared/agents';
 import type { ThreadWorkspace } from '../../shared/code';
 import type { DeskTerminal, DeskTool, DeskToolId } from '../../shared/desk';
 import type { ShipAction, ShipPlan } from '../../shared/git';
@@ -7,7 +8,8 @@ import type { PullRequestLink, RepoRef } from '../../shared/hosting';
 import type { PocketLook, PocketSubscription, PocketWatch } from '../../shared/pocket';
 import type { Project } from '../../shared/projects';
 import { RpcError } from '../../shared/rpc/errors';
-import type { SessionControl, Thread } from '../../shared/sessions';
+import type { ProviderStatus, SessionControl, Thread } from '../../shared/sessions';
+import { safeControls } from '../agents/access';
 import { refuse } from './shapes';
 
 /**
@@ -231,6 +233,55 @@ export class Visit {
       if (was?.at !== at || was.option?.risk !== 'unrestricted') {
         throw new RpcError('pocket.unrestricted', 'That is only given at the computer');
       }
+    }
+  }
+
+  /**
+   * The model and the effort of an agent, and nothing else of it: how much it may do without
+   * asking is set at the computer. On another tool it stands at that tool's careful mode, which is
+   * what the agents' own change gives it; a tool without one the app is sure of is not for a phone.
+   */
+  async agentModel(
+    id: string,
+    providerId: string | null,
+    wanted: Readonly<Record<string, string>>,
+  ): Promise<void> {
+    const agents = (await this.#o.run('agents.list', undefined)) as readonly Agent[];
+    const agent = agents.find((one) => one.id === id) ?? gone('That agent is no longer there');
+    const tool = providerId ?? agent.providerId;
+    const tools = (await this.#o.run('sessions.providers', undefined)) as readonly ProviderStatus[];
+    const its = tools.find((one) => one.id === tool);
+    if (
+      its?.state !== 'ready' ||
+      !its.capabilities.includes('tools') ||
+      !its.capabilities.includes('instructions')
+    ) {
+      throw new RpcError('pocket.not_found', 'That tool is not ready on the computer');
+    }
+    const listOf = async (values: Readonly<Record<string, string>>): Promise<SessionControl[]> =>
+      (await this.#o.run('sessions.controls', { providerId: tool, values })) as SessionControl[];
+    const moves = tool !== agent.providerId;
+    const list = await listOf(moves ? wanted : { ...agent.controls, ...wanted });
+    for (const [controlId, value] of Object.entries(wanted)) {
+      if (!moves && agent.controls[controlId] === value) continue;
+      const control = list.find((one) => one.id === controlId);
+      if (control?.role !== 'model' && control?.role !== 'effort') {
+        return refuse('Only its model and its effort');
+      }
+      const option = control.options.find((one) => one.id === value);
+      if (option === undefined || option.unavailable !== null || option.mode === true) {
+        refuse('That is not one of its choices');
+      }
+    }
+    if (!moves) return this.controls(tool, wanted, agent.controls);
+    const given = safeControls(list, wanted);
+    const modes = (await listOf(given)).filter(({ role }) => role === 'access');
+    const careful = modes.every(({ id, value, options }) => {
+      const option = options.find((one) => one.id === (given[id] ?? value));
+      return option?.risk === 'none' && option.riskUnknown !== true;
+    });
+    if (modes.length === 0 || !careful) {
+      throw new RpcError('pocket.not_known', 'What it may do without asking is not known yet');
     }
   }
 

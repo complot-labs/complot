@@ -231,6 +231,162 @@ describe('the closed list', () => {
     await expect(set({ mode: 'config' })).rejects.toMatchObject({ code: 'pocket.unrestricted' });
   });
 
+  it('changes an agent by its model and its effort alone, on a tool that is ready', async () => {
+    type Listed = {
+      id: string;
+      risk: string;
+      riskUnknown?: true;
+      mode?: true;
+      unavailable?: string;
+    };
+    const all = (options: Listed[]) =>
+      options.map((option) => ({ unavailable: null, ...option, label: option.id }));
+    const plain = (...ids: string[]): Listed[] => ids.map((id) => ({ id, risk: 'none' }));
+    let modes: Record<string, Listed[]> = {};
+    let state = 'ready';
+    const agent = {
+      id: 'nora',
+      providerId: 'one',
+      controls: { model: 'big', effort: 'low', mode: 'free' } as Record<string, string>,
+      personSetup: true,
+      instructions: 'private',
+      workspace: 'C:\\agents\\nora',
+      folders: [{ path: 'C:\\work', access: 'read' }],
+    };
+    const ran: unknown[] = [];
+    const run = async (method: string, params?: unknown): Promise<unknown> => {
+      if (method === 'agents.list') return [agent];
+      if (method === 'sessions.providers') {
+        return [
+          { id: 'one', state: 'ready', capabilities: ['tools', 'instructions'] },
+          { id: 'two', state, capabilities: ['tools', 'instructions'] },
+          { id: 'bare', state: 'ready', capabilities: ['instructions'] },
+        ];
+      }
+      if (method === 'agents.update') {
+        ran.push(params);
+        return agent;
+      }
+      const { providerId, values } = params as {
+        providerId: string;
+        values: typeof agent.controls;
+      };
+      const control = (id: string, role: string, options: Listed[], first: string) => ({
+        id,
+        role,
+        options: all(options),
+        value: values[id] ?? first,
+        defaultValue: first,
+      });
+      const efforts = [
+        ...plain('low', 'high'),
+        { id: 'always', risk: 'none', mode: true as const },
+      ];
+      const models = [
+        ...plain('big', 'small'),
+        { id: 'paid', risk: 'none', unavailable: 'No plan' },
+      ];
+      return [
+        control('model', 'model', models, 'big'),
+        control('effort', 'effort', efforts, 'low'),
+        control('style', 'other', plain('plan', 'build'), 'build'),
+        ...(modes[providerId] === undefined
+          ? []
+          : [control('mode', 'access', modes[providerId], modes[providerId][0]?.id ?? '')]),
+      ];
+    };
+    const visit = new Visit({ run, phone: {} as PhoneSide, picturesDir: 'C:\\none' });
+    const gate = gateOf(visit, () => undefined);
+    const kept = {
+      name: null,
+      role: null,
+      color: null,
+      faceSeed: null,
+      instructions: null,
+      browserMode: null,
+      tools: null,
+      folders: null,
+      pinned: null,
+    };
+    const set = (controls: object, providerId: string | null = null, more: object = {}) =>
+      gate.call(
+        'agents.update',
+        { id: 'nora', patch: { ...kept, providerId, controls, ...more } },
+        run,
+      );
+    const invalid = { code: 'invalid_params' };
+
+    // What the computer gave it stays while its model and effort change; nothing else goes out.
+    modes = { one: [...plain('ask'), { id: 'free', risk: 'unrestricted' }], two: plain('ask') };
+    const answer = await set({ model: 'small', effort: 'high' });
+    expect(ran).toEqual([
+      {
+        id: 'nora',
+        patch: { ...kept, providerId: null, controls: { model: 'small', effort: 'high' } },
+      },
+    ]);
+    expect(answer).toMatchObject({ instructions: '', workspace: '', folders: [] });
+    expect(answer).not.toHaveProperty('personSetup');
+
+    for (const controls of [
+      { mode: 'ask' },
+      { style: 'plan' },
+      { nothing: 'x' },
+      { model: 'huge' },
+      { model: 'paid' },
+      { effort: 'always' },
+      { model: 'small', mode: 'ask' },
+    ]) {
+      await expect(set(controls)).rejects.toMatchObject(invalid);
+    }
+    for (const more of [
+      { name: 'x' },
+      { instructions: 'x' },
+      { browserMode: 'free' },
+      { tools: { browser: true } },
+      { folders: [] },
+      { pinned: true },
+      { spending: 'without' },
+      { personSetup: true },
+    ]) {
+      await expect(set({ model: 'small' }, null, more)).rejects.toMatchObject(invalid);
+    }
+    await expect(
+      gate.call(
+        'agents.update',
+        { id: 'otto', patch: { ...kept, providerId: null, controls: { model: 'small' } } },
+        run,
+      ),
+    ).rejects.toMatchObject({ code: 'pocket.not_found' });
+    expect(ran).toHaveLength(1);
+
+    // Another tool, only where it would stand at a mode that is known to ask.
+    await set({ model: 'small' }, 'two');
+    expect(ran).toHaveLength(2);
+    modes = { ...modes, two: [{ id: 'free', risk: 'unrestricted' }, ...plain('ask')] };
+    await set({ model: 'small' }, 'two');
+    expect(ran).toHaveLength(3);
+    await expect(set({ model: 'small', mode: 'ask' }, 'two')).rejects.toMatchObject(invalid);
+    const notKnown = { code: 'pocket.not_known' };
+    for (const two of [
+      undefined,
+      [{ id: 'free', risk: 'unrestricted' }],
+      [{ id: 'edits', risk: 'elevated' }],
+      [{ id: 'own', risk: 'none', riskUnknown: true as const }],
+    ]) {
+      modes = { one: plain('ask'), ...(two === undefined ? {} : { two }) };
+      await expect(set({ model: 'small' }, 'two')).rejects.toMatchObject(notKnown);
+    }
+    modes = { one: plain('ask'), two: plain('ask') };
+    state = 'signedOut';
+    for (const tool of ['two', 'bare', 'none']) {
+      await expect(set({ model: 'small' }, tool)).rejects.toMatchObject({
+        code: 'pocket.not_found',
+      });
+    }
+    expect(ran).toHaveLength(3);
+  });
+
   it('merges only the commit the phone showed', async () => {
     const shown = { number: 7, headSha: 'a'.repeat(40) };
     let now = shown;
@@ -404,6 +560,66 @@ describe('a paired phone', () => {
     });
     expect(await update({ access: 'never-ask', effort: 'medium' })).toMatchObject({
       controls: { access: 'never-ask' },
+    });
+  });
+
+  it('gives an agent another model, which its next turn uses, and nothing else', async () => {
+    const { way, phone } = await house();
+    const made = await way.window.call('agents.create', {
+      name: 'Nora',
+      role: 'Mail',
+      color: null,
+      faceSeed: null,
+      instructions: 'Write short letters',
+      providerId: 'demo',
+      controls: { access: 'edits' },
+      browserMode: null,
+      tools: null,
+      folders: [],
+    });
+    const { threadId } = await way.window.call('agents.send', {
+      agentId: made.id,
+      threadId: null,
+      text: 'hello',
+      whenBusy: 'auto',
+    });
+    const list = await way.window.call('sessions.controls', { providerId: 'demo', values: {} });
+    const model = list.find((control) => control.role === 'model');
+    const other = model?.options.find((option) => option.id !== model.value)?.id ?? '';
+    const patch = {
+      name: null,
+      role: null,
+      color: null,
+      faceSeed: null,
+      instructions: null,
+      providerId: null,
+      browserMode: null,
+      tools: null,
+      folders: null,
+      pinned: null,
+    };
+    const answer = await phone.call('agents.update', {
+      id: made.id,
+      patch: { ...patch, controls: { model: other, effort: 'medium' } },
+    });
+    expect(answer).toMatchObject({ controls: { model: other, effort: 'medium', access: 'edits' } });
+    expect(JSON.stringify(answer)).not.toContain('Write short letters');
+    expect(await way.window.call('sessions.thread', { id: threadId })).toMatchObject({
+      controls: { model: other, effort: 'medium', access: 'edits' },
+    });
+    await expect(
+      phone.call('agents.update', {
+        id: made.id,
+        patch: { ...patch, controls: { access: 'never-ask' } },
+      }),
+    ).rejects.toThrow('invalid_params');
+    await expect(
+      phone.call('agents.update', { id: made.id, patch: { ...patch, name: 'X', controls: {} } }),
+    ).rejects.toThrow('invalid_params');
+    expect((await way.window.call('agents.list'))[0]).toMatchObject({
+      name: 'Nora',
+      instructions: 'Write short letters',
+      controls: { access: 'edits' },
     });
   });
 
