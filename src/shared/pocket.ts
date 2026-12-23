@@ -174,6 +174,11 @@ export interface PocketDomain {
     answer: { params: { readonly id: string; readonly letIn: boolean }; result: PocketState };
     /** At once: its connections close, its key and its notifications end. */
     remove: { params: { readonly id: string }; result: PocketState };
+    /**
+     * Main's: whether the computer is kept from going to sleep by itself (`src/main/awake.ts`). It
+     * is while this is on, a phone is paired and something works.
+     */
+    awake: { params: undefined; result: boolean };
 
     // A phone's.
     look: { params: undefined; result: PocketLook };
@@ -200,6 +205,7 @@ export interface PocketDomain {
   };
   events: {
     changed: PocketState;
+    awakeChanged: boolean;
     lookChanged: PocketLook;
   };
 }

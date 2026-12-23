@@ -1,0 +1,189 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Logger } from '../../node/log';
+import { findTailscale, Road, runner, type Served } from './road';
+
+/** The road against a stand-in of Tailscale's command line (`fixtures/tailscale.mjs`). */
+const STAND_IN = join(__dirname, 'fixtures', 'tailscale.mjs');
+const silent: Logger = {
+  debug: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+  child: () => silent,
+};
+const NAME = 'my-pc.tail1234.ts.net';
+
+let dir = '';
+let file = '';
+let opened: string[] = [];
+let served: Served | null = null;
+let there = true;
+let road: Road;
+
+const set = (state: object): void => writeFileSync(file, JSON.stringify(state));
+const state = (): { serve?: Record<string, unknown> } =>
+  JSON.parse(readFileSync(file, 'utf8')) as { serve?: Record<string, unknown> };
+const calls = (): string[] => {
+  try {
+    return readFileSync(`${file}.calls`, 'utf8').trim().split('\n');
+  } catch {
+    return [];
+  }
+};
+const changes = (): string[] =>
+  calls().filter((call) => !call.startsWith('status') && !call.startsWith('serve status'));
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'complot-road-'));
+  file = join(dir, 'state.json');
+  opened = [];
+  served = null;
+  there = true;
+  road = new Road({
+    run: runner(() => (there ? [process.execPath, STAND_IN, file] : null)),
+    found: () => there,
+    log: silent,
+    open: async (url) => {
+      opened.push(url);
+    },
+    served: () => served,
+    keepServed: (next) => {
+      served = next;
+    },
+  });
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+const running = { backend: 'Running', https: true, allowed: true };
+const ours = (port = 4100): object => ({
+  TCP: { 443: { HTTPS: true } },
+  Web: { [`${NAME}:443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } },
+});
+
+describe('the road', () => {
+  it('says each step that is missing, and opens only Tailscale’s own page for it', async () => {
+    there = false;
+    expect((await road.look(4100)).step).toBe('install');
+    await road.open('install');
+    there = true;
+    set({ backend: 'NeedsLogin' });
+    expect(await road.look(4100)).toEqual({ step: 'signIn', detail: null, address: null });
+    await road.open('signIn');
+    await expect.poll(() => opened.length, { timeout: 5000 }).toBe(2);
+    set({ backend: 'Stopped' });
+    expect((await road.look(4100)).step).toBe('start');
+    set({ backend: 'Running' });
+    expect((await road.look(4100)).step).toBe('https');
+    await road.open('https');
+    set({ ...running, allowed: false, waits: true });
+    expect((await road.look(4100)).step).toBe('https');
+    await road.open('https');
+    expect(opened).toEqual([
+      'https://tailscale.com/download/windows',
+      'https://login.tailscale.com/a/0123456789abcdef',
+      'https://login.tailscale.com/admin/dns',
+      'https://login.tailscale.com/f/serve?node=nQ7rT2kW4x11CNTRL',
+    ]);
+    // Nothing was served meanwhile, and nothing is remembered as if it had been.
+    expect(state().serve).toBeUndefined();
+    expect(served).toBeNull();
+    set(running);
+    expect(await road.look(4100)).toEqual({
+      step: 'ready',
+      detail: null,
+      address: `https://${NAME}`,
+    });
+    expect(state().serve).toEqual(ours());
+  }, 30_000);
+
+  it('believes what is served, not that the command ended well', async () => {
+    set({ ...running, allowed: false, waits: false });
+    expect((await road.look(4100)).step).toBe('https');
+    set({ stopped: true });
+    expect(await road.look(4100)).toMatchObject({
+      step: 'failed',
+      detail: expect.stringContaining('is the Tailscale service running'),
+    });
+    set({ backend: 'InUseOtherUser' });
+    expect((await road.look(4100)).step).toBe('failed');
+  }, 30_000);
+
+  it('makes it once, and takes back exactly that', async () => {
+    const his = { '3000': { HTTPS: true } };
+    const web = { [`${NAME}:3000`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } };
+    set({ ...running, serve: { TCP: his, Web: web } });
+    expect((await road.look(4100)).address).toBe(`https://${NAME}`);
+    await road.look(4100);
+    expect(changes()).toEqual(['serve --bg --yes --https=443 http://127.0.0.1:4100']);
+    await road.off();
+    expect(state().serve).toEqual({ TCP: his, Web: web });
+    expect(changes().at(-1)).toBe('serve --https=443 --set-path=/ off');
+    expect(served).toBeNull();
+    // Off again: there is nothing of ours to touch.
+    const before = changes().length;
+    await road.off();
+    expect(changes()).toHaveLength(before);
+  }, 30_000);
+
+  it('leaves what is served there already alone, and takes the next port', async () => {
+    const other = {
+      TCP: { 443: { HTTPS: true } },
+      Web: { [`${NAME}:443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:8080' } } } },
+    };
+    set({ ...running, serve: other });
+    expect((await road.look(4100)).address).toBe(`https://${NAME}:8443`);
+    expect(state().serve).toMatchObject({ Web: other.Web });
+    await road.off();
+    expect(state().serve).toEqual(other);
+    const both = { TCP: { 443: { HTTPS: true }, 8443: { TCPForward: '127.0.0.1:22' } } };
+    set({ ...running, serve: both });
+    expect((await road.look(4100)).step).toBe('busy');
+    expect(state().serve).toEqual(both);
+  }, 30_000);
+
+  it('serves nothing where the address is open to the internet', async () => {
+    const open = { ...ours(8080), AllowFunnel: { [`${NAME}:443`]: true } };
+    set({ ...running, serve: open });
+    expect((await road.look(4100)).step).toBe('public');
+    expect(changes()).toEqual([]);
+    // Turned on over ours, later: said, and not undone behind their back.
+    set({ ...running, serve: { ...ours(), AllowFunnel: { [`${NAME}:443`]: true } } });
+    expect((await road.look(4100)).step).toBe('public');
+    expect(changes()).toEqual([]);
+    const session = {
+      Foreground: { abc: { ...ours(8080), AllowFunnel: { [`${NAME}:443`]: true } } },
+    };
+    set({ ...running, serve: session });
+    expect((await road.look(4100)).step).toBe('public');
+  }, 30_000);
+
+  it('moves what it made when the port changes, and shares an address with nobody', async () => {
+    set(running);
+    await road.look(4100);
+    await road.look(4200);
+    expect(state().serve).toEqual(ours(4200));
+    const shared = ours(4200) as { Web: Record<string, { Handlers: Record<string, unknown> }> };
+    const handlers = shared.Web[`${NAME}:443`]?.Handlers ?? {};
+    handlers['/api'] = { Proxy: 'http://127.0.0.1:9000' };
+    set({ ...running, serve: shared });
+    expect((await road.look(4200)).address).toBe(`https://${NAME}:8443`);
+    const now = state().serve as unknown as typeof shared;
+    expect(now.Web[`${NAME}:443`]?.Handlers).toEqual({
+      '/api': { Proxy: 'http://127.0.0.1:9000' },
+    });
+  }, 30_000);
+
+  it('looks for the program only where a program can be named whole', () => {
+    expect(findTailscale({ PATH: '.;tools;', ProgramFiles: dir })).toBeNull();
+    writeFileSync(join(dir, 'tailscale.exe'), '');
+    const found = findTailscale({ PATH: dir, ProgramFiles: join(dir, 'none') });
+    expect(process.platform === 'win32' ? found : join(dir, 'tailscale.exe')).toBe(
+      join(dir, 'tailscale.exe'),
+    );
+  });
+});

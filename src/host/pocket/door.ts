@@ -45,6 +45,12 @@ export interface ServedFile {
   readonly keep?: string;
 }
 
+/** A picture made small. */
+export interface SmallPicture {
+  readonly bytes: Buffer;
+  readonly mime: string;
+}
+
 /** What stands behind the door. */
 export interface Behind {
   owner(secret: string): KeyOwner | null;

@@ -23,6 +23,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import type { PeerInfo } from '../../shared/rpc/spec';
 import type { Thread } from '../../shared/sessions';
 import type { SettingKey } from '../../shared/settings';
+import type { BusyTracker } from '../kernel/busy';
 import type { KernelDoor } from '../kernel/domain';
 import { checkAccess } from '../sessions/media/access';
 import { mediaRoot } from '../sessions/media/store';
@@ -33,6 +34,7 @@ import {
   type KeyOwner,
   type Pairing,
   type ServedFile,
+  type SmallPicture,
   type Waited,
 } from './door';
 import { gateOf, keeps } from './gate';
@@ -92,11 +94,12 @@ export interface PocketOptions {
   readonly settings: SettingsStore;
   readonly kernel: KernelDoor;
   readonly notify: NotifyService;
+  readonly busy: Pick<BusyTracker, 'count' | 'onChange'>;
   readonly road: Road;
   readonly sealer: Sealer;
   readonly emit: <E extends keyof Events & string>(event: E, payload: Events[E]) => void;
   /** A small picture of a file, by the system; null when it cannot. */
-  readonly small: (path: string, width: number) => Promise<Buffer | null>;
+  readonly small: (path: string, width: number) => Promise<SmallPicture | null>;
   /** Only in development and tests: the address is this one, and there is no road. */
   readonly address?: string;
   readonly now?: () => number;
@@ -152,6 +155,7 @@ export class PocketService implements Behind {
   #signer: Promise<Signer> | null = null;
   #turn: Promise<unknown> = Promise.resolve();
   #nextLine = 1;
+  #awake = false;
   #stopped = false;
 
   constructor(options: PocketOptions) {
@@ -184,8 +188,9 @@ export class PocketService implements Behind {
 
   /** Hears what a phone is told of. */
   listen(): void {
-    const { settings, notify } = this.#o;
+    const { settings, notify, busy } = this.#o;
     this.#offs.push(
+      busy.onChange(() => this.#tellAwake()),
       settings.subscribe((change) => {
         if (Object.values(LOOK).includes(change.key)) this.#o.emit('lookChanged', this.look());
       }),
@@ -327,6 +332,12 @@ export class PocketService implements Behind {
   remove(phoneId: string): PocketState {
     if (this.#o.store.phone(phoneId) !== null) this.#remove(phoneId);
     return this.state();
+  }
+
+  /** Someone may be waiting on their phone for what works now. */
+  awake(): boolean {
+    const { store, busy } = this.#o;
+    return busy.count > 0 && store.kept('on') === '1' && store.phones().length > 0;
   }
 
   // -------------------------------------------------------- behind the door
@@ -488,7 +499,7 @@ export class PocketService implements Behind {
     }
     const small = await this.#o.small(found.path, thumbWidth(named.width)).catch(() => null);
     if (small === null) return found.kind === 'image' ? served : null;
-    return { ...served, mime: 'image/jpeg', small };
+    return { ...served, mime: small.mime, small: small.bytes };
   }
 
   connect(owner: KeyOwner, socket: WebSocket): void {
@@ -542,6 +553,8 @@ export class PocketService implements Behind {
     this.#road = { step: 'public', detail: null, address: null };
     this.#endLines(CLOSED.off);
     this.#changed();
+    // Read again: what was made there is taken back while it is public.
+    if (this.#o.address === undefined) void this.refresh().catch(() => undefined);
   }
 
   // -------------------------------------------------------- what is told on
@@ -741,6 +754,14 @@ export class PocketService implements Behind {
 
   #changed(): void {
     this.#o.emit('changed', this.state());
+    this.#tellAwake();
+  }
+
+  #tellAwake(): void {
+    const awake = this.awake();
+    if (awake === this.#awake || this.#stopped) return;
+    this.#awake = awake;
+    this.#o.emit('awakeChanged', awake);
   }
 
   #one<T>(work: () => Promise<T>): Promise<T> {

@@ -82,7 +82,8 @@ export default defineDomain('pocket', {
       road,
       sealer: sealerOf(os),
       emit: (event, payload) => ctx.emit(event, payload),
-      small: async () => null,
+      busy: ctx.busy,
+      small: async (path, width) => (await os?.small?.(path, width)) ?? null,
       ...(address === undefined ? {} : { address }),
     });
     service.listen();
@@ -117,6 +118,7 @@ export default defineDomain('pocket', {
       answer: (params, peer) =>
         own(peer, () => service.answer(id(params), v.bool(v.record(params).letIn, 'letIn'))),
       remove: (params, peer) => own(peer, () => service.remove(id(params))),
+      awake: () => service.awake(),
       // Answered for a phone by its own visit, before they come here.
       look: phoneOnly,
       watch: phoneOnly,

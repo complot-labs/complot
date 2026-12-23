@@ -81,7 +81,8 @@ function headers(found: MediaAccess, origin: string | null, extra: Record<string
   };
 }
 
-async function thumbnail(path: string, width: number): Promise<Buffer | null> {
+/** The system's own small picture of a file, or the file scaled down; null when it is neither. */
+export async function smaller(path: string, width: number): Promise<Electron.NativeImage | null> {
   let image: Electron.NativeImage | null = null;
   try {
     image = await nativeImage.createThumbnailFromPath(path, { width, height: width });
@@ -94,7 +95,11 @@ async function thumbnail(path: string, width: number): Promise<Buffer | null> {
     const size = full.getSize();
     image = size.width > width ? full.resize({ width, quality: 'good' }) : full;
   }
-  return image.toPNG();
+  return image;
+}
+
+async function thumbnail(path: string, width: number): Promise<Buffer | null> {
+  return (await smaller(path, width))?.toPNG() ?? null;
 }
 
 async function fileResponse(
