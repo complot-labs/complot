@@ -1,6 +1,8 @@
 import { createStore, type Store } from '../../../lib/store';
 import { MOTION } from '../../../styles/motion';
+import { scaleIn } from './fit';
 import type { Box } from './model';
+import { HEAD, type PhoneShapes } from './room';
 import type { Step } from './scene';
 import { cornerOf, cutTo } from './shapes';
 
@@ -11,11 +13,12 @@ import { cornerOf, cutTo } from './shapes';
  *
  * What is inside a place keeps the size it had until the movement is over and then takes the new
  * one, once, one place a frame: a terminal that changes size works its lines out again, and six
- * of them in one frame would be felt.
+ * of them in one frame would be felt. A phone is the other way round: it is laid out in its new
+ * size at once and drawn from the old one to it on the same clock, so it fills its place all along.
  */
 
-/** The height of a place's head, in pixels. */
-export const HEAD = 34;
+export { HEAD };
+
 /** What is sized by hand, or by the window, counts as settled once it has stood still this long. */
 const REST_MS = 110;
 /** A movement that is due is looked at this often: one whose clock stands still (put away) is over. */
@@ -89,6 +92,10 @@ export class Mover {
   #late: ReturnType<typeof setTimeout> | undefined;
   /** The one with the keys goes first. */
   keys: string | null = null;
+  /** The places that are phones, and their shapes. */
+  shapes: PhoneShapes = new Map();
+  /** Places with a page in them that another one goes over in the movement to come. */
+  passed: ReadonlySet<string> = new Set();
   /** Told when everything stands where it goes. */
   onRest: (() => void) | null = null;
 
@@ -191,9 +198,13 @@ export class Mover {
       this.#fit(place, step.to);
     }
     // One that is being covered stands still, and goes when it is.
-    const moves = travel.ms > 0 && (step.away !== null || !sameBox(start, step.to));
+    const moves =
+      travel.ms > 0 && (step.away !== null || !sameBox(start, step.to) || this.passed.has(id));
     if (moves) this.#run(id, place, step.level, travel);
-    else stand(place, step.to);
+    else {
+      stand(place, step.to);
+      if (this.shapes.has(id)) this.#fit(place, step.to);
+    }
     if (step.born && travel.ms > 0) fadeIn(parts);
     const settled = sameSize(place.fitted ?? step.to, step.to);
     const look = place.look.get();
@@ -245,6 +256,23 @@ export class Mover {
           ),
         );
       }
+    }
+    const shape = this.shapes.get(id);
+    if (shape !== undefined && !sameSize(from, to)) {
+      this.#fit(place, to);
+      const { body } = place.parts as Parts;
+      const by = scaleIn(shape, from) / scaleIn(shape, to);
+      const x = (from.w - by * to.w) / 2;
+      const y = (from.h - HEAD - by * (to.h - HEAD)) / 2;
+      place.motion.push(
+        body.animate(
+          [
+            { transform: `translate(${x}px, ${y}px) scale(${by})` },
+            { transform: 'translate(0px, 0px) scale(1)' },
+          ],
+          timing,
+        ),
+      );
     }
     head.style.width = `${to.w}px`;
     const [clock] = place.motion;

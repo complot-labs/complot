@@ -20,16 +20,20 @@ function setup(capture: () => Promise<unknown>) {
     close: () => undefined,
   };
   const live: boolean[] = [];
+  /** The window's own shortcuts the page was told to give back. */
+  const asked: (readonly string[])[] = [];
   /** What the engine was told: in the window, or out of it. */
   const placed: boolean[] = [];
   const tab = {
     setRadius: () => undefined,
     setReadOnly: () => undefined,
+    setWindowKeys: (keys: readonly string[]) => asked.push(keys),
     focus: () => undefined,
     capture,
     setLiveVisible: (visible: boolean) => live.push(visible),
   };
-  let tell: (event: { type: string; tabId: string }) => void = () => undefined;
+  let tell: (event: { type: string; tabId: string; binding?: string }) => void = () => undefined;
+  let focus = 0;
   const engine = {
     find: (id: string) => (id === 'page' ? tab : undefined),
     place: (_: string, rect: unknown) => placed.push(rect !== null),
@@ -45,15 +49,18 @@ function setup(capture: () => Promise<unknown>) {
   const previews = { stopAll: () => undefined, onAct: () => () => undefined };
   const views = new ViewsPort(port as never, engine as never, previews as never, logger as never, {
     layerUrl: 'about:blank',
-    focus: () => undefined,
+    focus: () => {
+      focus++;
+    },
   });
-  const place = (covered: boolean) =>
+  const place = (covered: boolean, more: object = {}) =>
     receive({
       data: {
         type: 'place',
         tabId: 'page',
         rect: { x: 1369, y: 191, width: 365, height: 793 },
         covered,
+        ...more,
       },
     });
   const away = (rest = false) =>
@@ -62,7 +69,9 @@ function setup(capture: () => Promise<unknown>) {
     });
   const shown = (token: number) => receive({ data: { type: 'stillShown', tabId: 'page', token } });
   const focused = (tabId: string) => tell({ type: 'focused', tabId });
-  return { views, sent, live, placed, place, away, shown, focused };
+  const pressed = (tabId: string, binding: string) => tell({ type: 'pressed', tabId, binding });
+  const focuses = (): number => focus;
+  return { views, sent, live, placed, place, away, shown, focused, pressed, asked, focuses };
 }
 
 const image = { toJPEG: () => Buffer.from('still') };
@@ -120,6 +129,21 @@ describe('the keyboard in a page', () => {
     focused('page');
     focused('another');
     expect(sent.filter((m) => m.type === 'focused')).toEqual([{ type: 'focused', tabId: 'page' }]);
+  });
+
+  it('gives the window its own shortcuts back, and the keyboard with them', () => {
+    const { sent, place, pressed, asked, focuses } = setup(() => Promise.resolve(image));
+    pressed('page', 'Ctrl+PageDown');
+    expect(sent).toEqual([]);
+    place(false, { keys: ['Ctrl+PageDown'] });
+    expect(asked).toEqual([['Ctrl+PageDown']]);
+    pressed('page', 'Ctrl+PageDown');
+    expect(sent).toEqual([{ type: 'pressed', tabId: 'page', binding: 'Ctrl+PageDown' }]);
+    expect(focuses()).toBe(1);
+    // What is no shortcut is no message at all.
+    place(false, { keys: ['nothing to press'] });
+    place(false);
+    expect(asked).toEqual([['Ctrl+PageDown'], []]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { deskPanelId } from '../../shared/desk';
+import { deskPanelId, PHONE_TAB } from '../../shared/desk';
 import { DOCK_LIMITS, type DockLayout, parseLayout } from '../../shared/dock';
 import { RpcError } from '../../shared/rpc/errors';
 import type { PanelDevice, PanelPage } from '../browser/service';
@@ -10,6 +10,8 @@ import { defineDomain } from '../kernel/domain';
 import { dockMigrations, History, Layouts } from './store';
 
 const PNG_PREFIX = 'data:image/png;base64,';
+/** The kinds of tab that hold pages. */
+const PAGED = ['browser', 'device'];
 /** Captured pictures older than this are removed when the host starts. */
 const CAPTURE_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -38,8 +40,8 @@ export default defineDomain('dock', {
         await terminal.close(info.id).catch(() => undefined);
       }
       for (const tab of layout?.tabs ?? []) {
-        // The browser's pages and the pages of the Device tab's phones.
-        if (tab.kind !== 'browser' && tab.kind !== 'device') continue;
+        // The browser's pages and the pages of the phones, a Device tab's or those among terminals.
+        if (![...PAGED, PHONE_TAB].includes(tab.kind)) continue;
         for (const tabId of [tab.state.tabId, tab.state.secondTabId]) {
           if (typeof tabId === 'string') await browser.close(tabId);
         }

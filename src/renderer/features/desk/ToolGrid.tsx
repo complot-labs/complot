@@ -42,8 +42,8 @@ export function ToolGrid({ tools, shell, large, keys, onPick, onCancel }: ToolGr
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
       if (event.defaultPrevented || !free(event.target)) return;
       if (isModalOpen() || settingsDialog.get().open) return;
-      // A menu that is open has the keys: it closes with Escape, and types to find.
-      if (document.querySelector('.ui-menu') !== null) return;
+      // A menu or a list that is open has the keys: it closes with Escape, and types to find.
+      if (document.querySelector('.ui-menu, .ui-popover') !== null) return;
       const now = latest.current;
       if (event.key === 'Escape') {
         if (now.onCancel === undefined) return;

@@ -1,7 +1,7 @@
 import type { DockTab } from '../../../../shared/dock';
 import { currentStrings, useStrings } from '../../../lib/i18n';
 import { lazyPart } from '../../../lib/parts';
-import type { PanelTabKind, ThreadContext } from '../../code/workbench';
+import { isDesk, type PanelTabKind, type ThreadContext } from '../../code/workbench';
 import { type DockKindExtra, registerDockKind, type TabLook } from '../kinds';
 import { closedIn, followProjects, isHome } from './projects';
 import { readDeviceState, releaseDevice } from './sources';
@@ -24,6 +24,8 @@ const seam: Omit<PanelTabKind, 'Component'> = {
   title: () => currentStrings(deviceStrings).device,
   icon: 'smartphone',
   order: 50,
+  // Beside a project's terminals each phone is a place among them (`features/desk/phones.ts`).
+  when: (context) => !isDesk(context),
 };
 
 function extra(): DockKindExtra {

@@ -450,6 +450,11 @@ export type ViewsToMain =
       readonly foot?: number;
       /** The page's corners are rounded by this much (a phone's screen). Absent, square. */
       readonly radius?: number;
+      /**
+       * The window's own shortcuts that work from inside the page, as the settings write them:
+       * they are taken from it, the window has the keyboard back and hears `pressed`. Absent, none.
+       */
+      readonly keys?: readonly string[];
     }
   /** The still image is painted: main may hide the live view. */
   | { readonly type: 'stillShown'; readonly tabId: string; readonly token: number }
@@ -522,6 +527,8 @@ export type MainToViews =
   | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction }
   /** The keyboard went into a page on screen (the person pressed in it): the window hears nothing else of it. */
   | { readonly type: 'focused'; readonly tabId: string }
+  /** One of the window's own shortcuts (`place.keys`) was pressed in a page on screen. */
+  | { readonly type: 'pressed'; readonly tabId: string; readonly binding: string }
   /** The person folded the conversation layer, or moved it: the renderer keeps the choice. */
   | { readonly type: 'layerAct'; readonly act: Extract<LayerAct, { type: 'fold' | 'side' }> }
   /** A page's thumbnail: one PNG, base64, no larger than the card asked for. */

@@ -1,5 +1,12 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
+import { createStore } from '../../../lib/store';
 import { type Edges, type Layer, overlapped, surfaceOf } from './overlap';
+
+/**
+ * The side panel of the Terminals view while it stands over them, for want of room beside them:
+ * the pages under it give way, its own do not.
+ */
+export const panelOver = createStore<Element | null>(null);
 
 /** The kit portals every floating surface into its own element under the body. */
 const PORTAL = 'data-base-ui-portal';
@@ -60,7 +67,9 @@ export function useCoverWhenOverlapped(box: RefObject<Element | null>, active: b
       frame = 0;
       const element = box.current;
       const edges = element === null ? null : edgesOf(element);
-      setCovered(edges !== null && overlapped(edges, layersNow()));
+      const over = panelOver.get();
+      const under = over !== null && !over.contains(element);
+      setCovered(edges !== null && (under || overlapped(edges, layersNow())));
     };
     const schedule = (): void => {
       if (frame === 0) frame = requestAnimationFrame(check);
@@ -82,10 +91,12 @@ export function useCoverWhenOverlapped(box: RefObject<Element | null>, active: b
     if (toasts !== null) inside.observe(toasts, { childList: true });
     const resize = new ResizeObserver(schedule);
     if (box.current !== null) resize.observe(box.current);
+    const offPanel = panelOver.subscribe(schedule);
     watchPortals();
 
     return () => {
       cancelAnimationFrame(frame);
+      offPanel();
       inside.disconnect();
       outside.disconnect();
       resize.disconnect();

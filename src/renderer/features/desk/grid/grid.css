@@ -121,6 +121,22 @@
     flex: 1;
     min-width: 0;
   }
+  /* The name as a control: its words stand where a terminal's do. */
+  .desk-name {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-inline-start: calc(var(--space-6) * -1);
+    /* In the type of the names beside it. */
+    & > .ui-chev[data-size] {
+      font-size: var(--type-ui);
+      font-weight: var(--weight-medium);
+      line-height: var(--type-ui-line);
+    }
+    .desk-pane:not([data-active]) > .desk-head > & > .ui-chev:not(:hover, [data-popup-open]) {
+      color: var(--text-2);
+    }
+  }
 
   /* It keeps to the right edge while the place changes size, over the name if it has to. */
   .desk-end {
@@ -177,6 +193,8 @@
     top: var(--desk-head);
     left: 0;
     contain: strict;
+    /* A phone is drawn larger or smaller with its place, from this corner. */
+    transform-origin: 0 0;
   }
 
   /* ── The handles between two places ───────────────────────────────────── */

@@ -95,10 +95,15 @@
       margin-top: 0;
     }
   }
-  .desk-term > .desk-probe {
+  /* The box a terminal will have (`terminal.css`), which is not read before the first one. */
+  .desk-probe {
     position: absolute;
     inset: 0;
     visibility: hidden;
+    & > div {
+      position: absolute;
+      inset: var(--space-8) 0 var(--space-8) var(--space-12);
+    }
   }
   .desk-asleep {
     display: flex;
@@ -112,12 +117,28 @@
     margin: auto;
     padding: var(--space-24);
     color: var(--text-2);
-    animation: desk-say var(--dur-2) var(--ease-out) var(--dur-4) both;
+    animation: desk-say var(--dur-2) var(--ease-out) calc(var(--dur-4) - var(--waited)) both;
+    /* Over a screen its program has not drawn on yet. */
+    .desk-view ~ & {
+      position: absolute;
+      inset: 0;
+      width: fit-content;
+      height: fit-content;
+      pointer-events: none;
+    }
   }
   @keyframes desk-say {
     from {
       opacity: 0;
     }
+  }
+  /* What is typed before the program is there: the field covers the place and shows nothing. */
+  .desk-early {
+    position: absolute;
+    inset: 0;
+    resize: none;
+    opacity: 0;
+    cursor: default;
   }
   .desk-ended {
     display: flex;
@@ -263,6 +284,39 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* ── What can go on in a place ────────────────────────────────────────── */
+  .ui-popover.desk-resume {
+    width: var(--popover-max-w);
+    padding: var(--space-4);
+  }
+  .desk-resume-in {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-height: min(var(--available-height, 100vh) - var(--space-8), 24rem);
+    & > .ui-input {
+      flex: none;
+    }
+  }
+  .desk-resume-list {
+    min-height: 0;
+    overflow-y: auto;
+    /* It scrolls: its rows never give of their height. */
+    & > .ui-row {
+      flex: none;
+    }
+  }
+  .desk-resume-wait {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: var(--h-item);
+  }
+  .desk-resume-none {
+    padding: var(--space-6) var(--space-8);
+    color: var(--text-2);
   }
 
   /* An empty place among the others: the same tools, in the size of the place. */

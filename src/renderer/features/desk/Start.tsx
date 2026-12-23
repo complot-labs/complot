@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DeskTerminal, DeskTool } from '../../../shared/desk';
+import type { DeskTool } from '../../../shared/desk';
 import type { ExpoProject } from '../../../shared/expo';
 import type { Project } from '../../../shared/projects';
-import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { RelativeTime } from '../../ui/RelativeTime';
@@ -12,8 +11,10 @@ import { detect } from '../dock/device/projects';
 import { Backdrop, type BackdropZone } from '../motif/backdrop/Backdrop';
 import { useBackdropSettings } from '../motif/backdrop/settings';
 import { AppMark } from '../motif/mark/AppMark';
-import { addDeskProject, goTo, openHere, startExpo } from './actions';
+import { addDeskProject, goTo, openHere } from './actions';
 import { projectChoice } from './Places';
+import { startExpo } from './phones';
+import { ResumeControl, useClosed } from './Resume';
 import { useShellName } from './shell-name';
 import { deskStrings } from './strings';
 import { ToolGrid } from './ToolGrid';
@@ -46,7 +47,7 @@ export function Start({ project, tools, visible }: StartProps) {
   const choice = projectChoice(projects, project?.id ?? null, (id) => goTo(id));
 
   const open = (tool: DeskTool['id'] | null, projectId: string): void =>
-    openHere(projectId, {
+    void openHere(projectId, {
       kind: 'open',
       tool,
       worktree: canCopy && workspace === 'worktree',
@@ -89,6 +90,15 @@ export function Start({ project, tools, visible }: StartProps) {
         <div className="composer-context">
           <ProjectControl project={choice} />
           {canCopy && <WorkspaceMenu value={workspace} onChange={setWorkspace} />}
+          {project !== null && (
+            <ResumeControl
+              key={project.id}
+              projectId={project.id}
+              tools={tools}
+              closed={closed}
+              onPick={(ask) => void openHere(project.id, ask)}
+            />
+          )}
         </div>
         {project !== null && (expo !== null || closed.length > 0) && (
           <ul className="desk-start-more">
@@ -111,7 +121,7 @@ export function Start({ project, tools, visible }: StartProps) {
                   type="button"
                   className="desk-start-row"
                   data-action="reopen"
-                  onClick={() => openHere(project.id, { kind: 'reopen', terminal })}
+                  onClick={() => void openHere(project.id, { kind: 'reopen', terminal })}
                 >
                   <ToolMark tool={terminal.tool} />
                   <span>{s.resumeNamed(terminal.title)}</span>
@@ -202,23 +212,4 @@ function useExpo(folder: string | null): ExpoProject | null {
     };
   }, [folder]);
   return found !== null && found.folder === folder ? found.expo : null;
-}
-
-/** What was closed last in a project and can go on, read each time the screen comes up. */
-function useClosed(projectId: string | null, visible: boolean): readonly DeskTerminal[] {
-  const [found, setFound] = useState<{ of: string; list: readonly DeskTerminal[] } | null>(null);
-  useEffect(() => {
-    if (projectId === null || !visible) return;
-    let live = true;
-    host.call('desk.closed', { projectId }).then(
-      (list) => {
-        if (live) setFound({ of: projectId, list });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [projectId, visible]);
-  return found !== null && found.of === projectId ? found.list : [];
 }

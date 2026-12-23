@@ -30,6 +30,8 @@ export interface DeskTool {
   readonly installed: boolean;
   /** The maker's own command line that installs it here; null when there is none to run. */
   readonly install: string | null;
+  /** Its earlier conversations in a folder can be read (`earlier`). */
+  readonly lists?: boolean;
 }
 
 /**
@@ -70,6 +72,12 @@ export interface DeskTerminal {
   readonly unread: boolean;
   /** Asleep because its last start failed. */
   readonly failed?: boolean;
+  /**
+   * Asleep, but it ran when the app closed: the window brings it back by itself (`comeBack`).
+   * `soon`: once its place is on screen · `room`: this computer had too little memory free for it,
+   * and it stays asleep until its place is shown again.
+   */
+  readonly returns?: 'soon' | 'room';
   readonly createdAt: number;
   readonly activeAt: number;
 }
@@ -84,22 +92,61 @@ export interface OpenDeskTerminal {
   readonly beside?: string;
   /** A shell's first command line. */
   readonly command?: string;
+  /**
+   * Goes on with this earlier conversation of the tool, one that `earlier` lists for the project.
+   * Never with `worktree` nor `beside`: a tool finds its conversations by their folder.
+   */
+  readonly earlier?: string;
   readonly cols?: number;
   readonly rows?: number;
+}
+
+/** A conversation a tool had in a project's folder, as the tool keeps it (only read). */
+export interface DeskEarlier {
+  readonly tool: DeskToolId;
+  /** The tool's own id for it. */
+  readonly conversation: string;
+  /** What the tool calls it, or how it began; null when it says neither. */
+  readonly title: string | null;
+  /** Null when the tool does not say. */
+  readonly updatedAt: number | null;
 }
 
 // ------------------------------------------------------- where things stand
 
 /**
  * Rows and columns; a leaf is the id of a desk terminal, or a tab of a project's side panel,
- * `tab:<projectId>/<tabId>` (made and read by the side panel alone).
+ * `tab:<projectId>/<tabId>` (made and read by the side panel alone), or one phone with the
+ * project's Expo app on it, `phone:<projectId>/<tabId>`: which phone it is stands in that tab of
+ * the project's panel, one the panel itself never shows.
  */
 export type DeskTree = string | DeskSplit;
 export interface DeskSplit {
   readonly dir: 'row' | 'col';
   readonly kids: readonly DeskTree[];
-  /** The share of each kid, in any unit. */
+  /**
+   * The share of each kid, in any unit. A kid of phones alone has no share: it takes the room its
+   * own shape asks for, and here stands how much of that room it has, 1 being all of it.
+   */
   readonly sizes: readonly number[];
+}
+
+const PHONE = 'phone:';
+/** The kind of the tab a phone is kept in, in its project's panel. The panel has no such kind. */
+export const PHONE_TAB = 'phone';
+
+/** A leaf that is a phone. */
+export const isPhoneLeaf = (leaf: string): boolean => leaf.startsWith(PHONE);
+
+export const phoneLeaf = (projectId: string, tabId: string): string =>
+  `${PHONE}${projectId}/${tabId}`;
+
+/** Null for a leaf that is no phone, or that names none. */
+export function readPhoneLeaf(
+  leaf: string,
+): { readonly projectId: string; readonly tabId: string } | null {
+  const parts = /^phone:([^/]+)\/([^/]+)$/.exec(leaf);
+  return parts === null ? null : { projectId: parts[1] as string, tabId: parts[2] as string };
 }
 
 export interface DeskPage {
@@ -127,6 +174,10 @@ export const DESK_LIMITS = {
   pages: 20,
   /** Leaves of one page. */
   leaves: 12,
+  /** Phones a project has among its terminals. */
+  phones: 3,
+  /** Characters kept of what is typed before a program reads: a line's worth. */
+  early: 400,
 } as const;
 
 /** The thread id under which a project's side panel is kept while the Terminals view is on screen. */
@@ -145,6 +196,21 @@ export interface DeskDomain {
       params: { readonly id: string; readonly cols?: number; readonly rows?: number };
       result: DeskTerminal;
     };
+    /**
+     * The window's alone: one that `returns` starts again without a press, as `wake` would, when
+     * this computer has room for it; the answer is how it is after that. Nothing is installed nor
+     * made again for it: one that needs that did not start, and waits for the person.
+     */
+    comeBack: {
+      params: { readonly id: string; readonly cols?: number; readonly rows?: number };
+      result: DeskTerminal;
+    };
+    /**
+     * The window's alone: what was typed into its place before there was a program in it, one line
+     * of at most `DESK_LIMITS.early` characters. Only while it is `starting`; the program gets it
+     * once it reads, as text at its prompt, never sent.
+     */
+    early: { params: { readonly id: string; readonly text: string }; result: void };
     /** Empty: back to the tool's own name for it. */
     rename: { params: { readonly id: string; readonly title: string }; result: DeskTerminal };
     /** The person looks at it: nothing in it is unread. */
@@ -163,6 +229,15 @@ export interface DeskDomain {
     reopen: {
       params: { readonly id: string; readonly cols?: number; readonly rows?: number };
       result: DeskTerminal;
+    };
+    /**
+     * The tool's own earlier conversations in the project's folder, newest first, less the ones a
+     * terminal or a chat holds. Reading them may start the tool for a moment, so each is asked
+     * apart. Empty for a tool that does not list them (`DeskTool.lists`).
+     */
+    earlier: {
+      params: { readonly projectId: string; readonly tool: DeskToolId };
+      result: readonly DeskEarlier[];
     };
     /** Its conversation goes on as a chat thread, with the tool's own resume; the terminal ends. */
     toChat: { params: { readonly id: string }; result: { readonly threadId: string } };

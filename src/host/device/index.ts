@@ -340,6 +340,9 @@ export default defineDomain('device', {
         deviceScaleFactor: model.dpr,
         mobile: true,
         scale: spec.scale,
+        // The page's own view keeps the size it is placed at. Left to the engine it takes the
+        // phone's true size, and a phone drawn larger than that is cut there.
+        dontSetVisibleSize: true,
         screenWidth: frame.width,
         screenHeight: frame.height,
         screenOrientation: landscape

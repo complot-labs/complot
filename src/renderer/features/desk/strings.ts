@@ -28,7 +28,13 @@ export const deskStrings = defineStrings({
     startExpo: 'Start Expo and show the phones',
     resumeNamed: (title: string) => `Resume “${title}”`,
 
+    untitled: 'Untitled conversation',
+    findConversation: 'Find a conversation',
+    nothingToResume: 'Nothing to resume',
+    reading: 'Reading',
+
     starting: (tool: string) => `Starting ${tool}…`,
+    resuming: (tool: string) => `Resuming ${tool}…`,
     creatingCopy: 'Creating worktree…',
     asleep: 'Asleep',
     didNotStart: (tool: string) => `${tool} did not start`,
@@ -36,8 +42,10 @@ export const deskStrings = defineStrings({
     shellEnded: 'The shell ended',
     resume: 'Resume',
     start: 'Start',
+    resumeOnOpen: 'Resume when Complot opens',
 
     phones: 'Phones',
+    showPhones: 'Show the phones',
     showServed: 'Show in the side panel',
     evenOut: 'Even out',
     continueAsChat: 'Continue as chat',
@@ -85,7 +93,13 @@ export const deskStrings = defineStrings({
     startExpo: 'Iniciar Expo y mostrar los teléfonos',
     resumeNamed: (title: string) => `Reanudar «${title}»`,
 
+    untitled: 'Conversación sin título',
+    findConversation: 'Buscar una conversación',
+    nothingToResume: 'Nada para reanudar',
+    reading: 'Leyendo',
+
     starting: (tool: string) => `Iniciando ${tool}…`,
+    resuming: (tool: string) => `Reanudando ${tool}…`,
     creatingCopy: 'Creando worktree…',
     asleep: 'En reposo',
     didNotStart: (tool: string) => `${tool} no arrancó`,
@@ -93,8 +107,10 @@ export const deskStrings = defineStrings({
     shellEnded: 'La shell terminó',
     resume: 'Reanudar',
     start: 'Iniciar',
+    resumeOnOpen: 'Reanudar al abrir Complot',
 
     phones: 'Teléfonos',
+    showPhones: 'Mostrar los teléfonos',
     showServed: 'Mostrar en el panel lateral',
     evenOut: 'Igualar tamaños',
     continueAsChat: 'Continuar como chat',

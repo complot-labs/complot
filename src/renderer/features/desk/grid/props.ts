@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import type { DeskLayout } from '../../../../shared/desk';
+import type { PhoneShape } from './room';
 
 /**
  * The seam between the screen of terminals (`grid/`: where each one stands, how it moves, the
@@ -16,14 +17,28 @@ export interface DeskLeaf {
   readonly title: string;
   /** Stands in the place of the name while the person writes another one. */
   readonly field?: ReactNode;
+  /** The name as a control of its own: what is pressed to choose another (a phone's model). */
+  readonly name?: ReactNode;
   /** A quiet word after the name: the project, where several are on screen. */
   readonly place?: string;
   /** At the end of the head, always there: the sign of work, "Needs you", what it serves. */
   readonly state?: ReactNode;
   /** It waits for the person: its edge says so while another one has the keys. */
   readonly needs?: boolean;
+  /** Its own acts, in its head where the two of splitting are; those are then in its menu alone. */
+  readonly acts?: ReactNode;
   /** The items of its menu that are its own; the grid adds splitting, pages and closing. */
   readonly menu?: ReactNode;
+  /**
+   * It is a phone: its place takes this shape (`fit.ts`), and what is in it is laid out in its
+   * new size as it begins to move, and drawn from the old one to it with the place.
+   */
+  readonly shape?: PhoneShape;
+  /**
+   * There may be a page in it: a native view, over all that the window draws. It is told that it
+   * moves also while another place passes over it.
+   */
+  readonly page?: boolean;
   /**
    * What is inside. `active`: it has the keys. `shown`: it is on the page on screen; while false
    * it draws nothing and costs nothing. `settled`: its size is not changing; a terminal takes its

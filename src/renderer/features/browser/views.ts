@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 import { BROWSER_PORT_MESSAGE } from '../../../shared/bridge';
 import type { BrowserTab, MainToViews, ViewsToMain } from '../../../shared/browser';
 import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
+import { parseBinding } from '../../lib/shortcuts';
 import { createStore, useStore } from '../../lib/store';
 
 type StillMessage = Extract<MainToViews, { type: 'still' }>;
@@ -10,10 +11,34 @@ type StillMessage = Extract<MainToViews, { type: 'still' }>;
 export type ThumbMessage = Extract<MainToViews, { type: 'thumbShot' | 'thumbAct' }>;
 type LayerActMessage = Extract<MainToViews, { type: 'layerAct' }>;
 type FocusedMessage = Extract<MainToViews, { type: 'focused' }>;
+type PressedMessage = Extract<MainToViews, { type: 'pressed' }>;
 type PreviewMessage = Exclude<
   MainToViews,
-  StillMessage | ThumbMessage | LayerActMessage | FocusedMessage
+  StillMessage | ThumbMessage | LayerActMessage | FocusedMessage | PressedMessage
 >;
+
+/**
+ * The window's own shortcuts that work from inside the pages drawn here, as the settings write
+ * them. A page keeps every other key typed into it.
+ */
+export const WindowKeys = createContext<readonly string[]>([]);
+
+/** A shortcut pressed in a page, as if it had been pressed in the window: where its keys are. */
+function pressInWindow(binding: string): void {
+  const { ctrl, shift, alt, meta } = parseBinding(binding);
+  const key = binding.endsWith('++') ? '+' : (binding.split('+').at(-1) ?? '');
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key,
+      ctrlKey: ctrl,
+      shiftKey: shift,
+      altKey: alt,
+      metaKey: meta,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
 
 /**
  * The window's port to the browser views in main: where each view sits, the
@@ -121,6 +146,10 @@ class ViewsClient {
     }
     if (message.type === 'focused') {
       for (const listener of [...this.#focused]) listener(message.tabId);
+      return;
+    }
+    if (message.type === 'pressed') {
+      pressInWindow(message.binding);
       return;
     }
     if (message.type === 'layerAct') {
