@@ -1,18 +1,23 @@
 import type { ComponentType } from 'react';
+import { deskPanelId } from '../../../shared/desk';
 import type { Attachment } from '../../../shared/sessions';
 import { createStore, useStore } from '../../lib/store';
 import type { IconName } from '../../ui/Icon';
 
 /**
- * The seam between the Code section's thread screen and what is mounted around
- * it: the git action in the header, the tabs of the side panel, anything that
- * adds to the message being written. The thread screen fills it; the rest only
- * reads it. Nothing here knows how a thread or a panel is stored.
+ * The seam between the Code section's screens and what is mounted around
+ * them: the git action in the header, the tabs of the side panel, anything that
+ * adds to the message being written. The thread screen and the Terminals view
+ * fill it; the rest only reads it. Nothing here knows how a thread or a panel
+ * is stored.
  *
  * Extend it by adding; names in use are never changed.
  */
 
-/** The thread on screen and where it works. */
+/**
+ * The thread on screen and where it works; in the Terminals view, the project of the terminal
+ * with the keys, under the id its side panel is kept by (`isDesk` tells the two apart).
+ */
 export interface ThreadContext {
   readonly threadId: string;
   /** The folder the thread works in. Null while its workspace is being prepared. */
@@ -22,12 +27,39 @@ export interface ThreadContext {
   readonly repository: boolean;
 }
 
-const active = createStore<ThreadContext | null>(null);
+const DESK = deskPanelId('');
 
-/** Set by the thread screen; null when no thread is on screen. */
+/** A project in the Terminals view, not a thread: nothing that needs a conversation applies to it. */
+export const isDesk = (context: ThreadContext): boolean => isDeskPanel(context.threadId);
+
+/** The same, from the id a side panel is kept by. */
+export const isDeskPanel = (threadId: string): boolean => threadId.startsWith(DESK);
+
+/** Each view keeps its own; what is read is the one of the view of Code on screen. */
+const ofChat = createStore<ThreadContext | null>(null);
+const ofDesk = createStore<ThreadContext | null>(null);
+const active = createStore<ThreadContext | null>(null);
+let desk = false;
+const sync = (): void => active.set((desk ? ofDesk : ofChat).get());
+
+/** Null when no thread (in Terminals, no project) is on screen. */
 export const activeThread = {
   get: active.get,
-  set: (next: ThreadContext | null): void => active.set(next),
+  /** Set by the thread screen. */
+  set: (next: ThreadContext | null): void => {
+    ofChat.set(next);
+    sync();
+  },
+  /** Set by the Terminals view: the project of the terminal with the keys. */
+  setDesk: (next: ThreadContext | null): void => {
+    ofDesk.set(next);
+    sync();
+  },
+  /** Which view of Code is on screen (`views.ts` says so); behind Agents, the one it was left on. */
+  onDesk: (on: boolean): void => {
+    desk = on;
+    sync();
+  },
   subscribe: active.subscribe,
 };
 
@@ -43,24 +75,36 @@ export interface MessageTarget {
   add(attachment: Attachment): void;
   /** Inserts text at the caret, as if typed. */
   insertText(text: string): void;
+  /** What adding to it is called, when it is not a message ("Add to the terminal"). */
+  readonly words?: () => { readonly add: string };
   /** Sends a message as the person, at once (it queues while a turn runs). */
   send(text: string): void;
   focus(): void;
 }
 
-const targets = new Map<string, MessageTarget>();
+const targetMap = createStore<ReadonlyMap<string, MessageTarget>>(new Map());
 
 /** Called by the thread screen for the composer it mounts. Returns the undo. */
 export function registerMessageTarget(threadId: string, target: MessageTarget): () => void {
-  targets.set(threadId, target);
+  targetMap.set((all) => new Map(all).set(threadId, target));
   return () => {
-    if (targets.get(threadId) === target) targets.delete(threadId);
+    if (targetMap.get().get(threadId) !== target) return;
+    targetMap.set((all) => {
+      const next = new Map(all);
+      next.delete(threadId);
+      return next;
+    });
   };
 }
 
 /** Null when that thread has no composer on screen. */
 export function messageTarget(threadId: string): MessageTarget | null {
-  return targets.get(threadId) ?? null;
+  return targetMap.get().get(threadId) ?? null;
+}
+
+/** The same, followed: in the Terminals view it comes and goes with the terminal that has the keys. */
+export function useMessageTarget(threadId: string): MessageTarget | null {
+  return useStore(targetMap).get(threadId) ?? null;
 }
 
 // ------------------------------------------------------- a sub-agent's view
@@ -172,9 +216,13 @@ const panelListeners = new Set<PanelListener>();
 
 /** The side panel: anything may ask it to show something for the thread on screen. */
 export const panel = {
-  /** Returns false when there is no thread on screen, no panel to answer, or none that shows this. */
-  open(request: PanelRequest): boolean {
-    const context = active.get();
+  /**
+   * Returns false when there is no thread on screen, no panel to answer, or none that shows this.
+   * `of`: whose panel, for one who knows (a tab that stands among the terminals of several
+   * projects).
+   */
+  open(request: PanelRequest, of?: ThreadContext): boolean {
+    const context = of ?? active.get();
     if (context === null || panelListeners.size === 0) return false;
     let answered = false;
     for (const listener of [...panelListeners]) {

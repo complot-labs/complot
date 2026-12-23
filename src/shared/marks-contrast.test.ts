@@ -38,6 +38,11 @@ const SHORT: Readonly<Record<string, number>> = {
   'light --mark-antigravity-amber': 1.38,
   'light --mark-antigravity-yellow': 1.03,
   'light --mark-antigravity-lemon': 1.0,
+  // Pi's three colors are its maker's only file; on light layers its blue falls short on the
+  // window and on hovered and selected rows, its coral and amber everywhere.
+  'light --mark-pi-coral': 1.88,
+  'light --mark-pi-blue': 2.53,
+  'light --mark-pi-amber': 1.38,
 };
 
 describe("the makers' colors on the app's surfaces", () => {

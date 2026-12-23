@@ -113,11 +113,6 @@ export async function sendNotes(threadId: string, notes: readonly LineNote[]): P
   );
 }
 
-/** Whether the thread's composer is on screen to take notes as chips. */
-export function canAddToMessage(threadId: string): boolean {
-  return messageTarget(threadId) !== null;
-}
-
 /** Moves the notes into the thread's message as chips, for the person to write around. */
 export function addNotesToMessage(threadId: string, notes: readonly LineNote[]): boolean {
   const target = messageTarget(threadId);

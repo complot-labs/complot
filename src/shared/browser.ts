@@ -520,6 +520,8 @@ export type MainToViews =
       readonly viewportHeight: number;
     }
   | { readonly type: 'action'; readonly previewId: string; readonly action: PreviewAction }
+  /** The keyboard went into a page on screen (the person pressed in it): the window hears nothing else of it. */
+  | { readonly type: 'focused'; readonly tabId: string }
   /** The person folded the conversation layer, or moved it: the renderer keeps the choice. */
   | { readonly type: 'layerAct'; readonly act: Extract<LayerAct, { type: 'fold' | 'side' }> }
   /** A page's thumbnail: one PNG, base64, no larger than the card asked for. */

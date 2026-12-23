@@ -162,8 +162,16 @@ class DictationController {
     };
   }
 
-  claim(id: string): void {
+  /** The shortcut dictates into it from now on. The undo gives the keys back to who had them. */
+  claim(id: string): () => void {
+    const before = this.#claimed;
     if (this.#targets.has(id)) this.#claimed = id;
+    return () => {
+      if (this.#claimed !== id) return;
+      const others = [...this.#targets.keys()].filter((other) => other !== id);
+      this.#claimed =
+        before !== null && others.includes(before) ? before : (others.at(-1) ?? this.#claimed);
+    };
   }
 
   /** The target's editor shows the words being heard. Returns what detaches it. */

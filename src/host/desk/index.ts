@@ -64,6 +64,7 @@ export default defineDomain('desk', {
           tool:
             p.tool === null || p.tool === undefined ? null : v.oneOf(p.tool, 'tool', DESK_TOOLS),
           worktree: v.optBool(p.worktree, 'worktree') ?? false,
+          ...(p.beside === undefined ? {} : { beside: text(params, 'beside') }),
           command: v.optStr(p.command, 'command', MAX_COMMAND),
           ...size(params),
         });

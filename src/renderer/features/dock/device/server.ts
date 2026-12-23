@@ -5,9 +5,9 @@ import { reportError } from '../../../lib/errors';
 import { host } from '../../../lib/host';
 import { useWindowVisibility } from '../../../lib/visibility';
 import { toast } from '../../../ui/Toast';
-import { panel, type ThreadContext } from '../../code/workbench';
-import { openTab, showTab } from '../actions';
+import type { ThreadContext } from '../../code/workbench';
 import type { DockTabProps } from '../kinds';
+import { runInSight, type SeenRun, showRun } from '../run';
 import { detect } from './projects';
 import type { DeviceTabState } from './sources';
 
@@ -18,16 +18,35 @@ const POLL_MS: Readonly<Record<ServerStatus['state'], number>> = {
   stopped: 4000,
 };
 
+interface Said {
+  readonly status: ServerStatus;
+  readonly sessionId: string | null;
+}
+
+/**
+ * The last word of each folder's server, for a moment: a tab that comes back on screen, or goes
+ * to stand somewhere else, draws its phones from its first frame and asks again behind them.
+ */
+const lastSaid = new Map<string, Said & { readonly at: number }>();
+const STILL_SO_MS = 10_000;
+
+function saidOf(cwd: string, sessionId: string | null): Said | null {
+  const said = lastSaid.get(cwd);
+  return said !== undefined &&
+    said.status.state === 'running' &&
+    said.sessionId === sessionId &&
+    Date.now() - said.at < STILL_SO_MS
+    ? { status: said.status, sessionId }
+    : null;
+}
+
 function useServer(
   cwd: string,
   sessionId: string | null,
   active: boolean,
   afterPoll: () => void,
 ): readonly [ServerStatus | undefined, string | null, () => void] {
-  const [answer, setAnswer] = useState<{
-    readonly status: ServerStatus;
-    readonly sessionId: string | null;
-  } | null>(null);
+  const [answer, setAnswer] = useState<Said | null>(() => saidOf(cwd, sessionId));
   const [nudge, setNudge] = useState(0);
   const after = useRef(afterPoll);
   after.current = afterPoll;
@@ -42,6 +61,7 @@ function useServer(
       try {
         const next = await host.call('device.status', { cwd, sessionId });
         if (!live) return;
+        lastSaid.set(cwd, { status: next, sessionId, at: Date.now() });
         setAnswer((previous) =>
           previous !== null &&
           previous.sessionId === sessionId &&
@@ -108,15 +128,13 @@ export function useExpoServer({
   const [pressed, setPressed] = useState<string | null>(null);
   const waiting = pressed !== null && (pressed === '' || answeredFor !== pressed);
 
-  const inTerminal = async (run: () => Promise<{ readonly id: string }>, front: boolean) => {
+  const inTerminal = async (what: SeenRun['what'], watched: boolean) => {
     try {
       setPressed('');
-      const info = await run();
-      setPressed(info.id);
-      remember({ sessionId: info.id });
-      openTab(context, 'terminal', { sessions: [info.id] }, { intent: null });
       // The device stays in front while the server starts; an install is watched in its terminal.
-      if (!front) showTab(context, tabId, null);
+      const id = await runInSight(context, { root, what }, watched ? null : tabId);
+      setPressed(id);
+      remember({ sessionId: id });
       refresh();
     } catch (error) {
       setPressed(null);
@@ -124,31 +142,14 @@ export function useExpoServer({
       toast({ text: failed, tone: 'error' });
     }
   };
+  const plan = project.start;
   const start = () =>
-    void inTerminal(() => {
-      const plan = project.start;
-      return plan.kind === 'script'
-        ? host.call('terminal.runScript', { root, name: plan.name, owner: context.threadId })
-        : host.call('terminal.create', {
-            cwd: root,
-            command: plan.command,
-            title: 'Expo',
-            owner: context.threadId,
-          });
-    }, false);
-  const installWeb = () =>
     void inTerminal(
-      () =>
-        host.call('terminal.create', {
-          cwd: root,
-          command: INSTALL_WEB_COMMAND,
-          title: 'Expo',
-          owner: context.threadId,
-        }),
-      true,
+      plan.kind === 'script' ? { script: plan.name } : { command: plan.command, title: 'Expo' },
+      false,
     );
+  const installWeb = () => void inTerminal({ command: INSTALL_WEB_COMMAND, title: 'Expo' }, true);
   const sessionId = state.sessionId;
-  const showTerminal =
-    sessionId === null ? null : () => panel.open({ kind: 'terminal', sessionId });
+  const showTerminal = sessionId === null ? null : () => showRun(context, sessionId);
   return { status, waiting, start, installWeb, showTerminal };
 }

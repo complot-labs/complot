@@ -13,8 +13,10 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Menu, MenuItem } from '../../ui/Menu';
 import { type Side, Tooltip } from '../../ui/Tooltip';
-import type { ThreadContext } from '../code/workbench';
-import { closeOtherTabs, closeTab, moveTabTo, openTab, showTab } from './actions';
+import { isDesk, type ThreadContext } from '../code/workbench';
+import { closeOtherTabs, closeTab, moveTabTo, moveTabToGrid, openTab, showTab } from './actions';
+import { Carried, startCarry } from './carry';
+import { useDeskDoor } from './door';
 import { type DockKind, type DockKindExtra, findKind, type TabLook } from './kinds';
 import { dropIndex, type KindInfo } from './model';
 import { dockStrings } from './strings';
@@ -30,17 +32,28 @@ export interface TabStripProps {
   readonly activeId: string | null;
   readonly kinds: readonly DockKind[];
   readonly infos: readonly KindInfo[];
+  /** Kinds with a tab that stands among the terminals: one tab of those is all there is. */
+  readonly away?: ReadonlySet<string>;
 }
+
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The tabs of the side panel, in the panel's head: press to show, drag to
  * reorder, the middle button (or the glyph at the end) to close, the arrow
- * keys to move along, and `+` to add one.
+ * keys to move along, and `+` to add one. Beside a project's terminals a tab
+ * can also be carried out of the strip, to stand among them (`carry.tsx`).
  */
-export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProps) {
+export function TabStrip({ context, tabs, activeId, kinds, infos, away = NONE }: TabStripProps) {
   const s = useStrings(dockStrings);
   const list = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const door = useDeskDoor();
+  /** The tabs can stand somewhere else. */
+  const leaves = door !== null && isDesk(context);
   const [dragging, setDragging] = useState<string | null>(null);
+  /** Where a tab carried out of the strip is; null while none is. */
+  const [carried, setCarried] = useState<{ readonly x: number; readonly y: number } | null>(null);
   /** The press that ended a drag must not also show the tab. */
   const swallowClick = useRef(false);
   const focusAfter = useRef<string | null>(null);
@@ -82,26 +95,53 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
   const startDrag = (event: ReactPointerEvent<HTMLElement>, tabId: string): void => {
     if (event.button !== 0 || (event.target as HTMLElement).closest('.dock-tab-close')) return;
     const startX = event.clientX;
+    const startY = event.clientY;
+    const { pointerId } = event;
+    const whole = strip.current;
+    const carry = leaves && whole !== null ? startCarry(context, tabId, whole, setCarried) : null;
     let moved = false;
     const onMove = (move: PointerEvent): void => {
-      if (!moved && Math.abs(move.clientX - startX) < DRAG_AFTER_PX) return;
-      const strip = list.current;
-      if (strip === null) return;
+      if (move.pointerId !== pointerId) return;
+      // The button was let go where nothing told of it.
+      if (move.buttons === 0) {
+        end(move);
+        return;
+      }
+      const far =
+        carry === null
+          ? Math.abs(move.clientX - startX)
+          : Math.hypot(move.clientX - startX, move.clientY - startY);
+      if (!moved && far < DRAG_AFTER_PX) return;
+      const row = list.current;
+      if (row === null) return;
       if (!moved) {
         moved = true;
         setDragging(tabId);
       }
-      const elements = [...strip.querySelectorAll<HTMLElement>('[role="tab"]')];
+      if (carry?.move(move.clientX, move.clientY) === true) return;
+      const elements = [...row.querySelectorAll<HTMLElement>('[role="tab"]')];
       const from = elements.findIndex((element) => element.dataset.tab === tabId);
       if (from < 0) return;
       const boxes = elements.map((element) => element.getBoundingClientRect());
       const to = dropIndex(boxes, from, move.clientX);
       if (to !== from) moveTabTo(context, tabId, to);
     };
-    const end = (): void => {
+    const onKey = (key: globalThis.KeyboardEvent): void => {
+      if (key.key !== 'Escape' || !moved) return;
+      key.preventDefault();
+      key.stopPropagation();
+      end(null);
+    };
+    const taken = (): void => end(null);
+    /** `up`: the pointer was let go there; null: the drag was taken back. */
+    const end = (up: Event | null): void => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('pointercancel', taken);
+      window.removeEventListener('blur', taken);
+      window.removeEventListener('keydown', onKey, true);
+      if (up === null) carry?.cancel();
+      else carry?.drop();
       if (moved) {
         swallowClick.current = true;
         // The click that follows the release arrives before this runs out.
@@ -113,7 +153,9 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
+    window.addEventListener('pointercancel', taken);
+    window.addEventListener('blur', taken);
+    window.addEventListener('keydown', onKey, true);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -170,11 +212,12 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
   const addable = kinds.filter(({ seam, extra }) => {
     const info = infos.find((item) => item.id === seam.id);
     if (info === undefined || !info.applies || extra?.addable === false) return false;
-    return info.multiple || !tabs.some((tab) => tab.kind === seam.id);
+    return info.multiple || !(away.has(seam.id) || tabs.some((tab) => tab.kind === seam.id));
   });
+  const lifted = carried === null ? undefined : tabs.find((tab) => tab.id === dragging);
 
   return (
-    <div className="dock-strip">
+    <div ref={strip} className="dock-strip" data-dock-panel="">
       <div
         ref={list}
         role="tablist"
@@ -199,6 +242,7 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
             active: tab.id === activeId,
             dragging: dragging === tab.id,
             alone: tabs.length === 1,
+            leaves,
             onPointerDown: (event: ReactPointerEvent<HTMLElement>) => startDrag(event, tab.id),
             onPress: () => {
               if (!swallowClick.current) showTab(context, tab.id, 'ask');
@@ -229,7 +273,66 @@ export function TabStrip({ context, tabs, activeId, kinds, infos }: TabStripProp
           ))}
         </Menu>
       )}
+      {leaves && activeId !== null && (
+        <IconButton
+          className="dock-strip-out"
+          label={s.moveToTerminals}
+          icon="app-window"
+          tooltipSide={tipSide}
+          onClick={() => void moveTabToGrid(context, activeId)}
+        />
+      )}
+      {carried !== null && lifted !== undefined && (
+        <CarriedTab tab={lifted} context={context} kinds={kinds} at={carried} />
+      )}
     </div>
+  );
+}
+
+/** The tab under the pointer, as its own tab reads. */
+function CarriedTab({
+  tab,
+  context,
+  kinds,
+  at,
+}: {
+  readonly tab: DockTab;
+  readonly context: ThreadContext;
+  readonly kinds: readonly DockKind[];
+  readonly at: { readonly x: number; readonly y: number };
+}) {
+  const kind = findKind(kinds, tab.kind);
+  if (kind === undefined) return null;
+  const useLook = kind.extra?.useLook;
+  return (
+    <Carried at={at}>
+      {useLook === undefined ? (
+        <CarriedLook look={plainLook(kind)} />
+      ) : (
+        <LookedCarried tab={tab} context={context} useLook={useLook} />
+      )}
+    </Carried>
+  );
+}
+
+function LookedCarried({
+  tab,
+  context,
+  useLook,
+}: {
+  readonly tab: DockTab;
+  readonly context: ThreadContext;
+  readonly useLook: NonNullable<DockKindExtra['useLook']>;
+}) {
+  return <CarriedLook look={useLook(tab, context)} />;
+}
+
+function CarriedLook({ look }: { readonly look: TabLook }) {
+  return (
+    <>
+      {look.leading ?? <Icon name={look.icon} size={14} />}
+      <span className="ui-label">{look.title}</span>
+    </>
   );
 }
 
@@ -246,6 +349,8 @@ interface StripTabProps {
   readonly active: boolean;
   readonly dragging: boolean;
   readonly alone: boolean;
+  /** It can stand among the terminals. */
+  readonly leaves: boolean;
   readonly onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   readonly onPress: () => void;
 }
@@ -267,6 +372,7 @@ function StripTab({
   active,
   dragging,
   alone,
+  leaves,
   onPointerDown,
   onPress,
 }: StripTabProps) {
@@ -277,6 +383,11 @@ function StripTab({
     <ContextMenu
       menu={
         <>
+          {leaves && (
+            <MenuItem icon="app-window" onSelect={() => void moveTabToGrid(context, tab.id)}>
+              {s.moveToTerminals}
+            </MenuItem>
+          )}
           <MenuItem icon="x" onSelect={() => void closeTab(context, tab.id)}>
             {s.close}
           </MenuItem>

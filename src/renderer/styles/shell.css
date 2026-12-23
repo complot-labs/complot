@@ -116,6 +116,10 @@
   .shell-card {
     border: var(--hair) solid var(--card-line);
     background: var(--card-body);
+    /* The terminals are cards of their own, over the window's color. */
+    &[data-bare] {
+      visibility: hidden;
+    }
   }
   .shell-main {
     display: flex;

@@ -387,6 +387,45 @@ describe('the side panel’s toolset on the Device tab', () => {
     ).not.toContain('device');
   });
 
+  it('two phones are told apart: each is listed, looked at and acted on by its own id', async () => {
+    const { devices } = devicesOf();
+    const second = tabOf({ id: 'w2', profile: 'device', title: 'Expo Min' });
+    const seen: string[] = [];
+    const over = panelOver(
+      [mine, inPhone, second],
+      {
+        a: [
+          { tabId: 'device', kind: 'device', shown: true, device: { ...WEB, two: true } },
+          {
+            tabId: 'device-2',
+            kind: 'device',
+            shown: true,
+            device: { ...WEB, two: true, model: 'iphone-18-pro', pageTabId: 'w2' },
+          },
+        ],
+      },
+      undefined,
+      {
+        ...devices,
+        now: (device) => ({ what: device.model, state: STOPPED }),
+        rotate: (_thread, device) => {
+          seen.push(device.model);
+          return 'Both drawn phones are turned on their side.';
+        },
+      },
+    );
+    const listed = text(await over.run('tabs', {})).split('\n');
+    expect(listed).toEqual([
+      '- device device pixel-10 (shown, live)',
+      '- device-2 device iphone-18-pro (shown, live)',
+    ]);
+    expect(await over.run('rotate', { tabId: 'device-2' })).toMatch(/^Both/);
+    expect(seen).toEqual(['iphone-18-pro']);
+    await over.run('console', { tabId: 'device-2' });
+    expect(over.calls.some((call) => JSON.stringify(call).includes('w2'))).toBe(true);
+    expect(over.calls.some((call) => JSON.stringify(call).includes('w1'))).toBe(false);
+  });
+
   it('turns the drawn phone without asking; only the Device tab turns', async () => {
     const { devices, turns } = devicesOf();
     const { run, requestApproval } = panelOver(

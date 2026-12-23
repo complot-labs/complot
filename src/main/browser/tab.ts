@@ -24,6 +24,8 @@ export interface TabHooks {
   /** Why a navigation to this URL is refused, or `null`. */
   readonly refusal: (url: string, isMainFrame: boolean) => string | null;
   readonly changed: (tab: Tab) => void;
+  /** The keyboard went into its page. */
+  readonly focused: (tab: Tab) => void;
   /** The tab has a new web contents (first use, or waking from sleep). */
   readonly woke: (tab: Tab, contents: Electron.WebContents) => void;
   /** The page asked for a new window. */
@@ -631,6 +633,7 @@ export class Tab {
       event.preventDefault();
       callback();
     });
+    contents.on('focus', () => hooks.focused(this));
     contents.on('did-start-loading', () => {
       this.#state.loading = true;
       changed();

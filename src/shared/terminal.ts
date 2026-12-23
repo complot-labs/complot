@@ -177,3 +177,26 @@ export const SHELL_MARK_OSC = 6973;
  * wrapping heuristics are needed.
  */
 export const PTY_PROFILE = { backend: 'conpty', buildNumber: 22621 } as const;
+
+/**
+ * The line being typed reflows with the others, as the pseudo-console reflows it: left as it
+ * was, a terminal made narrower loses the end of it for good, and what the shell writes next
+ * lands on another row.
+ */
+export const REFLOW_CURSOR_LINE = true;
+
+/** How long a terminal opened with a command may take to begin it (its shell starts first). */
+const BEGINS_MS = 15_000;
+
+/**
+ * A command runs in it now, or the one it was opened with has not begun yet. Asked of a terminal
+ * that was opened to run something: a server on its way is not a server that stopped.
+ */
+export function atWork(
+  info: Pick<TerminalInfo, 'status' | 'command' | 'lastCommand' | 'kind' | 'createdAt'>,
+  now = Date.now(),
+): boolean {
+  if (info.status !== 'running') return false;
+  if (info.command !== null) return true;
+  return info.lastCommand === null && (info.kind === 'task' || now - info.createdAt < BEGINS_MS);
+}

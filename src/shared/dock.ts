@@ -28,6 +28,8 @@ export interface DockTab {
   readonly kind: string;
   /** What the kind remembers for this tab: a path, a session, a page. JSON only. */
   readonly state: Readonly<Record<string, unknown>>;
+  /** It stands among its project's terminals (a leaf `tab:…` of their screen), not in the panel. */
+  readonly out?: true;
 }
 
 /** A thread's side panel as the person left it. */
@@ -112,7 +114,12 @@ export function parseLayout(value: unknown): DockLayout | null {
     }
     if (size > DOCK_LIMITS.tabState) return null;
     seen.add(tab.id);
-    tabs.push({ id: tab.id, kind: tab.kind, state: state as Record<string, unknown> });
+    tabs.push({
+      id: tab.id,
+      kind: tab.kind,
+      state: state as Record<string, unknown>,
+      ...(tab.out === true ? { out: true } : {}),
+    });
   }
   const activeId = raw.activeId ?? null;
   if (activeId !== null && (typeof activeId !== 'string' || !seen.has(activeId))) return null;

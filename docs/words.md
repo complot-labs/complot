@@ -235,6 +235,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Update (a tool, the app) | Actualizar | |
 | 0.178.0 available (a tool's new version, in the sidebar's Updates); Update {tool} (its row's own glyph); Update all (the group's label, with more than one) | 0.178.0 disponible; Actualizar {tool}; Actualizar todo | Nueva versión: 0.178.0 |
 | Press | Presionar | Pulsar |
+| Add a phone (the Device tab), Remove | Agregar un teléfono, Quitar | Añadir un dispositivo |
+| Move beside the terminals, Move to the side panel (a tab of a project's panel) | Mover junto a las terminales, Mover al panel lateral | Desacoplar, Acoplar |
+| Add to the terminal (a file, lines, a screenshot, beside a project's terminals) | Agregar a la terminal | Enviar al terminal |
 | the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
 | Getting voice ready (its first download, on the microphone's strip) | Preparando la voz | Descargando el modelo |
 | Sounds (Settings › Voice: the microphone's cues when it starts and stops listening) | Sonidos | Efectos de sonido |
@@ -245,7 +248,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | a request | una solicitud | una petición |
 | Needs you | Requiere atención (over a list of several: Requieren atención) | Te necesita |
 | 2 things need you (the chief's count of what waits) | 2 cosas pendientes | 2 requieren atención |
-| Waiting for you | Espera respuesta | Te espera |
+| Waiting for you; Needs you (a terminal, in its head) | Espera respuesta | Te espera |
 | Stop / Stopped | Detener / Detenido | Interrumpido |
 | Fold (a panel, to its pill) | Plegar | Minimizar |
 | Unread | Sin leer | No leído |
@@ -275,6 +278,16 @@ person sends to a tool or an agent is written the way a person writes it.
 | Give to (a task, to someone else); Add a word (to a task); Stop everything (a plan) | Pasar a; Agregar algo; Detener todo | Reasignar; Comentar; Cancelar plan |
 | Started by Vera (a thread of Code an agent started); From Vera (over its message there) | Iniciado por Vera; De Vera | Creado por |
 | New team (the teams that are ready to start, and the window they are in) | Nuevo equipo | Plantillas |
+| Chat / Terminals (the two views of Code) | Chat / Terminales | Conversaciones; Consolas |
+| New terminal; All terminals; Search terminals | Nueva terminal; Todas las terminales; Buscar terminales | Nuevo terminal |
+| What are we running in Morfy? (the empty screen of Terminals) | ¿Qué ejecutamos en Morfy? | ¿Qué corremos en Morfy? |
+| Install Pi (a tool that is missing, among those that are here) | Instalar Pi | Pi (no instalado) |
+| Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
+| Asleep (a terminal nothing runs in) · Resume (its tool brings its conversation back) · Start | En reposo · Reanudar · Iniciar | Dormida; Suspendida; Despertar |
+| Claude Code ended; The shell ended (over its last screen) | Claude Code terminó; La shell terminó | Proceso finalizado |
+| Continue as chat / Continue in a terminal (the same conversation, in the other view) | Continuar como chat / Continuar en una terminal | Convertir en chat |
+| Even out (terminals of one size again) | Igualar tamaños | Reorganizar |
+| Add to the terminal; Drop to add its path | Agregar a la terminal; Soltar para agregar la ruta | |
 | What are we building in Morfy? (a new thread's question, naming the chosen project) | ¿Qué construimos en Morfy? | ¿Qué estamos construyendo en Morfy? |
 | Where do we start? (the question of a new thread without a project) | ¿Por dónde empezamos? | ¿En qué te ayudo? |
 | At a time / When something happens | A una hora / Cuando pase algo | |

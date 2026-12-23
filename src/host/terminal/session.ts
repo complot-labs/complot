@@ -9,7 +9,7 @@ import type {
   TerminalKind,
   TerminalOutput,
 } from '../../shared/terminal';
-import { PTY_PROFILE, SHELL_MARK_OSC } from '../../shared/terminal';
+import { PTY_PROFILE, REFLOW_CURSOR_LINE, SHELL_MARK_OSC } from '../../shared/terminal';
 import { type Launch, msysToWindows } from './integration';
 import { parseMark } from './marks';
 import { killTree } from './processes';
@@ -238,6 +238,7 @@ export class TerminalSession {
       scrollback: options.scrollback,
       allowProposedApi: true,
       windowsPty: { ...PTY_PROFILE },
+      reflowCursorLine: REFLOW_CURSOR_LINE,
     });
     this.#serialize = new modules.SerializeAddon();
     this.#term.loadAddon(this.#serialize);

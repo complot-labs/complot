@@ -6,6 +6,7 @@ import { useSetting } from '../../lib/settings';
 import { useStore } from '../../lib/store';
 import { useWindowVisibility } from '../../lib/visibility';
 import { TerminalController, type TerminalSearchOptions, type ViewSettings } from './controller';
+import { park, takeParked } from './kept';
 import { terminalStrings } from './strings';
 import { terminalLook } from './theme';
 import './terminal.css';
@@ -26,6 +27,8 @@ export interface TerminalViewHandle {
   focus(): void;
   /** The selected text; empty when nothing is selected. */
   selection(): string;
+  /** Puts text at the prompt, as a paste. */
+  paste(text: string): void;
   /** Empties this view's scrollback and screen, keeping the line the prompt is on. */
   clear(): void;
 }
@@ -40,6 +43,16 @@ export interface TerminalViewProps {
    * scrolled out of sight are noticed on their own.
    */
   readonly visible?: boolean;
+  /**
+   * False while its box changes size: it is fitted once, when it has settled. Default true.
+   */
+  readonly settled?: boolean;
+  /** Its emulator is kept when this view goes, for the next one that shows the session (`kept.ts`). */
+  readonly kept?: boolean;
+  /** Its program is over: what it drew last stays, and nothing is asked of the host again. */
+  readonly last?: boolean;
+  /** Without the keys it shows where its cursor is, as an outline. Default true. */
+  readonly idleCursor?: boolean;
   readonly autoFocus?: boolean;
   readonly className?: string;
   /** Every change of the session (cwd, running command, exit, addresses found). */
@@ -91,6 +104,10 @@ function useViewSettings(): ViewSettings {
 export function TerminalView({
   sessionId,
   visible = true,
+  settled = true,
+  kept = false,
+  last = false,
+  idleCursor = true,
   autoFocus = false,
   className,
   onInfo,
@@ -99,7 +116,6 @@ export function TerminalView({
   ref,
 }: TerminalViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const mountRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<TerminalController | null>(null);
   // Whoever listens to the find (the panel's find row); the controller of the moment reports to them.
   const findListeners = useRef(new Set<(results: ISearchResultChangeEvent) => void>());
@@ -117,6 +133,9 @@ export function TerminalView({
     look,
     text,
     shown,
+    settled,
+    kept,
+    last,
     autoFocus,
     callbacks: { onInfo, onExit, onTitle, onFindResults },
   });
@@ -125,25 +144,43 @@ export function TerminalView({
     look,
     text,
     shown,
+    settled,
+    kept,
+    last,
     autoFocus,
     callbacks: { onInfo, onExit, onTitle, onFindResults },
   };
 
   useEffect(() => {
     const root = rootRef.current;
-    const mount = mountRef.current;
-    if (root === null || mount === null) return;
+    if (root === null) return;
     const current = latest.current;
-    const controller = new TerminalController(
-      root,
-      mount,
-      sessionId,
-      current.settings,
-      current.look,
-      current.text,
-      current.callbacks,
-    );
-    controllerRef.current = controller;
+    let controller = current.kept ? takeParked(sessionId) : null;
+    if (controller === null) {
+      const mount = document.createElement('div');
+      mount.className = 'terminal-host';
+      root.append(mount);
+      controller = new TerminalController(
+        root,
+        mount,
+        sessionId,
+        current.settings,
+        current.look,
+        current.text,
+        current.callbacks,
+      );
+    } else {
+      controller.moveTo(root);
+      controller.setSettings(current.settings);
+      controller.setLook(current.look);
+      controller.setText(current.text);
+      controller.setCallbacks(current.callbacks);
+    }
+    const own = controller;
+    controllerRef.current = own;
+    controller.setKept(current.kept);
+    controller.setLast(current.last);
+    controller.setSettled(current.settled);
     controller.setShown(current.shown);
     if (current.autoFocus && current.shown) controller.focus();
     const observer = new IntersectionObserver((entries) => {
@@ -154,10 +191,22 @@ export function TerminalView({
     return () => {
       observer.disconnect();
       controllerRef.current = null;
-      controller.dispose();
+      if (!latest.current.kept) {
+        own.dispose();
+        return;
+      }
+      own.setCallbacks({});
+      own.setShown(false);
+      root.replaceChildren();
+      park(sessionId, own);
     };
   }, [sessionId]);
 
+  // Settled first: what comes on screen in its new size is fitted once.
+  useEffect(() => controllerRef.current?.setSettled(settled), [settled]);
+  useEffect(() => controllerRef.current?.setLast(last), [last]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another session is another emulator
+  useEffect(() => controllerRef.current?.setIdleCursor(idleCursor), [idleCursor, sessionId]);
   useEffect(() => controllerRef.current?.setShown(shown), [shown]);
   useEffect(() => controllerRef.current?.setSettings(settings), [settings]);
   useEffect(() => controllerRef.current?.setLook(look), [look]);
@@ -182,14 +231,14 @@ export function TerminalView({
       },
       focus: () => controllerRef.current?.focus(),
       selection: () => controllerRef.current?.selection() ?? '',
+      paste: (text) => controllerRef.current?.paste(text),
       clear: () => controllerRef.current?.clear(),
     }),
     [],
   );
 
   return (
-    <div ref={rootRef} className={['terminal-view', className].filter(Boolean).join(' ')}>
-      <div ref={mountRef} className="terminal-host" />
-    </div>
+    // The emulator's own box is put in it by the effect above: a kept one brings its own.
+    <div ref={rootRef} className={['terminal-view', className].filter(Boolean).join(' ')} />
   );
 }

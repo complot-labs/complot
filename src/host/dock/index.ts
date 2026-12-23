@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { deskPanelId } from '../../shared/desk';
 import { DOCK_LIMITS, type DockLayout, parseLayout } from '../../shared/dock';
 import { RpcError } from '../../shared/rpc/errors';
 import type { PanelDevice, PanelPage } from '../browser/service';
@@ -37,15 +38,23 @@ export default defineDomain('dock', {
         await terminal.close(info.id).catch(() => undefined);
       }
       for (const tab of layout?.tabs ?? []) {
-        // The browser's pages and the Device tab's page.
-        const tabId = tab.kind === 'browser' || tab.kind === 'device' ? tab.state.tabId : undefined;
-        if (typeof tabId === 'string') await browser.close(tabId);
+        // The browser's pages and the pages of the Device tab's phones.
+        if (tab.kind !== 'browser' && tab.kind !== 'device') continue;
+        for (const tabId of [tab.state.tabId, tab.state.secondTabId]) {
+          if (typeof tabId === 'string') await browser.close(tabId);
+        }
       }
     };
     const offSessions = sessions.subscribe((event) => {
       if (event.type !== 'threadRemoved') return;
       void release(event.threadId).catch((error: unknown) => {
         ctx.log.warn('dock: a removed thread left something behind', { error: String(error) });
+      });
+    });
+    // So does a removed project with the panel beside its terminals.
+    const offProjects = ctx.service('projects').onRemoved((id) => {
+      void release(deskPanelId(id)).catch((error: unknown) => {
+        ctx.log.warn('dock: a removed project left something behind', { error: String(error) });
       });
     });
 
@@ -76,6 +85,7 @@ export default defineDomain('dock', {
     ctx.onShutdown(() => {
       stopped = true;
       offSessions();
+      offProjects();
       offBrowser();
       offPanel?.();
     });
@@ -125,8 +135,8 @@ export default defineDomain('dock', {
 });
 
 /**
- * What a side panel holds to look at, in its order: its browser tabs that hold a page, and its
- * Device tabs (`device`, then `device-2`…), each with its state as the panel keeps it.
+ * What a side panel holds to look at, in its order: its browser tabs that hold a page, and the
+ * phones of its Device tab (`device`, then `device-2`), each with its state as the panel keeps it.
  */
 export function panelPages(layout: DockLayout | null | undefined): PanelPage[] {
   const pages: PanelPage[] = [];
@@ -134,13 +144,15 @@ export function panelPages(layout: DockLayout | null | undefined): PanelPage[] {
   for (const tab of layout?.tabs ?? []) {
     const shown = layout?.activeId === tab.id;
     if (tab.kind === 'device') {
-      devices += 1;
-      pages.push({
-        tabId: devices === 1 ? 'device' : `device-${devices}`,
-        kind: 'device',
-        shown,
-        device: deviceOf(tab.id, tab.state),
-      });
+      for (const device of devicesOf(tab.id, tab.state)) {
+        devices += 1;
+        pages.push({
+          tabId: devices === 1 ? 'device' : `device-${devices}`,
+          kind: 'device',
+          shown,
+          device,
+        });
+      }
       continue;
     }
     if (tab.kind !== 'browser') continue;
@@ -151,17 +163,24 @@ export function panelPages(layout: DockLayout | null | undefined): PanelPage[] {
   return pages;
 }
 
-/** A Device tab's saved state, read as the tab reads it (`features/dock/device/sources.ts`). */
-function deviceOf(dockTabId: string, state: Readonly<Record<string, unknown>>): PanelDevice {
+/** The phones of a Device tab's saved state, read as the tab reads it (`features/dock/device/sources.ts`). */
+function devicesOf(dockTabId: string, state: Readonly<Record<string, unknown>>): PanelDevice[] {
   const text = (value: unknown): string | null =>
     typeof value === 'string' && value !== '' && value.length <= 200 ? value : null;
-  return {
+  const second = text(state.secondModel);
+  const first: PanelDevice = {
     dockTabId,
     model: text(state.model) ?? '',
     orientation: state.orientation === 'landscape' ? 'landscape' : 'portrait',
     pageTabId: text(state.tabId),
     sessionId: text(state.sessionId),
   };
+  return second === null
+    ? [first]
+    : [
+        { ...first, two: true },
+        { ...first, two: true, model: second, pageTabId: text(state.secondTabId) },
+      ];
 }
 
 async function prune(folder: string): Promise<void> {

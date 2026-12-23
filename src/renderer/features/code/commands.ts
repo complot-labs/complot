@@ -11,7 +11,7 @@ import { getSetting, setSetting } from '../../lib/settings';
 import { rank } from '../../ui/palette-match';
 import { commandPalette, type PaletteCommand } from '../../ui/palette-store';
 import { handOffThread } from '../limits';
-import { shell } from '../shell';
+import { currentPlace, shell } from '../shell';
 import { shellState } from '../shell/state';
 import {
   addProject,
@@ -44,9 +44,11 @@ import { pullLook, pullOnLine } from './pull-news';
 import { setCodeKeyHandler } from './shortcuts';
 import { activeThreadId, codeData, screenControls, startSearch } from './state';
 import { codeStrings } from './strings';
+import { openView } from './views';
 
 const words = () => currentStrings(codeStrings);
-const inCode = (): boolean => getSetting('workspace.section') === 'code';
+/** Chat is on screen: the thread these commands are about is in front of the person. */
+const inCode = (): boolean => currentPlace() === 'code';
 
 function listed(): string[] {
   return listedThreads(
@@ -119,7 +121,7 @@ setCodeKeyHandler((key, position) => {
 });
 
 const toCode = (run: () => void) => (): void => {
-  if (!inCode()) shell.showSection('code');
+  openView('chat');
   run();
 };
 

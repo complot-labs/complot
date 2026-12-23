@@ -38,7 +38,7 @@ vi.mock('../code/state', () => ({
   codeData: { get: () => world.data, subscribe: () => () => undefined },
 }));
 vi.mock('../code/workbench', () => ({ activeThread: { get: () => null }, panel: {} }));
-vi.mock('../shell/visible', () => ({ useSectionVisible: () => true }));
+vi.mock('../shell/visible', () => ({ usePlaceVisible: () => true }));
 vi.mock('../dock/actions', () => ({ openTab: () => null }));
 vi.mock('../dock/terminal/sessions', () => ({
   markEnded: () => undefined,

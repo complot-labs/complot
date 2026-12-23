@@ -1,0 +1,411 @@
+/*
+ * The Terminals view of Code, apart from its grid (grid/grid.css): the empty screen, the chooser
+ * of an empty place, what stands in a terminal's place, its side panel, and what the sidebar adds
+ * to Code's own rows.
+ *
+ * This sheet can land in a chunk the page links before the main stylesheet; the first layer named
+ * anywhere fixes the order of all of them.
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .desk {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .desk-stage {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+  }
+  /* What is open beside the panel. Its width is set once, as the panel begins to move. */
+  .desk-box {
+    position: absolute;
+    inset: 0;
+    &[data-beside] {
+      right: calc(var(--desk-panel) + var(--card-gap));
+    }
+  }
+
+  /* ── The side panel: a card of its own beside the terminals ───────────── */
+  .desk-panel.shell-panel {
+    z-index: 1;
+    width: var(--desk-panel);
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    /* Its edge is drawn over what is in it. */
+    &::after {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      corner-shape: squircle;
+      box-shadow: inset 0 0 0 var(--hair) var(--line);
+      content: "";
+      pointer-events: none;
+    }
+    &[data-over] {
+      z-index: var(--z-sheet);
+      box-shadow: var(--shadow-dialog);
+    }
+  }
+  .desk-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: calc(var(--z-sheet) - 1);
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+    background: var(--scrim);
+    opacity: 0;
+    cursor: default;
+    transition: opacity var(--dur-slide) var(--ease-out);
+    &[data-open] {
+      opacity: 1;
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
+  .desk-panel-grip {
+    position: absolute;
+    inset-block: 0;
+    right: calc(var(--desk-panel) + var(--card-gap) / 2);
+    z-index: 2;
+  }
+
+  /* ── In a terminal's place ────────────────────────────────────────────── */
+  .desk-term {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    & > .desk-view {
+      flex: 1;
+    }
+  }
+  /* The place paints; what is in it stands under its head, with no margin of its own over it. */
+  .desk-term > .terminal-view {
+    background: none;
+    & > .terminal-host {
+      margin-top: 0;
+    }
+  }
+  .desk-term > .desk-probe {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+  .desk-asleep {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    /* It has the keys when its place does, and the place's own edge says so. */
+    outline: none;
+  }
+  /* Said once it takes longer than a moment: most starts never show it. */
+  .desk-starting {
+    margin: auto;
+    padding: var(--space-24);
+    color: var(--text-2);
+    animation: desk-say var(--dur-2) var(--ease-out) var(--dur-4) both;
+  }
+  @keyframes desk-say {
+    from {
+      opacity: 0;
+    }
+  }
+  .desk-ended {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-width: 0;
+    height: var(--h-header);
+    padding-inline: var(--space-12) var(--space-8);
+    border-top: var(--hair) solid var(--line);
+    color: var(--text-2);
+    & > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .desk-failed {
+    max-width: 48ch;
+    padding-inline: var(--space-8);
+    color: var(--bad);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .desk-drop {
+    border-radius: inherit;
+  }
+  .desk-dictation {
+    position: absolute;
+    bottom: var(--space-24);
+    left: 0;
+    right: 0;
+    z-index: 3;
+    width: min(100% - var(--space-48), 360px);
+    margin-inline: auto;
+    padding: var(--space-8);
+    border-radius: var(--r-full);
+    --glass-drop: var(--drop-pop);
+  }
+
+  /* ── At the end of a head ─────────────────────────────────────────────── */
+  .desk-needs {
+    color: var(--warn);
+  }
+  .desk-serve {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: var(--h-control-xs);
+    padding-inline: var(--space-8);
+    border-radius: var(--r-full);
+    background: var(--fill-1);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    &:hover {
+      background: var(--fill-3);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+
+  /* ── The tools to choose from ─────────────────────────────────────────── */
+  .desk-tools {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-4);
+    width: 100%;
+    outline: none;
+    &.ui-glass {
+      padding: var(--space-8);
+      border-radius: var(--r-2xl-smooth);
+      corner-shape: squircle;
+      --glass-drop: var(--pill-lift);
+      /* Over the background, which may move under a press: the body and the rim, no blur. */
+      backdrop-filter: none;
+    }
+  }
+  .desk-tool {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-8);
+    height: 84px;
+    min-width: 0;
+    padding-inline: var(--space-8);
+    border-radius: var(--r-lg);
+    color: var(--text);
+    font-weight: var(--weight-medium);
+    user-select: none;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    .ui-glass > & {
+      gap: var(--space-12);
+      height: 104px;
+      border-radius: calc(var(--r-2xl) - var(--space-8));
+    }
+    & > .ui-keys {
+      position: absolute;
+      top: var(--space-6);
+      right: var(--space-6);
+      opacity: 0;
+    }
+    &:active {
+      background: var(--fill-3);
+    }
+    &:focus-visible {
+      background: var(--fill-2);
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  .desk-tool:focus-visible > .ui-keys {
+    opacity: 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .desk-tool:hover {
+      background: var(--fill-2);
+      transition-duration: var(--dur-0);
+      & > .ui-keys {
+        opacity: 1;
+      }
+    }
+  }
+  .desk-tool-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 28px;
+  }
+  .desk-tool-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* An empty place among the others: the same tools, in the size of the place. */
+  .desk-pick {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: var(--space-8);
+    padding: var(--space-12);
+    overflow-y: auto;
+    container: desk-pick / size;
+    & > .desk-tools {
+      max-width: 480px;
+    }
+  }
+  @container desk-pick (width < 380px) or (height < 230px) {
+    .desk-pick > .desk-tools {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .desk-pick .desk-tool {
+      flex-direction: row;
+      justify-content: flex-start;
+      height: 40px;
+      padding-inline: var(--space-12);
+      & > .ui-keys {
+        top: 0;
+        bottom: 0;
+        margin-block: auto;
+      }
+    }
+  }
+
+  /* ── Nothing is open ──────────────────────────────────────────────────── */
+  .desk-start {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    padding: var(--space-24);
+    overflow-y: auto;
+    isolation: isolate;
+    container: desk-start / inline-size;
+    & > .th-greeting {
+      position: static;
+      flex: none;
+      max-width: 100%;
+      margin-bottom: var(--space-24);
+    }
+  }
+  .desk-start-back {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: var(--r-xl-smooth);
+    corner-shape: squircle;
+  }
+  .desk-start-box,
+  .desk-start-under {
+    flex: none;
+    width: min(100%, 640px);
+  }
+  .desk-start-under {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    margin-top: var(--space-8);
+  }
+  .desk-start-more {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .desk-start-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    max-width: 100%;
+    height: var(--h-control-sm);
+    padding-inline: calc(var(--space-12) + var(--space-2)) var(--space-12);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    white-space: nowrap;
+    user-select: none;
+    cursor: default;
+    transition: background-color var(--dur-2) var(--ease-out);
+    & > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      &.ui-mark {
+        overflow: visible;
+      }
+    }
+    & > small {
+      flex: none;
+      color: var(--text-3);
+      font-size: var(--type-meta);
+    }
+    &:focus-visible {
+      outline: var(--focus-w) solid var(--focus);
+      outline-offset: calc(-1 * var(--focus-w));
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .desk-start-row:hover {
+      background: var(--fill-1);
+      color: var(--text);
+      transition-duration: var(--dur-0);
+    }
+  }
+  @container desk-start (width < 480px) {
+    .desk-tools.ui-glass {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ui-glass > .desk-tool {
+      flex-direction: row;
+      justify-content: flex-start;
+      height: 44px;
+    }
+  }
+
+  /* In the bar of a narrow window there is no room for it between the switch and the tools. */
+  @media (width < 560px) {
+    .desk-crumb {
+      display: none;
+    }
+  }
+
+  /* ── The sidebar: a terminal stands one step inside its project ───────── */
+  .desk-row > .ui-row > .ui-row-hit {
+    padding-inline-start: var(--space-16);
+  }
+  .desk-row > .ui-row:not(:has(.ui-row-hit)) {
+    padding-inline-start: var(--space-16);
+  }
+  /* A project with nothing open is one more row; the air is for the ones that hold something. */
+  .desk-project[data-bare] + .desk-project[data-bare] {
+    margin-top: 0;
+  }
+}

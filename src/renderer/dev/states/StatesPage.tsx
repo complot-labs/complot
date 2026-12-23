@@ -67,7 +67,7 @@ function take(
     release: nothing,
     retry: nothing,
     dismiss: nothing,
-    claim: nothing,
+    claim: () => nothing,
     attachLive: () => nothing,
   };
 }

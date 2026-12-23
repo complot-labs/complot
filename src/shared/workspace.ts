@@ -3,6 +3,12 @@ import { choice, flag, integer } from './setting';
 export const SECTIONS = ['code', 'agents'] as const;
 export type Section = (typeof SECTIONS)[number];
 
+/**
+ * What the window can show: a section, or the Terminals view of Code. Code has two views of the
+ * same projects: `code` is its Chat view, `terminals` the other.
+ */
+export type Place = Section | 'terminals';
+
 export const workspaceSettings = {
   section: choice(SECTIONS, 'code'),
   sidebarCollapsed: flag(false),
@@ -16,6 +22,10 @@ export const workspaceSettings = {
   agentsPanelOpen: flag(false),
   /** Pixels; 0 means the default share of the card. */
   agentsPanelWidth: integer(0, { min: 0, max: 4096 }),
+  /** The side panel of the Terminals view (each project keeps its own on top). */
+  deskPanelOpen: flag(false),
+  /** Pixels; 0 means the default share of the room. */
+  deskPanelWidth: integer(0, { min: 0, max: 4096 }),
   /** The agent's computer, large: its conversation in a column beside the page. */
   computerChat: flag(false),
   /** Pixels; 0 means the column's default width. */

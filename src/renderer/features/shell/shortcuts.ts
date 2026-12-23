@@ -45,6 +45,7 @@ export const shellShortcuts = {
     scope: 'global',
     // It must be able to close itself; it never opens over another dialog.
     inDialogs: true,
+    overPrograms: true,
     label: (language) => shellStrings[language].commandPalette,
     run: () => {
       if (commandPalette.isOpen()) commandPalette.close();

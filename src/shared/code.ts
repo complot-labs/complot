@@ -13,7 +13,7 @@ import type { DiscardPreview, RunGroup, RunResult, StartGroupParams } from './co
 import type { Dependencies } from './dependencies';
 import type { ChangeTotals, DiffFile, RestoreResult } from './git';
 import type { Attachment, DrawnIds, MessageOrigin, ProviderId, Thread } from './sessions';
-import { flag, type SettingSpec, text } from './setting';
+import { choice, flag, type SettingSpec, text } from './setting';
 import { controlsByTool } from './tool-values';
 
 export type CodeErrorCode =
@@ -436,6 +436,9 @@ const idList: SettingSpec<readonly string[]> = {
   },
 };
 
+export const CODE_VIEWS = ['chat', 'terminals'] as const;
+export type CodeViewId = (typeof CODE_VIEWS)[number];
+
 export const codeSettings = {
   /** The project a new thread starts in; empty: the first one. */
   lastProject: text('', 64),
@@ -450,4 +453,10 @@ export const codeSettings = {
   showArchived: flag(false),
   /** The Environment's cards at the right of a conversation; its switch is in the thread's header. */
   environment: flag(true),
+  /** Which of the two views of Code is on screen: the threads, or the tools in their terminals. */
+  view: choice(CODE_VIEWS, 'chat'),
+  /** Whose terminals were on screen: a project, or `DESK_ALL`; empty: the first project. */
+  deskPlace: text('', 64),
+  /** Projects whose terminals are folded away in the sidebar of the Terminals view. */
+  collapsedDesks: idList,
 };

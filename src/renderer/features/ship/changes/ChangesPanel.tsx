@@ -23,6 +23,7 @@ import {
   confirm,
   copyText,
   EmptyState,
+  Icon,
   IconButton,
   type IconName,
   Menu,
@@ -40,12 +41,16 @@ import { report } from '../../code/actions';
 import { useCodeData } from '../../code/state';
 import { planUndo, redoChanges, sayUndone, undoTurn } from '../../code/undo';
 import {
+  isDesk,
   type PanelRequest,
   type ThreadContext,
   type TurnSnapshots,
   turnSnapshots,
+  useMessageTarget,
 } from '../../code/workbench';
 import { PreparingWorkspace } from '../../dock/parts/Waiting';
+import { samePath } from '../../dock/viewer/paths';
+import { GitAction } from '../GitAction';
 import { useFolder } from '../store';
 import { shipStrings } from '../strings';
 import { type DiffHandle, DiffView } from './DiffView';
@@ -63,7 +68,6 @@ import {
 import {
   addNote,
   addNotesToMessage,
-  canAddToMessage,
   editNote,
   removeNotes,
   sendNotes,
@@ -148,6 +152,7 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
       key={context.cwd}
       threadId={context.threadId}
       folder={context.cwd}
+      desk={isDesk(context) ? context : null}
       active={active}
       request={request}
     />
@@ -157,11 +162,16 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
 interface ChangesProps {
   readonly threadId: string;
   readonly folder: string;
+  /**
+   * Of a project beside its terminals, whose side panel this is: there is no thread to send to,
+   * and the git action, which a thread has in its header, stands in this bar.
+   */
+  readonly desk: ThreadContext | null;
   readonly active: boolean;
   readonly request: PanelRequest | null;
 }
 
-function Changes({ threadId, folder, active, request }: ChangesProps) {
+function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
   const s = useStrings(shipStrings);
   // The counts are drawn here, under their scope: the header's step aside meanwhile.
   useEffect(() => (active ? showChangesInFront(threadId) : undefined), [active, threadId]);
@@ -269,7 +279,8 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   // What is undone is not offered again: its way back is. Neither exists while a turn works
   // in the folder: it would write under the agent.
   const undoneBy = turn?.undone ?? null;
-  const threadState = useCodeData().threads.get(threadId)?.state;
+  const { threads, projects } = useCodeData();
+  const threadState = threads.get(threadId)?.state;
   const canUndo = turn?.after != null && threadState !== 'running' && threadState !== 'waiting';
 
   const diffScope = useMemo<DiffScope | null>(() => {
@@ -649,11 +660,10 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
         };
 
   // Notes are written on the local work: a turn's changes, the uncommitted ones, the branch's.
-  const canNote = scopeId !== 'commits';
-  const [canAdd, setCanAdd] = useState(() => canAddToMessage(threadId));
-  const checkTarget = (): void => setCanAdd(canAddToMessage(threadId));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again whenever the tab comes to the front
-  useEffect(checkTarget, [threadId, active]);
+  // Beside the terminals there is no thread to send them to: they go to the terminal in use.
+  const target = useMessageTarget(threadId);
+  const canAdd = target !== null;
+  const canNote = scopeId !== 'commits' && (canAdd || desk === null);
 
   const noteScope = (): NoteScope =>
     scopeId === 'turn' && turn !== null
@@ -737,6 +747,10 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
   };
 
   // ----------------------------------------------------------------- render
+
+  // A terminal's own copy says which branch it is: beside it there may be another one's.
+  const home = desk === null ? null : projects.find((project) => project.id === desk.projectId);
+  const copyBranch = home == null || samePath(home.path, folder) ? null : (facts?.branch ?? null);
 
   const labels: Record<ScopeId, string> = {
     turn: s.scopeTurn,
@@ -878,7 +892,6 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
       data-ship="changes"
       data-scope={scopeId}
       onKeyDown={onKeys}
-      onPointerEnter={checkTarget}
     >
       <span ref={probe} className="ship-probe" aria-hidden>
         0000000000
@@ -940,6 +953,12 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
               <span className="ship-totals">{s.viewedCount(viewed.size, allFiles.length)}</span>
             )}
           </>
+        )}
+        {copyBranch !== null && (
+          <span className="ship-totals ship-where" title={copyBranch} data-ship="branch">
+            <Icon name="git-branch" size={14} />
+            <span className="ui-label">{copyBranch}</span>
+          </span>
         )}
         <span className="ship-grow" />
         {showTools && (
@@ -1046,6 +1065,7 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
             </Menu>
           </>
         )}
+        {desk !== null && <GitAction context={desk} compact={width < ROOMY} />}
       </div>
       {showTools && find.open && (
         <div className="ship-bar ship-find-bar" data-ship="find">
@@ -1098,12 +1118,11 @@ function Changes({ threadId, folder, active, request }: ChangesProps) {
           words={s}
           sending={sending}
           canAdd={canAdd}
+          addLabel={target?.words?.().add ?? s.notesToMessage}
           onShow={showNote}
           onRemove={onRemoveNote}
-          onAddToMessage={() => {
-            if (!addNotesToMessage(threadId, notes)) checkTarget();
-          }}
-          onSend={sendNow}
+          onAddToMessage={() => void addNotesToMessage(threadId, notes)}
+          {...(desk === null ? { onSend: sendNow } : {})}
         />
       )}
     </div>

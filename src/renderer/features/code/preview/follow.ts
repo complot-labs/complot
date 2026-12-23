@@ -4,6 +4,7 @@ import { host } from '../../../lib/host';
 import { getSetting } from '../../../lib/settings';
 import { onWindowVisibility } from '../../../lib/visibility';
 import { frontTab } from '../../dock/actions';
+import { keysOf } from '../../dock/keys';
 import { getLayout, intentStore } from '../../dock/store';
 import { activeThread } from '../workbench';
 import { applyChange, mergeChanges, previewTabIn } from './show';
@@ -53,7 +54,7 @@ export function followPreview(): () => void {
     queueMicrotask(() => {
       const context = activeThread.get();
       if (context === null || previewOf(context.threadId)?.marked !== true) return;
-      if (!getSetting('workspace.panelOpen')) return;
+      if (!getSetting(keysOf(context).open)) return;
       const layout = getLayout(context.threadId);
       const tab = layout === undefined ? null : previewTabIn(layout);
       if (tab !== null && frontTab(context)?.id === tab.id) setMarked(context.threadId, false);

@@ -23,6 +23,7 @@ export const voiceShortcuts = {
   'voice.dictate': {
     binding: 'Ctrl+M',
     scope: 'global',
+    overPrograms: true,
     label: (language) => voiceStrings[language].dictate,
     run: pressFromKeyboard,
   },

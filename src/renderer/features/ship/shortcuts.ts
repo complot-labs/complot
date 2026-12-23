@@ -6,7 +6,7 @@ import { shipStrings } from './strings';
 export const shipShortcuts = {
   'ship.run': {
     binding: 'Ctrl+Shift+Enter',
-    scope: 'code',
+    scope: 'chat',
     label: (language) => shipStrings[language].shipCommand,
     run: runPrimary,
   },

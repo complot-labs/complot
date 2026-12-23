@@ -1,15 +1,13 @@
-import { type KeyboardEvent, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
-import type { DockTab } from '../../../shared/dock';
+import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { EmptyState } from '../../ui/EmptyState';
 import { panelFill, type ThreadContext, usePanelFill } from '../code/workbench';
-import { ErrorBoundary } from '../shell/ErrorBoundary';
 import { PanelHead } from '../shell/SidePanelFrame';
-import { rememberTab } from './actions';
-import { type DockKind, findKind, kindInfos, useKinds } from './kinds';
+import { findKind, kindInfos, useKinds } from './kinds';
 import { activeTab, reconcile, visibleTabs } from './model';
-import { useLayout, useRequest } from './store';
+import { useLayout } from './store';
 import { dockStrings } from './strings';
+import { TabBody } from './TabBody';
 import { TabStrip, tabDomId } from './TabStrip';
 import './dock.css';
 
@@ -30,6 +28,11 @@ export default function DockHost({ context }: { readonly context: ThreadContext 
   const tabs = useMemo(
     () => (layout === undefined ? [] : visibleTabs(layout, infos)),
     [layout, infos],
+  );
+  /** What stands among the terminals is open already: `+` does not offer another. */
+  const away = useMemo(
+    () => new Set(layout?.tabs.filter((tab) => tab.out === true).map((tab) => tab.kind)),
+    [layout],
   );
   const front = layout === undefined ? null : activeTab(layout, infos);
   const kind = front === null ? undefined : findKind(kinds, front.kind);
@@ -61,11 +64,13 @@ export default function DockHost({ context }: { readonly context: ThreadContext 
           activeId={front?.id ?? null}
           kinds={kinds}
           infos={infos}
+          away={away}
         />
       </PanelHead>
       <div
         id="dock-body"
         className="dock-body"
+        data-dock-panel=""
         role="tabpanel"
         aria-labelledby={front === null ? undefined : tabDomId(front.id)}
         data-tab={front?.id}
@@ -74,37 +79,14 @@ export default function DockHost({ context }: { readonly context: ThreadContext 
         {layout === undefined ? null : front === null || kind === undefined ? (
           <EmptyState line={s.nothingOpen} />
         ) : (
-          <ErrorBoundary key={`${context.threadId}\n${front.id}`}>
-            <Suspense fallback={null}>
-              <TabBody tab={front} kind={kind} context={context} />
-            </Suspense>
-          </ErrorBoundary>
+          <TabBody
+            key={`${context.threadId}\n${front.id}`}
+            tab={front}
+            kind={kind}
+            context={context}
+          />
         )}
       </div>
     </>
   );
-}
-
-function TabBody({
-  tab,
-  kind,
-  context,
-}: {
-  readonly tab: DockTab;
-  readonly kind: DockKind;
-  readonly context: ThreadContext;
-}) {
-  const request = useRequest(context.threadId, tab.id);
-  const threadId = context.threadId;
-  const tabId = tab.id;
-  const remember = useCallback(
-    (patch: Readonly<Record<string, unknown>>) => rememberTab(threadId, tabId, patch),
-    [threadId, tabId],
-  );
-  if (kind.extra !== null) {
-    const Body = kind.extra.Component;
-    return <Body tab={tab} context={context} request={request} remember={remember} />;
-  }
-  const Body = kind.seam.Component;
-  return <Body context={context} active request={request} />;
 }
