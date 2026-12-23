@@ -170,7 +170,11 @@ export class Way {
     this.window.attach(mine);
   }
 
-  static async open(cleanup: (() => Promise<void> | void)[]): Promise<Way> {
+  /** `road`: over a stand-in of the private network's program; else at an address of its own. */
+  static async open(
+    cleanup: (() => Promise<void> | void)[],
+    { road = false }: { readonly road?: boolean } = {},
+  ): Promise<Way> {
     const dir = mkdtempSync(join(tmpdir(), 'complot-pocket-'));
     const pages = join(dir, 'pages');
     mkdirSync(join(pages, 'assets'), { recursive: true });
@@ -183,7 +187,7 @@ export class Way {
     writeFileSync(join(pages, 'manifest.webmanifest'), '{"name":"Complot","icons":[]}');
     writeFileSync(join(pages, 'notes.txt'), 'not of the page');
     writeFileSync(join(dir, 'secret.txt'), 'outside');
-    process.env.COMPLOT_TEST_POCKET_ADDRESS = ADDRESS;
+    if (!road) process.env.COMPLOT_TEST_POCKET_ADDRESS = ADDRESS;
     process.env.COMPLOT_TEST_POCKET_PAGES = pages;
     const logged: string[] = [];
     const write =
