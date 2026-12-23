@@ -206,6 +206,12 @@ export class PocketService implements Behind {
     this.#screens = new PhoneScreens({
       log: options.log,
       browser: options.browser ?? (() => undefined),
+      finishSignIn: (tabId, signedIn) =>
+        options.kernel.call(
+          'agents.finishSiteSignIn',
+          { tabId, signedIn },
+          { id: 'pocket', kind: 'host' },
+        ),
     });
     this.#notices = new Notices({
       listeners: () => this.#listeners(),

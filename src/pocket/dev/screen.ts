@@ -157,6 +157,7 @@ export class StandScreen {
       failed: null,
       holder: this.#holder,
       request: this.#asked ? 'Sign in to the help desk, then give the page back' : null,
+      signIn: says === 'asked',
       action: this.#holder === 'agent' && !this.#asked ? 'Type in “Your name”' : null,
     };
   }

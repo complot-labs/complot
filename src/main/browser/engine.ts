@@ -69,6 +69,10 @@ export class BrowserEngine {
       log: options.log.child('profiles'),
       tabOf: (contents) => this.#tabOfContents(contents)?.id ?? null,
       agentDriven: (tabId) => this.#tabs.get(tabId)?.driven ?? false,
+      remoteAt: (tabId) => {
+        const tab = this.#tabs.get(tabId);
+        return tab?.remote === true ? tab.snapshot().url : null;
+      },
       onDownload: (event: DownloadEvent) => options.emit('download', event),
     });
     this.#sleepTimer = setInterval(() => this.#sleepUnused(), SLEEP_CHECK_MS);
@@ -133,6 +137,7 @@ export class BrowserEngine {
     const id = randomUUID().slice(0, 8);
     const tab = this.#make(id, profile, openedBy, openerId);
     this.#tabs.set(id, tab);
+    if (openerId !== null && this.#tabs.get(openerId)?.remote === true) tab.setRemote(true);
     tab.wake();
     // An agent's tab, or a page an agent's tab opened, follows the agent's
     // navigation rules from its first load; the host lets go after a while.
@@ -323,6 +328,11 @@ export class BrowserEngine {
 
   action(tabId: string, action: PreviewAction): void {
     this.#local({ type: 'action', tabId, action });
+  }
+
+  /** No tab is in a phone's hands any more. */
+  releaseRemote(): void {
+    for (const tab of this.#tabs.values()) tab.setRemote(false);
   }
 
   /** The tab a profile's preview shows: the one its agent drove last, else its newest. */

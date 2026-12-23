@@ -123,6 +123,9 @@ export function shownPage(tabs: readonly BrowserTab[], wanted: string): BrowserT
   );
 }
 
+/** The person has the page here, at the computer: on their phone it is only watched from here. */
+export const heldHere = (tab: BrowserTab): boolean => tab.held && tab.onPhone !== true;
+
 /** An action of the agent runs on this page right now. */
 export const actingOn = (tab: BrowserTab): boolean =>
   tab.agent != null && tab.agent.action !== null;
@@ -186,6 +189,7 @@ export function stageWords(
   status: AgentStatus | undefined,
   s: AgentsStrings,
 ): string {
+  if (page.onPhone === true) return s.controlOnPhone;
   // A sign-in is the person's to make: the page says so while it is theirs.
   if (page.held) return page.signIn === true ? s.signInThenHandBack : s.youAreInControl;
   if (page.request !== null) return page.signIn === true ? s.asksSignIn : s.asksTakeOver;

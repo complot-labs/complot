@@ -98,6 +98,11 @@ export class Tab {
   #history: { entries: NavigationEntry[]; index: number } | null = null;
   #debuggerOn = false;
   #driven = false;
+  /**
+   * In a phone's hands: what the page does stays in the page (no download, no file asked for, no
+   * other address of this computer).
+   */
+  #remote = false;
   /** The person watches: their mouse and keys are held back from the page. */
   #readOnly = false;
   #windowKeys: readonly string[] = [];
@@ -191,6 +196,19 @@ export class Tab {
 
   get driven(): boolean {
     return this.#driven;
+  }
+
+  get remote(): boolean {
+    return this.#remote;
+  }
+
+  setRemote(on: boolean): void {
+    this.#remote = on;
+  }
+
+  /** The size its page has now, in its own pixels. */
+  get size(): Size {
+    return this.#size;
   }
 
   get watched(): boolean {

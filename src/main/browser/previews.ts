@@ -8,6 +8,8 @@ import { type Shot, type ThumbSink, Thumbs } from './thumbs';
 const MAX_FPS = 8;
 const FRAME_GAP_MS = 1000 / MAX_FPS;
 const QUALITY = 60;
+/** Of the one picture a page at rest is shown by on a phone: its text is read there. */
+const STILL_QUALITY = 82;
 
 interface Preview {
   readonly id: string;
@@ -198,6 +200,34 @@ export class Previews {
       };
     } catch (error) {
       this.#log.debug('thumbnail failed', { tab: tabId, error });
+      return null;
+    }
+  }
+
+  /**
+   * One good picture of a page, no wider than that, with what it shows in the page's own pixels:
+   * for a phone, once the page rests. It never wakes a page nor brings it on screen.
+   */
+  async still(
+    tabId: string,
+    width: number,
+  ): Promise<{ tabId: string; data: string; width: number; height: number } | null> {
+    const tab = this.#engine.find(tabId);
+    const contents = tab?.contents ?? null;
+    if (tab === undefined || contents === null || contents.isDestroyed()) return null;
+    try {
+      const image = await contents.capturePage(undefined, { stayHidden: true });
+      if (image.isEmpty()) return null;
+      const small =
+        image.getSize().width > width ? image.resize({ width, quality: 'best' }) : image;
+      return {
+        tabId,
+        data: small.toJPEG(STILL_QUALITY).toString('base64'),
+        width: tab.size.width,
+        height: tab.size.height,
+      };
+    } catch (error) {
+      this.#log.debug('still failed', { tab: tabId, error });
       return null;
     }
   }

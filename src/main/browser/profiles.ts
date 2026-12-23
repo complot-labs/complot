@@ -29,6 +29,8 @@ const SITE_DATA = [
   'webSQL',
 ] as const;
 
+const OWN_COMPUTER = 'a phone does not open addresses of this computer';
+
 /** Schemes a browser page may navigate to. Everything else is refused. */
 const WEB_SCHEMES = new Set(['http:', 'https:']);
 const FRAME_SCHEMES = new Set(['http:', 'https:', 'about:', 'data:', 'blob:']);
@@ -40,6 +42,8 @@ export interface ProfilesOptions {
   readonly tabOf: (contents: WebContents | null) => string | null;
   /** True while an agent drives the tab: private networks are then refused. */
   readonly agentDriven: (tabId: string) => boolean;
+  /** Where a tab in a phone's hands is now; null for any other. */
+  readonly remoteAt: (tabId: string) => string | null;
   readonly onDownload: (event: DownloadEvent) => void;
 }
 
@@ -287,7 +291,13 @@ export class Profiles {
       event.preventDefault();
       callback('');
     });
-    ses.on('will-download', (_event, item, contents) => {
+    ses.on('will-download', (event, item, contents) => {
+      const from = this.#o.tabOf(contents ?? null);
+      if (from !== null && this.#o.remoteAt(from) !== null) {
+        event.preventDefault();
+        log.info('download refused', { tab: from });
+        return;
+      }
       const dir = this.downloadsDir(profile);
       mkdirSync(dir, { recursive: true });
       const file = uniquePath(dir, item.getFilename());
@@ -333,16 +343,22 @@ export class Profiles {
     if (rules?.deny.has(origin)) return 'the person blocked this site';
     if (rules?.allow.has(origin)) return null;
     const tabId = this.#o.tabOf(contents);
+    const remoteAt = tabId === null ? null : this.#o.remoteAt(tabId);
+    // From a phone, an address of this computer is reached only on the site it is on already.
+    const away = remoteAt !== null && webOrigin(remoteAt) !== origin;
     const agent = profile.startsWith('agent:') || (tabId !== null && this.#o.agentDriven(tabId));
     if (!agent) return null;
     const host = new URL(url).hostname;
     const kind = addressKind(host);
-    if (kind === 'loopback' || kind === 'public') return null;
+    if (kind === 'loopback') return away ? OWN_COMPUTER : null;
+    if (kind === 'public') return null;
     if (kind === 'private') return 'private network addresses are not opened by agents';
     try {
       const resolved = await ses.resolveHost(host);
       const addresses = resolved.endpoints.map((endpoint) => endpoint.address);
-      if (addresses.every((address) => addressKind(address) === 'loopback')) return null;
+      if (addresses.every((address) => addressKind(address) === 'loopback')) {
+        return away ? OWN_COMPUTER : null;
+      }
       if (addresses.some((address) => addressKind(address) !== 'public')) {
         return 'this name points to a private network';
       }

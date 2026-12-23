@@ -14,6 +14,7 @@ import { BrowserCore } from './core';
 import { connectEngine } from './engine-link';
 import { KeptAsks } from './kept-asks';
 import { KeptTabs } from './kept-tabs';
+import { Screens } from './screens';
 import type {
   BrowserTabEvent,
   LapsedPage,
@@ -56,6 +57,7 @@ export default defineDomain('browser', {
     });
     const keptAsks = new KeptAsks(ctx.db);
     const lapsedListeners = new Set<(page: LapsedPage) => void>();
+    let screens: Screens | undefined;
     const core = new BrowserCore({
       asks: {
         list: () => keptAsks.list(),
@@ -72,6 +74,9 @@ export default defineDomain('browser', {
         toRestore: (open) => keptTabs.toRestore(open),
         started: () => keptTabs.start(),
       },
+      holdChanged: (tabId, by) => screens?.held(tabId, by),
+      screenFrame: (picture) => screens?.frame(picture),
+      screenActed: ({ tabId, action }) => screens?.acted(tabId, action),
       emit: (event, payload) => {
         ctx.emit(event, payload);
         if (event === 'tabChanged' && (payload as BrowserTab).openedBy === 'watch') {
@@ -79,6 +84,12 @@ export default defineDomain('browser', {
           return;
         }
         if (event === 'tabClosed' && watchTabs.delete((payload as { tabId: string }).tabId)) return;
+        if (event === 'tabChanged') {
+          const { id } = payload as BrowserTab;
+          screens?.changed(id, core.engineTab(id));
+        } else if (event === 'tabClosed') {
+          screens?.changed((payload as { tabId: string }).tabId, null);
+        }
         if (event === 'tabChanged') {
           const tab = payload as BrowserTab;
           keptTabs.observe(tab.id, tab.profile, tab);
@@ -181,6 +192,9 @@ export default defineDomain('browser', {
       partOf: (call, what, tabId) => browserTools.partOf(call, what, tabId),
       cdp: (tabId, method, params) => core.call('cdp', { tabId, method, params, sessionId: null }),
       watchPages,
+      get screens() {
+        return screens;
+      },
     });
     const strings = () => browserStrings[ctx.settings.get('general.language')];
     const signedIn = new Set<SignedInTest>();
@@ -195,6 +209,11 @@ export default defineDomain('browser', {
       signedIn: (profile, url) => [...signedIn].some((test) => test(profile, url)),
       panelPages: (threadId) => panelPages?.(threadId) ?? [],
       panelDevices: () => panelDevices,
+    });
+    screens = new Screens({
+      core,
+      log: ctx.log.child('screens'),
+      pilot: (tabId) => browserTools.pilot(tabId),
     });
     const tools = ctx.service('tools');
     const sessions = ctx.service('sessions');

@@ -445,6 +445,12 @@ describe('addresses', () => {
     expect(addressKind('localhost')).toBe('loopback');
     expect(addressKind('[::1]')).toBe('loopback');
     expect(addressKind('10.1.2.3')).toBe('private');
+    // An IPv4 address in an IPv6 one, as it is written and as a URL gives it back; a root's dot.
+    expect(addressKind(new URL('http://[::ffff:127.0.0.1]/').hostname)).toBe('loopback');
+    expect(addressKind('::ffff:192.168.1.1')).toBe('private');
+    expect(addressKind(new URL('http://[::ffff:192.168.1.1]/').hostname)).toBe('private');
+    expect(addressKind(new URL('http://[::ffff:8.8.8.8]/').hostname)).toBe('public');
+    expect(addressKind('localhost.')).toBe('loopback');
     expect(addressKind('172.20.0.1')).toBe('private');
     expect(addressKind('192.168.1.1')).toBe('private');
     expect(addressKind('169.254.169.254')).toBe('private');

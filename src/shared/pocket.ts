@@ -196,6 +196,8 @@ export interface PocketPage {
   readonly holder: PocketHolder;
   /** The agent asked the person to take the page, and why, in its words. */
   readonly request: string | null;
+  /** What it asks is a sign-in, made by the person on that page. */
+  readonly signIn: boolean;
   /** What the agent does on it now, in a few words. */
   readonly action: string | null;
 }
@@ -305,8 +307,14 @@ export interface PocketDomain {
     };
     /** The person takes the page in front: the agent stands aside. `pocket.taken`: someone has it. */
     screenTake: { params: { readonly tabId: string }; result: PocketScreen };
-    /** Gives it back. */
-    screenGive: { params: { readonly tabId: string }; result: PocketScreen };
+    /**
+     * Gives it back. `signedIn`: where a sign-in was asked for (`signIn`), whether it was made.
+     * Left out it counts as made: on a site the person signed in to, the agent asks before it acts.
+     */
+    screenGive: {
+      params: { readonly tabId: string; readonly signedIn?: boolean };
+      result: PocketScreen;
+    };
     /**
      * A press, in the pixels of the pictures' heads. Answers what the keyboard is in now. This and
      * everything below is refused (`pocket.not_held`) unless this phone has that very page.

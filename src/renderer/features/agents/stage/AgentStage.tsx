@@ -76,6 +76,7 @@ import {
   closeStage,
   followedPage,
   googleRefused,
+  heldHere,
   openStage,
   pickedByHand,
   shownPage,
@@ -351,7 +352,7 @@ function StageTabs({
  */
 function StageNav({ page }: { readonly page: BrowserTab }) {
   const s = useStrings(agentsStrings);
-  const held = page.held;
+  const held = heldHere(page);
   const [draft, setDraft] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const go = (action: 'back' | 'forward' | 'reload' | 'stop'): void => {
@@ -494,7 +495,8 @@ function StagePill({
   // a listed service names itself and, when it names its signed-in address, knows from its page
   // when it is signed in; any other site, and a listed one that names none, asks the person
   // once, after Hand back, whether they did.
-  const signingIn = page.held && page.signIn === true;
+  const mine = heldHere(page);
+  const signingIn = mine && page.signIn === true;
   const pending = signingIn ? pendingSignIn(apps.apps, page.id) : null;
   const byPage = pending !== null && listedSiteOf(pending)?.signedIn != null;
   const [asking, setAsking] = useState(false);
@@ -572,7 +574,7 @@ function StagePill({
     <div
       className="ag-cs-pill ui-glass"
       role="status"
-      data-held={page.held ? '' : undefined}
+      data-held={mine ? '' : undefined}
       data-asks={asked ? '' : undefined}
       data-waits={waits ?? undefined}
       data-sign-in={signingIn ? '' : undefined}
@@ -614,7 +616,7 @@ function StagePill({
             {s.no}
           </Button>
         </>
-      ) : page.held ? (
+      ) : mine ? (
         <Button
           size={28}
           variant="primary"
@@ -828,7 +830,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   // The page the agent uses now, the one its card shows: the large view goes with it.
   const agentPage = computerPage(tabs, acting, lastUsed)?.id ?? null;
   const byHand = useStageOpen(agent.id)?.byHand === true;
-  const held = page?.held === true;
+  const held = page !== null && heldHere(page);
 
   // The conversation beside the page: remembered across agents and restarts, as is its width.
   const chatOpen = useSetting('workspace.computerChat');
@@ -905,7 +907,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
   // back to a still image while it is there.
   useCoverUnderOverlays(page !== null);
   // Handed over to sign in, the keyboard is in the page, where the person types next.
-  const signInPage = page?.held === true && page.signIn === true && page.url !== 'about:blank';
+  const signInPage = held && page?.signIn === true && page.url !== 'about:blank';
   useEffect(() => {
     if (!signInPage || pageId === null) return;
     (document.activeElement as HTMLElement | null)?.blur();
@@ -996,14 +998,14 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                 acting={acting}
                 agentPage={agentPage}
                 shown={page}
-                canOpen={page.held}
+                canOpen={held}
               />
               <StageNav page={page} />
               <div className="ag-cs-page">
                 <BrowserView
                   key={page.id}
                   tabId={page.id}
-                  readOnly={!page.held}
+                  readOnly={!held}
                   frozen={frozen}
                   agentSize
                   addressShown
@@ -1014,7 +1016,7 @@ export function AgentStage({ agent, tabId }: { readonly agent: Agent; readonly t
                   status={status}
                   threadId={thread?.id ?? null}
                   tabId={page.id}
-                  held={page.held}
+                  held={held}
                   pointer={pointerShown(status, page.id, agentPage)}
                   panel={view.floating}
                 />

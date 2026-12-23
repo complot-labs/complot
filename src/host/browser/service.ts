@@ -218,6 +218,8 @@ export interface ScreensService {
   giveAll(by: string): void;
   /** How many pages it has. */
   holds(by: string): number;
+  /** Those of them it was asked to sign in on. */
+  signingIn(by: string): readonly string[];
   tap(by: string, tabId: string, x: number, y: number): Promise<PocketField | null>;
   scroll(by: string, tabId: string, x: number, y: number, dx: number, dy: number): Promise<void>;
   type(by: string, tabId: string, remove: number, text: string): Promise<void>;

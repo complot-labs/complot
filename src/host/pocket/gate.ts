@@ -1051,8 +1051,9 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
   },
   'pocket.screenGive': {
     why: 'And gives it back',
-    takes: s.shape({ tabId: s.id }),
-    here: ({ tabId }: OfTab, visit) => visit.phone.screen.give(tabId),
+    takes: s.shape({ tabId: s.id, signedIn: s.maybe(s.flag) }),
+    here: ({ tabId, signedIn }: OfTab & { readonly signedIn?: boolean }, visit) =>
+      visit.phone.screen.give(tabId, signedIn ?? true),
   },
   'pocket.screenTap': {
     why: 'A press on the page in its hands',

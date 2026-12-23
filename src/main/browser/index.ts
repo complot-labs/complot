@@ -10,11 +10,13 @@ import {
   parseProfile,
 } from '../../shared/browser';
 import type { BrowserHostMessage } from '../../shared/host-control';
+import { POCKET_SCREEN } from '../../shared/pocket';
 import type { MethodHandler } from '../../shared/rpc/server';
 import { RpcServer } from '../../shared/rpc/server';
 import type { HostSupervisor } from '../host-supervisor';
 import { originOf } from '../security';
 import { BrowserEngine } from './engine';
+import { PhoneCasts } from './phone-casts';
 import { Previews } from './previews';
 import { ViewsPort } from './views-port';
 
@@ -47,12 +49,40 @@ export function startBrowser(options: BrowserOptions): { stop(): void } {
     emit: (event, payload) => server.publish(`engine.${event}`, payload),
   });
   const previews = new Previews(engine, log.child('previews'));
-  const handlers = engineHandlers(engine);
+  const casts = new PhoneCasts({
+    perSecond: POCKET_SCREEN.perSecond,
+    follow: (id, tabId, width, onFrame) => {
+      const profile = engine.tab(tabId).profile;
+      previews.start(
+        `phone-${id}`,
+        (message) => {
+          if (message.type === 'frame' && message.tabId === tabId) {
+            onFrame(message.data, message.viewportWidth, message.viewportHeight);
+          }
+        },
+        profile,
+        tabId,
+        width,
+        // As tall as the page needs at that width.
+        4096,
+      );
+    },
+    unfollow: (id) => previews.stop(`phone-${id}`),
+    still: (tabId, width) => previews.still(tabId, width),
+    send: (lookId, picture) => server.publish('engine.screenFrame', { lookId, ...picture }),
+  });
+  previews.onAct((tabId, action) => {
+    if (casts.watches(tabId)) server.publish('engine.screenActed', { tabId, action });
+  });
+  const handlers = engineHandlers(engine, casts);
 
   // The host's browser domain asks for its port once it is set up (and again after a restart).
   const offSpawn = options.supervisor.onSpawn((child) => {
     child.on('message', (message: unknown) => {
       if ((message as { type?: unknown } | null)?.type !== 'browser-engine-request') return;
+      // Whatever a host before this one looked at or held for a phone is over.
+      casts.stopAll();
+      engine.releaseRemote();
       const { port1, port2 } = new MessageChannelMain();
       child.postMessage({ type: 'browser-engine' } satisfies BrowserHostMessage, [port1]);
       server.accept(fromMainPort(port2), { id: 'browser-engine', kind: 'host' });
@@ -92,13 +122,19 @@ export function startBrowser(options: BrowserOptions): { stop(): void } {
       ipcMain.off(IPC.browserRequestPort, onRequest);
       offSpawn();
       for (const views of ports) views.close();
+      casts.stopAll();
       engine.stop();
       server.closeAll();
     },
   };
 }
 
-function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
+function engineHandlers(engine: BrowserEngine, casts: PhoneCasts): Map<string, MethodHandler> {
+  const lookId = (params: unknown): string => {
+    const value = (params as { lookId?: unknown } | null)?.lookId;
+    if (typeof value !== 'string' || value.length > 64) throw new Error('lookId is required');
+    return value;
+  };
   const tabId = (params: unknown): string => {
     const value = (params as { tabId?: unknown } | null)?.tabId;
     if (typeof value !== 'string' || value.length > 64) throw new Error('tabId is required');
@@ -187,6 +223,23 @@ function engineHandlers(engine: BrowserEngine): Map<string, MethodHandler> {
       }
       if (typeof q.url !== 'string' || q.url.length > 4096) throw new Error('url is required');
       return engine.profiles.fetchIn(profile, q.url);
+    },
+    screenLook: (params) => {
+      const id = tabId(params);
+      const { profile } = engine.tab(id);
+      if (!profile.startsWith('agent:')) throw new Error("Only an agent's page is shown");
+      const width = Number(p(params).width);
+      if (!(width >= POCKET_SCREEN.minWidth && width <= POCKET_SCREEN.maxWidth)) {
+        throw new Error('width is out of its bounds');
+      }
+      casts.start(lookId(params), id, Math.round(width));
+    },
+    screenReady: (params) => casts.ready(lookId(params)),
+    screenLeave: (params) => casts.stop(lookId(params)),
+    screenHold: (params) => {
+      const tab = engine.tab(tabId(params));
+      if (!tab.profile.startsWith('agent:')) throw new Error("Only an agent's page is held");
+      tab.setRemote(p(params).on === true);
     },
     rules: (params) => {
       const q = p(params);

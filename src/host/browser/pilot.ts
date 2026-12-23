@@ -613,6 +613,26 @@ export class Pilot {
     return moved;
   }
 
+  /**
+   * What an expression says of the field with the keyboard: in the top page's isolated world,
+   * else, while a frame of another site has it, in that frame; null when none says anything.
+   */
+  async focused<T>(expression: string): Promise<T | null> {
+    const top = await this.evaluate<T | null>(expression);
+    if (top !== null || this.#oopifs.size === 0) return top ?? null;
+    const inside = await this.evaluate<boolean>("document.activeElement?.tagName === 'IFRAME'");
+    if (inside !== true) return null;
+    for (const sessionId of this.#oopifs.values()) {
+      const said = await this.send<{ result?: { value?: T | null } }>(
+        'Runtime.evaluate',
+        { expression, returnByValue: true },
+        sessionId,
+      ).catch(() => null);
+      if (said?.result?.value != null) return said.result.value;
+    }
+    return null;
+  }
+
   /** Presses a chord such as `Enter` or `Control+A`. */
   async press(chord: string): Promise<void> {
     const parsed = parseChord(chord);

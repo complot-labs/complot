@@ -29,7 +29,7 @@ export interface ScreenLine {
 export interface ScreenSide {
   look(agentId: string | null, width: number): PocketScreen | null;
   take(tabId: string): PocketScreen;
-  give(tabId: string): PocketScreen;
+  give(tabId: string, signedIn: boolean): Promise<PocketScreen>;
   tap(tabId: string, x: number, y: number): Promise<PocketField | null>;
   scroll(tabId: string, x: number, y: number, dx: number, dy: number): Promise<void>;
   type(tabId: string, remove: number, text: string): Promise<void>;
@@ -52,6 +52,11 @@ export interface PhoneScreensOptions {
   readonly log: Logger;
   /** Undefined: this host has no browser (tests, a script). */
   readonly browser: () => ScreensService | undefined;
+  /**
+   * Gives back a page the person was asked to sign in on, as the window does: a site they signed
+   * in to is one where the agent asks before it acts.
+   */
+  readonly finishSignIn: (tabId: string, signedIn: boolean) => Promise<unknown>;
 }
 
 const none = (): never => {
@@ -153,9 +158,9 @@ export class PhoneScreen implements ScreenSide {
     return this.#screen(looking);
   }
 
-  give(tabId: string): PocketScreen {
+  async give(tabId: string, signedIn: boolean): Promise<PocketScreen> {
     const looking = this.#at(tabId);
-    this.#owner.browser.giveAll(this.phoneId);
+    await this.#owner.giveBack(this.phoneId, signedIn);
     this.#owner.changed(this.phoneId);
     return this.#screen(looking);
   }
@@ -251,6 +256,17 @@ export class PhoneScreens {
     this.#leaving.set(phoneId, timer);
   }
 
+  /** Every page it has goes back; one it was asked to sign in on, with whether it did. */
+  async giveBack(phoneId: string, signedIn: boolean): Promise<void> {
+    const browser = this.#o.browser();
+    if (browser === undefined) return;
+    try {
+      for (const tabId of browser.signingIn(phoneId)) await this.#o.finishSignIn(tabId, signedIn);
+    } finally {
+      browser.giveAll(phoneId);
+    }
+  }
+
   /** It is no longer paired, or phones are no longer let in: what it had is the agent's again. */
   gone(phoneId?: string): void {
     const phones =
@@ -260,7 +276,10 @@ export class PhoneScreens {
     for (const phone of phones) {
       clearTimeout(this.#leaving.get(phone));
       this.#leaving.delete(phone);
-      this.#o.browser()?.giveAll(phone);
+      // Nobody said whether they signed in: it counts as made, the careful way.
+      void this.giveBack(phone, true).catch((error: unknown) => {
+        this.#o.log.warn('a page was not given back as it should', { error: String(error) });
+      });
     }
   }
 }

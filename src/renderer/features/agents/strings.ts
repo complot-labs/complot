@@ -314,6 +314,7 @@ export const agentsStrings = defineStrings({
     /** On a page asked for before the app was closed. */
     closedMeanwhile: 'Complot was closed meanwhile',
     youAreInControl: 'You are in control',
+    controlOnPhone: 'In control from the phone',
     handBack: 'Hand back',
     asleep: 'Asleep',
     nothingOpen: 'Nothing open',
@@ -914,6 +915,7 @@ export const agentsStrings = defineStrings({
     notNow: 'Ahora no',
     closedMeanwhile: 'Complot se cerró mientras tanto',
     youAreInControl: 'Control manual',
+    controlOnPhone: 'Control desde el teléfono',
     handBack: 'Devolver',
     asleep: 'En reposo',
     nothingOpen: 'Nada abierto',

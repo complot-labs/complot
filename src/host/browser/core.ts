@@ -12,6 +12,7 @@ import { RpcError } from '../../shared/rpc/errors';
 import { ToolError } from '../tools/types';
 import type { EngineClient } from './engine-link';
 import type { KeptAsk } from './kept-asks';
+import { WINDOW } from './screens';
 import type { LapsedPage } from './service';
 import { type SiteRules, twinOrigins } from './sites';
 
@@ -26,6 +27,8 @@ const DRIVE_LINGER_MS = 8000;
 
 interface Hold {
   held: boolean;
+  /** Who holds it: the person at the computer (`WINDOW`), or a phone of theirs, by its id. */
+  by: string;
   request: { reason: string; at: number; lapsed?: true } | null;
   /** The ask came back after the app was closed, until the person settles it: no call waits. */
   lapsed: KeptAsk | null;
@@ -61,6 +64,11 @@ export interface CoreOptions {
   };
   /** The person settled an ask that came back after the app was closed. */
   readonly lapsedSettled?: (page: LapsedPage) => void;
+  /** A page is in other hands now; null: its agent's. */
+  readonly holdChanged?: (tabId: string, by: string | null) => void;
+  /** What main says of the pages phones look at. */
+  readonly screenFrame?: (picture: EngineEvents['screenFrame']) => void;
+  readonly screenActed?: (acted: EngineEvents['screenActed']) => void;
 }
 
 /** How long a list of the tabs waits for the engine to be reached (and its kept tabs back). */
@@ -114,6 +122,8 @@ export class BrowserCore {
       for (const listener of [...this.#detachListeners]) listener(tabId);
     });
     engine.on('engine.download', (event) => options.emit('download', event));
+    engine.on('engine.screenFrame', (picture) => options.screenFrame?.(picture));
+    engine.on('engine.screenActed', (acted) => options.screenActed?.(acted));
     engine.onStatus((status) => {
       if (status !== 'connected') return;
       const sync = this.#sync();
@@ -234,9 +244,19 @@ export class BrowserCore {
     return this.#holds.get(tabId)?.held ?? false;
   }
 
-  takeOver(tabId: string, signIn = false): BrowserTab {
+  /** Who holds a page: `WINDOW`, or a phone's id; null while its agent has it. */
+  holder(tabId: string): string | null {
+    const hold = this.#holds.get(tabId);
+    return hold?.held === true ? hold.by : null;
+  }
+
+  /** `by`: the window takes a page from a phone; a phone asks `Screens.take` first. */
+  takeOver(tabId: string, signIn = false, by = WINDOW): BrowserTab {
     const hold = this.#hold(tabId);
+    const before = this.holder(tabId);
     hold.held = true;
+    hold.by = by;
+    if (before !== by) this.#o.holdChanged?.(tabId, by);
     hold.request = null;
     if (signIn) hold.signIn = true;
     return this.#changed(tabId);
@@ -245,7 +265,10 @@ export class BrowserCore {
   handBack(tabId: string, note: string | null): BrowserTab {
     const hold = this.#hold(tabId);
     const wasHeld = hold.held || hold.request !== null;
-    hold.held = false;
+    if (hold.held) {
+      hold.held = false;
+      this.#o.holdChanged?.(tabId, null);
+    }
     hold.request = null;
     hold.signIn = false;
     this.#o.asks?.remove(tabId);
@@ -534,7 +557,14 @@ export class BrowserCore {
     this.require(tabId);
     let hold = this.#holds.get(tabId);
     if (hold === undefined) {
-      hold = { held: false, request: null, lapsed: null, signIn: false, waiters: new Set() };
+      hold = {
+        held: false,
+        by: WINDOW,
+        request: null,
+        lapsed: null,
+        signIn: false,
+        waiters: new Set(),
+      };
       this.#holds.set(tabId, hold);
     }
     return hold;
@@ -614,6 +644,7 @@ export class BrowserCore {
     return {
       ...tab,
       held: hold?.held ?? false,
+      ...(hold?.held === true && hold.by !== WINDOW ? { onPhone: true as const } : {}),
       request: hold?.request ?? null,
       ...(hold?.signIn === true ? { signIn: true } : {}),
       agent: this.#agents.get(tab.id) ?? null,

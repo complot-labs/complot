@@ -128,6 +128,8 @@ export interface TabAgent {
 export interface BrowserTab extends EngineTab {
   /** The person holds the page: agent actions on it wait. */
   readonly held: boolean;
+  /** They hold it from their phone: here it is watched, and taken from there by taking it over. */
+  readonly onPhone?: true;
   /** An agent asked the person to take over, and why. */
   readonly request: {
     readonly reason: string;
@@ -393,6 +395,22 @@ export type BrowserEngineContract = {
         params: { readonly profile: ProfileId; readonly url: string };
         result: SiteResponse;
       };
+      /**
+       * A paired phone looks at an agent's tab: `screenFrame` comes, one for each
+       * `screenReady`, when there is something new to show. `lookId` is the host's.
+       */
+      screenLook: {
+        params: { readonly lookId: string; readonly tabId: string; readonly width: number };
+        result: void;
+      };
+      screenReady: { params: { readonly lookId: string }; result: void };
+      screenLeave: { params: { readonly lookId: string }; result: void };
+      /**
+       * A tab is in a phone's hands, or no longer. While it is, nothing it does reaches the
+       * computer itself: it downloads nothing, asks for no file, and goes to no address of this
+       * computer it was not at already. What it opens is in the same hands.
+       */
+      screenHold: { params: { readonly tabId: string; readonly on: boolean }; result: void };
       /** Navigation rules main enforces for a profile's pages. */
       rules: {
         params: {
@@ -417,6 +435,16 @@ export type BrowserEngineContract = {
       /** The debugger let go (the developer tools opened, the page crashed). */
       detached: { readonly tabId: string; readonly reason: string };
       download: DownloadEvent;
+      /** A picture of the tab a phone looks at: a JPEG, base64, and what it shows (CSS pixels). */
+      screenFrame: {
+        readonly lookId: string;
+        readonly tabId: string;
+        readonly data: string;
+        readonly width: number;
+        readonly height: number;
+      };
+      /** An agent's act on a tab a phone looks at, in the page's on-screen pixels. */
+      screenActed: { readonly tabId: string; readonly action: PreviewAction };
     };
   };
 };
@@ -572,7 +600,7 @@ export type AddressKind = 'loopback' | 'private' | 'public' | 'name';
 
 /** Classifies a URL host (`example.com`, `10.0.0.2`, `[::1]`). */
 export function addressKind(host: string): AddressKind {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  const h = host.toLowerCase().replace(/^\[|\]$|\.$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback';
   const v4 = ipv4(h);
   if (v4 !== null) return ipv4Kind(v4);
@@ -604,6 +632,12 @@ function ipv6Kind(h: string): AddressKind {
   if (mapped !== undefined) {
     const v4 = ipv4(mapped);
     return v4 === null ? 'private' : ipv4Kind(v4);
+  }
+  // The same as an address is written once it was read as part of a URL: `::ffff:7f00:1`.
+  const pair = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (pair !== null) {
+    const [high, low] = [Number.parseInt(pair[1] ?? '', 16), Number.parseInt(pair[2] ?? '', 16)];
+    return ipv4Kind([high >> 8, high & 255, low >> 8, low & 255]);
   }
   if (/^f[cd]/.test(h) || /^fe[89ab]/.test(h)) return 'private';
   return 'public';
