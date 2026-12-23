@@ -1,7 +1,7 @@
 // A stand-in for an Expo project's dev server, for the Device tab's tests and
 // scripted runs: nothing is installed and no real project is needed.
 //
-//   node scripts/lib/standin-expo.mjs [--port 8090] [--root <folder>] [--no-web]
+//   node scripts/lib/standin-expo.mjs [--port 8090] [--root <folder>] [--no-web] [--page <file>]
 //
 // It answers the way the CLI's dev server answers (SDK 54, measured):
 //   GET /status            `packager-status:running`, header X-React-Native-Project-Root
@@ -10,6 +10,7 @@
 //                          appearance and whether it is touched
 // and prints the CLI's lines (`Metro waiting on exp://…`, `Web is waiting on …`). When its
 // port is taken it says so and asks for the next one, as the CLI does, on its own input.
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,6 +24,8 @@ const option = (name, fallback) => {
 let port = Number(option('--port', '8090'));
 const root = resolve(option('--root', process.cwd()));
 const web = !args.includes('--no-web');
+// Another page in place of the one that shows its measures.
+const page = option('--page', '');
 // Busy like Metro on a first bundle: after its first answer, /status does not answer for this long.
 const stallMs = Number(option('--stall-status', '0'));
 let stallUntil = 0;
@@ -134,7 +137,7 @@ const server = createServer((req, res) => {
   }
   if (url.pathname === '/' && web) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(PAGE);
+    res.end(page === '' ? PAGE : readFileSync(page));
     return;
   }
   if (url.pathname === '/') {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { externalPackage, noticeTexts, packageFolder } from './notices';
+import { externalPackage, noticeTexts, packageFolder, shareTexts, sourceOf } from './notices';
 
 const root = 'D:/work/app';
 const work = mkdtempSync(join(tmpdir(), 'complot-notices-'));
@@ -30,6 +30,24 @@ describe('the notices the build writes', () => {
     // The app's own code is not a package.
     expect(packageFolder('D:/work/app/src/renderer/main.tsx', root)).toBeNull();
     expect(packageFolder('\0vite/preload-helper.js', root)).toBeNull();
+  });
+
+  it('gives a package without a license file the text of its sibling, never of another project', () => {
+    const text = [{ file: 'LICENSE', text: 'MIT, by someone' }];
+    const one = (name: string, license = 'MIT', texts = [] as typeof text) => ({
+      name,
+      version: '1.0.0',
+      license,
+      texts,
+    });
+    const packages = [one('a', 'MIT', text), one('a-addon'), one('a-other', 'ISC'), one('b')];
+    const sources = new Map([
+      ['a', sourceOf('https://github.com/Someone/a')],
+      ['a-addon', sourceOf({ url: 'git+https://github.com/someone/a.git' })],
+      ['a-other', sourceOf('https://github.com/someone/a/tree/main/other')],
+      ['b', sourceOf(undefined)],
+    ]);
+    expect(shareTexts(packages, sources).map((p) => p.texts.length)).toEqual([1, 1, 0, 0]);
   });
 
   it('keeps imports left for run time that are packages, not built-ins or files', () => {

@@ -45,6 +45,8 @@ export default defineConfig(({ mode }) => {
     root: import.meta.dirname,
     out,
     extra: resolve(import.meta.dirname, 'resources/licenses'),
+    // The reset and the utilities of the window's stylesheet.
+    always: ['tailwindcss'],
   });
   return {
     main: {
@@ -79,6 +81,7 @@ export default defineConfig(({ mode }) => {
     renderer: {
       root: resolve(import.meta.dirname, 'src/renderer'),
       plugins: [react(), tailwindcss(), notices.plugin('renderer')],
+      worker: { plugins: () => [notices.plugin('worker')] },
       define: {
         'import.meta.env.COMPLOT_DEV_PAGES': JSON.stringify(mode !== 'package'),
         'import.meta.env.COMPLOT_VERSION': JSON.stringify(version),

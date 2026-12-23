@@ -104,6 +104,23 @@ const MODELS = [
   { id: 'demo-deep', label: 'Demo Deep', efforts: ['low', 'medium', 'high'] },
 ] as const;
 
+interface DemoModel {
+  readonly id: string;
+  readonly label: string;
+  readonly efforts: readonly string[];
+}
+
+/** The models of a stand-in that names its own, else the demo tool's. */
+function modelsOf(standIn: StandIn | null): readonly DemoModel[] {
+  return (
+    standIn?.models?.map((label) => ({
+      id: label.toLowerCase().replaceAll(/[^a-z0-9.]+/g, '-'),
+      label,
+      efforts: ['low', 'medium', 'high'],
+    })) ?? MODELS
+  );
+}
+
 const ACCESS = [
   { id: 'ask', name: 'askFirst', risk: 'none' },
   { id: 'edits', name: 'acceptEdits', risk: 'elevated' },
@@ -127,8 +144,9 @@ function reaches(): boolean {
 function demoControls(
   values: Readonly<Record<string, string>>,
   words: DemoStrings,
+  models: readonly DemoModel[] = MODELS,
 ): SessionControl[] {
-  const model = MODELS.find((m) => m.id === values.model) ?? MODELS[0];
+  const model = models.find((m) => m.id === values.model) ?? models[0] ?? MODELS[0];
   const efforts: readonly string[] = model.efforts;
   const effort =
     values.effort !== undefined && efforts.includes(values.effort) ? values.effort : 'low';
@@ -139,7 +157,7 @@ function demoControls(
       id: 'model',
       role: 'model',
       label: words.model,
-      options: MODELS.map((m) => ({
+      options: models.map((m) => ({
         id: m.id,
         label: m.label,
         hint: null,
@@ -148,7 +166,7 @@ function demoControls(
         unavailable: null,
       })),
       value: model.id,
-      defaultValue: MODELS[0].id,
+      defaultValue: (models[0] ?? MODELS[0]).id,
       applies: 'now',
     },
     {
@@ -367,7 +385,8 @@ class DemoSession implements DriverSession {
 
   async #play(input: TurnInput, signal: AbortSignal): Promise<void> {
     this.#heard = input.text;
-    const model = MODELS.find((m) => m.id === this.#controls.model) ?? MODELS[0];
+    const models = this.#driver.models;
+    const model = models.find((m) => m.id === this.#controls.model) ?? models[0] ?? MODELS[0];
     const memory = this.#driver.conversations.get(this.#sessionId) ?? 0;
     this.#driver.conversations.set(this.#sessionId, memory + 1);
     this.#emit({ type: 'turnStarted', model: model.label });
@@ -847,6 +866,15 @@ export class DemoDriver implements ProviderDriver {
     this.#child = options.child === true;
   }
 
+  get models(): readonly DemoModel[] {
+    return modelsOf(this.#standIn);
+  }
+
+  /** Where the program of a stand-in is, when it has one (a terminal opens it). */
+  where(): string | null {
+    return this.#standIn?.program ?? null;
+  }
+
   /** Its words in the language set right now. */
   words(): DemoStrings {
     return demoWords(this.#context.language);
@@ -987,7 +1015,7 @@ export class DemoDriver implements ProviderDriver {
 
   async controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]> {
     this.#life.check();
-    return demoControls(values, this.words());
+    return demoControls(values, this.words(), this.models);
   }
 
   async open(options: SessionOptions): Promise<DriverSession> {

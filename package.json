@@ -3,7 +3,13 @@
   "productName": "Complot",
   "version": "0.2.21",
   "private": true,
-  "description": "Complot desktop app",
+  "license": "MIT",
+  "homepage": "https://github.com/complot-labs/complot",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/complot-labs/complot.git"
+  },
+  "description": "Your AI coding agents, together in one Windows app. Bring your own plans.",
   "type": "module",
   "main": "./out/main/index.js",
   "packageManager": "pnpm@11.23.0",

@@ -2,7 +2,7 @@
   <img src=".github/media/hero.webp" alt="Complot. Every agent, in on the plot." width="100%">
 </p>
 
-Complot is a Windows app for working with the AI coding tools you already have: Claude Code, Codex, OpenCode, Cursor, Grok and Antigravity, and Pi in the terminals. They work in your own project folders, with your own subscriptions, and you see what they do in one window.
+Complot is a Windows app that brings the AI coding agents you already use into one window. They work in your own project folders, with your own plans, and you see what each one does, which one waits for you and what is ready.
 
 **[Download for Windows](https://github.com/complot-labs/complot/releases/latest)** · [What changed](CHANGELOG.md) · [What leaves your computer](#what-leaves-your-computer) · [How it is built](docs/architecture.md)
 
@@ -35,7 +35,7 @@ A page you are working on opens in a browser tab at the side of the conversation
 ## What you need
 
 - Windows 11, 64-bit.
-- At least one of the coding tools above. If one is missing, Complot offers its maker's own install command and you decide.
+- At least one coding tool: Claude Code, Codex, OpenCode, Cursor, Grok or Antigravity (and Pi, in the terminals). If one is missing, Complot offers its maker's own install command and you decide.
 - An account or a subscription with that tool's maker. Complot sells none and adds no cost of its own.
 - Git, for copies, commits and pull requests. GitHub is optional.
 
@@ -104,8 +104,12 @@ pnpm dev
 
 Found something that could harm the people who use Complot? Please write [in private](https://github.com/complot-labs/complot/security/advisories/new), not in an issue. [SECURITY.md](SECURITY.md) says what helps.
 
-## Licence
+## License
 
-The source is here to be read; a licence comes with the first public release. The parts made by others keep their own licences, listed in Settings › About.
+[MIT](LICENSE). What others made and Complot carries keeps its own license: it is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and in Settings › About.
 
 The names and marks of the tools and services belong to their owners. Complot is not made or endorsed by any of them.
+
+---
+
+Complot is the successor to Jarvis Workspace; the earlier project lives on at [github.com/celsiusm/jarvis-workspace](https://github.com/celsiusm/jarvis-workspace).

@@ -48,6 +48,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { NOTICES_FILE, parseNotices } from '../src/shared/notices.ts';
 import { TOOL_UPDATE_HOSTS } from '../src/shared/toolUpdateHosts.ts';
+import { noticesList } from './build/notices-text.ts';
 import {
   type StandInReleases,
   standInSwitches,
@@ -463,6 +464,28 @@ function checkContents(): void {
           .join(', '),
       );
     }
+    const bare = notices.packages.filter((entry) => entry.texts.length === 0);
+    check(
+      S,
+      'every package carries the text of its license',
+      bare.length === 0,
+      bare.map((entry) => entry.name).join(', '),
+    );
+    const said = join(ROOT, 'THIRD-PARTY-NOTICES.txt');
+    const listed = existsSync(said) ? noticesList(readFileSync(said, 'utf8')) : [];
+    const ships = notices.packages.map((p) => `${p.name} ${p.version} (${p.license})`);
+    const apart = [
+      ...ships.filter((one) => !listed.includes(one)),
+      ...listed.filter((one) => !ships.includes(one)),
+    ];
+    check(
+      S,
+      'THIRD-PARTY-NOTICES.txt says what ships',
+      apart.length === 0,
+      apart.length > 0
+        ? `write it again with node scripts/third-party.ts: ${apart.slice(0, 4).join(', ')}`
+        : `${ships.length} packages`,
+    );
     const other = notices.other.map((entry) => entry.file);
     check(
       S,
