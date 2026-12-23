@@ -435,12 +435,25 @@ export class Road {
     if (served === null || !this.#o.found()) return;
     const { https } = served;
     const config = (await this.#run(['serve', 'status', '--json'])).out;
+    if (parsed(config) === null) {
+      // It is closed now: what was made still stands there, and is taken back another time.
+      this.#o.log.warn('the phone’s address is taken back once Tailscale answers');
+      return;
+    }
     if (leadsHere(config, served)) {
-      const said = await this.#run(['serve', `--https=${https}`, '--set-path=/', 'off']);
-      const after = (await this.#run(['serve', 'status', '--json'])).out;
+      const port = ['serve', `--https=${https}`];
+      const status = async (): Promise<string> =>
+        (await this.#run(['serve', 'status', '--json'])).out;
+      await this.#run([...port, '--set-path=/', 'off']);
+      let after = await status();
+      if (readServed(after, served.host, https, served.target) === 'ours') {
+        // The port holds nothing but ours: taken back whole, where the path alone was not taken.
+        await this.#run([...port, 'off']);
+        after = await status();
+      }
       if (leadsHere(after, served)) {
         // Kept, to be tried again: it leads to a door that is closed meanwhile.
-        this.#o.log.warn('the phone’s address could not be taken back', { code: said.code });
+        this.#o.log.warn('the phone’s address could not be taken back');
         return;
       }
     }

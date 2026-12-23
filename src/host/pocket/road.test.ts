@@ -145,6 +145,30 @@ describe('the road', () => {
     expect(changes()).toHaveLength(before);
   });
 
+  it('takes the port back whole where the path alone is not taken, when all of it is ours', async () => {
+    set({ ...running, wholeOnly: true });
+    await road.look(4100);
+    await road.off();
+    expect(state().serve).toEqual({});
+    expect(changes().slice(-2)).toEqual([
+      'serve --https=443 --set-path=/ off',
+      'serve --https=443 off',
+    ]);
+  });
+
+  it('does not forget what it made while Tailscale is closed', async () => {
+    set(running);
+    await road.look(4100);
+    const { serve } = state();
+    set({ stopped: true, serve });
+    await road.off();
+    expect(served).not.toBeNull();
+    set({ ...running, serve });
+    await road.off();
+    expect(state().serve).toEqual({});
+    expect(served).toBeNull();
+  });
+
   it('leaves what is served there already alone, and takes the next port', async () => {
     const other = {
       TCP: { 443: { HTTPS: true } },

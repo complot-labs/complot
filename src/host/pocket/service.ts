@@ -214,6 +214,10 @@ export class PocketService implements Behind {
     const { store } = this.#o;
     store.forgetIdle(this.#now() - POCKET_LIMITS.idleMs);
     if (store.kept('on') === '1') void this.#one(() => this.#open()).catch(() => undefined);
+    else if (store.kept('served') !== null && this.#o.address === undefined) {
+      // Turned off while Tailscale was closed: what was made there goes now.
+      void this.#one(() => this.#o.road.off()).catch(() => undefined);
+    }
   }
 
   async stop(): Promise<void> {
