@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DeskTerminal } from '../../shared/desk';
 import { RpcServer } from '../../shared/rpc/server';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
@@ -9,6 +9,9 @@ import type { Thread } from '../../shared/sessions';
 import { CALLS, gateOf, TOPICS } from './gate';
 import { ask, type TestPhone, Way } from './testing';
 import { type PhoneSide, Visit } from './visit';
+
+// A host, its sockets and other programs: on a busy computer each step takes its time.
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -181,7 +184,7 @@ describe('a paired phone', () => {
       'mergeMethod',
       'showReasoning',
     ]);
-  }, 30_000);
+  });
 
   it('is told how the app is drawn when that changes, and no other setting', async () => {
     const { way, phone } = await house();
@@ -193,7 +196,7 @@ describe('a paired phone', () => {
     const told = await phone.until((frame) => frame.kind === 'event');
     expect(told).toMatchObject({ topic: 'pocket.lookChanged', payload: { language: 'es' } });
     expect(JSON.stringify(phone.frames)).not.toContain('TOKEN');
-  }, 30_000);
+  });
 
   it('gives no thread an access without limits, by any way', async () => {
     const { way, phone, thread } = await house();
@@ -240,7 +243,7 @@ describe('a paired phone', () => {
     expect(await update({ access: 'never-ask', effort: 'medium' })).toMatchObject({
       controls: { access: 'never-ask' },
     });
-  }, 30_000);
+  });
 
   it('works in the folder of a thread or a project, and in no other', async () => {
     const { way, phone, folder } = await house();
@@ -264,7 +267,7 @@ describe('a paired phone', () => {
     ]) {
       await expect(phone.call('git.status', { folder: other })).rejects.toThrow('pocket.not_found');
     }
-  }, 30_000);
+  });
 
   it('reads the change of a file inside it, and of none outside', async () => {
     const { way, phone, folder } = await house();
@@ -290,7 +293,7 @@ describe('a paired phone', () => {
     ]) {
       await expect(read('a.txt', scope)).rejects.toThrow('invalid_params');
     }
-  }, 30_000);
+  });
 
   it('ships what it saw, by the host’s own plan', async () => {
     const { phone, folder, thread } = await house();
@@ -324,7 +327,7 @@ describe('a paired phone', () => {
       ok: true,
       commit: { subject: 'second' },
     });
-  }, 30_000);
+  });
 
   it('hears the words of the threads on its screen alone', async () => {
     const { way, phone, thread } = await house();
@@ -356,7 +359,7 @@ describe('a paired phone', () => {
     await phone.call('pocket.watch', { threadIds: [thread.id], terminalIds: [] });
     await send('on its screen');
     await expect.poll(() => said('on its screen'), { timeout: 10_000 }).toBe(true);
-  }, 60_000);
+  });
 
   it('sends only pictures of its own', async () => {
     const { way, phone, folder, thread } = await house();
@@ -375,7 +378,7 @@ describe('a paired phone', () => {
         }),
       ).rejects.toThrow('invalid_params');
     }
-  }, 30_000);
+  });
 
   it('gets a picture of a thread by a name of its own, never a file by its path', async () => {
     const { way, phone, cookie, folder, thread } = await house();
@@ -414,7 +417,7 @@ describe('a paired phone', () => {
     const id = '1'.padStart(32, '0');
     const waited = ask(way.port, `/door/file/${id}`, { headers: { cookie: other } });
     expect((await waited).status).toBe(404);
-  }, 60_000);
+  });
 });
 
 describe('the terminals', () => {
@@ -459,7 +462,7 @@ describe('the terminals', () => {
     const paste = { id, data: ' '.repeat(60 * 1024) };
     for (let at = 0; at < 4; at++) await phone.call('terminal.write', paste);
     await expect(phone.call('terminal.write', paste)).rejects.toThrow('pocket.busy');
-  }, 90_000);
+  });
 });
 
 describe('a phone that makes no sense', () => {
@@ -482,7 +485,7 @@ describe('a phone that makes no sense', () => {
     const phone = await phoneOf();
     phone.socket.send(Buffer.from([1, 2, 3]) as unknown as string);
     expect(await phone.ended()).toBe(4002);
-  }, 60_000);
+  });
 
   it('is closed for one too large, for too many, and for asking what is closed', async () => {
     const large = await phoneOf();
@@ -496,7 +499,7 @@ describe('a phone that makes no sense', () => {
       curious.send({ kind: 'request', id: at, method: 'settings.getAll' });
     }
     expect(await curious.ended()).toBe(4002);
-  }, 60_000);
+  });
 
   it('hears in one word that an answer is the one it has', async () => {
     const phone = await phoneOf();
@@ -508,5 +511,5 @@ describe('a phone that makes no sense', () => {
       kind: 'result',
       tag: first.tag,
     });
-  }, 30_000);
+  });
 });

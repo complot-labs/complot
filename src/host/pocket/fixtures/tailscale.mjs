@@ -67,7 +67,7 @@ if (command === 'status') {
   if (args.at(-1) === 'off') {
     const path = args.find((arg) => arg.startsWith('--set-path='))?.slice(11);
     const handlers = serve.Web?.[key]?.Handlers;
-    if (handlers?.[path ?? '/'] === undefined) {
+    if (handlers?.[path ?? '/'] === undefined || (state.wholeOnly && path !== undefined)) {
       process.stderr.write('error: failed to remove web serve: handler does not exist\n');
       process.exit(1);
     }

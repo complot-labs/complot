@@ -6,6 +6,9 @@ import { DOOR } from '../../shared/pocket';
 import { setDriverLoadersForTests } from '../sessions';
 import { type Answer, ask, cookieOf, Way } from './testing';
 
+// A host, its sockets and other programs: on a busy computer each step takes its time.
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
+
 /** The whole of it over the road, with a stand-in in Tailscale's place. */
 const NAME = 'my-pc.tail1234.ts.net';
 const FROM = { host: NAME, origin: `https://${NAME}` };

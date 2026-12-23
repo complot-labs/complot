@@ -21,6 +21,14 @@ import './phone.css';
 
 const MAX_PHONES = 5;
 
+/** The road read anew in the host; what it finds comes as `pocket.changed` too. */
+function look(): void {
+  host
+    .call('pocket.refresh', undefined, { timeoutMs: 90_000 })
+    .then((next) => pocket.set(next))
+    .catch(() => undefined);
+}
+
 /** Settings › Phone: the way in, what it still lacks, and the phones that have it. */
 export function PhonePage() {
   const s = useStrings(phoneStrings);
@@ -29,14 +37,17 @@ export function PhonePage() {
   const [working, setWorking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
-  // Read again each time the page opens: a step may have been finished outside the app.
+  // Read again each time the page opens, and while a step is missing each time the person comes back
+  // to the window: it is finished outside the app.
+  const lacks = state?.on === true && state.road?.step !== 'ready';
   useEffect(() => {
-    void pocket.refresh();
-    host
-      .call('pocket.refresh', undefined, { timeoutMs: 90_000 })
-      .then((next) => pocket.set(next))
-      .catch(() => undefined);
+    void pocket.refresh().then(look);
   }, []);
+  useEffect(() => {
+    if (!lacks) return;
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, [lacks]);
 
   if (state === undefined) {
     return error === null ? null : (
@@ -150,9 +161,11 @@ function RoadRow({ road, working, onAgain, onFailed }: RoadRowProps) {
     // In its own words, as they are: whoever reads them knows more than we do.
     failed: { label: s.failed, line: road.detail },
   }[road.step];
-  const open = (): void => {
-    host.call('pocket.openStep').catch((error: unknown) => onFailed(errorText(error)));
-  };
+  // The button turns until the page is open: Tailscale may take a moment to give it.
+  const open = (): Promise<void> =>
+    host
+      .call('pocket.openStep', undefined, { timeoutMs: 90_000 })
+      .catch((error: unknown) => onFailed(errorText(error)));
   return (
     <SettingsRow
       label={label}
