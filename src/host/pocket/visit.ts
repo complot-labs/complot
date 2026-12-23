@@ -43,6 +43,14 @@ export interface VisitOptions {
   readonly now?: () => number;
 }
 
+/** A control as it stands with given values. */
+interface Standing {
+  readonly id: string;
+  readonly options: SessionControl['options'];
+  readonly at: string;
+  readonly risk: SessionControl['options'][number]['risk'] | undefined;
+}
+
 /** What a person may type or paste into terminals in ten seconds. */
 const TYPED_MAX = 256 * 1024;
 const TYPED_MS = 10_000;
@@ -187,22 +195,28 @@ export class Visit {
     const base =
       current ??
       ((await this.#o.run('sessions.defaults', { providerId })) as Record<string, string>);
-    const values = { ...base, ...wanted };
-    const list = (await this.#o.run('sessions.controls', {
-      providerId,
-      values,
-    })) as readonly SessionControl[];
+    const listOf = async (values: Readonly<Record<string, string>>): Promise<Standing[]> =>
+      ((await this.#o.run('sessions.controls', { providerId, values })) as SessionControl[]).map(
+        ({ id, options, value }) => {
+          const at = values[id] ?? value;
+          return { id, options, at, risk: options.find((option) => option.id === at)?.risk };
+        },
+      );
+    const after = await listOf({ ...base, ...wanted });
     for (const [id, value] of Object.entries(wanted)) {
       if (base[id] === value) continue;
-      const option = list
-        .find((control) => control.id === id)
-        ?.options.find((one) => one.id === value);
-      if (option === undefined) refuse('That is not one of its choices');
+      const control = after.find((one) => one.id === id);
+      if (!control?.options.some((option) => option.id === value)) {
+        refuse('That is not one of its choices');
+      }
     }
-    for (const control of list) {
-      const value = values[control.id] ?? control.value;
-      const risk = control.options.find((option) => option.id === value)?.risk;
-      if (risk === 'unrestricted' && base[control.id] !== value) {
+    const free = after.filter(({ risk }) => risk === 'unrestricted');
+    if (free.length === 0) return;
+    // What the computer gave stays; the same word is no reason, if it means more than it did.
+    const before = await listOf(base);
+    for (const { id, at } of free) {
+      const was = before.find((one) => one.id === id);
+      if (was?.at !== at || was.risk !== 'unrestricted') {
         throw new RpcError('pocket.unrestricted', 'That is only given at the computer');
       }
     }
@@ -255,6 +269,7 @@ export class Visit {
       readonly action: ShipAction;
       readonly head: string | null;
       readonly branch: string | null;
+      readonly pull: { readonly number: number; readonly headSha: string } | null;
     };
     readonly options: {
       readonly operationId: string | null;
@@ -263,7 +278,7 @@ export class Visit {
     };
   }): Promise<unknown> {
     const folder = await this.folder(params.folder);
-    const { action, head, branch } = params.plan;
+    const { action, head, branch, pull } = params.plan;
     const { operationId, threadId, paths } = params.options;
     if (threadId !== null) {
       const thread = await this.thread(threadId);
@@ -276,6 +291,11 @@ export class Visit {
     }
     if (action === 'merge' && plan.action !== 'merge') {
       throw new RpcError('hosting.not_mergeable', 'It cannot be merged now');
+    }
+    // Merged is what the person saw: a commit someone pushed since is not in it.
+    const now = plan.facts.pullRequest;
+    if (action === 'merge' && (now?.number !== pull?.number || now?.headSha !== pull?.headSha)) {
+      throw new RpcError('git.branch_changed', 'It changed since the phone showed it');
     }
     if (operationId !== null) {
       const { operations } = this.phone;

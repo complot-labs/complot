@@ -133,6 +133,18 @@ describe('the way in', () => {
     expect((await ask(way.port, DOOR.pair, { headers, body: { code } })).status).toBe(200);
   });
 
+  it('does not let one device use up everyone’s tries', async () => {
+    const way = await open();
+    const code = await way.code();
+    const from = { 'x-forwarded-for': '100.64.0.66' };
+    await Promise.all(
+      Array.from({ length: 45 }, () =>
+        ask(way.port, DOOR.pair, { headers: from, body: { code: wrongCode } }),
+      ),
+    );
+    expect((await ask(way.port, DOOR.pair, { body: { code } })).status).toBe(200);
+  });
+
   it('throws the code away when many places try', async () => {
     const way = await open();
     const code = await way.code();
@@ -211,8 +223,13 @@ describe('the way in', () => {
 });
 
 describe('the icon of a Home Screen', () => {
-  const homeOf = async (way: Way, cookie: string): Promise<string | null> => {
-    const answer = await ask(way.port, '/manifest.webmanifest', { headers: { cookie } });
+  const homeOf = async (
+    way: Way,
+    cookie: string,
+    more: Readonly<Record<string, string>> = { 'sec-fetch-dest': 'manifest' },
+  ): Promise<string | null> => {
+    const headers = { cookie, ...more };
+    const answer = await ask(way.port, '/manifest.webmanifest', { headers });
     const { start_url, id } = JSON.parse(answer.body) as { start_url: string; id: string };
     expect(id).toBe('/');
     return new URL(start_url, ADDRESS).searchParams.get('home');
@@ -237,6 +254,23 @@ describe('the icon of a Home Screen', () => {
     expect(phones).toHaveLength(1);
     await way.window.call('pocket.remove', { id: phones[0]?.id ?? '' });
     for (const key of [cookie, again]) expect(await isIn(way, key)).toBe(false);
+  });
+
+  it('gives its code to the browser alone, and takes it from that phone alone', async () => {
+    const way = await open();
+    const cookie = await way.pair();
+    // A script of the page, or the address opened by hand: the browser says which it is.
+    for (const read of ['empty', 'document', 'script', 'image']) {
+      expect(await homeOf(way, cookie, { 'sec-fetch-dest': read })).toBeNull();
+    }
+    expect(await homeOf(way, cookie, {})).toBeNull();
+    const at = (address: string) => ({ 'x-forwarded-for': address });
+    const code = await homeOf(way, cookie, { 'sec-fetch-dest': 'manifest', ...at('100.64.0.7') });
+    const other = { headers: at('100.64.0.8'), body: { code } };
+    expect((await ask(way.port, DOOR.home, other)).status).toBe(403);
+    // The same phone by its other kind of address.
+    const same = { headers: at('fd7a:115c:a1e0::7'), body: { code } };
+    expect((await ask(way.port, DOOR.home, same)).status).toBe(200);
   });
 
   it('has no code for a page that is not paired, nor for Android', async () => {
@@ -335,9 +369,23 @@ describe('the server itself', () => {
     expect((await ask(way.port, '/', { method: 'PUT' })).status).toBe(405);
   });
 
+  it('closes at once, also with a phone that sleeps and answers nothing', async () => {
+    const way = await open();
+    const phone = await way.phone();
+    (phone.socket as unknown as { _socket: { pause(): void } })._socket.pause();
+    const from = performance.now();
+    await way.window.call('pocket.turnOff');
+    expect(performance.now() - from).toBeLessThan(3000);
+    phone.socket.terminate();
+  });
+
   it('serves nobody once the address is open to the internet', async () => {
     const way = await open();
     const phone = await way.phone();
+    // Said by who does not know the address, it says nothing.
+    const strange = { host: 'evil.example', 'tailscale-funnel-request': '?1' };
+    expect((await ask(way.port, '/', { headers: strange })).status).toBe(421);
+    expect((await way.window.call('pocket.state')).road?.step).toBe('ready');
     const headers = { 'tailscale-funnel-request': '?1' };
     expect((await ask(way.port, '/', { headers })).status).toBe(421);
     expect(await phone.ended()).toBe(4003);

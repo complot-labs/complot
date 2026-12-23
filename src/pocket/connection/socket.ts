@@ -139,6 +139,13 @@ export class PocketSocket implements Transport {
     this.#end(1000);
   }
 
+  /** The phone is put away, or taken out again: what happens meanwhile is told by a notification. */
+  shown(shown: boolean): void {
+    if (!this.#closed && this.#socket.readyState === WebSocket.OPEN) {
+      this.#socket.send(shown ? '{"kind":"back"}' : '{"kind":"away"}');
+    }
+  }
+
   /** Whether it is still there, asked now: the phone woke up, or its network changed. */
   check(): void {
     if (this.#opened && !this.#closed) this.#ask(WAKE_MS);

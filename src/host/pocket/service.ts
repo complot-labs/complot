@@ -140,6 +140,14 @@ interface Line {
   readonly visit: Visit;
 }
 
+/**
+ * Another device of the private network. A phone has two addresses there, one of each kind, and
+ * may come by either: only two of the same kind tell two devices apart.
+ */
+function elsewhere(a: string, b: string): boolean {
+  return a !== b && a.includes(':') === b.includes(':');
+}
+
 export class PocketService implements Behind {
   readonly #o: PocketOptions;
   readonly #now: () => number;
@@ -173,7 +181,7 @@ export class PocketService implements Behind {
     this.#now = options.now ?? Date.now;
     this.#notices = new Notices({
       listeners: () => this.#listeners(),
-      here: (phoneId) => this.#here(phoneId),
+      looksAt: (phoneId) => this.#looksAt(phoneId),
       attendedAt: () => options.notify.attendedAt?.() ?? null,
       waits: (target) => options.notify.waits?.(target) ?? false,
       words: (request) =>
@@ -447,12 +455,13 @@ export class PocketService implements Behind {
     return { state: 'in', key };
   }
 
-  home(code: string): string | null {
+  home(code: string, from: string): string | null {
     const { store } = this.#o;
     const hash = hashOf(code);
     const home = store.home(hash);
     if (home === null || this.#now() - home.madeAt > HOME_MS) return null;
     if (store.phone(home.phoneId) === null) return null;
+    if (elsewhere(home.madeFor, from)) return null;
     // Used once: the key it gave was seen since. Until then its answer may have been lost.
     if (home.keyHash !== null) {
       const given = store.key(home.keyHash);
@@ -465,11 +474,14 @@ export class PocketService implements Behind {
     return key;
   }
 
-  homeCode(owner: KeyOwner): string | null {
+  homeCode(owner: KeyOwner, from: string): string | null {
     // Android's icon has the browser's own cookies, and would be made anew with each address.
     if (this.#o.store.phone(owner.phoneId)?.kind === 'android') return null;
     const code = newCode();
-    this.#o.store.addHome(hashOf(code), owner.phoneId, this.#now(), HOMES);
+    this.#o.store.addHome(
+      { hash: hashOf(code), phoneId: owner.phoneId, madeAt: this.#now(), madeFor: from },
+      HOMES,
+    );
     return code;
   }
 
@@ -783,6 +795,12 @@ export class PocketService implements Behind {
   #here(phoneId: string): boolean {
     for (const { owner } of this.#lines) if (owner.phoneId === phoneId) return true;
     return false;
+  }
+
+  /** Whether its page is before the person now: asked of the phone, since one that sleeps says nothing. */
+  async #looksAt(phoneId: string): Promise<boolean> {
+    const mine = [...this.#lines].filter(({ owner }) => owner.phoneId === phoneId);
+    return (await Promise.all(mine.map(({ line }) => line.isLookedAt()))).includes(true);
   }
 
   #isSeen(phoneId: string): void {
