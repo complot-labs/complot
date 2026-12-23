@@ -906,6 +906,7 @@ const LOOK: PocketLook = {
   diffPalette: 'standard',
   showReasoning: true,
   mergeMethod: 'squash',
+  deleteBranchOnMerge: true,
   defaultBranch: {},
 };
 

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
 import type { Logger } from '../../node/log';
 import type { PocketRoad, PocketStep } from '../../shared/pocket';
+import { RpcError } from '../../shared/rpc/errors';
 
 /**
  * The road between this computer and the phone: the person's own private network, Tailscale. It is
@@ -148,7 +149,12 @@ export function readStatus(said: Said): Standing {
   const none = { detail: null, host: null, link: null };
   const status = parsed(said.out);
   if (status === null) {
-    return { ...none, step: 'failed', detail: firstLine(said.err) || firstLine(said.out) };
+    const words = firstLine(said.err) || firstLine(said.out);
+    if (/already in use/i.test(words)) return { ...none, step: 'otherUser' };
+    if (/failed to connect|service running|not running/i.test(words)) {
+      return { ...none, step: 'closed' };
+    }
+    return { ...none, step: 'failed', detail: words || null };
   }
   const self = object(status.Self);
   const link = LINK.exec(text(status.AuthURL))?.[0] ?? null;
@@ -158,7 +164,9 @@ export function readStatus(said: Said): Standing {
     case 'NeedsLogin':
       return { ...none, step: 'signIn', link };
     case 'NeedsMachineAuth':
-      return { ...none, step: 'signIn', link: MACHINES_PAGE };
+      return { ...none, step: 'approve', link: MACHINES_PAGE };
+    case 'InUseOtherUser':
+      return { ...none, step: 'otherUser' };
     case 'Stopped':
     case 'NoState':
     case 'Starting':
@@ -169,6 +177,8 @@ export function readStatus(said: Said): Standing {
   const host = text(self.DNSName).replace(/\.$/, '').toLowerCase();
   // A name of the private network and nothing else: it becomes part of an address.
   if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)) return { ...none, step: 'https' };
+  // Without its names a phone finds nobody here: the same page of theirs turns both on.
+  if (object(status.CurrentTailnet).MagicDNSEnabled === false) return { ...none, step: 'https' };
   if (!Object.hasOwn(object(self.CapMap), 'https')) return { ...none, step: 'https', host };
   return { ...none, step: 'ready', host };
 }
@@ -188,6 +198,51 @@ export function readServed(out: string, host: string, port: number, target: stri
     else if (paths.length > 0 || object(one.TCP)[String(port)] !== undefined) return 'other';
   }
   return ours ? 'ours' : 'free';
+}
+
+/** A line of theirs without a name, an address or a sign-in: only what happened. */
+export function scrubbed(line: string): string {
+  return line
+    .replace(/https?:\/\/(?!127\.0\.0\.1)\S+/g, '<link>')
+    .replace(/[\w.+-]+@[\w.-]+/g, '<account>')
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.ts\.net\b/gi, '<name>')
+    .replace(/\b(?:nodekey|tskey|mkey|discokey|n)[:-][\w-]{8,}/gi, '<key>')
+    .replace(/\b(?!127\.0\.0\.1)\d{1,3}(?:\.\d{1,3}){3}\b/g, '<address>')
+    .replace(/\b[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){3,7}\b/gi, '<address>')
+    .replace(/"[^"]*"/g, '"…"')
+    .slice(0, 400);
+}
+
+/** What was read of an answer, for the log: enough to see where a guess of ours was wrong. */
+function summaryOf(args: readonly string[], said: Said): unknown {
+  const read = parsed(said.out);
+  if (args[0] === 'status' && read !== null) {
+    const self = object(read.Self);
+    return {
+      version: text(read.Version),
+      state: text(read.BackendState),
+      named: text(self.DNSName) !== '',
+      names: object(read.CurrentTailnet).MagicDNSEnabled ?? null,
+      https: Object.hasOwn(object(self.CapMap), 'https'),
+      caps: Object.keys(object(self.CapMap)).length,
+      certificates: Array.isArray(read.CertDomains) ? read.CertDomains.length : 0,
+      login: text(read.AuthURL) !== '',
+      health: Array.isArray(read.Health) ? read.Health.length : 0,
+    };
+  }
+  if (args[0] === 'serve' && args[1] === 'status' && read !== null) {
+    return {
+      ports: Object.keys(object(read.TCP)),
+      sites: Object.values(object(read.Web)).map(
+        (site) => Object.keys(object(object(site).Handlers)).length,
+      ),
+      public: Object.values(object(read.AllowFunnel)).filter((on) => on === true).length,
+      foreground: Object.keys(object(read.Foreground)).length,
+      services: Object.keys(object(read.Services)).length,
+    };
+  }
+  const words = `${said.err}\n${said.out}`.replace(/\s+/g, ' ').trim();
+  return scrubbed(words);
 }
 
 /** Whether what was made still stands, whatever else is served beside it since. */
@@ -306,6 +361,7 @@ export class Road {
   async open(step: PocketStep): Promise<void> {
     if (step === 'install') return this.#o.open(DOWNLOAD_PAGE);
     if (step === 'https') return this.#o.open(this.#link ?? HTTPS_PAGE);
+    if (step === 'approve') return this.#o.open(MACHINES_PAGE);
     if (step !== 'signIn' && step !== 'start') return;
     if (this.#link !== null) return this.#o.open(this.#link);
     // Its own `up`, with nothing changed: it goes on with the settings it has, or gives a page to
@@ -313,21 +369,28 @@ export class Road {
     this.#waiting?.abort();
     const waiting = new AbortController();
     this.#waiting = waiting;
-    let opened = false;
-    const up = this.#o.run(['up'], {
+    const page = Promise.withResolvers<string>();
+    const up = this.#run(['up'], {
       limitMs: 15 * 60_000,
       signal: waiting.signal,
       until: (all) => {
         const link = LINK.exec(all)?.[0];
-        if (link !== undefined && !opened) {
-          opened = true;
-          this.#link = link;
-          void this.#o.open(link).catch(() => undefined);
-        }
+        if (link !== undefined) page.resolve(link);
         return false;
       },
     });
-    up.catch((error) => this.#o.log.warn('Tailscale did not start', { error: String(error) }));
+    up.catch(() => undefined);
+    const first = await Promise.race([page.promise, up]);
+    if (typeof first === 'string') {
+      this.#link = first;
+      return this.#o.open(first);
+    }
+    if (first.code !== 0 && !waiting.signal.aborted) {
+      throw new RpcError(
+        'pocket.tailscale',
+        firstLine(first.err) || firstLine(first.out) || 'Tailscale did not start',
+      );
+    }
   }
 
   /** Takes back what was made, and only that. Says whether it is gone. */
@@ -354,8 +417,17 @@ export class Road {
     this.#o.keepServed(null);
   }
 
-  #run(args: readonly string[], options?: Partial<RunOptions>): Promise<Said> {
-    return this.#o.run(args, { limitMs: 20_000, ...options });
+  /** Runs it, and writes down what it answered: whose computer or network it is stays out. */
+  async #run(args: readonly string[], options?: Partial<RunOptions>): Promise<Said> {
+    const from = performance.now();
+    const said = await this.#o.run(args, { limitMs: 20_000, ...options });
+    this.#o.log.info('tailscale answered', {
+      asked: scrubbed(args.join(' ')),
+      code: said.code,
+      ms: Math.round(performance.now() - from),
+      said: summaryOf(args, said),
+    });
+    return said;
   }
 
   #one<T>(work: () => Promise<T>): Promise<T> {

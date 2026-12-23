@@ -12,6 +12,12 @@ afterEach(async () => {
 const open = async (): Promise<Way> => (await Way.open(cleanup)).on();
 
 const wrongCode = 'x'.repeat(32);
+/** Whether a page with that cookie is let in, as the page itself asks. */
+const isIn = async (way: Way, cookie?: string): Promise<boolean> => {
+  const answer = await ask(way.port, DOOR.me, { headers: { cookie } });
+  expect(answer.status).toBe(200);
+  return answer.body !== 'null';
+};
 
 describe('the way in', () => {
   it('has nothing listening until it is turned on, nor after it is turned off', async () => {
@@ -45,7 +51,7 @@ describe('the way in', () => {
     expect(asking).toMatchObject({ name: 'iPhone', kind: 'iphone', number });
     expect(number).toMatch(/^[1-9]\d$/);
     // Not in yet, whatever it asks.
-    expect((await ask(way.port, DOOR.me)).status).toBe(401);
+    expect(await isIn(way)).toBe(false);
     const waits = ask(way.port, DOOR.wait, { body: { ticket } });
     await way.window.call('pocket.answer', { id: asking?.id ?? '', letIn: true });
     const answer = await waits;
@@ -55,7 +61,7 @@ describe('the way in', () => {
       expect(set).toContain(word);
     }
     const cookie = cookieOf(answer);
-    expect((await ask(way.port, DOOR.me, { headers: { cookie } })).status).toBe(200);
+    expect(await isIn(way, cookie)).toBe(true);
     // Only its hash is kept, and none of it is in the log.
     const key = cookie.split('=')[1] ?? '';
     const kept = JSON.stringify([
@@ -157,11 +163,31 @@ describe('the way in', () => {
     expect((await way.window.call('pocket.state')).phones[2]?.here).toBe(true);
     await way.window.call('pocket.remove', { id: phones[2]?.id ?? '' });
     expect(await phone.ended()).toBe(4001);
-    expect((await ask(way.port, DOOR.me, { headers: { cookie: cookies[2] } })).status).toBe(401);
+    expect(await isIn(way, cookies[2])).toBe(false);
     const again = new TestPhone(way.port, { cookie: cookies[2] ?? '' });
     await expect(again.ready()).rejects.toThrow();
-    expect((await ask(way.port, DOOR.me, { headers: { cookie: cookies[3] } })).status).toBe(200);
+    expect(await isIn(way, cookies[3])).toBe(true);
   }, 30_000);
+
+  it('says the same to every page without a key that opens it', async () => {
+    const way = await open();
+    const removed = await way.pair();
+    const { phones } = await way.window.call('pocket.state');
+    await way.window.call('pocket.remove', { id: phones[0]?.id ?? '' });
+    const said = new Set<string>();
+    const hear = async (cookie?: string): Promise<void> => {
+      const { status, headers, body } = await ask(way.port, DOOR.me, { headers: { cookie } });
+      const { date: _date, ...rest } = headers;
+      said.add(JSON.stringify([status, rest, body]));
+    };
+    const strangers = [undefined, removed, 'complot-key=x', `complot-key=${wrongCode}`];
+    for (const cookie of strangers) await hear(cookie);
+    await way.code();
+    for (const cookie of strangers) await hear(cookie);
+    expect(said.size).toBe(1);
+    const phone = new TestPhone(way.port, { cookie: removed });
+    await expect(phone.ready()).rejects.toThrow();
+  });
 
   it('forgets a phone that says so itself', async () => {
     const way = await open();
@@ -199,17 +225,15 @@ describe('the icon of a Home Screen', () => {
     expect(its).not.toBe(cookie);
     // The answer was lost and it is opened again: another key, and the lost one is worth nothing.
     const again = cookieOf(await ask(way.port, DOOR.home, { body: { code } }));
-    expect((await ask(way.port, DOOR.me, { headers: { cookie: its } })).status).toBe(401);
-    expect((await ask(way.port, DOOR.me, { headers: { cookie: again } })).status).toBe(200);
+    expect(await isIn(way, its)).toBe(false);
+    expect(await isIn(way, again)).toBe(true);
     // Seen in use, the code is over.
     expect((await ask(way.port, DOOR.home, { body: { code } })).status).toBe(403);
     // One phone, two keys: removed, both are out.
     const { phones } = await way.window.call('pocket.state');
     expect(phones).toHaveLength(1);
     await way.window.call('pocket.remove', { id: phones[0]?.id ?? '' });
-    for (const key of [cookie, again]) {
-      expect((await ask(way.port, DOOR.me, { headers: { cookie: key } })).status).toBe(401);
-    }
+    for (const key of [cookie, again]) expect(await isIn(way, key)).toBe(false);
   });
 
   it('has no code for a page that is not paired, nor for Android', async () => {

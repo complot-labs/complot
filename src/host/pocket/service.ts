@@ -5,6 +5,7 @@ import type { Logger } from '../../node/log';
 import { mediaKindOf, nameOf, thumbWidth } from '../../shared/media';
 import type { NotifyService } from '../../shared/notify';
 import {
+  DOOR,
   PAIR_KEY,
   POCKET_LIMITS,
   type PocketAsk,
@@ -16,6 +17,7 @@ import {
   type PocketPhoneKind,
   type PocketRoad,
   type PocketState,
+  type PocketStep,
   type PocketSubscription,
   TARGET_KEY,
 } from '../../shared/pocket';
@@ -59,11 +61,14 @@ const LOOK: Readonly<Record<keyof PocketLook, SettingKey>> = {
   diffPalette: 'appearance.diffPalette',
   showReasoning: 'sessions.showReasoning',
   mergeMethod: 'hosting.mergeMethod',
+  deleteBranchOnMerge: 'hosting.deleteBranchOnMerge',
   defaultBranch: 'ship.defaultBranch',
 };
 
 /** A phone that was let in comes for its key within this. */
 const KEY_MS = 60_000;
+/** Tailscale is away for now; what was made there still stands. */
+const AWAY: ReadonlySet<PocketStep> = new Set(['closed', 'otherUser', 'signIn', 'start', 'failed']);
 /** Sockets of one phone at once: its page, its icon, and one on its way out. */
 const LINES = 3;
 /** A code in an icon that was not opened yet. */
@@ -78,6 +83,10 @@ const NAMED_MS = 8000;
 /** The road is looked at again this often while the person is on a page of Tailscale's. */
 const FOLLOW_MS = 3000;
 const FOLLOW_LIMIT_MS = 15 * 60_000;
+
+/** The first visit to a new address makes its certificate; the person waits for part of it. */
+const VISIT_MS = 90_000;
+const VISIT_WAIT_MS = 20_000;
 
 /** Seals what must not be read from the database (`git/os-bridge.ts`). */
 export interface Sealer {
@@ -156,6 +165,7 @@ export class PocketService implements Behind {
   #turn: Promise<unknown> = Promise.resolve();
   #nextLine = 1;
   #awake = false;
+  #visited: string | null = null;
   #stopped = false;
 
   constructor(options: PocketOptions) {
@@ -626,7 +636,7 @@ export class PocketService implements Behind {
         behind: this,
         pages,
         log,
-        address: () => this.#road?.address ?? null,
+        address: () => this.#address(),
         now: this.#now,
         ...(this.#o.wrongMs === undefined ? {} : { wrongMs: this.#o.wrongMs }),
       });
@@ -641,12 +651,52 @@ export class PocketService implements Behind {
       store.keep('port', String(port));
       this.#door = door;
     }
-    const before = this.#road?.address ?? null;
+    const before = this.#address();
     if (this.#o.address !== undefined) {
       this.#road = { step: 'ready', detail: null, address: this.#o.address };
-    } else this.#road = await this.#o.road.look(Number(store.kept('port')));
-    if (before !== null && this.#road.address !== before) this.#endLines(CLOSED.off);
+    } else {
+      this.#road = await this.#o.road.look(Number(store.kept('port')));
+      await this.#visit(this.#road.address);
+    }
+    if (before !== null && this.#address() !== before) this.#endLines(CLOSED.off);
     this.#changed();
+  }
+
+  /**
+   * Where the door is asked at. What was made in Tailscale stays there while its program is closed,
+   * signed out or not up yet (both start with the computer), so a phone is served the moment it
+   * is back; not where the address turned out to be open to everyone, or someone else's.
+   */
+  #address(): string | null {
+    if (this.#o.address !== undefined && this.#road?.step !== 'public') return this.#o.address;
+    const step = this.#road?.step ?? 'closed';
+    if (step === 'ready') return this.#road?.address ?? null;
+    return AWAY.has(step) ? this.#lastAddress() : null;
+  }
+
+  /**
+   * Goes to its own address once, as the phone will: the first visit is when the network's
+   * certificate is made, which takes a while, and what became of it is in the log.
+   */
+  async #visit(address: string | null): Promise<void> {
+    if (address === null || this.#visited === address) return;
+    this.#visited = address;
+    const from = this.#now();
+    const visit = (this.#o.fetch ?? fetch)(`${address}${DOOR.me}`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(VISIT_MS),
+    }).then(
+      ({ status }) => ({ status }),
+      (error: unknown) => {
+        this.#visited = null;
+        const { cause } = error as { cause?: { code?: unknown } };
+        return { failed: String(cause?.code ?? (error as Error).name) };
+      },
+    );
+    void visit.then((went) =>
+      this.#o.log.info('the phone’s address was visited', { ...went, ms: this.#now() - from }),
+    );
+    await Promise.race([visit, new Promise((done) => setTimeout(done, VISIT_WAIT_MS))]);
   }
 
   async #close(): Promise<void> {
@@ -826,7 +876,7 @@ export class PocketService implements Behind {
 
   /** An iPhone draws it by itself from `notification`, whatever becomes of the page's worker. */
   #written(to: Listener, notice: PocketNotice): string {
-    const address = this.#road?.address ?? this.#lastAddress();
+    const address = this.#address();
     if (to.kind !== 'iphone' || address === null) return JSON.stringify({ notice });
     const { title, body, tag, target } = notice;
     const navigate = `${address}/${target === null ? '' : `#${TARGET_KEY}=${encodeURIComponent(JSON.stringify(target))}`}`;

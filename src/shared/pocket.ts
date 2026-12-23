@@ -33,15 +33,20 @@ export const POCKET_LIMITS = {
  * What the road to the phone still lacks, in the order the person goes through it. Only the
  * first one missing is ever told.
  *
- * `install`: Tailscale is not on this computer · `signIn`: it is not signed in · `start`: it is
- * signed in and turned off · `https`: its network does not give secure addresses yet (or does not
- * let a computer serve one) · `busy`: something else of the person's is already served at the
+ * `install`: Tailscale is not on this computer · `closed`: it is, and its program does not run ·
+ * `otherUser`: another person of this Windows uses it · `signIn`: it is not signed in ·
+ * `approve`: its network asks its owner to let this computer in · `start`: it is signed in and
+ * turned off · `https`: its network does not give secure addresses yet (or does not let a computer
+ * serve one) · `busy`: something else of the person's is already served at the
  * address · `public`: the address is open to the whole internet, so nothing is served ·
  * `failed`: Tailscale answered something else, in its own words (`detail`) · `ready`.
  */
 export const POCKET_STEPS = [
   'install',
+  'closed',
+  'otherUser',
   'signIn',
+  'approve',
   'start',
   'https',
   'busy',
@@ -53,7 +58,7 @@ export type PocketStep = (typeof POCKET_STEPS)[number];
 
 export interface PocketRoad {
   readonly step: PocketStep;
-  /** `failed`: what Tailscale said. */
+  /** `failed`: what Tailscale said, in its own words. */
   readonly detail: string | null;
   /** Where the phone finds this computer, once `ready`: `https://<name>.<network>.ts.net`. */
   readonly address: string | null;
@@ -120,6 +125,7 @@ export interface PocketLook {
   readonly diffPalette: SettingsSnapshot['appearance.diffPalette'];
   readonly showReasoning: boolean;
   readonly mergeMethod: SettingsSnapshot['hosting.mergeMethod'];
+  readonly deleteBranchOnMerge: SettingsSnapshot['hosting.deleteBranchOnMerge'];
   readonly defaultBranch: SettingsSnapshot['ship.defaultBranch'];
 }
 
@@ -215,7 +221,7 @@ export interface PocketDomain {
  * else is one of the page's own files.
  */
 export const DOOR = {
-  /** Who this page is: `PocketMe`, or 401. */
+  /** Who this page is: `PocketMe`, or `null` for any page without a key that opens the door. */
   me: '/door/me',
   /** `{ code, model }` → `{ ticket, number }`. */
   pair: '/door/pair',

@@ -39,6 +39,16 @@ export const PAGES: readonly PageSpec[] = [
     keywords: { en: ['sounds', 'alerts'], es: ['sonidos', 'avisos'] },
   },
   {
+    id: 'phone',
+    group: 'app',
+    icon: 'smartphone',
+    label: t('pagePhone'),
+    keywords: {
+      en: ['remote', 'iphone', 'android', 'tailscale', 'qr'],
+      es: ['remoto', 'celular', 'móvil', 'iphone', 'android', 'tailscale', 'qr'],
+    },
+  },
+  {
     id: 'accounts',
     group: 'ai',
     icon: 'circle-user',

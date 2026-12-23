@@ -52,6 +52,9 @@ export const CAPITALIZED: ReadonlySet<string> = new Set([
   'Explorer',
   'Explorador',
   'Start',
+  'Inicio',
+  // Tailscale's public way, by its own name.
+  'Funnel',
   // Words that take a capital wherever they stand.
   'I',
   'Wi-Fi',

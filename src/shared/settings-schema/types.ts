@@ -28,6 +28,7 @@ export const PAGE_IDS = [
   'appearance',
   'shortcuts',
   'notifications',
+  'phone',
   'accounts',
   'models',
   'agents',

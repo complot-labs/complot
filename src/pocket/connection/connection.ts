@@ -281,7 +281,7 @@ class PocketConnection implements Connection {
     if (asked.pair !== null) {
       // A phone that is already in reads a new QR: there is nothing to ask.
       const me = await ask(DOOR.me);
-      if (me?.status !== 200) return this.#pair(asked.pair);
+      if (!isMe(me?.body)) return this.#pair(asked.pair);
     } else if (asked.home !== null && kept.get(PAIRED) === null) {
       // The first start of the icon. Used before or too old, the key it already has decides.
       await ask(DOOR.home, { body: { code: asked.home } });
@@ -329,7 +329,7 @@ class PocketConnection implements Connection {
     this.#forHomeScreen();
     if (Date.now() - Number(kept.get(RENEWED) ?? 0) > RENEW_MS) {
       void ask(DOOR.me).then((me) => {
-        if (me?.status === 200) kept.set(RENEWED, String(Date.now()));
+        if (isMe(me?.body)) kept.set(RENEWED, String(Date.now()));
       });
     }
   }
@@ -361,7 +361,8 @@ class PocketConnection implements Connection {
     // A socket cannot say why it did not open: the door can.
     const me = await ask(DOOR.me);
     if (this.#socket !== undefined) return;
-    if (me?.status === 401) {
+    // Only its plain "nobody" counts: anything else is a computer that is still starting.
+    if (me?.status === 200 && me.body === null) {
       this.#unpaired(kept.get(PAIRED) === null ? 'pairing' : 'removed');
       return;
     }

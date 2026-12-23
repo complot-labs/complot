@@ -12,6 +12,7 @@ import { composerSection } from '../features/composer/settings-section';
 import { dockBrowserSection, dockSection } from '../features/dock/settings-section';
 import { generalSection } from '../features/general/settings-section';
 import { notifySection, notifySoundsSection } from '../features/notify/settings-section';
+import { phoneSection } from '../features/phone/settings-section';
 import type { SettingsSection } from '../features/settings/section';
 import { shipSection } from '../features/ship/settings-section';
 import { toolUpdatesSection } from '../features/toolUpdates/settings-section';
@@ -49,4 +50,5 @@ export const settingsSections = {
   toolUpdates: toolUpdatesSection,
   agentsRoutines: agentsRoutinesSection,
   agentsNotices: agentsNoticesSection,
+  phone: phoneSection,
 } satisfies Record<string, SettingsSection>;
