@@ -4,6 +4,7 @@ import {
   DEFAULT_PHONE,
   fitScale,
   frameOf,
+  MOST_DRAWN,
   PHONES,
   parseSpec,
   phoneById,
@@ -97,6 +98,17 @@ describe('fitScale', () => {
 
   it('keeps a hairline of bezel on a tiny phone', () => {
     expect(bezelAt(phone, 0.1)).toBe(3);
+  });
+});
+
+describe('a phone larger than it is', () => {
+  it('is drawn so only where that is asked for, one and a half times at most', () => {
+    const phone = phoneById('iphone-18-pro');
+    expect(fitScale(phone, 'portrait', 2000, 930, MOST_DRAWN)).toBeCloseTo(1.04, 2);
+    expect(fitScale(phone, 'portrait', 9000, 9000, MOST_DRAWN)).toBe(MOST_DRAWN);
+    const spec = { model: phone.id, orientation: 'portrait', appearance: 'dark' } as const;
+    expect(parseSpec({ ...spec, scale: MOST_DRAWN })).toEqual({ ...spec, scale: MOST_DRAWN });
+    expect(parseSpec({ ...spec, scale: MOST_DRAWN + 0.1 })).toBeNull();
   });
 });
 

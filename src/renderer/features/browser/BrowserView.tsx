@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Rect } from '../../../shared/browser';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
@@ -6,7 +6,15 @@ import { useWindowVisibility } from '../../lib/visibility';
 import { Button } from '../../ui/Button';
 import { failureOf, failureWords } from './failure';
 import { browserViewStrings } from './strings';
-import { keepStill, lastStill, onPagesMoved, useBrowserTab, useViewsCovered, views } from './views';
+import {
+  keepStill,
+  lastStill,
+  onPagesMoved,
+  useBrowserTab,
+  useViewsCovered,
+  views,
+  WindowKeys,
+} from './views';
 
 /** How long placement keeps following the box after something starts moving. */
 const FOLLOW_MS = 450;
@@ -79,6 +87,7 @@ export function BrowserView({
   const box = useRef<HTMLDivElement>(null);
   const tab = useBrowserTab(tabId);
   const appCovered = useViewsCovered();
+  const keys = useContext(WindowKeys).join(' ');
   const windowShown = useWindowVisibility() !== 'hidden';
   const [still, setStill] = useState<{ token: number; dataUrl: string } | null>(null);
 
@@ -143,6 +152,7 @@ export function BrowserView({
         ...(readOnly ? { readOnly: true } : {}),
         ...(rect === null ? rest : foot > 0 ? { foot } : {}),
         ...(rect !== null && radius > 0 ? { radius } : {}),
+        ...(rect !== null && keys !== '' ? { keys: keys.split(' ') } : {}),
       });
     };
     const tick = (): void => {
@@ -184,7 +194,7 @@ export function BrowserView({
       window.removeEventListener('resize', follow);
       offMoved();
     };
-  }, [tabId, live, isCovered, readOnly, frozen, moving, agentSize, foot, radius]);
+  }, [tabId, live, isCovered, readOnly, frozen, moving, agentSize, foot, radius, keys]);
 
   // Off screen when this box goes away.
   useEffect(

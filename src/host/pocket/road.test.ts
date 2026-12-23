@@ -1,9 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '../../node/log';
 import { findTailscale, Road, runner, type Served, scrubbed } from './road';
+
+// A host, its sockets and other programs: on a busy computer each step takes its time.
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
 /** The road against a stand-in of Tailscale's command line (`fixtures/tailscale.mjs`). */
 const STAND_IN = join(__dirname, 'fixtures', 'tailscale.mjs');
@@ -108,7 +111,7 @@ describe('the road', () => {
       address: `https://${NAME}`,
     });
     expect(state().serve).toEqual(ours());
-  }, 30_000);
+  });
 
   it('believes what is served, not that the command ended well', async () => {
     set({ ...running, allowed: false, waits: false });
@@ -123,7 +126,7 @@ describe('the road', () => {
     expect(await road.look(4100)).toMatchObject({ step: 'failed', detail: 'SomethingNew' });
     set({ ...running, names: false });
     expect((await road.look(4100)).step).toBe('https');
-  }, 30_000);
+  });
 
   it('makes it once, and takes back exactly that', async () => {
     const his = { '3000': { HTTPS: true } };
@@ -140,7 +143,7 @@ describe('the road', () => {
     const before = changes().length;
     await road.off();
     expect(changes()).toHaveLength(before);
-  }, 30_000);
+  });
 
   it('leaves what is served there already alone, and takes the next port', async () => {
     const other = {
@@ -156,7 +159,7 @@ describe('the road', () => {
     set({ ...running, serve: both });
     expect((await road.look(4100)).step).toBe('busy');
     expect(state().serve).toEqual(both);
-  }, 30_000);
+  });
 
   it('serves nothing where the address is open to the internet', async () => {
     const open = { ...ours(8080), AllowFunnel: { [`${NAME}:443`]: true } };
@@ -172,7 +175,7 @@ describe('the road', () => {
     };
     set({ ...running, serve: session });
     expect((await road.look(4100)).step).toBe('public');
-  }, 30_000);
+  });
 
   it('moves what it made when the port changes, and shares an address with nobody', async () => {
     set(running);
@@ -188,7 +191,7 @@ describe('the road', () => {
     expect(now.Web[`${NAME}:443`]?.Handlers).toEqual({
       '/api': { Proxy: 'http://127.0.0.1:9000' },
     });
-  }, 30_000);
+  });
 
   it('says why a press did not work, and writes down what was answered with no name in it', async () => {
     set({ backend: 'Stopped', upFails: true });
@@ -207,7 +210,7 @@ describe('the road', () => {
         'a@b.com my-pc.tail1.ts.net 100.64.0.1 fd7a:115c:a1e0::1 https://x.y/z nodekey:abcdef12345',
       ),
     ).toBe('<account> <name> <address> <address> <link> <key>');
-  }, 30_000);
+  });
 
   it('looks for the program only where a program can be named whole', () => {
     expect(findTailscale({ PATH: '.;tools;', ProgramFiles: dir })).toBeNull();

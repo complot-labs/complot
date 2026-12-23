@@ -235,7 +235,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Update (a tool, the app) | Actualizar | |
 | 0.178.0 available (a tool's new version, in the sidebar's Updates); Update {tool} (its row's own glyph); Update all (the group's label, with more than one) | 0.178.0 disponible; Actualizar {tool}; Actualizar todo | Nueva versión: 0.178.0 |
 | Press | Presionar | Pulsar |
-| Add a phone (the Device tab), Remove | Agregar un teléfono, Quitar | Añadir un dispositivo |
+| Add a phone (the Device tab, and a phone among the terminals), Remove | Agregar un teléfono, Quitar | Añadir un dispositivo |
 | Move beside the terminals, Move to the side panel (a tab of a project's panel) | Mover junto a las terminales, Mover al panel lateral | Desacoplar, Acoplar |
 | Add to the terminal (a file, lines, a screenshot, beside a project's terminals) | Agregar a la terminal | Enviar al terminal |
 | the voice model (dictation's one model, never named on screen) | el modelo de voz | el modelo de habla |
@@ -285,7 +285,11 @@ person sends to a tool or an agent is written the way a person writes it.
 | Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
 | Phone (the page of Settings that lets one in); Connect a phone; Remove | Teléfono; Conectar un teléfono; Quitar | Móvil; Emparejar; Vincular |
 | Allow it only if the phone shows this number | Permitir solo si el teléfono muestra este número | Confirma que el código coincide |
+| Show the phones (the hint of Phones) | Mostrar los teléfonos | Ver móviles |
 | Asleep (a terminal nothing runs in) · Resume (its tool brings its conversation back) · Start | En reposo · Reanudar · Iniciar | Dormida; Suspendida; Despertar |
+| Resuming Claude Code… (a terminal on its way back with its conversation); Starting… (one that begins) | Reanudando Claude Code…; Iniciando… | Cargando; Restaurando |
+| Resume when Complot opens (Settings → Terminal) | Retomar al abrir Complot | Restaurar sesiones |
+| Untitled conversation; Find a conversation; Nothing to resume (the list of Resume) | Conversación sin título; Buscar una conversación; Nada para reanudar | Sin nombre |
 | Claude Code ended; The shell ended (over its last screen) | Claude Code terminó; La shell terminó | Proceso finalizado |
 | Continue as chat / Continue in a terminal (the same conversation, in the other view) | Continuar como chat / Continuar en una terminal | Convertir en chat |
 | Even out (terminals of one size again) | Igualar tamaños | Reorganizar |

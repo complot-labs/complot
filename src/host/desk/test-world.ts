@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import type { Logger } from '../../node/log';
 import type { DeskTerminal, DeskTool, DeskToolId, OpenDeskTerminal } from '../../shared/desk';
 import type { NotifyRequest } from '../../shared/notify';
-import type { ProviderStatus, Thread } from '../../shared/sessions';
+import type { EarlierSession, ProviderStatus, Thread } from '../../shared/sessions';
 import { BusyTracker } from '../kernel/busy';
 import { type Database, openDatabase } from '../kernel/database';
 import { runMigrations } from '../kernel/migrations';
@@ -67,6 +67,10 @@ export class World {
   looked: Promise<void> | null = null;
   /** Tools whose program is found on the disk, whatever is known of them. */
   readonly onDisk = new Set<string>();
+  /** The person's setting, the memory free, and what each tool lists of its own in the folder. */
+  comesBack = true;
+  free = 8 * 1024 ** 3;
+  readonly listed = new Map<string, EarlierSession[]>();
   /** Looking at the tools failed. */
   unreadable = false;
   readonly #db: Database;
@@ -75,7 +79,11 @@ export class World {
   readonly #cleanup: (() => Promise<void> | void)[];
   #stopped = false;
 
-  constructor(cleanup: (() => Promise<void> | void)[], dir?: string) {
+  constructor(
+    cleanup: (() => Promise<void> | void)[],
+    dir?: string,
+    before?: (world: World) => void,
+  ) {
     this.#cleanup = cleanup;
     this.dir = dir ?? mkdtempSync(join(tmpdir(), 'complot-desk-'));
     if (dir === undefined) {
@@ -162,7 +170,7 @@ export class World {
         },
         heldConversations: () =>
           new Set([...this.threads.values()].flatMap((thread) => thread.conversation ?? [])),
-        toolSessions: async () => [],
+        toolSessions: async (id) => this.listed.get(id) ?? [],
         addConversationHolder: () => () => undefined,
       },
       code: {
@@ -215,6 +223,8 @@ export class World {
         },
         onScreen: (target) => target.kind === 'desk' && this.look.includes(target.id),
       },
+      comesBack: () => this.comesBack,
+      freeMemory: () => this.free,
       helps: new Helps(this.dir),
       homeEnv: () => ({ USERPROFILE: home }),
       programOf: (tool, path) =>
@@ -223,6 +233,7 @@ export class World {
           : null,
       installLine: () => this.install,
     });
+    before?.(this);
     this.desk.start();
     cleanup.push(() => this.stop());
   }
@@ -275,9 +286,22 @@ export class World {
   }
 
   /** Everything stops as at a quit, and starts again on the same data. */
-  async again(): Promise<World> {
+  async again(before?: (world: World) => void): Promise<World> {
     await this.stop();
-    return new World(this.#cleanup, this.dir);
+    return new World(this.#cleanup, this.dir, before);
+  }
+
+  /** The app closes by itself: that it closed well is not written down. */
+  async falls(before?: (world: World) => void): Promise<World> {
+    const { young, falls } = this.#db.prepare('SELECT young, falls FROM desk_run').get() as {
+      young: number;
+      falls: number;
+    };
+    await this.stop();
+    const db = openDatabase(join(this.dir, 'desk.db'));
+    db.prepare('UPDATE desk_run SET young = ?, falls = ?').run(young, falls);
+    db.close();
+    return new World(this.#cleanup, this.dir, before);
   }
 
   /** What is written down, read apart. */

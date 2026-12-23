@@ -1,21 +1,12 @@
 import { useCallback } from 'react';
 import { type DeskServes, deskPanelId } from '../../../shared/desk';
 import type { Project } from '../../../shared/projects';
-import { getSetting } from '../../lib/settings';
 import { createStore, useStore } from '../../lib/store';
-import {
-  applyChange,
-  bringForward,
-  showTarget,
-  showWay,
-  typingInPanel,
-} from '../code/preview/show';
+import { applyChange, showTarget } from '../code/preview/show';
 import { codeData } from '../code/state';
 import { activeThread, isDesk, type ThreadContext } from '../code/workbench';
-import { currentLayout, moveTabToPanel, openTab } from './actions';
-import { detect, isClosedIn, openIn } from './device/projects';
+import { moveTabToPanel } from './actions';
 import { readTabLeaf } from './door';
-import { loadLayout } from './store';
 
 /**
  * What the Terminals view asks of a project's side panel: the panel itself is the one a thread
@@ -73,9 +64,10 @@ export function leaveToPanel(leaf: string, over: Element): boolean {
 }
 
 /**
- * Shows what a terminal of a project serves: its phones, or its page. `asked`: the person pressed
- * for it. By itself (it has just begun to answer) it follows the setting, comes no more once the
- * person closed it there, and never takes the keyboard or the place of what is being typed in.
+ * Shows the page a terminal of a project serves. `asked`: the person pressed for it. By itself (it
+ * has just begun to answer) it follows the setting, comes no more once the person closed it there,
+ * and never takes the keyboard or the place of what is being typed in. What serves an Expo app has
+ * its phones among the terminals instead (`features/desk/phones.ts`).
  */
 export async function showServed(
   context: ThreadContext,
@@ -84,30 +76,8 @@ export async function showServed(
 ): Promise<void> {
   const { threadId, cwd } = context;
   if (cwd === null) return;
-  if (serves.kind === 'web' || (await detect(cwd)) === null) {
-    const target = { kind: 'server', url: serves.url, root: cwd, refreshes: true } as const;
-    if (asked) await showTarget(threadId, target);
-    else {
-      const said = { threadId, turnId: null, phase: 'end', reload: false, news: true } as const;
-      await applyChange({ ...said, target });
-    }
-    return;
-  }
-  await loadLayout(threadId);
-  const onScreen = activeThread.get()?.threadId === threadId;
-  const way = asked
-    ? 'front'
-    : showWay({
-        phase: 'end',
-        news: true,
-        auto: getSetting('dock.autoPreview'),
-        closed: await isClosedIn(context),
-        typing: onScreen && typingInPanel(document, false),
-      });
-  if (way !== 'front') return;
-  if (asked) openIn(context);
-  const tab =
-    currentLayout(context)?.tabs.find((item) => item.kind === 'device') ??
-    openTab(context, 'device', {}, { intent: null });
-  if (tab !== null) bringForward(threadId, tab, !asked);
+  const target = { kind: 'server', url: serves.url, root: cwd, refreshes: true } as const;
+  if (asked) return showTarget(threadId, target);
+  const said = { threadId, turnId: null, phase: 'end', reload: false, news: true } as const;
+  await applyChange({ ...said, target });
 }

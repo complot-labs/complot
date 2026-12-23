@@ -9,7 +9,6 @@ import type { ThreadContext } from '../../code/workbench';
 import type { DockTabProps } from '../kinds';
 import { runInSight, type SeenRun, showRun } from '../run';
 import { detect } from './projects';
-import type { DeviceTabState } from './sources';
 
 /** How often the server is asked, by what it said last: a start is followed closely. */
 const POLL_MS: Readonly<Record<ServerStatus['state'], number>> = {
@@ -31,6 +30,9 @@ const lastSaid = new Map<string, Said & { readonly at: number }>();
 const STILL_SO_MS = 10_000;
 
 function saidOf(cwd: string, sessionId: string | null): Said | null {
+  if ((awaited.get(cwd) ?? 0) > Date.now()) {
+    return { status: { state: 'starting', port: null, url: null, words: [] }, sessionId };
+  }
   const said = lastSaid.get(cwd);
   return said !== undefined &&
     said.status.state === 'running' &&
@@ -38,6 +40,29 @@ function saidOf(cwd: string, sessionId: string | null): Said | null {
     Date.now() - said.at < STILL_SO_MS
     ? { status: said.status, sessionId }
     : null;
+}
+
+/** One question to a folder at a time, whoever asks: several phones show one server. */
+const asked = new Map<string, { readonly at: number; readonly answer: Promise<ServerStatus> }>();
+const SAME_WORD_MS = 700;
+
+function askServer(cwd: string, sessionId: string | null): Promise<ServerStatus> {
+  const key = `${cwd}\n${sessionId ?? ''}`;
+  const last = asked.get(key);
+  if (last !== undefined && Date.now() - last.at < SAME_WORD_MS) return last.answer;
+  const answer = host.call('device.status', { cwd, sessionId });
+  asked.set(key, { at: Date.now(), answer });
+  return answer;
+}
+
+/** Folders whose server the person has just started in a terminal: until it answers, or in vain. */
+const awaited = new Map<string, number>();
+const AWAITED_MS = 60_000;
+
+/** The server of this folder is on its way, in a terminal that was opened for it. */
+export function awaitServer(cwd: string): void {
+  awaited.set(cwd, Date.now() + AWAITED_MS);
+  asked.clear();
 }
 
 function useServer(
@@ -59,8 +84,13 @@ function useServer(
     const poll = async (): Promise<void> => {
       let wait = POLL_MS.stopped;
       try {
-        const next = await host.call('device.status', { cwd, sessionId });
+        const said = await askServer(cwd, sessionId);
         if (!live) return;
+        if (said.state === 'running') awaited.delete(cwd);
+        const next: ServerStatus =
+          said.state === 'stopped' && (awaited.get(cwd) ?? 0) > Date.now()
+            ? { ...said, state: 'starting' }
+            : said;
         lastSaid.set(cwd, { status: next, sessionId, at: Date.now() });
         setAnswer((previous) =>
           previous !== null &&
@@ -105,14 +135,15 @@ export interface ExpoServer {
 /** The project's dev server, found by itself and started on a press, in a terminal the person sees. */
 export function useExpoServer({
   tabId,
-  state,
+  sessionId,
   context,
   project,
   remember,
   failed,
 }: {
   readonly tabId: string;
-  readonly state: DeviceTabState;
+  /** The terminal it was started in from here. */
+  readonly sessionId: string | null;
   readonly context: ThreadContext;
   readonly project: ExpoProject;
   readonly remember: DockTabProps['remember'];
@@ -122,7 +153,7 @@ export function useExpoServer({
   const root = project.root;
   // Without web support, each look at the server also looks at the folder again: an install
   // finished in the terminal is noticed without a press.
-  const [status, answeredFor, refresh] = useServer(root, state.sessionId, shown, () => {
+  const [status, answeredFor, refresh] = useServer(root, sessionId, shown, () => {
     if (!project.web) void detect(root, true);
   });
   const [pressed, setPressed] = useState<string | null>(null);
@@ -149,7 +180,6 @@ export function useExpoServer({
       false,
     );
   const installWeb = () => void inTerminal({ command: INSTALL_WEB_COMMAND, title: 'Expo' }, true);
-  const sessionId = state.sessionId;
   const showTerminal = sessionId === null ? null : () => showRun(context, sessionId);
   return { status, waiting, start, installWeb, showTerminal };
 }

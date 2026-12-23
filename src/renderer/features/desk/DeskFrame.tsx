@@ -9,14 +9,16 @@ import {
 } from 'react';
 import { useStrings } from '../../lib/i18n';
 import { setSetting, useSetting } from '../../lib/settings';
+import { useStore } from '../../lib/store';
 import { IconButton } from '../../ui/IconButton';
 import { Splitter } from '../../ui/Splitter';
 import { coverBrowserViews } from '../browser/views';
 import { useActiveThread, usePanelHost } from '../code/workbench';
+import { panelOver } from '../dock/browser/useCoverWhenOverlapped';
 import { placeMs, slideX, usePresence, windowShown } from '../shell/motion';
 import { panelKeys } from '../shell/panel-keys';
 import { HeadSlot } from '../shell/SidePanelFrame';
-import { countPanel, togglePanel } from '../shell/state';
+import { countPanel, shellState, togglePanel } from '../shell/state';
 import { shellStrings } from '../shell/strings';
 import { terminalWithKeys } from './actions';
 import { DESK_PANEL, deskPanelWidth, panelFits } from './panel-room';
@@ -71,6 +73,17 @@ export function DeskFrame({ children }: { readonly children: ReactNode }) {
     return [slideX(element, opening ? '103%' : '0%', opening ? '0%' : '103%', duration)];
   });
   const present = presence !== 'closed';
+  // The pages among the terminals are drawn over all that the window draws: under the panel, or
+  // under the sidebar where that is a sheet too, they give way to their pictures.
+  const over = present && !beside;
+  useEffect(() => {
+    if (!over) return;
+    panelOver.set(aside.current);
+    return () => panelOver.set(null);
+  }, [over]);
+  const { narrow, sheetOpen } = useStore(shellState);
+  const sidebarOver = narrow && sheetOpen;
+  useEffect(() => (sidebarOver ? coverBrowserViews() : undefined), [sidebarOver]);
   // What the panel holds is made once it moves, the first time it is opened: made in the same
   // step, nothing on screen would move until it was there. Later openings find its parts read.
   const [made, setMade] = useState(open);

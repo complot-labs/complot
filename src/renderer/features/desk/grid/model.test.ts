@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DESK_LIMITS, type DeskLayout, type DeskTree } from '../../../../shared/desk';
+import {
+  DESK_LIMITS,
+  type DeskLayout,
+  type DeskTree,
+  isPhoneLeaf,
+  phoneLeaf,
+} from '../../../../shared/desk';
+import { AIR, onlyPhones, READABLE } from './fit';
 import {
   allLeaves,
   arrange,
@@ -17,7 +24,9 @@ import {
   leafAt,
   leavesOf,
   NO_LAYOUT,
+  nearestLeaf,
   neighbour,
+  ownShapes,
   pageOf,
   placesOf,
   pulled,
@@ -35,7 +44,7 @@ import {
   zoneAt,
 } from './model';
 import type { DeskZone } from './props';
-import type { DeskRoom } from './room';
+import { type DeskRoom, HEAD, type PhoneShape } from './room';
 import { sceneOf, stepsOf, turned } from './scene';
 
 const ROOM: DeskRoom = { w: 1650, h: 985 };
@@ -59,19 +68,35 @@ const one = (tree: DeskTree, focus: string | null = null): DeskLayout => ({
   pages: [page(tree, false, focus)],
   at: 0,
 });
-const all = (room: DeskRoom): Box => ({ x: 0, y: 0, ...room });
+const all = ({ w, h }: DeskRoom): Box => ({ x: 0, y: 0, w, h });
+
+/** An iPhone and an Android phone, border included, upright and on their side. */
+const IPHONE: PhoneShape = { w: 422, h: 894, most: 1.5 };
+const PIXEL: PhoneShape = { w: 430, h: 942, most: 1.5 };
+const turnedOver = ({ w, h, most }: PhoneShape): PhoneShape => ({ w: h, h: w, most });
 
 /** Said of thousands of screens, so it costs nothing while it holds. */
 function must(holds: boolean, otherwise: string): void {
   if (!holds) throw new Error(otherwise);
 }
 
-/** The places of a page and the gaps between them are its room, all of it, and none is over another. */
+/**
+ * The places of a page and the gaps between them are its room, all of it, and none is over
+ * another. Of a page of nothing but phones, the part of it in the middle that they stand in.
+ */
 function expectCovered(tree: DeskTree, room: DeskRoom): void {
-  const { leaves, gutters } = placesOf(tree, all(room));
+  const { leaves, gutters } = placesOf(tree, all(room), room.shapes);
   const boxes = [...leaves.values(), ...gutters];
   const area = boxes.reduce((sum, box) => sum + box.w * box.h, 0);
-  must(area === room.w * room.h, `covers ${area} of ${room.w * room.h}`);
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const w = Math.max(...boxes.map((box) => box.x + box.w)) - left;
+  const h = Math.max(...boxes.map((box) => box.y + box.h)) - top;
+  if (onlyPhones(tree)) {
+    must(Math.abs(room.w - w - 2 * left) <= 1, 'the phones are not in the middle');
+    must(Math.abs(room.h - h - 2 * top) <= 1, 'the phones are not in the middle, up and down');
+  } else must(w === room.w && h === room.h, 'a page that is not full');
+  must(area === w * h, `covers ${area} of ${w * h}`);
   const inside = boxes.every(
     ({ x, y, w, h }) =>
       [x, y, w, h].every(Number.isInteger) &&
@@ -125,16 +150,24 @@ describe('any sequence of changes', () => {
       let layout: DeskLayout = NO_LAYOUT;
       let wholes: ReadonlySet<string> = new Set();
       let made = 0;
-      let room = ROOM;
+      const shapes = new Map<string, PhoneShape>();
+      let room: DeskRoom = { ...ROOM, shapes };
       const any = (): string => [...there][roll(there.size)] as string;
-      const leaf = (): string => (there.size === 0 || roll(3) === 0 ? `t${++made}` : any());
+      /** One more: every third a phone, upright or on its side, in the other half of the runs. */
+      const fresh = (): string => {
+        const phone = seed % 2 === 0 && roll(3) === 0;
+        const id = phone ? phoneLeaf('p', `phone:${++made}`) : `t${++made}`;
+        if (phone) shapes.set(id, [IPHONE, PIXEL, turnedOver(IPHONE)][roll(3)] as PhoneShape);
+        return id;
+      };
+      const leaf = (): string => (there.size === 0 || roll(3) === 0 ? fresh() : any());
       for (let turn = 0; turn < 150; turn++) {
         const before = layout;
         const was = sceneOf('here', before, wholes, room);
         switch (roll(12)) {
           case 0:
           case 1: {
-            const id = `t${++made}`;
+            const id = fresh();
             layout = putLeaf(layout, id, {}, room);
             there.add(id);
             break;
@@ -174,10 +207,13 @@ describe('any sequence of changes', () => {
           case 8: {
             const shown = layout.pages[layout.at];
             if (shown === undefined) break;
-            const { gutters } = placesOf(standing(shown, room), all(room));
+            const { gutters } = placesOf(standing(shown, room), all(room), shapes);
             const gutter = gutters[roll(Math.max(1, gutters.length))];
             if (gutter === undefined) break;
-            layout = sizeSplit(layout, gutter.path, pulled(gutter, roll(3000) - 1500), room);
+            layout =
+              roll(5) === 0
+                ? ownShapes(layout, gutter.path, room)
+                : sizeSplit(layout, gutter.path, pulled(gutter, roll(3000) - 1500), room);
             break;
           }
           case 9:
@@ -190,7 +226,9 @@ describe('any sequence of changes', () => {
             if (there.size > 0) layout = focusLeaf(layout, any());
             break;
           default:
-            room = { w: 420 + roll(2200), h: 240 + roll(1200) };
+            room = { w: 420 + roll(2200), h: 240 + roll(1200), shapes };
+            // One of them is turned, or is another phone.
+            for (const [id, shape] of shapes) if (roll(4) === 0) shapes.set(id, turnedOver(shape));
             if (there.size > 0 && roll(2) === 0) wholes = new Set([...wholes, any()]);
         }
         wholes = wholesAfter(wholes, before, layout);
@@ -207,6 +245,170 @@ describe('any sequence of changes', () => {
       }
     },
   );
+});
+
+describe('a phone among the terminals', () => {
+  const phone = (name: string): string => phoneLeaf('p', `phone:${name}`);
+  const [a, b, c] = [phone('a'), phone('b'), phone('c')];
+  const upright = new Map([
+    [a, IPHONE],
+    [b, PIXEL],
+    [c, IPHONE],
+  ]);
+  const roomOf = (w: number, shapes = upright): DeskRoom => ({ w, h: 984, shapes });
+  const places = (layout: DeskLayout, room: DeskRoom) =>
+    placesOf(standing(layout.pages[layout.at] as never, room), all(room), room.shapes).leaves;
+  /** What is empty around a phone in its place, left and right, over and under it. */
+  const margins = (box: Box, { w, h, most }: PhoneShape) => {
+    const scale = Math.min(most, (box.w - 2 * AIR) / w, (box.h - HEAD - 2 * AIR) / h);
+    return { across: box.w - w * scale, down: box.h - HEAD - h * scale };
+  };
+  const opened = (terminals: number, phones: readonly string[], room: DeskRoom): DeskLayout => {
+    let layout = NO_LAYOUT;
+    for (let at = 0; at < terminals; at++) layout = putLeaf(layout, `t${at}`, {}, room);
+    for (const one of phones) layout = putLeaf(layout, one, { page: 0 }, room);
+    return layout;
+  };
+
+  it.each([1648, 1286])('takes the width of its phone and leaves the rest (%i)', (w) => {
+    const room = roomOf(w);
+    for (const terminals of [1, 2, 4]) {
+      for (const phones of [[a], [a, b], [a, b, c]]) {
+        const layout = opened(terminals, phones, room);
+        const said = `${terminals} terminals, ${phones.length} phones`;
+        expect(layout.pages, said).toHaveLength(1);
+        const boxes = places(layout, room);
+        const roomy = w - phones.length * 466 >= READABLE.w;
+        for (const [id, box] of boxes) {
+          if (!isPhoneLeaf(id)) {
+            expect(box.w, said).toBeGreaterThanOrEqual(READABLE.w);
+            continue;
+          }
+          const { across, down } = margins(box, upright.get(id) as PhoneShape);
+          // As tall as the page, and nothing empty around it.
+          expect(box.h, said).toBe(984);
+          expect(across, said).toBeLessThanOrEqual(2 * AIR + 1);
+          if (roomy) expect(down, said).toBeLessThanOrEqual(2 * AIR + 4);
+          else expect(box.w, said).toBeGreaterThan(290);
+        }
+      }
+    }
+  });
+
+  it('are together in the middle of a page of their own, as large as they fit', () => {
+    const room = roomOf(1648);
+    const boxes = [...places(opened(0, [a, b, c], room), room).values()];
+    expect(boxes.map((box) => box.h)).toEqual([984, 984, 984]);
+    expect(boxes[0]?.x).toBeGreaterThan(100);
+    expect(boxes.reduce((sum, box) => sum + box.w, 0)).toBeLessThan(1400);
+    const small = roomOf(900);
+    for (const [id, box] of places(opened(0, [a, b, c], small), small)) {
+      const { across, down } = margins(box, upright.get(id) as PhoneShape);
+      expect(across).toBeLessThanOrEqual(2 * AIR + 2);
+      expect(down).toBeLessThan(2 * AIR + 40);
+    }
+  });
+
+  it('gives a column the width it is seen whole in, under a terminal that can be read', () => {
+    const room = roomOf(1648);
+    const boxes = places(one(row('t1', col('t2', a))), room);
+    const box = boxes.get(a) as Box;
+    expect(boxes.get('t2')?.h).toBeGreaterThanOrEqual(READABLE.h);
+    expect(boxes.get('t2')?.w).toBeGreaterThanOrEqual(READABLE.w);
+    expect(margins(box, IPHONE).across).toBeLessThanOrEqual(2 * AIR + 6);
+    expect(margins(box, IPHONE).down).toBeLessThanOrEqual(2 * AIR + 6);
+    // Across the whole page there is more width than it takes: the margin is the same at both sides.
+    const wide = places(one(col('t1', a)), room);
+    expect(wide.get('t1')?.h).toBeGreaterThanOrEqual(READABLE.h);
+    expect(margins(wide.get(a) as Box, IPHONE).down).toBeLessThanOrEqual(2 * AIR + 1);
+  });
+
+  it('turned on its side it stands with a terminal over or under it', () => {
+    const room = roomOf(1648, new Map([[a, turnedOver(IPHONE)]]));
+    const boxes = places(opened(2, [a], room), room);
+    const { across, down } = margins(boxes.get(a) as Box, turnedOver(IPHONE));
+    expect(across).toBeLessThanOrEqual(2 * AIR + 2);
+    expect(down).toBeLessThanOrEqual(2 * AIR + 2);
+    expect(boxes.get('t1')?.x).toBe(boxes.get(a)?.x);
+  });
+
+  it('is sized by its handle, never past its own shape, and gets it back', () => {
+    const room = roomOf(1648);
+    const start = opened(1, [a, b], room);
+    const gutters = (layout: DeskLayout) =>
+      placesOf(standing(layout.pages[0] as never, room), all(room), upright).gutters;
+    const [first, second] = gutters(start);
+    if (first === undefined || second === undefined) throw new Error('no handle');
+    const was = places(start, room);
+    // There is no more of it to see: the hand stops there.
+    expect(pulled(first, -300)).toEqual(first.lengths);
+    const smaller = sizeSplit(start, first.path, pulled(first, 120), room);
+    expect(places(smaller, room).get(a)?.w).toBe((was.get(a)?.w ?? 0) - 120);
+    expect(places(smaller, room).get(b)?.w).toBe(was.get(b)?.w);
+    expect(places(smaller, room).get('t0')?.w).toBe((was.get('t0')?.w ?? 0) + 120);
+    // Between two phones, the one the hand goes into; what it leaves is the terminal's.
+    const other = sizeSplit(start, second.path, pulled(second, 90), room);
+    expect(places(other, room).get(b)?.w).toBe((was.get(b)?.w ?? 0) - 90);
+    expect(places(other, room).get(a)?.w).toBe(was.get(a)?.w);
+    expect(places(ownShapes(smaller, first.path, room), room).get(a)).toEqual(was.get(a));
+    // Sized, it is as much of itself in another window.
+    const low = { ...room, h: 700 };
+    expect(places(smaller, low).get(a)?.w).toBeLessThan(places(start, low).get(a)?.w ?? 0);
+  });
+
+  it('leaves the shares of the terminals as they are, as it comes and as it goes', () => {
+    const room = roomOf(1648);
+    const start = one({ dir: 'row', kids: ['t1', 't2'], sizes: [700, 300] });
+    const beside = putLeaf(start, a, { beside: { leaf: 't2', zone: 'right' } }, room);
+    const boxes = places(beside, room);
+    expect((boxes.get('t1')?.w ?? 0) / (boxes.get('t2')?.w ?? 1)).toBeCloseTo(7 / 3, 1);
+    expect(places(takeLeaf(beside, a, room), room)).toEqual(places(start, room));
+    // In the place of a terminal it has its own shape, and the terminal the share of the others.
+    const swapped = places(swapLeaves(beside, a, 't1', room), room);
+    expect(swapped.get(a)?.w).toBe(boxes.get(a)?.w);
+    expect(swapped.get(a)?.x).toBe(0);
+    // One that is alone with what it stood with, once the terminal of its column is closed.
+    const alone = takeLeaf(
+      one({ ...(row('t1', col('t2', a)) as object), sizes: [900, 700] } as never),
+      't2',
+      room,
+    );
+    expect(places(alone, room).get(a)?.w).toBe(boxes.get(a)?.w);
+  });
+
+  it('changes places with a terminal in the app’s own arrangement too', () => {
+    const room = roomOf(1648);
+    const start = opened(2, [a], room);
+    expect(start.pages[0]?.auto).toBe(true);
+    const next = swapLeaves(start, a, 't0', room);
+    expect(places(next, room).get(a)?.x).toBe(0);
+    expect(places(next, room).get('t0')).not.toEqual(places(start, room).get('t0'));
+    const pair = opened(1, [a, b], room);
+    const other = swapLeaves(pair, a, b, room);
+    expect(other.pages[0]?.auto).toBe(true);
+    expect(places(other, room).get(b)?.x).toBeLessThan(places(other, room).get(a)?.x ?? 0);
+  });
+
+  it('gives none of its place to a new terminal', () => {
+    const room = roomOf(1648);
+    const sized = one(row('t1', a), a);
+    const next = putLeaf(sized, 't2', {}, room);
+    expect(places(next, room).get(a)?.w).toBe(places(sized, room).get(a)?.w);
+    const phones = putLeaf({ ...one(row(a, b)) }, 't1', {}, room);
+    expect(allLeaves(phones)).toEqual(['t1', a, b]);
+  });
+
+  it('lands beside its page of phones where the pointer is nearest', () => {
+    const room = roomOf(1648);
+    const boxes = places(opened(0, [a, b], room), room);
+    expect(leafAt(boxes, 5, 400)).toBeNull();
+    expect(nearestLeaf(boxes, 5, 400)).toBe(a);
+    expect(nearestLeaf(boxes, 1640, 400)).toBe(b);
+    // What it would take of a terminal is as wide as it is.
+    expect(landingBox({ x: 0, y: 0, w: 1100, h: 984 }, 'right', a, upright).w).toBe(
+      boxes.get(a)?.w,
+    );
+  });
 });
 
 describe('the app’s own arrangement', () => {

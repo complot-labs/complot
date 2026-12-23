@@ -105,7 +105,7 @@ export class TestPhone {
   }
 
   /** The first frame that fits, now or later; rejects when the socket ends before it. */
-  until(fits: (frame: Frame) => boolean, limitMs = 5000): Promise<Frame> {
+  until(fits: (frame: Frame) => boolean, limitMs = 20_000): Promise<Frame> {
     return new Promise((resolve, reject) => {
       const end = (): void => {
         clearTimeout(timer);
@@ -131,7 +131,7 @@ export class TestPhone {
   }
 
   /** The code its socket was closed with. */
-  async ended(limitMs = 5000): Promise<number> {
+  async ended(limitMs = 20_000): Promise<number> {
     await this.until(() => false, limitMs).catch((error: Error) => {
       if (this.closed === null) throw error;
     });

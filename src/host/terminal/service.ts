@@ -62,6 +62,8 @@ export interface TerminalProgram {
   readonly label: string;
   /** Say when it drew (`onSignal`, `drawn`). */
   readonly tellsDrawing?: boolean;
+  /** Hold what is typed until whoever opened it says that it reads (`letKeys`). */
+  readonly holdsKeys?: boolean;
 }
 
 export interface CreateOptions extends CreateTerminal {
@@ -288,6 +290,7 @@ export class TerminalService {
         scrollback: this.#options.settings.scrollback(),
         resumeToken,
         tellsDrawing: program?.tellsDrawing === true,
+        holdsKeys: program?.holdsKeys === true,
       },
       modules,
       {
@@ -373,6 +376,11 @@ export class TerminalService {
 
   write(id: string, data: string): void {
     this.#get(id).write(data);
+  }
+
+  /** The program in it reads: what was typed before reaches it now (`TerminalProgram.holdsKeys`). */
+  letKeys(id: string): void {
+    this.#sessions.get(id)?.letKeys();
   }
 
   resize(id: string, cols: number, rows: number): { cols: number; rows: number } {

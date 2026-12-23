@@ -120,6 +120,8 @@ export const Pane = memo(function Pane({
         <span className="desk-lead">{leaf.lead}</span>
         {leaf.field != null ? (
           <span className="desk-field">{leaf.field}</span>
+        ) : leaf.name != null ? (
+          <span className="desk-name">{leaf.name}</span>
         ) : (
           <span className="desk-title">{leaf.title}</span>
         )}
@@ -133,6 +135,7 @@ export const Pane = memo(function Pane({
             whole={whole}
             closable={leaf.closable !== false}
             made={made}
+            own={leaf.acts}
           />
         </span>
       </div>
@@ -153,15 +156,18 @@ const PaneActs = memo(function PaneActs({
   whole,
   closable,
   made,
+  own,
 }: Pick<PaneProps, 'id' | 'hands' | 'many' | 'whole'> & {
   readonly closable: boolean;
   readonly made: boolean;
+  readonly own?: ReactNode;
 }) {
   const s = useStrings(gridStrings);
   return (
     <span className="desk-acts">
       <span className="desk-wide">
-        {closable && (
+        {own}
+        {closable && own === undefined && (
           <>
             <IconButton
               size={24}

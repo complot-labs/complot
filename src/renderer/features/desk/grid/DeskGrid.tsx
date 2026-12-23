@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import type { DeskLayout } from '../../../../shared/desk';
+import { type DeskLayout, isPhoneLeaf } from '../../../../shared/desk';
 import { useStrings } from '../../../lib/i18n';
 import { watchOnScreen } from '../../../lib/on-screen';
 import { onWindowVisibility } from '../../../lib/visibility';
@@ -30,7 +30,9 @@ import {
   leafAt,
   leavesOf,
   NO_LAYOUT,
+  nearestLeaf,
   neighbour,
+  ownShapes,
   pageOf,
   pulled,
   putLeaf,
@@ -46,8 +48,8 @@ import { HEAD, Mover } from './mover';
 import { Pages } from './Pages';
 import { type Hands, Pane, PaneItems, paneId } from './Pane';
 import type { DeskGridProps, DeskLanding, DeskLeaf, DeskZone } from './props';
-import { type DeskRoom, gridRoom } from './room';
-import { type Scene, STRIP, sceneOf, stepsOf } from './scene';
+import { type DeskRoom, gridRoom, type PhoneShape, type PhoneShapes } from './room';
+import { passedOver, type Scene, STRIP, sceneOf, stepsOf } from './scene';
 import { gridStrings } from './strings';
 
 /** A press on a head carries the terminal once it has travelled this far. */
@@ -63,6 +65,10 @@ const GHOST_ROOM = 300;
 
 interface Looks {
   readonly found: ReadonlyMap<string, DeskLeaf>;
+  /** Of the phones among them, a line each: the same words, the same shapes. */
+  readonly shaped: string;
+  /** The places a page can be in. */
+  readonly pages: readonly string[];
   /** The ids the caller no longer knows, a line each. */
   readonly gone: string;
 }
@@ -70,12 +76,29 @@ interface Looks {
 function looksOf({ layout, leaf }: DeskGridProps): Looks {
   const found = new Map<string, DeskLeaf>();
   let gone = '';
+  let shaped = '';
+  const pages: string[] = [];
   for (const id of allLeaves(layout)) {
     const look = leaf(id);
-    if (look === null) gone += `${id}\n`;
-    else found.set(id, look);
+    if (look === null) {
+      gone += `${id}\n`;
+      continue;
+    }
+    found.set(id, look);
+    if (look.page === true) pages.push(id);
+    const { shape } = look;
+    if (shape !== undefined) shaped += `${shape.w} ${shape.h} ${shape.most} ${id}\n`;
   }
-  return { found, gone };
+  return { found, gone, shaped, pages };
+}
+
+function shapesOf(shaped: string): PhoneShapes {
+  const shapes = new Map<string, PhoneShape>();
+  for (const line of shaped.split('\n').filter((one) => one !== '')) {
+    const [w, h, most, ...id] = line.split(' ');
+    shapes.set(id.join(' '), { w: Number(w), h: Number(h), most: Number(most) });
+  }
+  return shapes;
 }
 
 const keysAreNowhere = (): boolean =>
@@ -153,7 +176,8 @@ export function DeskGrid(props: DeskGridProps) {
   // carried, a menu, its own size) draws none of the places again.
   const asked = useRef<{ props: DeskGridProps; looks: Looks } | null>(null);
   if (asked.current?.props !== props) asked.current = { props, looks: looksOf(props) };
-  const { found: looks, gone } = asked.current.looks;
+  const { found: looks, gone, shaped, pages: holdPages } = asked.current.looks;
+  const shapes = useMemo(() => shapesOf(shaped), [shaped]);
   const layout = useMemo(() => {
     const lost = new Set(gone.split('\n'));
     return cleanLayout(given, (id) => !lost.has(id));
@@ -184,8 +208,8 @@ export function DeskGrid(props: DeskGridProps) {
   }, [place, wholes]);
 
   const scene = useMemo(
-    () => (size === null ? null : sceneOf(place, layout, wholes, size)),
-    [place, layout, wholes, size],
+    () => (size === null ? null : sceneOf(place, layout, wholes, { ...size, shapes })),
+    [place, layout, wholes, size, shapes],
   );
 
   // ------------------------------------------------------------ the movement
@@ -197,6 +221,8 @@ export function DeskGrid(props: DeskGridProps) {
   /** What sized the grid, when that is what this drawing is for. */
   const sized = useRef<{ live: boolean; shift: { x: number; y: number } } | null>(null);
   const sizing = useRef<{ stop: () => void } | null>(null);
+  const holding = useRef(holdPages);
+  holding.current = holdPages;
   /** Known without asking the browser, which would lay the page out to say it. */
   const onScreen = useRef(true);
   useEffect(() => {
@@ -220,7 +246,11 @@ export function DeskGrid(props: DeskGridProps) {
       ? before
       : { ...scene, layout: NO_LAYOUT, boxes: new Map<string, Box>(), shown: NONE, whole: null };
     mover.keys = focusOf(scene.layout);
-    mover.go(stepsOf(from, scene, carried.current), {
+    mover.shapes = shapes;
+    const steps = stepsOf(from, scene, carried.current);
+    const passed = holding.current.length === 0 ? NONE : passedOver(steps, from);
+    mover.passed = new Set(holding.current.filter((id) => passed.has(id)));
+    mover.go(steps, {
       // Put away with its section it has no clock: it is there when it shows again.
       ms: same && by?.live !== true && onScreen.current ? moveMs() : 0,
       easing: easeMove(),
@@ -230,7 +260,7 @@ export function DeskGrid(props: DeskGridProps) {
     // A hand may have left them elsewhere, which React does not know of.
     placeGutters(gutters.current, scene);
     gridRoom.set(scene.room);
-  }, [scene, mover]);
+  }, [scene, mover, shapes]);
 
   useLayoutEffect(() => {
     const element = root.current;
@@ -381,7 +411,8 @@ export function DeskGrid(props: DeskGridProps) {
     if (layout.pages.length === 0) return { page: 0 };
     const { whole, boxes, spots } = scene;
     const places = whole === null ? spots : new Map([[whole, boxes.get(whole) as Box]]);
-    const over = leafAt(places, px, py);
+    // Beside the phones of a page that has only them there is room: the nearest is meant.
+    const over = leafAt(places, px, py) ?? nearestLeaf(places, px, py);
     if (over === null || over === id) return null;
     const under = places.get(over) as Box;
     if (from === layout.at) return { leaf: over, zone: zoneAt(under, px, py) };
@@ -511,6 +542,7 @@ export function DeskGrid(props: DeskGridProps) {
   const draw = (next: Scene, ms: number): void => {
     const before = last.current as Scene;
     last.current = next;
+    mover.passed = NONE;
     mover.go(stepsOf(before, next), { ms, easing: easeMove(), live: ms === 0 });
     placeGutters(gutters.current, next);
   };
@@ -561,7 +593,13 @@ export function DeskGrid(props: DeskGridProps) {
     const next = sizeSplit(layout, gutter.path, lengths, scene.room);
     if (next !== layout) onLayout(next);
   };
+  /** Two terminals share what they have; beside a phone, it has its own shape again. */
   const halve = (gutter: Gutter): void => {
+    if (gutter.phones !== 'none') {
+      const next = scene === null ? layout : ownShapes(layout, gutter.path, scene.room);
+      if (next !== layout) onLayout(next);
+      return;
+    }
     const [one = 0, two = 0] = gutter.lengths.slice(gutter.at, gutter.at + 2);
     sizeTo(gutter, pulled(gutter, (one + two) / 2 - one));
   };
@@ -653,7 +691,7 @@ export function DeskGrid(props: DeskGridProps) {
 
   const ids = [...looks.keys()].filter((id) => pageOf(layout, id) >= 0).sort();
   const aim = lift?.aim ?? null;
-  const landing = scene === null || aim === null ? null : landingIn(scene, aim);
+  const landing = scene === null || aim === null ? null : landingIn(scene, aim, lift?.id ?? null);
   const lifted = lift === null || lift.id === null ? undefined : looks.get(lift.id);
   const strip =
     layout.pages.length > 1 ||
@@ -778,10 +816,11 @@ export function DeskGrid(props: DeskGridProps) {
 }
 
 /** Where it is drawn. Null on a page's mark, which says so itself, and over one that has just gone. */
-function landingIn(scene: Scene, aim: Aim): Box | null {
+function landingIn(scene: Scene, aim: Aim, id: string | null): Box | null {
   if ('page' in aim) return scene.layout.pages.length === 0 ? { x: 0, y: 0, ...scene.room } : null;
   const box = scene.shown.has(aim.leaf) ? scene.boxes.get(aim.leaf) : undefined;
-  return box === undefined ? null : landingBox(box, aim.zone);
+  if (box === undefined) return null;
+  return landingBox(box, aim.zone, isPhoneLeaf(aim.leaf) ? null : id, scene.room.shapes);
 }
 
 function placeGutters(elements: ReadonlyMap<string, HTMLElement>, { gutters }: Scene): void {

@@ -168,7 +168,7 @@ function liveCommands(): PaletteCommand[] {
         icon: 'square-terminal',
         typed: true,
         keywords: ['terminal', 'open', 'abrir'],
-        run: () => openHere(project.id, { kind: 'open', tool: tool.id, worktree: false }),
+        run: () => void openHere(project.id, { kind: 'open', tool: tool.id, worktree: false }),
       });
     }
   }

@@ -1,9 +1,12 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { DESK_ALL, type DeskLayout } from '../../../shared/desk';
+import { DESK_ALL, type DeskLayout, isPhoneLeaf, readPhoneLeaf } from '../../../shared/desk';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
+import { useSetting } from '../../lib/settings';
+import { effectiveBinding } from '../../lib/shortcuts';
 import { useStore } from '../../lib/store';
 import { onWindowVisibility } from '../../lib/visibility';
+import { WindowKeys } from '../browser/views';
 import { orderedProjects } from '../code/derive';
 import { useCodeData } from '../code/state';
 import { codeStrings } from '../code/strings';
@@ -15,7 +18,6 @@ import {
   readTabLeaf,
   registerDeskDoor,
   settleTabs,
-  showServed,
 } from '../dock';
 import { useTabLeaves } from '../dock/TabLeaf';
 import { setVisibleTerminals } from '../notify/seams';
@@ -34,11 +36,13 @@ import {
 } from './actions';
 import { DeskDictation } from './DeskDictation';
 import { DeskFrame } from './DeskFrame';
-import { DeskGrid } from './grid';
+import { DeskGrid, deskGridShortcuts } from './grid';
 import { allLeaves, focusLeaf, focusOf, leavesOf, putLeaf, takeLeaf, whereOf } from './grid/model';
 import type { DeskGridHandle, DeskLeaf } from './grid/props';
 import { describeLeaf } from './leaves';
 import { followMessages } from './messages';
+import { usePhoneLeaves } from './phone-leaves';
+import { closePhone, settlePhones, showWhatItServes } from './phones';
 import { renaming } from './renaming';
 import { Start } from './Start';
 import { useShellName } from './shell-name';
@@ -71,6 +75,7 @@ export default function DeskMain() {
   const shell = useShellName();
   const naming = useStore(renaming);
   const tabs = useTabLeaves();
+  const phones = usePhoneLeaves(place);
   const grid = useRef<DeskGridHandle>(null);
 
   const ready = code.ready && data.ready && (place === null || layout !== undefined);
@@ -94,7 +99,7 @@ export default function DeskMain() {
   const words = c.rename;
   const leaf = useCallback(
     (id: string): DeskLeaf | null => {
-      const tab = tabs(id);
+      const tab = isPhoneLeaf(id) ? phones(id) : tabs(id);
       if (tab !== null) return whileSeen(tab);
       return describeLeaf(id, {
         data,
@@ -106,7 +111,7 @@ export default function DeskMain() {
         renameLabel: words,
       });
     },
-    [tabs, data, code.projects, place, shell, naming, s, words],
+    [tabs, phones, data, code.projects, place, shell, naming, s, words],
   );
 
   const empty = place === null || layout === undefined || layout.pages.length === 0;
@@ -126,6 +131,11 @@ export default function DeskMain() {
               leaf={leaf}
               onSplit={(id, zone) => newTerminal({ where: { beside: { leaf: id, zone } } })}
               onClose={(id) => {
+                const phone = readPhoneLeaf(id);
+                if (phone !== null) {
+                  closePhone(phone.projectId, phone.tabId);
+                  return;
+                }
                 const tab = readTabLeaf(id);
                 if (tab === null) {
                   void closeLeaf(id);
@@ -172,7 +182,16 @@ function WhileSeen({
   readonly draw: (shown: boolean) => ReactNode;
 }) {
   const visible = useSectionVisible('terminals');
-  return draw(shown && visible);
+  // The grid's own keys work from inside a page too: a press in one gives its place the keys.
+  const overrides = useSetting('shortcuts.bindings');
+  const keys = useMemo(
+    () =>
+      Object.entries(deskGridShortcuts)
+        .map(([id, shortcut]) => effectiveBinding(id, shortcut, overrides))
+        .filter((binding) => binding !== ''),
+    [overrides],
+  );
+  return <WindowKeys value={keys}>{draw(shown && visible)}</WindowKeys>;
 }
 
 /**
@@ -217,7 +236,7 @@ function usePanelProject(
   const last = useRef(new Map<string, string>());
   if (terminal !== undefined) last.current.set(terminal.projectId, terminal.id);
   const before =
-    keys === null || projectId === null || readTabLeaf(keys) === null
+    keys === null || projectId === null || (readTabLeaf(keys) ?? readPhoneLeaf(keys)) === null
       ? undefined
       : data.terminals.get(last.current.get(projectId) ?? '');
   const next = panelContext(project, terminal ?? before ?? null);
@@ -262,7 +281,7 @@ function useSeen(data: DeskData, layout: DeskLayout | undefined): void {
   }, [unread]);
 }
 
-/** What a terminal begins to serve shows by itself in its project's panel, as after a turn. */
+/** What a terminal begins to serve shows by itself: its page in the panel, or its phones. */
 function useServed(data: DeskData): void {
   const { projects } = useCodeData();
   const known = useRef<Map<string, string | null> | null>(null);
@@ -274,11 +293,8 @@ function useServed(data: DeskData): void {
       // What already served when the window came is no news.
       if (before === null || terminal.serves === null) continue;
       if (before.get(terminal.id) === terminal.serves.url) continue;
-      const context = panelContext(
-        projects.find((one) => one.id === terminal.projectId),
-        terminal,
-      );
-      if (context !== null) void showServed(context, terminal.serves, false);
+      const project = projects.find((one) => one.id === terminal.projectId);
+      void showWhatItServes(project, terminal, terminal.serves, false);
     }
     if (data.ready) known.current = now;
   }, [data, projects]);
@@ -342,6 +358,7 @@ function useDoor(grid: React.RefObject<DeskGridHandle | null>, layouts: DeskData
       if (place === DESK_ALL || told.current.has(place)) continue;
       told.current.add(place);
       void settleTabs(place, new Set([...allLeaves(layout), ...allLeaves(all)]));
+      void settlePhones(place);
     }
     return undefined;
   }, [layouts]);
