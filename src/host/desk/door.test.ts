@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { Contract } from '../../shared/contract';
-import { DESK_ALL, DESK_TOOLS, type DeskTerminal } from '../../shared/desk';
+import { DESK_ALL, DESK_LIMITS, DESK_TOOLS, type DeskTerminal } from '../../shared/desk';
 import { RpcClient } from '../../shared/rpc/client';
 import { createMemoryTransportPair } from '../../shared/rpc/transport';
 import { type Sandbox, sandbox, silent } from '../git/testing/sandbox';
@@ -78,6 +78,34 @@ it('names every tool, refuses what is no call, and keeps each place as it was le
   expect(await client.call('desk.layout', { place: project.id })).toEqual({
     pages: [{ tree: tab, auto: false, focus: tab }],
     at: 0,
+  });
+}, 30_000);
+
+it('takes what was typed early as one plain line, and only a conversation the tool lists', async () => {
+  const path = join(box.dir, 'notes');
+  mkdirSync(path);
+  const project = await client.call('projects.add', { path, name: null });
+  const { id } = await client.call('desk.open', { projectId: project.id, tool: null });
+  const ends = String.fromCharCode(13);
+  const escapes = String.fromCharCode(27);
+  for (const text of ['', `a${ends}`, 'a\nb', `${escapes}[A`, 'x'.repeat(DESK_LIMITS.early + 1)]) {
+    await expect(client.call('desk.early', { id, text })).rejects.toMatchObject({
+      code: 'invalid_params',
+    });
+  }
+  await expect(client.call('desk.early', { id: 'none', text: 'a' })).rejects.toMatchObject({
+    code: 'desk.not_found',
+  });
+  await expect(
+    client.call('desk.open', { projectId: project.id, tool: 'claude', earlier: '--print' }),
+  ).rejects.toMatchObject({ code: 'desk.no_conversation' });
+  expect(await client.call('desk.earlier', { projectId: project.id, tool: 'codex' })).toEqual([]);
+  // One that runs is not one that waits to come back: it answers as it is.
+  const now = await client.call('desk.comeBack', { id });
+  expect(now.returns).toBeUndefined();
+  await client.call('desk.close', { id });
+  await expect(client.call('desk.comeBack', { id })).rejects.toMatchObject({
+    code: 'desk.not_found',
   });
 }, 30_000);
 

@@ -64,8 +64,7 @@ test('opens on itself, lists only the pages that have something, and gives the f
   await expect(dialog()).toBeVisible();
   // No field asks for the eye: the dialog has the focus, and what is typed still searches.
   await expect(dialog()).toBeFocused();
-  // A page without content is not in the navigation: no project yet, so no Code;
-  // nothing registered for the terminal.
+  // A page without content is not in the navigation: no project yet, so no Code.
   expect(await navPages()).toEqual([
     'general',
     'appearance',
@@ -76,6 +75,7 @@ test('opens on itself, lists only the pages that have something, and gives the f
     'agents',
     'apps',
     'git',
+    'terminal',
     'browser',
     'voice',
     'privacy',

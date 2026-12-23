@@ -10,6 +10,7 @@ import type {
   TerminalOutput,
 } from '../../shared/terminal';
 import { PTY_PROFILE, REFLOW_CURSOR_LINE, SHELL_MARK_OSC } from '../../shared/terminal';
+import { ESCAPES, holdKeys, writesNothing } from './early';
 import { type Launch, msysToWindows } from './integration';
 import { parseMark } from './marks';
 import { killTree } from './processes';
@@ -77,6 +78,8 @@ export interface SessionOptions {
   readonly resumeToken?: string | null;
   /** Say when it drew (`drawn`): for a program whose state is read from its screen. */
   readonly tellsDrawing?: boolean;
+  /** What is typed before its program reads is held until `letKeys` (`early.ts`). */
+  readonly holdsKeys?: boolean;
 }
 
 /** Most characters in one `output` event. */
@@ -94,9 +97,6 @@ export const STALE_PEER_MS = 10_000;
 export const RECENT_LINES = 80;
 /** A program that draws is told of at most this often. */
 export const DRAWN_MS = 250;
-/** Escape sequences: a new terminal starts with some of its own, before the program's words. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: they begin with one.
-const ESCAPES = /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\[[0-?]*[ -/]*[@-~]|.)/g;
 
 interface PeerState {
   ackSeq: number;
@@ -214,6 +214,8 @@ export class TerminalSession {
   #disposed = false;
   readonly #tellsDrawing: boolean;
   #up = false;
+  /** The line typed before its program reads; null: every key goes straight to it. */
+  #held: string | null;
   #drawnTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #exitWaiters: (() => void)[] = [];
 
@@ -247,6 +249,7 @@ export class TerminalSession {
       return true;
     });
     this.#tellsDrawing = options.tellsDrawing === true;
+    this.#held = options.holdsKeys === true ? '' : null;
     this.#term.parser.registerOscHandler(STATUS_OSC, (payload) => {
       const status = parseStatus(payload);
       if (status === 'query') this.#pty?.write(STATUS_ANSWER);
@@ -377,6 +380,7 @@ export class TerminalSession {
 
   write(data: string): void {
     if (this.#exited || this.#pty === undefined) return;
+    if (this.#held !== null && this.#holds(data)) return;
     if (this.#state === 'input' && !this.#sawExec && data.includes('\r')) {
       // The shell echoes what was typed after this write: the text is read from the screen then.
       // Only for one that does not say its commands: read halfway through the echo, it is cut.
@@ -391,6 +395,28 @@ export class TerminalSession {
     }
     if (data.includes('\r')) this.#signal({ type: 'entered' });
     this.#pty.write(data);
+  }
+
+  /**
+   * Whether a key waits for the program. Once the program shows something, whoever has written
+   * nothing yet can answer it (a question it asks before it starts); Ctrl+C always reaches it.
+   */
+  #holds(data: string): boolean {
+    if (data.includes('\u0003')) {
+      this.#held = '';
+      return false;
+    }
+    if (this.#up && (this.#held === '' || writesNothing(data))) return false;
+    this.#held = holdKeys(this.#held ?? '', data);
+    return true;
+  }
+
+  /** Its program reads: it gets the line typed before, as text at its prompt, and every key from now on. */
+  letKeys(): void {
+    const line = this.#held;
+    this.#held = null;
+    if (line === null || line === '' || this.#exited) return;
+    this.#pty?.write(this.#term.modes.bracketedPasteMode ? `\u001b[200~${line}\u001b[201~` : line);
   }
 
   /** Applies a size; repeated sizes are not sent to the shell again. */

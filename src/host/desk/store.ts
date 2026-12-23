@@ -33,6 +33,18 @@ export const deskMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    name: 'desk-returns',
+    up: `
+      ALTER TABLE desk_terminals ADD COLUMN running INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE desk_terminals ADD COLUMN at_work INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE desk_run (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        young INTEGER NOT NULL,
+        falls INTEGER NOT NULL
+      ) STRICT;
+    `,
+  },
 ];
 
 /** A terminal as it is remembered: what brings it back, never what was said in it. */
@@ -56,6 +68,10 @@ export interface Kept {
   /** The chat thread this conversation came from. */
   threadId: string | null;
   unread: boolean;
+  /** Its program runs, or did when the app closed: it comes back by itself. */
+  running: boolean;
+  /** It was in the middle of a turn when that was last written. */
+  atWork: boolean;
   readonly createdAt: number;
   activeAt: number;
   closedAt: number | null;
@@ -75,6 +91,8 @@ interface Row {
   said: number;
   thread_id: string | null;
   unread: number;
+  running: number;
+  at_work: number;
   created_at: number;
   active_at: number;
   closed_at: number | null;
@@ -96,6 +114,8 @@ function toKept(row: Row): Kept | null {
     said: row.said === 1,
     threadId: row.thread_id,
     unread: row.unread === 1,
+    running: row.running === 1,
+    atWork: row.at_work === 1,
     createdAt: row.created_at,
     activeAt: row.active_at,
     closedAt: row.closed_at,
@@ -121,12 +141,14 @@ export class DeskStore {
     this.#db
       .prepare(
         `INSERT INTO desk_terminals (id, project_id, tool, name, topic, cwd, own_copy, branch, base_ref,
-           conversation, said, thread_id, unread, created_at, active_at, closed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           conversation, said, thread_id, unread, running, at_work, created_at,
+           active_at, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, topic = excluded.topic,
            cwd = excluded.cwd, own_copy = excluded.own_copy, branch = excluded.branch,
            base_ref = excluded.base_ref, conversation = excluded.conversation,
            said = excluded.said, thread_id = excluded.thread_id, unread = excluded.unread,
+           running = excluded.running, at_work = excluded.at_work,
            active_at = excluded.active_at, closed_at = excluded.closed_at`,
       )
       .run(
@@ -143,10 +165,39 @@ export class DeskStore {
         kept.said ? 1 : 0,
         kept.threadId,
         kept.unread ? 1 : 0,
+        kept.running ? 1 : 0,
+        kept.atWork ? 1 : 0,
         kept.createdAt,
         kept.activeAt,
         kept.closedAt,
       );
+  }
+
+  /**
+   * The app has just opened. How many times in a row before this one it closed by itself within
+   * its first minute (`settled`).
+   */
+  opened(): number {
+    const before = this.#db.prepare('SELECT young, falls FROM desk_run WHERE id = 1').get() as
+      | { young: number; falls: number }
+      | undefined;
+    const falls = before?.young === 1 ? before.falls + 1 : 0;
+    this.#keepRun(1, falls);
+    return falls;
+  }
+
+  /** It is past its first minute, or it closes as it was asked to. */
+  settled(): void {
+    this.#keepRun(0, 0);
+  }
+
+  #keepRun(young: number, falls: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO desk_run (id, young, falls) VALUES (1, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET young = excluded.young, falls = excluded.falls`,
+      )
+      .run(young, falls);
   }
 
   remove(id: string): void {

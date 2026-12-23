@@ -27,6 +27,8 @@ export const terminalSettings = {
   copyOnSelect: flag(false),
   rightClickPaste: flag(true),
   bell: choice(['off', 'visual'], 'visual'),
+  /** The terminals that ran when the app closed come back by themselves, with their conversations. */
+  resumeOnOpen: flag(true),
 };
 
 export type ShellKind = 'pwsh' | 'powershell' | 'cmd' | 'gitbash' | 'wsl';
