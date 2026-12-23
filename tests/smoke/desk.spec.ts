@@ -11,9 +11,10 @@ import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 
 const view = (page: Page): Locator => page.locator('.code-view[data-view="terminals"] .desk');
 const panes = (page: Page): Locator => page.locator('.desk-pane:not([data-away])');
+/** Where the places on screen begin, from left to right. */
 const lefts = (page: Page): Promise<number[]> =>
   panes(page).evaluateAll((all) =>
-    all.map((pane) => Math.round(pane.getBoundingClientRect().left)),
+    all.map((pane) => Math.round(pane.getBoundingClientRect().left)).sort((a, b) => a - b),
   );
 
 async function nextFolder(app: ElectronApplication, folder: string): Promise<void> {
@@ -83,18 +84,23 @@ test('terminals open, stand side by side, and are there after a restart', async 
     });
 
     await test.step('the side panel takes its room from them', async () => {
-      const wide = (await panes(page).last().boundingBox())?.width ?? 0;
+      // They stand beside it: in a window of this size, one over the other.
+      const end = async (): Promise<number> => {
+        const box = await panes(page).last().boundingBox();
+        return box === null ? 0 : Math.round(box.x + box.width);
+      };
+      const stood = await lefts(page);
+      const wide = await end();
       await page.keyboard.press('Control+Alt+B');
       await expect(page.locator('.desk-panel')).toBeVisible();
-      await expect
-        .poll(async () => (await panes(page).last().boundingBox())?.width ?? 0)
-        .toBeLessThan(wide);
+      await expect.poll(end).toBeLessThan(wide - 300);
       await expect(page.locator('.desk-panel').getByRole('tab', { name: 'Files' })).toBeVisible();
       await expect(page.locator('.desk-panel').getByRole('tab', { name: 'Terminal' })).toHaveCount(
         0,
       );
       await page.keyboard.press('Control+Alt+B');
       await expect(page.locator('.desk-panel')).toHaveCount(0);
+      await expect.poll(() => lefts(page)).toEqual(stood);
     });
 
     const stood = await lefts(page);
@@ -106,7 +112,7 @@ test('terminals open, stand side by side, and are there after a restart', async 
       ({ app, page } = await launchApp({ dataDir }));
       await expect(view(page)).toBeVisible();
       await expect(panes(page)).toHaveCount(2);
-      expect(await lefts(page)).toEqual(stood);
+      await expect.poll(() => lefts(page)).toEqual(stood);
       await expect(page.locator('.desk-asleep')).toHaveCount(2);
       // The one with the keys starts with Enter.
       await page.keyboard.press('Enter');
