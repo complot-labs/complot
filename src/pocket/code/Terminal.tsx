@@ -15,6 +15,9 @@ import { pocketStrings } from '../strings';
 /** Read apart: the library that draws a terminal is a good part of the page, and most openings need none. */
 const TerminalView = lazy(() => import('./TerminalView').catch(readAgain));
 
+/** How the last one was read is how the next one opens. */
+let readsLarge = false;
+
 /** One terminal of the computer, whole width. */
 export function TerminalScreen({ id }: { readonly id: string }) {
   const terminal = useDeskData().terminals.get(id);
@@ -26,7 +29,7 @@ function Open({ terminal }: { readonly terminal: DeskTerminal }) {
   const { tools, ended } = useDeskData();
   const { projects } = useCodeData();
   const [waking, setWaking] = useState(false);
-  const [large, setLarge] = useState(false);
+  const [large, setLarge] = useState(readsLarge);
   const [small, setSmall] = useState(false);
   const { id, tool } = terminal;
   const name = tools.find((one) => one.id === tool)?.name ?? null;
@@ -66,7 +69,10 @@ function Open({ terminal }: { readonly terminal: DeskTerminal }) {
             aria-label={large ? s.fitWidth : s.readLarge}
             aria-pressed={large}
             onPointerDown={keepField}
-            onClick={() => setLarge(!large)}
+            onClick={() => {
+              readsLarge = !large;
+              setLarge(readsLarge);
+            }}
           >
             <Icon name={large ? 'zoom-out' : 'zoom-in'} size={20} />
           </button>

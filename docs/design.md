@@ -480,6 +480,17 @@ The coding tools in real terminals, arranged on the screen: one project's, or ev
 - **Keys.** A program in a terminal hears Ctrl with a letter (`overPrograms` keeps the palette and dictation). The view's own take Shift too, which no tool can hear: new terminal Ctrl+Shift+N, all terminals Ctrl+Shift+A, search Ctrl+Shift+P, find in it Ctrl+Shift+F, clear a shell Ctrl+Shift+K; the grid's are in `desk/grid/shortcuts.ts`. Those work from inside a page as well (a phone's, a browser tab's among the terminals): the page never hears them, and the keyboard is the window's again.
 - **The window's card** has no part here: the terminals are the cards, over the window's own color in the solid window and over the base in the translucent one. The empty screen stands on the card, with the background of §7.1.
 
+### 5.15 On a phone
+
+The page of the phone (`src/pocket/`) takes the window's tokens, words and parts, and a phone's own sizes (`src/pocket/styles/tokens.css`): type of 16 px, targets of 44 px, one column. Light or dark is the phone's; the accent and the language are the app's.
+
+- **Now** is the first screen: what waits for the person, the longest wait first, each answered on its own card in the tool's words; then what works, then what is done and not seen. A card that was answered says so, then gives its place back. A terminal that asks is answered inside it.
+- **Three tabs and `+`** float at the foot. A screen comes from the right over the last one and goes back by its arrow, by a drag from the left edge, which it follows, or by the phone's own way.
+- **The box stands on the keyboard**, whatever the phone does with its page (`viewport.ts`); the tool, model, effort and access are over it only while one writes.
+- **A terminal** keeps the size it has on the computer, always: it is drawn to the width of the phone, and read larger by one press. The keys a phone lacks are a row over its box. Its question has buttons only while the app knows that it asks and its choices are on the screen.
+- **The road** says one sentence and one action over the whole screen (let in by a number, not let in, removed, not reached). What was on the screen, and what was half written, are there when the computer is back.
+- Nothing of what cannot be done from a phone is drawn: an access without limits, a folder to pick, a setting.
+
 ## 6. Responsive rules
 
 Components respond to their container. The named sizes are: `xs` < 420, `sm` 420 – 560, `md` 560 – 900, `lg` ≥ 900 (container inline size). Rules:

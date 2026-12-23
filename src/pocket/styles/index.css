@@ -233,7 +233,17 @@
   .pk-waiting {
     display: grid;
     gap: 14px;
-    margin-inline: var(--pk-side);
+    margin: 24px var(--pk-gap) 0;
+    /* A list that comes at once is not announced. */
+    animation: pk-in var(--pk-fade) 200ms both;
+    & > :first-child {
+      margin-left: 4px;
+    }
+    & > .pk-waiting-card {
+      height: 148px;
+      border-radius: var(--pk-r-card);
+      background: var(--pk-card);
+    }
   }
 
   /* ── One line for what the phone can still do ── */
@@ -241,7 +251,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: 6px var(--pk-gap) 0;
+    margin: 16px var(--pk-gap) 0;
     padding: 10px 4px 10px 14px;
     border-radius: var(--pk-r-row);
     background: var(--fill-1);
@@ -666,6 +676,11 @@
     }
   }
 
+  /* Over a keyboard there is room for what is being written, and nothing else. */
+  :root[data-keys] .pk-nav {
+    display: none;
+  }
+
   /* ── A screen's head ── */
   .pk-head {
     display: flex;
@@ -954,6 +969,9 @@
     scrollbar-width: none;
     animation: pk-in var(--pk-fade) both;
     &::-webkit-scrollbar {
+      display: none;
+    }
+    &[data-away] {
       display: none;
     }
   }
@@ -1530,6 +1548,11 @@
       }
     }
   }
+  .pk-away {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+  }
   .pk-steps {
     padding: 4px var(--pk-side) 12px;
     & > h2 {
@@ -1549,7 +1572,11 @@
         display: flex;
         align-items: center;
         gap: 14px;
-        & > span {
+        & small {
+          display: block;
+          color: var(--text-2);
+        }
+        & > .pk-step {
           display: grid;
           flex: none;
           place-items: center;

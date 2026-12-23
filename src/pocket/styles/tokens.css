@@ -64,6 +64,13 @@
   --pk-box-rim: inset 0 0.5px 0 var(--pk-lip), inset 0 0 0 0.5px var(--pk-ring);
 }
 
+/* Before the page has read which of the two it is in, it has the phone's own light or dark. */
+html:not([data-motion]),
+html:not([data-motion]) body {
+  background: light-dark(#ffffff, #141414);
+  color-scheme: light dark;
+}
+
 /* The bar of a browser is already under the page: only what is left of the edge is kept. */
 :root[data-keys] {
   --pk-bottom: 8px;

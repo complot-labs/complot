@@ -25,6 +25,7 @@ const TOLD: readonly SettingKey[] = [
   'appearance.diffPalette',
   'sessions.showReasoning',
   'hosting.mergeMethod',
+  'hosting.deleteBranchOnMerge',
   'ship.defaultBranch',
   'code.lastProject',
   'code.lastProvider',

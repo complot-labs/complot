@@ -20,11 +20,17 @@ export interface RoadView {
   readonly push: Connection['push']['state'];
 }
 
+/** Before it has said its name, its address does: `studio-pc.<network>.ts.net`. */
+function addressName(): string | null {
+  const [name, ...network] = location.hostname.split('.');
+  return network.length > 1 && !/^\d+$/.test(name ?? '') ? (name ?? null) : null;
+}
+
 const read = (): RoadView => ({
   status: road.status,
   number: road.number,
   lastSeen: road.lastSeen,
-  name: road.computer.name,
+  name: road.computer.name ?? addressName(),
   push: road.push.state,
 });
 

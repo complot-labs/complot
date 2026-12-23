@@ -80,16 +80,22 @@ function HomeSteps() {
       <h2>{s.homeTitle}</h2>
       <ol>
         <li>
-          <span>
+          <span className="pk-step">
             <Icon name="upload" size={20} />
           </span>
-          {s.homeShare}
+          <span>
+            {s.homeShare}
+            <small>{s.homeShareWhere}</small>
+          </span>
         </li>
         <li>
-          <span>
+          <span className="pk-step">
             <Icon name="plus" size={20} />
           </span>
-          {s.homeAdd}
+          <span>
+            {s.homeAdd}
+            <small>{s.homeAddWhere}</small>
+          </span>
         </li>
       </ol>
     </div>

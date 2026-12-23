@@ -119,7 +119,9 @@ export const pocketStrings = defineStrings({
     dismiss: 'Dismiss',
     homeTitle: 'Add it to the Home Screen',
     homeShare: 'Press Share',
+    homeShareWhere: 'In Safari’s bar, or inside its menu',
     homeAdd: 'Then “Add to Home Screen”',
+    homeAddWhere: 'Further down the list',
     homeSafari: 'Open this page in Safari first',
   },
   es: {
@@ -240,7 +242,9 @@ export const pocketStrings = defineStrings({
     dismiss: 'Descartar',
     homeTitle: 'Agregar a la pantalla de inicio',
     homeShare: 'Tocar Compartir',
+    homeShareWhere: 'En la barra de Safari, o dentro de su menú',
     homeAdd: 'Después, «Agregar a inicio»',
+    homeAddWhere: 'Más abajo en la lista',
     homeSafari: 'Abrir antes esta página en Safari',
   },
 });

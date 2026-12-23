@@ -61,6 +61,7 @@ export function Pick({ label, icon, now, value, options, onPick }: PickProps) {
                   type="button"
                   role="option"
                   aria-selected={option.id === value}
+                  onPointerDown={keepField}
                   onClick={() => {
                     setOpen(false);
                     if (option.id !== value) onPick(option.id);
