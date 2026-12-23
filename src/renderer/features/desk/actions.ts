@@ -16,6 +16,7 @@ import { bridge } from '../../lib/bridge';
 import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { getSetting, setSetting, useSetting } from '../../lib/settings';
+import { createStore, useStore } from '../../lib/store';
 import { confirm } from '../../ui/ConfirmDialog';
 import { copyText } from '../../ui/CopyButton';
 import { toast } from '../../ui/Toast';
@@ -346,7 +347,18 @@ export async function closeLeaf(leaf: string): Promise<void> {
 
 // ------------------------------------------------------------------ chat and back
 
-const moving = new Set<string>();
+const movingStore = createStore<ReadonlySet<string>>(new Set());
+const moving = {
+  has: (id: string): boolean => movingStore.get().has(id),
+  add: (id: string): void => movingStore.set((before) => new Set(before).add(id)),
+  delete: (id: string): void =>
+    movingStore.set((before) => new Set([...before].filter((one) => one !== id))),
+};
+
+/** Its conversation is on its way from a terminal to a chat. */
+export function useMoving(id: string): boolean {
+  return useStore(movingStore).has(id);
+}
 
 /** A thread the host has just made is told of a moment after the answer that names it. */
 function threadIsHere(threadId: string): Promise<void> {

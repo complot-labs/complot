@@ -23,7 +23,7 @@ import { FindBar } from '../dock/parts/FindBar';
 import '../dock/dock.css';
 import { type FindCount, findCount } from '../terminal/find';
 import type { TerminalViewHandle, TerminalViewProps } from '../terminal/TerminalView';
-import { wake } from './actions';
+import { useMoving, wake } from './actions';
 import { filesAsText, pastedFiles } from './dropped';
 import { registerProgram } from './programs';
 import { sizeOf } from './size';
@@ -173,6 +173,7 @@ function ProgramBody({ terminal, name, session, active, shown, settled }: Progra
 
   const files = useFiles(running, view);
   const asleep = terminal.state === 'asleep';
+  const going = useMoving(terminal.id);
   const start = (): void =>
     void wake(id, sizeOf(box.current?.querySelector('.terminal-host') ?? null));
   return (
@@ -216,8 +217,8 @@ function ProgramBody({ terminal, name, session, active, shown, settled }: Progra
       )}
       {!running && (
         <div className="desk-ended">
-          <span>{name === null ? s.shellEnded : s.ended(name)}</span>
-          {asleep && (
+          <span>{going ? s.goingToChat : name === null ? s.shellEnded : s.ended(name)}</span>
+          {asleep && !going && (
             <Button size={24} data-action="wake" onClick={start}>
               {terminal.resumes ? s.resume : s.start}
             </Button>

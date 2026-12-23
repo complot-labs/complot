@@ -541,7 +541,11 @@ function ThoughtText({ item }: { readonly item: ReasoningItem }) {
 function thoughtLine(node: WorkNode): { readonly line?: string } {
   const { item } = node;
   if (item.kind !== 'reasoning' || item.streaming) return {};
-  const first = item.text.trim().split('\n')[0]?.trim() ?? '';
+  // Some models write it as a heading of its own: its marks are not words.
+  const first = (item.text.trim().split('\n')[0]?.trim() ?? '').replace(
+    /^(?:#+\s+)?\*\*(.+)\*\*$/,
+    '$1',
+  );
   return first === '' ? {} : { line: first };
 }
 

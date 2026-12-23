@@ -131,6 +131,7 @@ export class World {
         waitingFor: (what) => `Waiting for you: ${what}`,
         openInTerminal: 'open in a terminal',
         wentToTerminal: 'went to a terminal',
+        cameFromTerminal: 'came from a terminal',
       }),
       terminal: this.terminal,
       sessions: {
