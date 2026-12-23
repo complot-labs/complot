@@ -75,30 +75,53 @@ describe('the way in', () => {
     for (const secret of [key, code, ticket]) expect(kept).not.toContain(secret);
   });
 
-  it('takes a code once, and turns a second phone down while the first waits', async () => {
+  it('asks anew, with another number, when its code is opened a second time', async () => {
     const way = await open();
     const code = await way.code();
-    const at = (address: string) => ({ 'x-forwarded-for': address });
-    const pair = (address: string, body: object = { code }) =>
-      ask(way.port, DOOR.pair, { headers: at(address), body });
+    const pair = async (address: string, body: object = { code }) => {
+      const headers = { 'x-forwarded-for': address };
+      const { status, body: said } = await ask(way.port, DOOR.pair, { headers, body });
+      return { status, ...(JSON.parse(said) as { number?: string; ticket?: string }) };
+    };
+    const wait = (ticket?: string) => ask(way.port, DOOR.wait, { body: { ticket } });
+    const asked = async () => (await way.window.call('pocket.state')).asking;
     const first = await pair('100.64.0.7');
     expect(first.status).toBe(200);
-    expect((await pair('100.64.0.8')).status).toBe(403);
-    const other = { ...at('100.64.0.7'), 'user-agent': ANDROID };
-    expect((await ask(way.port, DOOR.pair, { headers: other, body: { code } })).status).toBe(403);
-    // Another code of the same box waits its turn as well.
+    const one = await asked();
+    const waits = wait(first.ticket);
+    // Another code of the same box waits its turn.
     expect((await pair('100.64.0.9', { code: await way.code() })).status).toBe(403);
-    // The same phone read its page again: one question, and the page before no longer hears it.
-    const again = await pair('100.64.0.7');
-    const said = [first, again].map(({ body }) => JSON.parse(body) as Record<string, string>);
-    expect(said[1]?.number).toBe(said[0]?.number);
-    const { asking } = await way.window.call('pocket.state');
-    await way.window.call('pocket.answer', { id: asking?.id ?? '', letIn: true });
-    const wait = (ticket?: string) => ask(way.port, DOOR.wait, { body: { ticket } });
-    expect((await wait(said[0]?.ticket)).status).toBe(403);
-    expect((await wait(said[1]?.ticket)).body).toContain('"in"');
+    // Someone else who saw the QR, by an address of the other kind.
+    const second = await pair('fd7a:115c:a1e0::8');
+    expect(second.status).toBe(200);
+    expect(second.number).not.toBe(first.number);
+    const two = await asked();
+    expect(two).toMatchObject({ number: second.number });
+    expect(two?.id).not.toBe(one?.id);
+    // Who had the question hears no, and a yes on its way to it lets nobody in.
+    expect((await waits).status).toBe(403);
+    await way.window.call('pocket.answer', { id: one?.id ?? '', letIn: true }).catch(() => {});
+    expect((await way.window.call('pocket.state')).phones).toEqual([]);
+    expect(await asked()).toEqual(two);
+    // The same phone reads its page again: anew as well.
+    const third = await pair('fd7a:115c:a1e0::8');
+    expect(third.number).not.toBe(second.number);
+    await way.window.call('pocket.answer', { id: (await asked())?.id ?? '', letIn: true });
+    expect((await wait(second.ticket)).status).toBe(403);
+    expect((await wait(third.ticket)).body).toContain('"in"');
     // Once in, the code is over for that phone too.
-    expect((await pair('100.64.0.7')).status).toBe(403);
+    expect((await pair('fd7a:115c:a1e0::8')).status).toBe(403);
+  });
+
+  it('does not ask for ever: one code is opened a few times while it waits', async () => {
+    const way = await open();
+    const code = await way.code();
+    const said: number[] = [];
+    for (let at = 0; at < 6; at++) {
+      const headers = { 'x-forwarded-for': `100.64.0.${at}` };
+      said.push((await ask(way.port, DOOR.pair, { headers, body: { code } })).status);
+    }
+    expect(said).toEqual([200, 200, 200, 200, 200, 403]);
   });
 
   it('keeps a code good beside a newer one, and ends all of it when the box closes', async () => {
@@ -168,20 +191,19 @@ describe('the way in', () => {
     expect((await ask(way.port, DOOR.pair, { body: { code } })).status).toBe(200);
   });
 
-  it('throws the code away when many places try', async () => {
+  it('reads nobody twice once many places were wrong, and always the phone that never was', async () => {
     const way = await open();
     const code = await way.code();
+    const from = (address: string) => ({ 'x-forwarded-for': address });
+    const tried = (address: string, body: object) =>
+      ask(way.port, DOOR.pair, { headers: from(address), body });
+    // Any program of this computer can write whichever address it likes there.
     await Promise.all(
-      Array.from({ length: 30 }, (_, at) =>
-        ask(way.port, DOOR.pair, {
-          headers: { 'x-forwarded-for': `100.64.1.${at}` },
-          body: { code: wrongCode },
-        }),
-      ),
+      Array.from({ length: 30 }, (_, at) => tried(`100.64.1.${at}`, { code: wrongCode })),
     );
-    const headers = { 'x-forwarded-for': '100.64.2.1' };
-    expect((await ask(way.port, DOOR.pair, { headers, body: { code } })).status).toBe(403);
-    expect(way.logged.some((line) => line.includes('too many wrong codes'))).toBe(true);
+    expect(way.logged.filter((line) => line.includes('too many wrong codes'))).toHaveLength(1);
+    expect((await tried('100.64.1.4', { code })).status).toBe(403);
+    expect((await tried('100.64.2.1', { code })).status).toBe(200);
   });
 
   it('pairs five at most, and one that is removed is out at once', async () => {
@@ -402,18 +424,24 @@ describe('the server itself', () => {
     phone.socket.terminate();
   });
 
-  it('serves nobody once the address is open to the internet', async () => {
+  it('answers nothing that says it came from the internet, and ends no phone for it', async () => {
     const way = await open();
     const phone = await way.phone();
-    // Said by who does not know the address, it says nothing.
-    const strange = { host: 'evil.example', 'tailscale-funnel-request': '?1' };
-    expect((await ask(way.port, '/', { headers: strange })).status).toBe(421);
-    expect((await way.window.call('pocket.state')).road?.step).toBe('ready');
     const headers = { 'tailscale-funnel-request': '?1' };
     expect((await ask(way.port, '/', { headers })).status).toBe(421);
-    expect(await phone.ended()).toBe(4003);
-    expect((await way.window.call('pocket.state')).road?.step).toBe('public');
-    expect((await ask(way.port, '/')).status).toBe(421);
+    expect((await ask(way.port, DOOR.me, { headers })).status).toBe(421);
+    expect(await phone.call('pocket.look')).toBeTruthy();
+    expect(phone.closed).toBeNull();
+  });
+
+  it('gives its manifest to its own page alone', async () => {
+    const way = await open();
+    const cookie = await way.pair();
+    const read = async (headers: Record<string, string>) =>
+      (await ask(way.port, '/manifest.webmanifest', { headers: { cookie, ...headers } })).status;
+    expect(await read({ 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'manifest' })).toBe(200);
+    expect(await read({ 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'manifest' })).toBe(403);
+    expect(await read({ origin: 'https://evil.example' })).toBe(403);
   });
 
   it('keeps a picture by what it holds, and refuses what is not one', async () => {

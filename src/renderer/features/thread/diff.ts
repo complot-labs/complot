@@ -37,6 +37,7 @@ export function parsePatch(patch: string): DiffHunk[] {
   // Lines the hunk header still promises on each side.
   let oldLeft = 0;
   let newLeft = 0;
+  let placed = true;
   const close = (): void => {
     if (lines !== null) markWords(lines);
   };
@@ -49,6 +50,8 @@ export function parsePatch(patch: string): DiffHunk[] {
       newNo = Number(head[3]);
       oldLeft = head[2] === undefined ? 1 : Number(head[2]);
       newLeft = head[4] === undefined ? 1 : Number(head[4]);
+      // A change whose place in the file is not known (`-0,3 +0,4`): it has no numbers.
+      placed = !(oldNo === 0 && newNo === 0 && oldLeft + newLeft > 0);
       lines = [];
       hunks.push({ context: head[5] ?? '', lines });
       continue;
@@ -57,14 +60,20 @@ export function parsePatch(patch: string): DiffHunk[] {
     const sign = line.charAt(0);
     const text = line.slice(1);
     if (sign === '+') {
-      lines.push({ type: 'add', oldNo: null, newNo: newNo++, text, marks: [] });
+      lines.push({ type: 'add', oldNo: null, newNo: placed ? newNo++ : null, text, marks: [] });
       newLeft--;
     } else if (sign === '-') {
-      lines.push({ type: 'del', oldNo: oldNo++, newNo: null, text, marks: [] });
+      lines.push({ type: 'del', oldNo: placed ? oldNo++ : null, newNo: null, text, marks: [] });
       oldLeft--;
     } else if (sign === ' ' || (line === '' && oldLeft > 0 && newLeft > 0)) {
       // An unchanged empty line may have lost its leading space on the way.
-      lines.push({ type: 'ctx', oldNo: oldNo++, newNo: newNo++, text, marks: [] });
+      lines.push({
+        type: 'ctx',
+        oldNo: placed ? oldNo++ : null,
+        newNo: placed ? newNo++ : null,
+        text,
+        marks: [],
+      });
       oldLeft--;
       newLeft--;
     }

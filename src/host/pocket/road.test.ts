@@ -169,6 +169,21 @@ describe('the road', () => {
     expect(served).toBeNull();
   });
 
+  it('takes it back at a quit, also while something runs, and serves nothing after', async () => {
+    set(running);
+    await road.look(4100);
+    const { serve } = state();
+    // One more look on its way, for another port: what it would make is not made.
+    const look = road.look(4200);
+    await road.end();
+    expect((await look).step).not.toBe('ready');
+    expect(serve).toEqual(ours());
+    expect(state().serve).toEqual({});
+    expect(served).toBeNull();
+    expect((await road.look(4100)).step).toBe('failed');
+    expect(state().serve).toEqual({});
+  });
+
   it('leaves what is served there already alone, and takes the next port', async () => {
     const other = {
       TCP: { 443: { HTTPS: true } },

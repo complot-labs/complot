@@ -46,9 +46,11 @@ export interface VisitOptions {
 /** A control as it stands with given values. */
 interface Standing {
   readonly id: string;
+  readonly role: SessionControl['role'];
   readonly options: SessionControl['options'];
   readonly at: string;
-  readonly risk: SessionControl['options'][number]['risk'] | undefined;
+  /** The option of that value; undefined: it is on no list. */
+  readonly option: SessionControl['options'][number] | undefined;
 }
 
 /** What a person may type or paste into terminals in ten seconds. */
@@ -191,32 +193,42 @@ export class Visit {
     wanted: Readonly<Record<string, string>>,
     current: Readonly<Record<string, string>> | null,
   ): Promise<void> {
-    if (Object.keys(wanted).length === 0) return;
     const base =
       current ??
       ((await this.#o.run('sessions.defaults', { providerId })) as Record<string, string>);
+    const changed = Object.entries(wanted).filter(([id, value]) => base[id] !== value);
+    if (changed.length === 0) return;
     const listOf = async (values: Readonly<Record<string, string>>): Promise<Standing[]> =>
       ((await this.#o.run('sessions.controls', { providerId, values })) as SessionControl[]).map(
-        ({ id, options, value }) => {
+        ({ id, role, options, value }) => {
           const at = values[id] ?? value;
-          return { id, options, at, risk: options.find((option) => option.id === at)?.risk };
+          return { id, role, options, at, option: options.find((option) => option.id === at) };
         },
       );
     const after = await listOf({ ...base, ...wanted });
-    for (const [id, value] of Object.entries(wanted)) {
-      if (base[id] === value) continue;
+    // Not known is never taken for harmless: a list still being read, a mode the app never met.
+    // What may be asked of the tool, and what the thread would then stand at, are both held to it.
+    const known =
+      after.some(({ role }) => role === 'access') &&
+      after.every(({ role, option }) =>
+        option === undefined ? role !== 'access' : option.riskUnknown !== true,
+      );
+    if (!known) {
+      throw new RpcError('pocket.not_known', 'What it may do without asking is not known yet');
+    }
+    for (const [id, value] of changed) {
       const control = after.find((one) => one.id === id);
       if (!control?.options.some((option) => option.id === value)) {
         refuse('That is not one of its choices');
       }
     }
-    const free = after.filter(({ risk }) => risk === 'unrestricted');
+    const free = after.filter(({ option }) => option?.risk === 'unrestricted');
     if (free.length === 0) return;
     // What the computer gave stays; the same word is no reason, if it means more than it did.
     const before = await listOf(base);
     for (const { id, at } of free) {
       const was = before.find((one) => one.id === id);
-      if (was?.at !== at || was.risk !== 'unrestricted') {
+      if (was?.at !== at || was.option?.risk !== 'unrestricted') {
         throw new RpcError('pocket.unrestricted', 'That is only given at the computer');
       }
     }
