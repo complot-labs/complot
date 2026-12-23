@@ -46,6 +46,8 @@ export default defineConfig(({ mode }) => {
     root: import.meta.dirname,
     out,
     extra: resolve(import.meta.dirname, 'resources/licenses'),
+    // The reset and the utilities of the window's stylesheet.
+    always: ['tailwindcss'],
   });
   return {
     main: {
@@ -86,6 +88,7 @@ export default defineConfig(({ mode }) => {
         // The page a paired phone opens: built after the window, from the same code.
         pocketPage({ root: import.meta.dirname, out, dev: mode !== 'package' }),
       ],
+      worker: { plugins: () => [notices.plugin('worker')] },
       define: {
         'import.meta.env.COMPLOT_DEV_PAGES': JSON.stringify(mode !== 'package'),
         'import.meta.env.COMPLOT_VERSION': JSON.stringify(version),

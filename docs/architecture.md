@@ -121,7 +121,8 @@ How its plans stand goes behind the chief's next message when it changed (`GoalR
 | `pnpm smoke` | Builds, then drives the real app with Playwright on a temp data folder; prints idle memory per process (also `test-results/memory.json`) |
 | `pnpm shot -- --out x.png [--route "/#/dev/gallery"] [--theme dark\|light] [--material none\|mica\|acrylic] [--language en\|es] [--width 1280 --height 800] [--frame] [--no-build] [--keep]` | Builds and screenshots the real app on a temp data folder. `--frame` captures the window from the screen, with native caption buttons and material. |
 | `pnpm package` | Release build (`--mode package`: dev pages and the demo tool compiled out) and NSIS installer in `dist/` (unsigned, publishes nothing). Installs per person as `ComplotDesktop.exe` in `%LOCALAPPDATA%\Programs\complot-desktop`, Start menu › Complot › Complot, no desktop shortcut; the window, tray and Settings still say Complot. `dist/installer-identity.txt` lists, at compile time, every folder, shortcut and registry key the installer will use |
-| `pnpm package:check [-- --no-run] [-- --keep]` | Never runs the installer. Reads `dist/` (those names against another program's, sizes, the ten largest files, what must not ship, notices, fuses, archive integrity), then starts `dist/win-unpacked` on a temp data folder with no coding tool and walks it: welcome, both sections, a PowerShell, files, a browser tab, the speech engine, About, close to tray, a second start, quit, memory at rest. `COMPLOT_CHECK_MODELS=<a speech-models folder>` lets it transcribe with a model already on disk |
+| `pnpm package:check [--no-run] [--update] [--keep]` | Never runs the installer. Reads `dist/` (those names against another program's, sizes, the ten largest files, what must not ship, notices, fuses, archive integrity), then starts `dist/win-unpacked` on a temp data folder with no coding tool and walks it: welcome, both sections, a PowerShell, files, a browser tab, the speech engine, About, close to tray, a second start, quit, memory at rest. `COMPLOT_CHECK_MODELS=<a speech-models folder>` lets it transcribe with a model already on disk. `--update` adds a whole update of a copy of the app, with stand-ins of the releases and of the installer |
+| `pnpm release <version> [--dry-run]` | Packages, checks and publishes a version, after asking: [releasing.md](releasing.md) |
 
 - Dev pages: `#/dev/<id>`, registered in `src/renderer/dev/pages.ts`, present in every build except the release package.
 - Test hooks (ignored by packaged builds): `COMPLOT_TEST_SETTINGS='{"appearance.theme":"light"}'` seeds settings through validation; `COMPLOT_TEST_BUSY=2` starts the host with two busy holds. `COMPLOT_LOG_LEVEL=debug` adds debug lines.
@@ -136,6 +137,18 @@ The `work` domain (`src/host/work/`, `src/shared/work.ts`) reads what the `code`
 - **Finding words** (`find.ts`): no index; the database is asked conversation by conversation, the latest first, and the host goes on in between.
 
 Where many worktrees stand costs two calls of git per repository, asked only while the board is on screen, and for the thread on screen when its commit changes.
+
+## Updates of the app
+
+A release build looks for a newer version of itself in the releases of its repository (`src/main/updates/`). The address is one line of `.env.package`, which only `--mode package` reads; `MAIN_VITE_UPDATE_FEED` in the environment wins over it (another address, or `none`). Every other build has no feed: nothing runs and no update control exists.
+
+- **What a release holds.** `latest.yml` (version, file name, SHA-512, size; `scripts/feed-file.ts`), the installer, and its SHA-256 for people. The app asks for `releases/latest/download/latest.yml` and follows the redirects; the installer is taken from the same place, never from an address the file names.
+- **When.** 30 s after the start, then every four hours. An address with nothing there (404: a private repository, or no release) is one line in the log, asked again a day later or at the next start. Until it has answered with a release once, the state is `none` and nothing of updates is on screen (`kept.ts`, `update-feed.json` in the data folder); the day it answers, the controls appear by themselves.
+- **What is said.** Up to date, downloading and ready in Settings › About; the download and then **Update** in the title bar. A check the app made by itself and could not finish reading changes nothing on screen; one the person asked for says why. A download that failed or did not match its checksum is said in Settings alone, the file removed.
+- **Installing.** Only on the person's press, after the question when something is running: the host stops, the installer starts silent and detached (`--updated /S --force-run`), the app leaves, and the installer opens the new version on the same data.
+- **What it rests on.** The installer is not signed: what the app trusts is the https address of the repository, and the checksum published there.
+
+Tests: `updater.test.ts` follows all of it against a stand-in of the releases (`scripts/lib/standin-releases.ts`), redirects included. `pnpm package:check --update` follows it with the installable app itself: it asks for its real address, which Chromium's own switches send to the stand-in, and a small program takes the installer's place, because the real one writes to the person's own app folder and registry. How a version is published: [releasing.md](releasing.md).
 
 ## Budget
 

@@ -6,7 +6,7 @@
  * version through its signed-in client, then starts a hidden PowerShell that runs the maker's
  * update script (`irm 'https://cursor.com/install?win32=true&update=true…' | iex`) with all of
  * its output thrown away. A failure there reaches the app as one line ("Installation failed:
- * PowerShell exited with code 1") and nothing says how far the download got. The owner's update
+ * PowerShell exited with code 1") and nothing says how far the download got. One update
  * on 2026-12-14 ended inside the first step, before any download (the Windows PowerShell log
  * shows no install script started), and the tool's own record of why was gone by the time it was
  * looked for.

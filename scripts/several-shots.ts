@@ -1,5 +1,5 @@
 /**
- * One request on several tools, in the real built app and the owner's look
+ * One request on several tools, in the real built app and a large window
  * (1920 × 1032, dark, Translucent, warm accent), with the scripted tool and
  * two stand-ins: the message box with two tools added, the group in the
  * sidebar while its runs work, the compare screen with nothing to keep yet and

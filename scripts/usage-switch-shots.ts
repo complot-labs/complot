@@ -8,12 +8,11 @@
  * foot, each with its ring and its popover. Dark in English and light in
  * Spanish, 1280×800 and 720×600, with an `index.txt` beside them.
  *
- * Runs only inside a heavy-work slot this lane holds, and builds nothing: run
- * `pnpm build` first.
+ * Builds nothing: run `pnpm build` first.
  *
  *   node scripts/usage-switch-shots.ts --out <folder>
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -31,22 +30,6 @@ if (values.out === undefined) {
 }
 const OUT = resolve(values.out);
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
-
-// The shared machine has two heavy-work slots, taken by their queue (`heavy.queue`): this script
-// runs only inside one this lane already holds, and never takes one itself.
-const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
-const LANE = 'usage-real';
-const slotText = (file: string): string => {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-};
-if (!SLOTS.some((file) => slotText(file).startsWith(LANE))) {
-  log('Run inside a heavy-work slot this lane holds (heavy.lock or heavy-b.lock).');
-  process.exit(3);
-}
 
 const load = (): string =>
   `${cpus().length} cores, ${Math.round(freemem() / 2 ** 20)} of ${Math.round(totalmem() / 2 ** 20)} MB free`;

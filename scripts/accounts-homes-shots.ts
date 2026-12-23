@@ -8,11 +8,11 @@
  * with each account, its plan and its own usage. Dark in English at 1280×800 and light in
  * Spanish at 720×600, with an `index.txt` beside them. Every address is invented.
  *
- * Runs only inside a heavy-work slot this lane holds, and builds nothing: run `pnpm build` first.
+ * Builds nothing: run `pnpm build` first.
  *
  *   node scripts/accounts-homes-shots.ts --out <folder>
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
@@ -29,21 +29,6 @@ if (values.out === undefined) {
 }
 const OUT = resolve(values.out);
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
-
-// Runs only inside a heavy-work slot this lane already holds, and never takes one itself.
-const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
-const LANE = 'acc-share';
-const slotText = (file: string): string => {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-};
-if (!SLOTS.some((file) => slotText(file).startsWith(LANE))) {
-  log('Run inside a heavy-work slot this lane holds (heavy.lock or heavy-b.lock).');
-  process.exit(3);
-}
 
 mkdirSync(OUT, { recursive: true });
 const STAND_IN = join(ROOT, 'scripts', 'lib', 'standin-signin.mjs');

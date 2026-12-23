@@ -1,7 +1,7 @@
 /**
  * The message pill in the real built app, with the scripted tool standing in for Claude Code
  * and a real conversation behind it: the whole window and the pill near, for every state it has.
- * The first look is the owner's (1920 × 1032, dark, Translucent, a warm accent with the
+ * The first look is a large window (1920 × 1032, dark, Translucent, a warm accent with the
  * background in the accent); `solid` is the same in the solid window, `light` in the light
  * mode, `plain` with the material off (the solid window, no glass).
  *

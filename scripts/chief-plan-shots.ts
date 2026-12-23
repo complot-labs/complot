@@ -11,7 +11,7 @@
  * The person writes one plain sentence; the demo tool plays it as the chief's call
  * (`COMPLOT_TEST_DEMO_CALLS`), and plays each task as its owner's turn. The projects are two
  * scratch repositories made under --scratch, with a check of their own that takes seconds; no
- * remote exists, nothing is pushed. The look is the owner's: Translucent, a warm accent.
+ * remote exists, nothing is pushed. The look: Translucent, a warm accent.
  * Exits with 1 when a step does not come, with a picture of where it stopped.
  */
 import { execFileSync } from 'node:child_process';

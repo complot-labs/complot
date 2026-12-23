@@ -1,6 +1,6 @@
 /**
  * The agent's pointer, seen with a real tool in the real built app: OpenCode on a free model,
- * in a scratch home (every home variable moved), in the owner's look (1920 × 1032, dark,
+ * in a scratch home (every home variable moved), in a large window (1920 × 1032, dark,
  * translucent, a warm custom accent with the background's colour set to it). An agent with its
  * browser on (`pointerTestHook`) opens a stand-in page served on 127.0.0.1 under a made-up name,
  * reads it, presses its button and types into its field, while its page is open large; then
@@ -304,7 +304,7 @@ const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 const spent = (turn: number, prompt: string): void =>
   appendFileSync(
     ledger,
-    `${JSON.stringify({ at: new Date().toISOString(), section: 'agents', lane: 't13-pointer', tool: 'opencode', model: values.model, step: `pointer ${turn}`, prompt, turns: 1 })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), section: 'agents', tool: 'opencode', model: values.model, step: `pointer ${turn}`, prompt, turns: 1 })}\n`,
   );
 const turnDone = (n: number) =>
   until(`turn ${n} to end`, () => ((record().turns?.length ?? 0) >= n ? true : null), 300_000);

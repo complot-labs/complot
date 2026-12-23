@@ -1,6 +1,6 @@
 /**
  * Codex's Persistent in the effort box of the model picker, in the real built app in the
- * owner's look (1920 × 1032, dark, Translucent, warm accent): a Codex model that has the mode,
+ * large window (1920 × 1032, dark, Translucent, warm accent): a Codex model that has the mode,
  * off and on, the chip at rest while it is on, a Codex model without it, and another tool.
  *
  *   node scripts/persistent-shots.ts --out <folder> [--language en|es] [--no-build]

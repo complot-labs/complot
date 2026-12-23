@@ -1,0 +1,15 @@
+name: An idea
+description: Something Complot should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The need first. How would it help in your work?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How you picture it

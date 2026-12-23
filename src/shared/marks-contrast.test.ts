@@ -12,7 +12,7 @@ import { type ThemeName, tokensFor } from '../renderer/styles/token-contrast';
  * sit on: the four layers, a hovered and a selected row on each, every weight of glass over
  * every layer, in both modes and at every step of Appearance → Contrast.
  *
- * Where a maker's own color does not, the color is not tinted (the owner's decision: the makers'
+ * Where a maker's own color does not, the color is not tinted (decided: the makers'
  * exact colors stand): the shortfall is written down here with its lowest reading and reported, and the test fails if it gets worse, if it is
  * fixed without being struck from this list, or if a new one appears.
  * `node scripts/mark-contrast.ts --all` prints every surface.

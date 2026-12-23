@@ -280,7 +280,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | New team (the teams that are ready to start, and the window they are in) | Nuevo equipo | Plantillas |
 | Chat / Terminals (the two views of Code) | Chat / Terminales | Conversaciones; Consolas |
 | New terminal; All terminals; Search terminals | Nueva terminal; Todas las terminales; Buscar terminales | Nuevo terminal |
-| What are we running in Morfy? (the empty screen of Terminals) | ¿Qué ejecutamos en Morfy? | ¿Qué corremos en Morfy? |
+| What are we running in Storefront? (the empty screen of Terminals) | ¿Qué ejecutamos en Storefront? | ¿Qué corremos en Storefront? |
 | Install Pi (a tool that is missing, among those that are here) | Instalar Pi | Pi (no instalado) |
 | Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
 | Phone (the page of Settings that lets one in); Connect a phone; Remove | Teléfono; Conectar un teléfono; Quitar | Móvil; Emparejar; Vincular |
@@ -297,7 +297,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Continue as chat / Continue in a terminal (the same conversation, in the other view) | Continuar como chat / Continuar en una terminal | Convertir en chat |
 | Even out (terminals of one size again) | Igualar tamaños | Reorganizar |
 | Add to the terminal; Drop to add its path | Agregar a la terminal; Soltar para agregar la ruta | |
-| What are we building in Morfy? (a new thread's question, naming the chosen project) | ¿Qué construimos en Morfy? | ¿Qué estamos construyendo en Morfy? |
+| What are we building in Storefront? (a new thread's question, naming the chosen project) | ¿Qué construimos en Storefront? | ¿Qué estamos construyendo en Storefront? |
 | Where do we start? (the question of a new thread without a project) | ¿Por dónde empezamos? | ¿En qué te ayudo? |
 | At a time / When something happens | A una hora / Cuando pase algo | |
 | No limit | Sin límite | Ilimitado |

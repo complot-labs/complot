@@ -37,7 +37,7 @@ const { FakeGitHub } = await import('../src/host/hosting/testing/fake-github.ts'
 const { values } = parseArgs({
   options: {
     theme: { type: 'string', default: 'dark' },
-    out: { type: 'string', default: 'D:/Complot/research/shots/ship' },
+    out: { type: 'string', default: join(ROOT, '.tmp', 'ship-shots') },
     only: { type: 'string', default: 'main,default,failures,hands,perf,real' },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },

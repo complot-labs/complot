@@ -1,7 +1,7 @@
 /**
  * A Code thread's agent and the pages of its side panel, seen with a real tool in the real built
- * app: OpenCode on a free model, in a scratch home (every home variable moved), in the owner's
- * look (1920 × 1032, dark, translucent, a warm custom accent with the background's colour set
+ * app: OpenCode on a free model, in a scratch home (every home variable moved), in a large
+ * window (1920 × 1032, dark, translucent, a warm custom accent with the background's colour set
  * to it). For each of OpenCode's access modes a thread with no project is made
  * (`COMPLOT_TEST_PANEL`); its side panel opens a stand-in page served on 127.0.0.1 under a
  * made-up name (a heading, a console error, an uncaught error, a missing picture, a button).
@@ -247,7 +247,7 @@ const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 const spent = (step: string, prompt: string): void =>
   appendFileSync(
     ledger,
-    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', lane: 't15-eyes', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
   );
 
 const cards = () => page.locator('.th-request');

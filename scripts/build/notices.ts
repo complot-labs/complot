@@ -3,7 +3,7 @@
  *
  * Each of the three builds (main, preload, renderer) reports the packages
  * whose code ended up in its output (a module that left at least one byte in
- * a chunk, or a file it emitted, such as a font), and the packages it leaves
+ * a chunk or in a worker's, or a file it emitted, such as a font), and the packages it leaves
  * outside the bundle to load at run time (`node-pty`, the speech engine).
  * The packages the speech step copies into `out/node_modules` are read from
  * there, as they ship. The renderer build runs last (electron-vite builds
@@ -51,6 +51,35 @@ interface Manifest {
   readonly version?: string;
   readonly license?: string | { readonly type?: string };
   readonly licenses?: readonly { readonly type?: string }[];
+  readonly repository?: string | { readonly url?: string };
+}
+
+/** The repository a package says it comes from, without the folder inside it; '' when it says none. */
+export function sourceOf(repository: Manifest['repository']): string {
+  const url = typeof repository === 'string' ? repository : (repository?.url ?? '');
+  const parts = /github\.com[/:]([^/]+)\/([^/#]+)/.exec(url);
+  return parts === null ? '' : `${parts[1]}/${parts[2]?.replace(/\.git$/, '')}`.toLowerCase();
+}
+
+/**
+ * Packages that ship as several from one repository often keep the license in one of them: one
+ * with no text of its own takes that of a sibling under the same license.
+ */
+export function shareTexts(
+  packages: readonly NoticePackage[],
+  sources: ReadonlyMap<string, string>,
+): NoticePackage[] {
+  return packages.map((one) => {
+    const source = sources.get(one.name) ?? '';
+    if (one.texts.length > 0 || source === '') return one;
+    const sibling = packages.find(
+      (other) =>
+        other.texts.length > 0 &&
+        other.license === one.license &&
+        sources.get(other.name) === source,
+    );
+    return sibling === undefined ? one : { ...one, texts: sibling.texts };
+  });
 }
 
 /** The folder of the package a module path sits in, or `null` for the app's own code. */
@@ -124,7 +153,7 @@ export function noticeTexts(folder: string): NoticeText[] {
   return texts;
 }
 
-function readPackage(folder: string): NoticePackage | null {
+function readPackage(folder: string): (NoticePackage & { readonly source: string }) | null {
   let manifest: Manifest;
   try {
     manifest = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Manifest;
@@ -137,6 +166,7 @@ function readPackage(folder: string): NoticePackage | null {
     version: manifest.version ?? '',
     license: licenseOf(manifest),
     texts: noticeTexts(folder),
+    source: sourceOf(manifest.repository),
   };
 }
 
@@ -191,6 +221,8 @@ export interface NoticesOptions {
   readonly out: string;
   /** Files of notices that belong to no package (fonts, speech models). */
   readonly extra: string;
+  /** Packages whose text ships without a module of theirs in a chunk (a stylesheet). */
+  readonly always?: readonly string[];
 }
 
 export interface NoticesPlugin {
@@ -202,10 +234,11 @@ export interface NoticesPlugin {
 
 /**
  * One collector for the three builds: `plugin('main')`, `plugin('preload')`,
- * `plugin('renderer')`. The renderer's writes the file.
+ * `plugin('renderer')`, and `plugin('worker')` for the window's workers, which
+ * are bundled on their own. The renderer's writes the file.
  */
 export function thirdPartyNotices(options: NoticesOptions): {
-  plugin(target: 'main' | 'preload' | 'renderer'): NoticesPlugin;
+  plugin(target: 'main' | 'preload' | 'renderer' | 'worker'): NoticesPlugin;
 } {
   const folders = new Set<string>();
   const externals = new Set<string>();
@@ -234,14 +267,18 @@ export function thirdPartyNotices(options: NoticesOptions): {
 
   const write = (): void => {
     const byName = new Map<string, NoticePackage>();
+    const sources = new Map<string, string>();
     const add = (folder: string): void => {
       const found = readPackage(folder);
-      if (found !== null && !byName.has(found.name)) byName.set(found.name, found);
+      if (found === null || byName.has(found.name)) return;
+      const { source, ...notice } = found;
+      byName.set(found.name, notice);
+      sources.set(found.name, source);
     };
     // The copies that ship first: they are what the person gets.
     for (const folder of installedIn(join(options.out, 'node_modules'))) add(folder);
     for (const folder of folders) add(folder);
-    for (const name of externals) {
+    for (const name of [...externals, ...(options.always ?? [])]) {
       const folder = findInstalled(name, options.root);
       if (folder !== null) add(folder);
     }
@@ -263,7 +300,9 @@ export function thirdPartyNotices(options: NoticesOptions): {
     if (existsSync(options.extra)) walk(options.extra);
     other.push({ file: 'microsoft-c-runtime', text: RUNTIME_NOTICE });
     const file: NoticesFile = {
-      packages: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      packages: shareTexts([...byName.values()], sources).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
       other,
     };
     writeFileSync(join(options.out, 'renderer', NOTICES_FILE), JSON.stringify(file));

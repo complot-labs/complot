@@ -18,7 +18,7 @@ import {
 } from './definition';
 import { drawGlyph, drawTileIcon, markCoverage } from './raster';
 
-/** The paths of the approved drawings, as the owner saw them: the 24 box and the 16 px drawing. */
+/** The paths of the approved drawings: the 24 box and the 16 px drawing. */
 const APPROVED_24 =
   'M2 7A5 5 0 0 1 7 2L17 2A5 5 0 0 1 22 7L22 9A1 1 0 0 1 21 10L12 10A2 2 0 0 0 10 12L10 21A1 1 0 0 1 9 22L7 22A5 5 0 0 1 2 17Z' +
   'M11.9 17A5.1 5.1 0 1 0 22.1 17A5.1 5.1 0 1 0 11.9 17Z';

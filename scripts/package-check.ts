@@ -11,9 +11,14 @@
  *      a temporary data folder and no coding tool: the window, the host, both
  *      sections, a real PowerShell in the side panel, the files tree and the
  *      viewer, a browser tab on a page served here, the speech engine, close
- *      to the tray, a second start, the tray's menu, start time and memory.
+ *      to the tray, a second start, the tray's menu, start time and memory;
+ *   4. update (`--update`): a copy of the unpacked app follows a whole update
+ *      from a stand-in of the releases it was built to look at: nothing while
+ *      they are private, a wrong checksum refused, then the newer version
+ *      downloaded, put in its place by a stand-in of the installer and opened
+ *      on the same data. It packs the build once more, as that newer version.
  *
- *   node scripts/package-check.ts [--no-run] [--keep] [--identity <file>] [--app <folder>]
+ *   node scripts/package-check.ts [--no-run] [--update] [--keep] [--identity <file>] [--app <folder>]
  *
  * `--app` checks an installed copy instead of dist/win-unpacked: the folder the
  * installer wrote, after someone ran the installer by hand or on purpose.
@@ -43,6 +48,12 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { NOTICES_FILE, parseNotices } from '../src/shared/notices.ts';
 import { TOOL_UPDATE_HOSTS } from '../src/shared/toolUpdateHosts.ts';
+import { noticesList } from './build/notices-text.ts';
+import {
+  type StandInReleases,
+  standInSwitches,
+  startStandInReleases,
+} from './lib/standin-releases.ts';
 import {
   executableHoldsHash,
   headerHash,
@@ -60,6 +71,7 @@ import {
   reservedShortcut,
   reservedUninstallKey,
 } from './package/identity.ts';
+import { NEWER, packNewer, standInInstaller } from './package/update-run.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'dist');
@@ -192,13 +204,25 @@ function checkNames(identityFile: string): void {
 function buildFeed(): string | null {
   const from = (text: string): string | undefined =>
     /^\s*MAIN_VITE_UPDATE_FEED\s*=\s*['"]?([^'"\r\n]*)/m.exec(text)?.[1]?.trim();
-  if (process.env.MAIN_VITE_UPDATE_FEED) return process.env.MAIN_VITE_UPDATE_FEED;
+  const usable = (value: string): string | null => (value === 'none' ? null : value);
+  if (process.env.MAIN_VITE_UPDATE_FEED) return usable(process.env.MAIN_VITE_UPDATE_FEED);
   for (const name of ['.env.package.local', '.env.package', '.env.local', '.env']) {
     const file = join(ROOT, name);
     const value = existsSync(file) ? from(readFileSync(file, 'utf8')) : undefined;
-    if (value) return value;
+    if (value) return usable(value);
   }
   return null;
+}
+
+/** `owner/repository` when the feed is a repository of the code host, else `null`. */
+function feedRepository(): string | null {
+  return /^https:\/\/github\.com\/([^/]+\/[^/]+)/.exec(buildFeed() ?? '')?.[1] ?? null;
+}
+
+/** The releases this build looks at, stood in for on this computer. */
+async function standInFeed(): Promise<StandInReleases | null> {
+  const slug = feedRepository();
+  return slug === null ? null : await startStandInReleases({ slug, tls: true });
 }
 
 function mainCode(): string {
@@ -388,6 +412,15 @@ function checkContents(): void {
       feedText.includes(`sha512: ${installerSha}`) &&
       feedText.includes(`size: ${statSync(installer).size}`),
   );
+  const sumFile = installer === null ? '' : `${installer}.sha256`;
+  check(
+    S,
+    'the installer’s SHA-256 stands beside it',
+    installer !== null &&
+      existsSync(sumFile) &&
+      readFileSync(sumFile, 'utf8') ===
+        `${createHash('sha256').update(readFileSync(installer)).digest('hex')}  ${installers[0]}\n`,
+  );
   check(S, 'no elevation helper', !existsSync(join(UNPACKED, 'resources', 'elevate.exe')));
 
   // Notices.
@@ -440,6 +473,28 @@ function checkContents(): void {
           .join(', '),
       );
     }
+    const bare = notices.packages.filter((entry) => entry.texts.length === 0);
+    check(
+      S,
+      'every package carries the text of its license',
+      bare.length === 0,
+      bare.map((entry) => entry.name).join(', '),
+    );
+    const said = join(ROOT, 'THIRD-PARTY-NOTICES.txt');
+    const listed = existsSync(said) ? noticesList(readFileSync(said, 'utf8')) : [];
+    const ships = notices.packages.map((p) => `${p.name} ${p.version} (${p.license})`);
+    const apart = [
+      ...ships.filter((one) => !listed.includes(one)),
+      ...listed.filter((one) => !ships.includes(one)),
+    ];
+    check(
+      S,
+      'THIRD-PARTY-NOTICES.txt says what ships',
+      apart.length === 0,
+      apart.length > 0
+        ? `write it again with node scripts/third-party.ts: ${apart.slice(0, 4).join(', ')}`
+        : `${ships.length} packages`,
+    );
     const other = notices.other.map((entry) => entry.file);
     check(
       S,
@@ -544,11 +599,12 @@ interface Proc {
 }
 
 function allProcesses(): Proc[] {
-  const raw = JSON.parse(
-    powershell(
-      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize,PrivatePageCount,@{n='Created';e={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 } }} | ConvertTo-Json -Compress",
-    ),
-  ) as {
+  const listed = powershell(
+    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,WorkingSetSize,PrivatePageCount,@{n='Created';e={ if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 } }} | ConvertTo-Json -Compress",
+  );
+  // A command line of any program may hold control characters, which PowerShell writes as they are.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: those are what is taken out.
+  const raw = JSON.parse(listed.replaceAll(/[\u0000-\u001f]/g, ' ')) as {
     ProcessId: number;
     ParentProcessId: number;
     Name: string | null;
@@ -659,20 +715,39 @@ function environment(dataDir: string): NodeJS.ProcessEnv {
   env.COMPLOT_DATA_DIR = dataDir;
   // No coding tool is loaded, probed or started.
   env.COMPLOT_PROVIDERS = 'none';
+  // A run kept behind the person's own windows (a build prepared for it).
+  for (const name of ['COMPLOT_LOW', 'COMPLOT_NO_MOUSE']) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  }
   return env;
 }
 
-async function start(exe: string, dataDir: string): Promise<Started> {
+/** The stand-in of the releases while a run of the app needs one. */
+let releases: StandInReleases | null = null;
+
+async function start(
+  exe: string,
+  dataDir: string,
+  extra: Readonly<Record<string, string>> = {},
+): Promise<Started> {
   const port = await freePort();
   const began = performance.now();
-  const child = spawn(exe, [`--remote-debugging-port=${port}`], {
-    env: environment(dataDir),
+  // The build asks for the address it was given; Chromium's own switches answer it here.
+  const switches = releases === null ? [] : standInSwitches(releases.port);
+  const child = spawn(exe, [`--remote-debugging-port=${port}`, ...switches], {
+    env: { ...environment(dataDir), ...extra },
     stdio: 'ignore',
   });
   const pid = child.pid;
   if (pid === undefined) throw new Error('the app did not start');
   started.add(pid);
   console.log(`      started ${exe} as process ${pid}`);
+  const { browser, page } = await attach(port, dataDir);
+  return { child, pid, browser, page, startMs: Math.round(performance.now() - began) };
+}
+
+/** The app that answers on this debugging port, once its window shows and its host is there. */
+async function attach(port: number, dataDir: string): Promise<{ browser: Browser; page: Page }> {
   await until(
     'the debugging endpoint',
     async () => (await fetch(`http://127.0.0.1:${port}/json/version`)).ok,
@@ -712,7 +787,7 @@ async function start(exe: string, dataDir: string): Promise<Started> {
       .map((file) => readFileSync(file, 'utf8').trim().split('\n').slice(-3).join('\n'));
     throw new Error(`${String(error).split('\n')[0]} (${marks})\n${logs.join('\n')}`);
   }
-  return { child, pid, browser, page, startMs: Math.round(performance.now() - began) };
+  return { browser, page };
 }
 
 function exited(child: ChildProcess): boolean {
@@ -720,11 +795,11 @@ function exited(child: ChildProcess): boolean {
 }
 
 /** Stops what is left of a run, by process id, after checking it belongs to it. */
-function stopLeftovers(roots: Iterable<number>): string[] {
+function stopLeftovers(roots: Iterable<number>, folder = UNPACKED): string[] {
   const stopped: string[] = [];
   const all = allProcesses();
   const fromApp = (proc: Proc | undefined): boolean =>
-    proc?.path.toLowerCase().startsWith(UNPACKED.toLowerCase()) === true;
+    proc?.path.toLowerCase().startsWith(folder.toLowerCase()) === true;
   for (const root of roots) {
     const top = all.find((p) => p.pid === root);
     // A root id that now names another program: nothing below it is this run's.
@@ -743,6 +818,19 @@ function stopLeftovers(roots: Iterable<number>): string[] {
     }
   }
   return stopped;
+}
+
+/** Writes a project into the app's database, the app closed: the person's own, to be found again. */
+function seedProject(file: string, name: string, path: string): void {
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare(
+      `INSERT INTO projects_projects (id, path, path_key, name, sort, pinned, created_at, last_opened_at, settings, git)
+       VALUES (?, ?, ?, ?, 0, 0, ?, ?, '{}', NULL)`,
+    ).run(crypto.randomUUID(), path, path.toLowerCase(), name, Date.now(), Date.now());
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -867,6 +955,18 @@ function remoteConnections(tree: readonly Proc[]): string[] {
     .filter(Boolean);
 }
 
+/** Removes a run's folder once the processes that held it are gone. */
+async function removeLater(folder: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      return;
+    } catch {
+      await sleep(500);
+    }
+  }
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   try {
     mkdirSync(SHOTS, { recursive: true });
@@ -919,6 +1019,8 @@ async function checkRun(): Promise<void> {
 
   let first: Started | undefined;
   let second = undefined as Started | undefined;
+  releases = await standInFeed();
+  if (releases !== null) releases.isPrivate = true;
   try {
     try {
       first = await start(exe, dataDir);
@@ -960,7 +1062,7 @@ async function checkRun(): Promise<void> {
     });
 
     // The presses above go through the page and never meet the window's own hit test: a control
-    // that lies inside a drag region looks fine to them and is dead to a real mouse (0.2.6: the
+    // that lies inside a drag region looks fine to them and is dead to a real mouse (it happened: the
     // section switch and the sidebar's toggle). The window reads the regions in tree order, a
     // later box winning, so the same sum is done here for every control of the title bar.
     // The window's own sum of drag regions over the title bar, read the same way in both states.
@@ -1103,33 +1205,36 @@ async function checkRun(): Promise<void> {
       await page.keyboard.press('Escape');
     });
 
-    await step('About has an updates row only with a feed, and lists the notices', async () => {
-      await page.evaluate(() => {
-        window.location.hash = '#/settings/about';
-      });
-      await page.locator('[id="settings-row-about-version"]').waitFor({ timeout: 20_000 });
-      const updates = page.locator('[id="settings-row-about-updates"]');
-      const rows = await updates.count();
-      const said =
-        rows === 0 ? '' : ((await updates.textContent()) ?? '').replace(/\s+/g, ' ').trim();
-      const notices = parseNotices(
-        JSON.parse(readFromArchive(ARCHIVE, `out/renderer/${NOTICES_FILE}`).toString('utf8')),
-      );
-      const count = notices?.packages.length ?? -1;
-      const listed = await page
-        .getByText(`Built with ${count} open-source packages`)
-        .waitFor({ timeout: 20_000 })
-        .then(() => 1)
-        .catch(() => 0);
-      await shot(page, 'packaged-about');
-      check(
-        S,
-        'About has an updates row only with a feed, and lists the notices',
-        (rows === 0) === (buildFeed() === null) && listed > 0,
-        `feed: ${buildFeed() ?? 'none'}; "${said}"; "Built with ${count} open-source packages"`,
-      );
-      await page.keyboard.press('Escape');
-    });
+    await step(
+      'About has no updates row while the feed is silent, and lists the notices',
+      async () => {
+        await page.evaluate(() => {
+          window.location.hash = '#/settings/about';
+        });
+        await page.locator('[id="settings-row-about-version"]').waitFor({ timeout: 20_000 });
+        const updates = page.locator('[id="settings-row-about-updates"]');
+        const rows = await updates.count();
+        const said =
+          rows === 0 ? '' : ((await updates.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+        const notices = parseNotices(
+          JSON.parse(readFromArchive(ARCHIVE, `out/renderer/${NOTICES_FILE}`).toString('utf8')),
+        );
+        const count = notices?.packages.length ?? -1;
+        const listed = await page
+          .getByText(`Built with ${count} open-source packages`)
+          .waitFor({ timeout: 20_000 })
+          .then(() => 1)
+          .catch(() => 0);
+        await shot(page, 'packaged-about');
+        check(
+          S,
+          'About has no updates row while the feed is silent, and lists the notices',
+          rows === 0 && listed > 0,
+          `feed: ${buildFeed() ?? 'none'}; "${said}"; "Built with ${count} open-source packages"`,
+        );
+        await page.keyboard.press('Escape');
+      },
+    );
 
     await step('no coding tool, no update traffic', async () => {
       const tree = processTree(app.pid);
@@ -1150,8 +1255,13 @@ async function checkRun(): Promise<void> {
       check(
         S,
         'the updater stayed inert',
-        !existsSync(join(dataDir, 'updates')),
-        'no updates folder',
+        !existsSync(join(dataDir, 'updates')) &&
+          (releases === null || releases.asked.every((one) => one.path.endsWith('/latest.yml'))),
+        releases === null
+          ? 'no feed in this build, no updates folder'
+          : releases.asked.length === 0
+            ? 'the feed was not asked yet; no updates folder'
+            : 'the feed was asked and said there is nothing; no updates folder',
       );
     });
 
@@ -1410,19 +1520,196 @@ async function checkRun(): Promise<void> {
     await first?.browser.close().catch(() => undefined);
     await second?.browser.close().catch(() => undefined);
     await new Promise<void>((done) => server.close(() => done()));
+    await releases?.stop();
+    releases = null;
     await sleep(1000);
     const stopped = stopLeftovers(started);
     if (stopped.length > 0) note(S, 'info', 'stopped what was left', stopped.join(', '));
     if (!flag('--keep')) {
-      for (let attempt = 0; attempt < 20; attempt++) {
-        try {
-          rmSync(work, { recursive: true, force: true });
-          break;
-        } catch {
-          await sleep(500);
-        }
-      }
+      await removeLater(work);
     } else note(S, 'info', 'run folder kept', work);
+  }
+}
+
+// ------------------------------------------------------- 4. a whole update
+
+/** Settings › About's updates row, once it is there. */
+async function updatesRow(page: Page, timeout: number): Promise<string> {
+  await page.evaluate(() => {
+    window.location.hash = '#/settings/about';
+  });
+  const row = page.locator('[id="settings-row-about-updates"]');
+  await row.waitFor({ timeout });
+  return ((await row.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A copy of the unpacked app, on a data folder of its own, through a whole update. Each start
+ * looks at the feed half a minute after it opens; nothing presses "Check now".
+ */
+async function checkUpdate(): Promise<void> {
+  const S = 'update';
+  const exeName = executableName();
+  releases = await standInFeed();
+  if (exeName === null || releases === null) {
+    note(S, 'skip', 'a whole update', 'this build has no feed on the code host');
+    return;
+  }
+  const feed = releases;
+  const work = join(ROOT, '.tmp', `package-update-${Date.now()}`);
+  const dataDir = join(work, 'data');
+  const installed = join(work, 'installed');
+  const said = join(work, 'installer.log');
+  const LOOK = 90_000;
+  mkdirSync(dataDir, { recursive: true });
+  let app: Started | undefined;
+  const logged = (text: string): boolean => {
+    const file = join(dataDir, 'logs', 'main.log');
+    return existsSync(file) && readFileSync(file, 'utf8').includes(text);
+  };
+  const stop = async (): Promise<void> => {
+    if (app === undefined) return;
+    const tree = processTree(app.pid);
+    await quit(app, null);
+    await gone(tree);
+    await app.browser.close().catch(() => undefined);
+    app = undefined;
+  };
+  try {
+    console.log('      packing the build once more as the newer version');
+    const newer = packNewer(ROOT, join(work, 'newer'));
+    cpSync(UNPACKED, installed, { recursive: true });
+    const release = {
+      version: NEWER,
+      file: `ComplotDesktop-Setup-${NEWER}.exe`,
+      installer: standInInstaller(join(work, 'stand-in')),
+    };
+    const exe = join(installed, exeName);
+    const own = powershell(`(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`).trim();
+
+    feed.release = release;
+    feed.isPrivate = true;
+    app = await start(exe, dataDir);
+    const mark = await app.page.evaluate(() => document.documentElement.dataset.update ?? '');
+    await until('the first look at the feed', () => feed.asked.length > 0, LOOK);
+    await sleep(2000);
+    check(
+      S,
+      'private releases: nothing on screen, one line in the log',
+      mark === 'none' &&
+        (await app.page.evaluate(() => document.documentElement.dataset.update)) === 'none' &&
+        logged('no release at the update feed yet') &&
+        !logged('update check failed'),
+      feed.asked.map((one) => `${one.status} ${one.path}`).join(', '),
+    );
+    await stop();
+    // Something of the person's, to be found again after the update.
+    const project = join(work, 'project');
+    makeProject(project);
+    seedProject(join(dataDir, 'complot.db'), 'Kept project', project);
+
+    feed.isPrivate = false;
+    feed.release = { ...release, wrongSum: true };
+    app = await start(exe, dataDir);
+    const refused = await updatesRow(app.page, LOOK).then(async (text) => {
+      const shownNow = app;
+      if (shownNow === undefined) return text;
+      await shownNow.page.waitForSelector('html[data-update="error"]', { timeout: LOOK });
+      return updatesRow(shownNow.page, 5000);
+    });
+    check(
+      S,
+      'a wrong checksum: refused, said in Settings only, the file gone',
+      readdirSync(join(dataDir, 'updates')).length === 0 &&
+        (await app.page.locator('.upd-title').count()) === 0,
+      `"${refused}"`,
+    );
+    await shot(app.page, 'update-refused');
+    await stop();
+
+    feed.release = release;
+    feed.asked.length = 0;
+    const port = await freePort();
+    app = await start(exe, dataDir, {
+      STANDIN_FROM: newer,
+      STANDIN_TO: installed,
+      STANDIN_EXE: exeName,
+      STANDIN_LOG: said,
+      STANDIN_ARGS: [`--remote-debugging-port=${port}`, ...standInSwitches(feed.port)]
+        .map((one) => `"${one}"`)
+        .join(' '),
+    });
+    const before = app;
+    await before.page.waitForSelector('html[data-update="ready"]', { timeout: LOOK });
+    const press = before.page.getByRole('button', { name: 'Update', exact: true });
+    // The welcome of a new data folder covers the title bar.
+    await before.page.keyboard.press('Escape');
+    await press.waitFor({ timeout: 10_000 });
+    check(
+      S,
+      'the newer version is offered in the title bar',
+      true,
+      feed.asked.map((one) => one.status).join(', '),
+    );
+    await shot(before.page, 'update-offered');
+    const tree = processTree(before.pid);
+    await press.click();
+    await until('the app leaves', () => exited(before.child), 60_000);
+    const left = await gone(tree);
+    await until(
+      'the new version is started',
+      () => {
+        const found = /^started (\d+)$/m.exec(existsSync(said) ? readFileSync(said, 'utf8') : '');
+        if (found?.[1] !== undefined) started.add(Number(found[1]));
+        return found !== null;
+      },
+      90_000,
+    );
+    const opened = await attach(port, dataDir);
+    const words = readFileSync(said, 'utf8').trim().split('\n');
+    check(
+      S,
+      'one press: the app leaves, the installer runs as the updater starts it',
+      left.length === 0 && words[0] === 'args --updated /S --force-run' && words[1] === 'free',
+      words.join('; '),
+    );
+    const now = powershell(`(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`).trim();
+    const log = readFileSync(join(dataDir, 'logs', 'main.log'), 'utf8');
+    check(
+      S,
+      'the newer version opens by itself, on the same data',
+      now.startsWith(NEWER) &&
+        !own.startsWith(NEWER) &&
+        log.includes(`"version":"${NEWER}"`) &&
+        (await opened.page.getByText('Kept project').count()) > 0,
+      `${own} → ${now}`,
+    );
+    await until(
+      'the installer is removed',
+      () => readdirSync(join(dataDir, 'updates')).length === 0,
+      LOOK,
+    );
+    const done = await updatesRow(opened.page, 10_000);
+    check(
+      S,
+      'once updated, it is up to date and the installer is removed',
+      done.includes('Up to date'),
+      `"${done}"`,
+    );
+    await shot(opened.page, 'update-done');
+    await opened.browser.close().catch(() => undefined);
+    app = undefined;
+  } catch (error) {
+    if (shown !== undefined) await shot(shown, 'failed-update');
+    check(S, 'a whole update', false, String(error instanceof Error ? error.message : error));
+  } finally {
+    await app?.browser.close().catch(() => undefined);
+    const stopped = stopLeftovers(started, installed);
+    if (stopped.length > 0) note(S, 'info', 'stopped what was left', stopped.join(', '));
+    await feed.stop();
+    releases = null;
+    if (!flag('--keep')) await removeLater(work);
+    else note(S, 'info', 'run folder kept', work);
   }
 }
 
@@ -1437,6 +1724,7 @@ async function main(): Promise<void> {
     checkAppNames();
     checkContents();
     if (!flag('--no-run')) await checkRun();
+    if (flag('--update')) await checkUpdate();
   }
   const failed = results.filter((result) => result.status === 'fail');
   console.log(

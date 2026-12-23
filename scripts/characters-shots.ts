@@ -279,7 +279,7 @@ for (const theme of ['dark', 'light'] as const) {
       await away();
       await shot('app-activity-line');
 
-      // A section this lane did not build, after the characters' stylesheet joined the app.
+      // Another section, after the characters' stylesheet joined the app.
       await page.getByRole('tab', { name: 'Code', exact: true }).click();
       await shot('app-code-section');
     }

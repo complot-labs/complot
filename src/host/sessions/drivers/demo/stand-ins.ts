@@ -34,6 +34,10 @@ export interface StandIn {
    * program's file storage keeps it (`antigravity-cli/antigravity-oauth-token`).
    */
   readonly storeHome?: string;
+  /** The names of the models it lists, in place of the demo tool's own two. */
+  readonly models?: readonly string[];
+  /** The program a terminal opens for it: a stand-in too, by its path. */
+  readonly program?: string;
 }
 
 export function standInsOf(raw: string | undefined): Readonly<Record<string, StandIn>> {

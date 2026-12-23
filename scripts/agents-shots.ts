@@ -382,7 +382,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
 
-    // A section this lane did not build, after its stylesheets joined the app.
+    // Another section, after this one’s stylesheets joined the app.
     await page.getByRole('tab', { name: WORDS.code, exact: true }).click();
     await shot('40-code-section');
   } catch (error) {

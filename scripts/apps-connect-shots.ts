@@ -6,7 +6,7 @@
  * calendar at its private address, a connector from the public registry (the
  * service's own, and somebody else's with its question), and an app that
  * lapses in the middle of an agent's work, renewed from the card where it
- * stopped. In the owner's look: 1920 × 1032, dark, Translucent, warm accent,
+ * stopped. In a large window: 1920 × 1032, dark, Translucent, warm accent,
  * text at 85 %.
  *
  *   node scripts/apps-connect-shots.ts --out <folder> [--no-build] [--theme dark|light]

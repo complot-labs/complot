@@ -14,7 +14,7 @@ import { iconFiles, type Picture, readIco, readPng } from './lib/icon-files.ts';
 const resource = (name: string): Buffer =>
   readFileSync(new URL(`../resources/${name}`, import.meta.url));
 
-/** The path of the approved 16 px drawing, as the owner saw it. */
+/** The path of the approved 16 px drawing. */
 const APPROVED_16 =
   'M1 4.5A3.5 3.5 0 0 1 4.5 1L11.5 1A3.5 3.5 0 0 1 15 4.5L15 6.5A0.5 0.5 0 0 1 14.5 7L8 7A1 1 0 0 0 7 8L7 14.5A0.5 0.5 0 0 1 6.5 15L4.5 15A3.5 3.5 0 0 1 1 11.5Z' +
   'M8 11.5A3.5 3.5 0 1 0 15 11.5A3.5 3.5 0 1 0 8 11.5Z';
