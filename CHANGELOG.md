@@ -16,7 +16,7 @@ What changed for the people who use Complot, newest first. The lines under a ver
 - Each terminal says whether its tool works, waits for you or is done, and takes the name of its conversation.
 - The terminals that were on screen come back when the app opens, each with its own conversation. The setting is in Settings › Terminal.
 - Resume lists the earlier conversations of a project, and a conversation can go on as a chat, or from a chat to a terminal.
-- Phones stand among the terminals, one or two at a time, each a place of its own.
+- Phones stand among the terminals, up to three at a time, each a place of its own in the shape of the phone.
 - Commit, push and pull request beside a project's terminals.
 
 ## 0.2.21 (2026-12-22)
