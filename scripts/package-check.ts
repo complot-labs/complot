@@ -1259,7 +1259,9 @@ async function checkRun(): Promise<void> {
           (releases === null || releases.asked.every((one) => one.path.endsWith('/latest.yml'))),
         releases === null
           ? 'no feed in this build, no updates folder'
-          : `the feed was asked ${releases.asked.length === 1 ? 'once' : `${releases.asked.length} times`} and said there is nothing; no updates folder`,
+          : releases.asked.length === 0
+            ? 'the feed was not asked yet; no updates folder'
+            : 'the feed was asked and said there is nothing; no updates folder',
       );
     });
 
@@ -1633,7 +1635,9 @@ async function checkUpdate(): Promise<void> {
       STANDIN_TO: installed,
       STANDIN_EXE: exeName,
       STANDIN_LOG: said,
-      STANDIN_ARGS: [`--remote-debugging-port=${port}`, ...standInSwitches(feed.port)].join(' '),
+      STANDIN_ARGS: [`--remote-debugging-port=${port}`, ...standInSwitches(feed.port)]
+        .map((one) => `"${one}"`)
+        .join(' '),
     });
     const before = app;
     await before.page.waitForSelector('html[data-update="ready"]', { timeout: LOOK });
