@@ -501,7 +501,8 @@ export class DeskService implements DeskWaits {
     const { kept, live, over, noRoom } = entry;
     if (live !== null || over || !kept.running || kept.closedAt !== null) return {};
     if (this.#calm || !this.#o.comesBack()) return {};
-    if (kept.atWork && kept.tool !== null && TOOL_SPECS[kept.tool].goesOn === true) return {};
+    const goesOn = kept.tool !== null && TOOL_SPECS[kept.tool].goesOn === true;
+    if (goesOn && kept.atWork && this.#resumes(entry)) return {};
     return { returns: noRoom ? 'room' : 'soon' };
   }
 
