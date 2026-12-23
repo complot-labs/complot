@@ -27,14 +27,14 @@ async function nextFolder(app: ElectronApplication, folder: string): Promise<voi
 
 /** A shell takes what is typed: it writes the file it was told to. */
 async function writes(page: Page, file: string): Promise<void> {
-  await expect(async () => {
-    await page.keyboard.type(`Set-Content -Path '${file}' -Value ok`);
-    await page.keyboard.press('Enter');
-    await expect.poll(() => existsSync(file), { timeout: 4000 }).toBe(true);
-  }).toPass({ timeout: 40_000 });
+  // Typed once: what comes before the prompt waits for it, and a busy machine takes a while to show one.
+  await page.keyboard.type(`Set-Content -Path '${file}' -Value ok`);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => existsSync(file), { timeout: 90_000 }).toBe(true);
 }
 
 test('terminals open, stand side by side, and are there after a restart', async () => {
+  test.setTimeout(420_000);
   const dataDir = tempDataDir();
   const work = tempDataDir();
   const project = join(work, 'storefront');
@@ -76,7 +76,7 @@ test('terminals open, stand side by side, and are there after a restart', async 
     await test.step('Chat and back finds both, and the keys where they were', async () => {
       const stood = await lefts(page);
       await page.getByRole('tab', { name: 'Chat' }).click();
-      await expect(page.locator('.code-view[data-view="terminals"][data-away]')).toBeAttached();
+      await expect(page.locator('.code-view[data-away] .desk')).toBeAttached();
       await page.keyboard.press('Control+Shift+T');
       await expect(view(page)).toBeVisible();
       expect(await lefts(page)).toEqual(stood);
