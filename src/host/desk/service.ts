@@ -17,6 +17,7 @@ import {
 import type { NotifyKind, NotifyService } from '../../shared/notify';
 import { RpcError } from '../../shared/rpc/errors';
 import type { ProviderStatus } from '../../shared/sessions';
+import type { TerminalInfo } from '../../shared/terminal';
 import type { AccountsService } from '../accounts/service';
 import type { CodeTurns, ProjectCopy } from '../code/service';
 import type { GitService } from '../git/service';
@@ -38,7 +39,7 @@ import { Helps } from './help';
 import { hasNpm, installProgram, joinPaths, locatePi, pathFrom } from './install';
 import { cleanLayout, parseLayout } from './layout';
 import { Reader } from './reader';
-import { lookForServer, METRO_WAITS, stillServes } from './serves';
+import { isOwn, lookForServer, METRO_WAITS, stillServes } from './serves';
 import { closedOf, type DeskStore, type Kept } from './store';
 import { type DeskToolSpec, programAt, TOOL_SPECS, type ToolProgram } from './tools';
 
@@ -1126,7 +1127,7 @@ export class DeskService implements DeskWaits {
     if (entry.live !== live || live.serves !== null || live.terminalId === null) return;
     if (live.looking) return;
     const ends = live.serveEnds;
-    let shown: { readonly urls: readonly string[]; readonly currentCwd: string | null };
+    let shown: Pick<TerminalInfo, 'urls' | 'currentCwd' | 'createdAt'>;
     try {
       shown = this.#o.terminal.get(live.terminalId);
     } catch {
@@ -1136,9 +1137,11 @@ export class DeskService implements DeskWaits {
     live.looking = true;
     const found = await lookForServer({
       pid: live.pid,
+      since: shown.createdAt,
       folder,
       urls: shown.urls,
       metro: live.metro,
+      shell: entry.kept.tool === null,
     }).catch(() => null);
     live.looking = false;
     if (found === null || entry.live !== live || live.serveEnds !== ends) return;
@@ -1146,6 +1149,19 @@ export class DeskService implements DeskWaits {
     live.serves = found;
     live.checkedAt = this.#now();
     live.reader?.command(false);
+    this.#publish(entry);
+    if (entry.kept.tool === null) void this.#confirm(entry, live, found, shown.createdAt);
+  }
+
+  /** Another program's server answered at an address this command only wrote: it is taken back. */
+  async #confirm(entry: Entry, live: Live, found: DeskServes, since: number): Promise<void> {
+    const own = await isOwn(live.pid, since, found).catch(() => null);
+    if (own !== false || entry.live !== live || live.serves !== found) return;
+    const printed = live.servePrinted;
+    this.#stopServing(live);
+    // Not looked at again until it prints another one.
+    live.servePrinted = printed;
+    live.reader?.command(true);
     this.#publish(entry);
   }
 
