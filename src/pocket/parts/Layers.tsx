@@ -124,5 +124,12 @@ function pressUnder(strip: HTMLElement, up: PointerEvent): void {
   strip.style.pointerEvents = 'none';
   const under = document.elementFromPoint(up.clientX, up.clientY);
   strip.style.pointerEvents = '';
-  under?.closest<HTMLElement>('button, a, [role="button"]')?.click();
+  const button = under?.closest<HTMLElement>('button, a, [role="button"]');
+  if (button != null) button.click();
+  // What is pressed by its place, as a page under glass is, needs to hear where.
+  else {
+    under?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, clientX: up.clientX, clientY: up.clientY }),
+    );
+  }
 }

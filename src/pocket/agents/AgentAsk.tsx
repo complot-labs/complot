@@ -114,7 +114,13 @@ export function AgentAsk({
         {asks && !loaded ? (
           <Skeleton height="var(--pk-button)" />
         ) : (
-          <Wide onPress={() => open({ at: 'agent', id: item.agentId })}>{s.openIt}</Wide>
+          <Wide
+            onPress={() =>
+              open({ at: item.kind === 'takeOver' ? 'browser' : 'agent', id: item.agentId })
+            }
+          >
+            {s.openIt}
+          </Wide>
         )}
       </div>
     </div>

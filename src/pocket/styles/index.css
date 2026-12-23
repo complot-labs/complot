@@ -1747,6 +1747,250 @@
     }
   }
 
+  /* ── An agent's browser ── */
+  .pk-web {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pk-web-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 10px;
+    background: var(--bg-inset);
+  }
+  .pk-web-go {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-full);
+    color: var(--text);
+    &:disabled {
+      color: var(--text-4);
+    }
+    &[aria-pressed="true"] {
+      background: var(--fill-3);
+    }
+    /* The phone did not bring its keyboard by itself: this press does. */
+    &[data-calls] {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+  }
+  .pk-web-at {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    height: 38px;
+    margin-inline: 4px;
+    padding-inline: 14px;
+    overflow: hidden;
+    border-radius: var(--r-full);
+    background: var(--fill-2);
+    & > input {
+      width: 100%;
+      min-width: 0;
+      background: none;
+      color: var(--text);
+      font-size: var(--pk-type);
+      outline: none;
+    }
+    &[data-loading]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 2px;
+      background: var(--accent);
+      transform-origin: 0 0;
+      animation: pk-web-loads 1.8s var(--pk-ease) infinite;
+    }
+  }
+  .pk-web-site {
+    position: absolute;
+    inset: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: var(--text);
+    font-size: 15px;
+    pointer-events: none;
+    & > svg {
+      flex: none;
+      color: var(--text-2);
+    }
+    /* Cut at its start: the end of a name is whose it is. */
+    & > span {
+      min-width: 0;
+      overflow: hidden;
+      direction: rtl;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  @keyframes pk-web-loads {
+    from {
+      transform: scaleX(0);
+    }
+    60% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    to {
+      transform: scaleX(1);
+      opacity: 0;
+    }
+  }
+  .pk-glass {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: var(--bg-inset);
+    /* The page is in the person's hands: said round it, whatever part of it shows. */
+    &[data-mine]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      /* Of two inks: one of them parts it from any page. */
+      box-shadow:
+        inset 0 0 0 2px var(--accent),
+        inset 0 0 0 3px var(--on-accent);
+      pointer-events: none;
+    }
+  }
+  .pk-glass-room {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .pk-glass-sheet {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    transform-origin: 0 0;
+    &[data-settles] {
+      transition: transform var(--pk-move) var(--pk-ease);
+    }
+    & > canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      &[data-drawn] {
+        opacity: 1;
+        transition: opacity var(--pk-fade) var(--pk-ease);
+      }
+    }
+    /* The agent's pointer keeps its size however close the page is looked at. */
+    & .ly-glyph {
+      scale: calc(1 / var(--pk-zoom, 1));
+      transform-origin: 0 0;
+    }
+    & .ly-tag {
+      scale: calc(1 / var(--pk-zoom, 1));
+      transform-origin: -0.6875rem -0.875rem;
+    }
+  }
+  /* A press is seen at once, before the page has answered it. */
+  .pk-glass-mark {
+    position: absolute;
+    width: 36px;
+    height: 36px;
+    margin: -18px 0 0 -18px;
+    border-radius: var(--r-full);
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    scale: calc(1 / var(--pk-zoom, 1));
+    pointer-events: none;
+    animation: pk-glass-mark 420ms var(--pk-ease) both;
+  }
+  @keyframes pk-glass-mark {
+    from {
+      transform: scale(0.5);
+      opacity: 1;
+    }
+    to {
+      transform: scale(1.2);
+      opacity: 0;
+    }
+  }
+  .pk-web-none {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: 0 32px;
+    color: var(--text-2);
+    text-align: center;
+    pointer-events: none;
+    & > small {
+      margin-top: 4px;
+      font-size: var(--pk-type-2);
+    }
+  }
+  .pk-web-asks {
+    padding: 4px 8px 12px;
+    color: var(--text-2);
+    font-size: 15px;
+    line-height: 21px;
+    & > b {
+      display: block;
+      color: var(--text);
+      font-weight: 550;
+    }
+  }
+  .pk-web-hand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-bottom: 6px;
+    & > p {
+      flex: 1;
+      padding-left: 8px;
+      color: var(--text-2);
+      font-size: 15px;
+    }
+  }
+  .pk-web-keys {
+    display: flex;
+    flex: 1;
+    gap: 6px;
+    min-width: 0;
+    & > button {
+      flex: 1;
+      height: 38px;
+      border-radius: var(--pk-r-lead);
+      background: var(--fill-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: var(--pk-type-2);
+    }
+  }
+  /* While one writes, the room is the page's. */
+  :root[data-keys] .pk-web .pk-foot > .pk-button {
+    display: none;
+  }
+  .pk-web-next {
+    width: 100%;
+    margin: 0 0 10px;
+    & > span {
+      flex: 1;
+      overflow: hidden;
+      text-align: start;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
   /* ── A picture, whole ── */
   .pk-viewer {
     position: absolute;

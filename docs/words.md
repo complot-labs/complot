@@ -287,6 +287,7 @@ person sends to a tool or an agent is written the way a person writes it.
 | Phone (the page of Settings that lets one in); Connect a phone; Remove | Teléfono; Conectar un teléfono; Quitar | Móvil; Emparejar; Vincular |
 | Now · Needs you · Working · Done (the first screen on the phone) | Ahora · Espera respuesta · Trabajando · Listo | Te necesita; Pendientes |
 | Can’t reach Studio PC; Try again | No se llega a Studio PC; Reintentar | Sin conexión |
+| Someone at the computer has the page; Another phone has the page; Taken back at the computer (an agent's browser on the phone) | Alguien tiene la página en la computadora; Otro teléfono tiene la página; Se retomó en la computadora | Bloqueada; En uso |
 | Read it large / Fit the width (a terminal on the phone) | Leer en grande / Ajustar al ancho | Zoom |
 | Allow it only if the phone shows this number | Permitir solo si el teléfono muestra este número | Confirma que el código coincide |
 | Show the phones (the hint of Phones) | Mostrar los teléfonos | Ver móviles |

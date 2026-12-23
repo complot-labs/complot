@@ -2,7 +2,7 @@
  * An agent's browser that is not there, for the development page: one long page with a field, a
  * list and a link, drawn here and sent as the computer sends the real one. `?screen=none`: no page
  * is open · `?screen=taken`: the person at the computer has it · `?screen=asked`: the agent asked
- * for it.
+ * for it · `?screen=long`: its site has a long name.
  */
 import type {
   PocketField,
@@ -40,7 +40,11 @@ export class StandScreen {
   #team = 0;
   #typing = false;
   #scroll = 0;
-  #path: string[] = ['https://desk.example.com/requests/new'];
+  #path: string[] = [
+    says === 'long'
+      ? 'https://accounts.example.com.sign-in.requests.help.example.net/new'
+      : 'https://desk.example.com/requests/new',
+  ];
   #at = 0;
   #busy = false;
   #again = false;

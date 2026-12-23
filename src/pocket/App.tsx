@@ -22,6 +22,7 @@ import { Toast } from './parts/toast';
 import { Computer } from './road/Computer';
 import { useCover } from './road/Cover';
 import { road, useRoad } from './road/road';
+import { BrowserScreen } from './screen/Browser';
 import { pocketStrings } from './strings';
 
 const TABS: readonly { readonly name: TabName; readonly icon: IconName }[] = [
@@ -40,6 +41,8 @@ const draw = (screen: Screen) => {
       return <TerminalScreen id={screen.id} />;
     case 'agent':
       return <AgentScreen id={screen.id} />;
+    case 'browser':
+      return <BrowserScreen id={screen.id} />;
   }
 };
 
@@ -164,7 +167,7 @@ function useGone(): void {
       const there =
         screen.at === 'terminal'
           ? !desk.ready || desk.terminals.has(screen.id)
-          : screen.at === 'agent'
+          : screen.at === 'agent' || screen.at === 'browser'
             ? agents.phase !== 'ready' || agents.agents.some((agent) => agent.id === screen.id)
             : !code.ready || code.threads.has(screen.id);
       if (!there) {

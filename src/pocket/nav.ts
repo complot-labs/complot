@@ -12,7 +12,9 @@ export type Screen =
   | { readonly at: 'thread'; readonly id: string }
   | { readonly at: 'changes'; readonly id: string }
   | { readonly at: 'terminal'; readonly id: string }
-  | { readonly at: 'agent'; readonly id: string };
+  | { readonly at: 'agent'; readonly id: string }
+  /** An agent's browser, by the agent's id. */
+  | { readonly at: 'browser'; readonly id: string };
 
 export interface Nav {
   readonly tab: TabName;
@@ -38,7 +40,7 @@ export const useNav = (): Nav => useStore(nav);
 /** How long a screen takes to come and go (`--pk-push`). */
 export const PUSH_MS = 340;
 
-const AT: ReadonlySet<string> = new Set(['thread', 'changes', 'terminal', 'agent']);
+const AT: ReadonlySet<string> = new Set(['thread', 'changes', 'terminal', 'agent', 'browser']);
 
 function isScreen(value: unknown): value is Screen {
   const screen = value as { at?: unknown; id?: unknown } | null;

@@ -34,6 +34,7 @@ import type { Attachment, ToolCall } from '../../shared/sessions';
 import { Queue } from '../code/Thread';
 import { openQuestion, putLetter, useLetters } from '../data';
 import { host } from '../host';
+import { open } from '../nav';
 import { Ask } from '../parts/Ask';
 import { Box } from '../parts/Box';
 import { Head, Wide } from '../parts/bits';
@@ -132,7 +133,18 @@ function Open({ agent }: { readonly agent: Agent }) {
         title={agent.name}
         under={agent.role}
         face={<AgentFace agent={agent} status={status} size={32} hint={false} />}
-      />
+      >
+        {agent.tools.browser && (
+          <button
+            type="button"
+            className="pk-head-act"
+            aria-label={a.browser}
+            onClick={() => open({ at: 'browser', id: agent.id })}
+          >
+            <Icon name="globe" size={20} />
+          </button>
+        )}
+      </Head>
       {conversation.error !== null ? (
         <div className="pk-failed">
           <p>{conversation.error}</p>
@@ -159,6 +171,17 @@ function Open({ agent }: { readonly agent: Agent }) {
         />
       )}
       <div className="pk-foot">
+        {status?.waitingFor === 'takeOver' && (
+          <button
+            type="button"
+            className="pk-next pk-web-next"
+            onClick={() => open({ at: 'browser', id: agent.id })}
+          >
+            <Icon name="globe" size={16} />
+            <span>{a.takeOverTitle(agent.name)}</span>
+            <Icon name="chevron-right" size={14} />
+          </button>
+        )}
         {threadId !== null && (
           <Queue threadId={threadId} queued={thread?.queued ?? []} waits={false} />
         )}

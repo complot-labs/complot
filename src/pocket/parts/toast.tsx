@@ -26,6 +26,10 @@ function refusal(error: unknown): string | null {
       return s.notKnownYet;
     case 'pocket.unrestricted':
       return s.onlyThere;
+    case 'pocket.taken':
+      return s.heldThere;
+    case 'pocket.bad_address':
+      return s.notAnAddress;
     default:
       return null;
   }
