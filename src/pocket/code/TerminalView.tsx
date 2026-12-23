@@ -283,39 +283,42 @@ function Keys({ emulator }: { readonly emulator: RefObject<Emulator | null> }) {
   }, [emulator]);
 
   return (
-    <div className="pk-keys" role="toolbar" aria-label={s.keys}>
-      {KEYS.map(({ key, word, label }) => (
+    <>
+      <div className="pk-keys" role="toolbar" aria-label={s.keys}>
+        {KEYS.map(({ key, word, label }) => (
+          <button
+            type="button"
+            key={key}
+            aria-label={label === null ? undefined : s[label]}
+            onPointerDown={keepField}
+            onClick={() =>
+              key === '/' ? emulator.current?.write('/') : emulator.current?.press(key)
+            }
+          >
+            {word}
+          </button>
+        ))}
         <button
           type="button"
-          key={key}
-          aria-label={label === null ? undefined : s[label]}
+          aria-label={s.keyControl}
+          aria-pressed={control}
           onPointerDown={keepField}
-          onClick={() =>
-            key === '/' ? emulator.current?.write('/') : emulator.current?.press(key)
-          }
+          onClick={() => letters(!control)}
         >
-          {word}
+          ctrl
         </button>
-      ))}
-      <button
-        type="button"
-        aria-label={s.keyControl}
-        aria-pressed={control}
-        onPointerDown={keepField}
-        onClick={() => letters(!control)}
-      >
-        ctrl
-      </button>
-      <button
-        type="button"
-        aria-label={s.keys}
-        aria-pressed={live}
-        onPointerDown={keepField}
-        onClick={() => (live ? field.current?.blur() : letters(false))}
-      >
-        <Icon name="keyboard" size={16} />
-      </button>
-      {/* A space in it: a phone's keyboard deletes only where there is something to delete. */}
+        <button
+          type="button"
+          aria-label={s.keys}
+          aria-pressed={live}
+          onPointerDown={keepField}
+          onClick={() => (live ? field.current?.blur() : letters(false))}
+        >
+          <Icon name="keyboard" size={16} />
+        </button>
+      </div>
+      {/* A space in it: a phone's keyboard deletes only where there is something to delete. Beside the
+          row and not in it: a field that takes the caret brings its row back to where it stands. */}
       <textarea
         ref={field}
         className="pk-raw"
@@ -332,6 +335,6 @@ function Keys({ emulator }: { readonly emulator: RefObject<Emulator | null> }) {
           setControl(false);
         }}
       />
-    </div>
+    </>
   );
 }

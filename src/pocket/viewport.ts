@@ -9,6 +9,8 @@
 
 /** Less than this between the page and what is seen of it is a browser's bar, not a keyboard. */
 const KEYBOARD_PX = 120;
+/** By then a keyboard is up, and the page has the size it keeps. */
+const SETTLED_MS = 400;
 
 const typesIn = (element: Element | null): element is HTMLElement =>
   element instanceof HTMLTextAreaElement ||
@@ -89,5 +91,11 @@ export function followViewport(): void {
 function keepInSight(): void {
   const field = document.activeElement;
   if (!typesIn(field) || field.closest('.pk-foot, .pk-sheet') !== null) return;
-  requestAnimationFrame(() => field.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  const bring = (): void => {
+    if (document.activeElement === field) field.scrollIntoView({ block: 'center' });
+  };
+  // At once, under the keyboard that rises: Safari leaves a smooth scroll half way when what it
+  // scrolls changes meanwhile. Again when the phone has settled.
+  requestAnimationFrame(bring);
+  setTimeout(bring, SETTLED_MS);
 }
