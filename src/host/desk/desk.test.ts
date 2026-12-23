@@ -200,10 +200,28 @@ describe('a shell', { timeout: 60_000 }, () => {
     expect(w.told).toEqual([]);
   });
 
-  it('is at rest again when its command is stopped with Ctrl+C', async () => {
+  it('is called by its whole command, wider than its rows too', async () => {
+    const w = world();
+    const command = 'ping -n 600 127.0.0.1 -w 4000 -l 32 -i 128 -4';
+    const { id } = await w.open(null, { command, cols: 24 });
+    await w.until(id, (now) => now.title !== 'PowerShell');
+    expect(w.now(id).title).toBe(command);
+  });
+
+  it('is at rest again when its command is stopped at once', async () => {
     const w = world();
     const { id } = await w.open(null, { command: 'ping -n 600 127.0.0.1' });
     await w.until(id, (now) => now.state === 'working');
+    w.terminal.write(w.now(id).terminalId ?? '', '\u0003');
+    await w.until(id, (now) => now.state === 'idle');
+    expect(w.busy.count).toBe(0);
+  });
+
+  it('is at rest again when its command is stopped with Ctrl+C', async () => {
+    const w = world();
+    const { id } = await w.open(null, { command: 'ping -n 600 127.0.0.1' });
+    await w.until(id, (now) => now.title === 'ping -n 600 127.0.0.1');
+    expect(w.now(id).state).toBe('working');
     expect(w.busy.count).toBe(1);
     w.terminal.write(w.now(id).terminalId ?? '', '\u0003');
     await w.until(id, (now) => now.state === 'idle');

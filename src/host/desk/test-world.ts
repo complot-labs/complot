@@ -223,7 +223,10 @@ export class World {
     cleanup.push(() => this.stop());
   }
 
-  open(tool: DeskToolId | null, more: { worktree?: boolean; command?: string } = {}) {
+  open(
+    tool: DeskToolId | null,
+    more: { worktree?: boolean; command?: string; cols?: number } = {},
+  ) {
     return this.desk.open({ projectId: 'p', tool, cols: 100, rows: 30, ...more });
   }
 
