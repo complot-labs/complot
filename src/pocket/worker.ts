@@ -26,8 +26,9 @@ interface WorkerScope {
 }
 const scope = self as unknown as WorkerScope;
 
-/** Written by the build: what the first picture needs. */
-const FILES = '__POCKET_FILES__' as unknown as readonly string[];
+/** Written by the build: what the page's first picture is made of. */
+declare const __POCKET_FILES__: readonly string[];
+const FILES = __POCKET_FILES__;
 const CACHE = 'complot-page';
 const PAGE = '/';
 /** The computer has this long to give the page before the one kept is shown. */

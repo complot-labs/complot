@@ -8,11 +8,12 @@ import type { DeskTerminal } from '../../shared/desk';
 import { host } from '../host';
 import { Head, keepField, Wide } from '../parts/bits';
 import { sayWhy } from '../parts/toast';
+import { readAgain } from '../road/fresh';
 import { useOpen } from '../road/watch';
 import { pocketStrings } from '../strings';
 
 /** Read apart: the library that draws a terminal is a good part of the page, and most openings need none. */
-const TerminalView = lazy(() => import('./TerminalView'));
+const TerminalView = lazy(() => import('./TerminalView').catch(readAgain));
 
 /** One terminal of the computer, whole width. */
 export function TerminalScreen({ id }: { readonly id: string }) {

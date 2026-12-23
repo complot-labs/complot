@@ -1,6 +1,6 @@
 /**
  * The window's bridge to the desktop shell, for a page with no shell: what a phone can answer is
- * answered from the page itself (whether it is on screen, the color of its bar), and the rest does
+ * answered from the page itself (whether it is on screen), and the rest does
  * nothing. The build puts this module in the place of `renderer/lib/bridge.ts`.
  */
 import type { Bridge } from '../shared/bridge';
@@ -11,22 +11,12 @@ const never = () => nothing;
 const onScreen = (): 'visible' | 'hidden' =>
   document.visibilityState === 'hidden' ? 'hidden' : 'visible';
 
-/** The bar of the phone's browser takes the color the page has under it. */
-function paintBar(color: string): void {
-  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta === null) {
-    meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    document.head.append(meta);
-  }
-  if (meta.content !== color) meta.content = color;
-}
-
 export const bridge: Bridge = {
   host: { requestPort: nothing, onDown: never },
   window: {
     ready: nothing,
-    setChrome: () => paintBar(getComputedStyle(document.documentElement).backgroundColor),
+    // The phone's own line of time and battery takes the page's color from `index.html`.
+    setChrome: nothing,
     onVisibility: (listener) => {
       const tell = (): void => listener(onScreen());
       tell();

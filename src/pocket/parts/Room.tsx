@@ -76,6 +76,7 @@ interface RoomProps {
   readonly children?: ReactNode;
 }
 
+const NO_ROWS: readonly TimelineRow[] = [];
 /** This close to its end, the view follows what comes. */
 const NEAR_END = 48;
 /** This close to its beginning, what is older is read. */
@@ -126,6 +127,16 @@ export function Room({
     before.current = next;
     return next;
   }, [items, running, showReasoning]);
+
+  // The screen begins to come first, and its rows a picture later: a long conversation takes longer
+  // to draw than a picture lasts, and what moves already does not wait for it.
+  const [here, setHere] = useState(false);
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setHere(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   const box = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -201,7 +212,7 @@ export function Room({
                 {(hasOlder || loadingOlder) && (
                   <div className="pk-older">{loadingOlder && <Spinner size={14} />}</div>
                 )}
-                {rows.map((row, index) => (
+                {(here ? rows : NO_ROWS).map((row, index) => (
                   <RowSlot
                     key={row.key}
                     row={row}
@@ -213,7 +224,7 @@ export function Room({
                     cwd={cwd}
                   />
                 ))}
-                {children}
+                {here && children}
               </div>
             </div>
             <button

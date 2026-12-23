@@ -25,9 +25,6 @@ const SEAMS: Readonly<Record<string, string>> = {
   'renderer/features/thread/media/Viewer.tsx': 'pocket/parts/Viewer.tsx',
 };
 
-/** What the first picture needs, for the worker to keep: the page opens with the computer away. */
-const KEPT = '__POCKET_FILES__';
-
 /** The first moment of the icon, before the page draws itself in the phone's own light or dark. */
 const GROUND = '#141414';
 const MANIFEST = {
@@ -72,9 +69,8 @@ function seams(root: string): Plugin {
 /**
  * What makes the page an app of the phone: the icons, drawn from the one mark, and what it is called
  * (the host adds each phone's own start to the manifest, and the page links it once it is paired).
- * And the worker's list of what to keep.
  */
-function pageFiles(): Plugin {
+function pageFiles(first: (files: readonly string[]) => void): Plugin {
   return {
     name: 'complot-pocket-files',
     transformIndexHtml: {
@@ -96,36 +92,33 @@ function pageFiles(): Plugin {
       const page = Object.values(bundle).find(
         (file) => file.type === 'chunk' && file.isEntry && file.name === 'index',
       );
-      if (page === undefined || page.type !== 'chunk') return;
-      const first = new Set<string>();
+      if (page?.type !== 'chunk') return;
+      const code = new Set<string>();
       const visit = (name: string): void => {
         const file = bundle[name];
-        if (first.has(name) || file?.type !== 'chunk') return;
-        first.add(name);
+        if (code.has(name) || file?.type !== 'chunk') return;
+        code.add(name);
         for (const next of file.imports) visit(next);
       };
       visit(page.fileName);
-      const sheets = Object.keys(bundle).filter((name) => /^assets\/index-[^/]*\.css$/.test(name));
-      const faces = Object.keys(bundle).filter((name) =>
-        /geist(?:-mono)?-latin-wght-normal/.test(name),
+      const others = Object.keys(bundle).filter((name) =>
+        /^assets\/(?:index-[^/]*\.css|geist(?:-mono)?-latin-wght-normal-[^/]*)$/.test(name),
       );
-      const kept = JSON.stringify([...first, ...sheets, ...faces].map((name) => `/${name}`));
-      const worker = bundle['worker.js'];
-      if (worker?.type === 'chunk') {
-        worker.code = worker.code.replace(/(["'`])__POCKET_FILES__\1/, kept);
-        if (worker.code.includes(KEPT)) this.error('the worker did not take its list of files');
-      }
+      first([...code, ...others].map((name) => `/${name}`));
     },
   };
 }
 
-export function pocketConfig({ root, out, dev }: PocketOptions): InlineConfig {
+export function pocketConfig(
+  { root, out, dev }: PocketOptions,
+  first: (files: readonly string[]) => void = () => undefined,
+): InlineConfig {
   return {
     configFile: false,
     root: resolve(root, 'src/pocket'),
     base: '/',
     publicDir: false,
-    plugins: [seams(root), react(), tailwindcss(), pageFiles()],
+    plugins: [seams(root), react(), tailwindcss(), pageFiles(first)],
     define: {
       'import.meta.env.COMPLOT_DEV_PAGES': JSON.stringify(dev),
       'import.meta.env.COMPLOT_VERSION': JSON.stringify(''),
@@ -142,17 +135,41 @@ export function pocketConfig({ root, out, dev }: PocketOptions): InlineConfig {
       reportCompressedSize: false,
       chunkSizeWarningLimit: 1500,
       rolldownOptions: {
-        input: {
-          index: resolve(root, 'src/pocket/index.html'),
-          worker: resolve(root, 'src/pocket/worker.ts'),
-        },
-        output: {
-          entryFileNames: (chunk) =>
-            chunk.name === 'worker' ? 'worker.js' : 'assets/[name]-[hash].js',
-        },
+        input: { index: resolve(root, 'src/pocket/index.html') },
       },
     },
   };
+}
+
+/**
+ * The page, then its worker: one file at the root that needs no other, told which files the page's
+ * first picture is made of so that it can keep them (the page opens with the computer away).
+ */
+export async function buildPocket(options: PocketOptions): Promise<void> {
+  let files: readonly string[] = [];
+  const page = pocketConfig(options, (found) => {
+    files = found;
+  });
+  await build({ ...page, logLevel: 'warn' });
+  if (files.length === 0) throw new Error('the phone page was built without its files');
+  await build({
+    configFile: false,
+    root: options.root,
+    publicDir: false,
+    logLevel: 'warn',
+    define: { __POCKET_FILES__: JSON.stringify(files) },
+    build: {
+      outDir: resolve(options.out, 'pocket'),
+      emptyOutDir: false,
+      target: page.build?.target ?? [],
+      minify: true,
+      reportCompressedSize: false,
+      rolldownOptions: {
+        input: { worker: resolve(options.root, 'src/pocket/worker.ts') },
+        output: { entryFileNames: '[name].js', codeSplitting: false },
+      },
+    },
+  });
 }
 
 /** The page is built when the window's own build is written. */
@@ -161,7 +178,7 @@ export function pocketPage(options: PocketOptions): Plugin {
     name: 'complot-pocket',
     apply: 'build',
     async closeBundle() {
-      await build({ ...pocketConfig(options), logLevel: 'warn' });
+      await buildPocket(options);
     },
   };
 }

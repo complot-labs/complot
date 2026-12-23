@@ -13,34 +13,16 @@ import type { MediaViewerProps, ViewerEntry } from '../../renderer/features/thre
 import { useStrings } from '../../renderer/lib/i18n';
 import { Icon } from '../../renderer/ui/Icon';
 import { standOver } from '../nav';
+import { type Place, type Point, pinched, WHOLE } from './pinch';
 
 export type { MediaViewerProps, ViewerEntry } from '../../renderer/features/thread/media/Viewer';
 
-const MOST = 6;
 const DOUBLE_MS = 280;
 const DOUBLE_SCALE = 2.5;
 /** A finger that moved less than this pressed. */
 const PRESS_PX = 8;
 const AWAY_PX = 110;
 const NEXT_PX = 70;
-
-export interface Place {
-  readonly scale: number;
-  readonly x: number;
-  readonly y: number;
-}
-interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-const WHOLE: Place = { scale: 1, x: 0, y: 0 };
-
-/** Where a picture stands after two fingers moved: what was between them stays between them. */
-export function pinched(from: Place, start: Point, now: Point, by: number): Place {
-  const scale = Math.min(MOST, Math.max(1, from.scale * by));
-  const k = scale / from.scale;
-  return { scale, x: now.x - (start.x - from.x) * k, y: now.y - (start.y - from.y) * k };
-}
 
 export function MediaViewer({ entries, current, onCurrent, onClose }: MediaViewerProps) {
   const m = useStrings(mediaStrings);

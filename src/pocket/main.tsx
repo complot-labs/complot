@@ -6,8 +6,10 @@ import './styles/index.css';
 import { App } from './App';
 import { followComputer } from './data';
 import { followHistory } from './nav';
-import { followInstall, keepPage } from './road/home';
+import { stayFresh } from './road/fresh';
+import { followInstall, keepPage, letGoOfAll } from './road/home';
 import { followLook } from './road/look';
+import { road } from './road/road';
 import { followWatch } from './road/watch';
 import { followViewport } from './viewport';
 
@@ -18,6 +20,11 @@ followInstall();
 followLook();
 followWatch();
 followComputer();
+stayFresh();
+// Taken off the computer's list: nothing of the computer stays here from that moment on.
+road.onStatus((status) => {
+  if (status === 'removed') void letGoOfAll();
+});
 
 void prepareAppearance(400).then(() => {
   const root = document.getElementById('root');

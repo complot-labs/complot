@@ -14,10 +14,10 @@ import {
   onOutput,
   sendInput,
 } from '../../renderer/features/terminal/stream';
-import { mirrorInlineStyles } from '../../renderer/features/terminal/styles';
 import { terminalLook } from '../../renderer/features/terminal/theme';
 import { PTY_PROFILE, REFLOW_CURSOR_LINE, type TerminalOutput } from '../../shared/terminal';
 import { host } from '../host';
+import { sheetsOf, withoutStyles } from './sheets';
 
 export interface Shape {
   /** Of the screen as it draws itself, in px. */
@@ -86,10 +86,10 @@ export class Emulator {
       windowsPty: { ...PTY_PROFILE },
       reflowCursorLine: REFLOW_CURSOR_LINE,
     });
-    this.#undo.push(mirrorInlineStyles(mount));
+    this.#undo.push(sheetsOf(mount));
     this.#term.loadAddon(new Unicode11Addon());
     this.#term.unicode.activeVersion = '11';
-    this.#term.open(mount);
+    withoutStyles(() => this.#term.open(mount));
     // It takes no key and no focus of its own: the page has its own ways to write.
     this.#term.textarea?.setAttribute('tabindex', '-1');
     this.#term.textarea?.setAttribute('inputmode', 'none');

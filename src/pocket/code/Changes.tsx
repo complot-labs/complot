@@ -11,21 +11,22 @@ import {
   withAction,
 } from '../../renderer/features/ship/labels';
 import { runShip, useFolder } from '../../renderer/features/ship/store';
-import { shipStrings } from '../../renderer/features/ship/strings';
+import { type ShipWords, shipStrings } from '../../renderer/features/ship/strings';
 import { MINUS } from '../../renderer/features/thread/format';
 import { useStrings } from '../../renderer/lib/i18n';
 import { getSetting, useSetting } from '../../renderer/lib/settings';
 import { Icon } from '../../renderer/ui/Icon';
 import { Spinner } from '../../renderer/ui/Spinner';
 import type { DiffFile, DiffScope, DiffSummary, FileDiff, ShipPlan } from '../../shared/git';
-import type { PullRequestSummary } from '../../shared/hosting';
+import type { MergeMethod, PullRequestSummary } from '../../shared/hosting';
 import type { Thread } from '../../shared/sessions';
 import { host } from '../host';
 import { projectName } from '../now/Now';
 import { Head, Wide } from '../parts/bits';
 import { question } from '../parts/Question';
-import { say } from '../parts/toast';
+import { say, sayWhy } from '../parts/toast';
 import { pocketStrings } from '../strings';
+import { letMergeGo, mergeLater, readMerge, usePendingMerge } from './later';
 
 /** What a thread changed, file by file, and the one step that takes it on from here. */
 export function ChangesScreen({ id }: { readonly id: string }) {
@@ -283,6 +284,10 @@ function PullLine({ pull }: { readonly pull: PullRequestSummary }) {
   );
 }
 
+const methodWord = (method: MergeMethod, w: ShipWords): string =>
+  method === 'merge' ? w.methodMerge : method === 'rebase' ? w.methodRebase : w.methodSquash;
+const deletes = (): boolean => getSetting('hosting.deleteBranchOnMerge');
+
 function Step({
   thread,
   folder,
@@ -303,6 +308,8 @@ function Step({
   const view = describePlan(plan, choice, w);
   const works = thread.state === 'running' || thread.state === 'waiting';
   const pull = plan.facts.pullRequest;
+  const pending = usePendingMerge(thread.id);
+  const [asking, setAsking] = useState(false);
 
   // How a run that was pressed here ended is said once.
   const said = useRef(outcome?.result.operationId ?? null);
@@ -323,12 +330,10 @@ function Step({
     if (action === null || run !== null) return;
     if (action === 'merge') {
       if (pull === null) return;
-      const method = getSetting('hosting.mergeMethod');
-      const how =
-        method === 'merge' ? w.methodMerge : method === 'rebase' ? w.methodRebase : w.methodSquash;
+      const how = methodWord(getSetting('hosting.mergeMethod'), w);
       const yes = await question({
         title: w.mergeTitle(pull.number),
-        body: w.mergeBody(how, pull.baseBranch, pull.headBranch, false),
+        body: w.mergeBody(how, pull.baseBranch, pull.headBranch, deletes()),
         choices: [{ id: 'merge', label: w.merge, main: true }],
       });
       if (yes !== null) start(withAction(plan, 'merge'), null);
@@ -351,6 +356,31 @@ function Step({
       return;
     }
     start(withAction(plan, action, view.newBranch), plan.newBranch ? view.newBranch : null);
+  };
+
+  // Its checks still run: it can be merged by itself when they pass, once the person says so.
+  const checking =
+    plan.reason === 'checksPending' &&
+    pull?.checks.state === 'pending' &&
+    pull.reviewDecision !== 'reviewRequired';
+  const later = async (): Promise<void> => {
+    if (pull === null) return;
+    setAsking(true);
+    try {
+      const merge = await readMerge(pull);
+      if (merge === null) return;
+      const { baseBranch, headBranch, number } = merge.pull;
+      const yes = await question({
+        title: w.mergeWhenTitle(number),
+        body: w.mergeWhenBody(methodWord(merge.method, w), baseBranch, headBranch, deletes()),
+        choices: [{ id: 'merge', label: w.mergeWhenPassed, main: true }],
+      });
+      if (yes !== null) await mergeLater(thread.id, merge);
+    } catch (error) {
+      sayWhy(error);
+    } finally {
+      setAsking(false);
+    }
   };
 
   // Where only the computer can go on (nobody is signed in to the code host), it says so.
@@ -377,10 +407,21 @@ function Step({
           {w.failNotConnected}. {w.failNotConnectedDo}
         </p>
       ) : view.action !== null && view.action !== 'view' && view.label !== null ? (
-        <Wide main disabled={works} onPress={() => void press()}>
+        // While the agent works the step can be taken, and nothing calls for it.
+        <Wide main={!works} onPress={() => void press()}>
           {view.icon !== null && <Icon name={view.icon} size={16} />}
           {view.label}
         </Wide>
+      ) : checking && pending === null ? (
+        <Wide main={!works} busy={asking} onPress={() => void later()}>
+          <Icon name="git-merge" size={16} />
+          {w.mergeWhenPassed}
+        </Wide>
+      ) : pending != null ? (
+        <>
+          <p className="pk-quiet">{w.nextWaiting}</p>
+          <Wide onPress={() => void letMergeGo(thread.id).catch(sayWhy)}>{w.keepOpen}</Wide>
+        </>
       ) : (
         quiet !== null && (
           <p className="pk-quiet" data-tone={quiet.tone}>
