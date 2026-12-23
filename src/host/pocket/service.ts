@@ -907,7 +907,10 @@ export class PocketService implements Behind {
 
   #push(): Promise<Pusher> {
     this.#pusher ??= this.#signerOf().then(
-      (signer) => new Pusher(signer, this.#o.fetch, this.#now),
+      (signer) =>
+        new Pusher(signer, this.#o.fetch, this.#now, (service, status) =>
+          this.#o.log.info('a notification was given to its service', { service, status }),
+        ),
     );
     return this.#pusher;
   }
