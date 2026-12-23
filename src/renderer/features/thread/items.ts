@@ -11,11 +11,11 @@
  */
 import { useContext, useEffect } from 'react';
 import type { Attachment, DrawnIds, Item, ItemOp } from '../../../shared/sessions';
-import type { Section } from '../../../shared/workspace';
+import type { Place } from '../../../shared/workspace';
 import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
-import { onSetting } from '../../lib/settings';
 import { createStore, type Store, useStore } from '../../lib/store';
+import { onPlace } from '../shell/place';
 import { SectionContext } from '../shell/section-context';
 import { sectionVisible } from '../shell/visible';
 import { applyItemOps, type KeepsRow, mergeItemOps } from './item-ops';
@@ -76,7 +76,7 @@ interface Entry {
    * The parts that draw it, by the section they are in (`null`: over the sections). While any
    * does, it is not let go.
    */
-  readonly users: Map<Section | null, number>;
+  readonly users: Map<Place | null, number>;
   /** How its reader tells an answer from words that read as another row (see `KeepsRow`). */
   keeps: KeepsRow | undefined;
   /** Messages drawn here that the host has not answered for yet, by item id. */
@@ -196,8 +196,8 @@ function follow(): void {
   host.on('sessions.threadRemoved', ({ id }) => {
     entries.delete(id);
   });
-  // A section that comes back has everything its conversation said meanwhile in its first frame.
-  onSetting('workspace.section', () => {
+  // A place that comes back has everything its conversation said meanwhile in its first frame.
+  onPlace(() => {
     for (const [threadId, entry] of entries) if (seen(entry)) flush(threadId);
   });
   // A host that came back may have lost or gained items while we could not hear it.

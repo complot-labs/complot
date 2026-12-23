@@ -1,0 +1,39 @@
+{
+  "version": "Antigravity 1.6.2",
+  "folder": "agy-a",
+  "steps": [
+    [1849, "status", "state=blocked:kind=question:app=antigravity:msg=RmluaXNoIHNldHVw"],
+    [9272, "status", "state=blocked:kind=permission:app=antigravity:msg=VHJ1c3QgdGhpcyBmb2xkZXI/"],
+    [13416, "status", "state=idle:app=antigravity"],
+    [16261, "mark", "plain"],
+    [18831, "status", "state=working:app=antigravity"],
+    [19392, "status", "state=working:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      23109,
+      "status",
+      "state=done:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=VGhlIGFuc3dlciBpcyBmb3VyLg=="
+    ],
+    [24228, "mark", "runtool"],
+    [24251, "status", "state=idle:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [25619, "status", "state=working:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [30811, "status", "state=done:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=QWxsIGRvbmUu"],
+    [36604, "mark", "ask"],
+    [36613, "status", "state=idle:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [37834, "status", "state=working:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [45469, "status", "state=done:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=QWxsIGRvbmUu"],
+    [48630, "mark", "new"],
+    [48656, "status", "state=idle:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [51002, "status", "state=idle:app=antigravity"],
+    [53072, "status", "state=working:app=antigravity"],
+    [54371, "status", "state=working:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [
+      57286,
+      "status",
+      "state=done:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU=:msg=VGhlIGFuc3dlciBpcyBmb3VyLg=="
+    ],
+    [60052, "mark", "exit"],
+    [60062, "status", "state=idle:app=antigravity:title=U3R1YiBzZXNzaW9uIG5hbWU="],
+    [60661, "status", "state=idle:app=antigravity"],
+    [61502, "exit", "0"]
+  ]
+}

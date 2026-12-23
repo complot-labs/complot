@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * One mark size per kind of place: a tool's mark in a row, a menu, a rail, a heading or a
- * control is 14 px inside its 16 px slot (design §3). Only the dev gallery shows other sizes,
- * as specimens.
+ * control is 14 px inside its 16 px slot (design §3). Where the tools themselves are what is
+ * chosen from (the Terminals view, design §5.14), a mark is a picture: 26 px on the empty screen,
+ * 22 in an empty place. Only the dev gallery shows other sizes, as specimens.
  */
 const renderer = join(dirname(fileURLToPath(import.meta.url)), '..', 'renderer');
 
@@ -17,6 +18,9 @@ function sources(dir: string): string[] {
     return /\.tsx$/.test(name) && !/\.test\.tsx$/.test(name) ? [path] : [];
   });
 }
+
+/** The one place that shows them large. */
+const CHOOSER = /[\\/]features[\\/]desk[\\/]ToolGrid\.tsx$/;
 
 describe('a tool mark in the app', () => {
   it('is 14 px everywhere outside the dev gallery', () => {
@@ -29,7 +33,7 @@ describe('a tool mark in the app', () => {
     for (const file of sources(renderer)) {
       const text = readFileSync(file, 'utf8');
       for (const match of text.matchAll(/<ProviderMark\b[^>]*?\bsize=\{([^}]+)\}/g)) {
-        if (match[1] !== '14' && match[1] !== 'MARK') {
+        if (match[1] !== '14' && match[1] !== 'MARK' && !CHOOSER.test(file)) {
           odd.push(`${relative(renderer, file).split(sep).join('/')}: size={${match[1]}}`);
         }
       }

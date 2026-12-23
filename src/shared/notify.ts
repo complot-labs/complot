@@ -153,7 +153,7 @@ export interface Decision {
 
 /** Something that is working or waits for the person, for the tray and the badge. */
 export interface AttentionEntry {
-  /** `thread:<id>` or `agent:<id>`. */
+  /** `thread:<id>`, `desk:<id>` or `agent:<id>`. */
   readonly key: string;
   readonly label: string;
   readonly target: NotifyTarget;

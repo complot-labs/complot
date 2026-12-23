@@ -7,7 +7,9 @@ import { titlePresence } from '../../registries/workspaces';
 import { IconButton } from '../../ui/IconButton';
 import { watchToastSlot } from '../../ui/toast-slot';
 import { openSettings } from '../settings/dialog-store';
+import { usePlace } from './place';
 import { SectionSwitch } from './SectionSwitch';
+import { keepKeys } from './SidePanelFrame';
 import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
 import { shellState, toggleSidebar } from './state';
@@ -30,6 +32,7 @@ export function TitleBar() {
   const s = useStrings(shellStrings);
   const status = useHostStatus();
   const section = useSetting('workspace.section');
+  const place = usePlace();
   const collapsed = useSetting('workspace.sidebarCollapsed');
   const { mounted, narrow, sheetOpen, yielded } = useStore(shellState);
   const { breadcrumb: Breadcrumb, titleTools: TitleTools } = useSectionSlots(section);
@@ -46,7 +49,7 @@ export function TitleBar() {
       {/* First in the bar: its drag region covers the whole strip, and a later box wins (shell.css). */}
       <div className="shell-crumbs">
         {mounted && Breadcrumb !== undefined && (
-          <SectionContext value={section}>
+          <SectionContext value={place}>
             <Breadcrumb />
           </SectionContext>
         )}
@@ -57,6 +60,7 @@ export function TitleBar() {
         icon="panel-left"
         shortcut="shell.toggleSidebar"
         aria-expanded={mounted ? sidebarShown : undefined}
+        onMouseDown={keepKeys}
         onClick={toggleSidebar}
       />
       <SectionSwitch />
@@ -69,7 +73,7 @@ export function TitleBar() {
         {mounted && titlePresence.map((Presence) => <Presence key={Presence.name} />)}
         {mounted && TitleTools !== undefined && (
           // A section's tools in the bar act on its own side panel, as everything drawn in it does.
-          <SectionContext value={section}>
+          <SectionContext value={place}>
             <TitleTools />
           </SectionContext>
         )}

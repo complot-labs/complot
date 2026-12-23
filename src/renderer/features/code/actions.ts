@@ -36,6 +36,7 @@ import {
   starting,
 } from './state';
 import { codeStrings } from './strings';
+import { showView } from './views';
 import { messageTarget } from './workbench';
 
 const words = () => currentStrings(codeStrings);
@@ -106,7 +107,9 @@ function offerComposer(): void {
   });
 }
 
+/** Shows a thread, in Chat, whichever view of Code was on screen. */
 export function openThread(threadId: string): void {
+  showView('chat');
   clearSelection();
   setView(threadId);
   shell.closeSidebarSheet();
@@ -115,6 +118,7 @@ export function openThread(threadId: string): void {
 
 /** The new-thread screen. With a project (or `null` for none) it also chooses where the thread starts. */
 export function openNew(projectId?: string | null): void {
+  showView('chat');
   if (projectId !== undefined) {
     choices.set((current) => ({ ...current, projectId }));
     if (projectId !== null) void setSetting('code.lastProject', projectId);

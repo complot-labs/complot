@@ -238,6 +238,46 @@
     }
   }
 
+  /* The way out of the panel, beside its own close glyph. */
+  .dock-strip-out {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  /* A tab carried out of the strip: its glyph and its name, under the pointer. */
+  .dock-carried {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: var(--z-tip);
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    height: var(--h-control);
+    max-width: calc(var(--space-40) * 7);
+    padding-inline: var(--space-12);
+    border-radius: var(--r-full);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-pop);
+    color: var(--text);
+    font-size: var(--type-ui);
+    pointer-events: none;
+    will-change: translate;
+
+    & > img {
+      flex: none;
+      width: var(--icon);
+      height: var(--icon);
+      border-radius: var(--r-xs);
+    }
+    & > .ui-label {
+      min-width: 0;
+      overflow-x: clip;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
   /* ── The body: one tab at a time ──────────────────────────────────────── */
   .dock-body {
     display: flex;
@@ -247,6 +287,24 @@
     min-height: 0;
     border-top: var(--hair) solid var(--line);
     container: dock / inline-size;
+
+    /* Among the terminals: it fills its place, under a head that is not the panel's. */
+    &[data-out] {
+      height: 100%;
+      outline: none;
+      border-top: 0;
+      container: dock panel / inline-size;
+    }
+  }
+  .dock-leaf-lead {
+    display: flex;
+    flex: none;
+
+    & > img {
+      width: var(--icon);
+      height: var(--icon);
+      border-radius: var(--r-xs);
+    }
   }
 
   /* A tab's tool row: 28 px glyphs on one line, a hairline under it. */

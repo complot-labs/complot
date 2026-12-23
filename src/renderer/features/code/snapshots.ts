@@ -1,5 +1,5 @@
 import { host } from '../../lib/host';
-import { activeThread, registerTurnSnapshots, type TurnSnapshots } from './workbench';
+import { activeThread, isDesk, registerTurnSnapshots, type TurnSnapshots } from './workbench';
 
 /**
  * The seam's "changes of this turn": the git snapshots the host takes before
@@ -37,7 +37,8 @@ registerTurnSnapshots({
 
 let onScreen: string | null = null;
 const followScreen = (): void => {
-  const threadId = activeThread.get()?.threadId ?? null;
+  const context = activeThread.get();
+  const threadId = context === null || isDesk(context) ? null : context.threadId;
   if (threadId === onScreen) return;
   onScreen = threadId;
   if (threadId !== null) void list(threadId).catch(() => undefined);

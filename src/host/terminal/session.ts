@@ -9,10 +9,18 @@ import type {
   TerminalKind,
   TerminalOutput,
 } from '../../shared/terminal';
-import { PTY_PROFILE, SHELL_MARK_OSC } from '../../shared/terminal';
+import { PTY_PROFILE, REFLOW_CURSOR_LINE, SHELL_MARK_OSC } from '../../shared/terminal';
 import { type Launch, msysToWindows } from './integration';
 import { parseMark } from './marks';
 import { killTree } from './processes';
+import {
+  type ProgramStatus,
+  parseResume,
+  parseStatus,
+  RESUME_OSC,
+  STATUS_ANSWER,
+  STATUS_OSC,
+} from './reports';
 import { envValue, type ShellSpec } from './shells';
 import { LocalUrlDetector } from './urls';
 
@@ -23,6 +31,20 @@ export interface PtyModules {
   readonly SerializeAddon: typeof import('@xterm/addon-serialize').SerializeAddon;
 }
 
+/** What the program in a terminal says about itself, as it arrives (`reports.ts`). */
+export type ProgramSignal =
+  /** The window title it set, as it wrote it. */
+  | { readonly type: 'title'; readonly title: string }
+  | { readonly type: 'status'; readonly status: ProgramStatus }
+  /** The command that brings its conversation back; null: nothing to come back to. */
+  | { readonly type: 'resume'; readonly argv: readonly string[] | null }
+  /** The person pressed Enter in it. */
+  | { readonly type: 'entered' }
+  /** It wrote its first words: said once. */
+  | { readonly type: 'up' }
+  /** It drew something: at most once every `DRAWN_MS`, only for a program that asked for it. */
+  | { readonly type: 'drawn' };
+
 export interface SessionHooks {
   readonly log: Logger;
   output(chunk: TerminalOutput): void;
@@ -30,6 +52,7 @@ export interface SessionHooks {
   exited(id: string, exitCode: number | null): void;
   /** Each line of output once it ended, as kept in the recent lines. */
   line?(id: string, text: string): void;
+  signal?(id: string, signal: ProgramSignal): void;
   /** Holds the busy tracker while a foreground command runs; returns the release. */
   holdBusy(label: string): () => void;
   started(pid: number, startedAt: number): void;
@@ -50,6 +73,10 @@ export interface SessionOptions {
   /** Typed into the shell once it shows its first prompt. */
   readonly command: string | null;
   readonly scrollback: number;
+  /** The token its program signs what it says of its conversation with; null: none was given. */
+  readonly resumeToken?: string | null;
+  /** Say when it drew (`drawn`): for a program whose state is read from its screen. */
+  readonly tellsDrawing?: boolean;
 }
 
 /** Most characters in one `output` event. */
@@ -65,6 +92,11 @@ export const HEADLESS_LOW = 256 * 1024;
 export const STALE_PEER_MS = 10_000;
 /** Lines of output kept as plain text for a caller that reads a command's own words. */
 export const RECENT_LINES = 80;
+/** A program that draws is told of at most this often. */
+export const DRAWN_MS = 250;
+/** Escape sequences: a new terminal starts with some of its own, before the program's words. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: they begin with one.
+const ESCAPES = /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\[[0-?]*[ -/]*[@-~]|.)/g;
 
 interface PeerState {
   ackSeq: number;
@@ -114,6 +146,10 @@ function guardPty(pty: IPty, log: Logger, id: string): void {
   // Without a second listener node-pty rethrows output socket errors.
   const terminal = pty as unknown as { on?: (event: string, fn: (error: unknown) => void) => void };
   terminal.on?.('error', (error) => log.debug('terminal output socket error', { id, error }));
+  // Nobody listens to its input socket: a write that meets a program just gone (`EAGAIN`,
+  // `EPIPE`) would end the whole host.
+  const input = ptyAgent(pty)?._inSocket as typeof terminal | undefined;
+  input?.on?.('error', (error) => log.debug('terminal input socket error', { id, error }));
 }
 
 function releasePty(pty: IPty): void {
@@ -176,6 +212,9 @@ export class TerminalSession {
   #exited = false;
   #exitCode: number | null = null;
   #disposed = false;
+  readonly #tellsDrawing: boolean;
+  #up = false;
+  #drawnTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #exitWaiters: (() => void)[] = [];
 
   constructor(options: SessionOptions, modules: PtyModules, hooks: SessionHooks) {
@@ -199,6 +238,7 @@ export class TerminalSession {
       scrollback: options.scrollback,
       allowProposedApi: true,
       windowsPty: { ...PTY_PROFILE },
+      reflowCursorLine: REFLOW_CURSOR_LINE,
     });
     this.#serialize = new modules.SerializeAddon();
     this.#term.loadAddon(this.#serialize);
@@ -206,6 +246,20 @@ export class TerminalSession {
       this.#onMark(payload);
       return true;
     });
+    this.#tellsDrawing = options.tellsDrawing === true;
+    this.#term.parser.registerOscHandler(STATUS_OSC, (payload) => {
+      const status = parseStatus(payload);
+      if (status === 'query') this.#pty?.write(STATUS_ANSWER);
+      else if (status !== null) this.#signal({ type: 'status', status });
+      return true;
+    });
+    const token = options.resumeToken ?? null;
+    this.#term.parser.registerOscHandler(RESUME_OSC, (payload) => {
+      const resume = token === null ? null : parseResume(payload, token);
+      if (resume !== null) this.#signal({ type: 'resume', argv: resume.argv });
+      return true;
+    });
+    this.#term.onTitleChange((title) => this.#signal({ type: 'title', title }));
     this.#term.onLineFeed(() => this.#scanLine());
     // The host's emulator answers the shell's queries (device attributes,
     // cursor position), so a shell gets its answer even with no window open.
@@ -251,6 +305,24 @@ export class TerminalSession {
   /** The last lines of output that ended, oldest first (at most {@link RECENT_LINES}). */
   recentLines(): readonly string[] {
     return [...this.#recent];
+  }
+
+  /**
+   * The screen's rows as plain text, top to bottom, once everything received is on it (what a
+   * program that ended left there too).
+   */
+  screen(): Promise<readonly string[]> {
+    if (this.#disposed) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      this.#term.write('', () => {
+        const buffer = this.#term.buffer.active;
+        const rows: string[] = [];
+        for (let y = 0; y < this.#term.rows; y++) {
+          rows.push(buffer.getLine(buffer.baseY + y)?.translateToString(true) ?? '');
+        }
+        resolve(rows);
+      });
+    });
   }
 
   get info(): TerminalInfo {
@@ -307,9 +379,17 @@ export class TerminalSession {
     if (this.#exited || this.#pty === undefined) return;
     if (this.#state === 'input' && !this.#sawExec && data.includes('\r')) {
       // The shell echoes what was typed after this write: the text is read from the screen then.
-      this.#echoAt = this.#inputAt;
+      // Only for one that does not say its commands: read halfway through the echo, it is cut.
+      if (this.shell.kind === 'cmd') this.#echoAt = this.#inputAt;
       this.#startCommand('');
+    } else if (data.includes('\u0003') && this.#guessed && this.#command?.text === null) {
+      // Stopped before the shell said it took the line: it may have thrown the line away and be
+      // at the same prompt still. A command that does run is told by its own mark.
+      this.#echoAt = null;
+      this.#dropCommand();
+      this.#state = 'input';
     }
+    if (data.includes('\r')) this.#signal({ type: 'entered' });
     this.#pty.write(data);
   }
 
@@ -401,14 +481,29 @@ export class TerminalSession {
     this.#disposed = true;
     clearTimeout(this.#flushTimer);
     clearInterval(this.#staleTimer);
+    clearTimeout(this.#drawnTimer);
     this.#peers.clear();
     if (this.#pty !== undefined && !this.#exited) releasePty(this.#pty);
     this.#term.dispose();
   }
 
+  #signal(signal: ProgramSignal): void {
+    if (!this.#exited && !this.#disposed) this.#hooks.signal?.(this.id, signal);
+  }
+
   #onData(data: string): void {
     this.#seq += data.length;
     const end = this.#seq;
+    if (!this.#up && data.replace(ESCAPES, '').trim() !== '') {
+      this.#up = true;
+      this.#signal({ type: 'up' });
+    }
+    if (this.#tellsDrawing && this.#drawnTimer === undefined) {
+      this.#drawnTimer = setTimeout(() => {
+        this.#drawnTimer = undefined;
+        this.#signal({ type: 'drawn' });
+      }, DRAWN_MS);
+    }
     this.#term.write(data, () => {
       this.#parsedSeq = end;
       if (this.#echoAt !== null) this.#readEcho(false);

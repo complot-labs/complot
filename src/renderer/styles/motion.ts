@@ -43,6 +43,12 @@ export const MOTION = {
   calmWords: 420,
   /** One frame of a stepped spinner: 12 frames at 10 fps. */
   spinnerFrame: 100,
+  /** A terminal of the Terminals view going to its place, or a page of them passing, on --ease-move. */
+  place: 280,
+  /** What is in a new place comes in over this; the place is there at once. */
+  placeIn: 160,
+  /** The mark of where a terminal would land follows the pointer from place to place. */
+  landing: 120,
   /** A busy control is busy at least this long, and its turning glyph turns once in it. */
   busyMin: 800,
 } as const;

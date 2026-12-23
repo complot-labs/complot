@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { useStrings } from '../../lib/i18n';
-import { useSetting } from '../../lib/settings';
 import { Breadcrumb } from '../../ui/Breadcrumb';
 import { useNamedByHeader } from '../shell';
 import { boardStrings } from './board/strings';
@@ -24,7 +23,6 @@ export function CodeBreadcrumb() {
   const board = useStrings(boardStrings);
   const data = useCodeData();
   const view = useView();
-  const section = useSetting('workspace.section');
   const groups = useGroups();
   const group = view.kind === 'group' ? groups.get(view.groupId) : undefined;
   const thread = view.kind === 'thread' ? data.threads.get(view.threadId) : undefined;
@@ -48,12 +46,11 @@ export function CodeBreadcrumb() {
   const headed = useNamedByHeader('code');
 
   useEffect(() => {
-    if (section !== 'code') return;
     document.title = title === null ? PRODUCT : `${title} \u2014 ${PRODUCT}`;
     return () => {
       document.title = PRODUCT;
     };
-  }, [section, title]);
+  }, [title]);
 
   if (title === null || headed) return null;
   return <Breadcrumb items={project === undefined ? [title] : [project.name, title]} />;

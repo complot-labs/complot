@@ -123,15 +123,21 @@ export function ranInFolder(folder: string, commandCwd: string | null): boolean 
   return within(folder, commandCwd === null ? folder : resolve(folder, commandCwd));
 }
 
-/** The addresses the thread's own terminals in its folder printed, the newest first. */
+/**
+ * The addresses the thread's own terminals in its folder printed, the newest first. `threadId`
+ * null: every terminal's there (a project's own panel, beside its terminals).
+ */
 export function terminalAddresses(
   terminals: readonly TerminalInfo[],
-  threadId: string,
+  threadId: string | null,
   folder: string,
 ): string[] {
   return terminals
     .filter(
-      (info) => info.owner === threadId && info.status === 'running' && within(folder, info.cwd),
+      (info) =>
+        (threadId === null || info.owner === threadId) &&
+        info.status === 'running' &&
+        within(folder, info.cwd),
     )
     .sort((a, b) => b.createdAt - a.createdAt)
     .flatMap((info) => addressesIn([...info.urls].reverse().join('\n')).map((item) => item.url));

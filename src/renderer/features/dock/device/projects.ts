@@ -3,7 +3,7 @@ import type { ExpoProject } from '../../../../shared/expo';
 import { reportError } from '../../../lib/errors';
 import { host } from '../../../lib/host';
 import { createStore, useStore } from '../../../lib/store';
-import { activeThread, panel, type ThreadContext } from '../../code/workbench';
+import { activeThread, isDesk, panel, type ThreadContext } from '../../code/workbench';
 import { loadLayout } from '../store';
 
 /**
@@ -73,37 +73,37 @@ function markSeen(key: string, state: 'opened' | 'closed'): void {
   });
 }
 
-/** Per project: the phone the person last picked there, null before any. Absent: not asked yet. */
-const phones = createStore<ReadonlyMap<string, string | null>>(new Map());
-const askingPhone = new Set<string>();
+/** Per project: the phones the person last picked there, null before any. Absent: not asked yet. */
+const phones = createStore<ReadonlyMap<string, readonly string[] | null>>(new Map());
+const askingPhones = new Set<string>();
 
 /**
- * The phone a project draws, as the person last picked it there: undefined while it is being
- * asked, null before any pick.
+ * The phones a project draws, one or two, as the person last picked them there: undefined while
+ * they are being asked, null before any pick.
  */
-export function useProjectPhone(context: ThreadContext): string | null | undefined {
+export function useProjectPhones(context: ThreadContext): readonly string[] | null | undefined {
   const map = useStore(phones);
   const key = projectKey(context);
   useEffect(() => {
-    if (key === null || phones.get().has(key) || askingPhone.has(key)) return;
-    askingPhone.add(key);
+    if (key === null || phones.get().has(key) || askingPhones.has(key)) return;
+    askingPhones.add(key);
     host
-      .call('device.phone', { project: key })
+      .call('device.phones', { project: key })
       .catch(() => null)
-      .then((model) => {
-        askingPhone.delete(key);
-        if (!phones.get().has(key)) phones.set((next) => new Map(next).set(key, model));
+      .then((models) => {
+        askingPhones.delete(key);
+        if (!phones.get().has(key)) phones.set((next) => new Map(next).set(key, models));
       });
   }, [key]);
   return key === null ? null : map.get(key);
 }
 
-/** The person picked a phone: the project draws it from now on, in every thread of it. */
-export function pickPhone(context: ThreadContext, model: string): void {
+/** The person picked phones: the project draws them from now on, wherever its app is shown. */
+export function pickPhones(context: ThreadContext, models: readonly string[]): void {
   const key = projectKey(context);
   if (key === null) return;
-  phones.set((map) => new Map(map).set(key, model));
-  host.call('device.setPhone', { project: key, model }).catch((error: unknown) => {
+  phones.set((map) => new Map(map).set(key, models));
+  host.call('device.setPhones', { project: key, models }).catch((error: unknown) => {
     reportError('error', error);
   });
 }
@@ -113,6 +113,18 @@ export function isHome(context: ThreadContext): boolean {
   if (context.cwd === null) return false;
   const key = projectKey(context);
   return found.get().get(context.cwd) != null && key !== null && seen.get().get(key) !== 'closed';
+}
+
+/** Whether the person closed the tab in this project, once that is known. */
+export async function isClosedIn(context: ThreadContext): Promise<boolean> {
+  const key = projectKey(context);
+  return key !== null && (await seenOf(key)) === 'closed';
+}
+
+/** The person asked for the tab in this project: it is there again as if never closed. */
+export function openIn(context: ThreadContext): void {
+  const key = projectKey(context);
+  if (key !== null && seen.get().get(key) !== 'opened') markSeen(key, 'opened');
 }
 
 /** The person closed the tab in this project: it does not come back there by itself. */
@@ -136,7 +148,9 @@ export function followProjects(changed: () => void): () => void {
     const project = await detect(cwd);
     if (project === null) return;
     const state = await seenOf(key);
-    if (state !== null) return;
+    // Beside a project's terminals nothing opens because the project came on screen: its phones
+    // show when its server answers.
+    if (state !== null || isDesk(context)) return;
     markSeen(key, 'opened');
     // The thread's own panel state is applied first, so it does not close what opens here.
     await loadLayout(context.threadId);

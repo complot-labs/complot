@@ -1,29 +1,20 @@
-import { useEffect } from 'react';
 import { host } from '../../lib/host';
 import { getSetting } from '../../lib/settings';
 import { MOTION } from '../../styles/motion';
-import { registerDock } from '../dock';
-import { shell, useWhileVisible } from '../shell';
+import { useWhileVisible } from '../shell';
 import { useFirstPictureShown, useHoldFirstPicture } from '../shell/first-picture';
 import './code.css';
 import './commands';
 import './snapshots';
 import { BoardScreen } from './board/BoardScreen';
-import { followWork } from './board/store';
-import { CodeBreadcrumb } from './CodeBreadcrumb';
 import { CompareScreen } from './compare/CompareScreen';
-import { followGroups } from './compare/store';
 import { EarlierSessions } from './EarlierSessions';
 import { useThreadItems } from './items';
 import { IssuesDialog } from './list/IssuesDialog';
 import { threadsOnScreen } from './rows-on-screen';
-import { CodeFoot, useCodeOpeners } from './services';
-import { activeThreadId, followHost, useCodeData, useView } from './state';
+import { activeThreadId, useCodeData, useView } from './state';
 import { ThreadScreen } from './ThreadScreen';
 import { TurnChangesDialog } from './TurnChangesDialog';
-
-// The path in the title bar is this section's: it is handed to the shell when the section loads.
-shell.registerSection({ id: 'code', breadcrumb: CodeBreadcrumb, sidebarFoot: CodeFoot });
 
 /**
  * On the way in, the window waits for the projects and threads and for the conversation of
@@ -40,16 +31,10 @@ function CodeFirstPicture() {
   return null;
 }
 
-/** The Code section's content card: the thread on screen, or the thread that has not started. */
+/** The Chat view of Code: the thread on screen, or the thread that has not started. */
 export function CodeMain() {
-  followHost();
-  followGroups();
-  followWork();
-  useCodeOpeners();
   const view = useView();
   const pictured = useFirstPictureShown();
-  // The side panel's tabs (files, terminal, browser) belong to this section.
-  useEffect(registerDock, []);
 
   // Coming back to the window: what may have changed meanwhile is read again, for the rows on
   // screen. Nothing of it belongs to the first picture: the window shows first. Nor to a change

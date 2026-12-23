@@ -101,6 +101,45 @@ export interface CodeTurns {
    * lost with it, and is made again when the thread is written in. Whether it went.
    */
   leaveWorktree(threadId: string, mergedHead: string): Promise<boolean>;
+  /**
+   * A copy of the project for something that is no thread (a terminal of the desk), made as a new
+   * thread's is: the spare when there is one, a branch named from `name`, the person's uncommitted
+   * work, the files the project copies, its setup script (waited for).
+   */
+  makeCopy(params: {
+    readonly projectId: string;
+    readonly ownerId: string;
+    readonly name: string;
+    readonly signal: AbortSignal;
+  }): Promise<ProjectCopy>;
+  /** The same copy made again where it was, on its branch, after it was removed. */
+  remakeCopy(
+    params: ProjectCopy & {
+      readonly projectId: string;
+      readonly ownerId: string;
+      readonly name: string;
+    },
+  ): Promise<ProjectCopy>;
+  /** Removes a copy when nothing in it would be lost, as an archived thread's: the folder that stayed. */
+  dropCopy(folder: string): Promise<string | null>;
+  /**
+   * A thread that goes on with a conversation of its tool, from its first message on, in the folder
+   * it ran in: the project's, or a copy that becomes the thread's own.
+   */
+  adopt(params: {
+    readonly projectId: string;
+    readonly providerId: string;
+    readonly conversation: string;
+    readonly title: string | null;
+    readonly copy: ProjectCopy | null;
+  }): Promise<StartedThread>;
+}
+
+/** A worktree of a project, made by the app. */
+export interface ProjectCopy {
+  readonly folder: string;
+  readonly branch: string | null;
+  readonly baseRef: string | null;
 }
 
 export interface CodeServiceOptions {
@@ -1481,6 +1520,188 @@ export class CodeService {
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
     return false;
+  }
+
+  // ------------------------------------------------- copies that are no thread's
+
+  /** See `CodeTurns.makeCopy`. The steps of `#prepare`, with nobody's message to hand over. */
+  async makeCopy(params: {
+    readonly projectId: string;
+    readonly ownerId: string;
+    readonly name: string;
+    readonly signal: AbortSignal;
+  }): Promise<ProjectCopy> {
+    const { signal } = params;
+    const projects = this.#o.projects();
+    await projects.whenDetected(params.projectId);
+    const project = await projects.get(params.projectId);
+    if (!project.exists) {
+      throw new RpcError('code.folder_missing', 'The project folder no longer exists', {
+        path: project.path,
+      });
+    }
+    if (!project.git.isRepository) {
+      throw new RpcError('code.not_repository', 'This project has no git repository');
+    }
+    const git = this.#o.git();
+    for (let attempt = 0; ; attempt++) {
+      // Read now: with no base chosen the copy is of what the project folder shows.
+      const now =
+        project.settings.baseBranch === null
+          ? await git.folderChanges(project.path, signal).catch(() => null)
+          : null;
+      const head =
+        now === null || now.head === null ? null : { head: now.head, branch: now.branch };
+      const { spare } = await this.#spares.take(project, null, signal, () => undefined, head);
+      let made: CreateWorktreeResult;
+      try {
+        made = await this.#whenFree(signal, () =>
+          git.claimSpare({
+            spare,
+            operationId: null,
+            text: params.name,
+            threadId: params.ownerId,
+          }),
+        );
+        this.#spares.taken(spare);
+      } catch (error) {
+        // One that cannot be used goes; one more is made, once.
+        this.#spares.drop(spare, repoKeyOf(project));
+        if (signal.aborted || attempt > 0) throw error;
+        continue;
+      }
+      const folder = made.worktree.path;
+      if (now !== null && now.paths.length > 0) {
+        await git
+          .bringChanges(project.path, folder, spare.head, signal, undefined, now)
+          .catch((error: unknown) => {
+            this.#o.log.warn('uncommitted work not brought', { error: errorText(error) });
+          });
+      }
+      if (made.setup === 'running') await this.#setupIn(folder, signal);
+      if (signal.aborted) {
+        // Brand new, and nobody has worked in it.
+        git.stopSetup(folder);
+        await git.setupEnd(folder);
+        await this.#whenFree(null, () => git.removeWorktree(folder, true, 'always')).catch(
+          (error: unknown) => {
+            this.#o.log.warn('a discarded worktree was not removed', { error: errorText(error) });
+          },
+        );
+        throw new RpcError('code.cancelled', 'Stopped');
+      }
+      return { folder, branch: made.branch, baseRef: made.baseRef };
+    }
+  }
+
+  /** Waits for the setup script in a folder, or until it is no longer wanted. */
+  async #setupIn(folder: string, signal: AbortSignal | null): Promise<void> {
+    const ended = this.#o.git().setupEnd(folder);
+    if (signal === null) {
+      await ended;
+      return;
+    }
+    await Promise.race([
+      ended,
+      new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      }),
+    ]);
+  }
+
+  /** See `CodeTurns.remakeCopy`. */
+  async remakeCopy(
+    params: ProjectCopy & {
+      readonly projectId: string;
+      readonly ownerId: string;
+      readonly name: string;
+    },
+  ): Promise<ProjectCopy> {
+    const project = await this.#o.projects().get(params.projectId);
+    if (!project.exists) {
+      throw new RpcError('code.folder_missing', 'The project folder no longer exists', {
+        path: project.path,
+      });
+    }
+    const made = await this.#inRepo(repoKeyOf(project), () =>
+      this.#whenFree(null, () =>
+        this.#o.git().remakeWorktree({
+          folder: project.path,
+          operationId: null,
+          path: params.folder,
+          branch: params.branch,
+          baseRef: params.baseRef,
+          newBase: null,
+          text: params.name,
+          threadId: params.ownerId,
+        }),
+      ),
+    );
+    if (made.setup === 'running') await this.#setupIn(made.path, null);
+    return { folder: made.path, branch: made.branch, baseRef: made.baseRef };
+  }
+
+  /** See `CodeTurns.dropCopy`. */
+  async dropCopy(folder: string): Promise<string | null> {
+    if (this.#inUse(folder)) return folder;
+    for (const wait of [...(this.#o.removalWaits ?? LEAVING_WAITS), null]) {
+      const result = await this.#alone(folder, () =>
+        this.#whenFree(null, () => this.#o.git().cleanupWorktree(folder, null, true)),
+      );
+      if (result.removed || result.reason === 'missing') return null;
+      // What just left the folder still holds it for a moment.
+      if (result.reason !== 'inUse' || wait === null) break;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    return folder;
+  }
+
+  /** See `CodeTurns.adopt`. */
+  async adopt(params: {
+    readonly projectId: string;
+    readonly providerId: string;
+    readonly conversation: string;
+    readonly title: string | null;
+    readonly copy: ProjectCopy | null;
+  }): Promise<StartedThread> {
+    const sessions = this.#o.sessions();
+    const project = await this.#o.projects().get(params.projectId);
+    const { copy } = params;
+    const cwd = copy?.folder ?? project.path;
+    if (!existsSync(cwd)) {
+      throw new RpcError('code.folder_missing', 'The folder no longer exists', { path: cwd });
+    }
+    const thread = await sessions.createThread({
+      scope: { kind: 'project', projectId: project.id },
+      cwd,
+      providerId: params.providerId,
+      controls: {},
+      title: params.title,
+      instructions: null,
+      quiet: true,
+      providerSessionId: params.conversation,
+    });
+    const workspace: ThreadWorkspace = {
+      threadId: thread.id,
+      projectId: project.id,
+      kind: copy === null ? 'root' : 'worktree',
+      folder: cwd,
+      repository: project.git.isRepository,
+      branch: copy?.branch ?? null,
+      baseRef: copy?.baseRef ?? null,
+      state: 'ready',
+      step: null,
+      failure: null,
+      pending: null,
+      pinned: false,
+      changes: null,
+      activeAt: this.#now(),
+    };
+    this.#store.insert(workspace, null, this.#now());
+    this.#o.emit('workspaceChanged', workspace);
+    sessions.announce(thread.id);
+    if (copy !== null) void this.#readChanges(thread.id).catch(() => undefined);
+    return { thread: sessions.thread({ id: thread.id }) ?? thread, workspace };
   }
 
   // ------------------------------------------------------- spare worktrees

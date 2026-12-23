@@ -21,6 +21,7 @@ import { ToolUpdateRows, useRowsInSight } from '../toolUpdates';
 import './commands';
 import { afterFirstPicture } from './first-picture';
 import { clipLeft, slideMs, slideX, swapMs, tokenPx, usePresence, windowShown } from './motion';
+import { usePlace } from './place';
 import { SectionContext } from './section-context';
 import { useSectionSlots } from './sections';
 import { closeSidebarSheet, shellInternals, shellState } from './state';
@@ -138,7 +139,7 @@ export function Shell() {
       <ShellBackdrop />
       <TitleBar />
       <div className="shell-body">
-        <div className="shell-card" data-main-area="" />
+        <Card />
         {SECTIONS.filter((section) => allMade || visited.current.has(section)).map((section) => (
           <SectionFrame
             key={section}
@@ -190,6 +191,19 @@ export function Shell() {
         )}
       </div>
     </div>
+  );
+}
+
+/** The content card, behind the main areas; the terminals of Code stand without it. */
+function Card() {
+  const { bare } = useStore(shellState);
+  const place = usePlace();
+  return (
+    <div
+      className="shell-card"
+      data-main-area=""
+      data-bare={bare && place === 'terminals' ? '' : undefined}
+    />
   );
 }
 

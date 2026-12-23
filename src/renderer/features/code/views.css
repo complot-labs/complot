@@ -1,0 +1,37 @@
+/*
+ * The two views of Code (CodeViews.tsx): the switch over the sidebar's rows, and the view that is
+ * not on screen, put away as a section is (shell.css says why).
+ */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .code-views {
+    flex: none;
+    padding: var(--space-6) var(--space-8) var(--space-4);
+  }
+  .code-views-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .code-view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    /* The view that arrives comes up as a thread does when it is opened. */
+    animation: code-view-in var(--dur-swap-main) var(--ease-out) both;
+    &[data-away] {
+      clip-path: inset(100%);
+      content-visibility: hidden;
+      animation: none;
+    }
+  }
+  @keyframes code-view-in {
+    from {
+      opacity: 0.4;
+    }
+  }
+}

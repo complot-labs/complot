@@ -34,6 +34,10 @@ export const CAPITALIZED: ReadonlySet<string> = new Set([
   'Agentes',
   'Code',
   'Código',
+  // The two views of Code.
+  'Chat',
+  'Terminals',
+  'Terminales',
   'Settings',
   'Configuración',
   'Appearance',

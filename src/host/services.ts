@@ -22,6 +22,7 @@ export interface HostServices {
   checks: import('./goals/code-work').ChecksPort & {
     latest(threadId: string): import('../shared/checks').TurnChecks | null;
   };
+  desk: import('./desk/service').DeskWaits;
 }
 
 export type ServiceName = keyof HostServices;

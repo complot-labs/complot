@@ -1,13 +1,19 @@
 import { getSetting } from '../../lib/settings';
 import type { ShortcutDefinition } from '../../lib/shortcuts';
-import { activeThread, panelFill } from '../code/workbench';
+import { activeThread, isDesk, panelFill, type ThreadContext } from '../code/workbench';
 import { closeTab, frontTab, showKind, stepTabs } from './actions';
+import { keysOf } from './keys';
 import { dockStrings } from './strings';
 
-/** The side panel from the keyboard. They act on the thread on screen; without one they do nothing. */
-function withPanel(run: (context: NonNullable<ReturnType<typeof activeThread.get>>) => void): void {
+/**
+ * The side panel from the keyboard. They act on the panel on screen; without one they do nothing.
+ * Beside a project's terminals the same keys are the terminals' while the keyboard is in them.
+ */
+function withPanel(run: (context: ThreadContext) => void): void {
   const context = activeThread.get();
-  if (context !== null && getSetting('workspace.panelOpen')) run(context);
+  if (context === null || !getSetting(keysOf(context).open)) return;
+  if (isDesk(context) && document.activeElement?.closest('#dock-body, .dock-strip') == null) return;
+  run(context);
 }
 
 export const dockShortcuts = {

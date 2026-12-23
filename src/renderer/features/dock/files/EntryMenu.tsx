@@ -19,6 +19,8 @@ export interface TreeActions {
   readonly mention: (entry: FileEntry) => void;
   /** Whether a message is being written that a mention can go to. */
   readonly canMention: () => boolean;
+  /** What that is called: a message, or the terminal with the keys beside a project's own panel. */
+  readonly mentionWords: () => string;
 }
 
 /** The menu of a file or a folder: from the secondary button, the row's own glyph, or the menu key. */
@@ -58,7 +60,7 @@ export function EntryMenu({
         <>
           <MenuSeparator />
           <MenuItem icon="at-sign" onSelect={() => actions.mention(entry)}>
-            {s.mention}
+            {actions.mentionWords()}
           </MenuItem>
         </>
       )}

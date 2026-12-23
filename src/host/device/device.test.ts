@@ -225,18 +225,24 @@ describe('device domain', () => {
     ).toBe('invalid_params');
   });
 
-  it('remembers, per project, the phone the person picked', async () => {
+  it('remembers, per project, the phones the person picked, one or two', async () => {
     const client = await boot();
-    expect(await client.call('device.phone', { project: 'p1' })).toBeNull();
-    await client.call('device.setPhone', { project: 'p1', model: 'pixel-10' });
-    await client.call('device.setPhone', { project: 'p2', model: 'iphone-air' });
-    expect(await client.call('device.phone', { project: 'p1' })).toBe('pixel-10');
-    await client.call('device.setPhone', { project: 'p1', model: 'iphone-18-pro' });
-    expect(await client.call('device.phone', { project: 'p1' })).toBe('iphone-18-pro');
-    expect(await client.call('device.phone', { project: 'p2' })).toBe('iphone-air');
-    expect(
-      await failure(client.call('device.setPhone', { project: 'p1', model: 'a-tablet' })),
-    ).toBe('invalid_params');
+    const phones = (project: string) => client.call('device.phones', { project });
+    const pick = (project: string, models: readonly string[]) =>
+      client.call('device.setPhones', { project, models });
+    expect(await phones('p1')).toBeNull();
+    await pick('p1', ['pixel-10']);
+    await pick('p2', ['iphone-air', 'pixel-10']);
+    expect(await phones('p1')).toEqual(['pixel-10']);
+    await pick('p1', ['iphone-18-pro', 'iphone-18-pro']);
+    expect(await phones('p1')).toEqual(['iphone-18-pro', 'iphone-18-pro']);
+    expect(await phones('p2')).toEqual(['iphone-air', 'pixel-10']);
+    // The second taken away: the other stays alone.
+    await pick('p2', ['pixel-10']);
+    expect(await phones('p2')).toEqual(['pixel-10']);
+    for (const models of [[], ['a-tablet'], ['pixel-10', 'a-tablet'], Array(3).fill('pixel-10')]) {
+      expect(await failure(pick('p1', models))).toBe('invalid_params');
+    }
   });
 
   it('tells only a page of the device what it runs on', async () => {

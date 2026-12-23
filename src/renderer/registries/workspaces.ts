@@ -3,8 +3,7 @@ import type { Section } from '../../shared/workspace';
 import { AgentsMain } from '../features/agents/AgentsMain';
 import { AgentsSidebar } from '../features/agents/AgentsSidebar';
 import { ChiefPresence } from '../features/agents/chief/ChiefPresence';
-import { CodeMain } from '../features/code/CodeMain';
-import { CodeSidebar } from '../features/code/CodeSidebar';
+import { CodeViewsMain, CodeViewsSidebar } from '../features/code/CodeViews';
 import { UpdatePresence } from '../features/updates/TitleUpdate';
 
 export interface Workspace {
@@ -18,7 +17,7 @@ export interface Workspace {
 
 /** What each section shows. Exactly one entry per section, checked by the compiler. */
 export const workspaces: Readonly<Record<Section, Workspace>> = {
-  code: { Sidebar: CodeSidebar, Main: CodeMain },
+  code: { Sidebar: CodeViewsSidebar, Main: CodeViewsMain },
   agents: { Sidebar: AgentsSidebar, Main: AgentsMain },
 };
 

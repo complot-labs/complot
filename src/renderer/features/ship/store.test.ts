@@ -31,7 +31,7 @@ vi.mock('../code/state', () => ({
   },
 }));
 vi.mock('../code/workbench', () => ({ activeThread: { get: () => null } }));
-vi.mock('../shell/visible', () => ({ useSectionVisible: () => true }));
+vi.mock('../shell/visible', () => ({ usePlaceVisible: () => true }));
 
 const { AGAIN_MS, folderState, refresh, runShip, watchFolder } = await import('./store');
 

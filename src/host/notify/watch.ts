@@ -5,6 +5,7 @@
  * every input is an event that already exists.
  */
 import type { AgentState, AgentStatus, Routine, RoutineRun } from '../../shared/agents';
+import type { DeskTerminal } from '../../shared/desk';
 import type { WatchNotice } from '../../shared/hosting';
 import type { Translation } from '../../shared/i18n';
 import type { NotifyRequest } from '../../shared/notify';
@@ -26,6 +27,9 @@ export interface WatchEvents {
   routineChanged(listener: (routine: Routine) => void): () => void;
   runChanged(listener: (run: RoutineRun) => void): () => void;
   pullRequestWatch(listener: (notice: WatchNotice) => void): () => void;
+  /** The terminals of the desk: counted here, announced by the desk itself. Absent in tests. */
+  deskChanged?(listener: (terminal: DeskTerminal) => void): () => void;
+  deskRemoved?(listener: (removed: { readonly id: string }) => void): () => void;
 }
 
 export interface WatcherOptions {
@@ -100,12 +104,22 @@ export class Watcher {
       events.routineChanged((routine) => this.#routineNames.set(routine.id, routine.name)),
       events.runChanged((run) => this.#onRun(run)),
       events.pullRequestWatch((notice) => this.#onPullRequest(notice)),
+      events.deskChanged?.((terminal) => this.#onDesk(terminal)) ?? (() => undefined),
+      events.deskRemoved?.(({ id }) => this.#o.attention.desk(id, null)) ?? (() => undefined),
     );
   }
 
   stop(): void {
     this.#stopped = true;
     for (const off of this.#offs.splice(0)) off();
+  }
+
+  /** A coding tool in a terminal counts as a thread does; a shell is nobody's work. */
+  #onDesk(terminal: DeskTerminal): void {
+    if (this.#stopped) return;
+    const { id, tool, state, title, activeAt } = terminal;
+    const counts = tool !== null && (state === 'working' || state === 'needs');
+    this.#o.attention.desk(id, counts ? { label: title, state, updatedAt: activeAt } : null);
   }
 
   #agentsService():

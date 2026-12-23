@@ -1,26 +1,85 @@
+import { DESK_TOOLS } from '../../shared/desk';
+import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
+import { notifyStrings } from '../notify/strings';
+import { DeskService } from './service';
+import { DeskStore, deskMigrations } from './store';
+import { deskStrings } from './strings';
 
-const notYet = (): never => {
-  throw new Error('The desk is not there yet.');
-};
+const MAX_ID = 200;
+const MAX_COMMAND = 8000;
+/** What each installed tool accepts is read this long after the chooser is first asked for. */
+const WARM_MS = 8000;
 
 /** The Terminals view's terminals: which tool, whose project, what they are doing. */
 export default defineDomain('desk', {
-  setup() {
+  migrations: deskMigrations,
+  setup(ctx) {
+    const service = new DeskService({
+      store: new DeskStore(ctx.db),
+      dataDir: ctx.dataDir,
+      log: ctx.log,
+      busy: ctx.busy,
+      emit: (event, payload) => ctx.emit(event, payload),
+      words: () => {
+        const language = ctx.settings.get('general.language');
+        return { ...notifyStrings[language], ...deskStrings[language] };
+      },
+      terminal: ctx.service('terminal'),
+      sessions: ctx.service('sessions'),
+      code: ctx.service('code'),
+      projects: ctx.service('projects'),
+      accounts: ctx.service('accounts'),
+      git: ctx.service('git'),
+      notify: ctx.service('notify'),
+    });
+    ctx.provide('desk', { waits: (id) => service.waits(id) });
+    service.start();
+    ctx.onShutdown(() => service.stop());
+
+    let warmed = false;
+    const text = (params: unknown, name: string): string =>
+      v.nonEmpty(v.record(params)[name], name, MAX_ID);
+    const size = (params: unknown) => {
+      const p = v.record(params);
+      return {
+        cols: v.optInt(p.cols, 'cols', 2, 1000),
+        rows: v.optInt(p.rows, 'rows', 1, 500),
+      };
+    };
+
     return {
-      tools: () => [],
-      list: () => [],
-      open: notYet,
-      wake: notYet,
-      rename: notYet,
-      seen: () => undefined,
-      close: notYet,
-      closed: () => [],
-      reopen: notYet,
-      toChat: notYet,
-      fromChat: notYet,
-      layout: () => null,
-      saveLayout: () => undefined,
+      tools: () => {
+        if (!warmed) {
+          warmed = true;
+          ctx.afterLaunch(() => void service.warm(), WARM_MS);
+        }
+        return service.tools();
+      },
+      list: () => service.list(),
+      open: (params) => {
+        const p = v.record(params);
+        return service.open({
+          projectId: text(params, 'projectId'),
+          tool:
+            p.tool === null || p.tool === undefined ? null : v.oneOf(p.tool, 'tool', DESK_TOOLS),
+          worktree: v.optBool(p.worktree, 'worktree') ?? false,
+          ...(p.beside === undefined ? {} : { beside: text(params, 'beside') }),
+          command: v.optStr(p.command, 'command', MAX_COMMAND),
+          ...size(params),
+        });
+      },
+      wake: (params) => service.wake(text(params, 'id'), size(params)),
+      rename: (params) =>
+        service.rename(text(params, 'id'), v.str(v.record(params).title, 'title', 500)),
+      seen: (params) => service.seen(text(params, 'id')),
+      close: (params) => service.close(text(params, 'id')),
+      closed: (params) => service.closed(text(params, 'projectId')),
+      reopen: (params) => service.reopen(text(params, 'id'), size(params)),
+      toChat: (params) => service.toChat(text(params, 'id')),
+      fromChat: (params) => service.fromChat(text(params, 'threadId')),
+      layout: (params) => service.layout(text(params, 'place')),
+      saveLayout: (params) => service.saveLayout(text(params, 'place'), v.record(params).layout),
     };
   },
 });

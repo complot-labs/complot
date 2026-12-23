@@ -1,7 +1,15 @@
-import { type EffectCallback, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import type { Section } from '../../../shared/workspace';
-import { getSetting, onSetting } from '../../lib/settings';
+import {
+  type EffectCallback,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
+import type { Place } from '../../../shared/workspace';
 import { onWindowVisibility, windowVisibility } from '../../lib/visibility';
+import { currentPlace, onPlace } from './place';
+import { SectionContext } from './section-context';
 
 /*
  * They live apart from the section slots on purpose: the shell's public surface
@@ -9,13 +17,16 @@ import { onWindowVisibility, windowVisibility } from '../../lib/visibility';
  * shell to register itself.
  */
 
-/** Whether a section is the one on screen, in a visible window, right now. */
-export function sectionVisible(section: Section): boolean {
-  return windowVisibility() === 'visible' && getSetting('workspace.section') === section;
+/**
+ * Whether a section is the one on screen, in a visible window, right now. Code has two views:
+ * `code` is its Chat view (every thread lives there), `terminals` the other.
+ */
+export function sectionVisible(section: Place): boolean {
+  return windowVisibility() === 'visible' && currentPlace() === section;
 }
 
 function followVisible(listener: () => void): () => void {
-  const undo = [onSetting('workspace.section', listener), onWindowVisibility(listener)];
+  const undo = [onPlace(listener), onWindowVisibility(listener)];
   return () => {
     for (const stop of undo) stop();
   };
@@ -30,11 +41,16 @@ function followVisible(listener: () => void): () => void {
  * With `asked` false it does not matter right now: the answer stays `false` and nothing draws.
  * What only does something then, and draws nothing, is `useWhileVisible`'s.
  */
-export function useSectionVisible(section: Section, asked = true): boolean {
+export function useSectionVisible(section: Place, asked = true): boolean {
   return useSyncExternalStore(
     followVisible,
     useCallback(() => asked && sectionVisible(section), [asked, section]),
   );
+}
+
+/** The same for what stands in several places: true while the one it is drawn in is on screen. */
+export function usePlaceVisible(): boolean {
+  return useSectionVisible(useContext(SectionContext) ?? 'code');
 }
 
 /**
@@ -43,7 +59,7 @@ export function useSectionVisible(section: Section, asked = true): boolean {
  * whole room drawn at every change of section, to mark it read, was felt in the change itself.
  */
 export function useWhileVisible(
-  section: Section,
+  section: Place,
   effect: EffectCallback,
   deps: readonly unknown[],
 ): void {

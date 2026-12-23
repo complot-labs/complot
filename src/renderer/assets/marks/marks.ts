@@ -579,6 +579,33 @@ export const MARKS = {
       },
     ],
   },
+  pi: {
+    viewBox: '165.29 165.29 469.43 469.43',
+    colors: 'own',
+    nodes: [
+      {
+        tag: 'path',
+        attrs: {
+          fill: 'var(--mark-pi-coral)',
+          d: 'M165.29 165.29H517.36V400H400V282.65H165.29Z',
+        },
+      },
+      {
+        tag: 'path',
+        attrs: {
+          fill: 'var(--mark-pi-blue)',
+          d: 'M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z',
+        },
+      },
+      {
+        tag: 'path',
+        attrs: {
+          fill: 'var(--mark-pi-amber)',
+          d: 'M517.36 400H634.72V634.72H517.36Z',
+        },
+      },
+    ],
+  },
 } as const satisfies Record<string, MarkShape>;
 
 export type ProviderMarkId = keyof typeof MARKS;

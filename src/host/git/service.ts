@@ -2084,15 +2084,27 @@ export class GitService {
     );
   }
 
-  /** Applies the cleanup policy to a thread's worktree (merged pull request or archived thread). */
-  async cleanupWorktree(path: string, mergedHead: string | null): Promise<CleanupResult> {
+  /**
+   * Applies the cleanup policy to a thread's worktree (merged pull request or archived thread).
+   * `broughtGoes`: uncommitted work it was given when it was made, which the project folder still
+   * has as it is, keeps it no longer (a terminal's copy that was closed).
+   */
+  async cleanupWorktree(
+    path: string,
+    mergedHead: string | null,
+    broughtGoes = false,
+  ): Promise<CleanupResult> {
     const git = await this.git();
     const record = this.#store.find(path);
     if (record === null) return { removed: false, reason: 'notManaged', branchDeleted: false };
     if (this.#holdersOf(path).length > 0)
       return { removed: false, reason: 'unsafe', branchDeleted: false };
-    return this.#exclusive(record.repoRoot, 'cleanup worktree', null, () =>
-      cleanupWorktree(
+    return this.#exclusive(record.repoRoot, 'cleanup worktree', null, async () => {
+      const onlyBrought =
+        broughtGoes &&
+        existsSync(path) &&
+        (await this.hasOnlyBrought(await this.status(path, true)));
+      return cleanupWorktree(
         git,
         this.#store,
         path,
@@ -2110,8 +2122,9 @@ export class GitService {
           },
           drop: (aside) => this.#dropAside(aside),
         },
-      ),
-    );
+        onlyBrought,
+      );
+    });
   }
 
   /**

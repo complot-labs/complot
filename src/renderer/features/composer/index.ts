@@ -7,7 +7,7 @@
 
 export { ChatDrop } from './ChatDrop';
 export { Composer, type ComposerProps } from './Composer';
-export { ContextStrip, ProjectMenu } from './ContextStrip';
+export { ContextStrip, ProjectControl, ProjectMenu, WorkspaceMenu } from './ContextStrip';
 export { AccessControl, type AccessControlProps } from './controls/AccessControl';
 export type { AddRun } from './controls/ControlsRow';
 export { ModelControl, type ModelControlProps } from './controls/ModelControl';
