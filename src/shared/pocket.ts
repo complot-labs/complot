@@ -22,7 +22,7 @@ export const POCKET_LIMITS = {
   /** A phone that was not here for this long is no longer paired. */
   idleMs: 60 * 24 * 60 * 60_000,
   /** A picture sent from the phone. */
-  pictureBytes: 12 * 1024 * 1024,
+  pictureBytes: 5 * 1024 * 1024,
   /** Threads, and terminals, whose news a page hears as they happen. */
   watched: 4,
 } as const;

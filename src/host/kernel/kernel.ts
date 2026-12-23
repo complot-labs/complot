@@ -114,6 +114,15 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
   if (options.onBusyChange) busy.onChange(options.onBusyChange);
   // In-process listeners of published events (`ctx.listen`), by topic.
   const taps = new Map<string, Set<(payload: unknown) => void>>();
+  services.provide(
+    'kernel',
+    {
+      accept: (transport, peer, gate) => server.accept(transport, peer, gate),
+      call: (method, params, peer) => server.call(method, params, peer),
+      methods: () => [...handlers.keys()],
+    },
+    'kernel',
+  );
   const publish = (topic: string, payload: unknown): void => {
     server.publish(topic, payload);
     const listeners = taps.get(topic);

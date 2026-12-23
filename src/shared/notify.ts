@@ -79,6 +79,19 @@ export interface NotifyService {
   notify(request: NotifyRequest | Notification): Promise<boolean>;
   /** The person is looking at that target now (the window focused and showing it). */
   onScreen?(target: NotifyTarget): boolean;
+  /**
+   * Hears each notification the person lets reach the desktop, whatever became of it there: one
+   * held back because its target was on screen is told here too. For who is told elsewhere (their
+   * phone). Returns the remover.
+   */
+  onRaised?(listener: (request: NotifyRequest) => void): () => void;
+  /**
+   * When the person was last at the window: it had the focus and they pressed something. `null`:
+   * not now, it is behind others or away.
+   */
+  attendedAt?(): number | null;
+  /** Whether what a notification is about still waits for the person. */
+  waits?(target: NotifyTarget): boolean;
 }
 
 /** What the window reports about the person, on every change. */
