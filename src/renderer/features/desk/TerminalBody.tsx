@@ -67,6 +67,8 @@ export function Starting({ words }: { readonly words: string }) {
   );
 }
 
+const KEYS_WITHIN_MS = 600;
+
 /**
  * What is typed while there is no program yet: it lies over the place, unseen, and its line waits
  * for the program (`early.ts`). Enter is nothing here: nothing is ever sent by itself.
@@ -84,10 +86,19 @@ export function EarlyKeys({
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    if (!active || !sectionVisible('terminals')) return;
-    const now = document.activeElement;
-    const free = now === null || now === document.body || now.matches('.desk-pane');
-    if (free) field.current?.focus({ preventScroll: true });
+    if (!active) return;
+    // The list it was chosen in keeps the keys for the instant it takes to close.
+    const until = performance.now() + KEYS_WITHIN_MS;
+    let frame = 0;
+    const look = (): void => {
+      if (!sectionVisible('terminals')) return;
+      const now = document.activeElement;
+      if (now === null || now === document.body || now.matches('.desk-pane')) {
+        field.current?.focus({ preventScroll: true });
+      } else if (performance.now() < until) frame = requestAnimationFrame(look);
+    };
+    look();
+    return () => cancelAnimationFrame(frame);
   }, [active]);
   return (
     <textarea

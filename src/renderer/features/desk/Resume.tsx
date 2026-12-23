@@ -154,6 +154,8 @@ function ResumeList({
     <div className="desk-resume-in" onKeyDown={onKeyDown}>
       {finds && (
         <SearchField
+          // It comes with the ninth, and what is written next is for it.
+          autoFocus
           value={query}
           placeholder={s.findConversation}
           aria-label={s.findConversation}

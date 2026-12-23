@@ -123,6 +123,7 @@ test('terminals open, stand side by side, and are there after a restart', async 
       await expect.poll(() => lefts(page)).toEqual(stood);
       // Written before there is a shell, and once it is there: one line, whole.
       const file = join(work, 'early.txt');
+      await page.waitForFunction(() => document.activeElement?.closest('.desk-body') != null);
       await page.keyboard.type(`Set-Content -Path '${file}'`);
       await expect(page.locator('.desk-term .xterm')).toHaveCount(2, { timeout: 60_000 });
       await page.keyboard.type(' -Value ok');
