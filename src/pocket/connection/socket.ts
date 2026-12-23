@@ -1,3 +1,4 @@
+import { SOCKET_PROTOCOL } from '../../shared/pocket';
 import type { WireMessage } from '../../shared/rpc/protocol';
 import type { Transport } from '../../shared/rpc/transport';
 
@@ -22,6 +23,7 @@ const BEAT_MS = 25_000;
 /** A beat not answered by then: the socket is dead. Shorter right after the phone woke up. */
 const DEAD_MS = 8_000;
 const WAKE_MS = 3_000;
+const OPEN_MS = 10_000;
 /** Answers kept to be told `same`. */
 const KEPT = 60;
 const KEPT_LENGTH = 2_000_000;
@@ -93,10 +95,13 @@ export class PocketSocket implements Transport {
   #beat: ReturnType<typeof setTimeout> | undefined;
   #dead: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(url: string, known: Known, events: SocketEvents) {
+  /** `pass`: what opens it where the browser leaves its cookie out. */
+  constructor(url: string, known: Known, events: SocketEvents, pass: string | null) {
     this.#known = known;
     this.#events = events;
-    this.#socket = new WebSocket(url);
+    this.#socket = pass === null ? new WebSocket(url) : new WebSocket(url, [SOCKET_PROTOCOL, pass]);
+    // One that neither opens nor says anything is as good as closed.
+    this.#dead = setTimeout(() => this.#giveUp(), OPEN_MS);
     this.#socket.addEventListener('open', () => {
       this.#opened = true;
       this.#later();
@@ -191,11 +196,13 @@ export class PocketSocket implements Transport {
     if (this.#closed) return;
     this.#socket.send('{"kind":"beat"}');
     clearTimeout(this.#dead);
-    this.#dead = setTimeout(() => {
-      // A dead socket takes its own long time to say so.
-      this.#socket.close();
-      this.#end(1006);
-    }, limit);
+    this.#dead = setTimeout(() => this.#giveUp(), limit);
+  }
+
+  /** A dead socket takes its own long time to say so. */
+  #giveUp(): void {
+    this.#socket.close();
+    this.#end(1006);
   }
 
   #end(code: number): void {

@@ -270,6 +270,34 @@ describe('the server itself', () => {
     await expect(bare.ready()).rejects.toThrow();
   });
 
+  it('opens a socket once by a pass, where a browser leaves its cookie out', async () => {
+    const way = await open();
+    const cookie = await way.pair();
+    expect((await ask(way.port, DOOR.pass, { body: {} })).status).toBe(401);
+    const other = { cookie, origin: 'https://evil.example' };
+    expect((await ask(way.port, DOOR.pass, { headers: other, body: {} })).status).toBe(403);
+    const passOf = async (): Promise<string> => {
+      const answer = await ask(way.port, DOOR.pass, { headers: { cookie }, body: {} });
+      return (JSON.parse(answer.body) as { pass: string }).pass;
+    };
+    const pass = await passOf();
+    const evil = new TestPhone(way.port, { origin: 'https://evil.example' }, ['complot', pass]);
+    await expect(evil.ready()).rejects.toThrow();
+    const phone = new TestPhone(way.port, {}, ['complot', pass]);
+    await phone.ready();
+    expect(await phone.call('projects.list')).toEqual([]);
+    const again = new TestPhone(way.port, {}, ['complot', pass]);
+    await expect(again.ready()).rejects.toThrow();
+    const guess = new TestPhone(way.port, {}, ['complot', wrongCode]);
+    await expect(guess.ready()).rejects.toThrow();
+    // Given to a phone that was removed meanwhile, it opens nothing.
+    const late = await passOf();
+    const { phones } = await way.window.call('pocket.state');
+    await way.window.call('pocket.remove', { id: phones[0]?.id ?? '' });
+    const gone = new TestPhone(way.port, {}, ['complot', late]);
+    await expect(gone.ready()).rejects.toThrow();
+  });
+
   it('serves the page’s own files and nothing by a path', async () => {
     const way = await open();
     const page = await ask(way.port, '/');

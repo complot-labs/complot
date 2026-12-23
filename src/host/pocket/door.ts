@@ -11,9 +11,10 @@ import {
   POCKET_LIMITS,
   type PocketMe,
   type PocketPhoneKind,
+  SOCKET_PROTOCOL,
 } from '../../shared/pocket';
 import { RpcError } from '../../shared/rpc/errors';
-import { isSecret } from './keys';
+import { hashOf, isSecret, newCode } from './keys';
 import { MAX_FRAME } from './line';
 import { MANIFEST, type Pages } from './pages';
 import { Tries } from './tries';
@@ -54,6 +55,8 @@ export interface SmallPicture {
 /** What stands behind the door. */
 export interface Behind {
   owner(secret: string): KeyOwner | null;
+  /** Its key and its phone are still there. */
+  stillIn(owner: KeyOwner): boolean;
   me(owner: KeyOwner): PocketMe;
   /** Null: a wrong code, an old one, or another phone waits. */
   pair(code: string, name: string, kind: PocketPhoneKind): Pairing | null;
@@ -97,6 +100,9 @@ const WRONG_MS = 600;
 const WAIT_MS = 25_000;
 const KEY_DAYS = Math.round(POCKET_LIMITS.idleMs / 86_400_000);
 const SMALL_BODY = 4096;
+/** A pass is used at once, or not at all. */
+const PASS_MS = 15_000;
+const PASSES = 20;
 
 const ALWAYS: Readonly<Record<string, string>> = {
   'x-content-type-options': 'nosniff',
@@ -146,6 +152,8 @@ export class Door {
   readonly #tries: Tries;
   readonly #server: Server;
   readonly #sockets: WebSocketServer;
+  /** By hash: whose socket it opens, once. */
+  readonly #passes = new Map<string, { readonly owner: KeyOwner; readonly until: number }>();
 
   constructor(options: DoorOptions) {
     this.#o = options;
@@ -156,7 +164,8 @@ export class Door {
         maxHeaderSize: 8192,
         headersTimeout: 10_000,
         requestTimeout: 180_000,
-        keepAliveTimeout: 30_000,
+        // Longer than the proxy in front keeps one: it must never write to one that just closed.
+        keepAliveTimeout: 120_000,
         connectionsCheckingInterval: 5000,
       },
       (request, response) => {
@@ -331,6 +340,7 @@ export class Door {
       behind.leave(owner);
       return this.#end(response, 204, this.#given(null));
     }
+    if (asks && path === DOOR.pass) return this.#json(response, 200, { pass: this.#pass(owner) });
     if (asks && path === DOOR.picture) return this.#picture(request, response);
     if (!asks && path === DOOR.me) {
       return this.#json(response, 200, behind.me(owner), this.#given(secret));
@@ -476,7 +486,28 @@ export class Door {
     if (request.url !== DOOR.socket || !this.#here(request)) return '404 Not Found';
     if (!this.#ours(request, true)) return '403 Forbidden';
     const secret = this.#secret(request);
-    return (secret === null ? null : this.#o.behind.owner(secret)) ?? '401 Unauthorized';
+    const owner = secret === null ? null : this.#o.behind.owner(secret);
+    return owner ?? this.#passed(request) ?? '401 Unauthorized';
+  }
+
+  #pass(owner: KeyOwner): string {
+    const pass = newCode();
+    this.#passes.set(hashOf(pass), { owner, until: this.#now() + PASS_MS });
+    if (this.#passes.size > PASSES) this.#passes.delete(this.#passes.keys().next().value as string);
+    return pass;
+  }
+
+  /** The phone whose pass this is, and it is over; the phone must still be in. */
+  #passed(request: IncomingMessage): KeyOwner | null {
+    const [protocol, pass] = (request.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((part) => part.trim());
+    if (protocol !== SOCKET_PROTOCOL || !isSecret(pass)) return null;
+    const hash = hashOf(pass);
+    const found = this.#passes.get(hash);
+    this.#passes.delete(hash);
+    if (found === undefined || found.until < this.#now()) return null;
+    return this.#o.behind.stillIn(found.owner) ? found.owner : null;
   }
 
   // --------------------------------------------------------------------- rest

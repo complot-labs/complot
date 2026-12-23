@@ -5,7 +5,11 @@ declare module 'ws' {
   import type { Duplex } from 'node:stream';
 
   export class WebSocket extends EventEmitter {
-    constructor(address: string, options?: { readonly headers?: Record<string, string> });
+    constructor(
+      address: string,
+      protocols: readonly string[],
+      options?: { readonly headers?: Record<string, string> },
+    );
     static readonly OPEN: 1;
     readonly readyState: number;
     readonly bufferedAmount: number;

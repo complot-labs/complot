@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PocketInvite, PocketState } from '../../../shared/pocket';
 import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
-import { Button, Dialog, Icon } from '../../ui';
+import { Button, Dialog } from '../../ui';
 import { errorText } from '../settings/data/resource';
 import { QrCode } from './QrCode';
 import { pocket } from './state';
@@ -118,16 +118,13 @@ export function ConnectPhone({ open, state, onClose }: ConnectPhoneProps) {
         open={open}
         onOpenChange={(next) => !next && onClose()}
         title={s.connected(fresh.name)}
+        description={s.rest}
         actions={
           <Button variant="primary" onClick={onClose}>
             {s.done}
           </Button>
         }
-      >
-        <div className="phone-ask">
-          <Icon name="smartphone" size={20} />
-        </div>
-      </Dialog>
+      />
     );
   }
 

@@ -85,12 +85,16 @@ describe('the road', () => {
     set({ backend: 'Running' });
     expect((await road.look(4100)).step).toBe('https');
     await road.open('https');
+    set({ backend: 'Running', names: false });
+    expect((await road.look(4100)).step).toBe('https');
+    await road.open('https');
     set({ ...running, allowed: false, waits: true });
     expect((await road.look(4100)).step).toBe('https');
     await road.open('https');
     expect(opened).toEqual([
       'https://tailscale.com/download/windows',
       'https://login.tailscale.com/a/0123456789abcdef',
+      'https://login.tailscale.com/f/serve?node=nQ7rT2kW4x11CNTRL',
       'https://login.tailscale.com/admin/dns',
       'https://login.tailscale.com/f/serve?node=nQ7rT2kW4x11CNTRL',
     ]);
