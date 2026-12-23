@@ -20,6 +20,7 @@
     "smoke": "electron-vite build && playwright test",
     "package": "electron-vite build --mode package && electron-builder --win nsis --x64 --publish never && node scripts/feed-file.ts",
     "package:check": "node scripts/package-check.ts",
+    "release": "node scripts/release.ts",
     "shot": "node scripts/shot.ts",
     "drive": "node scripts/drive.ts"
   },
