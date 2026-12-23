@@ -14,6 +14,7 @@ import {
   projectKey,
   resolveWords,
   withAction,
+  withoutThread,
 } from './labels';
 import { shipStrings } from './strings';
 
@@ -613,5 +614,49 @@ describe('the way a thread’s work goes home', () => {
   it('is this computer’s with no pull request, or one closed without a merge', () => {
     expect(goesByHost(facts())).toBe(false);
     expect(goesByHost(facts({ pullRequest: pr({ state: 'closed' }) }))).toBe(false);
+  });
+});
+
+describe('a folder no thread works in (a project beside its terminals)', () => {
+  /** What the bar offers there: the next step, and the menu behind it. */
+  const at = (overrides: Partial<ShipFacts>) => {
+    const next = plan(overrides);
+    return {
+      label: describePlan(next, null, s).label,
+      quiet: describePlan(next, null, s).quiet?.text ?? null,
+      asks: describePlan(next, null, s).asksBranch,
+      menu: withoutThread(menuOf(next)),
+    };
+  };
+
+  it('has the same next step as a thread’s: commit, push, open, and the question on main', () => {
+    expect(at({ changes, remote: null, repo: null, upstream: null }).label).toBe(s.commit);
+    expect(at({ changes, repo: null })).toMatchObject({ label: s.commitPush, asks: false });
+    expect(at({ ahead: 1, aheadOfBase: 1, repo: null }).label).toBe(s.push);
+    expect(at({ ahead: 1, aheadOfBase: 1 }).label).toBe(s.pushOpen);
+    expect(at({ pullRequest: pr() }).label).toBe(s.merge);
+    expect(at({ ...onMain, changes })).toMatchObject({ asks: true });
+    expect(at({ ...onMain })).toMatchObject({ label: null, quiet: s.upToDate });
+  });
+
+  it('hands nothing to an agent, and still gives an operation up', () => {
+    const conflicts = { conflicts: 2, operation: 'merge', changes } as const;
+    expect(menuOf(plan(conflicts))).toMatchObject({ agent: 'resolve', abort: 'merge' });
+    expect(at(conflicts)).toMatchObject({
+      label: null,
+      quiet: s.conflicts(2),
+      menu: { agent: null, abort: 'merge', commit: false },
+    });
+    expect(at({ operation: 'rebase' }).menu).toMatchObject({ agent: null, abort: 'rebase' });
+    const apart = { ahead: 1, behind: 1 };
+    expect(menuOf(plan(apart)).askSync).toBe(true);
+    expect(at(apart).menu.askSync).toBe(false);
+  });
+
+  it('keeps every other step of the menu', () => {
+    for (const facts of [{ changes }, { ahead: 2, aheadOfBase: 2 }, { behind: 1 }, onMain]) {
+      const full = menuOf(plan(facts));
+      expect(withoutThread(full)).toEqual({ ...full, agent: null, askSync: false });
+    }
   });
 });

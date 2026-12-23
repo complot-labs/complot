@@ -23,6 +23,7 @@ import {
   confirm,
   copyText,
   EmptyState,
+  Icon,
   IconButton,
   type IconName,
   Menu,
@@ -48,6 +49,8 @@ import {
   useMessageTarget,
 } from '../../code/workbench';
 import { PreparingWorkspace } from '../../dock/parts/Waiting';
+import { samePath } from '../../dock/viewer/paths';
+import { GitAction } from '../GitAction';
 import { useFolder } from '../store';
 import { shipStrings } from '../strings';
 import { type DiffHandle, DiffView } from './DiffView';
@@ -149,7 +152,7 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
       key={context.cwd}
       threadId={context.threadId}
       folder={context.cwd}
-      desk={isDesk(context)}
+      desk={isDesk(context) ? context : null}
       active={active}
       request={request}
     />
@@ -159,8 +162,11 @@ export function ChangesPanel({ context, active, request }: ChangesPanelProps) {
 interface ChangesProps {
   readonly threadId: string;
   readonly folder: string;
-  /** Of a project beside its terminals: there is no thread to send to. */
-  readonly desk: boolean;
+  /**
+   * Of a project beside its terminals, whose side panel this is: there is no thread to send to,
+   * and the git action, which a thread has in its header, stands in this bar.
+   */
+  readonly desk: ThreadContext | null;
   readonly active: boolean;
   readonly request: PanelRequest | null;
 }
@@ -273,7 +279,8 @@ function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
   // What is undone is not offered again: its way back is. Neither exists while a turn works
   // in the folder: it would write under the agent.
   const undoneBy = turn?.undone ?? null;
-  const threadState = useCodeData().threads.get(threadId)?.state;
+  const { threads, projects } = useCodeData();
+  const threadState = threads.get(threadId)?.state;
   const canUndo = turn?.after != null && threadState !== 'running' && threadState !== 'waiting';
 
   const diffScope = useMemo<DiffScope | null>(() => {
@@ -656,7 +663,7 @@ function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
   // Beside the terminals there is no thread to send them to: they go to the terminal in use.
   const target = useMessageTarget(threadId);
   const canAdd = target !== null;
-  const canNote = scopeId !== 'commits' && (canAdd || !desk);
+  const canNote = scopeId !== 'commits' && (canAdd || desk === null);
 
   const noteScope = (): NoteScope =>
     scopeId === 'turn' && turn !== null
@@ -740,6 +747,10 @@ function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
   };
 
   // ----------------------------------------------------------------- render
+
+  // A terminal's own copy says which branch it is: beside it there may be another one's.
+  const home = desk === null ? null : projects.find((project) => project.id === desk.projectId);
+  const copyBranch = home == null || samePath(home.path, folder) ? null : (facts?.branch ?? null);
 
   const labels: Record<ScopeId, string> = {
     turn: s.scopeTurn,
@@ -943,6 +954,12 @@ function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
             )}
           </>
         )}
+        {copyBranch !== null && (
+          <span className="ship-totals ship-where" title={copyBranch} data-ship="branch">
+            <Icon name="git-branch" size={14} />
+            <span className="ui-label">{copyBranch}</span>
+          </span>
+        )}
         <span className="ship-grow" />
         {showTools && (
           <>
@@ -1048,6 +1065,7 @@ function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
             </Menu>
           </>
         )}
+        {desk !== null && <GitAction context={desk} compact={width < ROOMY} />}
       </div>
       {showTools && find.open && (
         <div className="ship-bar ship-find-bar" data-ship="find">
@@ -1104,7 +1122,7 @@ function Changes({ threadId, folder, desk, active, request }: ChangesProps) {
           onShow={showNote}
           onRemove={onRemoveNote}
           onAddToMessage={() => void addNotesToMessage(threadId, notes)}
-          {...(desk ? {} : { onSend: sendNow })}
+          {...(desk === null ? { onSend: sendNow } : {})}
         />
       )}
     </div>

@@ -78,6 +78,8 @@ export interface OpenDeskTerminal {
   readonly tool: DeskToolId | null;
   /** In a copy of its own, as a new thread's. */
   readonly worktree?: boolean;
+  /** In the folder of this terminal of the same project, its own copy too. Never with `worktree`. */
+  readonly beside?: string;
   /** A shell's first command line. */
   readonly command?: string;
   readonly cols?: number;

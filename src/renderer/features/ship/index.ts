@@ -8,6 +8,7 @@ import { host } from '../../lib/host';
 import { currentStrings } from '../../lib/i18n';
 import { commandPalette } from '../../ui';
 import { activeThread, isDesk, registerHeaderItem, registerPanelTab } from '../code/workbench';
+import { currentPlace } from '../shell/place';
 import { ChangesPanel } from './changes/ChangesPanel';
 import { watchThreadNotes } from './changes/notes-store';
 import { GitAction } from './GitAction';
@@ -91,7 +92,8 @@ export function registerShip(): () => void {
       shortcut: 'ship.run',
       keywords: ['git', 'commit', 'push', 'pull request', 'merge', 'ship'],
       run: runPrimary,
-      when: hasPrimary,
+      // Behind the terminals the thread's header is not on screen: nothing presses it from there.
+      when: () => currentPlace() === 'code' && hasPrimary(),
     }),
   );
 

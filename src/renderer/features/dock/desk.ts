@@ -1,6 +1,8 @@
+import { useCallback } from 'react';
 import { type DeskServes, deskPanelId } from '../../../shared/desk';
 import type { Project } from '../../../shared/projects';
 import { getSetting } from '../../lib/settings';
+import { createStore, useStore } from '../../lib/store';
 import {
   applyChange,
   bringForward,
@@ -9,7 +11,7 @@ import {
   typingInPanel,
 } from '../code/preview/show';
 import { codeData } from '../code/state';
-import { activeThread, type ThreadContext } from '../code/workbench';
+import { activeThread, isDesk, type ThreadContext } from '../code/workbench';
 import { currentLayout, moveTabToPanel, openTab } from './actions';
 import { detect, isClosedIn, openIn } from './device/projects';
 import { readTabLeaf } from './door';
@@ -35,6 +37,26 @@ export function projectContext(project: Pick<Project, 'id' | 'path' | 'git'>): T
   };
   contexts.set(project.id, next);
   return next;
+}
+
+/** The panel of each project as it was on screen last: its folder is that of the terminal with the keys. */
+const lastOnScreen = createStore<ReadonlyMap<string, ThreadContext>>(new Map());
+activeThread.subscribe(() => {
+  const context = activeThread.get();
+  if (context === null || !isDesk(context) || context.projectId === null) return;
+  const { projectId } = context;
+  lastOnScreen.set((map) =>
+    map.get(projectId) === context ? map : new Map(map).set(projectId, context),
+  );
+});
+
+/**
+ * What a tab of a project that stands among the terminals is about: the same as its panel, so a
+ * terminal's own copy when that one has the keys, or had them last.
+ */
+export function useStandingContexts(): (project: Project) => ThreadContext {
+  const last = useStore(lastOnScreen);
+  return useCallback((project) => last.get(project.id) ?? projectContext(project), [last]);
 }
 
 /**

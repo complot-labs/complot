@@ -251,6 +251,48 @@ describe('a shell', { timeout: 60_000 }, () => {
   });
 });
 
+describe('a shell beside another', { timeout: 60_000 }, () => {
+  it('opens in that one’s own copy, which stays until the last of them is closed', async () => {
+    const w = world();
+    const first = await w.open('claude', { worktree: true });
+    const { cwd, branch } = await w.until(first.id, idle);
+    const { id } = await w.open(null, { beside: first.id });
+    const shell = await w.until(id, (now) => now.terminalId !== null);
+    expect(shell).toMatchObject({ cwd, branch });
+    expect(w.terminal.get(shell.terminalId ?? '').cwd).toBe(cwd);
+    expect(await w.desk.close(first.id)).toEqual({ kept: null });
+    expect(w.dropped).toEqual([]);
+    await w.desk.close(id);
+    expect(w.dropped).toEqual([cwd]);
+  });
+
+  it('is refused beside one that is not of the project, not there, or whose folder is gone', async () => {
+    const w = world();
+    await expect(w.open(null, { beside: 'nobody' })).rejects.toMatchObject({
+      code: 'desk.not_found',
+    });
+    const { id } = await w.open(null);
+    await w.until(id, (now) => now.terminalId !== null);
+    await expect(w.open(null, { beside: id, projectId: 'q' })).rejects.toMatchObject({
+      code: 'desk.not_found',
+    });
+    await expect(w.open(null, { beside: id, worktree: true })).rejects.toMatchObject({
+      code: 'desk.not_found',
+    });
+    const asleep = await w.open('claude', { worktree: true });
+    const { cwd } = await w.until(asleep.id, idle);
+    const next = await w.again();
+    const beside = await next.open(null, { beside: asleep.id });
+    expect((await next.until(beside.id, (now) => now.terminalId !== null)).cwd).toBe(cwd);
+    const last = await next.again();
+    rmSync(cwd, { recursive: true, force: true });
+    await expect(last.open(null, { beside: asleep.id })).rejects.toMatchObject({
+      code: 'desk.folder_missing',
+    });
+    expect(last.desk.list()).toHaveLength(3);
+  });
+});
+
 describe('a tool that is missing', { timeout: 60_000 }, () => {
   it('is installed in the same terminal, seen, and then opened there', async () => {
     const w = world();

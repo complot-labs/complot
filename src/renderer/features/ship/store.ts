@@ -812,8 +812,11 @@ export function onThreadPullRequests(listener: () => void): () => void {
   return () => threadListeners.delete(listener);
 }
 
-export function useThreadPullRequest(threadId: string): ThreadPullRequest {
-  return useSyncExternalStore(onThreadPullRequests, () => threadPullRequest(threadId));
+/** Null: no thread, so none of its own; the branch's is in the folder's plan. */
+export function useThreadPullRequest(threadId: string | null): ThreadPullRequest {
+  return useSyncExternalStore(onThreadPullRequests, () =>
+    threadId === null ? UNKNOWN : threadPullRequest(threadId),
+  );
 }
 
 /** Links the thread to a pull request the plan found for its branch. */
