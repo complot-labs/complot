@@ -216,15 +216,24 @@ export class Screens implements ScreensService {
     this.#kept.delete(tabId);
     const { core, log } = this.#o;
     if (core.engineTab(tabId) === null) return;
-    const kept = core.call('screenHold', { tabId, on }).then(
-      () => true,
-      (error: unknown) => {
-        log.warn('a page’s hold did not reach the browser', { tab: tabId, error: String(error) });
-        return false;
-      },
+    const pilot = this.#o.pilot(tabId);
+    if (!on) {
+      void core.call('screenHold', { tabId, on }).catch(() => undefined);
+      void files(pilot, false).catch(() => undefined);
+      void pilot.keepInside(false).catch(() => undefined);
+      return;
+    }
+    const kept = Promise.all([core.call('screenHold', { tabId, on }), pilot.keepInside(true)]);
+    this.#kept.set(
+      tabId,
+      kept.then(
+        () => true,
+        (error: unknown) => {
+          log.warn('a page’s hold did not reach the browser', { tab: tabId, error: String(error) });
+          return false;
+        },
+      ),
     );
-    if (on) this.#kept.set(tabId, kept);
-    else void files(this.#o.pilot(tabId), false).catch(() => undefined);
   }
 
   // ---------------------------------------------------------------- the acts

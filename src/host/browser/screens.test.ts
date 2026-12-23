@@ -83,6 +83,7 @@ async function browser(...tabs: EngineTab[]) {
     ({
       send: async (method: string, params: unknown) =>
         did.push(`${tabId} ${method} ${JSON.stringify(params)}`),
+      keepInside: async () => undefined,
       evaluate: async (asked: string) => (asked.endsWith('(1)') ? true : under),
       focused: async () => field,
       click: async (x: number, y: number) => {

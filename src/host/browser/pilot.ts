@@ -208,6 +208,9 @@ export const PHONE_SCROLL = `function (x, y, dx, dy) {
   return { list: box !== page, moved: Math.round(after - before), at: Math.round(after), end: Math.max(0, Math.round(room(box))), x, y };
 }`;
 
+const NO_PRINT =
+  "Object.defineProperty(window, 'print', { value() {}, configurable: true, writable: true })";
+
 /** The debugger's mouse input: a phone's page (the Device tab's web build) never takes it. */
 const MOUSE_INPUT = new Set(['Input.dispatchMouseEvent', 'Input.dispatchDragEvent']);
 export const PHONE_NO_MOUSE =
@@ -232,6 +235,7 @@ export class Pilot {
   /** Debugger session (prefix) → key of the iframe element that holds it. */
   readonly #owners = new Map<string, string>();
   #world: number | null = null;
+  #noPrint: string | null = null;
   #mainFrameId: string | null = null;
   #notes: string[] = [];
   readonly #off: (() => void)[] = [];
@@ -255,6 +259,31 @@ export class Pilot {
 
   dispose(): void {
     for (const off of this.#off) off();
+  }
+
+  /**
+   * While a phone has the page, what would open on the computer does not: a page that prints does
+   * nothing (the system's dialog would stand there, and hold the page until someone closed it),
+   * and one that asks for a passkey finds none. The page as it was loaded meanwhile prints again
+   * once it is loaded again.
+   */
+  async keepInside(on: boolean): Promise<void> {
+    await this.#ensure();
+    if (on) {
+      const { identifier } = await this.send<{ identifier: string }>(
+        'Page.addScriptToEvaluateOnNewDocument',
+        { source: NO_PRINT, runImmediately: true },
+      );
+      this.#noPrint = identifier;
+      await this.send('WebAuthn.enable', { enableUI: false });
+      return;
+    }
+    const identifier = this.#noPrint;
+    this.#noPrint = null;
+    if (identifier !== null) {
+      await this.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
+    await this.send('WebAuthn.disable');
   }
 
   /** One debugger command on this tab. */
