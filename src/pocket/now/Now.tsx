@@ -24,6 +24,7 @@ import { Hint } from '../road/Hint';
 import { useOpen } from '../road/watch';
 import { pocketStrings } from '../strings';
 import { type Entry, nowLists, type Since, stepNow } from './model';
+import { Update } from './Update';
 import { stepWords } from './words';
 
 /** An answered card says what goes on now for this long, then gives its place back. */
@@ -86,6 +87,7 @@ export function Now({ data }: { readonly data: NowData }) {
   if (!ready) return <Waiting />;
   return (
     <>
+      <Update />
       <Hint />
       <h2>
         {s.needsYou}

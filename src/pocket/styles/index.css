@@ -276,6 +276,10 @@
     & > .pk-hint-act {
       margin-inline-end: -8px;
       padding-inline: 14px;
+      /* Nothing after it. */
+      &[data-last] {
+        margin-inline-end: 6px;
+      }
       border-radius: var(--r-full);
       background: var(--fill-3);
       color: var(--text);

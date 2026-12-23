@@ -3,6 +3,7 @@ import { POCKET_LIMITS } from '../../shared/pocket';
 import { RpcError } from '../../shared/rpc/errors';
 import type { EventName, MethodName, PeerGate } from '../../shared/rpc/spec';
 import type { ProviderLimits, ProviderStatus } from '../../shared/sessions';
+import type { UpdateState } from '../../shared/updates';
 import * as s from './shapes';
 import type { Visit } from './visit';
 
@@ -195,6 +196,10 @@ const LOSES = never('Can lose work: it is confirmed at the computer');
 const OWNER = never('Who may come in is decided on the computer, never from a phone');
 const NOWHERE = never('It reads or writes a folder by name');
 const VOICE = never('A phone has its own dictation');
+
+/** The step and the version: never an address, nor words of an error. */
+const bareUpdate = (state: UpdateState): UpdateState =>
+  state.kind === 'error' ? { kind: 'idle', checkedAt: state.checkedAt } : state;
 
 const read = (why: string, takes: s.Shape<unknown> = s.nothing): Open => ({
   why,
@@ -733,10 +738,18 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
   'limits.handOff': LATER,
   'limits.moveThread': LATER,
 
-  'updates.state': TOOLS,
-  'updates.report': TOOLS,
-  'updates.check': TOOLS,
-  'updates.install': TOOLS,
+  'updates.state': { ...read('Whether a newer Complot waits to be installed'), out: bareUpdate },
+  'updates.report': never('Main says it, nobody else'),
+  'updates.check': {
+    why: 'Looks at the one address the app looks at by itself',
+    takes: s.nothing,
+  },
+  // It takes no version and no address: what is installed is what the app itself found in its own
+  // releases, downloaded and checked. The page asks first, since nobody may be at the computer.
+  'updates.install': {
+    why: 'Away from the computer, it is the only way to a newer version',
+    takes: s.nothing,
+  },
 
   'onboarding.pickFolder': SYSTEM,
   'onboarding.scan': FILES,
@@ -1123,7 +1136,7 @@ export const TOPICS: { readonly [E in EventName<Contract>]: Told | Closed } = {
   'notify.open': WINDOW,
   'limits.changed': LATER,
   'limits.ran': LATER,
-  'updates.changed': TOOLS,
+  'updates.changed': { ...follows('updates.state'), out: bareUpdate },
   'updates.checkRequested': TOOLS,
   'updates.installRequested': TOOLS,
   'code.workspaceChanged': follows('code.workspaces'),

@@ -387,7 +387,8 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     });
 
   let installing = false;
-  const install = async (): Promise<void> => {
+  /** `asked`: the person said yes elsewhere (their phone); nobody may be at the computer to ask. */
+  const install = async (asked = false): Promise<void> => {
     if (state.kind !== 'ready' || installer === null || installing) return;
     installing = true;
     const { version } = state;
@@ -395,7 +396,7 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
     // The control in the title bar shows the restart at once, also while the question is open.
     report({ kind: 'restarting', version });
     try {
-      if (!(await mayRestart())) {
+      if (!asked && !(await mayRestart())) {
         report({ kind: 'ready', version });
         return;
       }
@@ -422,7 +423,7 @@ export function startUpdater(options: UpdaterOptions): Updater | null {
       if (status === 'connected') report(state);
     }),
     client.on('updates.checkRequested', () => void check(true)),
-    client.on('updates.installRequested', () => void install()),
+    client.on('updates.installRequested', (asked) => void install(asked?.from === 'phone')),
   ];
   if (client.status === 'connected') report(state);
   schedule(waits.first);

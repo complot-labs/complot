@@ -172,10 +172,20 @@ export class Way {
     this.dir = dir;
     this.kernel = kernel;
     this.logged = logged;
-    this.window = new RpcClient<Contract>({ timeoutMs: 15_000 });
+    this.window = this.#client('window');
+  }
+
+  /** The app's own process, which tells the host of its updates. */
+  main(): RpcClient<Contract> {
+    return this.#client('main');
+  }
+
+  #client(kind: 'window' | 'main'): RpcClient<Contract> {
+    const client = new RpcClient<Contract>({ timeoutMs: 15_000 });
     const [mine, its] = createMemoryTransportPair();
-    kernel.accept(its, { id: 'window:1', kind: 'window' });
-    this.window.attach(mine);
+    this.kernel.accept(its, { id: kind === 'main' ? 'main' : 'window:1', kind });
+    client.attach(mine);
+    return client;
   }
 
   /**

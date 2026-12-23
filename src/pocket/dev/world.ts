@@ -1238,6 +1238,11 @@ export class World {
     'agents.statuses': () => agents.map(({ id }) => statuses.get(id)),
     'agents.questions': () => [],
     'agents.drafts': () => [],
+    'updates.state': () =>
+      location.search.includes('update') ? { kind: 'ready', version: '0.3.0' } : { kind: 'none' },
+    'updates.install': () => {
+      this.#tell('updates.changed', { kind: 'restarting', version: '0.3.0' });
+    },
     'agents.attention': () => ({ items: agents.length === 0 ? [] : attention(), counts: {} }),
     'agents.conversations': ({ agentId }: Params): AgentConversation[] => [
       { thread: threads.get(`a-${agentId}`) as Thread, main: true, routineId: null, roomId: null },

@@ -52,25 +52,28 @@ interface Run {
   readonly log: string[];
   /** The person's press on "Check now". */
   check(): void;
-  install(): void;
+  install(asked?: { readonly at: number; readonly from?: 'phone' }): void;
 }
 
-function run(waits: { first?: number; every?: number; nothing?: number } = {}): Run {
+function run(
+  waits: { first?: number; every?: number; nothing?: number } = {},
+  { busy = 0, ask }: { busy?: number; ask?: () => Promise<boolean> } = {},
+): Run {
   vi.stubEnv('COMPLOT_TEST_UPDATE_FEED', `${releases.repository}/releases/latest/download/`);
   vi.stubEnv('COMPLOT_TEST_UPDATE_DRY', '1');
   const said: UpdateState[] = [];
   const log: string[] = [];
-  const heard = new Map<string, () => void>();
+  const heard = new Map<string, (payload?: unknown) => void>();
   const client = {
     status: 'connected',
     onStatus: () => () => undefined,
-    on: (name: string, act: () => void) => {
+    on: (name: string, act: (payload?: unknown) => void) => {
       heard.set(name, act);
       return () => heard.delete(name);
     },
     call: async (name: string, value: unknown) => {
       if (name === 'updates.report') said.push(value as UpdateState);
-      return name === 'system.busy' ? { count: 0 } : undefined;
+      return name === 'system.busy' ? { count: busy } : undefined;
     },
   } as unknown as RpcClient<Contract>;
   const line = (level: string) => (message: string) => void log.push(`${level} ${message}`);
@@ -83,6 +86,7 @@ function run(waits: { first?: number; every?: number; nothing?: number } = {}): 
     window: () => undefined,
     log: { info: line('info'), warn: line('warn'), error: line('error') } as unknown as Logger,
     quit: async () => undefined,
+    ...(ask === undefined ? {} : { ask }),
     waits: { first: 5, every: 60_000, nothing: 60_000, ...waits },
   });
   if (updater === null) throw new Error('no updater');
@@ -91,7 +95,7 @@ function run(waits: { first?: number; every?: number; nothing?: number } = {}): 
     said,
     log,
     check: () => heard.get('updates.checkRequested')?.(),
-    install: () => heard.get('updates.installRequested')?.(),
+    install: (asked) => heard.get('updates.installRequested')?.(asked),
   };
 }
 
@@ -150,6 +154,19 @@ describe('the updater', () => {
     app.install();
     await until(() => globalThis.__complotUpdate?.installs.length === 1);
     expect(globalThis.__complotUpdate?.installs).toEqual([join(dataDir, 'updates', FILE)]);
+  });
+
+  it('asks at the computer when something runs, and not again when a phone was asked', async () => {
+    publish();
+    const ask = vi.fn(async () => false);
+    const app = run({}, { busy: 2, ask });
+    await until(() => last(app)?.kind === 'ready');
+    app.install({ at: 1 });
+    await until(() => ask.mock.calls.length === 1 && last(app)?.kind === 'ready');
+    expect(globalThis.__complotUpdate?.installs).toEqual([]);
+    app.install({ at: 2, from: 'phone' });
+    await until(() => globalThis.__complotUpdate?.installs.length === 1);
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it('does not download again what is already here and whole', async () => {

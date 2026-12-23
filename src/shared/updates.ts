@@ -48,7 +48,8 @@ export interface UpdatesDomain {
   events: {
     changed: UpdateState;
     checkRequested: { readonly at: number };
-    installRequested: { readonly at: number };
+    /** `phone`: asked from a paired phone, where the person already said yes to it. */
+    installRequested: { readonly at: number; readonly from?: 'phone' };
   };
 }
 

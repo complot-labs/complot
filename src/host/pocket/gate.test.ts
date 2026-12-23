@@ -623,6 +623,32 @@ describe('a paired phone', () => {
     });
   });
 
+  it('installs the version that waits, and says neither an address nor an error', async () => {
+    const { way, phone } = await house();
+    const main = way.main();
+    const asked: unknown[] = [];
+    main.on('updates.installRequested', (request) => asked.push(request));
+    const installer = 'https://example.test/setup.exe';
+    await main.call('updates.report', { kind: 'error', message: 'no', checkedAt: 7, installer });
+    expect(await phone.ask('updates.state')).toMatchObject({
+      result: { kind: 'idle', checkedAt: 7 },
+    });
+    expect(await phone.ask('updates.install')).toMatchObject({ kind: 'error' });
+    expect(asked).toEqual([]);
+    await main.call('updates.report', { kind: 'ready', version: '9.9.9' });
+    expect(await phone.ask('updates.state')).toMatchObject({
+      result: { kind: 'ready', version: '9.9.9' },
+    });
+    expect(await phone.ask('updates.install', { version: '1.0.0' })).toMatchObject({
+      kind: 'error',
+    });
+    expect(await phone.ask('updates.install')).toMatchObject({ kind: 'result' });
+    await vi.waitFor(() => expect(asked).toMatchObject([{ from: 'phone' }]));
+    await way.window.call('updates.install');
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]).not.toHaveProperty('from');
+  });
+
   it('works in the folder of a thread or a project, and in no other', async () => {
     const { way, phone, folder } = await house();
     expect(await phone.call('git.status', { folder })).toMatchObject({ branch: 'main' });

@@ -31,11 +31,13 @@ export default defineDomain('updates', {
         if (state.kind === 'none') throw new RpcError('updates.none', 'This build has no updates');
         if (!stopped) ctx.emit('checkRequested', { at: Date.now() });
       },
-      install: () => {
+      install: (_, peer) => {
         if (state.kind !== 'ready') {
           throw new RpcError('updates.not_ready', 'No update is ready to install');
         }
-        if (!stopped) ctx.emit('installRequested', { at: Date.now() });
+        if (stopped) return;
+        const phone = peer.kind === 'phone';
+        ctx.emit('installRequested', { at: Date.now(), ...(phone ? { from: 'phone' } : {}) });
       },
     };
   },
