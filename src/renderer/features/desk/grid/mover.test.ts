@@ -236,6 +236,23 @@ describe('a movement', () => {
     desk.expectRight();
   });
 
+  it('goes back to the size it had when the hand that sized it thinks better of it', () => {
+    const desk = new Desk();
+    desk.show(three());
+    rest();
+    const before = desk.parts.get('a')?.body.style.width;
+    desk.size = { w: 1200, h: 900 };
+    desk.show({ ...desk.layout }, 0, true);
+    // It stood still long enough for the bodies to take the size on the way.
+    rest();
+    expect(desk.parts.get('a')?.body.style.width).not.toBe(before);
+    desk.size = SIZE;
+    desk.show({ ...desk.layout }, 0, true);
+    rest();
+    expect(desk.parts.get('a')?.body.style.width).toBe(before);
+    desk.expectRight();
+  });
+
   it('ends by itself when nobody tells that it did', () => {
     const desk = new Desk();
     desk.show(three());
