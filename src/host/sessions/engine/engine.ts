@@ -508,6 +508,11 @@ export class SessionEngine {
     return this.#o.providers.statuses();
   }
 
+  /** Where a tool's program is, from the disk alone; null when it is not found or not known. */
+  programPath(id: ProviderId): string | null {
+    return this.#o.providers.driver(id)?.where?.() ?? null;
+  }
+
   refreshProviders(): Promise<readonly ProviderStatus[]> {
     if (this.#stopping) return Promise.resolve(this.#o.providers.statuses());
     const probing = this.#o.providers.probe();

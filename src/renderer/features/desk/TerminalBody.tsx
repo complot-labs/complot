@@ -116,7 +116,7 @@ export const TerminalBody = memo(function TerminalBody({
           }}
         >
           <EmptyState
-            line={s.asleep}
+            line={terminal.failed === true ? s.didNotStart(name ?? terminal.title) : s.asleep}
             action={
               <Button size={28} variant="outline" data-action="wake" onClick={start}>
                 {terminal.resumes ? s.resume : s.start}

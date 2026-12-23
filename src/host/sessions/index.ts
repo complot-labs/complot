@@ -157,6 +157,7 @@ function serviceOf(engine: SessionEngine): SessionsService {
   return {
     providers: () => engine.providers(),
     knownProviders: () => engine.knownProviders(),
+    programPath: (id) => engine.programPath(id),
     refreshProviders: () => engine.refreshProviders(),
     controls: (params) => engine.controls(params),
     threads: (params) => engine.threads(params),

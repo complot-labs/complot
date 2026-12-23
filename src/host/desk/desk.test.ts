@@ -325,6 +325,25 @@ describe('a tool that is missing', { timeout: 60_000 }, () => {
     expect(w.now(id).resumes).toBe(false);
   });
 
+  it('is opened at once when its program is on the disk, with the look at it still going on', async () => {
+    const w = world();
+    w.onDisk.add('codex');
+    w.looked = new Promise(() => undefined);
+    const { id } = await w.open('codex');
+    await w.until(id, idle);
+    expect(await w.screen(id)).toContain('ready new');
+  });
+
+  it('that could not be opened says so, until it is', async () => {
+    const w = world();
+    w.unreadable = true;
+    const { id } = await w.open('codex');
+    expect(await w.until(id, (now) => now.state === 'asleep')).toMatchObject({ failed: true });
+    w.onDisk.add('codex');
+    w.desk.wake(id, {});
+    expect((await w.until(id, idle)).failed).toBeUndefined();
+  });
+
   it('is never installed before it was looked for: opening it waits for the look', async () => {
     const w = world();
     const mark = join(w.dir, 'installed.txt');

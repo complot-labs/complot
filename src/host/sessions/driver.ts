@@ -265,6 +265,11 @@ export interface ProviderDriver {
   readonly name: string;
   /** Is it installed, which version, who is signed in, what can it do. Cheap; cached by the engine. */
   probe(): Promise<ProviderProbe>;
+  /**
+   * Where its program is, from the disk alone: no program is started, nothing is asked of the tool.
+   * The path `probe` reports; null when it is not found.
+   */
+  where?(): string | null;
   /** The tool's controls, resolved for these values. Lists come from the tool at run time. */
   controls(values: Readonly<Record<string, string>>): Promise<readonly SessionControl[]>;
   open(options: SessionOptions): Promise<DriverSession>;

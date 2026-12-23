@@ -68,6 +68,8 @@ export interface DeskTerminal {
   readonly chats: boolean;
   /** Something happened in it that the person has not looked at. */
   readonly unread: boolean;
+  /** Asleep because its last start failed. */
+  readonly failed?: boolean;
   readonly createdAt: number;
   readonly activeAt: number;
 }

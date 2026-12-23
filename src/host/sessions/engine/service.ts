@@ -242,6 +242,8 @@ export interface SessionsService {
    * lands (what a screen shows; `providersChanged` follows each look).
    */
   knownProviders?(): readonly ProviderStatus[];
+  /** Where a tool's program is, from the disk alone, at once; null when it is not found. */
+  programPath?(id: ProviderId): string | null;
   refreshProviders(): Promise<readonly ProviderStatus[]>;
   controls(params: Params<'controls'>): Promise<readonly SessionControl[]>;
 

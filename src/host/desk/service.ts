@@ -78,6 +78,7 @@ export interface DeskServiceOptions {
     SessionsService,
     | 'providers'
     | 'knownProviders'
+    | 'programPath'
     | 'refreshProviders'
     | 'thread'
     | 'subscribe'
@@ -158,6 +159,8 @@ interface Entry {
   lastSession: string | null;
   /** What was last published. */
   said: string;
+  /** Its last start failed: said in its place until it starts. */
+  failed: boolean;
 }
 
 /** A resumed tool that ends this soon with a failure had no such conversation. */
@@ -332,6 +335,12 @@ export class DeskService implements DeskWaits {
    */
   async #installed(spec: DeskToolSpec): Promise<ToolProgram | null> {
     let status = this.#provider(spec);
+    // On the disk already, it is opened: the look at a tool also asks for its account and its
+    // models, which takes a minute on a busy computer just started.
+    const path =
+      spec.provider === null ? null : (this.#o.sessions.programPath?.(spec.provider) ?? null);
+    const here = path === null ? null : this.#program(spec.id, path);
+    if (here !== null) return here;
     if (spec.provider !== null && (status === null || status.state === 'checking')) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
@@ -421,6 +430,7 @@ export class DeskService implements DeskWaits {
       resumes: this.#resumes(entry),
       chats: this.#chats(entry),
       unread: kept.unread,
+      ...(entry.failed && live === null ? { failed: true } : {}),
       createdAt: kept.createdAt,
       activeAt: kept.activeAt,
     };
@@ -585,10 +595,12 @@ export class DeskService implements DeskWaits {
       commandTimer: null,
     };
     entry.live = live;
+    entry.failed = false;
     entry.kept.activeAt = this.#now();
     void this.#run(entry, live, how).catch((error: unknown) => {
       if (this.#stopped || entry.live !== live) return;
       if (!(error instanceof Stopped)) {
+        entry.failed = true;
         this.#o.log.warn('a terminal of the desk did not start', {
           tool: entry.kept.tool,
           error: errorText(error),
@@ -1471,7 +1483,7 @@ export class DeskService implements DeskWaits {
 }
 
 function entryOf(kept: Kept): Entry {
-  return { kept, live: null, lastSession: null, said: '' };
+  return { kept, live: null, lastSession: null, said: '', failed: false };
 }
 
 /** A shell's name, from its id; both PowerShells are one to whoever opens a terminal. */

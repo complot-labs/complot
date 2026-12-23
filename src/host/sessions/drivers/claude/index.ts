@@ -241,6 +241,11 @@ export class ClaudeDriver implements ProviderDriver {
     child.once('exit', release);
   }
 
+  where(): string | null {
+    const located = this.#deps.locate(this.#context.executableOverride);
+    return located.found ? located.path : null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
     const strings = this.#strings();

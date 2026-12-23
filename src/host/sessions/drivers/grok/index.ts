@@ -234,6 +234,11 @@ export class GrokDriver implements ProviderDriver {
     );
   }
 
+  where(): string | null {
+    const located = this.#locate();
+    return located.kind === 'found' && isGrokProgram(located.path) ? located.path : null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
     this.#looking ??= this.#probe().finally(() => {

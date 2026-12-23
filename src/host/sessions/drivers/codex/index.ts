@@ -238,6 +238,10 @@ export class CodexDriver implements ProviderDriver {
 
   // --------------------------------------------------------------- probe
 
+  where(): string | null {
+    return this.resolve()?.path ?? null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.life.check();
     const strings = this.strings;

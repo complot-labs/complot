@@ -65,6 +65,8 @@ export class World {
   install: string | null = null;
   /** The tools were looked at in this run: until then nothing is known of them. */
   looked: Promise<void> | null = null;
+  /** Tools whose program is found on the disk, whatever is known of them. */
+  readonly onDisk = new Set<string>();
   /** Looking at the tools failed. */
   unreadable = false;
   readonly #db: Database;
@@ -138,6 +140,7 @@ export class World {
           return statuses();
         },
         knownProviders: statuses,
+        programPath: (id) => (this.onDisk.has(id) ? `C:\\tools\\${id}.exe` : null),
         refreshProviders: async () => statuses(),
         thread: ({ id }) => {
           const thread = this.threads.get(id);

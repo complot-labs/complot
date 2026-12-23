@@ -246,6 +246,11 @@ export class CursorDriver implements ProviderDriver {
     return result.code === 0 ? accountOfStatus(result.stdout) : null;
   }
 
+  where(): string | null {
+    const located = this.#locate();
+    return located.kind === 'found' ? located.node : null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
     this.#looking ??= this.#probe().finally(() => {

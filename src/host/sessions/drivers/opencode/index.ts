@@ -639,6 +639,11 @@ export class OpenCodeDriver implements ProviderDriver {
     }
   }
 
+  where(): string | null {
+    const located = this.#locate();
+    return located.kind === 'found' ? located.path : null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
     this.#looking ??= this.#probe().finally(() => {

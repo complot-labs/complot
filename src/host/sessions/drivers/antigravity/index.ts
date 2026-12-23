@@ -212,6 +212,11 @@ export class AgyDriver implements ProviderDriver {
     return { features: this.#features, models: this.#models ?? [], unavailable: this.#unavailable };
   }
 
+  where(): string | null {
+    const located = this.#locate();
+    return located.kind === 'found' ? located.path : null;
+  }
+
   async probe(): Promise<ProviderProbe> {
     this.#life.check();
     this.#looking ??= this.#probe().finally(() => {
