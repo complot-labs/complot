@@ -1,5 +1,5 @@
 /**
- * Many threads at once, in the real built app and the owner's look: the board of everything in
+ * Many threads at once, in the real built app and a large window: the board of everything in
  * progress, a list of tasks started a few at a time, a thread's work merged into its base and
  * taken back, the base brought up to date, the project's issues, and finding words.
  *

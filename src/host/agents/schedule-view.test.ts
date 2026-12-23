@@ -278,7 +278,7 @@ describe('the schedule for a range of days', () => {
     const took = performance.now() - started;
     expect(result.days).toHaveLength(7);
     expect(result.routines).toHaveLength(50);
-    // Generous for a loaded machine; the measured figure is in the lane's report.
+    // Generous for a loaded machine.
     expect(took).toBeLessThan(1000);
   });
 });

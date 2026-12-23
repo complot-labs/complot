@@ -253,7 +253,7 @@ function routeOf(
 
 /**
  * The kind that answers a request for this thread. A kind nobody registered
- * (its lane is not here) that names a file is answered by the file viewer, so
+ * that names a file is answered by the file viewer, so
  * asking for a file is never met with nothing.
  */
 function kindFor(request: PanelRequest, context: ThreadContext): DockKind | undefined {

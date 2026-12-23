@@ -8,8 +8,7 @@
  * real app, everything agreeing on one limit: an agent at it, the line that
  * says when it continues, its ring and popover, its Accounts card, and the ring
  * at the Code sidebar's foot; and the kit's meter in the gallery. Writes an `index.txt` beside
- * them. Dark in English and light in Spanish. Takes a heavy-work slot; prints the
- * machine's load with the time.
+ * them. Dark in English and light in Spanish. Prints the machine's load with the time.
  *
  *   node scripts/usage-shots.ts --out <folder> [--no-build] [--only popover,agree-agent]
  *
@@ -55,22 +54,6 @@ const anyOf = (...prefixes: string[]): boolean =>
   prefixes.some((group) =>
     ONLY.some((prefix) => group.startsWith(prefix) || prefix.startsWith(group)),
   );
-
-// The shared machine has two heavy-work slots, taken by their queue (`heavy.queue`): this script
-// runs only inside one this lane already holds, and never takes one itself.
-const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
-const LANE = 'usage-real';
-const slotText = (file: string): string => {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-};
-if (!SLOTS.some((file) => slotText(file).startsWith(LANE))) {
-  log('Run inside a heavy-work slot this lane holds (heavy.lock or heavy-b.lock).');
-  process.exit(3);
-}
 
 /** The machine's load beside a time: free memory and, where the system keeps it, the run queue. */
 function load(): string {

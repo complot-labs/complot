@@ -60,7 +60,7 @@ import { maskSecrets } from './sanitize.ts';
 import type { CodexStrings } from './strings.ts';
 import { changeStats, OutputTail, readItem, toolsFromItem } from './tools.ts';
 
-/** The contract's session options, plus a fork request (see the lane report). */
+/** The contract's session options, plus a fork request. */
 export interface CodexSessionOptions extends SessionOptions {
   /** With `resume`: start a new conversation that copies the resumed one. */
   readonly fork?: boolean;

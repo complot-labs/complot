@@ -102,7 +102,7 @@ function script(shop: StandInShop): Record<string, string> {
       call('read', { filter: 'interactive' }),
       call('click', { ref: 'e1' }),
     ].join('\n'),
-    // The ask from the owner's picture: the same page, tried again while the ask is open.
+    // The same page, tried again while the ask is open.
     'Open the shop': [call('navigate', { url: at('/') }), call('navigate', { url: at('/') })].join(
       '\n',
     ),

@@ -1,6 +1,6 @@
 /**
  * The preview, seen with a real tool in the real built app: OpenCode on a free model, in a
- * scratch home (every home variable moved), in the owner's look (1920 × 1032, dark, translucent,
+ * scratch home (every home variable moved), in a large window (1920 × 1032, dark, translucent,
  * a warm custom accent with the background's colour set to it), over three scratch projects
  * made under `--work`:
  *
@@ -237,7 +237,7 @@ const ledger = join(ROOT, '.tmp', 'live-ledger.jsonl');
 const spent = (step: string, prompt: string): void =>
   appendFileSync(
     ledger,
-    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', lane: 't15-preview', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
   );
 
 const editor = () => page.locator('.code-main [role="textbox"]');

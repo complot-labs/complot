@@ -7,8 +7,8 @@
  *   app makes for that copy, then asks the copy's own launcher for its version.
  *
  * OpenCode 1's npm install now moves to OpenCode 2's package, and Grok 2 updates by the app's
- * own steps (`grok-build.ts`); both were proven by hand on scratch copies (2026-12-15,
- * reports/tools4/upd-plain.md). Grok 1 updates by npm as before.
+ * own steps (`grok-build.ts`); both were proven by hand on scratch copies (2026-12-15).
+ * Grok 1 updates by npm as before.
  *
  * Nothing here writes to a real install, home, configuration or sign-in: every program started
  * from a copy gets scratch folders through its own variables, and each part ends by listing every

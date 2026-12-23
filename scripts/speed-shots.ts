@@ -6,12 +6,12 @@
  * made, the bar under the composer once the folder is read, and a send whose
  * worktree was ready. Every picture in dark and light, English and Spanish, at 1280×800 and
  * 720×600, with an `index.txt`. Throwaway data folder and repositories under
- * `.tmp/`; git runs with a config file of its own. Takes the heavy-work lock.
+ * `.tmp/`; git runs with a config file of its own.
  *
  *   node scripts/speed-shots.ts --out <folder> [--no-build] [--only dark-es,light-en]
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Locator } from '@playwright/test';
@@ -36,28 +36,6 @@ if (values.out === undefined) {
 const OUT = resolve(values.out);
 const SCENES = new Set(values.scenes.split(',').map((scene) => scene.trim()));
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
-
-const LOCK = 'D:/Complot/research/tmp/heavy.lock';
-const lockText = (): string => {
-  try {
-    return readFileSync(LOCK, 'utf8');
-  } catch {
-    return '';
-  }
-};
-// Already held by this lane (a batch run under one lock): left to its holder.
-const held = lockText().startsWith('scope-speed');
-if (!held && existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < 30 * 60_000) {
-  log(`The heavy-work lock is taken: ${lockText().trim()}`);
-  process.exit(3);
-}
-if (!held) {
-  mkdirSync('D:/Complot/research/tmp', { recursive: true });
-  writeFileSync(LOCK, `scope-speed, speed-shots, ${new Date().toISOString()}\n`);
-  process.on('exit', () => {
-    if (lockText().startsWith('scope-speed')) rmSync(LOCK, { force: true });
-  });
-}
 
 mkdirSync(OUT, { recursive: true });
 if (!values['no-build']) buildApp();

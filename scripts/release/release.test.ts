@@ -89,7 +89,7 @@ function prepare(): void {
 }
 
 function release(args: string[], typed = ''): { status: number | null; out: string } {
-  const env = { ...process.env, COMPLOT_GH: join(tool, 'gh.mjs') };
+  const env: NodeJS.ProcessEnv = { ...process.env, COMPLOT_GH: join(tool, 'gh.mjs') };
   delete env.MAIN_VITE_UPDATE_FEED;
   const result = spawnSync(process.execPath, [SCRIPT, ...args, '--root', root], {
     encoding: 'utf8',

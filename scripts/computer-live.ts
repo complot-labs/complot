@@ -158,7 +158,6 @@ function record(step: string, prompt: string, why: string, turns: number, extra:
       `${JSON.stringify({
         at: new Date().toISOString(),
         section: 'agents',
-        lane: 'ag-computer',
         tool: provider,
         model: values.model ?? null,
         effort: null,

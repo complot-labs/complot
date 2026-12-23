@@ -173,7 +173,7 @@ export function signInPlan(provider: ProviderStatus): SignInPlan | null {
 
 /**
  * The variable each tool's maker documents for moving its home, and so for keeping a second
- * account apart (read 2026-12-14; the quotes are in the lane's report):
+ * account apart (read 2026-12-14):
  *  - Claude Code: `CLAUDE_CONFIG_DIR` — "give each account its own configuration directory";
  *    on Windows its `.credentials.json` is kept "under that directory instead". A Console
  *    sign-in without a key is kept outside it, so an added account signs in with `--claudeai`.

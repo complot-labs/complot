@@ -16,7 +16,7 @@
  *   node scripts/live-replies.ts --provider opencode --model "<part of its name>" [--no-build] --run N
  *   node scripts/live-replies.ts --provider demo --model "demo swift"   (the steps alone)
  *
- * Every real turn is one line of `.tmp/live-ledger.jsonl`; `--budget` (40) is the lane's ceiling,
+ * Every real turn is one line of `.tmp/live-ledger.jsonl`; `--budget` (40) is the ceiling,
  * counted over the whole ledger. Spends the tool's own quota: run it by hand.
  */
 import './lib/ts-hooks.ts';

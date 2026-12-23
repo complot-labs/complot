@@ -1,6 +1,6 @@
 /**
  * A thread's copy of a project, timed and looked at in the real built app, in
- * the owner's look (1920 × 1032, dark, Translucent, warm accent). Two scratch
+ * a large window (1920 × 1032, dark, Translucent, warm accent). Two scratch
  * repositories are made once under `.tmp/env/repos/` and kept:
  *
  *   app    a default branch with one small commit, pushed to a bare repository
@@ -110,11 +110,12 @@ const SHAPES: Record<string, Shape> = {
 };
 const DEFAULT_BRANCH = 'master';
 const FEATURE = 'feat/shop-phase1';
-const EXPO = 'D:/Complot/research/fixtures/expo-min';
+/** A small Expo app to take the files from, when one is given; short stand-ins otherwise. */
+const EXPO = process.env.COMPLOT_EXPO_APP;
 
 function appFile(name: string, fallback: string): string {
-  const file = join(EXPO, name);
-  return existsSync(file) ? readFileSync(file, 'utf8') : fallback;
+  const file = EXPO === undefined ? null : join(EXPO, name);
+  return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : fallback;
 }
 
 function sourceText(index: number, version: number): string {

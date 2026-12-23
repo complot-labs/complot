@@ -1,6 +1,6 @@
 /**
- * Drives the Device tab of the side panel in the real built app, in the owner's
- * look (1920 × 1032, dark, Translucent, warm accent), and saves pictures of the
+ * Drives the Device tab of the side panel in the real built app, in a large
+ * window (1920 × 1032, dark, Translucent, warm accent), and saves pictures of the
  * window as the screen shows it (the phone's page is a native view, which a
  * picture of the app's own page leaves out). Prints what the page on the phone
  * measured of itself: size, pixel ratio, safe areas, touch, appearance.

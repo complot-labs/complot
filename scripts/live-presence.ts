@@ -21,7 +21,7 @@
  *   node scripts/live-presence.ts --provider demo --model "demo swift"   (the steps alone, no real turn)
  *
  * Every real turn is one line of `.tmp/live-ledger.jsonl`; `--budget` (40) is
- * the lane's ceiling, counted over the whole ledger. Spends the tool's own
+ * the ceiling, counted over the whole ledger. Spends the tool's own
  * quota: run it by hand.
  */
 import './lib/ts-hooks.ts';

@@ -11,7 +11,7 @@ describe('the pointer’s colour', () => {
       '--ly-ink': 'var(--on-accent)',
     });
     expect(pointerColor('blue')).toEqual({ '--ly-color': 'var(--agent-blue)' });
-    // The owner's warm accent and the presets: the name reads on its fill.
+    // A warm accent and the presets: the name reads on its fill.
     for (const accent of ['#e07a3f', '#4c8dff', '#f2a52b', '#3fcf8e', '#8f7cf7']) {
       expect(
         ratio(parseColor(onAccent(accent)), parseColor(accent)),

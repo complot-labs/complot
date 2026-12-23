@@ -6,12 +6,11 @@
  * reason and the sentence it refused with; with stand-in tools
  * (`stand-ins.ts`), a conversation of a tool with no figure, refused on its
  * limit, with no ring. Dark in English at 1280×800, light in Spanish at
- * 720×600. Writes an `index.txt` beside them. Takes no slot itself: it runs
- * only inside one this lane holds.
+ * 720×600. Writes an `index.txt` beside them.
  *
  *   node scripts/usage-all-shots.ts --out <folder> [--no-build]
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { freemem, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -30,19 +29,6 @@ if (values.out === undefined) {
 const OUT = resolve(values.out);
 const log = (text: string): void => void process.stdout.write(`${text}\n`);
 
-const SLOTS = ['D:/Complot/research/tmp/heavy.lock', 'D:/Complot/research/tmp/heavy-b.lock'];
-const LANE = 'usage-all';
-const slotText = (file: string): string => {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-};
-if (!SLOTS.some((file) => slotText(file).startsWith(LANE))) {
-  log('Run inside a heavy-work slot this lane holds (heavy.lock or heavy-b.lock).');
-  process.exit(3);
-}
 const free = (): string =>
   `${Math.round(freemem() / 2 ** 20)} of ${Math.round(totalmem() / 2 ** 20)} MB free`;
 

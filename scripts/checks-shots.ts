@@ -1,5 +1,5 @@
 /**
- * The project's own checks in the real built app, in the owner's look (1920 × 1032, dark,
+ * The project's own checks in the real built app, in a large window (1920 × 1032, dark,
  * Translucent, warm accent): a scratch project whose type check fails after a turn of the demo
  * tool, the turn's footer while they run and once they fail, their detail, the thread after
  * "Send to agent" (the demo tool mends the file and the checks pass), and the project's card in
@@ -8,7 +8,7 @@
  *   node scripts/checks-shots.ts --out <folder> --scratch <folder> [--no-build]
  *                                [--model <a free OpenCode model's id>]
  *
- * The scratch project is made under --scratch (never a project of the owner's): a git
+ * The scratch project is made under --scratch (never a real project): a git
  * repository with a `package.json` whose scripts are a real `tsc --noEmit`, a lint stand-in that
  * takes a few seconds, a test and a dev server. Its `node_modules` is a junction to this tree's
  * own, so nothing is installed or downloaded; the junction is removed at the end.
@@ -310,7 +310,7 @@ const spent = (step: string, prompt: string): void => {
   if (!real) return;
   appendFileSync(
     ledger,
-    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', lane: 't15-checks', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), section: 'code', tool: 'opencode', model: values.model, step, prompt, turns: 1 })}\n`,
   );
 };
 

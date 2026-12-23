@@ -80,7 +80,7 @@ describe('a request through the seam', () => {
   it('is declined when no kind here shows it, so the one who asked falls back', () => {
     expect(canAnswer({ kind: 'files' }, context)).toBe(true);
     expect(canAnswer({ kind: 'file', path: 'src/a.ts' }, context)).toBe(true);
-    // A kind another lane brings, not registered here.
+    // A kind that is not registered here.
     expect(canAnswer({ kind: 'changes', scope: 'turn', turnId: 't1' }, context)).toBe(false);
     expect(canAnswer({ kind: 'pull-request', number: 4 }, context)).toBe(false);
     // A kind that does not apply to this thread does not exist for it.

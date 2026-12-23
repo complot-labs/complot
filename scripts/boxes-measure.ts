@@ -1112,7 +1112,7 @@ async function code(): Promise<void> {
     rows.push({ scene: 'code', name: 'update-rows-six', open: [], close: [], fit: updatesFit });
     line(rows[rows.length - 1] as Row);
 
-    // The composer's own boxes (another lane's look; read here, not changed).
+    // The composer's own boxes.
     for (const [name, id, selector] of [
       ['composer-add-menu', 'add', '.ui-menu'],
       ['composer-access-menu', 'access', '.ui-menu'],
@@ -1158,7 +1158,7 @@ async function code(): Promise<void> {
       await page.keyboard.press('Backspace');
     }
 
-    // The sidebar's menus (another lane's): read, not changed.
+    // The sidebar's menus.
     const projectRow = page.locator(`${side} [data-project]`).first();
     await box({
       scene: 'code',

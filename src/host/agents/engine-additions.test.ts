@@ -3,7 +3,7 @@ import type { Item } from '../../shared/sessions';
 import { ManualDriver, makeHarness, sleep, threadParams } from '../sessions/engine/testing';
 
 /**
- * The two additions this lane made to the session engine: a message's origin
+ * Two additions to the session engine: a message's origin
  * (another agent, a routine, a delivered answer) and notices written by other
  * domains.
  */

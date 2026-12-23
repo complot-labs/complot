@@ -36,7 +36,7 @@ function read(element: ReactElement, cwd: string | null): string {
 const count = (text: string, part: string): number => text.split(part).length - 1;
 
 const CLAUDE_FOLDER =
-  'C:\\Users\\USER\\AppData\\Local\\Temp\\complot\\data\\worktrees\\live-check\\demo-create-hello-txt-675252';
+  'C:\\Users\\someone\\AppData\\Local\\Temp\\complot\\data\\worktrees\\live-check\\demo-create-hello-txt-675252';
 const CLAUDE_PATH = `${CLAUDE_FOLDER}\\hello.txt`;
 
 function request(title: string, path: string): PersonRequest {

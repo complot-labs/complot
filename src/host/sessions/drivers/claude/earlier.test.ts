@@ -19,8 +19,8 @@ afterEach(() => {
 
 describe('Claude Code earlier sessions', () => {
   it('finds a folder the way the tool names it', () => {
-    expect(projectFolder('C:\\cfg', 'C:\\dev\\complot')).toBe(
-      join('C:\\cfg', 'projects', 'C--dev-complot'),
+    expect(projectFolder('C:\\cfg', 'C:\\dev\\shop-app')).toBe(
+      join('C:\\cfg', 'projects', 'C--dev-shop-app'),
     );
   });
 

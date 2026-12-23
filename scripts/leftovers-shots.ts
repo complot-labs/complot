@@ -1,5 +1,5 @@
 /**
- * Pictures of what the scope-leftovers lane changed, in the real built app, for review. Each
+ * Pictures of small finishes across the app, in the real built app, for review. Each
  * line of `index.txt` says what the picture shows, what was measured, and which line of the
  * pictures' review it answers (`answers:`).
  *

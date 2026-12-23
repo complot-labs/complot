@@ -65,9 +65,8 @@ export interface PhoneModel {
 }
 
 /**
- * A short list of current phones, two families. The numbers are the owner's
- * earlier device data (he gathered them per model): iPhone sizes, insets,
- * radii and island rectangles as the platform's simulator reports them;
+ * A short list of current phones, two families. The numbers were gathered per
+ * model: iPhone sizes, insets, radii and island rectangles as the platform's simulator reports them;
  * the 18 Pro pair's landscape insets are the 17 Pro pair's (same screen and
  * upright insets; not published separately when gathered). Pixel sizes,
  * densities and insets are the maker's own device profiles. The 17e's

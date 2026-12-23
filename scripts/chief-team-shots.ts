@@ -45,7 +45,7 @@ const say = (text: string) => process.stdout.write(`${text}\n`);
 const index = join(out, 'index.txt');
 writeFileSync(
   index,
-  'The chief of staff leading its team (lane ag-chief). Demo tool, invented names, stand-in tasks.\n' +
+  'The chief of staff leading its team. Demo tool, invented names, stand-in tasks.\n' +
     'The person writes plain sentences; the demo tool plays them as the chief’s calls.\n' +
     'A window picture is <picture>-<width>x<height>-<theme>-<language>.png;\n' +
     'a crop of one part is <picture>-crop-<theme>-<language>.png (taken in the 1280×800 window).\n\n',

@@ -17,12 +17,11 @@
  * `full`: twenty projects and three hundred threads written by a host started
  * here on the same data folder, then the app on it: scroll, open, fold, search.
  *
- * The window is the owner's: 1920×1032, dark, Translucent, a warm accent. Times
+ * The window is large: 1920×1032, dark, Translucent, a warm accent. Times
  * are taken inside the page: the press is stamped as it arrives, each thing
  * watched is stamped when the page's tree first shows it (and again at the frame
  * that follows); folders are watched from here every 10 ms on the same clock.
  * `--app` points at another build (a folder with its package.json and out/).
- * Run it inside the heavy-work slots of the shared machine: it takes none itself.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

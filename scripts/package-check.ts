@@ -1029,7 +1029,7 @@ async function checkRun(): Promise<void> {
     });
 
     // The presses above go through the page and never meet the window's own hit test: a control
-    // that lies inside a drag region looks fine to them and is dead to a real mouse (0.2.6: the
+    // that lies inside a drag region looks fine to them and is dead to a real mouse (it happened: the
     // section switch and the sidebar's toggle). The window reads the regions in tree order, a
     // later box winning, so the same sum is done here for every control of the title bar.
     // The window's own sum of drag regions over the title bar, read the same way in both states.

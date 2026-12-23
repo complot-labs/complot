@@ -292,8 +292,8 @@ const SENT: ReadonlySet<string> = new Set<string>([
 ]);
 
 /**
- * Lines that still address a tú, in files another lane is working in: each is to be rewritten
- * there and taken off this list. Nothing new is added here.
+ * Lines that still address a tú: each is to be rewritten and taken off this list. Nothing new
+ * is added here.
  */
 const TU_LEFT: ReadonlySet<string> = new Set<string>([]);
 

@@ -1,6 +1,6 @@
 /**
  * Notes on the lines of local changes, driven in the real built app with the
- * scripted tool, in the owner's look (1920 × 1032, dark, Translucent, warm
+ * scripted tool, in a large window (1920 × 1032, dark, Translucent, warm
  * accent): a turn changes a throwaway repository, its changes open in the side
  * panel, three notes are written (dragged over two lines, on a removed line, on
  * a picture), the bar lists them, they go to the message as chips and are sent,
@@ -10,10 +10,11 @@
  *   node scripts/review-notes-shots.ts --out <folder> [--work <folder>] [--no-build] [--keep]
  *
  * The repository and the app's data live in a new folder under `--work`
- * (default `D:/Complot/research/tmp`); git runs with a config file of its own.
+ * (default: the system's folder for temporary files); git runs with a config file of its own.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -24,7 +25,7 @@ const { values } = parseArgs({
   args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
     out: { type: 'string' },
-    work: { type: 'string', default: 'D:/Complot/research/tmp' },
+    work: { type: 'string', default: tmpdir() },
     'no-build': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
   },
@@ -36,7 +37,7 @@ if (values.out === undefined) {
 const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 if (!values['no-build']) buildApp();
-const work = mkdtempSync(join(resolve(values.work), 't15-review-'));
+const work = mkdtempSync(join(resolve(values.work), 'complot-review-'));
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
 
 // ---------------------------------------------------------------- the repository

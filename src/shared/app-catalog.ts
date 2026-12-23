@@ -2,8 +2,7 @@
  * The services the Apps page lists, and the one way each connects that is
  * true for it. Every address is the one the service's own documentation
  * gives, checked against its published sign-in metadata and its own pages on
- * 2026-12-21 (D:/Complot/research/reports/tools22/apps.md holds the page each
- * claim comes from). Nothing here is guessed: a service whose server could
+ * 2026-12-21. Nothing here is guessed: a service whose server could
  * not be checked that way is not listed that way.
  *
  * The ways in:
@@ -26,7 +25,7 @@
  *   app like this one in: the person signs in themselves, in one agent's own
  *   browser, and that agent uses the service there as the person would. Only
  *   a service whose terms do not forbid automated use is listed this way,
- *   with two exceptions the owner chose: WhatsApp and Discord forbid
+ *   with two exceptions: WhatsApp and Discord forbid
  *   automating a personal account, so on their pages the agent reads freely
  *   but every send is asked of the person, each time, whatever the room's
  *   level and whatever was answered before (`asksEverySend`,
