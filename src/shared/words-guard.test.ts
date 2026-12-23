@@ -162,6 +162,19 @@ const FRAGMENTS: ReadonlySet<string> = new Set<string>([
   'renderer/features/agents/reading/strings.ts:changed',
   // The unit after a watch's hourly ceiling: "Wake Ada at most [4] times an hour".
   'renderer/features/agents/catalog/strings.ts:watchPerHourUnit',
+  // On the phone: after the pull request ("Pull request #48 · checks passed"), the computer in a
+  // sentence before its name is known ("Can’t reach your computer"), and when it was last seen
+  // ("Last seen today at 2:05 pm").
+  ...[
+    'checksPassed',
+    'checksRunning',
+    'checksFailed',
+    'noChecks',
+    'yourComputer',
+    'todayAt',
+    'yesterdayAt',
+    'dayAt',
+  ].map((key) => `pocket/strings.ts:${key}`),
   // An address written as one types it, as the example in its empty field.
   'renderer/features/agents/catalog/strings.ts:watchAddressHint',
 ]);

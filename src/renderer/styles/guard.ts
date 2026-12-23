@@ -1,6 +1,6 @@
 /**
  * The rules of the design guard (`pnpm lint` runs `scripts/design-guard.ts`):
- * outside `src/renderer/styles/` nothing writes a color, a corner radius or a
+ * outside `src/renderer/styles/` (and the phone page's `src/pocket/styles/`) nothing writes a color, a corner radius or a
  * duration by hand. Those come from tokens, so a mode, a contrast step or
  * reduced motion reaches every screen. And outside the kit nothing draws a
  * find field of its own (`guardFields`).
@@ -123,11 +123,13 @@ export function guardFields(text: string): GuardFinding[] {
   return findings;
 }
 
-/** Which files the guard reads: renderer code and styles that are not the token source. */
+/** Which files the guard reads: code and styles of the window and of the phone's page that are not the token source. */
 export function isGuarded(path: string): boolean {
   const file = path.split(String.fromCharCode(92)).join('/');
-  if (!file.includes('src/renderer/')) return false;
-  if (file.includes('src/renderer/styles/')) return false;
+  if (!/src\/(?:renderer|pocket)\//.test(file)) return false;
+  if (/src\/(?:renderer|pocket)\/styles\//.test(file)) return false;
+  // The page's connection and its stand-in computer draw nothing.
+  if (/src\/pocket\/(?:connection|dev)\//.test(file)) return false;
   if (file.endsWith('.test.ts') || file.endsWith('.test.tsx')) return false;
   return /\.(?:tsx?|css|html)$/.test(file);
 }

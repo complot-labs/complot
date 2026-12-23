@@ -42,6 +42,12 @@ export const CAPITALIZED: ReadonlySet<string> = new Set([
   'Configuración',
   'Appearance',
   'Apariencia',
+  // A phone's own words: where its icons stand, its browser, and the press that puts one there.
+  'Home',
+  'Screen',
+  'Safari',
+  'Share',
+  'Compartir',
   // Windows names its own things with a capital.
   'Explorer',
   'Explorador',
