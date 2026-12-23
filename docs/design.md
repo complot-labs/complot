@@ -188,6 +188,7 @@ Choreography:
 | Tooltip | 500 ms delay, then 120 ms fade; the next tooltips in the same toolbar are instant |
 | Dialog | overlay fade 200 ms; panel opacity + scale 0.97 → 1, 200 ms; close 150 ms |
 | Sidebar, side panel | slide with `transform` 200 ms `--ease-move`; the layout commits at the end. Never animate width |
+| A place of the Terminals view (opened, moved, sized, full size, a page passing, the side panel beside them) | moves and sizes 280 ms on `--ease-move`, by transform and clip; what is in a new place comes in over 160 ms; the mark of where a carried one would land follows the pointer in 120 ms (`MOTION.place`, `placeIn`, `landing`). By keyboard, or with reduced motion: at once |
 | Section switch | the switch thumb slides 200 ms; sidebar content slides 24 px with a crossfade 180 ms; the main area that leaves goes at once, the one that arrives goes from opacity 0.4 to 1 in 120 ms. It changes as the button goes down, not at its release |
 | Thread switch | by keyboard: instant. By pointer: content opacity 0.4 → 1 in 100 ms |
 | Message sent | the composer clears instantly, its arrow leaves upward and the square takes its place; the message rises 6 px with a fade, 200 ms |
