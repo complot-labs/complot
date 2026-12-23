@@ -105,9 +105,9 @@ export class Visit {
     return thread ?? gone('That conversation is no longer there');
   }
 
-  async agent(id: string): Promise<void> {
-    const agents = (await this.#o.run('agents.list', undefined)) as readonly { id: string }[];
-    if (!agents.some((agent) => agent.id === id)) gone('That agent is no longer there');
+  async agent(id: string): Promise<Agent> {
+    const agents = (await this.#o.run('agents.list', undefined)) as readonly Agent[];
+    return agents.find((agent) => agent.id === id) ?? gone('That agent is no longer there');
   }
 
   async project(id: string): Promise<Project> {
@@ -254,8 +254,7 @@ export class Visit {
     providerId: string | null,
     wanted: Readonly<Record<string, string>>,
   ): Promise<void> {
-    const agents = (await this.#o.run('agents.list', undefined)) as readonly Agent[];
-    const agent = agents.find((one) => one.id === id) ?? gone('That agent is no longer there');
+    const agent = await this.agent(id);
     const tool = providerId ?? agent.providerId;
     const tools = (await this.#o.run('sessions.providers', undefined)) as readonly ProviderStatus[];
     const its = tools.find((one) => one.id === tool);
