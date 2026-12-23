@@ -418,6 +418,7 @@ export class Door {
     const heard = this.#tries.allows(who);
     const key = heard && isSecret(body.code) ? this.#o.behind.home(body.code, who) : null;
     if (key === null) return this.#wrong(response, since, heard ? who : null);
+    this.#o.log.info('an icon came in by its own code');
     this.#json(response, 200, { state: 'in' }, this.#given(key));
   }
 
@@ -513,7 +514,10 @@ export class Door {
     if (!this.#ours(request, true)) return '403 Forbidden';
     const secret = this.#secret(request);
     const owner = secret === null ? null : this.#o.behind.owner(secret);
-    return owner ?? this.#passed(request) ?? '401 Unauthorized';
+    const asker = owner ?? this.#passed(request);
+    if (asker === null) return '401 Unauthorized';
+    this.#o.log.info('a phone is here', { by: owner === null ? 'pass' : 'cookie' });
+    return asker;
   }
 
   #pass(owner: KeyOwner): string {
