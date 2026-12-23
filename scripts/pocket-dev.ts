@@ -15,10 +15,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import tailwindcss from '@tailwindcss/vite';
-import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 import type { Contract } from '../src/shared/contract.ts';
+import { pocketConfig } from './build/pocket.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const { values } = parseArgs({
@@ -51,6 +50,10 @@ const loader = await createServer({
   logLevel: 'warn',
   server: { middlewareMode: true, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] },
+  // Packages are Node's to load: some of them (the terminals') are not modules Vite can run.
+  ssr: {
+    external: ['node-pty', '@xterm/headless', '@xterm/addon-serialize', '@xterm/addon-unicode11'],
+  },
 });
 const load = <T>(file: string): Promise<T> =>
   loader.ssrLoadModule(`/${file}`, { fixStacktrace: true }) as Promise<T>;
@@ -102,10 +105,9 @@ const page = existsSync(join(ROOT, 'src/pocket/index.html'));
 if (!page && !values.built)
   console.error('src/pocket/index.html is not there yet: only /door/* answers');
 const front = await createServer({
-  configFile: false,
-  root: join(ROOT, 'src/pocket'),
+  // As the build reads it: the page's own modules in the place of the window's.
+  ...pocketConfig({ root: ROOT, out: join(ROOT, 'out'), dev: true }),
   appType: 'spa',
-  plugins: [react(), tailwindcss()],
   server: {
     host: '127.0.0.1',
     port,
@@ -113,11 +115,6 @@ const front = await createServer({
     proxy: values.built
       ? { '/': { target, ws: true } }
       : { '/door/': { target, ws: true }, '/manifest.webmanifest': { target } },
-  },
-  define: {
-    'import.meta.env.COMPLOT_DEV_PAGES': 'true',
-    'import.meta.env.COMPLOT_VERSION': '"dev"',
-    'import.meta.env.COMPLOT_COMMIT': '""',
   },
 });
 await front.listen();

@@ -204,6 +204,11 @@ export class Emulator {
     }
     if (chunk.seq <= this.#seq) return;
     const start = chunk.seq - chunk.data.length;
+    if (start > this.#seq) {
+      // A slow network left a piece out: its whole screen again.
+      void this.#attach();
+      return;
+    }
     const data = start < this.#seq ? chunk.data.slice(this.#seq - start) : chunk.data;
     this.#seq = chunk.seq;
     this.#term.write(data, () => {

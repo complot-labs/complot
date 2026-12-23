@@ -8,6 +8,8 @@
  * kept: only files of the page, never an answer of the computer.
  */
 
+import './connection/worker';
+
 interface ExtendableEvent extends Event {
   waitUntil(work: Promise<unknown>): void;
 }

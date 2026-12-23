@@ -28,6 +28,22 @@ const SEAMS: Readonly<Record<string, string>> = {
 /** What the first picture needs, for the worker to keep: the page opens with the computer away. */
 const KEPT = '__POCKET_FILES__';
 
+/** The first moment of the icon, before the page draws itself in the phone's own light or dark. */
+const GROUND = '#141414';
+const MANIFEST = {
+  name: 'Complot',
+  short_name: 'Complot',
+  display: 'standalone',
+  orientation: 'portrait',
+  background_color: GROUND,
+  theme_color: GROUND,
+  icons: [
+    { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+};
+
 export interface PocketOptions {
   /** The repository. */
   readonly root: string;
@@ -54,8 +70,9 @@ function seams(root: string): Plugin {
 }
 
 /**
- * What makes the page an app of the phone: the manifest, which the host writes for each phone (it is
- * asked for with the page's key), and the icons, drawn from the one mark. And the worker's list.
+ * What makes the page an app of the phone: the icons, drawn from the one mark, and what it is called
+ * (the host adds each phone's own start to the manifest, and the page links it once it is paired).
+ * And the worker's list of what to keep.
  */
 function pageFiles(): Plugin {
   return {
@@ -63,10 +80,6 @@ function pageFiles(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler: () => [
-        {
-          tag: 'link',
-          attrs: { rel: 'manifest', href: '/manifest.webmanifest', crossorigin: 'use-credentials' },
-        },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/icon-180.png' } },
         { tag: 'link', attrs: { rel: 'icon', href: '/icon-192.png' } },
       ],
@@ -75,6 +88,11 @@ function pageFiles(): Plugin {
       for (const { name, data } of pocketIcons()) {
         this.emitFile({ type: 'asset', fileName: name, source: data });
       }
+      this.emitFile({
+        type: 'asset',
+        fileName: 'manifest.webmanifest',
+        source: JSON.stringify(MANIFEST, null, 2),
+      });
       const page = Object.values(bundle).find(
         (file) => file.type === 'chunk' && file.isEntry && file.name === 'index',
       );

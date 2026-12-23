@@ -110,12 +110,12 @@ function Detail({
   }
 }
 
-/** The title only says again what the well holds: it is not written twice. */
+/** A title that only says again what the well holds is not written: "Run git status?". */
 function titleOf(request: PersonRequest, cwd: string | null): string | null {
   const title = pathsFromFolder(request.title, cwd).trim();
   if (title === '') return null;
   const { detail } = request;
-  if (detail?.type === 'command' && title === detail.command.trim()) return null;
+  if (detail?.type === 'command' && title.includes(detail.command.trim())) return null;
   return title;
 }
 

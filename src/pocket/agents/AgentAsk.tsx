@@ -2,6 +2,7 @@ import { useAgents } from '../../renderer/features/agents/store';
 import { plainLine } from '../../renderer/features/agents/text';
 import { useThreadItems } from '../../renderer/features/thread/items';
 import { useStrings } from '../../renderer/lib/i18n';
+import { Skeleton } from '../../renderer/ui/Skeleton';
 import type { AgentQuestion, AttentionItem } from '../../shared/agents';
 import { type PersonRequest, type RequestAnswer, requestStands } from '../../shared/sessions';
 import { openQuestion } from '../data';
@@ -65,7 +66,7 @@ export function AgentAsk({
 }) {
   const s = useStrings(pocketStrings);
   const { questions } = useAgents();
-  const { items } = useThreadItems(item.threadId);
+  const { items, loaded } = useThreadItems(item.threadId);
   useOpen('thread', item.threadId, 1);
   const { threadId } = item;
   const found = items.findLast(
@@ -104,11 +105,17 @@ export function AgentAsk({
       />
     );
   }
+  // What it asks is on its way: its words are here already, its choices in a moment.
+  const asks = item.kind === 'question' || item.kind === 'approval';
   return (
     <div className="pk-ask">
       <p className="pk-ask-title">{plainLine(item.text)}</p>
       <div className="pk-options">
-        <Wide onPress={() => open({ at: 'agent', id: item.agentId })}>{s.openIt}</Wide>
+        {asks && !loaded ? (
+          <Skeleton height="var(--pk-button)" />
+        ) : (
+          <Wide onPress={() => open({ at: 'agent', id: item.agentId })}>{s.openIt}</Wide>
+        )}
       </div>
     </div>
   );
