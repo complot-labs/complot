@@ -176,9 +176,9 @@ export const pocketStrings = defineStrings({
     tooLong: 'El archivo es demasiado largo para el teléfono',
     notText: 'No es un archivo de texto',
     pullRequest: (number: number) => `Pull request #${number}`,
-    checksPassed: 'checks aprobados',
-    checksRunning: 'checks en curso',
-    checksFailed: 'checks con errores',
+    checksPassed: 'verificaciones aprobadas',
+    checksRunning: 'verificaciones en curso',
+    checksFailed: 'verificaciones con errores',
     noChecks: 'abierto',
     merge: 'Fusionar',
 

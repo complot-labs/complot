@@ -22,7 +22,11 @@ import type {
   Thread,
   ToolCall,
 } from '../../shared/sessions';
+import type { PendingMerge } from '../../shared/ship';
 import type { TerminalInfo } from '../../shared/terminal';
+
+/** `?checks`: a pull request is there and its checks still run; `?checks=no`: they cannot be waited for. */
+const checks = new URLSearchParams(location.search).get('checks');
 
 type Params = Record<string, unknown>;
 
@@ -277,7 +281,11 @@ function thread(m: Made): void {
     failure: null,
     pending: null,
     pinned: false,
-    changes: { files: m.files ?? 0, added: (m.files ?? 0) * 3, removed: (m.files ?? 0) * 2 },
+    // Where its pull request is there, all of it is committed.
+    changes:
+      checks === null
+        ? { files: m.files ?? 0, added: (m.files ?? 0) * 3, removed: (m.files ?? 0) * 2 }
+        : { files: 0, added: 0, removed: 0 },
     activeAt: at,
   });
 }
@@ -817,7 +825,8 @@ const DIFFS: Readonly<Record<string, readonly string[]>> = {
 };
 const count = (path: string, sign: string): number =>
   (DIFFS[path] ?? []).filter((line) => line.startsWith(sign)).length;
-const shipped = { stage: 'open' as 'open' | 'merge' | 'merged' };
+const shipped = { stage: (checks === null ? 'open' : 'merge') as 'open' | 'merge' | 'merged' };
+let later: PendingMerge | null = null;
 const pullOf = (state: 'open' | 'merged'): PullRequestSummary => ({
   repo: { host: 'github', owner: 'studio', name: 'storefront' },
   number: 48,
@@ -833,9 +842,12 @@ const pullOf = (state: 'open' | 'merged'): PullRequestSummary => ({
   updatedAt: ago(1),
   mergedAt: null,
   mergeable: true,
-  mergeableState: 'clean',
+  mergeableState: checks === null ? 'clean' : 'blocked',
   reviewDecision: null,
-  checks: { state: 'passed', total: 3, passed: 3, failed: 0, pending: 0 },
+  checks:
+    checks === null
+      ? { state: 'passed', total: 3, passed: 3, failed: 0, pending: 0 }
+      : { state: 'pending', total: 3, passed: 1, failed: 0, pending: 2 },
 });
 const statusNow = (folder: string): GitStatus => {
   const loose = shipped.stage === 'open';
@@ -865,9 +877,19 @@ const statusNow = (folder: string): GitStatus => {
 const planNow = (folder: string): ShipPlan => ({
   folder,
   action:
-    shipped.stage === 'open' ? 'commitPushOpen' : shipped.stage === 'merge' ? 'merge' : 'nothing',
+    shipped.stage === 'open'
+      ? 'commitPushOpen'
+      : shipped.stage === 'merge' && checks === null
+        ? 'merge'
+        : 'nothing',
   reason:
-    shipped.stage === 'open' ? 'changes' : shipped.stage === 'merge' ? 'readyToMerge' : 'merged',
+    shipped.stage === 'open'
+      ? 'changes'
+      : shipped.stage === 'merge'
+        ? checks === null
+          ? 'readyToMerge'
+          : 'checksPending'
+        : 'merged',
   newBranch: false,
   needsConnection: false,
   facts: {
@@ -1155,6 +1177,22 @@ export class World {
       return { thread: threads.get(id), workspace };
     },
     'hosting.links': () => [],
+    'hosting.pullRequest': () => ({
+      ...pullOf('open'),
+      allowedMergeMethods: ['merge', 'rebase'],
+      blockedReason: 'checksPending',
+    }),
+    'ship.pendingMerge': () => later,
+    'ship.mergeWhenPassed': ({ threadId, repo, number, method, expectedHead }: Params) => {
+      if (checks === 'no') throw new Error('Its checks did not start');
+      later = { threadId, repo, number, method, headSha: expectedHead, at: Date.now() } as never;
+      this.#tell('ship.pendingMergeChanged', { threadId: threadId as string, merge: later });
+      return later;
+    },
+    'ship.dropPendingMerge': ({ threadId }: Params) => {
+      later = null;
+      this.#tell('ship.pendingMergeChanged', { threadId: threadId as string, merge: null });
+    },
     'agents.list': () => agents,
     'agents.statuses': () => agents.map(({ id }) => statuses.get(id)),
     'agents.questions': () => [],

@@ -78,7 +78,8 @@ function Open({ thread }: { readonly thread: Thread }) {
         title={threadName(data, thread, c.newThread)}
         under={[project, provider?.name].filter((one) => one != null).join(' · ')}
       >
-        {workspace?.repository === true && folder !== null && (files > 0 || changes === null) && (
+        {/* With nothing left to commit too: its branch is still to be pushed, asked for or merged. */}
+        {workspace?.repository === true && folder !== null && (
           <button
             type="button"
             className="pk-counts"
