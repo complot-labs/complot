@@ -46,6 +46,11 @@ export interface DeskToolSpec {
   readonly saysDone: boolean;
   /** Its conversation's name comes with its status reports, not in the window's title. */
   readonly namedByStatus?: boolean;
+  /**
+   * Brought back in the middle of its work it may go on with it by itself (Codex and a goal it was
+   * given): then it waits for the person's press, so nothing is spent that nobody asked for.
+   */
+  readonly goesOn?: boolean;
   /** Its conversation goes on in a chat thread and back, by the same id. */
   readonly chats: boolean;
 }
@@ -138,6 +143,7 @@ const codex: DeskToolSpec = {
   },
   resumeId: (words) => first(new RegExp(`\\bcodex resume (${UUID})`, 'i'), words),
   saysDone: true,
+  goesOn: true,
   chats: true,
 };
 

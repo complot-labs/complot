@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DeskTerminal, DeskTool } from '../../../shared/desk';
+import type { DeskTool } from '../../../shared/desk';
 import type { ExpoProject } from '../../../shared/expo';
 import type { Project } from '../../../shared/projects';
-import { host } from '../../lib/host';
 import { useStrings } from '../../lib/i18n';
 import { Icon } from '../../ui/Icon';
 import { RelativeTime } from '../../ui/RelativeTime';
@@ -15,6 +14,7 @@ import { AppMark } from '../motif/mark/AppMark';
 import { addDeskProject, goTo, openHere } from './actions';
 import { projectChoice } from './Places';
 import { startExpo } from './phones';
+import { ResumeControl, useClosed } from './Resume';
 import { useShellName } from './shell-name';
 import { deskStrings } from './strings';
 import { ToolGrid } from './ToolGrid';
@@ -90,6 +90,15 @@ export function Start({ project, tools, visible }: StartProps) {
         <div className="composer-context">
           <ProjectControl project={choice} />
           {canCopy && <WorkspaceMenu value={workspace} onChange={setWorkspace} />}
+          {project !== null && (
+            <ResumeControl
+              key={project.id}
+              projectId={project.id}
+              tools={tools}
+              closed={closed}
+              onPick={(ask) => void openHere(project.id, ask)}
+            />
+          )}
         </div>
         {project !== null && (expo !== null || closed.length > 0) && (
           <ul className="desk-start-more">
@@ -203,23 +212,4 @@ function useExpo(folder: string | null): ExpoProject | null {
     };
   }, [folder]);
   return found !== null && found.folder === folder ? found.expo : null;
-}
-
-/** What was closed last in a project and can go on, read each time the screen comes up. */
-function useClosed(projectId: string | null, visible: boolean): readonly DeskTerminal[] {
-  const [found, setFound] = useState<{ of: string; list: readonly DeskTerminal[] } | null>(null);
-  useEffect(() => {
-    if (projectId === null || !visible) return;
-    let live = true;
-    host.call('desk.closed', { projectId }).then(
-      (list) => {
-        if (live) setFound({ of: projectId, list });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [projectId, visible]);
-  return found !== null && found.of === projectId ? found.list : [];
 }

@@ -1,4 +1,5 @@
-import { DESK_TOOLS } from '../../shared/desk';
+import { DESK_LIMITS, DESK_TOOLS } from '../../shared/desk';
+import { RpcError } from '../../shared/rpc/errors';
 import * as v from '../files/validate';
 import { defineDomain } from '../kernel/domain';
 import { notifyStrings } from '../notify/strings';
@@ -10,6 +11,10 @@ const MAX_ID = 200;
 const MAX_COMMAND = 8000;
 /** What each installed tool accepts is read this long after the chooser is first asked for. */
 const WARM_MS = 8000;
+/** The app has opened well once its window has shown for this long. */
+const SETTLED_MS = 60_000;
+/** Text of one line: nothing in it ends the line, moves the cursor or begins a sequence. */
+const PLAIN = /^[^\p{Cc}\u2028\u2029]*$/u;
 
 /** The Terminals view's terminals: which tool, whose project, what they are doing. */
 export default defineDomain('desk', {
@@ -32,10 +37,18 @@ export default defineDomain('desk', {
       accounts: ctx.service('accounts'),
       git: ctx.service('git'),
       notify: ctx.service('notify'),
+      comesBack: () => ctx.settings.get('terminal.resumeOnOpen'),
     });
     ctx.provide('desk', { waits: (id) => service.waits(id) });
     service.start();
-    ctx.onShutdown(() => service.stop());
+    const off = ctx.settings.subscribe((change) => {
+      if (change.key === 'terminal.resumeOnOpen') service.settingChanged();
+    });
+    ctx.onShutdown(() => {
+      off();
+      service.stop();
+    });
+    ctx.afterLaunch(() => service.settled(), SETTLED_MS);
 
     let warmed = false;
     const text = (params: unknown, name: string): string =>
@@ -66,10 +79,22 @@ export default defineDomain('desk', {
           worktree: v.optBool(p.worktree, 'worktree') ?? false,
           ...(p.beside === undefined ? {} : { beside: text(params, 'beside') }),
           command: v.optStr(p.command, 'command', MAX_COMMAND),
+          ...(p.earlier === undefined ? {} : { earlier: text(params, 'earlier') }),
           ...size(params),
         });
       },
       wake: (params) => service.wake(text(params, 'id'), size(params)),
+      comeBack: (params) => service.comeBack(text(params, 'id'), size(params)),
+      early: (params) => {
+        const typed = v.nonEmpty(v.record(params).text, 'text', DESK_LIMITS.early);
+        if (!PLAIN.test(typed)) throw new RpcError('invalid_params', 'text must be one plain line');
+        service.early(text(params, 'id'), typed);
+      },
+      earlier: (params) =>
+        service.earlier(
+          text(params, 'projectId'),
+          v.oneOf(v.record(params).tool, 'tool', DESK_TOOLS),
+        ),
       rename: (params) =>
         service.rename(text(params, 'id'), v.str(v.record(params).title, 'title', 500)),
       seen: (params) => service.seen(text(params, 'id')),

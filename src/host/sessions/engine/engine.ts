@@ -631,6 +631,7 @@ export class SessionEngine {
     const status = this.#o.providers.status(params.providerId);
     if (driver?.earlierSessions === undefined || status?.listsSessions !== true) return [];
     if (!this.#o.providers.can(params.providerId, 'resume')) return [];
+    await this.#passed(params.providerId);
     const found = await driver.earlierSessions(params.cwd);
     const held = new Set(this.heldConversations(params.providerId));
     for (const holder of this.#conversationHolders) {
@@ -663,7 +664,14 @@ export class SessionEngine {
     const driver = this.#o.providers.driver(providerId);
     const status = this.#o.providers.status(providerId);
     if (driver?.earlierSessions === undefined || status?.listsSessions !== true) return [];
+    await this.#passed(providerId);
     return cleanEarlier(await driver.earlierSessions(cwd), new Set());
+  }
+
+  /** Some tools are started to say it: the system lets their program through first. */
+  async #passed(providerId: ProviderId): Promise<void> {
+    const path = this.programPath(providerId);
+    if (path !== null) await letThrough(path);
   }
 
   conversationOf(threadId: string): string | null {

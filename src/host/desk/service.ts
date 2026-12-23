@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
+import { freemem } from 'node:os';
 import { basename } from 'node:path';
 import type { Logger } from '../../node/log';
 import {
   DESK_LIMITS,
   DESK_TOOLS,
   type DeskDomain,
+  type DeskEarlier,
   type DeskLayout,
   type DeskServes,
   type DeskState,
@@ -76,7 +78,17 @@ export interface DeskServiceOptions {
   readonly words: () => DeskWords;
   readonly terminal: Pick<
     TerminalService,
-    'create' | 'close' | 'get' | 'rename' | 'screen' | 'onSignal' | 'onExit' | 'onChange' | 'onLine'
+    | 'create'
+    | 'close'
+    | 'get'
+    | 'rename'
+    | 'write'
+    | 'letKeys'
+    | 'screen'
+    | 'onSignal'
+    | 'onExit'
+    | 'onChange'
+    | 'onLine'
   >;
   readonly sessions: Pick<
     SessionsService,
@@ -100,7 +112,10 @@ export interface DeskServiceOptions {
   readonly accounts: Pick<AccountsService, 'environment'>;
   readonly git: Pick<GitService, 'holdFolder'>;
   readonly notify: NotifyService;
+  /** The person's setting: what ran when the app closed comes back by itself. */
+  readonly comesBack: () => boolean;
   /** Replaceable in tests. */
+  readonly freeMemory?: () => number;
   readonly helps?: Helps;
   readonly programOf?: (tool: DeskToolId, path: string | null) => ToolProgram | null;
   readonly installLine?: (spec: DeskToolSpec) => string | null;
@@ -114,6 +129,8 @@ interface Size {
 }
 
 interface Begin extends Size {
+  /** Nobody pressed anything: nothing is installed for it, nor a copy that went made again. */
+  readonly byItself?: boolean;
   /** In a copy of its own, made first. */
   readonly copy?: boolean;
   /** A shell's first command line. */
@@ -132,6 +149,8 @@ interface Live {
   pid: number;
   /** When it was started with a conversation to go on with; null: with a new one. */
   resumedAt: number | null;
+  /** What was typed into its place before its own program was there. */
+  early: string;
   /** When the person last pressed Enter in it. */
   enteredAt: number | null;
   /** The program said there is nothing to come back to: it holds once it stays after saying it. */
@@ -165,7 +184,23 @@ interface Entry {
   said: string;
   /** Its last start failed: said in its place until it starts. */
   failed: boolean;
+  /** Its program ended in this run: it is not one that waits to come back. */
+  over: boolean;
+  /** Asked to come back, and there was no room for it on this computer. */
+  noRoom: boolean;
+  /** Until its end is written down (`END_KEPT_MS`). */
+  ending: ReturnType<typeof setTimeout> | null;
 }
+
+/** Terminals do not start by themselves with less memory free than this. */
+const ROOM_BYTES = 1.5 * 1024 ** 3;
+/** Closed by itself this many times in a row right after it opened, the app starts none. */
+const FALLS = 2;
+/**
+ * A program that ended is written down as ended a moment later: a computer that is shutting down
+ * ends the programs before the app, and those come back.
+ */
+const END_KEPT_MS = 3000;
 
 /** A resumed tool that ends this soon with a failure had no such conversation. */
 const RESUME_FAILS_MS = 15_000;
@@ -221,8 +256,12 @@ export class DeskService implements DeskWaits {
   readonly #offs: (() => void)[] = [];
   /** Installs that run, so one tool asked for twice is installed once. */
   readonly #installs = new Map<DeskToolId, Promise<void>>();
+  /** What each tool listed last in a folder: only one of these is opened by its id. */
+  readonly #listed = new Map<string, readonly DeskEarlier[]>();
   #saidTools = '';
   #stopped = false;
+  /** The app fell twice in a row as it opened: nothing starts by itself this time. */
+  #calm = false;
 
   constructor(options: DeskServiceOptions) {
     this.#o = options;
@@ -233,7 +272,11 @@ export class DeskService implements DeskWaits {
   }
 
   start(): void {
-    const { terminal, sessions, projects } = this.#o;
+    const { terminal, sessions, projects, store } = this.#o;
+    this.#calm = store.opened() >= FALLS;
+    if (this.#calm) this.#o.log.warn('the app closed by itself twice as it opened; terminals wait');
+    const noRoom = !this.#hasRoom();
+    for (const entry of this.#entries.values()) entry.noRoom = noRoom;
     this.#offs.push(
       terminal.onSignal((id, signal) => this.#onSignal(id, signal)),
       terminal.onExit((id, exitCode) => this.#onExit(id, exitCode)),
@@ -271,11 +314,24 @@ export class DeskService implements DeskWaits {
     if (off !== undefined) this.#offs.push(off);
   }
 
+  /** The app has been open for a while: whatever ends it now is not its opening. */
+  settled(): void {
+    if (!this.#stopped) this.#o.store.settled();
+  }
+
   /** After this nothing is started, written or said. What runs is the terminals' to end. */
   stop(): void {
     this.#stopped = true;
     for (const off of this.#offs.splice(0)) off();
-    for (const { live } of this.#entries.values()) if (live !== null) this.#release(live);
+    for (const { live, ending } of this.#entries.values()) {
+      if (live !== null) this.#release(live);
+      if (ending !== null) clearTimeout(ending);
+    }
+    this.#o.store.settled();
+  }
+
+  #hasRoom(): boolean {
+    return (this.#o.freeMemory ?? freemem)() >= ROOM_BYTES;
   }
 
   waits(id: string): boolean {
@@ -299,6 +355,7 @@ export class DeskService implements DeskWaits {
               // that could not be, is asked again when it is opened, never installed over.
               status?.state !== 'notInstalled',
         install: this.#installLine(spec),
+        ...(status?.listsSessions === true ? { lists: true } : {}),
       };
     });
   }
@@ -435,9 +492,25 @@ export class DeskService implements DeskWaits {
       chats: this.#chats(entry),
       unread: kept.unread,
       ...(entry.failed && live === null ? { failed: true } : {}),
+      ...this.#returns(entry),
       createdAt: kept.createdAt,
       activeAt: kept.activeAt,
     };
+  }
+
+  /** Whether it comes back by itself: it ran when the app closed, and nothing in this run ended it. */
+  #returns(entry: Entry): Pick<DeskTerminal, 'returns'> {
+    const { kept, live, over, noRoom } = entry;
+    if (live !== null || over || !kept.running || kept.closedAt !== null) return {};
+    if (this.#calm || !this.#o.comesBack()) return {};
+    const goesOn = kept.tool !== null && TOOL_SPECS[kept.tool].goesOn === true;
+    if (goesOn && kept.atWork && this.#resumes(entry)) return {};
+    return { returns: noRoom ? 'room' : 'soon' };
+  }
+
+  /** The person's setting changed: what sleeps says whether it comes back. */
+  settingChanged(): void {
+    for (const entry of this.#entries.values()) if (entry.live === null) this.#publish(entry);
   }
 
   /** Keeps what changed and says it, when it is not what was said last. */
@@ -445,6 +518,8 @@ export class DeskService implements DeskWaits {
     if (this.#stopped || entry.kept.closedAt !== null) return;
     if (this.#entries.get(entry.kept.id) !== entry) return;
     this.#hold(entry);
+    const state = this.#stateOf(entry);
+    if (state !== 'asleep' && state !== 'starting') entry.kept.atWork = state !== 'idle';
     const view = this.#view(entry);
     const said = JSON.stringify([view, entry.kept.conversation]);
     if (said === entry.said) return;
@@ -540,21 +615,27 @@ export class DeskService implements DeskWaits {
         throw new RpcError('desk.not_installed', `${tool?.name ?? 'The tool'} is not installed`);
       }
     }
+    const earlier =
+      params.earlier === undefined
+        ? null
+        : await this.#earlierOne(project.id, project.path, params, params.earlier);
     const now = this.#now();
     const entry = entryOf({
       id: randomUUID(),
       projectId: project.id,
       tool: params.tool,
       name: null,
-      topic: null,
+      topic: earlier?.title ?? null,
       cwd: beside?.cwd ?? project.path,
       ownCopy: false,
       branch: beside?.branch ?? null,
       baseRef: beside?.baseRef ?? null,
-      conversation: null,
-      said: false,
+      conversation: earlier?.conversation ?? null,
+      said: earlier !== null,
       threadId: null,
       unread: false,
+      running: false,
+      atWork: false,
       createdAt: now,
       activeAt: now,
       closedAt: null,
@@ -574,6 +655,27 @@ export class DeskService implements DeskWaits {
     return entry.live === null ? this.#begin(entry, size) : this.#view(entry);
   }
 
+  /** Without a press: only one that ran when the app closed, and only with room for it. */
+  comeBack(id: string, size: Size): DeskTerminal {
+    const entry = this.#get(id);
+    if (this.#returns(entry).returns === undefined) return this.#view(entry);
+    entry.noRoom = !this.#hasRoom();
+    if (!entry.noRoom) return this.#begin(entry, { ...size, byItself: true });
+    this.#publish(entry);
+    return this.#view(entry);
+  }
+
+  /** What was typed into its place: its program gets it when it reads. */
+  early(id: string, text: string): void {
+    const { live } = this.#get(id);
+    if (live === null || (live.reader !== null && live.reader.reading.state !== 'starting')) {
+      throw new RpcError('desk.not_starting', 'This terminal is not starting', { id });
+    }
+    if (live.reader === null || live.terminalId === null) {
+      live.early = (live.early + text).slice(0, DESK_LIMITS.early);
+    } else this.#o.terminal.write(live.terminalId, text);
+  }
+
   /** Answers at once: what has to be made ready first is, behind. */
   #begin(entry: Entry, how: Begin): DeskTerminal {
     const live: Live = {
@@ -583,6 +685,7 @@ export class DeskService implements DeskWaits {
       env: {},
       pid: 0,
       resumedAt: null,
+      early: '',
       enteredAt: null,
       cleared: null,
       releaseBusy: null,
@@ -600,7 +703,12 @@ export class DeskService implements DeskWaits {
     };
     entry.live = live;
     entry.failed = false;
-    entry.kept.activeAt = this.#now();
+    entry.over = false;
+    if (entry.ending !== null) clearTimeout(entry.ending);
+    entry.ending = null;
+    entry.kept.running = true;
+    // One that comes back is as old as it was: nothing happened in it.
+    if (how.byItself !== true) entry.kept.activeAt = this.#now();
     void this.#run(entry, live, how).catch((error: unknown) => {
       if (this.#stopped || entry.live !== live) return;
       if (!(error instanceof Stopped)) {
@@ -635,7 +743,9 @@ export class DeskService implements DeskWaits {
       }
       this.#takeCopy(kept, copy);
     } else if (!isFolder(kept.cwd)) {
-      if (kept.branch === null && !kept.ownCopy) throw new Error('its folder is gone');
+      if ((kept.branch === null && !kept.ownCopy) || how.byItself === true) {
+        throw new Error('its folder is gone');
+      }
       // The copy went when nothing in it would be lost: the same one is made again, in its place.
       const copy = await this.#o.code.remakeCopy({
         projectId: kept.projectId,
@@ -669,6 +779,7 @@ export class DeskService implements DeskWaits {
     let program = await this.#installed(spec);
     still();
     if (program === null) {
+      if (how.byItself === true) throw new Error(`${spec.name} is not installed`);
       await this.#install(entry, live, spec, session);
       still();
       program = await this.#installed(spec);
@@ -693,6 +804,7 @@ export class DeskService implements DeskWaits {
       env: { ...spec.env, ...program.env, ...account },
       label: spec.name,
       tellsDrawing: spec.id === 'cursor',
+      holdsKeys: true,
     };
     const title = this.#title(entry);
     const info = await this.#o.terminal.create({ ...session, title, program: run });
@@ -722,9 +834,11 @@ export class DeskService implements DeskWaits {
     live.terminalId = terminalId;
     live.pid = pid;
     const spec = kept.tool === null ? null : TOOL_SPECS[kept.tool];
+    if (live.early !== '') this.#o.terminal.write(terminalId, live.early);
     live.reader = new Reader(spec, kept.cwd, kept.topic, {
       changed: (reading) => {
         if (entry.live !== live) return;
+        if (reading.state !== 'starting') this.#o.terminal.letKeys(terminalId);
         if (spec !== null) kept.topic = reading.name;
         // Cursor names a chat from its first message, whether or not its turns are read.
         if (kept.tool === 'cursor' && reading.name !== null && kept.conversation !== null) {
@@ -839,15 +953,17 @@ export class DeskService implements DeskWaits {
   /** Conversations of the tool that are someone else's: other terminals' and the threads'. */
   #heldByOthers(entry: Entry): ReadonlySet<string> {
     const { tool } = entry.kept;
-    const held = new Set<string>();
-    if (tool === null) return held;
+    return tool === null ? new Set() : this.#held(tool, entry);
+  }
+
+  #held(tool: DeskToolId, but?: Entry): ReadonlySet<string> {
     const { provider } = TOOL_SPECS[tool];
-    if (provider !== null) {
-      for (const id of this.#o.sessions.heldConversations?.(provider) ?? []) held.add(id);
-    }
+    const held = new Set<string>(
+      provider === null ? [] : (this.#o.sessions.heldConversations?.(provider) ?? []),
+    );
     for (const other of this.#entries.values()) {
       const { kept } = other;
-      if (other === entry || kept.tool !== tool || kept.conversation === null) continue;
+      if (other === but || kept.tool !== tool || kept.conversation === null) continue;
       held.add(kept.conversation);
     }
     return held;
@@ -1127,7 +1243,13 @@ export class DeskService implements DeskWaits {
     if (live === null) return;
     this.#release(live);
     entry.live = null;
+    entry.over = true;
     this.#publish(entry);
+    entry.ending = setTimeout(() => {
+      entry.ending = null;
+      entry.kept.running = false;
+      if (this.#entries.get(entry.kept.id) === entry) this.#o.store.save(entry.kept);
+    }, END_KEPT_MS);
     for (const other of this.#sharing(entry)) this.#publish(other);
   }
 
@@ -1241,8 +1363,11 @@ export class DeskService implements DeskWaits {
   async #end(entry: Entry): Promise<void> {
     const { live } = entry;
     const sessions = new Set([live?.terminalId ?? null, entry.lastSession]);
+    if (entry.ending !== null) clearTimeout(entry.ending);
+    entry.ending = null;
     if (live !== null) this.#release(live);
     entry.live = null;
+    entry.over = true;
     entry.lastSession = null;
     for (const id of sessions) {
       if (id !== null) await this.#o.terminal.close(id).catch(() => undefined);
@@ -1255,6 +1380,7 @@ export class DeskService implements DeskWaits {
     const comesBack = this.#resumes(entry);
     kept.closedAt = this.#now();
     kept.unread = false;
+    kept.running = false;
     if (comesBack) this.#o.store.save(kept);
     else this.#o.store.remove(id);
     this.#o.emit('removed', { id });
@@ -1331,6 +1457,41 @@ export class DeskService implements DeskWaits {
       entry.said = '';
     }
     return this.wake(id, size);
+  }
+
+  /** The tool's own earlier conversations in the project's folder that nobody is in. */
+  async earlier(projectId: string, tool: DeskToolId): Promise<readonly DeskEarlier[]> {
+    const project = await this.#o.projects.get(projectId);
+    const { provider } = TOOL_SPECS[tool];
+    if (provider === null || !project.exists) return [];
+    const listed = (await this.#o.sessions.toolSessions?.(provider, project.path)) ?? [];
+    const found = listed.map(
+      ({ id, title, updatedAt }): DeskEarlier => ({ tool, conversation: id, title, updatedAt }),
+    );
+    this.#listed.set(`${projectId}/${tool}`, found);
+    const held = this.#held(tool);
+    return found.filter(({ conversation }) => !held.has(conversation));
+  }
+
+  /** The one asked for, as the tool itself lists it: its id becomes an argument of a program. */
+  async #earlierOne(
+    projectId: string,
+    folder: string,
+    { tool, worktree, beside }: OpenDeskTerminal,
+    conversation: string,
+  ): Promise<DeskEarlier> {
+    if (tool === null || worktree === true || beside !== undefined || !isFolder(folder)) {
+      throw new RpcError('invalid_params', 'An earlier conversation goes on in its own folder');
+    }
+    const one = (of: readonly DeskEarlier[]) =>
+      of.find((earlier) => earlier.conversation === conversation);
+    const found =
+      one(this.#listed.get(`${projectId}/${tool}`) ?? []) ??
+      one(await this.earlier(projectId, tool));
+    if (found === undefined || this.#held(tool).has(conversation)) {
+      throw new RpcError('desk.no_conversation', 'That conversation cannot go on here');
+    }
+    return found;
   }
 
   /** Its project left the app: its terminals go with it. */
@@ -1438,6 +1599,8 @@ export class DeskService implements DeskWaits {
       said: true,
       threadId,
       unread: false,
+      running: false,
+      atWork: false,
       createdAt: now,
       activeAt: now,
       closedAt: null,
@@ -1503,7 +1666,16 @@ export class DeskService implements DeskWaits {
 }
 
 function entryOf(kept: Kept): Entry {
-  return { kept, live: null, lastSession: null, said: '', failed: false };
+  return {
+    kept,
+    live: null,
+    lastSession: null,
+    said: '',
+    failed: false,
+    over: false,
+    noRoom: false,
+    ending: null,
+  };
 }
 
 /** A shell's name, from its id; both PowerShells are one to whoever opens a terminal. */

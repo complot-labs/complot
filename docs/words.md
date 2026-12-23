@@ -285,6 +285,9 @@ person sends to a tool or an agent is written the way a person writes it.
 | Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
 | Show the phones (the hint of Phones) | Mostrar los teléfonos | Ver móviles |
 | Asleep (a terminal nothing runs in) · Resume (its tool brings its conversation back) · Start | En reposo · Reanudar · Iniciar | Dormida; Suspendida; Despertar |
+| Resuming Claude Code… (a terminal on its way back with its conversation); Starting… (one that begins) | Reanudando Claude Code…; Iniciando… | Cargando; Restaurando |
+| Resume when Complot opens (Settings → Terminal) | Retomar al abrir Complot | Restaurar sesiones |
+| Untitled conversation; Find a conversation; Nothing to resume (the list of Resume) | Conversación sin título; Buscar una conversación; Nada para reanudar | Sin nombre |
 | Claude Code ended; The shell ended (over its last screen) | Claude Code terminó; La shell terminó | Proceso finalizado |
 | Continue as chat / Continue in a terminal (the same conversation, in the other view) | Continuar como chat / Continuar en una terminal | Convertir en chat |
 | Even out (terminals of one size again) | Igualar tamaños | Reorganizar |

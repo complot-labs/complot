@@ -210,6 +210,11 @@ export function chooseIn(
   });
 }
 
+/** A conversation that goes on in an empty place, where it stands. */
+export function resumeIn(leaf: string, ask: Ask): void {
+  changeBlank(leaf, { ask, failed: null });
+}
+
 /** The system's folder dialog, then the project, whose screen it shows. */
 export async function addDeskProject(): Promise<Project | undefined> {
   const path = await bridge.files.pickFolder();

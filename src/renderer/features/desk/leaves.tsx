@@ -10,6 +10,7 @@ import type { DeskLeaf } from './grid/props';
 import { EmptyPlace, OpeningPlace } from './Places';
 import { showWhatItServes } from './phones';
 import { type Renaming, stopRenaming } from './renaming';
+import { isComing } from './returning';
 import type { Blank, DeskData } from './state';
 import { idOf } from './state';
 import { type DeskStrings, deskStrings } from './strings';
@@ -29,7 +30,7 @@ function HeadState({
   const { state, serves } = terminal;
   return (
     <>
-      {(state === 'working' || state === 'starting') && (
+      {(state === 'working' || state === 'starting' || isComing(terminal)) && (
         <WorkingIndicator size={12} pattern="work" label={s.working} />
       )}
       {state === 'needs' && <span className="desk-needs">{s.needsYou}</span>}
@@ -98,7 +99,7 @@ function blankLeaf(leaf: string, blank: Blank, input: LeafInput): DeskLeaf {
   const name = data.tools.find((one) => one.id === tool)?.name ?? shell;
   return {
     lead: <ToolMark tool={tool} />,
-    title: ask.kind === 'open' ? name : ask.terminal.title,
+    title: ask.kind === 'open' ? (ask.earlier?.title ?? name) : ask.terminal.title,
     ...where,
     state: <WorkingIndicator size={12} pattern="work" label={words.working} />,
     body: ({ active, shown, settled }) => (

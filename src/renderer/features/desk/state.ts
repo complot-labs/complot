@@ -6,6 +6,7 @@
  */
 import {
   DESK_ALL,
+  type DeskEarlier,
   type DeskLayout,
   type DeskTerminal,
   type DeskTool,
@@ -17,6 +18,7 @@ import { reportError } from '../../lib/errors';
 import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 import { forgetTerminal } from '../terminal/kept';
+import { dropEarly, moveEarly } from './early';
 import {
   allLeaves,
   cleanLayout,
@@ -36,6 +38,8 @@ export type Ask =
       readonly tool: DeskToolId | null;
       readonly worktree: boolean;
       readonly command?: string;
+      /** An earlier conversation of the tool, to go on with. */
+      readonly earlier?: Pick<DeskEarlier, 'conversation' | 'title'>;
     }
   /** One that was closed, back in its place. */
   | { readonly kind: 'reopen'; readonly terminal: DeskTerminal };
@@ -310,6 +314,7 @@ export async function launch(
             tool: ask.tool,
             ...(ask.worktree ? { worktree: true } : {}),
             ...(ask.command === undefined ? {} : { command: ask.command }),
+            ...(ask.earlier === undefined ? {} : { earlier: ask.earlier.conversation }),
             ...size,
           });
     const { blanks, terminals } = deskData.get();
@@ -323,6 +328,8 @@ export async function launch(
       return null;
     }
     if (leaf !== terminal.id) terminalOf.set(leaf, terminal.id);
+    moveEarly(leaf, terminal.id);
+    if (ask.kind === 'open' && ask.worktree) copies.add(terminal.id);
     patch({
       blanks: withEntry(blanks, leaf, undefined),
       // An event may have told more of it already.
@@ -333,6 +340,7 @@ export async function launch(
     return terminal;
   } catch (error) {
     reportError('error', error);
+    dropEarly(leaf);
     changeBlank(leaf, { ask: null, failed: explain(error) });
     return null;
   } finally {
@@ -343,6 +351,11 @@ export async function launch(
 }
 
 const launching = new Set<string>();
+
+/** Opened in a copy of their own, which takes a while to make: it has a branch once it is there. */
+const copies = new Set<string>();
+export const isCopying = ({ id, branch }: DeskTerminal): boolean =>
+  branch === null && copies.has(id);
 
 // ------------------------------------------------------------------ terminals
 
@@ -505,6 +518,7 @@ export function resetDesk(): void {
   terminalOf.clear();
   leaving.clear();
   launching.clear();
+  copies.clear();
   held = 0;
   made = 0;
   deskData.set(EMPTY);

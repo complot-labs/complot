@@ -6,7 +6,7 @@ import { launchApp, removeDir, tempDataDir } from '../../scripts/lib/app.ts';
 /**
  * The Terminals view of Code in the built app, with plain shells: one opened from the empty
  * screen, one beside it, a trip to Chat, the side panel, and after a restart both where they
- * stood, asleep, until the person starts them.
+ * stood, back by themselves; with the setting off, asleep until the person starts them.
  */
 
 const view = (page: Page): Locator => page.locator('.code-view[data-view="terminals"] .desk');
@@ -115,11 +115,33 @@ test('terminals open, stand side by side, and are there after a restart', async 
     await app.close();
     app = undefined;
 
-    await test.step('after a restart both stand where they stood, asleep', async () => {
+    await test.step('after a restart both are back where they stood, without a press', async () => {
       ({ app, page } = await launchApp({ dataDir }));
       await expect(view(page)).toBeVisible();
       await expect(panes(page)).toHaveCount(2);
+      await expect(page.locator('.desk-asleep')).toHaveCount(0);
       await expect.poll(() => lefts(page)).toEqual(stood);
+      // Written before there is a shell, and once it is there: one line, whole.
+      const file = join(work, 'early.txt');
+      await page.waitForFunction(() => document.activeElement?.closest('.desk-body') != null);
+      await page.keyboard.type(`Set-Content -Path '${file}'`);
+      await expect(page.locator('.desk-term .xterm')).toHaveCount(2, { timeout: 60_000 });
+      await page.keyboard.type(' -Value ok');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => existsSync(file), { timeout: 90_000 }).toBe(true);
+      await expect(page.locator('.desk-asleep')).toHaveCount(0);
+      await page.waitForTimeout(600);
+      await app.close();
+      app = undefined;
+    });
+
+    await test.step('with the setting off they are asleep until the person starts them', async () => {
+      ({ app, page } = await launchApp({
+        dataDir,
+        settings: { 'terminal.resumeOnOpen': false },
+      }));
+      await expect(view(page)).toBeVisible();
+      await expect(panes(page)).toHaveCount(2);
       await expect(page.locator('.desk-asleep')).toHaveCount(2);
       // The one with the keys starts with Enter.
       await page.keyboard.press('Enter');
