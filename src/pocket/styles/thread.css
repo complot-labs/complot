@@ -1,0 +1,41 @@
+/*
+ * The window's own rows, at a phone's size: rows a finger can press, bubbles that keep the shape of
+ * a message, and nothing that waits for a pointer to come over it.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: grouped by the part they set, not by weight */
+@layer components {
+  .pk-column.th-scope {
+    --th-row-h: 32px;
+    --th-gutter: 0px;
+    container-type: normal;
+  }
+  .pk-column .th-user-bubble {
+    max-width: 84%;
+    padding: 9px 15px;
+    border-radius: 20px;
+    corner-shape: round;
+    background: var(--pk-bubble);
+  }
+  .pk-agent .pk-column .th-user-bubble {
+    background: color-mix(in srgb, var(--ag-color) 18%, var(--bg-surface));
+  }
+  .pk-column .th-user-meta {
+    display: none;
+  }
+  .pk-column .th-prose {
+    font-size: var(--pk-type);
+    line-height: 24px;
+  }
+  .pk-column .th-row {
+    font-size: 15px;
+  }
+  .pk-column .th-code-body {
+    font-size: 13px;
+    line-height: 19px;
+  }
+  /* One line at a time: the step under way has the width, the count of the ones before gives way. */
+  .pk-live .th-row-note,
+  .pk-live .th-row-note + i {
+    display: none;
+  }
+}

@@ -71,7 +71,31 @@ export type CallArgs<P> = [P] extends [undefined]
 /** Who is on the other end of a connection, as told by whoever brokered it. */
 export interface PeerInfo {
   readonly id: string;
-  readonly kind: 'main' | 'window' | 'test' | 'host';
+  /**
+   * `phone`: a paired phone, from outside this computer. The server takes no connection of it
+   * without a `PeerGate`.
+   */
+  readonly kind: 'main' | 'window' | 'test' | 'host' | 'phone';
+}
+
+/**
+ * What stands between one connection and the contract: every call, topic and event of it goes
+ * through here. Whatever it does not let through does not exist for that peer.
+ */
+export interface PeerGate {
+  /**
+   * Answers a call, with `run` for a method itself (the domain's own handler): the params it is
+   * given are the gate's, never the ones that came in. Throws an `RpcError` to refuse.
+   */
+  call(
+    method: string,
+    params: unknown,
+    run: (method: string, params: unknown) => Promise<unknown>,
+  ): Promise<unknown>;
+  /** Whether the peer may hear this topic at all. */
+  topic(topic: string): boolean;
+  /** The payload as it may go out; `undefined`: this one is not for the peer. */
+  event(topic: string, payload: unknown): unknown;
 }
 
 /** Host-side implementation of one domain's methods. */

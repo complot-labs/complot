@@ -33,6 +33,7 @@ export type Contract = {
   work: import('./work').WorkDomain;
   goals: import('./goals').GoalsDomain;
   desk: import('./desk').DeskDomain;
+  pocket: import('./pocket').PocketDomain;
 };
 
 export type DomainName = keyof Contract;

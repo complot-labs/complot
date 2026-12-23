@@ -283,6 +283,11 @@ person sends to a tool or an agent is written the way a person writes it.
 | What are we running in Storefront? (the empty screen of Terminals) | ¿Qué ejecutamos en Storefront? | ¿Qué corremos en Storefront? |
 | Install Pi (a tool that is missing, among those that are here) | Instalar Pi | Pi (no instalado) |
 | Start Expo and show the phones; Phones (what a terminal serves) | Iniciar Expo y mostrar los teléfonos; Teléfonos | Lanzar Expo; Móviles |
+| Phone (the page of Settings that lets one in); Connect a phone; Remove | Teléfono; Conectar un teléfono; Quitar | Móvil; Emparejar; Vincular |
+| Now · Needs you · Working · Done (the first screen on the phone) | Ahora · Espera respuesta · Trabajando · Listo | Te necesita; Pendientes |
+| Can’t reach Studio PC; Try again | No se llega a Studio PC; Reintentar | Sin conexión |
+| Read it large / Fit the width (a terminal on the phone) | Leer en grande / Ajustar al ancho | Zoom |
+| Allow it only if the phone shows this number | Permitir solo si el teléfono muestra este número | Confirma que el código coincide |
 | Show the phones (the hint of Phones) | Mostrar los teléfonos | Ver móviles |
 | Asleep (a terminal nothing runs in) · Resume (its tool brings its conversation back) · Start | En reposo · Reanudar · Iniciar | Dormida; Suspendida; Despertar |
 | Resuming Claude Code… (a terminal on its way back with its conversation); Starting… (one that begins) | Reanudando Claude Code…; Iniciando… | Cargando; Restaurando |

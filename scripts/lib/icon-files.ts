@@ -20,6 +20,7 @@ import {
   type IconSize,
   type MarkDrawing,
   markPath,
+  scaledMark,
   TRAY_ATTENTION,
   TRAY_INK,
   TRAY_SIZES,
@@ -269,4 +270,48 @@ export function iconFiles(): IconFile[] {
     }
   }
   return files;
+}
+
+// ------------------------------------------------------------------ the phone's icons
+
+/**
+ * The icon on a phone's Home Screen: the tile's own colors to every edge, because the phone cuts
+ * its shape itself, and the mark in the middle at `share` of the side.
+ */
+function homeIcon(size: number, share: number): Picture {
+  const side = Math.round((size * share) / 2) * 2;
+  const mark = drawGlyph(size, scaledMark(side / 20, (size - side) / 2), ICON_INK);
+  const pixels: Pixels = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const down = (y + 0.5) / size;
+    for (let x = 0; x < size; x++) {
+      const at = (y * size + x) * 4;
+      const ink = (mark[at + 3] ?? 0) / 255;
+      for (let channel = 0; channel < 3; channel++) {
+        const tile =
+          (ICON_TILE.top[channel] ?? 0) * (1 - down) + (ICON_TILE.bottom[channel] ?? 0) * down;
+        pixels[at + channel] = Math.round(tile * (1 - ink) + (mark[at + channel] ?? 0) * ink);
+      }
+      pixels[at + 3] = 255;
+    }
+  }
+  return { size, pixels };
+}
+
+/**
+ * The files of the page the app serves to a phone, written by its build (`scripts/build/pocket.ts`).
+ * The maskable one keeps the mark inside the circle any launcher leaves; the badge is the mark
+ * alone, for the line of a notification.
+ */
+export function pocketIcons(): IconFile[] {
+  return [
+    { name: 'icon-180.png', data: png(homeIcon(180, 0.5)) },
+    { name: 'icon-192.png', data: png(homeIcon(192, 0.5)) },
+    { name: 'icon-512.png', data: png(homeIcon(512, 0.5)) },
+    { name: 'icon-maskable-512.png', data: png(homeIcon(512, 0.42)) },
+    {
+      name: 'badge-96.png',
+      data: png({ size: 96, pixels: drawGlyph(96, scaledMark(4, 8), TRAY_INK['on-dark']) }),
+    },
+  ];
 }

@@ -17,6 +17,7 @@ import machine from './machine';
 import media from './media';
 import notify from './notify';
 import onboarding from './onboarding';
+import pocket from './pocket';
 import preview from './preview';
 import projects from './projects';
 import sessions from './sessions';
@@ -70,4 +71,5 @@ export const hostDomains: { readonly [D in DomainName]: HostDomain<D> } = {
   work,
   goals,
   desk,
+  pocket,
 };

@@ -1,0 +1,48 @@
+/* Settings › Phone, and the box with the code. Every value is a token. */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .phone-lacks {
+    color: var(--warn);
+  }
+  .phone-code,
+  .phone-ask {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-12);
+    text-align: center;
+  }
+  /* The light round it is part of it: a camera finds nothing on a dark box without it. */
+  .phone-qr,
+  .phone-qr-none {
+    width: 100%;
+    max-width: calc(var(--space-48) * 4.5);
+    aspect-ratio: 1;
+    border-radius: var(--r-md);
+  }
+  .phone-qr {
+    background: var(--qr-paper);
+    fill: var(--qr-ink);
+  }
+  .phone-qr-none {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-12);
+    padding: var(--space-16);
+    background: var(--bg-inset);
+    color: var(--text-2);
+  }
+  .phone-line {
+    color: var(--text-2);
+    text-wrap: balance;
+  }
+  .phone-number {
+    font-size: calc(var(--type-hero) * 2);
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+}

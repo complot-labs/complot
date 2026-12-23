@@ -6,6 +6,6 @@
     "types": [],
     "allowImportingTsExtensions": true
   },
-  "include": ["src/renderer/**/*", "src/shared/**/*"],
+  "include": ["src/renderer/**/*", "src/pocket/**/*", "src/shared/**/*"],
   "exclude": ["src/shared/**/*.test.ts"]
 }

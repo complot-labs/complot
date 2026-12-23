@@ -44,7 +44,13 @@ export interface ThreadItems {
   readonly sends: number;
 }
 
-const PAGE = 200;
+let page = 200;
+
+/** How many items are read at a time: a phone asks for what fits it and reads the rest as it goes. */
+export function setItemsPage(items: number): void {
+  page = items;
+}
+
 /** Conversations whose items stay in memory after they leave the screen. */
 const KEPT = 8;
 /**
@@ -123,16 +129,16 @@ function read(threadId: string, entry: Entry): void {
   // What arrives before the page is already in it (the host publishes what it holds before it
   // reads the page); what arrives after is applied on top.
   entry.queue = [];
-  host.call('sessions.items', { threadId, beforeSeq: null, limit: PAGE }).then(
-    (page) => {
+  host.call('sessions.items', { threadId, beforeSeq: null, limit: page }).then(
+    (read) => {
       if (entry.reading !== reading || entries.get(threadId) !== entry) return;
       entry.queue = [];
       entry.store.set((state) => ({
         ...state,
-        items: page.items,
+        items: read.items,
         loaded: true,
         error: null,
-        hasOlder: page.hasMore,
+        hasOlder: read.hasMore,
         loadingOlder: false,
         sending: entry.sent.size > 0,
       }));
@@ -375,16 +381,16 @@ export function loadOlder(threadId: string): void {
   if (!state.loaded || !state.hasOlder || state.loadingOlder || first === undefined) return;
   entry.store.set({ ...state, loadingOlder: true });
   const reading = entry.reading;
-  host.call('sessions.items', { threadId, beforeSeq: first.seq, limit: PAGE }).then(
-    (page) => {
+  host.call('sessions.items', { threadId, beforeSeq: first.seq, limit: page }).then(
+    (read) => {
       if (entry.reading !== reading) return;
       entry.store.set((current) => {
         const known = new Set(current.items.map((item) => item.id));
-        const older = page.items.filter((item) => !known.has(item.id));
+        const older = read.items.filter((item) => !known.has(item.id));
         return {
           ...current,
           items: [...older, ...current.items],
-          hasOlder: page.hasMore,
+          hasOlder: read.hasMore,
           loadingOlder: false,
         };
       });

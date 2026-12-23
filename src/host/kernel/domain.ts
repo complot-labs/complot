@@ -1,6 +1,13 @@
 import type { Logger } from '../../node/log';
 import type { Contract, DomainName } from '../../shared/contract';
-import type { DomainHandlers, EventName, PayloadOf } from '../../shared/rpc/spec';
+import type {
+  DomainHandlers,
+  EventName,
+  PayloadOf,
+  PeerGate,
+  PeerInfo,
+} from '../../shared/rpc/spec';
+import type { Transport } from '../../shared/rpc/transport';
 import type { HostServices, ServiceName } from '../services';
 import type { SettingsStore } from '../settings/store';
 import type { BusyTracker } from './busy';
@@ -56,4 +63,13 @@ export interface HostDomain<D extends DomainName> {
 /** Types a domain module against its contract. `name` only drives inference. */
 export function defineDomain<D extends DomainName>(_name: D, domain: HostDomain<D>): HostDomain<D> {
   return domain;
+}
+
+/**
+ * What the pocket domain needs of the kernel: to put a phone's connection on the server, behind a
+ * gate, and to ask any domain what its own handlers answer.
+ */
+export interface KernelDoor {
+  accept(transport: Transport, peer: PeerInfo, gate: PeerGate): () => void;
+  call(method: string, params: unknown, peer: PeerInfo): Promise<unknown>;
 }

@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
 import { thirdPartyNotices } from './scripts/build/notices';
+import { pocketPage } from './scripts/build/pocket';
 import { speechNative } from './src/voice/build-native';
 
 /**
@@ -80,7 +81,13 @@ export default defineConfig(({ mode }) => {
     },
     renderer: {
       root: resolve(import.meta.dirname, 'src/renderer'),
-      plugins: [react(), tailwindcss(), notices.plugin('renderer')],
+      plugins: [
+        react(),
+        tailwindcss(),
+        notices.plugin('renderer'),
+        // The page a paired phone opens: built after the window, from the same code.
+        pocketPage({ root: import.meta.dirname, out, dev: mode !== 'package' }),
+      ],
       worker: { plugins: () => [notices.plugin('worker')] },
       define: {
         'import.meta.env.COMPLOT_DEV_PAGES': JSON.stringify(mode !== 'package'),

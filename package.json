@@ -1,7 +1,7 @@
 {
   "name": "complot-desktop",
   "productName": "Complot",
-  "version": "0.2.21",
+  "version": "0.2.22",
   "private": true,
   "license": "MIT",
   "homepage": "https://github.com/complot-labs/complot",
@@ -28,7 +28,8 @@
     "package:check": "node scripts/package-check.ts",
     "release": "node scripts/release.ts",
     "shot": "node scripts/shot.ts",
-    "drive": "node scripts/drive.ts"
+    "drive": "node scripts/drive.ts",
+    "pocket:dev": "node scripts/pocket-dev.ts"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.337",
@@ -67,7 +68,8 @@
     "transcribe-cpp": "0.5.2",
     "typescript": "7.0.2",
     "vite": "8.4.1",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "ws": "8.23.4"
   },
   "dependencies": {
     "node-pty": "1.1.0"
