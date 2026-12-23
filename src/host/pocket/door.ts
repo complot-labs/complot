@@ -59,13 +59,13 @@ export interface Behind {
   stillIn(owner: KeyOwner): boolean;
   me(owner: KeyOwner): PocketMe;
   /** Null: a wrong code, an old one, or another phone waits. */
-  pair(code: string, name: string, kind: PocketPhoneKind): Pairing | null;
+  pair(code: string, name: string, kind: PocketPhoneKind, from: string): Pairing | null;
   /** Waits until the person answers, or `signal`. Null: turned down, or too late. */
   wait(ticket: string, signal: AbortSignal): Promise<Waited | null>;
   /** The first start of an icon; null: used before, or too old. */
-  home(code: string): string | null;
+  home(code: string, from: string): string | null;
   /** A code for the icon of this phone's Home Screen; null when it needs none. */
-  homeCode(owner: KeyOwner): string | null;
+  homeCode(owner: KeyOwner, from: string): string | null;
   leave(owner: KeyOwner): void;
   keepPicture(
     bytes: Buffer,
@@ -103,6 +103,10 @@ const SMALL_BODY = 4096;
 /** A pass is used at once, or not at all. */
 const PASS_MS = 15_000;
 const PASSES = 20;
+/** What a socket is given to hear that it ends. */
+const GOODBYE_MS = 250;
+/** A small question is sent whole within this. */
+const ASKED_MS = 8000;
 
 const ALWAYS: Readonly<Record<string, string>> = {
   'x-content-type-options': 'nosniff',
@@ -153,6 +157,7 @@ export class Door {
   readonly #server: Server;
   readonly #sockets: WebSocketServer;
   /** By hash: whose socket it opens, once. */
+  readonly #upgraded = new Set<Duplex>();
   readonly #passes = new Map<string, { readonly owner: KeyOwner; readonly until: number }>();
 
   constructor(options: DoorOptions) {
@@ -208,11 +213,15 @@ export class Door {
     return (this.#server.address() as AddressInfo).port;
   }
 
+  /** Nobody is waited for: a phone that sleeps would answer its goodbye half a minute later. */
   async close(): Promise<void> {
     if (!this.#server.listening) return;
     await new Promise<void>((resolve) => {
       this.#server.close(() => resolve());
       this.#server.closeAllConnections();
+      setTimeout(() => {
+        for (const socket of this.#upgraded) socket.destroy();
+      }, GOODBYE_MS);
     });
   }
 
@@ -220,12 +229,11 @@ export class Door {
 
   /** Whether it was asked at this address; the reason it was not is nobody's business. */
   #here(request: IncomingMessage): boolean {
-    if (request.headers['tailscale-funnel-request'] !== undefined) {
-      this.#o.behind.exposed();
-      return false;
-    }
     const address = this.#o.address();
-    return address !== null && request.headers.host === new URL(address).host;
+    if (address === null || request.headers.host !== new URL(address).host) return false;
+    if (request.headers['tailscale-funnel-request'] === undefined) return true;
+    this.#o.behind.exposed();
+    return false;
   }
 
   /** Whether our own page asked. `needed`: it must say so; otherwise it must not say another. */
@@ -309,7 +317,19 @@ export class Door {
   #manifest(request: IncomingMessage, response: ServerResponse): void {
     const secret = this.#secret(request);
     const owner = secret === null ? null : this.#o.behind.owner(secret);
-    const code = owner === null ? null : this.#o.behind.homeCode(owner);
+    // Only to the browser itself, as it reads the manifest for the Home Screen: a script of the page
+    // cannot ask in that name, nor can someone who opens this address with the phone in hand.
+    const read = request.headers['sec-fetch-dest'];
+    const code =
+      owner === null || read !== 'manifest'
+        ? null
+        : this.#o.behind.homeCode(owner, this.#from(request));
+    if (owner !== null) {
+      this.#o.log.info('the manifest was read', {
+        as: String(read ?? 'unsaid').slice(0, 20),
+        code: code !== null,
+      });
+    }
     const start = code === null ? '/' : `/?${HOME_KEY}=${code}`;
     this.#end(
       response,
@@ -368,8 +388,10 @@ export class Door {
     const body = await this.#body(request);
     const code = isSecret(body.code) ? body.code : '';
     const { name, kind } = phoneName(request.headers['user-agent'] ?? '', body.model);
-    const paired = this.#tries.allows(who) ? this.#o.behind.pair(code, name, kind) : null;
-    if (paired === null) return this.#wrong(response, since, who);
+    const heard = this.#tries.allows(who);
+    const paired = heard ? this.#o.behind.pair(code, name, kind, who) : null;
+    // One that was not even read does not count: a single device cannot use up everyone's tries.
+    if (paired === null) return this.#wrong(response, since, heard ? who : null);
     this.#tries.right(who);
     this.#json(response, 200, paired);
   }
@@ -393,9 +415,10 @@ export class Door {
       return this.#json(response, 200, { state: 'in' }, this.#given(secret));
     }
     const who = this.#from(request);
-    const key =
-      isSecret(body.code) && this.#tries.allows(who) ? this.#o.behind.home(body.code) : null;
-    if (key === null) return this.#wrong(response, since, who);
+    const heard = this.#tries.allows(who);
+    const key = heard && isSecret(body.code) ? this.#o.behind.home(body.code, who) : null;
+    if (key === null) return this.#wrong(response, since, heard ? who : null);
+    this.#o.log.info('an icon came in by its own code');
     this.#json(response, 200, { state: 'in' }, this.#given(key));
   }
 
@@ -427,6 +450,8 @@ export class Door {
   ): Promise<void> {
     const file = /^[0-9a-f]{32}$/.test(id) ? await this.#o.behind.file(owner, id) : null;
     if (file === null) return this.#end(response, 404);
+    // Whoever asked may be gone by now: nothing is opened for them.
+    if (response.destroyed) return;
     const headers: Headers = {
       'content-type': file.mime,
       // Whatever the file holds, it is never a page: no script, no frame, no form.
@@ -476,6 +501,8 @@ export class Door {
       socket.end(`HTTP/1.1 ${asker}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
       return;
     }
+    this.#upgraded.add(socket);
+    socket.on('close', () => this.#upgraded.delete(socket));
     this.#sockets.handleUpgrade(request, socket, head, (open) =>
       this.#o.behind.connect(asker, open),
     );
@@ -487,7 +514,10 @@ export class Door {
     if (!this.#ours(request, true)) return '403 Forbidden';
     const secret = this.#secret(request);
     const owner = secret === null ? null : this.#o.behind.owner(secret);
-    return owner ?? this.#passed(request) ?? '401 Unauthorized';
+    const asker = owner ?? this.#passed(request);
+    if (asker === null) return '401 Unauthorized';
+    this.#o.log.info('a phone is here', { by: owner === null ? 'pass' : 'cookie' });
+    return asker;
   }
 
   #pass(owner: KeyOwner): string {
@@ -518,7 +548,8 @@ export class Door {
       request.resume();
       return {};
     }
-    const bytes = await read(request, SMALL_BODY);
+    const late = setTimeout(() => request.destroy(), ASKED_MS);
+    const bytes = await read(request, SMALL_BODY).finally(() => clearTimeout(late));
     try {
       const value = JSON.parse(bytes?.toString('utf8') ?? '') as unknown;
       return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};

@@ -1,6 +1,7 @@
 /**
  * Stands in for Tailscale's command line in tests; the real one is never run by them. What it
- * answers is written after its documentation and its published source (version 1.106):
+ * answers is written after its documentation and its published source (version 1.106), and was
+ * held against what a real 1.106.6 on Windows answered (every name and number here is made up):
  * https://tailscale.com/docs/reference/tailscale-cli/serve ·
  * https://github.com/tailscale/tailscale/blob/v1.106.6/ipn/ipnstate/ipnstate.go ·
  * https://github.com/tailscale/tailscale/blob/v1.106.6/ipn/serve.go ·
@@ -31,18 +32,34 @@ const [command, sub] = args;
 if (command === 'status') {
   const running = state.backend === 'Running';
   const status = {
-    Version: '1.106.6',
+    Version: '1.106.6-1-t000000000-g000000000',
     TUN: true,
     BackendState: state.backend,
     HaveNodeKey: running,
     AuthURL: state.authUrl ?? '',
     TailscaleIPs: running ? ['100.101.102.103'] : null,
     Self: {
+      ID: 'n000000000CNTRL',
+      NodeID: 1,
+      PublicKey: 'nodekey:0000000000000000',
       HostName: 'my-pc',
       DNSName: running ? `${name}.` : '',
       OS: 'windows',
       Online: running,
-      ...(running && state.https ? { CapMap: { https: null, funnel: null } } : {}),
+      ExitNode: false,
+      Active: false,
+      ...(running
+        ? {
+            Capabilities: ['https://tailscale.com/cap/is-owner', ...(state.https ? ['https'] : [])],
+            CapMap: {
+              'default-auto-update': [true],
+              'https://tailscale.com/cap/is-owner': null,
+              'tailnet-display-name': ['a@example.com'],
+              ...(state.https ? { https: null, funnel: null } : {}),
+            },
+          }
+        : {}),
+      InNetworkMap: running,
     },
     Health: [],
     MagicDNSSuffix: running ? 'tail1234.ts.net' : '',
@@ -54,8 +71,10 @@ if (command === 'status') {
         }
       : null,
     CertDomains: running && state.https ? [name] : null,
+    ExtraRecords: null,
     Peer: null,
-    User: null,
+    User: running ? { 1: { ID: 1, LoginName: 'a@example.com', DisplayName: 'A' } } : null,
+    ClientVersion: { RunningLatest: true },
   };
   process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
 } else if (command === 'serve' && sub === 'status') {

@@ -115,6 +115,87 @@ describe('the closed list', () => {
     expect(await gate.call('desk.wake', { id: 'b', cols: 40, rows: 20 }, run)).toBe('ran');
   });
 
+  it('gives nothing without limits by changing what a word means', async () => {
+    // A tool whose “As configured” asks under one agent and stops asking under another.
+    const run = async (method: string, params?: unknown): Promise<unknown> => {
+      if (method === 'sessions.thread') return { ...thread, id: 'a' };
+      if (method !== 'sessions.controls') return 'ran';
+      const { values } = params as { values: Record<string, string> };
+      const free = values.agent === 'build' ? 'unrestricted' : 'none';
+      const option = (id: string, risk: string) => ({ id, label: id, risk });
+      return [
+        {
+          id: 'agent',
+          value: values.agent,
+          options: [option('build', 'none'), option('review', 'none')],
+        },
+        {
+          id: 'mode',
+          value: values.mode,
+          options: [option('ask', 'none'), option('config', free)],
+        },
+      ];
+    };
+    let thread: object = { scope: { kind: 'project' }, providerId: 'x' };
+    const visit = new Visit({ run, phone: {} as PhoneSide, picturesDir: 'C:\\none' });
+    const gate = gateOf(visit, () => undefined);
+    const set = (controls: object): Promise<unknown> =>
+      gate.call('sessions.updateThread', { id: 'a', controls }, run);
+    thread = { ...thread, controls: { agent: 'review', mode: 'config' } };
+    await expect(set({ agent: 'build' })).rejects.toMatchObject({ code: 'pocket.unrestricted' });
+    thread = { ...thread, controls: { agent: 'build', mode: 'ask' } };
+    await expect(set({ mode: 'config' })).rejects.toMatchObject({ code: 'pocket.unrestricted' });
+    expect(await set({ agent: 'review', mode: 'config' })).toBe('ran');
+    // Given at the computer, it stays while other things change.
+    thread = { ...thread, controls: { agent: 'build', mode: 'config' } };
+    expect(await set({ mode: 'config' })).toBe('ran');
+  });
+
+  it('merges only the commit the phone showed', async () => {
+    const shown = { number: 7, headSha: 'a'.repeat(40) };
+    let now = shown;
+    const facts = () => ({ head: 'b'.repeat(40), branch: 'x', root: 'C:\\p', pullRequest: now });
+    const given: unknown[] = [];
+    const run = async (method: string, params?: unknown): Promise<unknown> => {
+      if (method === 'projects.list') return [{ id: 'p', path: 'C:\\p' }];
+      if (method === 'code.workspaces') return [];
+      if (method === 'git.nextStep') return { action: 'merge', facts: facts() };
+      given.push(params);
+      return {
+        error: { code: 'git.failed', message: 'KEY=1', data: { stderr: 'KEY=1' } },
+        next: { facts: {} },
+      };
+    };
+    const phone = { operations: new Set<string>() } as unknown as PhoneSide;
+    const gate = gateOf(new Visit({ run, phone, picturesDir: 'C:\\none' }), () => undefined);
+    const options = Object.fromEntries(
+      [
+        'operationId',
+        'threadId',
+        'newBranch',
+        'branchName',
+        'commitMessage',
+        'pullRequest',
+        'draft',
+        'paths',
+      ].map((name) => [name, null]),
+    );
+    const merge = (pullRequest: unknown): Promise<unknown> =>
+      gate.call(
+        'git.ship',
+        { folder: 'C:\\p', plan: { action: 'merge', facts: { ...facts(), pullRequest } }, options },
+        run,
+      );
+    now = { number: 7, headSha: 'c'.repeat(40) };
+    await expect(merge(shown)).rejects.toMatchObject({ code: 'git.branch_changed' });
+    await expect(merge(null)).rejects.toMatchObject({ code: 'git.branch_changed' });
+    expect(given).toEqual([]);
+    now = shown;
+    // And what git printed stays here.
+    expect(JSON.stringify(await merge(shown))).not.toContain('KEY=1');
+    expect(given).toHaveLength(1);
+  });
+
   it('is never forgotten: the server takes no phone without a gate', () => {
     const server = new RpcServer({ resolve: () => () => 1 });
     const [, its] = createMemoryTransportPair();

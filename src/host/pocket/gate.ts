@@ -109,6 +109,12 @@ const THREAD_SCOPE: s.Shape<unknown> = (value, name) => {
   }
 };
 
+/** The pull request as the phone showed it: which one, at which commit. */
+const PULL: s.Shape<unknown> = (value, name) => {
+  const { number, headSha } = (value ?? {}) as { number?: unknown; headSha?: unknown };
+  return { number: s.whole(1, 1e9)(number, name), headSha: SHA(headSha, name) };
+};
+
 /** Only what the person saw is read of the plan; the rest is made anew in the host. */
 const PLAN: s.Shape<unknown> = (value, name) => {
   const plan = (value ?? {}) as { action?: unknown; facts?: Loose | null };
@@ -116,6 +122,7 @@ const PLAN: s.Shape<unknown> = (value, name) => {
     action: s.oneOf(...SHIP_ACTIONS)(plan.action, `${name}.action`),
     head: s.orNull(SHA)(plan.facts?.head, `${name}.head`),
     branch: s.orNull(s.word)(plan.facts?.branch, `${name}.branch`),
+    pull: s.orNull(PULL)(plan.facts?.pullRequest, `${name}.pullRequest`),
   };
 };
 
@@ -156,8 +163,17 @@ const barePlan = (plan: Loose): Loose => {
   const facts = plan.facts as Loose;
   return { ...plan, facts: { ...facts, pullRequest: barePull(facts.pullRequest) } };
 };
+/** What git and a project's hooks printed stays on the computer; what went wrong is told. */
+const GIT_SAID = 'Git stopped on an error; its words are on the computer';
+const bareFault = (fault: { readonly code: string; readonly message: string }): Loose => ({
+  code: fault.code,
+  message: fault.code === 'git.failed' ? GIT_SAID : fault.message,
+  data: null,
+});
 const bareShipped = (result: Loose): Loose => ({
   ...result,
+  error:
+    result.error === null ? null : bareFault(result.error as { code: string; message: string }),
   pullRequest: barePull(result.pullRequest),
   next: barePlan(result.next as Loose),
 });
@@ -734,7 +750,16 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
     takes: s.shape({ threadId: s.id, text: TEXT, attachments: PICTURES }),
     check: toThread,
   },
-  'code.editLater': LATER,
+  'code.editLater': {
+    why: 'A message that waits for a thread’s copy is changed or taken out',
+    takes: s.shape({
+      threadId: s.id,
+      id: s.word,
+      text: s.orNull(TEXT),
+      attachments: s.maybe(PICTURES),
+    }),
+    check: toThread,
+  },
   'code.dependencies': NOWHERE,
   'code.pin': LATER,
   'code.forkThread': LATER,
@@ -985,10 +1010,17 @@ export const TOPICS: { readonly [E in EventName<Contract>]: Told | Closed } = {
     out: (payload: OfFolder, visit) => (visit.folders.has(payload.folder) ? payload : undefined),
   },
   'git.output': never('The raw words of git and of its hooks'),
-  'git.shipProgress': follows('git.ship'),
+  'git.shipProgress': {
+    why: 'How far a commit or a push of this phone’s is, or one in a folder it follows',
+    out: (payload: OfFolder & { readonly operationId: string }, visit) =>
+      visit.phone.operations.has(payload.operationId) || visit.folders.has(payload.folder)
+        ? { ...payload, detail: null }
+        : undefined,
+  },
   'git.shipFinished': {
-    ...follows('git.ship'),
-    out: (payload: Loose) => bareShipped(payload),
+    why: 'How one of this phone’s ended',
+    out: (payload: Loose, visit) =>
+      visit.phone.operations.has(String(payload.operationId)) ? bareShipped(payload) : undefined,
   },
   'git.setupOutput': LATER,
   'git.setupFinished': LATER,
@@ -1135,6 +1167,10 @@ export function gateOf(visit: Visit, onAstray: () => void): PeerGate {
           ? run(method, checked)
           : rule.here(checked as never, visit));
         return rule.out === undefined ? answer : rule.out(answer as never, visit);
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error;
+        const { code, message } = bareFault(error) as { code: RpcError['code']; message: string };
+        throw new RpcError(code, message);
       } finally {
         running--;
       }

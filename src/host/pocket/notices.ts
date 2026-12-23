@@ -13,8 +13,6 @@ import type { PushMessage, Sent } from './push';
 
 /** The window with the focus and nobody pressing anything for this long: they are not there. */
 const AWAY_MS = 3 * 60_000;
-/** A page that closed with the phone's screen says so within this; until then it may be open. */
-const HERE_MS = 15_000;
 /** The same thing is not said twice in this long. */
 const AGAIN_MS = 30_000;
 /**
@@ -32,7 +30,8 @@ export interface Listener {
 
 export interface NoticesOptions {
   readonly listeners: () => readonly Listener[];
-  readonly here: (phoneId: string) => boolean;
+  /** The phone's page is before the person at this moment. */
+  readonly looksAt: (phoneId: string) => Promise<boolean>;
   readonly attendedAt: () => number | null;
   readonly waits: (target: NotifyTarget) => boolean;
   /** Who and what kind, in the person's language. */
@@ -98,7 +97,7 @@ export class Notices {
       for (const [tag, one] of shown) {
         if (one.kind !== 'needsYou' || !followed(tag) || waiting.has(tag)) continue;
         shown.delete(tag);
-        if (to.kind !== 'iphone' && !this.#o.here(to.phoneId) && this.#mayTakeBack(to.keyHash)) {
+        if (to.kind !== 'iphone' && this.#mayTakeBack(to.keyHash)) {
           void this.#send(to, tag, { title: '', body: '', target: null, over: true }, 'info');
         }
       }
@@ -148,16 +147,9 @@ export class Notices {
 
   #tell(tag: string, request: NotifyRequest): void {
     for (const to of this.#o.listeners()) {
-      if (!this.#o.here(to.phoneId)) {
-        this.#show(to, tag, request);
-        continue;
-      }
-      // Its page is open, or was a moment ago: the phone may have been put away just now.
-      setTimeout(() => {
-        const answered =
-          request.kind === 'needsYou' && request.target !== null && !this.#o.waits(request.target);
-        if (!this.#stopped && !answered && !this.#o.here(to.phoneId)) this.#show(to, tag, request);
-      }, HERE_MS).unref();
+      void this.#o.looksAt(to.phoneId).then((looks) => {
+        if (!looks && !this.#stopped) this.#show(to, tag, request);
+      });
     }
   }
 

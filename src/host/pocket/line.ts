@@ -24,6 +24,9 @@ const MISSED_CHARS = 128 * 1024;
 const QUEUE_MAX = 4000;
 /** A phone that answers nothing for this long is not there. */
 const PING_MS = 30_000;
+/** Asked whether it is there, a phone that is answers within this. */
+const THERE_MS = 4000;
+const GOODBYE_MS = 2000;
 /** Messages at once, and how many more each second. */
 const BURST = 120;
 const PER_SECOND = 40;
@@ -122,6 +125,9 @@ export class PhoneLine implements Transport {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #sentAt = 0;
   #heard = true;
+  /** The page says when the phone is put away, and when it is taken out again. */
+  #away = false;
+  readonly #answers = new Set<() => void>();
   #closed = false;
   #tokens = BURST;
   #filledAt: number;
@@ -132,13 +138,11 @@ export class PhoneLine implements Transport {
     this.#now = options.now ?? Date.now;
     this.#filledAt = this.#now();
     socket.on('message', (data: Buffer, binary: boolean) => {
-      this.#heard = true;
+      this.#hear();
       if (binary) this.#nonsense('not text');
       else this.#read(data.toString('utf8'));
     });
-    socket.on('pong', () => {
-      this.#heard = true;
-    });
+    socket.on('pong', () => this.#hear());
     socket.on('close', () => this.#end());
     // Its reason is the network's; the close that follows it is what counts.
     socket.on('error', () => undefined);
@@ -184,7 +188,31 @@ export class PhoneLine implements Transport {
   end(code: number): void {
     if (this.#closed) return;
     this.#socket.close(code);
+    // One that does not answer its goodbye is not waited for.
+    setTimeout(() => this.#socket.terminate(), GOODBYE_MS).unref();
     this.#end();
+  }
+
+  /** The page is there, answers now, and is on the phone's screen. */
+  async isLookedAt(): Promise<boolean> {
+    if (this.#closed || this.#away) return false;
+    const answers = await new Promise<boolean>((resolve) => {
+      const done = (there: boolean): void => {
+        clearTimeout(timer);
+        this.#answers.delete(heard);
+        resolve(there);
+      };
+      const heard = (): void => done(true);
+      const timer = setTimeout(() => done(false), THERE_MS);
+      this.#answers.add(heard);
+      this.#socket.ping();
+    });
+    return answers && !this.#closed && !this.#away;
+  }
+
+  #hear(): void {
+    this.#heard = true;
+    for (const heard of [...this.#answers]) heard();
   }
 
   // ---------------------------------------------------------------- comes in
@@ -209,8 +237,13 @@ export class PhoneLine implements Transport {
     } catch {
       return 'not JSON';
     }
-    if ((value as { kind?: unknown } | null)?.kind === 'beat') {
+    const kind = (value as { kind?: unknown } | null)?.kind;
+    if (kind === 'beat') {
       this.#flush(['{"kind":"beat"}']);
+      return null;
+    }
+    if (kind === 'away' || kind === 'back') {
+      this.#away = kind === 'away';
       return null;
     }
     const message = parseWireMessage(value);

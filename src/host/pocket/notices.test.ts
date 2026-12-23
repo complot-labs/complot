@@ -38,7 +38,7 @@ beforeEach(() => {
   answer = 'sent';
   notices = new Notices({
     listeners: () => phones,
-    here: () => here,
+    looksAt: async () => here,
     attendedAt: () => attendedAt,
     waits: () => waits,
     words: async ({ kind }) => ({ title: 'Claude Code · shop', body: kind }),
@@ -99,15 +99,14 @@ describe('what reaches the phone', () => {
     expect(sent).toEqual([]);
   });
 
-  it('is not sent to a phone whose page is open, but to one just put away', async () => {
+  it('is not sent to a phone whose page is before the person, and is to one put away', async () => {
     here = true;
     notices.raise(raised('done'));
     await settle(MINUTE);
     expect(sent).toEqual([]);
-    notices.raise(raised('done', 't3'));
-    await settle(5000);
     here = false;
-    await settle(MINUTE);
+    notices.raise(raised('done', 't3'));
+    await settle();
     expect(sent.map(({ notice }) => notice.tag)).toEqual(['thread:t3']);
   });
 

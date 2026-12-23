@@ -29,6 +29,7 @@ export const pocketMigrations: readonly Migration[] = [
         hash TEXT PRIMARY KEY,
         phone_id TEXT NOT NULL,
         made_at INTEGER NOT NULL,
+        made_for TEXT NOT NULL,
         key_hash TEXT
       ) STRICT;
       CREATE TABLE pocket_pushes (
@@ -60,6 +61,8 @@ export interface KeptKey {
 export interface KeptHome {
   readonly phoneId: string;
   readonly madeAt: number;
+  /** Where on the private network the phone was as it read it. */
+  readonly madeFor: string;
   /** The key it was changed for, once it was. */
   readonly keyHash: string | null;
 }
@@ -189,17 +192,19 @@ export class PocketStore {
     return {
       phoneId: String(row.phone_id),
       madeAt: Number(row.made_at),
+      madeFor: String(row.made_for),
       keyHash: row.key_hash === null ? null : String(row.key_hash),
     };
   }
 
   /** A new code; a phone keeps its latest few, since any page load may be the one it was added on. */
-  addHome(hash: string, phoneId: string, at: number, latest: number): void {
+  addHome(home: Omit<KeptHome, 'keyHash'> & { readonly hash: string }, latest: number): void {
+    const { hash, phoneId, madeAt, madeFor } = home;
     this.#db
       .prepare(
-        'INSERT INTO pocket_homes (hash, phone_id, made_at, key_hash) VALUES (?, ?, ?, NULL)',
+        'INSERT INTO pocket_homes (hash, phone_id, made_at, made_for, key_hash) VALUES (?, ?, ?, ?, NULL)',
       )
-      .run(hash, phoneId, at);
+      .run(hash, phoneId, madeAt, madeFor);
     this.#db
       .prepare(
         `DELETE FROM pocket_homes WHERE phone_id = ? AND hash NOT IN (

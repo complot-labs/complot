@@ -421,14 +421,18 @@ class PocketConnection implements Connection {
   #seen(): void {
     clearTimeout(this.#hidden);
     if (document.visibilityState === 'visible') {
-      if (this.#socket !== undefined) this.#socket.check();
-      else if (this.#has) {
+      if (this.#socket !== undefined) {
+        this.#socket.shown(true);
+        this.#socket.check();
+      } else if (this.#has) {
         this.#tries = 0;
         this.#open();
       }
       return;
     }
     clearTimeout(this.#timer);
+    // At once, while the phone still lets the page speak.
+    this.#socket?.shown(false);
     this.#hidden = setTimeout(() => {
       const socket = this.#socket;
       this.#socket = undefined;
