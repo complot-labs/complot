@@ -44,6 +44,7 @@ async function browser(...tabs: EngineTab[]) {
   runMigrations(db, [{ domain: 'browser', migrations: browserMigrations }], silent);
   const handlers = new Map<string, (payload: unknown) => void>();
   const calls: [string, unknown][] = [];
+  let failing = '';
   let connect: (status: string) => void = () => undefined;
   let screens: Screens | undefined;
   const core = new BrowserCore({
@@ -55,6 +56,7 @@ async function browser(...tabs: EngineTab[]) {
       call: async (method: string, params: unknown) => {
         if (method === 'engine.tabs') return tabs;
         calls.push([method.slice(7), params]);
+        if (method === `engine.${failing}`) throw new Error('main did not');
         return undefined;
       },
     } as unknown as EngineClient,
@@ -116,6 +118,9 @@ async function browser(...tabs: EngineTab[]) {
     say,
     heard,
     look,
+    fail: (method: string) => {
+      failing = method;
+    },
     /** What was asked of main has left. */
     told: () => new Promise((done) => setTimeout(done, 5)),
     said: (method: string) => calls.filter(([name]) => name === method).map(([, params]) => params),
@@ -312,7 +317,11 @@ describe('a page in a phone’s hands', () => {
     at.screens.take('one', 'phone');
     at.set({ field: { kind: 'text', keyboard: 'email', multiline: false, secret: false } });
     expect(await at.screens.tap('phone', 'one', 100, 60)).toMatchObject({ keyboard: 'email' });
-    expect(at.did.at(-1)).toBe('one click 50 30');
+    // A file the page asks for by that press is asked of nobody.
+    expect(at.did).toEqual([
+      'one Page.setInterceptFileChooserDialog {"enabled":true}',
+      'one click 50 30',
+    ]);
     const presses = at.did.length;
     at.set({ under: { kind: 'list', options: ['A\n', 7], chosen: 0 } });
     expect(await at.screens.tap('phone', 'one', 1, 1)).toEqual({
@@ -329,8 +338,16 @@ describe('a page in a phone’s hands', () => {
     expect(at.did).toHaveLength(presses);
     await at.screens.type('phone', 'one', 1, '2-4');
     expect(at.did.slice(presses)).toEqual(['one press Backspace', 'one press 2', 'one press 4']);
-    // A file asked for by the page is asked of nobody.
-    expect(at.did[0]).toBe('one Page.setInterceptFileChooserDialog {"enabled":true}');
+  });
+
+  it('takes nothing where main does not keep what the page does inside it', async () => {
+    const at = await browser(page('one'));
+    at.fail('screenHold');
+    at.screens.take('one', 'phone');
+    expect(await code(at.screens.tap('phone', 'one', 1, 1))).toBe('pocket.page');
+    expect(await code(at.screens.open('phone', 'one', 'example.com'))).toBe('pocket.page');
+    expect(at.did).toEqual([]);
+    expect(at.said('navigate')).toEqual([]);
   });
 
   it('goes to the web alone', async () => {

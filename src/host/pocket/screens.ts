@@ -52,6 +52,8 @@ export interface PhoneScreensOptions {
   readonly log: Logger;
   /** Undefined: this host has no browser (tests, a script). */
   readonly browser: () => ScreensService | undefined;
+  /** Some phone has a page now, or none does any more. */
+  readonly onHolding?: () => void;
   /**
    * Gives back a page the person was asked to sign in on, as the window does: a site they signed
    * in to is one where the agent asks before it acts.
@@ -116,6 +118,8 @@ export class PhoneScreen implements ScreenSide {
       onPage: () => {
         const looking = this.#looking;
         if (looking?.look === look) {
+          // It may have lost the page: the window took it, or it closed.
+          this.#owner.changed(this.phoneId);
           this.#line.tell('pocket.screenChanged', this.#screen(looking));
         }
       },
@@ -215,9 +219,16 @@ export class PhoneScreens {
   readonly #o: PhoneScreensOptions;
   readonly #pages = new Set<PhoneScreen>();
   readonly #leaving = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #phones = new Set<string>();
+  #holding = false;
 
   constructor(options: PhoneScreensOptions) {
     this.#o = options;
+  }
+
+  /** Some phone has a page. */
+  get holding(): boolean {
+    return this.#holding;
   }
 
   get browser(): ScreensService {
@@ -242,6 +253,12 @@ export class PhoneScreens {
   changed(phoneId: string): void {
     const looks = [...this.#pages].some((page) => page.phoneId === phoneId && page.looks);
     const holds = (this.#o.browser()?.holds(phoneId) ?? 0) > 0;
+    if (holds) this.#phones.add(phoneId);
+    else this.#phones.delete(phoneId);
+    if (this.#holding !== this.#phones.size > 0) {
+      this.#holding = !this.#holding;
+      this.#o.onHolding?.();
+    }
     if (looks || !holds) {
       clearTimeout(this.#leaving.get(phoneId));
       this.#leaving.delete(phoneId);
@@ -264,6 +281,7 @@ export class PhoneScreens {
       for (const tabId of browser.signingIn(phoneId)) await this.#o.finishSignIn(tabId, signedIn);
     } finally {
       browser.giveAll(phoneId);
+      this.changed(phoneId);
     }
   }
 

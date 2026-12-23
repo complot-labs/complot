@@ -78,6 +78,8 @@ export class Screens implements ScreensService {
   /** The pages each phone has, in the order it got them. */
   readonly #hands = new Map<string, string[]>();
   readonly #acts = new Map<string, { last: Promise<unknown>; waiting: number }>();
+  /** Whether main keeps what a held page does inside it: no act goes before it does. */
+  readonly #kept = new Map<string, Promise<boolean>>();
   /** The kind of field pressed last on each page, where a letter is typed by its key. */
   readonly #byKeys = new Set<string>();
   #next = 1;
@@ -211,17 +213,18 @@ export class Screens implements ScreensService {
   /** While a phone has it, what the page does stays in the page (`screenHold` in main). */
   #limits(tabId: string, on: boolean): void {
     this.#byKeys.delete(tabId);
+    this.#kept.delete(tabId);
     const { core, log } = this.#o;
     if (core.engineTab(tabId) === null) return;
-    void core.call('screenHold', { tabId, on }).catch((error: unknown) => {
-      log.warn('a page’s hold did not reach the browser', { tab: tabId, error: String(error) });
-    });
-    void this.#files(tabId, on).catch(() => undefined);
-  }
-
-  /** A press that would have the computer ask for a file asks for nothing. */
-  async #files(tabId: string, held: boolean): Promise<void> {
-    await this.#o.pilot(tabId).send('Page.setInterceptFileChooserDialog', { enabled: held });
+    const kept = core.call('screenHold', { tabId, on }).then(
+      () => true,
+      (error: unknown) => {
+        log.warn('a page’s hold did not reach the browser', { tab: tabId, error: String(error) });
+        return false;
+      },
+    );
+    if (on) this.#kept.set(tabId, kept);
+    else void files(this.#o.pilot(tabId), false).catch(() => undefined);
   }
 
   // ---------------------------------------------------------------- the acts
@@ -237,7 +240,10 @@ export class Screens implements ScreensService {
       }
       // Its own list opens in a window of its own, on the computer: the phone draws it instead.
       if (under?.kind === 'list') return fieldOf(under);
-      if (under?.kind !== 'picker') await pilot.click(left, top, 'left', 1, 0);
+      if (under?.kind !== 'picker') {
+        await files(pilot, true);
+        await pilot.click(left, top, 'left', 1, 0);
+      }
       return this.#field(tabId, pilot);
     });
   }
@@ -260,6 +266,7 @@ export class Screens implements ScreensService {
 
   key(by: string, tabId: string, key: PocketKey): Promise<PocketField | null> {
     return this.#act(by, tabId, async (pilot) => {
+      await files(pilot, true);
       await pilot.press(key);
       return this.#field(tabId, pilot);
     });
@@ -297,8 +304,10 @@ export class Screens implements ScreensService {
     line.waiting++;
     const run = line.last.then(async () => {
       const tab = core.engineTab(tabId);
+      const kept = await this.#kept.get(tabId);
       if (tab === null || core.holder(tabId) !== by) throw notHeld();
       try {
+        if (kept !== true) throw new Error('not held in main');
         return await act(this.#o.pilot(tabId), tab);
       } catch (error) {
         if (error instanceof RpcError && /^(?:pocket\.|invalid_params$)/.test(error.code)) {
@@ -410,6 +419,14 @@ export class Screens implements ScreensService {
     this.#byKeys.delete(tabId);
     this.held(tabId, null);
   }
+}
+
+/**
+ * A press that would have the computer ask for a file asks nobody. Said again before each one: the
+ * page may have gone to another process since.
+ */
+async function files(pilot: Pilot, held: boolean): Promise<void> {
+  await pilot.send('Page.setInterceptFileChooserDialog', { enabled: held });
 }
 
 /** Who holds a page when it is the person at the computer. */

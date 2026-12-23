@@ -206,6 +206,7 @@ export class PocketService implements Behind {
     this.#screens = new PhoneScreens({
       log: options.log,
       browser: options.browser ?? (() => undefined),
+      onHolding: () => this.#tellAwake(),
       finishSignIn: (tabId, signedIn) =>
         options.kernel.call(
           'agents.finishSiteSignIn',
@@ -429,7 +430,9 @@ export class PocketService implements Behind {
   /** Someone may be waiting on their phone for what works now. */
   awake(): boolean {
     const { store, busy } = this.#o;
-    return busy.count > 0 && store.kept('on') === '1' && store.phones().length > 0;
+    // And a phone that has an agent's page works on it itself.
+    const works = busy.count > 0 || this.#screens.holding;
+    return works && store.kept('on') === '1' && store.phones().length > 0;
   }
 
   // -------------------------------------------------------- behind the door

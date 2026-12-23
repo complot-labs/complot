@@ -55,8 +55,10 @@ function stand() {
     go: act('go'),
     open: act('open'),
   };
+  const held: true[] = [];
   const screens = new PhoneScreens({
     log: silent,
+    onHolding: () => held.push(true),
     browser: () => browser,
     finishSignIn: async (tabId, signedIn) => did.push(`signed ${tabId} ${signedIn}`),
   });
@@ -70,6 +72,8 @@ function stand() {
     did,
     looks,
     screens,
+    held,
+    drop: () => hands.clear(),
     sent,
     told,
     page: (phone = 'phone') => screens.open(phone, line),
@@ -170,6 +174,19 @@ describe('a phone that has a page', () => {
     at.screens.gone();
     await vi.advanceTimersByTimeAsync(0);
     expect(at.did).toContain('give phone');
+  });
+
+  it('keeps the computer awake only while it has it', () => {
+    const at = stand();
+    const page = at.page();
+    page.look('scout', 780);
+    expect(at.screens.holding).toBe(false);
+    page.take('one');
+    expect([at.screens.holding, at.held.length]).toEqual([true, 1]);
+    // The window took it.
+    at.drop();
+    at.looks[0]?.onPage();
+    expect([at.screens.holding, at.held.length]).toEqual([false, 2]);
   });
 
   it('says whether the sign-in it was asked for was made, and that it was when nobody says', async () => {
