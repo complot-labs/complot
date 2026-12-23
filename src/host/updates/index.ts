@@ -2,8 +2,8 @@
  * The updates domain holds what main reports about updates of the app and
  * passes the person's requests (check now, restart to update) back to main,
  * which listens to `updates.checkRequested` and `updates.installRequested`.
- * With no update feed in the build, main never reports and the state stays
- * `none`: no update control exists.
+ * With no update feed in the build, or one that has not answered yet, the
+ * state is `none`: no update control exists.
  */
 import { RpcError } from '../../shared/rpc/errors';
 import { parseUpdateState, type UpdateState } from '../../shared/updates';

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -67,6 +67,11 @@ async function withApp(
   run: (app: ElectronApplication, page: Page, dataDir: string) => Promise<void>,
 ): Promise<void> {
   const dataDir = tempDataDir();
+  if (env.COMPLOT_TEST_UPDATE_FEED !== undefined) {
+    // This feed has answered before: the updates row is there from the start.
+    const kept = { feed: env.COMPLOT_TEST_UPDATE_FEED, checkedAt: null };
+    writeFileSync(join(dataDir, 'update-feed.json'), JSON.stringify(kept));
+  }
   const { app, page } = await launchApp({ dataDir, settings: { 'appearance.theme': 'dark' }, env });
   try {
     await run(app, page, dataDir);
@@ -91,6 +96,30 @@ test('without a feed there is no updates row and nothing in the title bar', asyn
     await expect(page.locator('.upd-title')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('data-update', 'none');
   });
+});
+
+test('a feed with nothing at its address leaves no trace on screen', async () => {
+  const nothing = `${feed}nothing-here/`;
+  const dataDir = tempDataDir();
+  const { app, page } = await launchApp({
+    dataDir,
+    env: { COMPLOT_TEST_UPDATE_FEED: nothing, COMPLOT_TEST_UPDATE_DRY: '1' },
+  });
+  try {
+    await about(page);
+    await expect(page.locator('[id="settings-row-about-welcome"]')).toBeVisible();
+    // The first look comes half a minute after the start.
+    await expect
+      .poll(() => requests.includes('/nothing-here/latest.yml'), { timeout: 60_000 })
+      .toBe(true);
+    await expect(updatesRow(page)).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-update', 'none');
+    expect(existsSync(join(dataDir, 'updates'))).toBe(false);
+  } finally {
+    await app.close();
+    removeDir(dataDir);
+    requests.length = 0;
+  }
 });
 
 test('a newer release is downloaded, verified, and installed only when asked (dry run)', async () => {

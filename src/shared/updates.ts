@@ -1,14 +1,15 @@
 /**
  * Updates of the app itself. They exist only when the build was given an
- * update feed (`MAIN_VITE_UPDATE_FEED` at build time); without one the state
- * is `none` and no update control exists anywhere.
+ * update feed (`MAIN_VITE_UPDATE_FEED` at build time) and that feed has
+ * answered with a release once; before that the state is `none` and no update
+ * control exists anywhere.
  *
  * Main checks and downloads; this domain only holds the state for the window
  * and passes the person's requests to main, which listens to its events.
  */
 
 export type UpdateState =
-  /** No feed was configured for this build. */
+  /** This build has no feed, or its feed has not answered with a release yet. */
   | { readonly kind: 'none' }
   | { readonly kind: 'idle'; readonly checkedAt: number | null }
   | { readonly kind: 'checking'; readonly checkedAt: number | null }
