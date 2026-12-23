@@ -21,7 +21,8 @@
     "package": "electron-vite build --mode package && electron-builder --win nsis --x64 --publish never && node scripts/feed-file.ts",
     "package:check": "node scripts/package-check.ts",
     "shot": "node scripts/shot.ts",
-    "drive": "node scripts/drive.ts"
+    "drive": "node scripts/drive.ts",
+    "pocket:dev": "node scripts/pocket-dev.ts"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.337",
@@ -60,7 +61,8 @@
     "transcribe-cpp": "0.5.2",
     "typescript": "7.0.2",
     "vite": "8.4.1",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "ws": "8.23.4"
   },
   "dependencies": {
     "node-pty": "1.1.0"

@@ -96,6 +96,9 @@ export const DEV_SWITCHES: readonly DevSwitch[] = [
     packaged: 'inert',
     where: 'host/sessions/drivers/acp/silence.ts',
   },
+  { name: 'COMPLOT_TEST_POCKET_ADDRESS', packaged: 'absent', where: 'host/pocket/test-hooks.ts' },
+  { name: 'COMPLOT_TEST_POCKET_PAGES', packaged: 'absent', where: 'host/pocket/test-hooks.ts' },
+  { name: 'COMPLOT_TEST_TAILSCALE', packaged: 'absent', where: 'host/pocket/test-hooks.ts' },
 ];
 
 export interface CodeFile {

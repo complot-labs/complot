@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { nativeImage, protocol } from 'electron';
 import type { Logger } from '../node/log';
+import { rangeOf } from '../node/range';
 import type { Contract } from '../shared/contract';
 import { MEDIA_SCHEME, type MediaAccess, parseMediaUrl } from '../shared/media';
 import type { RpcClient } from '../shared/rpc/client';
@@ -80,7 +81,8 @@ function headers(found: MediaAccess, origin: string | null, extra: Record<string
   };
 }
 
-async function thumbnail(path: string, width: number): Promise<Buffer | null> {
+/** The system's own small picture of a file, or the file scaled down; null when it is neither. */
+export async function smaller(path: string, width: number): Promise<Electron.NativeImage | null> {
   let image: Electron.NativeImage | null = null;
   try {
     image = await nativeImage.createThumbnailFromPath(path, { width, height: width });
@@ -93,27 +95,11 @@ async function thumbnail(path: string, width: number): Promise<Buffer | null> {
     const size = full.getSize();
     image = size.width > width ? full.resize({ width, quality: 'good' }) : full;
   }
-  return image.toPNG();
+  return image;
 }
 
-/** `bytes=a-b`, `bytes=a-`, `bytes=-n` → the inclusive range, or null for the whole file. */
-export function rangeOf(
-  header: string | null,
-  size: number,
-): { start: number; end: number } | null {
-  if (header === null) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (match === null || size === 0) return null;
-  const [, from = '', to = ''] = match;
-  if (from === '' && to === '') return null;
-  if (from === '') {
-    const tail = Math.min(Number(to), size);
-    return tail <= 0 ? null : { start: size - tail, end: size - 1 };
-  }
-  const start = Number(from);
-  const end = to === '' ? size - 1 : Math.min(Number(to), size - 1);
-  if (start > end || start >= size) return null;
-  return { start, end };
+async function thumbnail(path: string, width: number): Promise<Buffer | null> {
+  return (await smaller(path, width))?.toPNG() ?? null;
 }
 
 async function fileResponse(

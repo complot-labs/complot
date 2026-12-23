@@ -23,6 +23,8 @@ export interface OsBridge {
   pickSave?(name: string): Promise<string | null>;
   /** A web address in the person's own browser (a service's sign-in page). */
   openUrl?(url: string): Promise<void>;
+  /** A picture, or a clip's first frame, no wider than that; `null` when the system cannot. */
+  small?(path: string, width: number): Promise<{ bytes: Buffer; mime: string } | null>;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -100,6 +102,12 @@ export function createBridge(port: ParentPortLike): OsBridge {
     },
     openUrl: async (url) => {
       await ask('openUrl', url);
+    },
+    small: async (path, width) => {
+      const made = await ask('small', JSON.stringify({ path, width }));
+      const [, mime, bytes] = /^data:([a-z/]+);base64,(.+)$/.exec(made ?? '') ?? [];
+      if (mime === undefined || bytes === undefined) return null;
+      return { mime, bytes: Buffer.from(bytes, 'base64') };
     },
   };
 }

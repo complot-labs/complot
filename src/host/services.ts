@@ -23,6 +23,8 @@ export interface HostServices {
     latest(threadId: string): import('../shared/checks').TurnChecks | null;
   };
   desk: import('./desk/service').DeskWaits;
+  /** The kernel's own: a connection it did not broker (a phone's), and a call made for one. */
+  kernel: import('./kernel/domain').KernelDoor;
 }
 
 export type ServiceName = keyof HostServices;

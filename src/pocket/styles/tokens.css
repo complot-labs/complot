@@ -1,0 +1,111 @@
+/*
+ * What a phone adds to the app's tokens: sizes for a finger, the phone's own edges, and the pace of
+ * its screens. Every color is the app's (`renderer/styles/tokens.css`).
+ */
+
+:root {
+  /* A phone is read closer and pressed by a finger: the words are 16 px where the window's are 14. */
+  --text-scale: 1.143;
+
+  /* The edges the phone keeps for itself. */
+  --pk-top: env(safe-area-inset-top, 0px);
+  --pk-bottom: env(safe-area-inset-bottom, 0px);
+  --pk-left: env(safe-area-inset-left, 0px);
+  --pk-right: env(safe-area-inset-right, 0px);
+  /* What is seen of the page, and how far the phone slid it (`viewport.ts`). */
+  --pk-height: 100dvh;
+  --pk-shift: 0px;
+
+  --pk-side: 20px;
+  --pk-gap: 16px;
+  --pk-hit: 44px;
+  --pk-button: 46px;
+  --pk-row: 62px;
+  --pk-lead: 32px;
+  --pk-bar: 58px;
+
+  --pk-type-large: 32px;
+  --pk-type-large-line: 40px;
+  --pk-type-cover: 25px;
+  --pk-type-cover-line: 31px;
+  --pk-type-number: 68px;
+  --pk-type-number-line: 76px;
+  --pk-type: 16px;
+  --pk-type-line: 23px;
+  --pk-type-2: 14px;
+  --pk-type-2-line: 20px;
+  --pk-type-3: 13px;
+  --pk-type-3-line: 18px;
+  --pk-type-tab: 11px;
+  --pk-type-tab-line: 14px;
+
+  --pk-r-card: 22px;
+  --pk-r-button: 14px;
+  --pk-r-well: 12px;
+  --pk-r-row: 16px;
+  --pk-r-lead: 10px;
+  --pk-r-box: 27px;
+  --pk-r-sheet: 30px;
+
+  --pk-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --pk-push: 340ms;
+  --pk-move: 260ms;
+  --pk-fade: 200ms;
+  --pk-press: 120ms;
+  --pk-give: 320ms;
+
+  /* The bar at the foot floats over what scrolls: the one piece of glass of the page. */
+  --pk-glass: color-mix(in srgb, var(--bg-raised) 78%, transparent);
+  --pk-glass-blur: blur(22px) saturate(1.6);
+  --pk-glass-rim:
+    inset 0 0.5px 0 var(--pk-lip), inset 0 0 0 0.5px var(--pk-ring),
+    0 12px 30px -10px var(--pk-drop);
+  --pk-box-light: linear-gradient(var(--pk-sheen), transparent 50%);
+  --pk-box-rim: inset 0 0.5px 0 var(--pk-lip), inset 0 0 0 0.5px var(--pk-ring);
+}
+
+/* Before the page has read which of the two it is in, it has the phone's own light or dark. */
+html:not([data-motion]),
+html:not([data-motion]) body {
+  background: light-dark(#ffffff, #141414);
+  color-scheme: light dark;
+}
+
+/* The bar of a browser is already under the page: only what is left of the edge is kept. */
+:root[data-keys] {
+  --pk-bottom: 8px;
+}
+
+:root[data-theme="dark"] {
+  --pk-lip: rgb(255 255 255 / 0.18);
+  --pk-ring: rgb(255 255 255 / 0.09);
+  --pk-drop: rgb(0 0 0 / 0.7);
+  --pk-sheen: rgb(255 255 255 / 0.045);
+  --pk-under: rgb(0 0 0 / 0.42);
+  --pk-veil: rgb(0 0 0 / 0.55);
+  --pk-sheet: color-mix(in srgb, var(--seed-ink) 7%, var(--seed-surface));
+  --pk-card: var(--bg-raised);
+  --pk-bubble: color-mix(in srgb, var(--seed-ink) 15%, var(--seed-surface));
+  --pk-picture-ground: #000000;
+}
+
+:root[data-theme="light"] {
+  --pk-lip: rgb(255 255 255 / 0.9);
+  --pk-ring: rgb(0 0 0 / 0.1);
+  --pk-drop: rgb(0 0 0 / 0.22);
+  --pk-sheen: rgb(255 255 255 / 0.6);
+  --pk-under: rgb(0 0 0 / 0.14);
+  --pk-veil: rgb(0 0 0 / 0.34);
+  --pk-sheet: var(--seed-surface);
+  --pk-card: var(--bg-raised);
+  --pk-bubble: color-mix(in srgb, var(--seed-ink) 8%, var(--seed-surface));
+  --pk-picture-ground: #000000;
+}
+
+:root[data-motion="reduce"] {
+  --pk-push: 0ms;
+  --pk-move: 0ms;
+  --pk-fade: 0ms;
+  --pk-press: 0ms;
+  --pk-give: 0ms;
+}

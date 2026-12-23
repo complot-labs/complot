@@ -67,6 +67,7 @@ export default defineDomain('notify', {
       agentId: null,
       typedAt: null,
     };
+    const raised = new Set<(request: NotifyRequest) => void>();
     let stopped = false;
     let next = 1;
 
@@ -100,15 +101,16 @@ export default defineDomain('notify', {
       }
     };
 
-    const deliver = async (raised: NotifyRequest): Promise<boolean> => {
+    const deliver = async (given: NotifyRequest): Promise<boolean> => {
       if (stopped) return false;
-      const choice = choiceOf(raised.kind);
+      const choice = choiceOf(given.kind);
       // Only asked when it can matter: a round trip to main per notification, never polled.
       const quiet =
         choice !== 'off' && os?.quiet !== undefined ? await os.quiet().catch(() => false) : false;
       if (stopped) return choice !== 'off';
       // Named as it goes out: a name given while it was on its way is the one the person reads.
-      const request = namedNow(raised, titleOf);
+      const request = namedNow(given, titleOf);
+      if (choice === 'desktop') for (const listener of [...raised]) listener(request);
       const now = Date.now();
       const outcome = decide(
         {
@@ -159,6 +161,15 @@ export default defineDomain('notify', {
           return false;
         }),
       onScreen: (target) => onScreen(target, presence),
+      onRaised: (listener) => {
+        raised.add(listener);
+        return () => raised.delete(listener);
+      },
+      attendedAt: () =>
+        presence.visible && presence.focused
+          ? Math.max(presence.activeAt ?? 0, presence.typedAt ?? 0)
+          : null,
+      waits: (target) => waits(target),
     };
     ctx.provide('notify', service);
 

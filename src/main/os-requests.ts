@@ -4,9 +4,12 @@ import { isAbsolute } from 'node:path';
 import { BrowserWindow, dialog, safeStorage, shell } from 'electron';
 import { isRunnablePath } from '../shared/files';
 import type { OsRequest, OsResult } from '../shared/host-control';
+import { smaller } from './media';
 import { quietTime } from './notify/quiet';
 
 const MAX_VALUE = 1024 * 1024;
+/** A small picture up to this is sent as it is drawn. */
+const SHARP_BYTES = 48 * 1024;
 
 export function isOsRequest(value: unknown): value is OsRequest {
   if (typeof value !== 'object' || value === null) return false;
@@ -23,7 +26,8 @@ export function isOsRequest(value: unknown): value is OsRequest {
       v.op === 'pickFolder' ||
       v.op === 'terminal' ||
       v.op === 'pickSave' ||
-      v.op === 'openUrl') &&
+      v.op === 'openUrl' ||
+      v.op === 'small') &&
     typeof v.value === 'string' &&
     v.value.length <= MAX_VALUE
   );
@@ -111,6 +115,21 @@ export async function answerOsRequest(request: OsRequest): Promise<OsResult> {
         }
         await shell.openExternal(url.href);
         return done(null);
+      }
+      case 'small': {
+        const { path, width } = JSON.parse(request.value) as { path: string; width: number };
+        if (!isAbsolute(path) || !Number.isInteger(width) || width < 16 || width > 2048) {
+          throw new Error('Not a picture to make small');
+        }
+        const image = await smaller(path, width);
+        if (image === null) return done(null);
+        // Drawings stay sharp and keep what is clear in them; a photo is a tenth of that as JPEG.
+        const png = image.toPNG();
+        return done(
+          png.length < SHARP_BYTES
+            ? `data:image/png;base64,${png.toString('base64')}`
+            : `data:image/jpeg;base64,${image.toJPEG(80).toString('base64')}`,
+        );
       }
       case 'terminal': {
         if (!isAbsolute(request.value) || !statSync(request.value).isDirectory()) {

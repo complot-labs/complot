@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, dialog, Menu, nativeTheme, session } from 'electron';
+import { app, dialog, Menu, nativeTheme, powerSaveBlocker, session } from 'electron';
 import appIcon from '../../resources/icon.ico?asset';
 import trayOnDark from '../../resources/tray-on-dark.ico?asset';
 import trayOnDarkAttention from '../../resources/tray-on-dark-attention.ico?asset';
@@ -9,6 +9,7 @@ import { createFileLogger } from '../node/log';
 import { IPC } from '../shared/bridge';
 import { FULL_SCREEN_BINDING, FULL_SCREEN_SHORTCUT } from '../shared/shortcuts';
 import { createWindowAsker } from './ask';
+import { startAwake } from './awake';
 import { startBrowser } from './browser';
 import { DOWNLOAD_CACHE_LIMIT } from './browser/cache-trim';
 import { HostSupervisor } from './host-supervisor';
@@ -270,6 +271,16 @@ async function start(startFiles: StartFiles): Promise<void> {
     client: supervisor.client,
     log: log.child('power'),
     test: !app.isPackaged && process.env.COMPLOT_TEST_POWER === '1',
+  });
+
+  // While a phone may be waiting for what works here, the computer does not go to sleep by itself.
+  const letSleep = startAwake({
+    client: supervisor.client,
+    blocker: powerSaveBlocker,
+    log: log.child('awake'),
+  });
+  app.on('before-quit', () => {
+    if (quit.quitting) letSleep();
   });
 
   // Only when the build has an update feed: otherwise nothing runs and no update control exists.
