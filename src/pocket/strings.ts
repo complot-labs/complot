@@ -105,6 +105,8 @@ export const pocketStrings = defineStrings({
     awayTitle: (computer: string) => `Can’t reach ${computer}`,
     awayBody: 'It is off, asleep, or Complot is closed',
     tryAgain: 'Try again',
+    notKnownYet: 'What that may do without asking is not known yet. Try again in a moment.',
+    onlyThere: 'That is only given at the computer',
     lastSeen: (when: string) => `Last seen ${when}`,
     todayAt: (clock: string) => `today at ${clock}`,
     yesterdayAt: (clock: string) => `yesterday at ${clock}`,
@@ -229,6 +231,9 @@ export const pocketStrings = defineStrings({
     awayTitle: (computer: string) => `No se llega a ${computer}`,
     awayBody: 'Está apagada, en reposo, o Complot está cerrado',
     tryAgain: 'Reintentar',
+    notKnownYet:
+      'Todavía no se sabe qué puede hacer eso sin preguntar. Se puede reintentar en un momento.',
+    onlyThere: 'Eso solo se da en la computadora',
     lastSeen: (when: string) => `Última vez, ${when}`,
     todayAt: (clock: string) => `hoy ${aLaHora(clock)}`,
     yesterdayAt: (clock: string) => `ayer ${aLaHora(clock)}`,

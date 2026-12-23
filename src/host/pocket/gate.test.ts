@@ -126,11 +126,13 @@ describe('the closed list', () => {
       return [
         {
           id: 'agent',
+          role: 'other',
           value: values.agent,
           options: [option('build', 'none'), option('review', 'none')],
         },
         {
           id: 'mode',
+          role: 'access',
           value: values.mode,
           options: [option('ask', 'none'), option('config', free)],
         },
@@ -149,6 +151,84 @@ describe('the closed list', () => {
     // Given at the computer, it stays while other things change.
     thread = { ...thread, controls: { agent: 'build', mode: 'config' } };
     expect(await set({ mode: 'config' })).toBe('ran');
+  });
+
+  it('takes what is not known for the worst, and changes nothing of a thread by it', async () => {
+    type Listed = { id: string; risk: string; riskUnknown?: true };
+    let modes: Listed[] | null = null;
+    let controls: Record<string, string> = {};
+    const ran: string[] = [];
+    const run = async (method: string, params?: unknown): Promise<unknown> => {
+      ran.push(method);
+      if (method === 'sessions.thread') {
+        return { id: 'a', scope: { kind: 'project' }, providerId: 'x', controls };
+      }
+      if (method === 'projects.list') return [{ id: 'p' }];
+      if (method === 'sessions.defaults') return controls;
+      if (method !== 'sessions.controls') return 'ran';
+      const { values } = params as { values: Record<string, string> };
+      const levels = ['low', 'high'].map((id) => ({ id, risk: 'none' }));
+      const effort = {
+        id: 'effort',
+        role: 'effort',
+        value: values.effort ?? 'low',
+        options: levels,
+      };
+      const mode = {
+        id: 'mode',
+        role: 'access',
+        value: values.mode ?? 'ask',
+        options: modes ?? [],
+      };
+      return modes === null ? [effort] : [effort, mode];
+    };
+    const visit = new Visit({ run, phone: {} as PhoneSide, picturesDir: 'C:\\none' });
+    const gate = gateOf(visit, () => undefined);
+    const set = (wanted: object): Promise<unknown> =>
+      gate.call('sessions.updateThread', { id: 'a', controls: wanted }, run);
+    const start = (wanted: object): Promise<unknown> =>
+      gate.call(
+        'code.startThread',
+        {
+          projectId: 'p',
+          workspace: 'root',
+          baseRef: null,
+          providerId: 'x',
+          controls: wanted,
+          firstMessage: 'x',
+          attachments: [],
+        },
+        run,
+      );
+    const notKnown = { code: 'pocket.not_known' };
+    const ask = { id: 'ask', risk: 'none' };
+    const unread: Listed = { id: 'config', risk: 'elevated', riskUnknown: true };
+    // Its list of modes is not here at all.
+    controls = { effort: 'low', mode: 'config' };
+    await expect(set({ effort: 'high' })).rejects.toMatchObject(notKnown);
+    // One of them is, and nobody could read what it does.
+    modes = [ask, unread];
+    controls = { effort: 'low', mode: 'ask' };
+    await expect(set({ mode: 'config' })).rejects.toMatchObject(notKnown);
+    await expect(start({ mode: 'config' })).rejects.toMatchObject(notKnown);
+    // The careful one is known: what else changes is the person's to choose.
+    expect(await set({ effort: 'high' })).toBe('ran');
+    // Standing at one that is not known, nothing round it changes from a phone either.
+    controls = { effort: 'low', mode: 'config' };
+    await expect(set({ effort: 'high' })).rejects.toMatchObject(notKnown);
+    await expect(start({ effort: 'high' })).rejects.toMatchObject(notKnown);
+    // Back to the careful one it may always go, and what the computer set starts as it is.
+    expect(await set({ mode: 'ask' })).toBe('ran');
+    expect(await start({})).toBe('ran');
+    // A mode the tool no longer lists is not known either.
+    controls = { effort: 'low', mode: 'gone' };
+    await expect(set({ effort: 'high' })).rejects.toMatchObject(notKnown);
+    // Asked again once the list is read: it is what it is.
+    modes = [ask, { id: 'config', risk: 'elevated' }];
+    controls = { effort: 'low', mode: 'ask' };
+    expect(await set({ mode: 'config' })).toBe('ran');
+    modes = [ask, { id: 'config', risk: 'unrestricted' }];
+    await expect(set({ mode: 'config' })).rejects.toMatchObject({ code: 'pocket.unrestricted' });
   });
 
   it('merges only the commit the phone showed', async () => {
@@ -292,7 +372,8 @@ describe('a paired phone', () => {
         ...more,
       });
     await expect(update({ access: 'never-ask' })).rejects.toThrow('pocket.unrestricted');
-    await expect(update({ access: 'nothing-like-it' })).rejects.toThrow('invalid_params');
+    await expect(update({ access: 'nothing-like-it' })).rejects.toThrow('pocket.not_known');
+    await expect(update({ effort: 'nothing-like-it' })).rejects.toThrow('invalid_params');
     await expect(update(null, { cwd: 'C:\\' })).rejects.toThrow('invalid_params');
     await expect(update(null, { title: 'x' })).rejects.toThrow('invalid_params');
     expect(await update({ access: 'edits' })).toMatchObject({ controls: { access: 'edits' } });

@@ -9,7 +9,13 @@ import type { ControlOption, SessionControl } from '../../../../shared/sessions.
 import { asWords } from '../../../../shared/wording.ts';
 import type { ConfigOption } from '../acp/protocol.ts';
 import { optionValues } from '../acp/session.ts';
-import { type OpenCodeAgent, type OpenCodeModel, variantLabel } from './catalog.ts';
+import {
+  CAREFUL_PERMISSIONS,
+  decides,
+  type OpenCodeAgent,
+  type OpenCodeModel,
+  variantLabel,
+} from './catalog.ts';
 
 export const CONTROL = {
   model: 'model',
@@ -142,20 +148,17 @@ export function resolveValues(
 }
 
 /** The risk of running with OpenCode's own settings: what its build agent does without asking. */
-function configRisk(catalog: OpenCodeCatalog, agentName: string): ControlOption['risk'] {
-  const agent = catalog.agents.find((entry) => entry.name === agentName);
-  if (!agent) return 'elevated';
-  const free = ['edit', 'bash', 'external_directory'].some((permission) => {
-    let action: string | null = null;
-    for (const rule of agent.rules) {
-      if ((rule.permission === permission || rule.permission === '*') && rule.pattern === '*') {
-        action = rule.action;
-      }
-    }
-    return action === 'allow';
-  });
+function configRisk(
+  catalog: OpenCodeCatalog | null,
+  agentName: string,
+): Pick<ControlOption, 'risk' | 'riskUnknown'> {
+  const agent = catalog?.agents.find((entry) => entry.name === agentName);
+  if (agent === undefined) return { risk: 'elevated', riskUnknown: true };
+  const does = CAREFUL_PERMISSIONS.map((permission) => decides(agent, permission));
   // Without asking and without a sandbox, a command reaches everything the account can.
-  return free ? 'unrestricted' : 'none';
+  if (does.includes('allow')) return { risk: 'unrestricted' };
+  // An agent is listed also when its rules could not be read, and what has no rule is not asked.
+  return does.includes(null) ? { risk: 'none', riskUnknown: true } : { risk: 'none' };
 }
 
 export function buildControls(
@@ -230,7 +233,7 @@ export function buildControls(
     options: [
       option('ask', words.askFirst, words.askFirstHint),
       option('config', words.asConfigured, words.asConfiguredHint, {
-        risk: catalog ? configRisk(catalog, agent) : 'elevated',
+        ...configRisk(catalog, agent),
       }),
     ],
     value: resolved.permissionMode ?? CAREFUL_MODE,

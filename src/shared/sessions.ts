@@ -116,6 +116,12 @@ export interface ControlOption {
   readonly hint: string | null;
   /** `unrestricted` stops asking or leaves the sandbox; `elevated` widens access. */
   readonly risk: 'none' | 'elevated' | 'unrestricted';
+  /**
+   * What it may do without asking could not be read: a list not loaded yet, a mode the app does
+   * not know, rules nobody could read. `risk` is then a guess, good enough to draw; whoever must
+   * be sure (a phone, `src/host/pocket/visit.ts`) takes it for the worst. Absent: it is known.
+   */
+  readonly riskUnknown?: true;
   /** A group heading for long lists (a model family). */
   readonly group: string | null;
   /** Why the option cannot be picked right now; `null` when it can. */
