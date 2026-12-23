@@ -175,6 +175,9 @@ if (values.packaged) {
   run(`Packaging ${version}`, 'pnpm package');
   run('Checking the package, a whole update included', 'node scripts/package-check.ts --update');
   if (!existsSync(installer)) stop([`${installerName(version)} is not in dist/`], 'Nothing made:');
+  if (git('rev-parse', 'HEAD') !== commit || git('status', '--porcelain') !== '') {
+    stop(['the files changed while they were packaged: run it again'], 'Nothing published:');
+  }
   const proof = { version, commit, sha512: await sumOf(installer, 'sha512') };
   writeFileSync(PROOF, `${JSON.stringify(proof)}\n`);
 }
@@ -195,7 +198,7 @@ const page = `https://github.com/${repository}/releases/tag/${tagOf(version)}`;
 const line = '-'.repeat(72);
 say(`\n${line}`);
 say(`Complot ${version}  →  ${page}`);
-say(`  commit      ${git('log', '-1', '--format=%h  %s')}  (${branch})`);
+say(`  commit      ${git('log', '-1', '--format=%h  %s', commit)}  (${branch})`);
 say(
   `  repository  ${
     remote.visibility === undefined
