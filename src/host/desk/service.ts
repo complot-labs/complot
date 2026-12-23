@@ -1371,6 +1371,13 @@ export class DeskService implements DeskWaits {
           : null,
       });
       threadId = thread.id;
+      // One it left for the terminal says so already.
+      this.#o.sessions.note(threadId, {
+        level: 'info',
+        code: 'cameFromTerminal',
+        text: this.#o.words().cameFromTerminal,
+        resetsAt: null,
+      });
     } else if (this.#o.sessions.thread({ id: threadId })?.archivedAt != null) {
       await this.#o.sessions.updateThread({
         id: threadId,
@@ -1381,12 +1388,6 @@ export class DeskService implements DeskWaits {
         unread: null,
       });
     }
-    this.#o.sessions.note(threadId, {
-      level: 'info',
-      code: 'cameFromTerminal',
-      text: this.#o.words().cameFromTerminal,
-      resetsAt: null,
-    });
     // Woken again meanwhile, it would be the second one in it.
     if (entry.live !== null) await this.#end(entry);
     this.#entries.delete(id);
