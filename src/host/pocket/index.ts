@@ -85,6 +85,7 @@ export default defineDomain('pocket', {
       small: async () => null,
       ...(address === undefined ? {} : { address }),
     });
+    service.listen();
     ctx.listen('terminal.output', ({ id, seq }) => service.output(id, seq));
     ctx.listen('notify.attentionChanged', ({ needsYou }) =>
       service.waiting(new Set(needsYou.map(({ key }) => key))),

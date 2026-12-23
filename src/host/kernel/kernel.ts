@@ -53,6 +53,8 @@ export interface Kernel {
   readonly db: Database;
   readonly busy: BusyTracker;
   readonly settings: SettingsStore;
+  /** Every method it answers, `domain.method`. */
+  readonly methods: readonly string[];
   accept(transport: Transport, peer: PeerInfo): void;
   stop(): Promise<void>;
 }
@@ -119,7 +121,6 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
     {
       accept: (transport, peer, gate) => server.accept(transport, peer, gate),
       call: (method, params, peer) => server.call(method, params, peer),
-      methods: () => [...handlers.keys()],
     },
     'kernel',
   );
@@ -222,6 +223,7 @@ export async function startKernel(options: KernelOptions): Promise<Kernel> {
     db,
     busy,
     settings,
+    methods: [...handlers.keys()],
     accept: (transport, peer) => {
       server.accept(transport, peer);
       log.info('peer connected', { peer: peer.id });

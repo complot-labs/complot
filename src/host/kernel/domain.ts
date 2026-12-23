@@ -72,6 +72,4 @@ export function defineDomain<D extends DomainName>(_name: D, domain: HostDomain<
 export interface KernelDoor {
   accept(transport: Transport, peer: PeerInfo, gate: PeerGate): () => void;
   call(method: string, params: unknown, peer: PeerInfo): Promise<unknown>;
-  /** Every method there is, `domain.method`. */
-  methods(): readonly string[];
 }
