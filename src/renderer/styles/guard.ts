@@ -128,6 +128,8 @@ export function isGuarded(path: string): boolean {
   const file = path.split(String.fromCharCode(92)).join('/');
   if (!/src\/(?:renderer|pocket)\//.test(file)) return false;
   if (/src\/(?:renderer|pocket)\/styles\//.test(file)) return false;
+  // The page's connection and its stand-in computer draw nothing.
+  if (/src\/pocket\/(?:connection|dev)\//.test(file)) return false;
   if (file.endsWith('.test.ts') || file.endsWith('.test.tsx')) return false;
   return /\.(?:tsx?|css|html)$/.test(file);
 }
