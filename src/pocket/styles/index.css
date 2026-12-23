@@ -1523,6 +1523,35 @@
       }
     }
   }
+  /* The tools in the sheet of an agent's models: the one whose models show is filled. */
+  .pk-tools {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    padding: 2px var(--pk-gap) 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    & > button {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding-inline: 12px 14px;
+      border-radius: var(--r-full);
+      background: var(--fill-1);
+      color: var(--text-2);
+      font-size: var(--pk-type-2);
+      &[aria-checked="true"] {
+        /* Not the inverse one of a word alone: a maker's mark keeps its own colors. */
+        background: var(--fill-3);
+        color: var(--text);
+      }
+    }
+  }
   .pk-computer {
     padding: 4px var(--pk-gap) 0;
     overflow-y: auto;

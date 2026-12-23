@@ -33,7 +33,6 @@ export function Pick({ label, icon, now, value, options, onPick }: PickProps) {
       </span>
     );
   }
-  let group: string | null = null;
   return (
     <>
       <button
@@ -50,32 +49,52 @@ export function Pick({ label, icon, now, value, options, onPick }: PickProps) {
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={label}>
         <h2 className="pk-sheet-title">{label}</h2>
-        <div className="pk-choices" role="listbox" aria-label={label}>
-          {options.map((option) => {
-            const heads = option.group != null && option.group !== group;
-            group = option.group ?? group;
-            return (
-              <div key={option.id} role="presentation">
-                {heads && <h3>{option.group}</h3>}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={option.id === value}
-                  onPointerDown={keepField}
-                  onClick={() => {
-                    setOpen(false);
-                    if (option.id !== value) onPick(option.id);
-                  }}
-                >
-                  {option.icon}
-                  <span className="pk-choice">{option.label}</span>
-                  {option.id === value && <Icon name="check" size={20} />}
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        <Choices
+          label={label}
+          value={value}
+          options={options}
+          onPick={(id) => {
+            setOpen(false);
+            if (id !== value) onPick(id);
+          }}
+        />
       </Sheet>
     </>
+  );
+}
+
+interface ChoicesProps {
+  readonly label: string;
+  readonly value: string | null;
+  readonly options: readonly Option[];
+  readonly onPick: (id: string) => void;
+}
+
+/** What a sheet offers to choose from, under the headings its tool gives them. */
+export function Choices({ label, value, options, onPick }: ChoicesProps) {
+  let group: string | null = null;
+  return (
+    <div className="pk-choices" role="listbox" aria-label={label}>
+      {options.map((option) => {
+        const heads = option.group != null && option.group !== group;
+        group = option.group ?? group;
+        return (
+          <div key={option.id} role="presentation">
+            {heads && <h3>{option.group}</h3>}
+            <button
+              type="button"
+              role="option"
+              aria-selected={option.id === value}
+              onPointerDown={keepField}
+              onClick={() => onPick(option.id)}
+            >
+              {option.icon}
+              <span className="pk-choice">{option.label}</span>
+              {option.id === value && <Icon name="check" size={20} />}
+            </button>
+          </div>
+        );
+      })}
+    </div>
   );
 }

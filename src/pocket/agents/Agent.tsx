@@ -43,6 +43,7 @@ import { visible } from '../parts/visible';
 import { useOpen } from '../road/watch';
 import { pocketStrings } from '../strings';
 import { answerQuestion, asRequest } from './AgentAsk';
+import { AgentModel } from './AgentModel';
 
 /** An agent: its conversation, what it asks, and the letters it wrote and does not send by itself. */
 export function AgentScreen({ id }: { readonly id: string }) {
@@ -172,6 +173,8 @@ function Open({ agent }: { readonly agent: Agent }) {
             hint={s.messageTo(agent.name)}
             pictures={provider?.capabilities.includes('images') === true}
             onSend={send}
+            wide
+            chips={<AgentModel agent={agent} providers={state.providers} />}
           />
         )}
       </div>

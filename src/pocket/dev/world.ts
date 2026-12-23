@@ -74,7 +74,16 @@ const provider = (id: string, name: string): ProviderStatus => ({
   version: '1.0.0',
   path: null,
   account: null,
-  capabilities: ['approvals', 'questions', 'interrupt', 'steer', 'images', 'resume'],
+  capabilities: [
+    'approvals',
+    'questions',
+    'interrupt',
+    'steer',
+    'images',
+    'resume',
+    'tools',
+    'instructions',
+  ],
   missing: {},
 });
 const providers = [
@@ -507,6 +516,15 @@ put(
     ago(2880),
   ),
 );
+
+const notice = (threadId: string, text: string): Item => ({
+  kind: 'notice',
+  id: newId('n'),
+  turnId: null,
+  seq: next(threadId),
+  at: Date.now(),
+  notice: { level: 'info', code: 'continuedOn', text, resetsAt: null },
+});
 
 // ---------------------------------------------------------------------- agents
 
@@ -1194,6 +1212,29 @@ export class World {
       this.#tell('ship.pendingMergeChanged', { threadId: threadId as string, merge: null });
     },
     'agents.list': () => agents,
+    'agents.update': ({ id, patch }: Params) => {
+      const at = agents.findIndex((one) => one.id === id);
+      const now = agents[at] as Agent;
+      const { providerId, controls } = patch as {
+        readonly providerId: string | null;
+        readonly controls: Readonly<Record<string, string>>;
+      };
+      const next: Agent = {
+        ...now,
+        providerId: providerId ?? now.providerId,
+        controls: providerId === null ? { ...now.controls, ...controls } : controls,
+        updatedAt: Date.now(),
+      };
+      agents[at] = next;
+      this.#tell('agents.changed', next);
+      const model = controlsOf(next.providerId, next.controls)[0];
+      if ('model' in controls) {
+        const tool = providers.find((one) => one.id === next.providerId)?.name;
+        const name = model?.options.find((one) => one.id === model.value)?.label;
+        this.#add(`a-${id}`, notice(`a-${id}`, `Now on ${tool} · ${name}`));
+      }
+      return next;
+    },
     'agents.statuses': () => agents.map(({ id }) => statuses.get(id)),
     'agents.questions': () => [],
     'agents.drafts': () => [],
