@@ -117,7 +117,7 @@
     margin: auto;
     padding: var(--space-24);
     color: var(--text-2);
-    animation: desk-say var(--dur-2) var(--ease-out) calc(var(--dur-4) - var(--waited, 0ms)) both;
+    animation: desk-say var(--dur-2) var(--ease-out) calc(var(--dur-4) - var(--waited)) both;
     /* Over a screen its program has not drawn on yet. */
     .desk-view ~ & {
       position: absolute;
