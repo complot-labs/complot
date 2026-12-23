@@ -119,6 +119,14 @@
       opacity: 0;
     }
   }
+  /* What is typed before the program is there: the field covers the place and shows nothing. */
+  .desk-early {
+    position: absolute;
+    inset: 0;
+    resize: none;
+    opacity: 0;
+    cursor: default;
+  }
   .desk-ended {
     display: flex;
     flex: none;
@@ -263,6 +271,32 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* ── What can go on in a place ────────────────────────────────────────── */
+  .ui-popover.desk-resume {
+    width: var(--popover-max-w);
+    padding: var(--space-4);
+  }
+  .desk-resume-in {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-height: min(var(--available-height, 100vh) - var(--space-8), 24rem);
+  }
+  .desk-resume-list {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .desk-resume-wait {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: var(--h-item);
+  }
+  .desk-resume-none {
+    padding: var(--space-6) var(--space-8);
+    color: var(--text-2);
   }
 
   /* An empty place among the others: the same tools, in the size of the place. */

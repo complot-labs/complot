@@ -9,6 +9,7 @@ import {
 } from '../features/agents/settings-section';
 import { appearanceSection } from '../features/appearance/settings-section';
 import { composerSection } from '../features/composer/settings-section';
+import { terminalSection } from '../features/desk/settings-section';
 import { dockBrowserSection, dockSection } from '../features/dock/settings-section';
 import { generalSection } from '../features/general/settings-section';
 import { notifySection, notifySoundsSection } from '../features/notify/settings-section';
@@ -49,4 +50,5 @@ export const settingsSections = {
   toolUpdates: toolUpdatesSection,
   agentsRoutines: agentsRoutinesSection,
   agentsNotices: agentsNoticesSection,
+  terminal: terminalSection,
 } satisfies Record<string, SettingsSection>;
