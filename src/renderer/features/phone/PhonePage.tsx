@@ -229,6 +229,7 @@ function Phones({ state, ready, onConnect }: PhonesProps) {
           </Button>
         </SettingsRow>
       ))}
+      <p className="settings-block settings-note">{s.power}</p>
     </SettingsCard>
   );
 }

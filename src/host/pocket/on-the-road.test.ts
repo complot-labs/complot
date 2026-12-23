@@ -90,6 +90,54 @@ it('keeps a phone while Tailscale is away, and takes back what it made when turn
   expect(way.logged.join('\n')).not.toMatch(/tail1234|my-pc/);
 });
 
+it('takes its address away when the app quits, and serves it again when it is back', async () => {
+  set(running);
+  const way = await (await Way.open(cleanup, { road: true })).on();
+  const cookie = await pair(way);
+  const { port } = way;
+  await way.quit();
+  expect(now().serve).toEqual({});
+  await expect(me(way, cookie)).rejects.toThrow(/ECONNREFUSED/);
+  // The computer starts again, and Tailscale comes up after the app: the address is known already,
+  // and is served by itself once it can be.
+  set({ stopped: true });
+  const again = await Way.open(cleanup, { road: true, dir: way.dir });
+  await expect
+    .poll(async () => (await again.window.call('pocket.state')).road?.step, { timeout: 20_000 })
+    .toBe('closed');
+  expect(again.atPort().port).toBe(port);
+  expect(JSON.parse((await me(again, cookie)).body)).toMatchObject({ phone: 'iPhone' });
+  set(running);
+  await expect
+    .poll(async () => (await again.window.call('pocket.state')).road?.step, { timeout: 40_000 })
+    .toBe('ready');
+  expect(now().serve).toMatchObject({
+    Web: { [`${NAME}:443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } },
+  });
+  expect(JSON.parse((await me(again, cookie)).body)).toMatchObject({ phone: 'iPhone' });
+});
+
+it('leaves nothing behind while it is off, also what Tailscale could not take back then', async () => {
+  set(running);
+  const way = await (await Way.open(cleanup, { road: true })).on();
+  const { serve } = now();
+  set({ stopped: true, serve });
+  await way.window.call('pocket.turnOff');
+  expect(now().serve).toEqual(serve);
+  set({ ...running, serve });
+  await expect.poll(() => now().serve, { timeout: 40_000 }).toEqual({});
+});
+
+it('ends no phone for a request that only says it came from the internet', async () => {
+  set(running);
+  const way = await (await Way.open(cleanup, { road: true })).on();
+  const cookie = await pair(way);
+  const headers = { host: NAME, 'tailscale-funnel-request': '?1' };
+  expect((await ask(way.port, '/', { headers })).status).toBe(421);
+  await way.window.call('pocket.refresh');
+  expect(JSON.parse((await me(way, cookie)).body)).toMatchObject({ phone: 'iPhone' });
+});
+
 it('stops serving the moment its address is open to the internet, and takes itself away', async () => {
   set(running);
   const way = await (await Way.open(cleanup, { road: true })).on();
@@ -101,6 +149,6 @@ it('stops serving the moment its address is open to the internet, and takes itse
   await expect
     .poll(() => (now().serve as { Web?: unknown }).Web, { timeout: 10_000 })
     .toBe(undefined);
-  expect((await me(way, cookie)).status).toBe(421);
+  await expect.poll(async () => (await me(way, cookie)).status, { timeout: 10_000 }).toBe(421);
   expect((await way.window.call('pocket.state')).road?.step).toBe('public');
 });

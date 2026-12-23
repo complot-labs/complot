@@ -39,6 +39,7 @@ import { Box } from '../parts/Box';
 import { Head, Wide } from '../parts/bits';
 import { answerRequest, Room, settleRequest, stopTurn } from '../parts/Room';
 import { sayWhy } from '../parts/toast';
+import { visible } from '../parts/visible';
 import { useOpen } from '../road/watch';
 import { pocketStrings } from '../strings';
 import { answerQuestion, asRequest } from './AgentAsk';
@@ -304,10 +305,10 @@ function Letter({ letter }: { readonly letter: ReplyDraft }) {
     <div className="pk-card pk-card-in">
       <div className="pk-ask">
         <p className="pk-to">
-          {p.to} <b>{letter.to}</b>
+          {p.to} <b>{visible(letter.to, s)}</b>
         </p>
-        {letter.subject !== '' && <p className="pk-to">{letter.subject}</p>}
-        <blockquote>{letter.body}</blockquote>
+        {letter.subject !== '' && <p className="pk-to">{visible(letter.subject, s)}</p>}
+        <blockquote>{visible(letter.body, s)}</blockquote>
         {letter.state === 'failed' && letter.error !== null && (
           <p className="pk-why" data-tone="bad">
             {p.notSent(letter.error)}

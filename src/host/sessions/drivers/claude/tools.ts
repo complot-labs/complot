@@ -1,5 +1,6 @@
 import type { PlanStep, ToolCategory, ToolDetail } from '../../../../shared/sessions';
 import { isPageServer } from '../../../../shared/tools';
+import { lineDiff } from '../acp/diff';
 
 /**
  * How Claude Code's tools show up in a thread: category, a one-line target
@@ -145,6 +146,43 @@ export function detailOf(name: string, input: Input, cwd: string | null): ToolDe
       return { type: 'generic', input: safeJson(input), output: null };
   }
 }
+
+/**
+ * What the person is asked about, which has not happened yet: with what an edit takes away and what
+ * it puts there, as the call has them. The place in the file is not in the call, so a piece of one
+ * has no line numbers (`-0,3 +0,4`).
+ */
+export function askedOf(
+  name: string,
+  input: Input,
+  cwd: string | null,
+  everywhere: string,
+): ToolDetail | null {
+  const detail = detailOf(name, input, cwd);
+  if (detail?.type !== 'edit') return detail;
+  const { path } = detail;
+  if (name === 'Write') return { ...detail, patch: whole(path, text(input.content)) };
+  const edits: readonly Input[] = Array.isArray(input.edits) ? (input.edits as Input[]) : [input];
+  const parts: string[] = [];
+  for (const edit of edits) {
+    const patch = lineDiff(
+      path,
+      text(edit.old_string) ?? '',
+      text(edit.new_string) ?? text(edit.new_source) ?? '',
+    ).patch;
+    // One that cannot be drawn is never left out in silence: then none of it is.
+    if (patch === null) return detail;
+    const note = edit.replace_all === true ? ` ${everywhere}` : '';
+    for (const line of patch.split('\n').slice(2)) {
+      parts.push(line.replace(/^@@ -\d+(,\d+) \+\d+(,\d+) @@/, `@@ -0$1 +0$2 @@${note}`));
+    }
+  }
+  if (parts.length === 0) return detail;
+  return { ...detail, patch: [`--- a/${path}`, `+++ b/${path}`, ...parts].join('\n') };
+}
+
+const whole = (path: string, content: string | null): string | null =>
+  content === null ? null : lineDiff(path, null, content).patch;
 
 interface Hunk {
   readonly oldStart: number;

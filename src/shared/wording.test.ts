@@ -559,7 +559,7 @@ describe('an app action asking first', () => {
 
   it('shows the arguments as labelled lines, never as code', () => {
     const words = { yes: 'Yes', no: 'No' };
-    const body = 'x'.repeat(5000);
+    const body = 'x'.repeat(70_000);
     const { lines, hidden } = argumentLines(
       {
         to: ['ana@example.com', 'bo@example.com'],
@@ -584,7 +584,7 @@ describe('an app action asking first', () => {
       'Attachments',
     ]);
     expect(lines[0]?.value).toBe('ana@example.com, bo@example.com');
-    expect(lines[2]?.value).toHaveLength(4001);
+    expect(lines[2]?.value).toHaveLength(64 * 1024 + 1);
     expect(lines[2]?.value.endsWith('…')).toBe(true);
     expect(lines[3]?.value).toBe('Yes');
     expect(lines[6]?.value).toBe('a.pdf · 12');

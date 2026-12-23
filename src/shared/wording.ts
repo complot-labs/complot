@@ -1019,7 +1019,7 @@ export interface ArgumentLine {
 }
 
 const ARGUMENT_LINES = 24;
-const ARGUMENT_VALUE_LIMIT = 4000;
+const ARGUMENT_VALUE_LIMIT = 64 * 1024;
 
 function inlineValue(value: unknown, words: { yes: string; no: string }): string {
   if (value === null || value === undefined) return '';

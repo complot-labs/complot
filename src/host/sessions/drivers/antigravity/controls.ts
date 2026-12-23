@@ -51,11 +51,15 @@ export function modeIds(features: AgyFeatures): string[] {
   return modes;
 }
 
-function modeRisk(mode: string): ControlOption['risk'] {
-  if (mode === SKIP_PERMISSIONS) return 'unrestricted';
-  if (mode === DEFAULT_MODE || mode === 'plan') return 'none';
-  // accept-edits, auto, and any mode a later version adds: it runs some things without asking.
-  return 'elevated';
+/** Modes that run some things without asking, as far as the app knows them. */
+const ELEVATED_MODES: readonly string[] = ['accept-edits', 'auto'];
+
+function modeRisk(mode: string): Pick<ControlOption, 'risk' | 'riskUnknown'> {
+  if (mode === SKIP_PERMISSIONS) return { risk: 'unrestricted' };
+  if (mode === DEFAULT_MODE || mode === 'plan') return { risk: 'none' };
+  if (ELEVATED_MODES.includes(mode)) return { risk: 'elevated' };
+  // A mode a later version adds: it runs some things without asking, and which is not known.
+  return { risk: 'elevated', riskUnknown: true };
 }
 
 export function resolveValues(
@@ -166,7 +170,7 @@ export function buildControls(
           : mode === SKIP_PERMISSIONS
             ? (features?.skipPermissions ?? null)
             : null,
-        { risk: modeRisk(mode), unavailable: catalog?.unavailable[mode] ?? null },
+        { ...modeRisk(mode), unavailable: catalog?.unavailable[mode] ?? null },
       ),
     ),
     value: resolved[CONTROL.permissionMode] ?? DEFAULT_MODE,

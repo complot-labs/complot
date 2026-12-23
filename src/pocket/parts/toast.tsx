@@ -1,5 +1,7 @@
+import { currentStrings } from '../../renderer/lib/i18n';
 import { createStore, useStore } from '../../renderer/lib/store';
 import { Icon } from '../../renderer/ui/Icon';
+import { pocketStrings } from '../strings';
 
 interface Said {
   readonly text: string;
@@ -16,9 +18,22 @@ export function say(text: string, tone: Said['tone'] = 'ok'): void {
   timer = setTimeout(() => said.set(null), tone === 'ok' ? 2200 : 5000);
 }
 
-/** For a `catch`: the reason, in the words it came with. */
+/** What the door refuses in its own name is said in the page's language. */
+function refusal(error: unknown): string | null {
+  const s = currentStrings(pocketStrings);
+  switch ((error as { code?: unknown } | null)?.code) {
+    case 'pocket.not_known':
+      return s.notKnownYet;
+    case 'pocket.unrestricted':
+      return s.onlyThere;
+    default:
+      return null;
+  }
+}
+
+/** For a `catch`: the reason, in the words it came with where it is not the door's own. */
 export function sayWhy(error: unknown): undefined {
-  say(error instanceof Error ? error.message : String(error), 'error');
+  say(refusal(error) ?? (error instanceof Error ? error.message : String(error)), 'error');
   return undefined;
 }
 

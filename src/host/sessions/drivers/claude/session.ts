@@ -34,7 +34,7 @@ import { ClaudeMapper } from './mapper';
 import type { OwnSetup } from './own-setup';
 import { killTree, toolEnvironment } from './process';
 import type { ClaudeStrings } from './strings';
-import { detailOf, planRequest, titleOf } from './tools';
+import { askedOf, planRequest, titleOf } from './tools';
 
 /** The part of the SDK's query handle the driver uses; fixtures implement the same. */
 export interface QueryLike extends AsyncIterable<SDKMessage> {
@@ -487,7 +487,7 @@ export class ClaudeSession implements DriverSession {
           ? plan.body === null
             ? null
             : { type: 'generic', input: plan.body, output: null }
-          : detailOf(name, input, this.#o.cwd),
+          : askedOf(name, input, this.#o.cwd, strings.everywhere),
       questions: [],
       choices,
       state: 'pending',

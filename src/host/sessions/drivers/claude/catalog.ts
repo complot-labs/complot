@@ -123,7 +123,13 @@ export function modeName(catalog: Catalog | null, mode: string): string {
   return mode === 'default' ? carefulMode(catalog) : mode;
 }
 
-const MODE_RISK: Record<string, ControlOption['risk']> = {
+/** Every mode the app knows; one a later version adds is not here, and its risk is not known. */
+const MODE_RISK: Readonly<Record<string, ControlOption['risk']>> = {
+  manual: 'none',
+  default: 'none',
+  plan: 'none',
+  // Refuses what was not allowed beforehand.
+  dontAsk: 'none',
   acceptEdits: 'elevated',
   auto: 'elevated',
   bypassPermissions: 'unrestricted',
@@ -132,13 +138,14 @@ const MODE_RISK: Record<string, ControlOption['risk']> = {
 function option(
   id: string,
   label: string,
-  extra: Partial<Pick<ControlOption, 'hint' | 'risk' | 'unavailable'>> = {},
+  extra: Partial<Pick<ControlOption, 'hint' | 'risk' | 'riskUnknown' | 'unavailable'>> = {},
 ): ControlOption {
   return {
     id,
     label,
     hint: extra.hint ?? null,
     risk: extra.risk ?? 'none',
+    ...(extra.riskUnknown === true ? { riskUnknown: true } : {}),
     group: null,
     unavailable: extra.unavailable ?? null,
   };
@@ -201,7 +208,11 @@ export function controlsFor(
       if (settings.autoDisabled) unavailable = strings.autoOff;
       else if (model !== undefined && !model.supportsAuto) unavailable = strings.autoModel;
     }
-    return option(mode, mode, { risk: MODE_RISK[mode] ?? 'none', unavailable });
+    const risk = Object.hasOwn(MODE_RISK, mode) ? MODE_RISK[mode] : undefined;
+    return option(mode, mode, {
+      ...(risk === undefined ? { riskUnknown: true } : { risk }),
+      unavailable,
+    });
   });
   const requested = options.find((entry) => entry.id === values.permissionMode);
   controls.push({

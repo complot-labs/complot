@@ -45,7 +45,7 @@ import { CLOSED, PhoneLine } from './line';
 import { type Listener, Notices } from './notices';
 import { Pages } from './pages';
 import { newSigner, Pusher, type Signer, subscriptionOf } from './push';
-import type { Road, Served } from './road';
+import type { Road } from './road';
 import type { PocketStore } from './store';
 import { type FileName, type PhoneSide, Visit } from './visit';
 import { wordsOf } from './words';
@@ -69,6 +69,8 @@ const LOOK: Readonly<Record<keyof PocketLook, SettingKey>> = {
 const KEY_MS = 60_000;
 /** Tailscale is away for now; what was made there still stands. */
 const AWAY: ReadonlySet<PocketStep> = new Set(['closed', 'otherUser', 'signIn', 'start', 'failed']);
+/** How often one code may be opened while its question waits. */
+const OPENED = 5;
 /** Codes of one box that work at once. */
 const CODES = 3;
 /** Sockets of one phone at once: its page, its icon, and one on its way out. */
@@ -85,6 +87,14 @@ const NAMED_MS = 8000;
 /** The road is looked at again this often while the person is on a page of Tailscale's. */
 const FOLLOW_MS = 3000;
 const FOLLOW_LIMIT_MS = 15 * 60_000;
+
+/** Taking the address back at a quit: main ends the host after eight seconds. */
+const QUIT_MS = 4000;
+/** While Tailscale is away it is looked at again after this, then after twice as long each time. */
+const TEND_MS = 5000;
+const TEND_MAX_MS = 2 * 60_000;
+/** A request that says it came from the internet has the road read, this often at most. */
+const EXPOSED_MS = 30_000;
 
 /** The first visit to a new address makes its certificate; the person waits for part of it. */
 const VISIT_MS = 60_000;
@@ -126,10 +136,10 @@ interface Invite {
 
 interface Asking {
   readonly ask: PocketAsk;
-  /** The code it came with, and where on the private network from. */
+  /** The code it came with, and how many times it was opened by now. */
   readonly codeHash: string;
-  readonly from: string;
-  ticketHash: string;
+  readonly opened: number;
+  readonly ticketHash: string;
   /** The code's own end: the question goes with it. */
   readonly until: number;
   answer: 'waiting' | 'yes' | 'no';
@@ -175,6 +185,8 @@ export class PocketService implements Behind {
   /** Those that have it, until their key is seen in use. */
   readonly #answered = new Set<Asking>();
   #follow: ReturnType<typeof setTimeout> | undefined;
+  #tending: ReturnType<typeof setTimeout> | undefined;
+  #exposedAt = Number.NEGATIVE_INFINITY;
   #pusher: Promise<Pusher> | null = null;
   #signer: Promise<Signer> | null = null;
   #turn: Promise<unknown> = Promise.resolve();
@@ -229,10 +241,31 @@ export class PocketService implements Behind {
     const { store } = this.#o;
     store.forgetIdle(this.#now() - POCKET_LIMITS.idleMs);
     if (store.kept('on') === '1') void this.#one(() => this.#open()).catch(() => undefined);
-    else if (store.kept('served') !== null && this.#o.address === undefined) {
-      // Turned off while Tailscale was closed: what was made there goes now.
-      void this.#one(() => this.#o.road.off()).catch(() => undefined);
-    }
+    // Turned off while Tailscale was closed, or left by a crash: what was made there goes now.
+    else this.#tend(0);
+  }
+
+  /**
+   * Looks by itself while something is left to do that waits on Tailscale: it was away as the app
+   * began, or what was made there could not be taken back yet. Less and less often, and not at all
+   * once it is done.
+   */
+  #tend(turn: number): void {
+    clearTimeout(this.#tending);
+    this.#tending = undefined;
+    if (this.#stopped || this.#o.address !== undefined) return;
+    const { store } = this.#o;
+    const on = (): boolean => store.kept('on') === '1';
+    const left = on()
+      ? this.#road !== null && AWAY.has(this.#road.step)
+      : store.kept('served') !== null;
+    if (!left) return;
+    const pause = on() || turn > 0 ? Math.min(TEND_MS * 2 ** turn, TEND_MAX_MS) : 0;
+    this.#tending = setTimeout(() => {
+      const work = this.#one(() => (on() ? this.#open() : this.#o.road.off()));
+      void work.catch(() => undefined).then(() => this.#tend(turn + 1));
+    }, pause);
+    this.#tending.unref();
   }
 
   async stop(): Promise<void> {
@@ -242,7 +275,14 @@ export class PocketService implements Behind {
     if (this.#asking !== null) this.#end(this.#asking);
     for (const asking of [...this.#answered]) clearTimeout(asking.timer);
     this.#notices.stop();
-    // What was made in Tailscale stays: the address leads here again when the app is back.
+    clearTimeout(this.#tending);
+    this.#endLines(CLOSED.off);
+    // While the door still holds its port, answering nobody: were it let go first, whoever took it
+    // would be served to the phone, over the same address, until the app is back.
+    if (this.#o.address === undefined) {
+      const limit = new Promise((done) => setTimeout(done, QUIT_MS).unref());
+      await Promise.race([this.#o.road.end().catch(() => undefined), limit]);
+    }
     await this.#close();
   }
 
@@ -277,14 +317,17 @@ export class PocketService implements Behind {
       this.#o.store.keep('on', null);
       clearTimeout(this.#follow);
       this.#forgetInvite();
-      await this.#close();
+      this.#endLines(CLOSED.off);
       this.#road = null;
       this.#changed();
+      // The address first, while the door still holds its port and answers nobody.
       if (this.#o.address === undefined) {
         await this.#o.road.off().catch((error) => {
           this.#o.log.warn('the phone’s address was not taken back', { error: String(error) });
         });
       }
+      await this.#close();
+      this.#tend(1);
       return this.state();
     });
   }
@@ -407,28 +450,30 @@ export class PocketService implements Behind {
     };
   }
 
-  pair(code: string, name: string, kind: PocketPhoneKind, from: string): Pairing | null {
+  pair(code: string, name: string, kind: PocketPhoneKind): Pairing | null {
     const now = this.#now();
     const hash = hashOf(code);
     const ticket = newKey();
     const waits = this.#asking;
+    let invite = this.#invites.find((one) => sameHash(hash, one.hash));
+    let opened = 1;
     if (waits !== null) {
-      // The same phone opened its code twice (a page read again): it goes on with its question.
-      const again =
-        sameHash(hash, waits.codeHash) && !elsewhere(waits.from, from) && waits.ask.kind === kind;
-      if (!again || now > waits.until) return null;
-      waits.ticketHash = hashOf(ticket);
-      for (const tell of [...waits.heard]) tell();
-      return { ticket, number: waits.ask.number };
+      // The code of the phone that waits, opened again: by the same one (a page read twice), or by
+      // someone who saw the QR. Nothing tells them apart for sure, so it is a new question with a
+      // new number: an Allow on its way finds the old one gone, and who had it hears no.
+      if (!sameHash(hash, waits.codeHash) || now > waits.until || waits.opened >= OPENED)
+        return null;
+      invite = { hash, until: waits.until };
+      opened = waits.opened + 1;
+      this.#end(waits);
     }
-    const invite = this.#invites.find((one) => sameHash(hash, one.hash));
     if (invite === undefined || now > invite.until) return null;
     this.#invites = [];
     const ask: PocketAsk = { id: newId(), name, kind, number: newNumber() };
     const asking: Asking = {
       ask,
       codeHash: hash,
-      from,
+      opened,
       ticketHash: hashOf(ticket),
       until: invite.until,
       answer: 'waiting',
@@ -460,8 +505,6 @@ export class PocketService implements Behind {
         signal.addEventListener('abort', done);
       });
     }
-    // Another page of the same phone took the question over.
-    if (!sameHash(hash, asking.ticketHash)) return null;
     if (this.#asking === asking) return { state: 'asking' };
     if (!this.#answered.has(asking)) return null;
     if (asking.answer !== 'yes' || asking.phoneId === null) {
@@ -595,21 +638,13 @@ export class PocketService implements Behind {
     this.#changed();
   }
 
-  /** Too many wrong codes: someone tries. The code on the screen no longer works. */
-  spent(): void {
-    if (this.#invites.length === 0) return;
-    this.#o.log.warn('too many wrong codes; the QR no longer works');
-    this.#invites = [];
-  }
-
   exposed(): void {
-    if (this.#road?.step === 'public') return;
-    this.#o.log.warn('the phone’s address is open to the internet; nothing is served');
-    this.#road = { step: 'public', detail: null, address: null };
-    this.#endLines(CLOSED.off);
-    this.#changed();
-    // Read again: what was made there is taken back while it is public.
-    if (this.#o.address === undefined) void this.refresh().catch(() => undefined);
+    // Only a word in a request, which any program of this computer can write: the road itself is
+    // read, and what it says counts (`#open` ends the phones when it is so).
+    if (this.#o.address !== undefined || this.#now() - this.#exposedAt < EXPOSED_MS) return;
+    this.#exposedAt = this.#now();
+    this.#o.log.warn('a request said that it came from the internet');
+    void this.refresh().catch(() => undefined);
   }
 
   // -------------------------------------------------------- what is told on
@@ -701,22 +736,25 @@ export class PocketService implements Behind {
       this.#road = { step: 'ready', detail: null, address: this.#o.address };
     } else {
       this.#road = await this.#o.road.look(Number(store.kept('port')));
+      // Known again from the start the next time, before Tailscale itself is up.
+      if (this.#road.address !== null) store.keep('address', this.#road.address);
       await this.#visit(this.#road.address);
     }
     if (before !== null && this.#address() !== before) this.#endLines(CLOSED.off);
     this.#changed();
+    if (this.#tending === undefined || !AWAY.has(this.#road.step)) this.#tend(0);
   }
 
   /**
-   * Where the door is asked at. What was made in Tailscale stays there while its program is closed,
-   * signed out or not up yet (both start with the computer), so a phone is served the moment it
-   * is back; not where the address turned out to be open to everyone, or someone else's.
+   * Where the door is asked at. What was made in Tailscale stays there while its program is closed
+   * or signed out, so a phone is served the moment it is back; not where the address turned out to be open to everyone, or someone else's.
    */
   #address(): string | null {
+    if (this.#stopped || this.#o.store.kept('on') !== '1') return null;
     if (this.#o.address !== undefined && this.#road?.step !== 'public') return this.#o.address;
     const step = this.#road?.step ?? 'closed';
     if (step === 'ready') return this.#road?.address ?? null;
-    return AWAY.has(step) ? this.#lastAddress() : null;
+    return AWAY.has(step) ? this.#o.store.kept('address') : null;
   }
 
   /**
@@ -948,14 +986,5 @@ export class PocketService implements Behind {
       notification: { title, body, tag, navigate, silent: false, mutable: true },
       notice,
     });
-  }
-
-  #lastAddress(): string | null {
-    try {
-      const { host, https } = JSON.parse(this.#o.store.kept('served') ?? '') as Served;
-      return `https://${host}${https === 443 ? '' : `:${https}`}`;
-    } catch {
-      return null;
-    }
   }
 }

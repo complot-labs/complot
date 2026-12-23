@@ -252,6 +252,9 @@ function summaryOf(args: readonly string[], said: Said): unknown {
   return scrubbed(words);
 }
 
+/** Whether `serve status --json` answered at all; `null` is how it says that nothing is served. */
+const answered = (out: string): boolean => out.trim() === 'null' || parsed(out) !== null;
+
 /** Whether what was made still stands, whatever else is served beside it since. */
 function leadsHere(out: string, served: Served): boolean {
   const web = object(object(parsed(out)?.Web)[`${served.host}:${served.https}`]);
@@ -279,6 +282,8 @@ export class Road {
   /** What would be served, while the network does not allow it yet. */
   #wanted: { readonly host: string; readonly target: string } | null = null;
   #turn: Promise<unknown> = Promise.resolve();
+  /** The app quits: what runs is cut short, and nothing is served any more. */
+  readonly #ending = new AbortController();
 
   constructor(options: RoadOptions) {
     this.#o = options;
@@ -332,6 +337,8 @@ export class Road {
       await this.#takeBack();
       config = (await this.#run(['serve', 'status', '--json'])).out;
     }
+    // Not known what stands there: serving would take the place of something of the person's.
+    if (!answered(config)) return at('failed');
     const there = PORTS.map((https) => ({ https, is: readServed(config, host, https, target) }));
     const ours = there.find(({ is }) => is === 'ours');
     if (ours !== undefined) {
@@ -350,6 +357,7 @@ export class Road {
       detail,
       address: null,
     });
+    if (this.#ending.signal.aborted) return failed('failed', null);
     // Kept first: were the app to end in the middle, it is still known whose it is.
     this.#o.keepServed({ host, https, target });
     const said = await this.#run(['serve', '--bg', '--yes', `--https=${https}`, target], {
@@ -430,12 +438,18 @@ export class Road {
     return this.#one(() => this.#takeBack());
   }
 
+  /** The app quits: whatever runs is ended, and what was made is taken back at once. */
+  end(): Promise<void> {
+    this.#ending.abort();
+    return this.off();
+  }
+
   async #takeBack(): Promise<void> {
     const served = this.#o.served();
     if (served === null || !this.#o.found()) return;
     const { https } = served;
     const config = (await this.#run(['serve', 'status', '--json'])).out;
-    if (parsed(config) === null) {
+    if (!answered(config)) {
       // It is closed now: what was made still stands there, and is taken back another time.
       this.#o.log.warn('the phone’s address is taken back once Tailscale answers');
       return;
@@ -463,7 +477,13 @@ export class Road {
   /** Runs it, and writes down what it answered: whose computer or network it is stays out. */
   async #run(args: readonly string[], options?: Partial<RunOptions>): Promise<Said> {
     const from = performance.now();
-    const said = await this.#o.run(args, { limitMs: 20_000, ...options });
+    const ending = this.#ending.signal;
+    const said = await this.#o.run(args, {
+      limitMs: 20_000,
+      // What takes it back runs once it ends, and is not cut.
+      ...(ending.aborted ? {} : { signal: ending }),
+      ...options,
+    });
     this.#o.log.info('tailscale answered', {
       asked: scrubbed(args.join(' ')),
       code: said.code,
