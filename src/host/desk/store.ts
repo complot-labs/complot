@@ -45,6 +45,10 @@ export const deskMigrations: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    name: 'desk-hidden',
+    up: 'ALTER TABLE desk_terminals ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;',
+  },
 ];
 
 /** A terminal as it is remembered: what brings it back, never what was said in it. */
@@ -72,6 +76,8 @@ export interface Kept {
   running: boolean;
   /** It was in the middle of a turn when that was last written. */
   atWork: boolean;
+  /** Off the screen until the person asks for it. */
+  hidden: boolean;
   readonly createdAt: number;
   activeAt: number;
   closedAt: number | null;
@@ -93,6 +99,7 @@ interface Row {
   unread: number;
   running: number;
   at_work: number;
+  hidden: number;
   created_at: number;
   active_at: number;
   closed_at: number | null;
@@ -116,6 +123,7 @@ function toKept(row: Row): Kept | null {
     unread: row.unread === 1,
     running: row.running === 1,
     atWork: row.at_work === 1,
+    hidden: row.hidden === 1,
     createdAt: row.created_at,
     activeAt: row.active_at,
     closedAt: row.closed_at,
@@ -141,14 +149,15 @@ export class DeskStore {
     this.#db
       .prepare(
         `INSERT INTO desk_terminals (id, project_id, tool, name, topic, cwd, own_copy, branch, base_ref,
-           conversation, said, thread_id, unread, running, at_work, created_at,
-           active_at, closed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           conversation, said, thread_id, unread, running, at_work, hidden,
+           created_at, active_at, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, topic = excluded.topic,
            cwd = excluded.cwd, own_copy = excluded.own_copy, branch = excluded.branch,
            base_ref = excluded.base_ref, conversation = excluded.conversation,
            said = excluded.said, thread_id = excluded.thread_id, unread = excluded.unread,
            running = excluded.running, at_work = excluded.at_work,
+           hidden = excluded.hidden,
            active_at = excluded.active_at, closed_at = excluded.closed_at`,
       )
       .run(
@@ -167,6 +176,7 @@ export class DeskStore {
         kept.unread ? 1 : 0,
         kept.running ? 1 : 0,
         kept.atWork ? 1 : 0,
+        kept.hidden ? 1 : 0,
         kept.createdAt,
         kept.activeAt,
         kept.closedAt,

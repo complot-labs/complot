@@ -1,4 +1,4 @@
-import type { DeskTerminal, DeskTool } from '../../../shared/desk';
+import { DESK_ALL, type DeskTerminal, type DeskTool } from '../../../shared/desk';
 import type { Project } from '../../../shared/projects';
 import { orderedProjects } from '../code/derive';
 
@@ -26,6 +26,15 @@ export function groupTerminals(
     terminals: byProject.get(project.id) ?? [],
   }));
 }
+
+/** The hidden ones of a project, or of all of them (`DESK_ALL`), the oldest first. */
+export const hiddenIn = (terminals: Iterable<DeskTerminal>, place: string): DeskTerminal[] =>
+  [...terminals]
+    .filter(
+      (terminal) =>
+        terminal.hidden === true && (place === DESK_ALL || terminal.projectId === place),
+    )
+    .sort((a, b) => a.createdAt - b.createdAt);
 
 export type DeskHit =
   | { readonly kind: 'terminal'; readonly terminal: DeskTerminal; readonly project: Project | null }

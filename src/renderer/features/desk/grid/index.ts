@@ -1,4 +1,5 @@
 export { DeskGrid } from './DeskGrid';
+export { cleanSpots, hideLeaf, renameSpots, type Screen, showLeaf } from './hidden';
 export { gridHasKeys } from './keys';
 export {
   allLeaves,

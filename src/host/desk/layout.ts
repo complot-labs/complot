@@ -1,4 +1,10 @@
-import { DESK_LIMITS, type DeskLayout, type DeskPage, type DeskTree } from '../../shared/desk';
+import {
+  DESK_LIMITS,
+  type DeskLayout,
+  type DeskPage,
+  type DeskSpot,
+  type DeskTree,
+} from '../../shared/desk';
 import { RpcError } from '../../shared/rpc/errors';
 import * as v from '../files/validate';
 
@@ -11,22 +17,28 @@ import * as v from '../files/validate';
 const MAX_LEAF = 300;
 /** Splits inside splits: with twelve leaves there is no deeper tree that says anything. */
 const MAX_DEPTH = 16;
+/** A page with every one that was ever hidden from it. */
+const MAX_SPOT = DESK_LIMITS.terminals + DESK_LIMITS.leaves;
 
 const bad = (message: string): never => {
   throw new RpcError('invalid_params', message);
 };
 
-function parseTree(value: unknown, depth: number, leaves: { count: number }): DeskTree {
+function parseTree(
+  value: unknown,
+  depth: number,
+  leaves: { count: number; readonly most: number },
+): DeskTree {
   if (typeof value === 'string') {
     leaves.count++;
-    if (leaves.count > DESK_LIMITS.leaves) bad('a page holds too many terminals');
+    if (leaves.count > leaves.most) bad('a page holds too many terminals');
     return v.nonEmpty(value, 'leaf', MAX_LEAF);
   }
   if (depth > MAX_DEPTH) return bad('the page is split too many times');
   const split = v.record(value, 'tree');
   const dir = v.oneOf(split.dir, 'dir', ['row', 'col'] as const);
   const { kids, sizes } = split;
-  if (!Array.isArray(kids) || kids.length === 0 || kids.length > DESK_LIMITS.leaves) {
+  if (!Array.isArray(kids) || kids.length === 0 || kids.length > leaves.most) {
     return bad('kids must be a list of parts');
   }
   if (!Array.isArray(sizes) || sizes.length !== kids.length) {
@@ -54,12 +66,32 @@ export function parseLayout(value: unknown): DeskLayout {
       const page = v.record(raw, 'page');
       const focus = page.focus ?? null;
       return {
-        tree: parseTree(page.tree, 0, { count: 0 }),
+        tree: parseTree(page.tree, 0, { count: 0, most: DESK_LIMITS.leaves }),
         auto: v.bool(page.auto, 'auto'),
         focus: focus === null ? null : v.str(focus, 'focus', MAX_LEAF),
       };
     }),
     at: v.int(layout.at, 'at', 0, DESK_LIMITS.pages),
+    ...parseHidden(layout.hidden),
+  };
+}
+
+function parseHidden(value: unknown): Pick<DeskLayout, 'hidden'> {
+  if (value === undefined) return {};
+  if (!Array.isArray(value) || value.length > DESK_LIMITS.terminals) {
+    return bad(`hidden must list at most ${DESK_LIMITS.terminals}`);
+  }
+  return {
+    hidden: value.map((raw): DeskSpot => {
+      const spot = v.record(raw, 'hidden');
+      return {
+        leaf: v.nonEmpty(spot.leaf, 'leaf', MAX_LEAF),
+        tree: parseTree(spot.tree, 0, { count: 0, most: MAX_SPOT }),
+        left: spot.left === null ? null : parseTree(spot.left, 0, { count: 0, most: MAX_SPOT }),
+        auto: v.bool(spot.auto, 'auto'),
+        at: v.int(spot.at, 'at', 0, DESK_LIMITS.pages),
+      };
+    }),
   };
 }
 
@@ -86,8 +118,12 @@ export function pruneTree(tree: DeskTree, there: (leaf: string) => boolean): Des
     : { dir: tree.dir, kids, sizes };
 }
 
-/** A layout without the leaves that are gone, and without a leaf twice (the first one stays). */
+/**
+ * A layout without the leaves that are gone, and without a leaf twice (the first one stays). Of
+ * where the hidden ones stood, what has gone from their pages goes as they are shown.
+ */
 export function cleanLayout(layout: DeskLayout, there: (leaf: string) => boolean): DeskLayout {
+  const hidden = (layout.hidden ?? []).filter((spot) => there(spot.leaf));
   const seen = new Set<string>();
   const once = (leaf: string): boolean => {
     if (seen.has(leaf) || !there(leaf)) return false;
@@ -104,5 +140,9 @@ export function cleanLayout(layout: DeskLayout, there: (leaf: string) => boolean
     const focus = page.focus !== null && leaves.includes(page.focus) ? page.focus : null;
     pages.push({ tree, auto: page.auto, focus: focus ?? leaves[0] ?? null });
   });
-  return { pages, at: Math.min(at, Math.max(0, pages.length - 1)) };
+  return {
+    pages,
+    at: Math.min(at, Math.max(0, pages.length - 1)),
+    ...(hidden.length === 0 ? {} : { hidden }),
+  };
 }

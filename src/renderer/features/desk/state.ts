@@ -8,6 +8,7 @@ import {
   DESK_ALL,
   type DeskEarlier,
   type DeskLayout,
+  type DeskSpot,
   type DeskTerminal,
   type DeskTool,
   type DeskToolId,
@@ -19,6 +20,7 @@ import { host } from '../../lib/host';
 import { createStore, useStore } from '../../lib/store';
 import { forgetTerminal } from '../terminal/kept';
 import { dropEarly, moveEarly } from './early';
+import { cleanSpots, hideLeaf, renameSpots, type Screen, showLeaf } from './grid/hidden';
 import {
   allLeaves,
   cleanLayout,
@@ -63,6 +65,8 @@ export interface DeskData {
   readonly blanks: ReadonlyMap<string, Blank>;
   /** By place: a project's id, or `DESK_ALL`. Absent: not read yet. */
   readonly layouts: ReadonlyMap<string, DeskLayout>;
+  /** By place: where its hidden terminals stood. */
+  readonly spots: ReadonlyMap<string, readonly DeskSpot[]>;
   /** The session whose last screen a terminal still shows: its program ended while it was here. */
   readonly ended: ReadonlyMap<string, string>;
 }
@@ -73,6 +77,7 @@ const EMPTY: DeskData = {
   terminals: new Map(),
   blanks: new Map(),
   layouts: new Map(),
+  spots: new Map(),
   ended: new Map(),
 };
 
@@ -135,23 +140,26 @@ let held = 0;
 const loading = new Map<string, Promise<void>>();
 const saved = new Map<string, string>();
 
-/** A layout as it is kept: no empty places, and every terminal by its own id. */
-export function toStored(layout: DeskLayout): DeskLayout {
+const NONE: readonly DeskSpot[] = [];
+
+/** A layout as it is kept: no empty places, every terminal by its own id, and where the hidden stood. */
+export function toStored(layout: DeskLayout, spots: readonly DeskSpot[] = NONE): DeskLayout {
   let next = layout;
   for (const leaf of allLeaves(layout)) {
     const id = terminalOf.get(leaf);
     if (id !== undefined) next = replaceLeaf(next, leaf, id);
     else if (leaf.startsWith(BLANK)) next = takeLeaf(next, leaf);
   }
-  return next;
+  return spots.length === 0 ? next : { ...next, hidden: renameSpots(spots, idOf) };
 }
 
 function save(place: string): void {
   clearTimeout(timers.get(place));
   timers.delete(place);
-  const layout = deskData.get().layouts.get(place);
+  const { layouts, spots } = deskData.get();
+  const layout = layouts.get(place);
   if (layout === undefined) return;
-  const stored = toStored(layout);
+  const stored = toStored(layout, spots.get(place));
   const text = JSON.stringify(stored);
   if (saved.get(place) === text) return;
   saved.set(place, text);
@@ -166,10 +174,18 @@ export function flushLayouts(): void {
   for (const place of [...timers.keys()]) save(place);
 }
 
-function putLayout(place: string, layout: DeskLayout): void {
-  const { layouts } = deskData.get();
-  if (layouts.get(place) === layout) return;
-  patch({ layouts: withEntry(layouts, place, layout) });
+const spotsOf = (place: string): readonly DeskSpot[] => deskData.get().spots.get(place) ?? NONE;
+
+const putLayout = (place: string, layout: DeskLayout): void =>
+  putScreen(place, { layout, spots: spotsOf(place) });
+
+function putScreen(place: string, { layout, spots: own }: Screen): void {
+  const { layouts, spots } = deskData.get();
+  if (layouts.get(place) === layout && spotsOf(place) === own) return;
+  patch({
+    layouts: withEntry(layouts, place, layout),
+    spots: withEntry(spots, place, own.length === 0 ? undefined : own),
+  });
   clearTimeout(timers.get(place));
   timers.set(
     place,
@@ -190,7 +206,8 @@ export function changeLayout(place: string, how: (layout: DeskLayout) => DeskLay
 export function takeLayout(place: string, next: DeskLayout): void {
   const data = deskData.get();
   if (!data.layouts.has(place)) return;
-  putLayout(place, held > 0 ? next : settled(next, place, data));
+  if (held > 0) putLayout(place, next);
+  else putScreen(place, settled(next, place, data));
 }
 
 const belongs = (terminal: DeskTerminal, place: string): boolean =>
@@ -203,25 +220,49 @@ function putQuietly(layout: DeskLayout, leaf: string): DeskLayout {
   return keys === null ? next : focusLeaf(next, keys);
 }
 
-/** A layout with every terminal of its place in it, and nothing that is gone. */
-export function settled(layout: DeskLayout, place: string, data: DeskData): DeskLayout {
-  let next = cleanLayout(layout, (leaf) => {
-    if (isTabLeaf(leaf) || readPhoneLeaf(leaf) !== null || data.blanks.has(leaf)) return true;
+/** The same for one that was hidden, where it stood. */
+function showQuietly(screen: Screen, leaf: string): Screen {
+  const keys = focusOf(screen.layout);
+  const next = showLeaf(screen, leaf);
+  return keys === null ? next : { ...next, layout: focusLeaf(next.layout, keys) };
+}
+
+/**
+ * A screen with every terminal of its place in it but the hidden ones, and nothing that is gone.
+ */
+export function settled(layout: DeskLayout, place: string, data: DeskData): Screen {
+  const own = (leaf: string): DeskTerminal | undefined => {
     const terminal = data.terminals.get(idOf(leaf));
-    return terminal !== undefined && belongs(terminal, place);
-  });
-  const there = new Set(allLeaves(next).map(idOf));
+    return terminal !== undefined && belongs(terminal, place) ? terminal : undefined;
+  };
+  const known = (leaf: string): boolean =>
+    isTabLeaf(leaf) ||
+    readPhoneLeaf(leaf) !== null ||
+    data.blanks.has(leaf) ||
+    own(leaf) !== undefined;
+  const isHidden = (leaf: string): boolean => own(leaf)?.hidden === true;
+  let screen: Screen = {
+    layout: cleanLayout(layout, known),
+    spots: data.spots.get(place) ?? NONE,
+  };
+  for (const leaf of allLeaves(screen.layout)) if (isHidden(leaf)) screen = hideLeaf(screen, leaf);
+  const there = new Set(allLeaves(screen.layout).map(idOf));
   for (const terminal of data.terminals.values()) {
-    if (belongs(terminal, place) && !there.has(terminal.id)) next = putQuietly(next, terminal.id);
+    if (!belongs(terminal, place) || terminal.hidden === true || there.has(terminal.id)) continue;
+    const spot = screen.spots.find((one) => idOf(one.leaf) === terminal.id);
+    screen =
+      spot === undefined
+        ? { ...screen, layout: putQuietly(screen.layout, terminal.id) }
+        : showQuietly(screen, spot.leaf);
   }
-  return next;
+  return { ...screen, spots: cleanSpots(screen.spots, isHidden, known) };
 }
 
 /** Every layout that was read, with what came and went. */
 function settle(): void {
   if (held > 0) return;
   const data = deskData.get();
-  for (const [place, layout] of data.layouts) putLayout(place, settled(layout, place, data));
+  for (const [place, layout] of data.layouts) putScreen(place, settled(layout, place, data));
 }
 
 /** Reads the layout of a place, once. Resolves when it is in the store. */
@@ -240,11 +281,13 @@ export function loadLayout(place: string): Promise<void> {
         loading.delete(place);
         const data = deskData.get();
         if (data.layouts.has(place)) return;
-        const layout = settled(stored ?? NO_LAYOUT, place, data);
-        saved.set(place, JSON.stringify(toStored(stored ?? NO_LAYOUT)));
-        putLayout(place, layout);
+        const { hidden = NONE, ...plain } = stored ?? NO_LAYOUT;
+        const spots = withEntry(data.spots, place, hidden.length === 0 ? undefined : hidden);
+        saved.set(place, JSON.stringify(toStored(plain, hidden)));
+        const screen = settled(plain, place, { ...data, spots });
+        putScreen(place, screen);
         // Read as it was kept: nothing to save.
-        if (layout === stored) {
+        if (screen.layout === plain && screen.spots === hidden) {
           clearTimeout(timers.get(place));
           timers.delete(place);
         }
@@ -375,10 +418,12 @@ export function showTerminal(id: string, change: Partial<DeskTerminal>): void {
 }
 
 /** The host's word on a terminal, from an answer or an event. */
-export function putTerminal(terminal: DeskTerminal): void {
-  if (leaving.has(terminal.id)) return;
+export function putTerminal(told: DeskTerminal): void {
+  if (leaving.has(told.id)) return;
   const { terminals, ended } = deskData.get();
-  const before = terminals.get(terminal.id);
+  const before = terminals.get(told.id);
+  const own = asked.get(told.id);
+  const terminal = own === undefined ? told : { ...told, hidden: own.hidden };
   let last = ended;
   if (terminal.terminalId !== null) {
     // Another session took over (woken, or a tool after its installer): the old screen goes.
@@ -391,7 +436,58 @@ export function putTerminal(terminal: DeskTerminal): void {
     last = withEntry(ended, terminal.id, before.terminalId);
   }
   patch({ terminals: withEntry(terminals, terminal.id, terminal), ended: last });
-  if (before === undefined || before.projectId !== terminal.projectId) settle();
+  const moved =
+    before === undefined ||
+    before.projectId !== terminal.projectId ||
+    (before.hidden === true) !== (terminal.hidden === true);
+  if (moved) settle();
+}
+
+/** What the person hid or showed a moment ago: it holds until the host has said it too. */
+const asked = new Map<string, { readonly hidden: boolean }>();
+
+/**
+ * Takes a terminal off every screen, or puts it back where it stood on each, at once. The page on
+ * screen and the keys stay. Rejects, with everything as it was, when the host refuses.
+ */
+export async function setHidden(id: string, hidden: boolean): Promise<void> {
+  const before = deskData.get().terminals.get(id);
+  if (before === undefined || (before.hidden === true) === hidden) return;
+  const mine = { hidden };
+  asked.set(id, mine);
+  showTerminal(id, { hidden });
+  applyHidden(id, hidden);
+  try {
+    const terminal = await host.call('desk.hide', { id, hidden });
+    if (asked.get(id) !== mine) return;
+    asked.delete(id);
+    putTerminal(terminal);
+  } catch (error) {
+    if (asked.get(id) === mine) {
+      asked.delete(id);
+      showTerminal(id, { hidden: !hidden });
+      applyHidden(id, !hidden);
+    }
+    throw error;
+  }
+}
+
+/** On the screens that were read; also while a place is on its way to its terminal. */
+function applyHidden(id: string, hidden: boolean): void {
+  const { layouts, terminals } = deskData.get();
+  const terminal = terminals.get(id);
+  if (terminal === undefined) return;
+  for (const [place, layout] of layouts) {
+    if (!belongs(terminal, place)) continue;
+    const screen: Screen = { layout, spots: spotsOf(place) };
+    const leaf = leafOf(layout, id);
+    if (hidden) {
+      if (leaf !== null) putScreen(place, hideLeaf(screen, leaf));
+    } else if (leaf === null) {
+      const spot = screen.spots.find((one) => idOf(one.leaf) === id);
+      putScreen(place, showQuietly(screen, spot?.leaf ?? id));
+    }
+  }
 }
 
 /**
@@ -474,7 +570,8 @@ export function followDesk(): void {
     clearTimeout(timers.get(id));
     timers.delete(id);
     saved.delete(id);
-    patch({ layouts: withEntry(deskData.get().layouts, id, undefined) });
+    const { layouts, spots } = deskData.get();
+    patch({ layouts: withEntry(layouts, id, undefined), spots: withEntry(spots, id, undefined) });
   });
   host.onStatus((status) => {
     if (status === 'connected') void load();
@@ -519,6 +616,7 @@ export function resetDesk(): void {
   leaving.clear();
   launching.clear();
   copies.clear();
+  asked.clear();
   held = 0;
   made = 0;
   deskData.set(EMPTY);

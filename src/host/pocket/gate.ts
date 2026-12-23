@@ -967,6 +967,7 @@ export const CALLS: { readonly [M in MethodName<Contract>]: Rule } = {
   'desk.early': never('The window alone: what is typed in a place before there is a program in it'),
   'desk.earlier': never('It may start a tool, to go through what it keeps on the computer'),
   'desk.rename': LATER,
+  'desk.hide': LATER,
   'desk.seen': { why: 'The person looked at it', takes: ID },
   'desk.close': LOSES,
   'desk.closed': LATER,

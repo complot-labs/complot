@@ -27,6 +27,7 @@ import type { ThreadContext } from '../code/workbench';
 import { shell } from '../shell';
 import { forgetTerminal } from '../terminal/kept';
 import { focusLeaf, focusOf, type PutWhere } from './grid/model';
+import { hiddenIn } from './model';
 import {
   type Ask,
   changeBlank,
@@ -42,6 +43,7 @@ import {
   projectOfLeaf,
   putTerminal,
   resolvePlace,
+  setHidden,
   showTerminal,
   stand,
   useDeskData,
@@ -136,6 +138,8 @@ export function goTo(place: string, id?: string): void {
   shell.closeSidebarSheet();
   if (id === undefined) return;
   void loadLayout(place).then(() => {
+    // One that is hidden is shown by going to it.
+    if (deskData.get().terminals.get(id)?.hidden === true) setHidden(id, false).catch(report);
     changeLayout(place, (layout) => {
       const leaf = leafOf(layout, id);
       return leaf === null ? layout : focusLeaf(layout, leaf);
@@ -150,6 +154,32 @@ export function openTerminal(id: string): void {
   const terminal = deskData.get().terminals.get(id);
   if (terminal === undefined) return;
   goTo(placeNow() === DESK_ALL ? DESK_ALL : terminal.projectId, id);
+}
+
+// ------------------------------------------------------------------ hiding
+
+/** Off the screen: it goes on as it is, and its row in the sidebar brings it back. */
+export function hide(id: string): void {
+  setHidden(id, true).catch(report);
+}
+
+/** A hidden one back on the screen one is on, where it stood, with the keys. */
+export function showHidden(id: string): void {
+  const terminal = deskData.get().terminals.get(id);
+  if (terminal !== undefined) {
+    goTo(placeNow() === DESK_ALL ? DESK_ALL : terminal.projectId, id);
+  }
+}
+
+/** Every hidden one of a project, or of all of them, where each stood; the last one hidden has the keys. */
+export function showAll(place: string): void {
+  void loadLayout(place).then(() => {
+    const { spots, terminals } = deskData.get();
+    const hidden = hiddenIn(terminals.values(), place).map((terminal) => terminal.id);
+    const last = idOf((spots.get(place) ?? []).at(-1)?.leaf ?? hidden.at(-1) ?? '');
+    for (const id of hidden) setHidden(id, false).catch(report);
+    if (last !== '') goTo(place, last);
+  });
 }
 
 // ------------------------------------------------------------------ opening
@@ -170,7 +200,9 @@ export function newTerminal(
   void loadLayout(place).then(() => {
     const data = deskData.get();
     const layout = data.layouts.get(place);
-    if (layout === undefined || layout.pages.length === 0) return;
+    if (layout === undefined) return;
+    // The empty screen asks already; the one with everything hidden does not.
+    if (layout.pages.length === 0 && hiddenIn(data.terminals.values(), place).length === 0) return;
     const near = projectOfLeaf(data, asked.where?.beside?.leaf ?? focusOf(layout));
     const projectId = asked.projectId ?? near ?? (place === DESK_ALL ? null : place);
     if (projectId === null) return;

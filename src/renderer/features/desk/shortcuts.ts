@@ -7,7 +7,7 @@ import { deskStrings } from './strings';
  * and no coding tool uses it. This file imports no interface code; what each key does is
  * installed by the view (`commands.ts`).
  */
-export type DeskKey = 'view' | 'newTerminal' | 'all' | 'search' | 'find' | 'clear';
+export type DeskKey = 'view' | 'newTerminal' | 'all' | 'search' | 'find' | 'clear' | 'hide';
 
 let handler: (key: DeskKey) => void = () => undefined;
 let ready: (key: DeskKey) => boolean = () => false;
@@ -58,5 +58,12 @@ export const deskShortcuts = {
     label: (language) => deskStrings[language].clear,
     when: () => ready('clear'),
     run: () => handler('clear'),
+  },
+  'desk.hide': {
+    binding: 'Ctrl+Shift+H',
+    scope: 'terminals',
+    label: (language) => deskStrings[language].hideOrShow,
+    when: () => ready('hide'),
+    run: () => handler('hide'),
   },
 } satisfies Record<string, ShortcutDefinition>;

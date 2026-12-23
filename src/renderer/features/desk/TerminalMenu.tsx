@@ -2,7 +2,7 @@ import type { DeskTerminal } from '../../../shared/desk';
 import { useStrings } from '../../lib/i18n';
 import { MenuItem, MenuSeparator } from '../../ui/Menu';
 import { codeStrings } from '../code/strings';
-import { closeLeaf, copyPath, toChat } from './actions';
+import { closeLeaf, copyPath, hide, showHidden, toChat } from './actions';
 import { type Renaming, renaming } from './renaming';
 import { deskStrings } from './strings';
 
@@ -31,6 +31,15 @@ export function TerminalMenuItems({ terminal, at }: TerminalMenuItemsProps) {
       </MenuItem>
       {at === 'row' && (
         <>
+          {terminal.hidden === true ? (
+            <MenuItem icon="eye" shortcut="desk.hide" onSelect={() => showHidden(terminal.id)}>
+              {s.show}
+            </MenuItem>
+          ) : (
+            <MenuItem icon="eye-off" shortcut="desk.hide" onSelect={() => hide(terminal.id)}>
+              {s.hide}
+            </MenuItem>
+          )}
           <MenuSeparator />
           <MenuItem icon="x" tone="danger" onSelect={() => void closeLeaf(terminal.id)}>
             {s.close}

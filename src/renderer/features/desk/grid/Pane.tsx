@@ -18,6 +18,7 @@ export interface Hands {
   readonly fullSize: (id: string) => void;
   readonly toPage: (id: string, page: number) => void;
   readonly close: (id: string) => void;
+  readonly hide: (id: string) => void;
   /** What its menu says, as it opens. */
   readonly items: (id: string) => ReactNode;
 }
@@ -134,6 +135,7 @@ export const Pane = memo(function Pane({
             many={many}
             whole={whole}
             closable={leaf.closable !== false}
+            hides={leaf.hides === true}
             made={made}
             own={leaf.acts}
           />
@@ -155,10 +157,12 @@ const PaneActs = memo(function PaneActs({
   many,
   whole,
   closable,
+  hides,
   made,
   own,
 }: Pick<PaneProps, 'id' | 'hands' | 'many' | 'whole'> & {
   readonly closable: boolean;
+  readonly hides: boolean;
   readonly made: boolean;
   readonly own?: ReactNode;
 }) {
@@ -198,6 +202,17 @@ const PaneActs = memo(function PaneActs({
             tip={made}
             data-later="full"
             onClick={() => hands.fullSize(id)}
+          />
+        )}
+        {hides && (
+          <IconButton
+            size={24}
+            icon="eye-off"
+            label={s.hide}
+            shortcut="desk.hide"
+            tip={made}
+            data-later="hide"
+            onClick={() => hands.hide(id)}
           />
         )}
       </span>
@@ -288,6 +303,11 @@ export function PaneItems({ id, leaf, hands, many, whole, page, pages }: PaneIte
           onSelect={() => hands.fullSize(id)}
         >
           {whole ? s.backToAll : s.fullSize}
+        </MenuItem>
+      )}
+      {leaf.hides === true && (
+        <MenuItem icon="eye-off" shortcut="desk.hide" onSelect={() => hands.hide(id)}>
+          {s.hide}
         </MenuItem>
       )}
       {pages > 1 ? (

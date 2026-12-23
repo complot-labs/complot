@@ -444,6 +444,34 @@
     }
   }
 
+  /* ── Everything is hidden ─────────────────────────────────────────────── */
+  .desk-hidden {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    padding: var(--space-24);
+    overflow-y: auto;
+  }
+  .desk-hidden-in {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-12);
+    width: min(100%, 360px);
+  }
+  .desk-hidden-line {
+    color: var(--text-2);
+    text-align: center;
+  }
+  .desk-hidden-acts {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-8);
+  }
+
   /* In the bar of a narrow window there is no room for it between the switch and the tools. */
   @media (width < 560px) {
     .desk-crumb {
@@ -457,6 +485,14 @@
   }
   .desk-row > .ui-row:not(:has(.ui-row-hit)) {
     padding-inline-start: var(--space-16);
+  }
+  /* Off the screen: quieter than the ones on it, as loud when it needs someone. */
+  .desk-row[data-hidden] .ui-row-hit {
+    color: var(--text-3);
+  }
+  .desk-row-hidden {
+    display: inline-flex;
+    color: var(--text-3);
   }
   /* A project with nothing open is one more row; the air is for the ones that hold something. */
   .desk-project[data-bare] + .desk-project[data-bare] {

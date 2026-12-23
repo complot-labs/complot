@@ -237,6 +237,22 @@ describe('a layout', () => {
     for (const layout of bad) expect(() => parseLayout(layout)).toThrow();
   });
 
+  it('keeps where the hidden ones stood, and forgets the ones that are gone', () => {
+    const spot = { leaf: 'b', tree: { dir: 'row' as const, kids: ['a', 'b'], sizes: [1, 2] } };
+    const whole = { ...spot, left: 'a', auto: false, at: 0 };
+    const good = { pages: [page('a')], at: 0, hidden: [whole, { ...whole, left: null }] };
+    expect(parseLayout(good)).toEqual(good);
+    for (const bad of [{ ...whole, left: 3 }, { ...whole, at: -1 }, { ...whole, tree: '' }, 'b']) {
+      expect(() => parseLayout({ ...good, hidden: [bad] })).toThrow();
+    }
+    expect(() => parseLayout({ ...good, hidden: 'b' })).toThrow();
+    expect(cleanLayout({ ...good, hidden: [whole] }, () => true).hidden).toEqual([whole]);
+    expect(cleanLayout({ ...good, hidden: [whole] }, (leaf) => leaf !== 'b')).toEqual({
+      pages: [page('a', 'a')],
+      at: 0,
+    });
+  });
+
   it('loses the leaves that are gone, the splits left with one, the pages left with none', () => {
     const layout: DeskLayout = {
       pages: [

@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   DESK_LIMITS,
   type DeskLayout,
+  type DeskSpot,
   type DeskTree,
   isPhoneLeaf,
   phoneLeaf,
 } from '../../../../shared/desk';
 import { AIR, onlyPhones, READABLE } from './fit';
+import { hideLeaf, showLeaf } from './hidden';
 import {
   allLeaves,
   arrange,
@@ -150,6 +152,7 @@ describe('any sequence of changes', () => {
       let layout: DeskLayout = NO_LAYOUT;
       let wholes: ReadonlySet<string> = new Set();
       let made = 0;
+      let spots: readonly DeskSpot[] = [];
       const shapes = new Map<string, PhoneShape>();
       let room: DeskRoom = { ...ROOM, shapes };
       const any = (): string => [...there][roll(there.size)] as string;
@@ -164,7 +167,7 @@ describe('any sequence of changes', () => {
       for (let turn = 0; turn < 150; turn++) {
         const before = layout;
         const was = sceneOf('here', before, wholes, room);
-        switch (roll(12)) {
+        switch (roll(14)) {
           case 0:
           case 1: {
             const id = fresh();
@@ -225,6 +228,22 @@ describe('any sequence of changes', () => {
           case 10:
             if (there.size > 0) layout = focusLeaf(layout, any());
             break;
+          case 11: {
+            if (there.size === 0) break;
+            const id = any();
+            ({ layout, spots } = hideLeaf({ layout, spots }, id, room));
+            must(spots.at(-1)?.leaf === id, 'nobody knows where it stood');
+            there.delete(id);
+            break;
+          }
+          case 12: {
+            const id = spots[roll(Math.max(1, spots.length))]?.leaf;
+            if (id === undefined) break;
+            ({ layout, spots } = showLeaf({ layout, spots }, id, room));
+            must(focusOf(layout) === id, 'it is back without the keys');
+            there.add(id);
+            break;
+          }
           default:
             room = { w: 420 + roll(2200), h: 240 + roll(1200), shapes };
             // One of them is turned, or is another phone.

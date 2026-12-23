@@ -73,10 +73,10 @@ export function leavesOf(tree: DeskTree): string[] {
 }
 
 const even = (count: number): number[] => Array.from({ length: count }, () => 1);
-const sum = (values: readonly number[]): number => values.reduce((all, one) => all + one, 0);
+export const sum = (values: readonly number[]): number => values.reduce((all, one) => all + one, 0);
 
 /** A split in its plainest form: no split of one, no row straight inside a row. Null: nothing left. */
-function splitOf(
+export function splitOf(
   dir: DeskSplit['dir'],
   kids: readonly DeskTree[],
   sizes: readonly number[],
@@ -110,7 +110,7 @@ function splitOf(
  * share. One that is phones alone now has all of its own shape, and one that is not any more takes
  * as much as the others have.
  */
-function remade(tree: DeskSplit, next: readonly (DeskTree | null)[]): DeskTree | null {
+export function remade(tree: DeskSplit, next: readonly (DeskTree | null)[]): DeskTree | null {
   const kids: DeskTree[] = [];
   const sizes: (number | null)[] = [];
   const known: number[] = [];

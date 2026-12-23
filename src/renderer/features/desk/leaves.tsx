@@ -146,6 +146,7 @@ export function describeLeaf(leaf: string, input: LeafInput): DeskLeaf | null {
     ...(words === '' ? {} : { place: words }),
     state: <HeadState terminal={terminal} project={project} />,
     needs: terminal.state === 'needs',
+    hides: true,
     menu: <TerminalMenuItems terminal={terminal} at="head" />,
     body: ({ active, shown, settled }) => (
       <TerminalBody

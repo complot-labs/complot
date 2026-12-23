@@ -159,7 +159,7 @@ const sizedByHand = (root: HTMLElement): boolean =>
  * layout is the caller's; the grid only asks for the next one. How it gets there is `mover.ts`'s.
  */
 export function DeskGrid(props: DeskGridProps) {
-  const { place, layout: given, onLayout, onSplit, onClose, onLeave, handle } = props;
+  const { place, layout: given, onLayout, onSplit, onClose, onHide, onLeave, handle } = props;
   const s = useStrings(gridStrings);
   const root = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
@@ -627,6 +627,7 @@ export function DeskGrid(props: DeskGridProps) {
     fullSize,
     toPage: (id, page) => letGo(id, { page }),
     close: onClose,
+    hide: (id) => onHide?.(id),
     items: (id) => {
       const look = looks.get(id);
       const page = pageOf(layout, id);
@@ -654,6 +655,7 @@ export function DeskGrid(props: DeskGridProps) {
       fullSize: (id) => its().fullSize(id),
       toPage: (id, page) => its().toPage(id, page),
       close: (id) => its().close(id),
+      hide: (id) => its().hide(id),
       items: (id) => its().items(id),
     };
   });

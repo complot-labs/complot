@@ -48,6 +48,18 @@ export const deskStrings = defineStrings({
     showPhones: 'Show the phones',
     showServed: 'Show in the side panel',
     evenOut: 'Even out',
+
+    hide: 'Hide',
+    show: 'Show',
+    showAll: 'Show all',
+    hidden: 'Hidden',
+    hiddenCount: (count: number) =>
+      count === 1 ? '1 hidden terminal' : `${count} hidden terminals`,
+    allHidden: 'The terminals are hidden',
+    hideTerminal: 'Hide terminal',
+    hideOrShow: 'Hide or show a terminal',
+    showAllHidden: 'Show all the hidden terminals',
+
     continueAsChat: 'Continue as chat',
     goingToChat: 'Moving to a chat…',
     continueInTerminal: 'Continue in a terminal',
@@ -113,6 +125,18 @@ export const deskStrings = defineStrings({
     showPhones: 'Mostrar los teléfonos',
     showServed: 'Mostrar en el panel lateral',
     evenOut: 'Igualar tamaños',
+
+    hide: 'Ocultar',
+    show: 'Mostrar',
+    showAll: 'Mostrar todas',
+    hidden: 'Oculta',
+    hiddenCount: (count: number) =>
+      count === 1 ? '1 terminal oculta' : `${count} terminales ocultas`,
+    allHidden: 'Las terminales están ocultas',
+    hideTerminal: 'Ocultar la terminal',
+    hideOrShow: 'Ocultar o mostrar una terminal',
+    showAllHidden: 'Mostrar todas las terminales ocultas',
+
     continueAsChat: 'Continuar como chat',
     goingToChat: 'Pasando a chat…',
     continueInTerminal: 'Continuar en una terminal',

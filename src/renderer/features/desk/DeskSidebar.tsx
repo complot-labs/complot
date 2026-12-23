@@ -28,9 +28,9 @@ import '../code/find/find.css';
 import { InlineEdit } from '../code/sidebar/InlineEdit';
 import { useCodeData } from '../code/state';
 import { codeStrings } from '../code/strings';
-import { addDeskProject, goTo, newTerminal, placeNow, useDeskPlace } from './actions';
+import { addDeskProject, goTo, newTerminal, placeNow, showAll, useDeskPlace } from './actions';
 import { focusOf } from './grid/model';
-import { type DeskHit, findTerminals, groupTerminals } from './model';
+import { type DeskHit, findTerminals, groupTerminals, hiddenIn } from './model';
 import { renaming, stopRenaming } from './renaming';
 import { deskSearching } from './searching';
 import { deskData, followDesk, idOf, leafOf, useDeskData } from './state';
@@ -45,7 +45,9 @@ const NONE: readonly DeskTerminal[] = [];
 function open(terminal: DeskTerminal): void {
   const here = placeNow();
   const layout = here === null ? undefined : deskData.get().layouts.get(here);
-  const stays = here === DESK_ALL && layout !== undefined && leafOf(layout, terminal.id) !== null;
+  const stays =
+    here === DESK_ALL &&
+    (terminal.hidden === true || (layout !== undefined && leafOf(layout, terminal.id) !== null));
   goTo(stays ? DESK_ALL : terminal.projectId, terminal.id);
 }
 
@@ -70,7 +72,10 @@ export default function DeskSidebar() {
   const layout = place === null ? undefined : data.layouts.get(place);
   const keys = layout === undefined ? null : focusOf(layout);
   const openId = keys === null ? null : idOf(keys);
-  const empty = layout === undefined || layout.pages.length === 0;
+  const empty =
+    layout === undefined ||
+    (layout.pages.length === 0 &&
+      (place === null || hiddenIn(data.terminals.values(), place).length === 0));
 
   const onOpen = useCallback((id: string) => {
     const terminal = deskData.get().terminals.get(id);
@@ -235,6 +240,7 @@ export default function DeskSidebar() {
                       >
                         <ProjectHead
                           project={project}
+                          hidden={terminals.filter((one) => one.hidden === true).length}
                           folded={folded}
                           renaming={naming?.id === project.id}
                           onPress={() => {
@@ -273,12 +279,14 @@ function toggleFold(projectId: string): void {
 
 interface ProjectHeadProps {
   readonly project: Project;
+  /** How many of its terminals are hidden. */
+  readonly hidden: number;
   readonly folded: boolean;
   readonly renaming: boolean;
   readonly onPress: () => void;
 }
 
-function ProjectHead({ project, folded, renaming: named, onPress }: ProjectHeadProps) {
+function ProjectHead({ project, hidden, folded, renaming: named, onPress }: ProjectHeadProps) {
   const s = useStrings(deskStrings);
   const c = useStrings(codeStrings);
   if (named) {
@@ -296,7 +304,7 @@ function ProjectHead({ project, folded, renaming: named, onPress }: ProjectHeadP
       </div>
     );
   }
-  const menu = <ProjectItems project={project} />;
+  const menu = <ProjectItems project={project} hidden={hidden} />;
   return (
     <ContextMenu menu={menu}>
       <div className="code-project-head" data-missing={project.exists ? undefined : ''}>
@@ -339,7 +347,7 @@ function ProjectHead({ project, folded, renaming: named, onPress }: ProjectHeadP
 }
 
 /** What can be done with a project from here: the same as from Chat, with its own first line. */
-function ProjectItems({ project }: { readonly project: Project }) {
+function ProjectItems({ project, hidden }: Pick<ProjectHeadProps, 'project' | 'hidden'>) {
   const s = useStrings(deskStrings);
   const c = useStrings(codeStrings);
   return (
@@ -347,6 +355,11 @@ function ProjectItems({ project }: { readonly project: Project }) {
       {project.exists && (
         <MenuItem icon="square-terminal" onSelect={() => newTerminal({ projectId: project.id })}>
           {s.newTerminal}
+        </MenuItem>
+      )}
+      {hidden > 1 && (
+        <MenuItem icon="eye" onSelect={() => showAll(project.id)}>
+          {s.showAll}
         </MenuItem>
       )}
       <MenuItem icon="pencil" onSelect={() => renaming.set({ id: project.id, at: 'project' })}>

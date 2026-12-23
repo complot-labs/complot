@@ -493,6 +493,7 @@ export class DeskService implements DeskWaits {
       unread: kept.unread,
       ...(entry.failed && live === null ? { failed: true } : {}),
       ...this.#returns(entry),
+      ...(kept.hidden ? { hidden: true } : {}),
       createdAt: kept.createdAt,
       activeAt: kept.activeAt,
     };
@@ -636,6 +637,7 @@ export class DeskService implements DeskWaits {
       unread: false,
       running: false,
       atWork: false,
+      hidden: false,
       createdAt: now,
       activeAt: now,
       closedAt: null,
@@ -1349,6 +1351,13 @@ export class DeskService implements DeskWaits {
     return this.#view(entry);
   }
 
+  hide(id: string, hidden: boolean): DeskTerminal {
+    const entry = this.#get(id);
+    entry.kept.hidden = hidden;
+    this.#publish(entry);
+    return this.#view(entry);
+  }
+
   seen(id: string): void {
     const entry = this.#entries.get(id);
     if (entry === undefined || entry.kept.closedAt !== null) return;
@@ -1454,6 +1463,7 @@ export class DeskService implements DeskWaits {
     if (entry.kept.closedAt !== null) {
       this.#makeRoom();
       entry.kept.closedAt = null;
+      entry.kept.hidden = false;
       entry.said = '';
     }
     return this.wake(id, size);
@@ -1601,6 +1611,7 @@ export class DeskService implements DeskWaits {
       unread: false,
       running: false,
       atWork: false,
+      hidden: false,
       createdAt: now,
       activeAt: now,
       closedAt: null,

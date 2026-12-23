@@ -187,6 +187,33 @@ describe('what ran when the app closed', { timeout: 90_000 }, () => {
   });
 });
 
+describe('one that is hidden', { timeout: 60_000 }, () => {
+  it('goes on as it was, says what it does, and stays hidden over a restart', async () => {
+    let w = world();
+    const { id } = await w.open('claude');
+    const { terminalId } = await w.until(id, idle);
+    expect(w.desk.hide(id, true)).toMatchObject({ hidden: true, state: 'idle', terminalId });
+    w.type(id, 'ask me');
+    const asks = await w.until(id, (now) => now.state === 'needs');
+    expect(asks).toMatchObject({ hidden: true, terminalId, unread: true });
+    expect(w.told[0]).toMatchObject({ kind: 'needsYou', target: { kind: 'desk', id } });
+    w = await w.again();
+    // It is there, and nothing starts it while its place is not on a screen.
+    expect(w.now(id)).toMatchObject({ hidden: true, state: 'asleep', returns: 'soon' });
+    expect(w.terminal.list()).toEqual([]);
+    expect(w.desk.hide(id, false).hidden).toBeUndefined();
+  });
+
+  it('is on the screen again when it is opened after it was closed', async () => {
+    const w = world();
+    const { id } = await talked(w);
+    w.desk.hide(id, true);
+    await w.desk.close(id);
+    expect(w.desk.reopen(id, {}).hidden).toBeUndefined();
+    await w.until(id, idle);
+  });
+});
+
 describe('what is typed before the program reads', { timeout: 60_000 }, () => {
   it('reaches it at its prompt, never sent', async () => {
     const w = world();

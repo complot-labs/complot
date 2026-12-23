@@ -87,6 +87,8 @@ it('names every tool, refuses what is no call, and keeps each place as it was le
     kids: [id, ...phones.slice(0, 3)],
   });
   expect((await client.call('desk.rename', { id, title: '  my   shell ' })).title).toBe('my shell');
+  await expect(client.call('desk.hide', { id, hidden: 'yes' as never })).rejects.toMatchObject(bad);
+  expect((await client.call('desk.hide', { id, hidden: true })).hidden).toBe(true);
   expect(await client.call('desk.close', { id })).toEqual({ kept: null });
   expect(await client.call('desk.layout', { place: project.id })).toEqual({
     pages: [{ tree: tab, auto: false, focus: tab }],

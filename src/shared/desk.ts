@@ -78,6 +78,8 @@ export interface DeskTerminal {
    * and it stays asleep until its place is shown again.
    */
   readonly returns?: 'soon' | 'room';
+  /** The person took it off the screen: it goes on as it was, and is shown when they ask for it. */
+  readonly hidden?: boolean;
   readonly createdAt: number;
   readonly activeAt: number;
 }
@@ -161,6 +163,20 @@ export interface DeskLayout {
   readonly pages: readonly DeskPage[];
   /** The page on screen. */
   readonly at: number;
+  /** Where the hidden ones stood, in the order they were hidden. */
+  readonly hidden?: readonly DeskSpot[];
+}
+
+/** Where a hidden terminal stood on a screen, so that it can stand there again. */
+export interface DeskSpot {
+  readonly leaf: string;
+  /** Its page as it was with it, the ones hidden from it before in their places too. */
+  readonly tree: DeskTree;
+  /** That page after the last of them was hidden or shown; null: nothing was left of it. */
+  readonly left: DeskTree | null;
+  readonly auto: boolean;
+  /** Which page that was. */
+  readonly at: number;
 }
 
 /** The screen of every project's terminals, in place of a project id. */
@@ -213,6 +229,8 @@ export interface DeskDomain {
     early: { params: { readonly id: string; readonly text: string }; result: void };
     /** Empty: back to the tool's own name for it. */
     rename: { params: { readonly id: string; readonly title: string }; result: DeskTerminal };
+    /** Takes it off every screen, or back onto them. What runs in it goes on untouched. */
+    hide: { params: { readonly id: string; readonly hidden: boolean }; result: DeskTerminal };
     /** The person looks at it: nothing in it is unread. */
     seen: { params: { readonly id: string }; result: void };
     /**

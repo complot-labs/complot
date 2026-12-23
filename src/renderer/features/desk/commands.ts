@@ -15,18 +15,22 @@ import { currentPlace, shell } from '../shell';
 import { shellState } from '../shell/state';
 import {
   goTo,
+  hide,
   newTerminal,
   openHere,
   openTerminal,
   placeNow,
   projectOnScreen,
+  showAll,
+  showHidden,
   terminalWithKeys,
 } from './actions';
 import { canEvenOut, evenOut } from './grid/model';
+import { hiddenIn } from './model';
 import { programOf } from './programs';
 import { deskSearching } from './searching';
 import { type DeskKey, setDeskKeyHandler } from './shortcuts';
-import { changeLayout, deskData } from './state';
+import { changeLayout, deskData, idOf } from './state';
 import { deskStrings } from './strings';
 
 const here = (): boolean => currentPlace() === 'terminals';
@@ -57,6 +61,31 @@ function clear(): void {
   }
 }
 
+/**
+ * What the key of hiding is about: the terminal whose row in the sidebar has the keys, else the
+ * one with them on the screen, else, with nothing left on it, the one hidden last.
+ */
+function toHide(): DeskTerminal | null {
+  const { terminals, spots, layouts } = deskData.get();
+  const row = document.activeElement?.closest<HTMLElement>('.desk-row[data-terminal]');
+  const pressed = terminals.get(row?.dataset.terminal ?? '');
+  if (pressed !== undefined) return pressed;
+  if (inPanel()) return null;
+  const place = placeNow();
+  if (place !== null && layouts.get(place)?.pages.length === 0) {
+    const last = spots.get(place)?.at(-1);
+    return terminals.get(last === undefined ? '' : idOf(last.leaf)) ?? null;
+  }
+  return terminalWithKeys();
+}
+
+function hideOrShow(): void {
+  const terminal = toHide();
+  if (terminal === null) return;
+  if (terminal.hidden === true) showHidden(terminal.id);
+  else hide(terminal.id);
+}
+
 const inPanel = (): boolean => document.activeElement?.closest('[data-dock-panel]') != null;
 
 setDeskKeyHandler(
@@ -67,6 +96,7 @@ setDeskKeyHandler(
       if (deskData.get().terminals.size > 0) goTo(DESK_ALL);
     } else if (key === 'search') search();
     else if (key === 'find') programHere()?.program.find();
+    else if (key === 'hide') hideOrShow();
     else clear();
   },
   (key) => {
@@ -74,6 +104,7 @@ setDeskKeyHandler(
     if (key === 'find') return !inPanel() && programHere() !== null;
     // A tool draws its own screen: emptied from outside it would be left half drawn.
     if (key === 'clear') return !inPanel() && programHere()?.terminal.tool === null;
+    if (key === 'hide') return here() && toHide() !== null;
     return true;
   },
 );
@@ -120,6 +151,32 @@ commandPalette.register(
     run: () => {
       openView('terminals');
       goTo(DESK_ALL);
+    },
+  },
+  {
+    id: 'desk.hide',
+    title: (language) => deskStrings[language].hideTerminal,
+    group,
+    icon: 'eye-off',
+    shortcut: 'desk.hide',
+    when: () => here() && terminalWithKeys() !== null,
+    run: () => {
+      const terminal = terminalWithKeys();
+      if (terminal !== null) hide(terminal.id);
+    },
+  },
+  {
+    id: 'desk.showAll',
+    title: (language) => deskStrings[language].showAllHidden,
+    group,
+    icon: 'eye',
+    when: () => {
+      const place = here() ? placeNow() : null;
+      return place !== null && hiddenIn(deskData.get().terminals.values(), place).length > 1;
+    },
+    run: () => {
+      const place = placeNow();
+      if (place !== null) showAll(place);
     },
   },
   {
@@ -194,7 +251,9 @@ function toOpen(terminal: DeskTerminal, waits: boolean, words: string): PaletteC
     id: `terminal:${terminal.id}`,
     title: terminal.title,
     group: words,
-    ...(waits ? { mark: 'needs' as const } : { icon: 'square-terminal' as const }),
+    ...(waits
+      ? { mark: 'needs' as const }
+      : { icon: terminal.hidden === true ? ('eye-off' as const) : ('square-terminal' as const) }),
     ...(project === undefined ? {} : { note: project.name }),
     run: () => openTerminal(terminal.id),
   };

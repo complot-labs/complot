@@ -25,9 +25,11 @@ import { useSectionVisible, useWhileVisible } from '../shell';
 import { afterFirstPicture, useHoldFirstPicture } from '../shell/first-picture';
 import { SectionContext } from '../shell/section-context';
 import { bareCard } from '../shell/state';
+import { AllHidden } from './AllHidden';
 import {
   closeLeaf,
   goTo,
+  hide,
   newTerminal,
   panelContext,
   placeNow,
@@ -41,6 +43,7 @@ import { allLeaves, focusLeaf, focusOf, leavesOf, putLeaf, takeLeaf, whereOf } f
 import type { DeskGridHandle, DeskLeaf } from './grid/props';
 import { describeLeaf } from './leaves';
 import { followMessages } from './messages';
+import { hiddenIn } from './model';
 import { usePhoneLeaves } from './phone-leaves';
 import { closePhone, settlePhones, showWhatItServes } from './phones';
 import { renaming } from './renaming';
@@ -144,6 +147,7 @@ export default function DeskMain() {
                 const project = code.projects.find((one) => one.id === tab.projectId);
                 if (project !== undefined) void closeTab(projectContext(project), tab.tabId);
               }}
+              onHide={(id) => hide(idOf(id))}
               onLeave={leaveToPanel}
               handle={grid}
             />
@@ -158,6 +162,9 @@ export default function DeskMain() {
 function EmptyScreen({ place, data }: { readonly place: string | null; readonly data: DeskData }) {
   const { projects } = useCodeData();
   const visible = useSectionVisible('terminals');
+  if (place !== null && hiddenIn(data.terminals.values(), place).length > 0) {
+    return <AllHidden place={place} />;
+  }
   const project =
     projects.find((one) => one.id === place) ??
     (place === DESK_ALL ? orderedProjects(projects)[0] : undefined);
@@ -338,7 +345,9 @@ function useDoor(grid: React.RefObject<DeskGridHandle | null>, layouts: DeskData
           const here = placeNow();
           if (terminal === undefined || here === null) return false;
           const layout = all.get(here);
-          const on = layout !== undefined && leafOf(layout, terminal.id) !== null;
+          const on =
+            (terminal.hidden === true && here === DESK_ALL) ||
+            (layout !== undefined && leafOf(layout, terminal.id) !== null);
           goTo(on ? here : terminal.projectId, terminal.id);
           return true;
         },

@@ -49,6 +49,8 @@ export interface DeskLeaf {
     readonly shown: boolean;
     readonly settled: boolean;
   }) => ReactNode;
+  /** It can be taken off the screen and go on (`onHide`). */
+  readonly hides?: boolean;
   /** False: it cannot be split from or closed here (nothing today). Default true. */
   readonly closable?: boolean;
 }
@@ -80,6 +82,8 @@ export interface DeskGridProps {
   /** A new place beside this one was asked for; the caller opens it and changes the layout. */
   readonly onSplit: (id: string, zone: DeskZone) => void;
   readonly onClose: (id: string) => void;
+  /** Off the screen, as it is: the caller takes it out of the layout. */
+  readonly onHide?: (id: string) => void;
   /** A leaf was let go over something outside the grid that takes it (the side panel). */
   readonly onLeave?: (id: string, over: Element) => boolean;
   readonly handle?: Ref<DeskGridHandle>;

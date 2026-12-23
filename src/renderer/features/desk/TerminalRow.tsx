@@ -2,19 +2,18 @@ import { memo } from 'react';
 import type { DeskTerminal } from '../../../shared/desk';
 import { useStrings } from '../../lib/i18n';
 import { ContextMenu } from '../../ui/ContextMenu';
+import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Menu } from '../../ui/Menu';
-import { RelativeTime } from '../../ui/RelativeTime';
 import { Row } from '../../ui/Row';
-import { StateMark } from '../../ui/StateMark';
 import { InlineEdit } from '../code/sidebar/InlineEdit';
 import { codeStrings } from '../code/strings';
-import { WorkingIndicator } from '../motif/indicator/WorkingIndicator';
 import { rename } from './actions';
 import { stopRenaming } from './renaming';
 import { deskStrings } from './strings';
 import { TerminalMenuItems } from './TerminalMenu';
 import { ToolMark } from './ToolMark';
+import { Trail } from './Trail';
 
 export interface TerminalRowProps {
   readonly terminal: DeskTerminal;
@@ -22,16 +21,6 @@ export interface TerminalRowProps {
   readonly open: boolean;
   readonly renaming: boolean;
   readonly onOpen: (id: string) => void;
-}
-
-/** What a terminal does, at the end of its row: it works, it waits for the person, or since when it rests. */
-function Trail({ terminal }: { readonly terminal: DeskTerminal }) {
-  const s = useStrings(deskStrings);
-  if (terminal.state === 'working' || terminal.state === 'starting') {
-    return <WorkingIndicator size={12} pattern="work" label={s.working} />;
-  }
-  if (terminal.state === 'needs') return <StateMark state="needs" label={s.needsYou} size={14} />;
-  return <RelativeTime date={terminal.activeAt} />;
 }
 
 /** A terminal in the sidebar: its tool's mark, its name, and what it does. */
@@ -42,6 +31,7 @@ export const TerminalRow = memo(function TerminalRow({
   onOpen,
 }: TerminalRowProps) {
   const c = useStrings(codeStrings);
+  const s = useStrings(deskStrings);
   const mark = <ToolMark tool={terminal.tool} />;
   if (renaming) {
     return (
@@ -65,6 +55,7 @@ export const TerminalRow = memo(function TerminalRow({
         className="code-row desk-row"
         data-terminal={terminal.id}
         data-unread={terminal.unread ? '' : undefined}
+        data-hidden={terminal.hidden === true ? '' : undefined}
         data-attention={terminal.state === 'needs' ? 'needs' : undefined}
       >
         <Row
@@ -82,6 +73,11 @@ export const TerminalRow = memo(function TerminalRow({
           selected={open}
           trailing={
             <span className="code-row-meta">
+              {terminal.hidden === true && (
+                <span className="desk-row-hidden" role="img" aria-label={s.hidden}>
+                  <Icon name="eye-off" size={12} />
+                </span>
+              )}
               <Trail terminal={terminal} />
             </span>
           }

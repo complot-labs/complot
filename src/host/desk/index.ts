@@ -97,6 +97,7 @@ export default defineDomain('desk', {
         ),
       rename: (params) =>
         service.rename(text(params, 'id'), v.str(v.record(params).title, 'title', 500)),
+      hide: (params) => service.hide(text(params, 'id'), v.bool(v.record(params).hidden, 'hidden')),
       seen: (params) => service.seen(text(params, 'id')),
       close: (params) => service.close(text(params, 'id')),
       closed: (params) => service.closed(text(params, 'projectId')),

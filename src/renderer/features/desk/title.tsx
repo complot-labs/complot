@@ -14,6 +14,7 @@ import { keepKeys } from '../shell/SidePanelFrame';
 import { UsageIndicator } from '../usage';
 import { newTerminal, useDeskPlace } from './actions';
 import { canEvenOut, evenOut, focusOf } from './grid/model';
+import { HiddenControl, useHidden } from './HiddenControl';
 import { changeLayout, idOf, useDeskData } from './state';
 import { deskStrings } from './strings';
 
@@ -33,7 +34,8 @@ export function DeskCrumb() {
       document.title = PRODUCT;
     };
   }, [name]);
-  const empty = place === null || (layouts.get(place)?.pages.length ?? 0) === 0;
+  const hidden = useHidden().length > 0;
+  const empty = place === null || ((layouts.get(place)?.pages.length ?? 0) === 0 && !hidden);
   return name === undefined || empty ? null : <Breadcrumb className="desk-crumb" items={[name]} />;
 }
 
@@ -43,8 +45,10 @@ export function DeskTools() {
   const place = useDeskPlace();
   const { layouts } = useDeskData();
   const layout = place === null ? undefined : layouts.get(place);
+  const hidden = useHidden().length > 0;
   return (
     <>
+      <HiddenControl />
       {place !== null && layout !== undefined && canEvenOut(layout) && (
         <IconButton
           icon="layout-grid"
@@ -53,7 +57,7 @@ export function DeskTools() {
           onClick={() => changeLayout(place, (now) => evenOut(now))}
         />
       )}
-      {layout !== undefined && layout.pages.length > 0 && (
+      {layout !== undefined && (layout.pages.length > 0 || hidden) && (
         <IconButton
           icon="plus"
           label={s.newTerminal}

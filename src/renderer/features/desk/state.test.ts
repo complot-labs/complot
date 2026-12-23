@@ -247,6 +247,104 @@ describe('whose terminals are on screen', () => {
   });
 });
 
+describe('one that is hidden', () => {
+  const spots = (place = 'a') => desk.deskData.get().spots.get(place) ?? [];
+  const hidden = (id: string) => desk.deskData.get().terminals.get(id)?.hidden === true;
+  const told = (method: string, params: unknown): unknown => {
+    if (method !== 'desk.hide') return undefined;
+    const { id, hidden: off } = params as { id: string; hidden: boolean };
+    return terminal(id, off ? { hidden: true } : {});
+  };
+  beforeEach(async () => {
+    answer = told;
+    for (const id of ['t1', 't2', 't3']) say('desk.changed', terminal(id));
+    await desk.loadLayout('*');
+  });
+
+  it('leaves every screen at once, goes on, and is back where it stood on each', async () => {
+    const was = [layout(), layout('*')].map(allLeaves);
+    const doing = desk.setHidden('t2', true);
+    expect([allLeaves(layout()), allLeaves(layout('*'))]).toEqual([
+      ['t1', 't3'],
+      ['t1', 't3'],
+    ]);
+    // What the host says of it meanwhile is not about its place.
+    say('desk.changed', terminal('t2', { state: 'needs' }));
+    expect(hidden('t2')).toBe(true);
+    await doing;
+    say('desk.changed', terminal('t2', { state: 'needs', hidden: true }));
+    say('desk.changed', terminal('t4'));
+    expect(allLeaves(layout())).toEqual(['t1', 't3', 't4']);
+    expect(calls.map((call) => call.method)).not.toContain('desk.close');
+    const keys = focusOf(layout());
+    await desk.setHidden('t2', false);
+    expect(allLeaves(layout())).toEqual(['t1', 't2', 't3', 't4']);
+    expect(focusOf(layout())).toBe(keys);
+    expect(was[1]).toEqual(['t1', 't2', 't3']);
+    expect([spots(), spots('*')]).toEqual([[], []]);
+  });
+
+  it('is kept with where it stood, and is not on the screen after a restart', async () => {
+    await desk.setHidden('t1', true);
+    desk.flushLayouts();
+    expect(kept.get('a')).toMatchObject({ hidden: [{ leaf: 't1', at: 0 }] });
+    desk.resetDesk();
+    answer = (method, params) =>
+      method === 'desk.list'
+        ? [terminal('t1', { hidden: true }), terminal('t2'), terminal('t3')]
+        : told(method, params);
+    for (const one of [terminal('t1', { hidden: true }), terminal('t2'), terminal('t3')]) {
+      desk.putTerminal(one);
+    }
+    calls.length = 0;
+    await desk.loadLayout('a');
+    expect(allLeaves(layout())).toEqual(['t2', 't3']);
+    desk.flushLayouts();
+    expect(calls.some((call) => call.method === 'desk.saveLayout')).toBe(false);
+    await desk.setHidden('t1', false);
+    expect(allLeaves(layout())).toEqual(['t1', 't2', 't3']);
+  });
+
+  it('is where it was when the host refuses, and the last press holds', async () => {
+    answer = (method) => (method === 'desk.hide' ? new Error('no') : undefined);
+    await expect(desk.setHidden('t2', true)).rejects.toThrow('no');
+    expect(allLeaves(layout())).toEqual(['t1', 't2', 't3']);
+    answer = told;
+    const first = desk.setHidden('t2', true);
+    const second = desk.setHidden('t2', false);
+    await Promise.all([first, second]);
+    expect(hidden('t2')).toBe(false);
+    expect(allLeaves(layout())).toEqual(['t1', 't2', 't3']);
+  });
+
+  it('leaves nothing behind when it is closed, and all of them can be hidden', async () => {
+    for (const id of ['t1', 't2', 't3']) await desk.setHidden(id, true);
+    expect(layout().pages).toEqual([]);
+    say('desk.removed', { id: 't2' });
+    expect(spots().map((spot) => spot.leaf)).toEqual(['t1', 't3']);
+    await desk.setHidden('t3', false);
+    await desk.setHidden('t1', false);
+    expect(allLeaves(layout())).toEqual(['t1', 't3']);
+    expect(layout().pages).toHaveLength(1);
+  });
+
+  it('goes also while another one is on its way to its place', async () => {
+    const leaf = desk.makeBlank('a', { kind: 'open', tool: null, worktree: false });
+    desk.stand('a', leaf);
+    const opened = Promise.withResolvers<unknown>();
+    answer = (method, params) => (method === 'desk.open' ? opened.promise : told(method, params));
+    const opening = desk.launch(leaf, null, explain);
+    await desk.setHidden('t1', true);
+    expect(allLeaves(layout())).toEqual(['t2', 't3', leaf]);
+    opened.resolve(terminal('t9'));
+    await opening;
+    expect(allLeaves(layout()).map(desk.idOf)).toEqual(['t2', 't3', 't9']);
+    await desk.setHidden('t9', true);
+    desk.flushLayouts();
+    expect(kept.get('a')?.hidden?.map((spot) => spot.leaf)).toEqual(['t1', 't9']);
+  });
+});
+
 describe('a change made in the grid', () => {
   it('keeps one that came in the same moment', () => {
     say('desk.changed', terminal('t1'));
