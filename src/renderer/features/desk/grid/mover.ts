@@ -199,8 +199,7 @@ export class Mover {
     }
     // One that is being covered stands still, and goes when it is.
     const moves =
-      travel.ms > 0 &&
-      (step.away !== null || !sameBox(start, step.to) || (showing && this.passed.has(id)));
+      travel.ms > 0 && (step.away !== null || !sameBox(start, step.to) || this.passed.has(id));
     if (moves) this.#run(id, place, step.level, travel);
     else {
       stand(place, step.to);
