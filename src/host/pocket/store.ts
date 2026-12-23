@@ -74,7 +74,7 @@ export interface KeptPush {
   readonly sealed: string;
 }
 
-type KeptName = 'on' | 'port' | 'told' | 'served' | 'signer';
+type KeptName = 'on' | 'port' | 'told' | 'served' | 'address' | 'signer';
 type Row = Record<string, unknown>;
 
 const kindOf = (value: unknown): PocketPhoneKind =>

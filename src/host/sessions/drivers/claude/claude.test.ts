@@ -35,6 +35,7 @@ import { ClaudeMapper } from './mapper';
 import { runOnce, toolEnvironment } from './process';
 import { offers, type QueryFactory, userMessage } from './session';
 import { claudeStrings } from './strings';
+import { askedOf } from './tools';
 
 // ------------------------------------------------------------------ fixtures
 
@@ -1781,5 +1782,38 @@ describe('claude usage, a report with no window', () => {
     const read = await driver.limits();
     expect(read?.windows).toEqual([]);
     expect(read?.unavailable).toBe(claudeStrings.en.limitsNone);
+  });
+});
+
+describe('what an edit asks to write', () => {
+  const asked = (name: string, input: Record<string, unknown>) => {
+    const detail = askedOf(name, input, 'C:\\work', 'Everywhere it appears');
+    return detail?.type === 'edit' ? detail : null;
+  };
+
+  it('is all of a new file', () => {
+    expect(asked('Write', { file_path: 'a.sh', content: 'one\ntwo\n' })?.patch).toBe(
+      '--- /dev/null\n+++ b/a.sh\n@@ -0,0 +1,2 @@\n+one\n+two',
+    );
+  });
+
+  it('is what goes and what comes, with no place where none is known', () => {
+    const edit = { old_string: 'a\nb', new_string: 'a\nc' };
+    expect(asked('Edit', { file_path: 'a.ts', ...edit })?.patch).toBe(
+      '--- a/a.ts\n+++ b/a.ts\n@@ -0,2 +0,2 @@\n a\n-b\n+c',
+    );
+    expect(asked('Edit', { file_path: 'a.ts', ...edit, replace_all: true })?.patch).toContain(
+      '@@ -0,2 +0,2 @@ Everywhere it appears',
+    );
+    const edits = [edit, { old_string: 'x', new_string: '' }];
+    expect(asked('MultiEdit', { file_path: 'a.ts', edits })?.patch?.split('@@ -0').length).toBe(3);
+  });
+
+  it('is not shown at all where a part of it cannot be', () => {
+    const edits = [
+      { old_string: 'x', new_string: 'y' },
+      { old_string: 'a', new_string: 'z'.repeat(200_000) },
+    ];
+    expect(asked('MultiEdit', { file_path: 'a.ts', edits })).toMatchObject({ patch: null });
   });
 });

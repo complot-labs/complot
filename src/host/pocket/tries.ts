@@ -1,9 +1,11 @@
 /**
- * How often a code may be wrong: by whoever asks, and by everyone together. The second is what
- * holds against someone with many addresses; once it is reached nobody is let in for a while, and
- * the code of the QR on the screen is thrown away.
+ * How often a code may be wrong. Codes are long and random, so what holds a guess back is their
+ * length; this keeps one that guesses from being answered for ever. Whoever was wrong too often is
+ * no longer read, and once everyone together was, nobody gets a second try. Someone who was never
+ * wrong always gets the first: the address a request says it comes from is only a word, and a
+ * program that writes a new one each time must not be able to lock the person out.
  */
-export const TRIES = { each: 6, all: 30, windowMs: 10 * 60_000 } as const;
+export const TRIES = { each: 6, all: 30, windowMs: 10 * 60_000, kept: 1000 } as const;
 
 export class Tries {
   readonly #wrong = new Map<string, number[]>();
@@ -16,7 +18,8 @@ export class Tries {
   /** Whether one more may be read from there. */
   allows(who: string): boolean {
     this.#forget();
-    return (this.#wrong.get(who)?.length ?? 0) < TRIES.each && !this.spent();
+    const own = this.#wrong.get(who)?.length ?? 0;
+    return own < TRIES.each && (own === 0 || !this.spent());
   }
 
   /** Everyone's together are used up. */
@@ -30,7 +33,10 @@ export class Tries {
     this.#forget();
     const times = this.#wrong.get(who) ?? [];
     times.push(this.#now());
+    this.#wrong.delete(who);
     this.#wrong.set(who, times);
+    if (this.#wrong.size > TRIES.kept)
+      this.#wrong.delete(this.#wrong.keys().next().value as string);
   }
 
   right(who: string): void {

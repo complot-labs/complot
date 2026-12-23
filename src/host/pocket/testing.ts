@@ -46,7 +46,10 @@ export function ask(port: number, path: string, asked: Asked = {}): Promise<Answ
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   return new Promise((resolve, reject) => {
-    const out = request({ host: '127.0.0.1', port, path, method, headers }, (response) => {
+    // A reading comes by a connection of its own: one kept from before would hide a closed door.
+    const own = method === 'GET' ? { agent: false } : {};
+    const to = { host: '127.0.0.1', port, path, method, headers, ...own };
+    const out = request(to, (response) => {
       const parts: Buffer[] = [];
       response.on('data', (part: Buffer) => parts.push(part));
       response.on('end', () =>
@@ -163,6 +166,7 @@ export class Way {
   readonly kernel: Kernel;
   readonly window: RpcClient<Contract>;
   port = 0;
+  #quit: Promise<void> | undefined;
 
   private constructor(dir: string, kernel: Kernel, logged: readonly string[]) {
     this.dir = dir;
@@ -174,12 +178,15 @@ export class Way {
     this.window.attach(mine);
   }
 
-  /** `road`: over a stand-in of the private network's program; else at an address of its own. */
+  /**
+   * `road`: over a stand-in of the private network's program; else at an address of its own.
+   * `dir`: the folder of one that quit, opened again.
+   */
   static async open(
     cleanup: (() => Promise<void> | void)[],
-    { road = false }: { readonly road?: boolean } = {},
+    { road = false, dir: again }: { readonly road?: boolean; readonly dir?: string } = {},
   ): Promise<Way> {
-    const dir = mkdtempSync(join(tmpdir(), 'complot-pocket-'));
+    const dir = again ?? mkdtempSync(join(tmpdir(), 'complot-pocket-'));
     const pages = join(dir, 'pages');
     mkdirSync(join(pages, 'assets'), { recursive: true });
     writeFileSync(
@@ -209,8 +216,7 @@ export class Way {
     const kernel = await startKernel({ dataDir: dir, log });
     const way = new Way(dir, kernel, logged);
     cleanup.push(async () => {
-      way.window.dispose();
-      await kernel.stop();
+      await way.quit();
       // A tool or a shell that just ended lets go of the folder a moment later.
       await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
       delete process.env.COMPLOT_TEST_POCKET_ADDRESS;
@@ -219,8 +225,20 @@ export class Way {
     return way;
   }
 
+  /** The app ends, as it does by itself. */
+  quit(): Promise<void> {
+    this.window.dispose();
+    this.#quit ??= this.kernel.stop();
+    return this.#quit;
+  }
+
   async on(): Promise<this> {
     await this.window.call('pocket.turnOn');
+    return this.atPort();
+  }
+
+  /** Where its door is, once it was turned on. */
+  atPort(): this {
     const row = this.kernel.db
       .prepare("SELECT value FROM pocket_kept WHERE name = 'port'")
       .get() as { value: string };

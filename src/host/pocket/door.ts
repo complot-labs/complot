@@ -59,7 +59,7 @@ export interface Behind {
   stillIn(owner: KeyOwner): boolean;
   me(owner: KeyOwner): PocketMe;
   /** Null: a wrong code, an old one, or another phone waits. */
-  pair(code: string, name: string, kind: PocketPhoneKind, from: string): Pairing | null;
+  pair(code: string, name: string, kind: PocketPhoneKind): Pairing | null;
   /** Waits until the person answers, or `signal`. Null: turned down, or too late. */
   wait(ticket: string, signal: AbortSignal): Promise<Waited | null>;
   /** The first start of an icon; null: used before, or too old. */
@@ -73,9 +73,7 @@ export interface Behind {
   ): Promise<{ readonly path: string; readonly name: string }>;
   file(owner: KeyOwner, id: string): Promise<ServedFile | null>;
   connect(owner: KeyOwner, socket: WebSocket): void;
-  /** Too many wrong codes: the one on the screen is thrown away. */
-  spent(): void;
-  /** A request came from the whole internet: the address is public. */
+  /** A request says that it came from the whole internet. */
   exposed(): void;
 }
 export interface Pairing {
@@ -315,6 +313,10 @@ export class Door {
   }
 
   #manifest(request: IncomingMessage, response: ServerResponse): void {
+    if (!this.#ours(request, false)) {
+      this.#end(response, 403);
+      return;
+    }
     const secret = this.#secret(request);
     const owner = secret === null ? null : this.#o.behind.owner(secret);
     // Only to the browser itself, as it reads the manifest for the Home Screen: a script of the page
@@ -374,8 +376,9 @@ export class Door {
   /** Every wrong one, for whatever reason, ends here. */
   async #wrong(response: ServerResponse, since: number, who: string | null): Promise<void> {
     if (who !== null) {
+      const spent = this.#tries.spent();
       this.#tries.wrong(who);
-      if (this.#tries.spent()) this.#o.behind.spent();
+      if (!spent && this.#tries.spent()) this.#o.log.warn('too many wrong codes');
     }
     const left = (this.#o.wrongMs ?? WRONG_MS) - (performance.now() - since);
     await new Promise((done) => setTimeout(done, Math.max(0, left)));
@@ -389,7 +392,7 @@ export class Door {
     const code = isSecret(body.code) ? body.code : '';
     const { name, kind } = phoneName(request.headers['user-agent'] ?? '', body.model);
     const heard = this.#tries.allows(who);
-    const paired = heard ? this.#o.behind.pair(code, name, kind, who) : null;
+    const paired = heard ? this.#o.behind.pair(code, name, kind) : null;
     // One that was not even read does not count: a single device cannot use up everyone's tries.
     if (paired === null) return this.#wrong(response, since, heard ? who : null);
     this.#tries.right(who);
