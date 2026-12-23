@@ -41,6 +41,8 @@ export interface ViewCallbacks {
   onInfo?(info: TerminalInfo): void;
   onExit?(exitCode: number | null): void;
   onTitle?(title: string): void;
+  /** Its program's first words are on the screen: said once to whoever shows it. */
+  onWords?(): void;
   /** What a find matched: after each step, and again when the output or the size changed. */
   onFindResults?(results: ISearchResultChangeEvent): void;
 }
@@ -109,6 +111,8 @@ export class TerminalController {
   #last = false;
   /** Its emulator holds the session's screen, up to `#seq`. */
   #drawn = false;
+  /** Some words were seen on its screen. */
+  #worded = false;
   /** How long it keeps its stream out of sight. */
   #detachAfter = DETACH_AFTER_MS;
   #detachTimer: number | undefined;
@@ -314,6 +318,17 @@ export class TerminalController {
 
   setCallbacks(callbacks: ViewCallbacks): void {
     this.#callbacks = callbacks;
+    if (this.#worded) callbacks.onWords?.();
+  }
+
+  /** Looks for the first words after each writing, until there are some. */
+  #lookForWords(): void {
+    if (this.#worded || this.#disposed) return;
+    const buffer = this.#term.buffer.active;
+    for (let y = 0; y < buffer.length && !this.#worded; y++) {
+      this.#worded = buffer.getLine(y)?.translateToString(true).trim() !== '';
+    }
+    if (this.#worded) this.#callbacks.onWords?.();
   }
 
   focus(): void {
@@ -408,6 +423,7 @@ export class TerminalController {
         await new Promise<void>((done) => this.#term.write(snapshot, done));
         if (this.#disposed) return;
         this.#drawn = true;
+        this.#lookForWords();
       }
       const early = this.#attaching ?? [];
       this.#attaching = null;
@@ -450,7 +466,10 @@ export class TerminalController {
     const data = start < this.#seq ? chunk.data.slice(this.#seq - start) : chunk.data;
     this.#seq = chunk.seq;
     const seq = chunk.seq;
-    this.#term.write(data, () => acknowledge(this.#id, seq));
+    this.#term.write(data, () => {
+      acknowledge(this.#id, seq);
+      this.#lookForWords();
+    });
   }
 
   // The view writes no words of its own when the process ends: whoever shows it says so once,

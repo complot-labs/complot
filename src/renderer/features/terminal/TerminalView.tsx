@@ -60,6 +60,8 @@ export interface TerminalViewProps {
   readonly onExit?: (exitCode: number | null) => void;
   /** The title the shell or program set. */
   readonly onTitle?: (title: string) => void;
+  /** Its program's first words are on the screen. */
+  readonly onWords?: () => void;
   readonly ref?: Ref<TerminalViewHandle>;
 }
 
@@ -113,6 +115,7 @@ export function TerminalView({
   onInfo,
   onExit,
   onTitle,
+  onWords,
   ref,
 }: TerminalViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -137,7 +140,7 @@ export function TerminalView({
     kept,
     last,
     autoFocus,
-    callbacks: { onInfo, onExit, onTitle, onFindResults },
+    callbacks: { onInfo, onExit, onTitle, onWords, onFindResults },
   });
   latest.current = {
     settings,
@@ -148,7 +151,7 @@ export function TerminalView({
     kept,
     last,
     autoFocus,
-    callbacks: { onInfo, onExit, onTitle, onFindResults },
+    callbacks: { onInfo, onExit, onTitle, onWords, onFindResults },
   };
 
   useEffect(() => {
@@ -212,8 +215,8 @@ export function TerminalView({
   useEffect(() => controllerRef.current?.setLook(look), [look]);
   useEffect(() => controllerRef.current?.setText(text), [text]);
   useEffect(
-    () => controllerRef.current?.setCallbacks({ onInfo, onExit, onTitle, onFindResults }),
-    [onInfo, onExit, onTitle, onFindResults],
+    () => controllerRef.current?.setCallbacks({ onInfo, onExit, onTitle, onWords, onFindResults }),
+    [onInfo, onExit, onTitle, onWords, onFindResults],
   );
   useEffect(() => {
     if (autoFocus && shown) controllerRef.current?.focus();

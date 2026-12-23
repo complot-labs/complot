@@ -1,5 +1,6 @@
 import {
   type ClipboardEvent,
+  type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
   memo,
@@ -26,7 +27,7 @@ import { type FindCount, findCount } from '../terminal/find';
 import type { TerminalViewHandle, TerminalViewProps } from '../terminal/TerminalView';
 import { useMoving, wake } from './actions';
 import { filesAsText, pastedFiles } from './dropped';
-import { dropEarly, earlyOf, giveEarly, keepEarly } from './early';
+import { arrived, dropEarly, earlyOf, giveEarly, isWaiting, keepEarly, waitedFor } from './early';
 import { registerProgram } from './programs';
 import { askBack, isComing, nextBack } from './returning';
 import { sizeOf } from './size';
@@ -58,10 +59,18 @@ export function Room({ ref }: { readonly ref: React.Ref<HTMLDivElement> }) {
   );
 }
 
-/** Said only when a start takes longer than a moment. */
-export function Starting({ words }: { readonly words: string }) {
+/**
+ * Said only when a start takes longer than a moment, and until the program draws: what stands in
+ * the place changes meanwhile, and the words stay as they are.
+ */
+export function Starting({ name, words }: { readonly name: string; readonly words: string }) {
+  const [waited] = useState(() => waitedFor(name));
   return (
-    <p className="desk-starting" role="status">
+    <p
+      className="desk-starting"
+      role="status"
+      style={{ '--waited': `${Math.round(waited)}ms` } as CSSProperties}
+    >
       {words}
     </p>
   );
@@ -187,7 +196,7 @@ export const TerminalBody = memo(function TerminalBody({
         </div>
       ) : (
         <>
-          <Starting words={words} />
+          <Starting name={terminal.id} words={words} />
           <EarlyKeys name={terminal.id} label={words} active={active && shown} />
         </>
       )}
@@ -271,6 +280,13 @@ function ProgramBody({ terminal, name, session, active, shown, settled }: Progra
     if (running && handle !== null) giveEarly(id, session, starting);
   }, [running, handle]);
 
+  // Until its program draws, the place goes on saying what it said.
+  const [blank, setBlank] = useState(() => isWaiting(id) || starting);
+  const drew = useCallback((): void => {
+    arrived(id);
+    setBlank(false);
+  }, [id]);
+
   const files = useFiles(running, view);
   const asleep = terminal.state === 'asleep';
   const going = useMoving(terminal.id);
@@ -312,9 +328,11 @@ function ProgramBody({ terminal, name, session, active, shown, settled }: Progra
             kept
             idleCursor={false}
             last={!running}
+            onWords={drew}
           />
         </Suspense>
       )}
+      {running && blank && <Starting name={id} words={startWords(terminal, name, s)} />}
       {running && handle === null && (
         <EarlyKeys name={id} label={terminal.title} active={active && shown} />
       )}

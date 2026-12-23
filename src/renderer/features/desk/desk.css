@@ -112,7 +112,15 @@
     margin: auto;
     padding: var(--space-24);
     color: var(--text-2);
-    animation: desk-say var(--dur-2) var(--ease-out) var(--dur-4) both;
+    animation: desk-say var(--dur-2) var(--ease-out) calc(var(--dur-4) - var(--waited, 0ms)) both;
+    /* Over a screen its program has not drawn on yet. */
+    .desk-view ~ & {
+      position: absolute;
+      inset: 0;
+      width: fit-content;
+      height: fit-content;
+      pointer-events: none;
+    }
   }
   @keyframes desk-say {
     from {

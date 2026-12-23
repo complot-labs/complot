@@ -125,7 +125,7 @@ export function OpeningPlace({ leaf, blank, name, active, shown, settled }: Open
   return (
     <div className="desk-term">
       <Room ref={room} />
-      <Starting words={words} />
+      <Starting name={leaf} words={words} />
       {/* A shell that opens with a command of its own takes nothing before it. */}
       {(ask?.kind !== 'open' || ask.command === undefined) && (
         <EarlyKeys name={leaf} label={words} active={active && shown} />
